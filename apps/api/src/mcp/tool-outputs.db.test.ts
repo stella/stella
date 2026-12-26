@@ -641,6 +641,65 @@ test("save_document commits a folder rename and move together, including after a
   expect(await readFolder()).toEqual([{ name, parentId: destination }]);
 });
 
+test("two callers who read one contact cannot overwrite each other", async () => {
+  const caller = await createOrganization();
+  const call = async <
+    const TName extends "read_contact" | "save_contact",
+    const TArgs extends object,
+  >(
+    toolName: TName,
+    args: McpToolCall<TName, TArgs>["args"],
+  ) =>
+    await handleMcpToolCall<TName, TArgs>({
+      mode: "advanced",
+      args,
+      context: await requestContext(caller),
+      toolName,
+    });
+  const payloadOf = (result: Awaited<ReturnType<typeof call>>) => {
+    if (result.isError || !isRecord(result.structuredContent)) {
+      throw new Error(textOf(result));
+    }
+    return result.structuredContent;
+  };
+  const created = payloadOf(
+    await call("save_contact", {
+      type: "organization",
+      display_name: "Opened contact",
+    }),
+  );
+  const contact_id = idAt(created, "contactId");
+  const read = payloadOf(await call("read_contact", { contact_id }));
+  expect(read["updatedAt"]).toBe(created["updatedAt"]);
+  const expected_updated_at = idAt(read, "updatedAt");
+
+  payloadOf(
+    await call("save_contact", {
+      contact_id,
+      expected_updated_at,
+      display_name: "Saved first",
+    }),
+  );
+  const refused = await call("save_contact", {
+    contact_id,
+    expected_updated_at,
+    display_name: "Saved second",
+  });
+  expect(refused.isError).toBe(true);
+  expect(textOf(refused)).toContain('"code":"conflict"');
+  expect(textOf(refused)).toContain("read_contact");
+
+  const after = payloadOf(await call("read_contact", { contact_id }));
+  expect(after["displayName"]).toBe("Saved first");
+  payloadOf(
+    await call("save_contact", {
+      contact_id,
+      expected_updated_at: idAt(after, "updatedAt"),
+      display_name: "Saved second",
+    }),
+  );
+});
+
 describe("every MCP tool's real output passes its output contract", () => {
   test("the coverage map and the steps agree", () => {
     const run = Object.entries(TOOL_COVERAGE)

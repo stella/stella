@@ -53,6 +53,7 @@
       "passportNumber": "Číslo pasu",
       "person": "Osoba",
       "phoneNumber": "Telefonní číslo",
+      "referenceNumber": "Referenční číslo",
       "registrationNumber": "IČO",
       "socialSecurityNumber": "Číslo sociálního pojištění",
       "taxIdentificationNumber": "DIČ"

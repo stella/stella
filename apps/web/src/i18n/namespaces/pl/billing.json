@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Wybierz walutę, aby ustawić stawkę godzinową.",
       "title": "Dane rozliczeniowe"
     },
+    "changedMeanwhile": "Te dane zmieniły się podczas edycji, dlatego Twoja wersja nie została zapisana. Sprawdź, co strona pokazuje teraz, i spróbuj ponownie.",
     "columns": {
       "phone": "Telefon"
     },

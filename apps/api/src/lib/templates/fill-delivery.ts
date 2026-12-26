@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import type { AIRanOnAcrossCalls } from "@stll/api-contract/ai-execution";
+
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FileDeliveryCapacityError,
@@ -12,6 +14,8 @@ export type RenderedTemplateFill = {
   body: Uint8Array;
   contentType: string;
   diagnostics: FillDiagnostics;
+  /** Where its AI fields and conditions were answered; null with none. */
+  ranOn: AIRanOnAcrossCalls | null;
   fileName: string;
 };
 
@@ -23,7 +27,7 @@ type DeliverTemplateFillOptions = Omit<
 };
 
 export const deliverTemplateFill = async ({
-  filled: { body, contentType, diagnostics, fileName },
+  filled: { body, contentType, diagnostics, fileName, ranOn },
   ...caller
 }: DeliverTemplateFillOptions) => {
   const stored = await storeFileDelivery({
@@ -51,5 +55,5 @@ export const deliverTemplateFill = async ({
           }),
     );
   }
-  return Result.ok({ download: stored.value.delivery, diagnostics });
+  return Result.ok({ download: stored.value.delivery, diagnostics, ranOn });
 };

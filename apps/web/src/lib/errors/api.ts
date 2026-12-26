@@ -79,8 +79,12 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
+import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
 import {
   SELLER_LOGO_INVALID_CODE,
   SELLER_LOGO_REFUSAL_CODE,
@@ -675,6 +679,12 @@ const CODE_ERROR_KEYS = {
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
   ...CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS,
+  [MEMBER_AI_REFUSAL_CODE.seatRequired]: "ai.keyRequired.seatRequired",
+  [MEMBER_AI_REFUSAL_CODE.settingsUnreadable]:
+    "ai.keyRequired.configUnreadable",
+  [MEMBER_ACCESS_LOST_CODE.matter]: "errors.apiCodes.accessDenied",
+  [MEMBER_ACCESS_LOST_CODE.role]: "errors.apiCodes.forbidden",
+  [REQUEST_OUT_OF_TIME_CODE]: "transportErrors.timeout",
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
   ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
@@ -810,7 +820,8 @@ const CODE_ERROR_KEYS = {
     "settings.organization.knowhowGroupNameTaken",
   [ORGANIZATION_GROUP_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
   [SAVED_SEARCH_NOT_FOUND_ERROR_CODE]: STATUS_ERROR_KEYS.notFound,
-} as const satisfies Record<string, TranslationKey>;
+} as const satisfies Record<string, TranslationKey> &
+  Record<ReportExportErrorCode, TranslationKey>;
 
 const USAGE_REJECTION_REASON_KEYS = {
   entitlement_inactive: CODE_ERROR_KEYS.usage_limit_exceeded,

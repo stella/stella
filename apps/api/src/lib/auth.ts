@@ -442,6 +442,7 @@ import {
 } from "@/api/lib/db/two-factor-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
 import { ensureDefaultDocumentTypes } from "@/api/lib/document-types/defaults";
@@ -2570,6 +2571,11 @@ export const createAuth = (
         // A role that leaves the member refused by the organization's AI
         // assistant policy (an admin demoted to a member nobody allowed)
         // ends their assistants' connections, as disallowing them would.
+        // A role may reach matters the next one does not.
+        endRunsWithoutAccessSoon({
+          organizationId: brandPersistedOrganizationId(org.id),
+          userId: brandPersistedUserId(updatedMember.userId),
+        });
         const roleChangeEndpoint = tryGetCurrentAuthEndpointContext();
         await endOrgMemberAiClientsAfterRoleChange({
           organizationId: brandPersistedOrganizationId(org.id),

@@ -53,6 +53,7 @@
       "passportNumber": "Numer paszportu",
       "person": "Osoba",
       "phoneNumber": "Numer telefonu",
+      "referenceNumber": "Numer referencyjny",
       "registrationNumber": "Numer rejestrowy",
       "socialSecurityNumber": "Numer ubezpieczenia społecznego",
       "taxIdentificationNumber": "NIP"

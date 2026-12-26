@@ -56,6 +56,7 @@ import {
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
@@ -424,6 +425,35 @@ describe("a run sending what a step produced", () => {
       code: CHAT_LOCAL_RUN_STEP_CONTENT_CONFLICT_CODE,
     });
     expect(await read(run, key)).toMatchObject({ text: "first" });
+  });
+
+  test("a credential in a step's output is masked before it is stored, and a retry answers as stored", async () => {
+    const run = await seedRun();
+    const token = tokenFor(run.runId);
+    const output = (credential: string) =>
+      `--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-REGION=eu-central-1\n+${credential}\n`;
+    const sent = output(CREDENTIALS.aws);
+    const kept = output("[redacted-secret]");
+    const key = stepKey();
+    for (const _attempt of ["first", "retry"]) {
+      expect(
+        await stateOf(
+          await put(run.runId, key, {
+            token,
+            kind: "diff",
+            totalBytes: Buffer.byteLength(sent),
+            content: text(sent),
+          }),
+        ),
+      ).toBe("stored");
+    }
+    expect(await read(run, key)).toEqual({
+      type: "text",
+      kind: "diff",
+      totalBytes: Buffer.byteLength(kept),
+      storedBytes: Buffer.byteLength(kept),
+      text: kept,
+    });
   });
 
   test("refuses text that is not UTF-8, or more than its step produced", async () => {

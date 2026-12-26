@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Select a currency to set an hourly rate.",
       "title": "Billing details"
     },
+    "changedMeanwhile": "This changed while you were editing, so your version was not saved. Check what the page shows now and try again.",
     "columns": {
       "phone": "Phone"
     },

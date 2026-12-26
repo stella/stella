@@ -832,6 +832,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     enabled: true,
     id: "agentSkills.watchLawChanges.minutely",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 60_000 },
     task: SKILL_LAW_WATCH_TASK,
     reads: { budget: "scheduled.agentSkills.watchLawChanges" },

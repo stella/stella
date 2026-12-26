@@ -462,31 +462,33 @@ const mount = async (
     routeTree: root.addChildren([settings, destination]),
   });
   await appRouter.load();
-  render(
-    <QueryClientProvider client={client}>
-      <AuthenticatedUserProvider
-        user={{
-          activeOrganizationId: ORGANIZATION,
-          id: "user",
-          email: "admin@example.test",
-          image: null,
-          name: "Admin",
-          preferredName: null,
-          timezoneId: "UTC",
-          wordEditShortcut: null,
-        }}
-      >
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <PendingTextIntlScope formattingLocale="en">
-            <FormattingProvider locale="en" timeZone="UTC">
-              <ToastProvider closeLabel="Close notification">
-                <router.RouterProvider router={appRouter} />
-              </ToastProvider>
-            </FormattingProvider>
-          </PendingTextIntlScope>
-        </IntlProvider>
-      </AuthenticatedUserProvider>
-    </QueryClientProvider>,
+  await act(async () =>
+    render(
+      <QueryClientProvider client={client}>
+        <AuthenticatedUserProvider
+          user={{
+            activeOrganizationId: ORGANIZATION,
+            id: "user",
+            email: "admin@example.test",
+            image: null,
+            name: "Admin",
+            preferredName: null,
+            timezoneId: "UTC",
+            wordEditShortcut: null,
+          }}
+        >
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <PendingTextIntlScope formattingLocale="en">
+              <FormattingProvider locale="en" timeZone="UTC">
+                <ToastProvider closeLabel="Close notification">
+                  <router.RouterProvider router={appRouter} />
+                </ToastProvider>
+              </FormattingProvider>
+            </PendingTextIntlScope>
+          </IntlProvider>
+        </AuthenticatedUserProvider>
+      </QueryClientProvider>,
+    ),
   );
   if (readState.status === "unreadable") {
     await screen.findByText(messages.common.somethingWentWrong);
@@ -497,11 +499,10 @@ const mount = async (
   } else {
     // An organization without keys starts with no rows; the scenarios below
     // begin from the first row an admin adds.
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: messages.organization.aiConfig.addProvider,
-      }),
-    );
+    const addProvider = await screen.findByRole("button", {
+      name: messages.organization.aiConfig.addProvider,
+    });
+    await act(async () => fireEvent.click(addProvider));
     await waitFor(() =>
       expect(
         providerQueries().getByLabelText(messages.organization.aiConfig.apiKey),

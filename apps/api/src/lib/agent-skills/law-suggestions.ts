@@ -103,13 +103,17 @@ export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
  * Drafts still waiting for a switch that is off now, or for an earlier
  * opt-in window than the current one. A job with a proposal is the wake-up
  * of an accepted change and is never among them. Each one is audited as
- * cancelled.
+ * cancelled. A draft clears only its own; the watch clears every one.
  */
-export const dropUnwantedDrafts = async (tx: Transaction) => {
+export const dropUnwantedDrafts = async (
+  tx: Transaction,
+  scope: "all" | { signalId: SafeId<"signal"> },
+) => {
   const dropped = await tx
     .delete(jobs)
     .where(
       and(
+        scope === "all" ? undefined : eq(jobs.signalId, scope.signalId),
         isNull(jobs.proposalId),
         notExists(
           tx
@@ -150,14 +154,13 @@ export const dropUnwantedDrafts = async (tx: Transaction) => {
 };
 
 /**
- * Jobs that may start now: every accepted change, and the drafts of an
- * organization that may still start a call today. The others stay as they
- * are, their tries included.
+ * Drafts that are due and may start now: those of an organization that may
+ * still start a call today. The others stay as they are, their tries included.
  */
-export const startableJob = (db: Reader, now: Date) =>
-  // sql-perf-allow: small table agent_skill_law_jobs, one row per waiting draft or scheduled change, claimed in the order of index agent_skill_law_jobs_due_idx
-  or(
-    isNotNull(jobs.proposalId),
+export const startableDraft = (db: Reader, now: Date) =>
+  and(
+    isNull(jobs.proposalId),
+    sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
     exists(
       db
         .select({ organizationId: settings.organizationId })

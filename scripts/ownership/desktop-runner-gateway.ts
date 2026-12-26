@@ -8,6 +8,7 @@ export default {
   summary:
     "The gateway authenticates each runner socket with the desktop account token and a single-use device proof, binds it to account, organization, installation and device key, and speaks the runner protocol over it. " +
     "Postgres holds runner sessions, run assignments with leases, queued commands and the acknowledged event log; a doorbell nudges the task holding a socket and a sweep catches lost nudges. " +
+    "A change that takes a member's access away asks `access-ended.ts` to end the runs that lost it. " +
     "The control half picks a computer, queues commands and reads a run's events for the rest of the API.",
   enforcement: {
     kind: "import",
@@ -20,11 +21,6 @@ export default {
       {
         path: "apps/api/src/handlers/desktop-runner/connect.ts",
         reason: "Hands the upgrade request to the gateway.",
-      },
-      {
-        path: "apps/api/src/handlers/desktop-registry/request.ts",
-        reason:
-          "Asks for the end of an account's runs once the member unlinked the computer.",
       },
       {
         path: "apps/api/src/lib/feature-access/turned-off.ts",

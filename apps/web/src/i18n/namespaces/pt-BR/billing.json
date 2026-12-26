@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Selecione uma moeda para definir o valor por hora.",
       "title": "Dados de faturamento"
     },
+    "changedMeanwhile": "Este dado mudou durante a edição, por isso sua versão não foi salva. Confira o que a página mostra agora e tente novamente.",
     "columns": {
       "phone": "Telefone"
     },

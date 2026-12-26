@@ -27,8 +27,9 @@ import { folioOperationBlockId } from "@/components/ai-suggestions/review-sugges
 const DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
 
 // Folio's recovery guidance is broader than obsolescence. For example,
-// overlapping operations also recommend refreshing the document but can
-// succeed when reviewed separately. Never silently retire those peers.
+// an operation whose content an earlier one in its batch removed also
+// recommends refreshing the document but can succeed when reviewed separately.
+// Never silently retire those peers.
 const SKIP_RESOLUTION = {
   missingBlock: "outdated",
   changedBlock: "outdated",
@@ -46,7 +47,7 @@ const SKIP_RESOLUTION = {
   documentVersionMismatch: "retry",
   documentNotEditable: "retry",
   payloadDoesNotFit: "retry",
-  overlappingOperation: "retry",
+  removedContent: "retry",
   splitsCharacter: "retry",
   protectedReference: "retry",
   missingStyle: "retry",

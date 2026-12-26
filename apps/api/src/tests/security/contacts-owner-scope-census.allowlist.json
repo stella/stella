@@ -143,7 +143,7 @@
     "reason": "Request handler: its contacts statements run in the request's organization-scoped application transaction (`safeDb`), whose row policies admit the request's organization only.",
     "sites": {
       "contactRateUpdates.beyondRange": 1,
-      "lockExistingContact.rows": 1,
+      "lockContactAtVersion.select": 1,
       "updateContactHandler.outcome.rows": 1
     }
   },

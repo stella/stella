@@ -1644,6 +1644,7 @@ const PROVIDER_OWNED_ERROR_KIND = {
   local_runner_relinked: false,
   local_runner_turned_off: false,
   local_runner_unlinked: false,
+  local_runner_access_ended: false,
   local_runner_restoring: false,
   local_runner_folder_unavailable: false,
   local_runner_no_computer: false,

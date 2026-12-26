@@ -16,6 +16,7 @@ import {
 } from "@/lib/contacts/mutations";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import { contactOptions } from "@/lib/contacts/queries";
+import { isContactChangedError } from "@/lib/contacts/save-contact-fields";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { DETAIL_ROW_LABEL_CLASS } from "@/routes/_protected.contacts/-components/detail-section.pending";
@@ -52,6 +53,12 @@ type EditableRowProps = {
     }
 );
 
+/** What the field does once its save is answered. */
+type SaveSettled = {
+  onSaved?: () => void;
+  onChanged?: () => void;
+};
+
 /** One field of the contact: edited in place, or read by who may not. */
 export const EditableRow = (props: EditableRowProps) => {
   const locale = useFormattingLocale();
@@ -76,7 +83,10 @@ const EditableRowField = ({
 }: EditableRowProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
-  const updateContact = useUpdateContact();
+  const updateContact = useUpdateContact({
+    contactId: contact.id,
+    changeShows: "beside-field",
+  });
   const queryClient = useQueryClient();
   const [scope] = useState(() => ({
     organizationId: contact.organizationId,
@@ -120,7 +130,7 @@ const EditableRowField = ({
     numberProblem(draft) ??
     (isConflict(draft) ? t("clauses.saveConflictDescription") : null);
 
-  const save = (trimmed: string) => {
+  const save = (trimmed: string, settle: SaveSettled) => {
     if (
       policy.valueKind === "text" &&
       policy.maxLength !== null &&
@@ -163,10 +173,21 @@ const EditableRowField = ({
       payload = buildTextContactPayload(field, trimmed);
     }
 
-    updateContact.mutate({
-      ...scope,
-      ...payload,
-    });
+    updateContact.mutate(
+      {
+        ...scope,
+        read: contact,
+        ...payload,
+      },
+      {
+        onSuccess: () => settle.onSaved?.(),
+        onError: (error) => {
+          if (isContactChangedError(error)) {
+            settle.onChanged?.();
+          }
+        },
+      },
+    );
   };
   const rename = useInlineRename({
     initial: current,
@@ -182,7 +203,13 @@ const EditableRowField = ({
     // A number that cannot be read keeps its text, with the reason beside it.
     // Neither is a draft sent over a value that changed under it.
     validate: draftProblem,
-    onCommit: save,
+    onCommit: (trimmed, { setError }) =>
+      save(trimmed, {
+        // The text comes back into the field, with the choice beside it.
+        onChanged: () => {
+          setError(t("contacts.changedMeanwhile"));
+        },
+      }),
   });
 
   const startEditing = () => {
@@ -246,10 +273,9 @@ const EditableRowField = ({
           <EditConflict
             isSaving={pending}
             keepMineProblem={numberProblem(draft)}
-            onKeepMine={() => {
-              rename.cancel();
-              save(draft.trim());
-            }}
+            // The text stays in the field until it is saved: the record may
+            // change again before that.
+            onKeepMine={() => save(draft.trim(), { onSaved: rename.cancel })}
             onTakeTheirs={() => {
               onDraftChecked?.(null);
               rename.cancel();

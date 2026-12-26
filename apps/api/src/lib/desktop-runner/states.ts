@@ -52,8 +52,8 @@ export type DesktopRunnerRunState = (typeof DESKTOP_RUNNER_RUN_STATES)[number];
  * Why a run may no longer work on its computer, whether or not the computer
  * is reachable: `turned_off_by_member`, the member turned agents on their
  * computer off; `access_removed`, the account may no longer use them in the
- * organization; `computer_unlinked`, the credential the computer was linked
- * with ended.
+ * organization, or no longer reaches a matter the run holds;
+ * `computer_unlinked`, the credential the computer was linked with ended.
  */
 const DESKTOP_RUNNER_ACCESS_LOSSES = [
   "turned_off_by_member",

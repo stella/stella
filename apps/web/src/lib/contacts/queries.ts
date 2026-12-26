@@ -89,3 +89,7 @@ export const contactOptions = (
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );
+
+export type ContactDetail = NonNullable<
+  Awaited<ReturnType<NonNullable<ReturnType<typeof contactOptions>["queryFn"]>>>
+>;

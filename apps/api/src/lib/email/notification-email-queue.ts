@@ -1,7 +1,9 @@
 import type { Queue } from "bullmq";
 
+import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
 import { chunk } from "@stll/concurrency/chunk";
 
+import { env } from "@/api/env";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
@@ -12,12 +14,10 @@ import { withTimeout } from "@/api/lib/with-timeout";
 export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification-emails";
 const NOTIFICATION_EMAIL_JOB_NAME = "send";
 
-/**
- * How long an email waits for its notification to be read in the app. The
- * wait is the job's own, kept in the queue, so a restart neither loses nor
- * restarts it.
- */
-export const NOTIFICATION_EMAIL_DELAY_MS = 2 * 60 * 1000;
+/** Only a local or end-to-end stack may shorten it: elsewhere the API refuses to start. */
+export const NOTIFICATION_EMAIL_DELAY_MS =
+  (env.E2E_NOTIFICATION_EMAIL_DELAY_SECONDS ??
+    NOTIFICATION_EMAIL_DELAY_SECONDS) * 1000;
 
 /** Jobs per `addBulk`. */
 const ENQUEUE_BATCH_SIZE = 100;

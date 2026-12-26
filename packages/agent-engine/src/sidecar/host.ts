@@ -1744,7 +1744,7 @@ export class SidecarHost {
       message.launch.processGrant ||
       this.live.has(run.workspaceDir) ||
       // Its work ended meanwhile, and the session with it.
-      session.backgroundTasks === 0
+      session.status === "ended"
         ? null
         : config.proxy.park(message.runId);
     if (endpoint === null) {
@@ -1767,19 +1767,26 @@ export class SidecarHost {
     };
     this.live.set(workspaceDir, entry);
     this.options.log("kept a harness process for its background work");
-    session.watch((count) => {
+    const forgetEnded = () => {
       if (this.live.get(workspaceDir) !== entry) {
         return;
       }
-      if (count > 0) {
-        this.reportTasks(entry.runId, count);
-        return;
-      }
-      // The work ended, and the session with it; reported as 0.
       this.forgetLive(entry);
       this.dropEndpoints(entry);
       this.track(this.reportLateLoss(entry));
+    };
+    session.watch((count) => {
+      if (session.status === "ended") {
+        // The work ended, and the session with it; reported as 0.
+        forgetEnded();
+        return;
+      }
+      if (this.live.get(workspaceDir) === entry) {
+        this.reportTasks(entry.runId, count);
+      }
     });
+    // A session that held only a result had no count left to change.
+    this.detached(session.ended.then(forgetEnded), "sidecar.live.ended");
     this.reportTasks(entry.runId, session.backgroundTasks);
   }
 

@@ -78,6 +78,7 @@ import {
   chatRunTargetOf,
   storedChatRunTarget,
 } from "@/api/lib/chat/run-target";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
   persistRunMessage,
@@ -351,7 +352,7 @@ const connectComputer = async ({ organizationId, userId }: Member) => {
       }
       await persistRunMessage(rootDb, {
         binding,
-        message: frame.message,
+        message: maskRunMessage(frame.message),
         limits: DESKTOP_RUNNER_LIMITS,
         ...at,
       });

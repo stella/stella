@@ -16,6 +16,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { asTestRaw, readTestJson } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -150,6 +151,7 @@ describe("template uploads are scanned", () => {
       scopedDb: NO_DB,
     });
     const response = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: context.safeDb,
       scopedDb: context.scopedDb,
       organizationId: context.session.activeOrganizationId,

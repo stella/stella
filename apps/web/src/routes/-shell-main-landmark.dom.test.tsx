@@ -207,21 +207,37 @@ const frames: [string, Frame, RouteComponent][] = [
   ],
 ];
 
-const openFrame = async (frame: Frame, Page: RouteComponent) => {
+const openFrame = async (frame: Frame, Page: RouteComponent, entry = "/") => {
   const rootRoute = createRootRoute({ component: () => frame(marked(Page)) });
   // The sidebar navigates from this route.
   const protectedRoute = createRoute({
     getParentRoute: () => rootRoute,
     id: "_protected",
   });
+  const cases = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/law/cases/",
+  });
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [entry] }),
     isServer: false,
-    routeTree: rootRoute.addChildren([protectedRoute]),
+    routeTree: rootRoute.addChildren([protectedRoute, cases]),
   });
   await router.load();
   return renderInApp(<RouterProvider router={router} />);
 };
+
+test("the public case list has one jurisdiction switch in its shell", async () => {
+  const page = await openFrame(
+    (content) => <PublicLawShell content={content} />,
+    Plain,
+    "/law/cases?country=cze",
+  );
+  await expectOneMain(page.container);
+  expect(
+    page.getAllByRole("button", { name: messages.common.country }),
+  ).toHaveLength(1);
+});
 
 test.each(frames)(
   "the %s frame gives the page its one main landmark",

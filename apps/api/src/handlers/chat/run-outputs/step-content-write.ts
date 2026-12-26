@@ -30,6 +30,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { fileSchema } from "@/api/lib/custom-schema";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import type {
   StepContentSettlement,
   StepWriter,
@@ -329,15 +330,9 @@ export const writeStepContent = async (options: WriteStepContentOptions) =>
     if (text === null) {
       return invalid("A step's text must be UTF-8");
     }
+    const masked = maskStepText({ text, totalBytes });
     const stored = yield* Result.await(
-      control.storeStepText({
-        writer,
-        stepKey,
-        kind,
-        totalBytes,
-        text,
-        storedBytes: bytes.byteLength,
-      }),
+      control.storeStepText({ writer, stepKey, kind, content: masked }),
     );
-    return answered(stored, bytes.byteLength);
+    return answered(stored, masked.storedBytes);
   });

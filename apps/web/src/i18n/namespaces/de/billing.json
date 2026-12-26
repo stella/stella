@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Wählen Sie eine Währung, um einen Stundensatz festzulegen.",
       "title": "Rechnungsdaten"
     },
+    "changedMeanwhile": "Die Angabe wurde während Ihrer Bearbeitung geändert, daher wurde Ihre Version nicht gespeichert. Prüfen Sie den aktuellen Stand und versuchen Sie es erneut.",
     "columns": {
       "phone": "Telefon"
     },

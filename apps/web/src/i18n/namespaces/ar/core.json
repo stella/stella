@@ -53,6 +53,7 @@
       "passportNumber": "رقم جواز السفر",
       "person": "شخص",
       "phoneNumber": "رقم الهاتف",
+      "referenceNumber": "الرقم المرجعي",
       "registrationNumber": "رقم التسجيل",
       "socialSecurityNumber": "رقم الضمان الاجتماعي",
       "taxIdentificationNumber": "الرقم الضريبي"

@@ -13,8 +13,9 @@ import {
  * A harness process kept between the turns of one chat while work its agent
  * started in the background still runs (`HarnessLiveSession`). Both harnesses
  * keep that work inside the process that started it: Codex's background
- * terminals and Claude Code's background shells belong to the running CLI
- * and end with it, so the next turn sees them only in the same process.
+ * terminals and subagents and Claude Code's background shells belong to the
+ * running CLI and end with it, so the next turn sees them only in the same
+ * process.
  */
 
 /** What a kept session needs of the harness process. */
@@ -27,28 +28,37 @@ type LiveProcess = {
 
 /**
  * How many tasks a harness process runs in the background, as the harness
- * reports them, across every turn it hosts. Changes go to the session that
- * keeps the process between turns; while a turn holds it they go nowhere,
- * and the turn's end reads the count afresh.
+ * reports them, across every turn it hosts, and how many ended with a result
+ * only that process holds for the agent's next turn. Changes go to the
+ * session that keeps the process between turns; while a turn holds it they
+ * go nowhere, and the turn's end reads them afresh.
  */
 export class BackgroundTasks {
-  private value = 0;
-  private listener: ((count: number) => void) | null = null;
+  private running = 0;
+  private unread = 0;
+  private listener: (() => void) | null = null;
 
+  /** How many tasks run now. */
   get count(): number {
-    return this.value;
+    return this.running;
   }
 
-  set(count: number) {
-    if (count === this.value) {
+  /** Nothing runs and no result waits: the process is not kept for either. */
+  get done(): boolean {
+    return this.running === 0 && this.unread === 0;
+  }
+
+  set(running: number, unread = 0) {
+    if (running === this.running && unread === this.unread) {
       return;
     }
-    this.value = count;
-    this.listener?.(count);
+    this.running = running;
+    this.unread = unread;
+    this.listener?.();
   }
 
   /** Where changes go from now on; `null` while a turn holds the process. */
-  follow(listener: ((count: number) => void) | null) {
+  follow(listener: (() => void) | null) {
     this.listener = listener;
   }
 }
@@ -105,7 +115,7 @@ export const keepLiveSession = ({
     taken: boolean;
     exited: boolean;
     ending: Promise<void> | null;
-    /** The last count listeners were told; 0 is told once, at the end. */
+    /** The last count listeners were told. */
     told: number;
   } = { taken: false, exited: false, ending: null, told: background.count };
   const notify = (count: number) => {
@@ -137,21 +147,25 @@ export const keepLiveSession = ({
       notify(0);
     }
   })();
-  background.follow((count) => {
+  background.follow(() => {
     if (state.taken || state.ending !== null) {
       return;
     }
-    notify(count);
-    if (count === 0) {
+    if (background.done) {
       // Nothing left in the background: the process is not kept for that.
+      // Ending first, so a listener told 0 reads the session as ended.
       detached(end(), "live-session.end");
     }
+    notify(background.count);
   });
   const session: HarnessLiveSession = {
     harness,
     sessionId,
+    get status() {
+      return state.exited || state.ending !== null ? "ended" : "open";
+    },
     get backgroundTasks() {
-      return state.exited || state.ending !== null ? 0 : background.count;
+      return session.status === "ended" ? 0 : background.count;
     },
     watch: (listener) => {
       listeners.push(listener);

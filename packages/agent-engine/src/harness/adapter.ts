@@ -116,20 +116,25 @@ export type HarnessContinuationRequest =
 
 /**
  * A harness process kept after a completed turn because work its agent
- * started in the background (a command, a server, a watcher) still runs.
+ * started in the background (a command, a server, a subagent) still runs.
  * The chat's next turn continues in it, so the agent sees that work through
  * its own tools; ending it ends that work and the process. It ends by itself
  * once nothing runs in the background any more, or when the process exits.
+ * Work that ended with a result only the process holds keeps it open, with
+ * no task running, until a later turn has read that result.
  */
 export type HarnessLiveSession = {
   readonly harness: AgentHarness;
   /** The native session the process holds; a later turn resumes it. */
   readonly sessionId: HarnessSessionId;
+  /** `ended` from when it starts to end: no turn continues in it then. */
+  readonly status: "open" | "ended";
   /** How many background tasks run now; 0 once the session ended. */
   readonly backgroundTasks: number;
   /**
-   * Called whenever `backgroundTasks` changes while the session is kept, and
-   * once more with 0 when it ends.
+   * Called whenever `backgroundTasks` changes while the session is kept. A
+   * session that ends with tasks running calls it with 0; `ended` settles
+   * whether or not any ran.
    */
   watch: (listener: (backgroundTasks: number) => void) => void;
   /** Settles once the process and every background task are gone. */

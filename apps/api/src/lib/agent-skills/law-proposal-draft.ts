@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -21,6 +21,7 @@ import {
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
   createRootMembershipSafeDb,
@@ -65,7 +66,11 @@ type ModelInput = Member & {
   /** Counts one model request right before it leaves, or refuses it. */
   beforeEachDispatch: DispatchCheck;
 };
-export type GenerateLawRevision = (input: ModelInput) => Promise<unknown>;
+/** What the model answered, unchecked, and where it ran. */
+type GeneratedRevision = { object: unknown; execution: AIExecutionRecord };
+export type GenerateLawRevision = (
+  input: ModelInput,
+) => Promise<GeneratedRevision>;
 
 type DraftOptions = Member & {
   body: string;
@@ -74,7 +79,11 @@ type DraftOptions = Member & {
   startCall: StartCall;
 };
 
-type Draft = { body: string; summary: string };
+type Draft = {
+  body: string;
+  summary: string;
+  execution: AIExecutionRecord;
+};
 
 class SkillLawDraftError extends TaggedError("SkillLawDraftError")<{
   message: string;
@@ -148,6 +157,7 @@ const generateRevision = async ({
     return refused("held");
   }
   const safeDb = createRootMembershipSafeDb(member);
+  const ran: { execution: AIExecutionRecord | null } = { execution: null };
   // A new proposal is a distinct action. No interactive chat paid for this run.
   const admitted = await createModelActionAdmitter({
     ...member,
@@ -160,7 +170,7 @@ const generateRevision = async ({
         generator: "apps/api/src/lib/agent-skills/law-proposal-draft.ts",
         sources: { decisionIds: [], inputs: [] },
         generate: async () => {
-          const { object } = await generateCustomerObject(
+          const answered = await generateCustomerObject(
             {
               organizationId,
               // Nobody asked for the draft: the watch starts it. The member is
@@ -210,14 +220,19 @@ const generateRevision = async ({
                 await generateTanStackObjectForTask(cloud),
             },
           );
-          return object;
+          ran.execution = answered.execution;
+          return answered.object;
         },
       }),
   );
   if (admitted.isErr()) {
     return Result.err(admitted.error);
   }
-  return admitted.value.map((artefact) => readUnsourcedArtefact(artefact));
+  return admitted.value.map((artefact) => ({
+    object: readUnsourcedArtefact(artefact),
+    execution:
+      ran.execution ?? panic("A generated revision has no execution record"),
+  }));
 };
 
 const PASSAGE = /^L([1-9]\d*):([1-9]\d*)$/u;
@@ -339,7 +354,8 @@ export const draftSkillLawProposal = async (
         : "generation_failed",
     );
   }
-  const parsed = v.safeParse(lawRevisionSchema, generated.value);
+  const { object, execution } = generated.value;
+  const parsed = v.safeParse(lawRevisionSchema, object);
   if (!parsed.success || parsed.output.replacements.length !== targets.length) {
     return refused("invalid_output");
   }
@@ -377,5 +393,5 @@ export const draftSkillLawProposal = async (
   ) {
     return refused("invalid_output");
   }
-  return Result.ok({ body: revised, summary: summary.trim() });
+  return Result.ok({ body: revised, summary: summary.trim(), execution });
 };

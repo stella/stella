@@ -5,6 +5,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { toSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
+import { answeredInCloud } from "@/api/tests/helpers/law-suggestions";
 
 import {
   countRequests,
@@ -34,7 +35,7 @@ const input = {
 const answer =
   (object: unknown): GenerateLawRevision =>
   async () =>
-    await Promise.resolve(object);
+    await Promise.resolve(answeredInCloud(object));
 
 describe("proposals prompted by a change in the law", () => {
   test("only cited lines reach generation and change, once per line, in document order", async () => {
@@ -74,10 +75,9 @@ describe("proposals prompted by a change in the law", () => {
             lines: [citation, original],
           }),
         );
-        return await Promise.resolve({
-          replacements: [revised, revised],
-          summary,
-        });
+        return await Promise.resolve(
+          answeredInCloud({ replacements: [revised, revised], summary }),
+        );
       },
     );
     expect(result.unwrap("valid proposal")).toEqual({
@@ -86,6 +86,7 @@ describe("proposals prompted by a change in the law", () => {
         .with(5, revised)
         .join("\r\n"),
       summary,
+      execution: answeredInCloud(null).execution,
     });
   });
 
@@ -102,7 +103,9 @@ describe("proposals prompted by a change in the law", () => {
     let calls = 0;
     const generate = async () => {
       calls += 1;
-      return await Promise.resolve({ replacements: [revised], summary });
+      return await Promise.resolve(
+        answeredInCloud({ replacements: [revised], summary }),
+      );
     };
     for (const passage of [
       "L2:1",
@@ -165,7 +168,7 @@ describe("proposals prompted by a change in the law", () => {
       async ({ beforeEachDispatch }) => {
         await runDispatchCheck(beforeEachDispatch);
         sent += 1;
-        return { replacements: [revised], summary };
+        return answeredInCloud({ replacements: [revised], summary });
       },
     );
     expect(held).toMatchObject({ error: { reason: "held" } });
@@ -227,7 +230,9 @@ describe("proposals prompted by a change in the law", () => {
       { ...input, signal: controller.signal },
       async () => {
         controller.abort();
-        return await Promise.resolve({ replacements: [revised], summary });
+        return await Promise.resolve(
+          answeredInCloud({ replacements: [revised], summary }),
+        );
       },
     );
     expect(cancelled).toMatchObject({ error: { reason: "cancelled" } });

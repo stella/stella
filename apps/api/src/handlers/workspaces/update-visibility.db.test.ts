@@ -102,6 +102,7 @@ const update = async ({
   body,
 }: UpdateCall) => {
   const events: AuditEvent[] = [];
+  const runsEndedIn: SafeId<"organization">[] = [];
   const result = await Result.gen(() =>
     updateWorkspaceHandler({
       actor: { userId, authority: sessionMemberRole(credentialRole) },
@@ -114,15 +115,41 @@ const update = async ({
         events.push(...(Array.isArray(event) ? event : [event]));
       },
       body,
+      endRunsAfterNarrowing: ({ organizationId }) => {
+        runsEndedIn.push(organizationId);
+      },
     }),
   );
-  return { result, events };
+  return { result, events, runsEndedIn };
 };
 
 const refusalOf = (result: Awaited<ReturnType<typeof update>>["result"]) =>
   result.isErr() ? result.error : panic("expected a refusal");
 
 describe("matter visibility changes", () => {
+  test("only a narrowed matter asks for the runs that lost it to end", async () => {
+    const workspaceId = await createMatter({
+      visibility: "admins_and_assigned",
+      client: true,
+      assigned: [ids.userAdmin],
+    });
+    const change = async (body: UpdateCall["body"]) => {
+      const { result, runsEndedIn } = await update({
+        workspaceId,
+        userId: ids.userAdmin,
+        credentialRole: "owner",
+        body,
+      });
+      expect(result.isOk()).toBe(true);
+      return runsEndedIn;
+    };
+    expect(await change({ name: "Warehouse lease renewal" })).toEqual([]);
+    expect(
+      await change({ visibility: "all_members", confirmWidening: true }),
+    ).toEqual([]);
+    expect(await change({ visibility: "assigned_only" })).toEqual([ids.orgA]);
+  });
+
   test("widening needs a confirmation; without one nothing is written or audited", async () => {
     const workspaceId = await createMatter({
       visibility: "assigned_only",

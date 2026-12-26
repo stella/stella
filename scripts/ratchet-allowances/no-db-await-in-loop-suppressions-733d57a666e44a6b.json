@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/desktop-runner/access-ended.ts",
+  "delta": 1,
+  "reason": "endRunsWithoutMattersSoon ends each account's runs in its own transaction under that account's capacity lock, for at most one bounded batch of accounts"
+}

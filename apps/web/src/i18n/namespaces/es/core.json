@@ -53,6 +53,7 @@
       "passportNumber": "Número de pasaporte",
       "person": "Persona",
       "phoneNumber": "Número de teléfono",
+      "referenceNumber": "Número de referencia",
       "registrationNumber": "Número de registro",
       "socialSecurityNumber": "Número de la seguridad social",
       "taxIdentificationNumber": "NIF / CIF"

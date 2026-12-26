@@ -506,6 +506,7 @@ describe("member pickers save the chosen member", () => {
     expect(
       await sent("POST", new RegExp(`/contacts/${CONTACT}$`, "u")),
     ).toEqual({
+      expectedUpdatedAt: contactFixture.updatedAt,
       responsibleAttorneyId: DVORAK.id,
     });
   });

@@ -46,6 +46,7 @@ afterAll(async () => {
 });
 const dependencies = {
   broadcastSessionEvent: () => undefined,
+  endRunsWithoutAccessSoon: () => undefined,
   broadcastWorkspaceResourceSetUpdated: () => undefined,
   closeSessionConnections: () => undefined,
   revokeWorkspaceSseAccess: async () => {

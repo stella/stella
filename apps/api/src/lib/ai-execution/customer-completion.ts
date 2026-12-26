@@ -47,6 +47,7 @@ import {
   type DesktopRunnerLostReason,
 } from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
@@ -67,8 +68,8 @@ import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
  * signed in there, whenever the action's kind runs as a completion
  * (`ACTION_DESKTOP_PATHS`), the organization prefers it and a ready harness
  * takes completions; otherwise, and whenever the computer cannot answer in
- * time or validly, in the cloud. Nothing waits for a computer: every
- * fallback is immediate and recorded with its reason.
+ * time or validly, in the cloud. Nothing a cloud model can answer waits for a
+ * computer: every fallback is immediate and recorded with its reason.
  *
  * Without a usable cloud model there is nothing to fall back to: the computer
  * has the caller's whole deadline, and an action it does not answer ends with
@@ -184,6 +185,20 @@ export type CustomerCompletionDeps = Pick<
    * its first call picks the place and later calls keep it.
    */
   session?: CompletionSession | undefined;
+  /**
+   * Read right before each run starts: why the computer may no longer be
+   * asked, or null. An error refuses a member nothing may run for any more.
+   */
+  beforeRun?:
+    | (() => Promise<Result<ComputerGap | null, ActionUnavailableError>>)
+    | undefined;
+  /**
+   * Read before a cloud model answers what the chosen computer did not: an
+   * error is the refusal of a call that may not go there.
+   */
+  beforeFallback?:
+    | ((gap: ComputerGap) => Promise<Result<void, ActionUnavailableError>>)
+    | undefined;
 };
 
 export type CustomerTextDeps = CustomerCompletionDeps & {
@@ -266,7 +281,7 @@ const isOpenRun = ({ state }: RunView) =>
 const LOST_RUN_GAP = {
   not_reached: { type: "not_reached" },
   computer_relinked: { type: "lost" },
-  turned_off_by_member: { type: "feature_off" },
+  turned_off_by_member: { type: "stopped_by_member" },
   access_removed: { type: "lost" },
   computer_unlinked: { type: "lost" },
 } as const satisfies Record<DesktopRunnerLostReason, ComputerGap>;
@@ -575,6 +590,7 @@ const runOnDesktop = async ({
   const outcome = started.value;
   switch (outcome.type) {
     case "assigned":
+      deps.session?.began();
       break;
     case "no_computer":
       return gapAnswer({ type: "went_away" });
@@ -684,7 +700,18 @@ type OwnedOptions = {
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
+  /**
+   * What the computer is asked instead, for a call whose cloud model has tools
+   * a completion has not. Built only once a computer takes the call.
+   */
+  onComputer?: (() => Promise<Result<ComputerRequest, Error>>) | undefined;
 } & CallCloudOptions;
+
+/** The text of one completion: its instructions and its messages. */
+export type ComputerRequest = {
+  system: string | undefined;
+  messages: ModelMessage[];
+};
 
 /** The messages a completion answers, from the caller's prompt or messages. */
 const completionMessages = (options: OwnedOptions): ModelMessage[] =>
@@ -692,6 +719,25 @@ const completionMessages = (options: OwnedOptions): ModelMessage[] =>
   (options.prompt === undefined
     ? []
     : [{ role: "user", content: options.prompt }]);
+
+/** The call as the computer gets it. */
+const askedOfComputer = async <TOptions extends OwnedOptions>(
+  options: TOptions,
+): Promise<Omit<TOptions, "prompt"> & ComputerRequest> => {
+  const { prompt: _prompt, ...rest } = options;
+  if (options.onComputer === undefined) {
+    return {
+      ...rest,
+      system: options.system,
+      messages: completionMessages(options),
+    };
+  }
+  const asked = await options.onComputer();
+  if (Result.isError(asked)) {
+    throw asked.error;
+  }
+  return { ...rest, ...asked.value };
+};
 
 /** Whether the member's computer takes this call, as the request's session keeps it. */
 const computerSideOf = async (
@@ -708,11 +754,12 @@ const computerSideOf = async (
   if (messages.length === 0 || !messages.every(isTextOnly)) {
     return { type: "gap", gap: { type: "not_text" } };
   }
-  return await actionComputerSide(deps, {
-    actionKind,
-    userId,
-    organizationId,
-  });
+  const { session, ...read } = deps;
+  const choose = async () =>
+    await actionComputerSide(read, { actionKind, userId, organizationId });
+  return session === undefined
+    ? await choose()
+    : await session.computer(choose);
 };
 
 /**
@@ -804,6 +851,22 @@ const cloudRecord = (
   };
 };
 
+/** Where a call goes that its chosen computer did not answer. */
+const afterComputer = async (
+  deps: CustomerCompletionDeps,
+  gap: ComputerGap,
+  cloud: SettledCloudSide,
+): Promise<PlaceWithoutComputer> => {
+  const place = placeWithoutComputer(gap, cloud);
+  if (place.type === "none" || deps.beforeFallback === undefined) {
+    return place;
+  }
+  const allowed = await deps.beforeFallback(gap);
+  return Result.isError(allowed)
+    ? { type: "none", refusal: allowed.error }
+    : place;
+};
+
 /** The run id of the newest completion an answer came from. */
 type DesktopResult<TValue> = {
   value: TValue;
@@ -814,6 +877,23 @@ type DesktopResult<TValue> = {
 export type CustomerTextResult = {
   text: string;
   execution: AIExecutionRecord;
+};
+
+/**
+ * The refusal of a call nothing can run, as a result: this owner rejects with
+ * it. Any other failure still rejects.
+ */
+export const refusedOr = async <T>(
+  call: () => Promise<Result<T, ActionUnavailableError>>,
+): Promise<Result<T, ActionUnavailableError>> => {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof ActionUnavailableError) {
+      return Result.err(error);
+    }
+    throw error;
+  }
 };
 
 /**
@@ -860,14 +940,16 @@ const generateCustomerTextOnce = async (
   const { computer } = place;
   const answered = await runOnDesktopWithRecord({
     deps,
-    options,
+    options: await askedOfComputer(options),
     computer,
     outputSchema: null,
     budget,
   });
   if (answered.type === "gap") {
     stopOnGap(deps, answered.gap);
-    return await withoutComputer(placeWithoutComputer(answered.gap, cloud));
+    return await withoutComputer(
+      await afterComputer(deps, answered.gap, cloud),
+    );
   }
   return {
     text: answered.result.value,
@@ -882,8 +964,8 @@ const generateCustomerTextOnce = async (
 /**
  * Whether a computer gap ends the computer's part in a shared request session.
  * Every gap type is decided here so a new gap cannot be forgotten:
- * - It does when the member turned agents off, or the computer refused, hit its
- *   limit or stopped answering. `lost` counts too, also for an unlinked
+ * - It does when the member turned agents off, or the computer hit its limit or
+ *   stopped answering. `lost` counts too, also for an unlinked
  *   computer: a `CompletionSession` keeps the one computer it chose, so asking
  *   it again would only fail.
  * - It does not when the gap may be this call's alone: its input or action, a
@@ -906,8 +988,9 @@ const GAP_STOPS_COMPUTER = {
   went_away: true,
   not_reached: true,
   lost: true,
+  stopped_by_member: true,
   failed: true,
-  too_large: true,
+  too_large: false,
   timed_out: true,
   invalid_answer: false,
 } as const satisfies Record<ComputerGap["type"], boolean>;
@@ -927,6 +1010,9 @@ const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
 export type CompletionSession = KeptComputer & {
   /** The computer stopped serving this request. */
   stop: (gap: ComputerGap) => void;
+  /** The computer took a run of this request, whatever comes of it. */
+  began: () => void;
+  hasBegun: () => boolean;
   /** One call finished, with where it ran. */
   record: (execution: AIExecutionRecord) => void;
   /** Where the request's calls ran so far; null before any call. */
@@ -935,13 +1021,24 @@ export type CompletionSession = KeptComputer & {
   executions: () => readonly AIExecutionRecord[];
 };
 
-export const createCompletionSession = (): CompletionSession => {
+type CompletionSessionOptions = {
+  /**
+   * Whether a computer found full is what the request keeps, or each call
+   * asks again until one is chosen.
+   */
+  whenFull?: "keep" | "ask-again";
+};
+
+export const createCompletionSession = ({
+  whenFull = "keep",
+}: CompletionSessionOptions = {}): CompletionSession => {
   // Read after each await: another call of the request may stop the
   // computer while this one waits for the choice.
   const state: {
     chosen: Promise<ComputerSide> | null;
     stopped: ComputerGap | null;
-  } = { chosen: null, stopped: null };
+    began: boolean;
+  } = { chosen: null, stopped: null, began: false };
   const executions: AIExecutionRecord[] = [];
   const stopped = (): ComputerSide | null =>
     state.stopped === null ? null : { type: "gap", gap: state.stopped };
@@ -953,11 +1050,22 @@ export const createCompletionSession = (): CompletionSession => {
       }
       state.chosen ??= choose();
       const chosen = await state.chosen;
+      if (
+        whenFull === "ask-again" &&
+        chosen.type === "gap" &&
+        chosen.gap.type === "busy"
+      ) {
+        state.chosen = null;
+      }
       return stopped() ?? chosen;
     },
     stop: (gap) => {
       state.stopped ??= gap;
     },
+    began: () => {
+      state.began = true;
+    },
+    hasBegun: () => state.began,
     record: (execution) => {
       executions.push(execution);
     },
@@ -1086,7 +1194,10 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
   const { computer } = place;
   const jsonSchema = toTanStackValibotSchema(options.outputSchema)[
     "~standard"
-  ].jsonSchema.input({ target: "draft-07" });
+  ].jsonSchema.input({
+    target: "draft-07",
+  });
+  const onComputer = await askedOfComputer(options);
   type Attempt =
     | { type: "valid"; object: v.InferOutput<TSchema>; runId: string }
     | { type: "invalid"; text: string; problem: string }
@@ -1094,7 +1205,7 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
   const attempt = async (messages: ModelMessage[]): Promise<Attempt> => {
     const answered = await runOnDesktopWithRecord({
       deps,
-      options: { ...options, messages },
+      options: { ...onComputer, messages },
       computer,
       outputSchema: jsonSchema,
       budget,
@@ -1123,7 +1234,7 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
             .join("; ")}).`,
         };
   };
-  const asked = completionMessages(options);
+  const asked = onComputer.messages;
   const first = await attempt(asked);
   // One repair turn on the same computer, told what did not match.
   const settled =
@@ -1148,10 +1259,12 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
       };
     case "gap":
       stopOnGap(deps, settled.gap);
-      return await withoutComputer(placeWithoutComputer(settled.gap, cloud));
+      return await withoutComputer(
+        await afterComputer(deps, settled.gap, cloud),
+      );
     case "invalid":
       return await withoutComputer(
-        placeWithoutComputer({ type: "invalid_answer" }, cloud),
+        await afterComputer(deps, { type: "invalid_answer" }, cloud),
       );
     default:
       settled satisfies never;
@@ -1163,19 +1276,21 @@ type RecordedAnswer =
   | { type: "answer"; result: DesktopResult<string> }
   | { type: "gap"; gap: ComputerGap };
 
+type RunOnDesktopOptions = {
+  deps: CustomerCompletionDeps;
+  options: OwnedOptions;
+  computer: MemberComputer;
+  outputSchema: Readonly<Record<string, unknown>> | null;
+  budget: ReturnType<typeof completionBudget>;
+};
+
 const runOnDesktopWithRecord = async ({
   deps,
   options,
   computer,
   outputSchema,
   budget,
-}: {
-  deps: CustomerCompletionDeps;
-  options: OwnedOptions;
-  computer: MemberComputer;
-  outputSchema: Readonly<Record<string, unknown>> | null;
-  budget: ReturnType<typeof completionBudget>;
-}): Promise<RecordedAnswer> => {
+}: RunOnDesktopOptions): Promise<RecordedAnswer> => {
   const { admission } = options;
   const progress: RunProgress = { state: null };
   if (admission.userId === null) {
@@ -1190,8 +1305,26 @@ const runOnDesktopWithRecord = async ({
   if (callerAborted()) {
     throw new CompletionCancelledError();
   }
-  const timeoutMs = Math.floor(budget.desktopDeadline - deps.now());
-  if (timeoutMs <= 0 || !budget.canStartDesktop()) {
+  const timeLeft = () =>
+    budget.canStartDesktop()
+      ? Math.floor(budget.desktopDeadline - deps.now())
+      : 0;
+  const { beforeRun } = deps;
+  if (beforeRun !== undefined) {
+    const deadlineMs = timeLeft();
+    const stopped =
+      deadlineMs <= 0
+        ? Result.ok(null)
+        : await withGenerationDeadline({ deadlineMs }, async () => beforeRun());
+    if (Result.isError(stopped)) {
+      throw stopped.error;
+    }
+    if (stopped.value !== null) {
+      return gapAnswer(stopped.value);
+    }
+  }
+  const timeoutMs = timeLeft();
+  if (timeoutMs <= 0) {
     return gapAnswer({ type: "timed_out" });
   }
   // The run stops itself at the desktop deadline. The bound past it is for a

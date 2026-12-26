@@ -16,6 +16,7 @@ import {
   isDisabledControl,
   pressWhenEnabled,
 } from "@/__fixtures__/disabled-control";
+import { personContact } from "@/__fixtures__/person-contact";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
 
@@ -25,6 +26,8 @@ const originalFetch = globalThis.fetch;
 type PendingPost = {
   url: string;
   body: Record<string, unknown>;
+  /** The version the save was made against; every save names one. */
+  expectedUpdatedAt: string;
   response: ReturnType<typeof Promise.withResolvers<Response>>;
 };
 const posts: PendingPost[] = [];
@@ -55,11 +58,11 @@ globalThis.fetch = Object.assign(
       throw new Error(`Unexpected request: ${request.method} ${request.url}`);
     }
     const response = Promise.withResolvers<Response>();
-    posts.push({
-      url: request.url,
-      body: v.parse(v.record(v.string(), v.unknown()), await request.json()),
-      response,
-    });
+    const { expectedUpdatedAt, ...body } = v.parse(
+      v.objectWithRest({ expectedUpdatedAt: v.string() }, v.unknown()),
+      await request.json(),
+    );
+    posts.push({ url: request.url, body, expectedUpdatedAt, response });
     return await response.promise;
   },
   { preconnect: () => undefined },
@@ -105,55 +108,22 @@ const ORGANIZATION = toSafeId<"organization">("contact-editor-org");
 const A = toSafeId<"contact">("00000000-0000-4000-8000-000000000001");
 const B = toSafeId<"contact">("00000000-0000-4000-8000-000000000002");
 
+const SAVED = { id: A, updatedAt: "2026-01-02T00:00:00.000Z" };
+const savedAnswer = () => Response.json(SAVED);
+/** The API's answer to a save against a version that is no longer the last. */
+const changedAnswer = () =>
+  Response.json(
+    { code: "version_conflict", message: "Contact changed since it was read" },
+    { status: 409 },
+  );
+
 const contact = (id: typeof A, notes: string | null) =>
-  ({
+  personContact({
     id,
     organizationId: ORGANIZATION,
-    type: "person",
     displayName: id === A ? "Contact A" : "Contact B",
-    prefix: null,
-    firstName: null,
-    middleName: null,
-    lastName: null,
-    suffix: null,
-    organizationName: null,
     notes,
-    emails: [],
-    phones: [],
-    addresses: null,
-    tags: null,
-    metadata: { version: 1, dataBoxes: [], customFields: [] },
-    color: null,
-    registrationNumber: null,
-    taxId: null,
-    vatId: null,
-    vatPayer: null,
-    invoiceLanguage: null,
-    timeBillingFormat: "categories",
-    bankAccounts: null,
-    billingAddress: null,
-    defaultHourlyRate: null,
-    currency: null,
-    paymentTermDays: null,
-    originatingAttorneyId: null,
-    responsibleAttorneyId: null,
-    originatingAttorney: null,
-    responsibleAttorney: null,
-    dateOfBirth: null,
-    nationalityCodes: [],
-    sanctionsMonitoringMode: "included",
-    externalSource: null,
-    externalId: null,
-    externalChangeKey: null,
-    importedAt: null,
-    createdBy: null,
-    createdAt: "2026-01-01T00:00:00Z",
-    updatedAt: "2026-01-01T00:00:00Z",
-    clientMatterCount: 0,
-    clientMatters: [],
-    partyCount: 0,
-    partyMatters: [],
-  }) satisfies ContactData;
+  });
 
 afterEach(() => {
   testing.cleanup();
@@ -271,9 +241,7 @@ test("VAT payer selection submits the nullable contact field", async () => {
 
   const update = await nextPost();
   expect(update.body).toEqual({ vatPayer: true });
-  await testing.act(async () =>
-    update.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => update.response.resolve(savedAnswer()));
   view.unmount();
   client.clear();
 });
@@ -377,7 +345,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
   };
   heldContactReads.set(A, held);
   await testing.act(async () => {
-    first.response.resolve(Response.json({ id: A }));
+    first.response.resolve(savedAnswer());
     await held.requested.promise;
   });
   expectPending();
@@ -395,7 +363,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
   expect(second.body).toEqual({ defaultHourlyRate: 100 });
   serverContacts.set(A, original);
   await testing.act(async () => {
-    second.response.resolve(Response.json({ id: A }));
+    second.response.resolve(savedAnswer());
   });
   await testing.waitFor(() =>
     expect(button("Hourly rate 1.00").getAttribute("aria-disabled")).toBeNull(),
@@ -420,9 +388,7 @@ test("ordinary page unmount commits an active hourly-rate draft", async () => {
   view.unmount();
   const post = await nextPost();
   expect(post.body).toEqual({ defaultHourlyRate: 15_050 });
-  await testing.act(async () =>
-    post.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => post.response.resolve(savedAnswer()));
   client.clear();
 });
 
@@ -632,7 +598,7 @@ test.each(["Call after the filing deadline", ""])(
     expect(retry.url).toBe(first.url);
     serverContacts.set(A, contact(A, draft === "" ? null : draft));
     await testing.act(async () => {
-      retry.response.resolve(Response.json({ success: true }));
+      retry.response.resolve(savedAnswer());
     });
     await testing.waitFor(() => expect(client.isMutating()).toBe(0));
     view.unmount();
@@ -669,9 +635,7 @@ test("a same-contact refetch preserves an active notes draft", async () => {
   const post = await nextPost();
   expect(post.body).toEqual({ notes: "active draft" });
   view.unmount();
-  await testing.act(async () =>
-    post.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => post.response.resolve(savedAnswer()));
   client.clear();
 });
 
@@ -760,7 +724,7 @@ test("contact drafts belong to the current route identity", async () => {
         } finally {
           view.unmount();
           for (const post of posts) {
-            post.response.resolve(Response.json({ id: A }));
+            post.response.resolve(savedAnswer());
           }
           await testing.waitFor(() => expect(client.isMutating()).toBe(0));
           client.clear();
@@ -772,85 +736,79 @@ test("contact drafts belong to the current route identity", async () => {
   );
 });
 
-test.each(["communication-first", "custom-fields-first"])(
-  "section saves submit only owned metadata: %s",
-  async (order) => {
-    const client = createClient();
-    const cached = contact(A, null);
-    client.setQueryData(contactsKeys.byId(ORGANIZATION, A), cached);
-    client.setQueryData(contactsKeys.lists(ORGANIZATION), []);
-    const { view } = await mountPage(
-      () => (
-        <>
-          <ContactCommunicationEditor contact={cached} />
-          <ContactCustomFieldsEditor contact={cached} />
-        </>
-      ),
-      client,
-    );
-    await openDataBoxForm(view);
-    testing.fireEvent.change(
-      view.getByPlaceholderText(
-        messages.contacts.communication.dataBoxPlaceholder,
-      ),
-      {
-        target: { value: "abc1234" },
-      },
-    );
-    testing.fireEvent.click(
-      view.getByRole("button", {
-        name: messages.contacts.communication.addDataBox,
-      }),
-    );
-    const communication = await nextPost();
-    testing.fireEvent.click(
-      view.getByRole("button", {
-        name: messages.contacts.customFields.addField,
-      }),
-    );
-    testing.fireEvent.change(
-      view.getByPlaceholderText(
-        messages.contacts.customFields.labelPlaceholder,
-      ),
-      {
-        target: { value: "Reference" },
-      },
-    );
-    testing.fireEvent.change(view.getByPlaceholderText(messages.common.value), {
-      target: { value: "42" },
-    });
-    testing.fireEvent.click(
-      view.getByRole("button", {
-        name: messages.contacts.customFields.addField,
-      }),
-    );
-    const custom = await nextPost(1);
-    expect(communication.body).toEqual({
-      metadata: { dataBoxes: [{ id: "abc1234", isPrimary: true }] },
-    });
-    expect(custom.body).toEqual({
-      metadata: {
-        customFields: [
-          { id: expect.any(String), label: "Reference", value: "42" },
-        ],
-      },
-    });
-    for (const post of order === "communication-first"
-      ? [communication, custom]
-      : [custom, communication]) {
-      await testing.act(async () =>
-        post.response.resolve(Response.json({ id: A })),
-      );
-      expect(
-        client.getQueryState(contactsKeys.byId(ORGANIZATION, A))?.isInvalidated,
-      ).toBe(true);
-      expect(
-        client.getQueryState(contactsKeys.lists(ORGANIZATION))?.isInvalidated,
-      ).toBe(true);
-    }
-    client.clear();
-  },
-);
+test("section saves submit only owned metadata, one after another", async () => {
+  const client = createClient();
+  const cached = contact(A, null);
+  client.setQueryData(contactsKeys.byId(ORGANIZATION, A), cached);
+  client.setQueryData(contactsKeys.lists(ORGANIZATION), []);
+  const { view } = await mountPage(
+    () => (
+      <>
+        <ContactCommunicationEditor contact={cached} />
+        <ContactCustomFieldsEditor contact={cached} />
+      </>
+    ),
+    client,
+  );
+  await openDataBoxForm(view);
+  testing.fireEvent.change(
+    view.getByPlaceholderText(
+      messages.contacts.communication.dataBoxPlaceholder,
+    ),
+    {
+      target: { value: "abc1234" },
+    },
+  );
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: messages.contacts.communication.addDataBox,
+    }),
+  );
+  const communication = await nextPost();
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: messages.contacts.customFields.addField,
+    }),
+  );
+  testing.fireEvent.change(
+    view.getByPlaceholderText(messages.contacts.customFields.labelPlaceholder),
+    {
+      target: { value: "Reference" },
+    },
+  );
+  testing.fireEvent.change(view.getByPlaceholderText(messages.common.value), {
+    target: { value: "42" },
+  });
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: messages.contacts.customFields.addField,
+    }),
+  );
+  await testing.waitFor(() => expect(client.isMutating()).toBe(2));
+  expect(posts).toHaveLength(1);
+  expect(communication.body).toEqual({
+    metadata: { dataBoxes: [{ id: "abc1234", isPrimary: true }] },
+  });
+  await testing.act(async () => communication.response.resolve(savedAnswer()));
+  // The second save is made against the version the first one left.
+  const custom = await nextPost(1);
+  expect(custom.expectedUpdatedAt).toBe(SAVED.updatedAt);
+  expect(custom.body).toEqual({
+    metadata: {
+      customFields: [
+        { id: expect.any(String), label: "Reference", value: "42" },
+      ],
+    },
+  });
+  await settlePosts(client);
+  for (const key of [
+    contactsKeys.byId(ORGANIZATION, A),
+    contactsKeys.lists(ORGANIZATION),
+  ]) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  }
+  client.clear();
+});
 
 test("section removals and field edits keep sibling metadata out of requests", async () => {
   const client = createClient();
@@ -874,9 +832,7 @@ test("section removals and field edits keep sibling metadata out of requests", a
   testing.fireEvent.click(view.getByRole("button", { name: "Remove abc1234" }));
   const communication = await nextPost();
   expect(communication.body).toEqual({ metadata: { dataBoxes: [] } });
-  await testing.act(async () =>
-    communication.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => communication.response.resolve(savedAnswer()));
   await testing.waitFor(() =>
     expect(
       view
@@ -896,9 +852,7 @@ test("section removals and field edits keep sibling metadata out of requests", a
       customFields: [{ id: "reference", label: "Reference", value: "new" }],
     },
   });
-  await testing.act(async () =>
-    update.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => update.response.resolve(savedAnswer()));
   await pressWhenEnabled(() =>
     view.getByRole("button", {
       name: "Remove Reference",
@@ -907,9 +861,7 @@ test("section removals and field edits keep sibling metadata out of requests", a
   const removal = await nextPost(2);
   expect(removal.body).toEqual({ metadata: { customFields: [] } });
   view.unmount();
-  await testing.act(async () =>
-    removal.response.resolve(Response.json({ success: true })),
-  );
+  await testing.act(async () => removal.response.resolve(savedAnswer()));
   client.clear();
 });
 
@@ -932,16 +884,26 @@ test.each([200, 500])(
     for (const key of [...keys, ...untouched]) {
       client.setQueryData(key, { warmed: true });
     }
+    const read = contact(A, null);
+    client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, read);
     const captures: unknown[] = [];
     let successes = 0;
     const SaveButton = () => {
-      const update = useUpdateContact();
+      const update = useUpdateContact({
+        contactId: A,
+        changeShows: "as-notice",
+      });
       return (
         <button
           type="button"
           onClick={() =>
             update.mutate(
-              { organizationId: ORGANIZATION, contactId: A, notes: "saved" },
+              {
+                organizationId: ORGANIZATION,
+                contactId: A,
+                read,
+                notes: "saved",
+              },
               {
                 onSuccess: () => {
                   successes++;
@@ -975,9 +937,7 @@ test.each([200, 500])(
     await testing.act(async () =>
       post.response.resolve(
         Response.json(
-          status === 200
-            ? { success: true }
-            : { message: "contact update unavailable" },
+          status === 200 ? SAVED : { message: "contact update unavailable" },
           { status },
         ),
       ),
@@ -1015,8 +975,12 @@ test.each(workspaceProjectionCases)(
     const client = createClient();
     const key = [...workspacesKeys.all, "warmed-matter"];
     client.setQueryData(key, { warmed: true });
+    const read = contact(A, null);
     const Save = () => {
-      const update = useUpdateContact();
+      const update = useUpdateContact({
+        contactId: A,
+        changeShows: "as-notice",
+      });
       return (
         <button
           type="button"
@@ -1024,6 +988,7 @@ test.each(workspaceProjectionCases)(
             update.mutate({
               organizationId: ORGANIZATION,
               contactId: A,
+              read,
               ...patch,
             })
           }
@@ -1038,9 +1003,7 @@ test.each(workspaceProjectionCases)(
     expect(post.body).toEqual(patch);
     view.unmount();
     const mutation = client.getMutationCache().getAll().at(0);
-    await testing.act(async () =>
-      post.response.resolve(Response.json({ success: true })),
-    );
+    await testing.act(async () => post.response.resolve(savedAnswer()));
     await testing.waitFor(() => expect(mutation?.state.status).toBe("success"));
     expect(client.getQueryState(key)?.isInvalidated).toBe(refreshWorkspaces);
     client.clear();
@@ -1118,12 +1081,15 @@ const dirtyPage = (view: ReturnType<typeof testing.render>) => {
   expect(document.activeElement).toBe(view.getByDisplayValue("Edited Alice"));
 };
 const settlePosts = async (client: Client) => {
-  await testing.act(async () => {
-    for (const post of posts) {
-      post.response.resolve(Response.json({ id: A }));
-    }
+  // Saves of one contact go out one after another.
+  await testing.waitFor(async () => {
+    await testing.act(async () => {
+      for (const post of posts) {
+        post.response.resolve(savedAnswer());
+      }
+    });
+    expect(client.isMutating()).toBe(0);
   });
-  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
 };
 test.each(["untouched", "year", "clear", "reverted", "nationality"])(
   "personal details only submit local edits after a refresh (%s)",
@@ -1341,7 +1307,11 @@ test.each(["link", "history"])(
       "textContent",
       expect.stringContaining(messages.common.selectDate),
     );
-    await testing.waitFor(() => expect(posts).toHaveLength(3));
+    await testing.waitFor(() => expect(client.isMutating()).toBe(3));
+    // The new focus closed the field; an untouched one saves nothing either.
+    testing.fireEvent.blur(openNotes(view));
+    await settlePosts(client);
+    expect(posts).toHaveLength(3);
     expect(posts.map(({ url }) => url.split("/").at(-1))).toEqual([A, A, A]);
     expect(posts.map(({ body }) => body)).toEqual(
       expect.arrayContaining([
@@ -1352,10 +1322,6 @@ test.each(["link", "history"])(
         },
       ]),
     );
-    // The new focus closed the field; an untouched one saves nothing either.
-    testing.fireEvent.blur(openNotes(view));
-    expect(posts).toHaveLength(3);
-    await settlePosts(client);
     if (navigation === "history") {
       await testing.act(async () => appRouter.history.back());
       await testing.waitFor(() =>
@@ -1394,8 +1360,8 @@ test("same-contact router invalidation preserves every active draft", async () =
   );
   expect(view.getByDisplayValue("Edited Alice")).toBe(row);
   view.unmount();
-  await testing.waitFor(() => expect(posts).toHaveLength(3));
   await settlePosts(client);
+  expect(posts).toHaveLength(3);
   client.clear();
 });
 test("two quick data-box additions build on refreshed detail while lists refetch", async () => {
@@ -1442,7 +1408,7 @@ test("two quick data-box additions build on refreshed detail while lists refetch
   } satisfies ContactData;
   serverContacts.set(A, refreshed);
   await testing.act(async () => {
-    first.response.resolve(Response.json({ id: A }));
+    first.response.resolve(savedAnswer());
     await detailRead.requested.promise;
   });
   expect(client.isMutating()).toBe(1);
@@ -1480,7 +1446,7 @@ test("two quick data-box additions build on refreshed detail while lists refetch
   });
   view.unmount();
   await testing.act(async () => {
-    second.response.resolve(Response.json({ id: A }));
+    second.response.resolve(savedAnswer());
     listResponse.resolve([]);
   });
   await testing.waitFor(() => expect(client.isMutating()).toBe(0));
@@ -1624,7 +1590,7 @@ test("blurred notes and committed rows flush only once when leaving", async () =
   const notes = openNotes(view);
   testing.fireEvent.change(notes, { target: { value: "saved notes" } });
   testing.fireEvent.blur(notes);
-  await testing.waitFor(() => expect(posts).toHaveLength(2));
+  await testing.waitFor(() => expect(client.isMutating()).toBe(2));
   view.unmount();
   await settlePosts(client);
   expect(posts).toHaveLength(2);
@@ -1691,16 +1657,147 @@ test.each(["keepMyText", "takeTheirText"])(
     testing.fireEvent.click(
       view.getByRole("button", { name: messages.clauses[choice] }),
     );
-    expect(view.queryByDisplayValue("Unfinished")).toBeNull();
     if (choice === "keepMyText") {
       expect((await nextPost()).body).toEqual({ lastName: "Unfinished" });
       await settlePosts(client);
     }
+    await testing.waitFor(() =>
+      expect(view.queryByDisplayValue("Unfinished") === null).toBe(true),
+    );
     view.unmount();
     expect(posts).toHaveLength(choice === "keepMyText" ? 1 : 0);
     client.clear();
   },
 );
+
+const NEWER = "2026-01-01T09:00:00.000Z";
+const NEWEST = "2026-01-01T10:00:00.000Z";
+
+/** Alice's page with her first name changed to "Alicia" and being saved,
+ *  while a colleague has saved `theirs` meanwhile. */
+const saveFirstNameOver = async (
+  client: Client,
+  theirs: Partial<ContactData>,
+) => {
+  warmPage(client);
+  const { view } = await mountPage(RealPage, client);
+  const mine = client.getQueryData(contactOptions(ORGANIZATION, A).queryKey);
+  if (!mine) {
+    throw new Error("Expected the open contact");
+  }
+  const theirVersion = { ...mine, updatedAt: NEWER, ...theirs };
+  serverContacts.set(A, theirVersion);
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: `${messages.contacts.fields.firstName} Alice`,
+    }),
+  );
+  const field = view.getByDisplayValue("Alice");
+  testing.fireEvent.change(field, { target: { value: "Alicia" } });
+  testing.fireEvent.blur(field);
+  const first = await nextPost();
+  expect(first.expectedUpdatedAt).toBe(mine.updatedAt);
+  const refuse = async (post: PendingPost) =>
+    await testing.act(async () => post.response.resolve(changedAnswer()));
+  return { view, first, refuse, theirVersion };
+};
+
+test("a change to another field meanwhile is read and the save repeated without asking", async () => {
+  const client = createClient();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { view, first, refuse, theirVersion } = await saveFirstNameOver(
+    client,
+    { lastName: "Colleague" },
+  );
+  await refuse(first);
+  const second = await nextPost(1);
+  expect(second.body).toEqual({ firstName: "Alicia" });
+  expect(second.expectedUpdatedAt).toBe(NEWER);
+  serverContacts.set(A, { ...theirVersion, firstName: "Alicia" });
+  await settlePosts(client);
+  for (const name of [
+    `${messages.contacts.fields.firstName} Alicia`,
+    `${messages.contacts.fields.lastName} Colleague`,
+  ]) {
+    expect(await view.findByRole("button", { name })).toBeDefined();
+  }
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(posts).toHaveLength(2);
+  expect(toast).not.toHaveBeenCalled();
+  view.unmount();
+  client.clear();
+});
+
+test("a change to the saved field meanwhile shows both texts, and once more if it changes again", async () => {
+  const client = createClient();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { view, first, refuse, theirVersion } = await saveFirstNameOver(
+    client,
+    { firstName: "Alexandra" },
+  );
+  await refuse(first);
+  expect((await view.findByRole("alert")).textContent).toContain("Alexandra");
+  expect(view.getByDisplayValue("Alicia")).toBeDefined();
+  expect(posts).toHaveLength(1);
+
+  serverContacts.set(A, {
+    ...theirVersion,
+    firstName: "Alexa",
+    updatedAt: NEWEST,
+  });
+  const keepMine = () =>
+    testing.fireEvent.click(
+      view.getByRole("button", { name: messages.clauses.keepMyText }),
+    );
+  keepMine();
+  const second = await nextPost(1);
+  expect(second.expectedUpdatedAt).toBe(NEWER);
+  await refuse(second);
+  await testing.waitFor(() =>
+    expect(view.getByRole("alert").textContent).not.toContain("Alexandra"),
+  );
+  expect(view.getByDisplayValue("Alicia")).toBeDefined();
+  expect(posts).toHaveLength(2);
+
+  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+  keepMine();
+  const third = await nextPost(2);
+  expect(third.expectedUpdatedAt).toBe(NEWEST);
+  expect(third.body).toEqual({ firstName: "Alicia" });
+  serverContacts.set(A, { ...theirVersion, firstName: "Alicia" });
+  await settlePosts(client);
+  expect(
+    await view.findByRole("button", {
+      name: `${messages.contacts.fields.firstName} Alicia`,
+    }),
+  ).toBeDefined();
+  // The choice stands beside the field; nothing says it a second time.
+  expect(toast).not.toHaveBeenCalled();
+  view.unmount();
+  client.clear();
+});
+
+test("a contact that keeps changing stops the save, says so and keeps the text", async () => {
+  const client = createClient();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { view, first, refuse } = await saveFirstNameOver(client, {});
+  await refuse(first);
+  await refuse(await nextPost(1));
+  await refuse(await nextPost(2));
+  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(posts).toHaveLength(3);
+  expect(await view.findByDisplayValue("Alicia")).toBeDefined();
+  expect(toast).toHaveBeenCalledTimes(1);
+  expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
+    title: messages.contacts.changedMeanwhile,
+  });
+  testing.fireEvent.keyDown(view.getByDisplayValue("Alicia"), {
+    key: "Escape",
+  });
+  view.unmount();
+  expect(posts).toHaveLength(3);
+  client.clear();
+});
 
 const FILLED = {
   notes: "Prefers email",

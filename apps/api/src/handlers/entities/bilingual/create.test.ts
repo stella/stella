@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 import type { Paragraph } from "@stll/docx-core/model";
 import {
   createDocx,
@@ -241,7 +242,7 @@ describe("createBilingualEntity", () => {
     try {
       expect(await slowSource.handler(createContext())).toMatchObject({
         code: 503,
-        response: { code: "service_unavailable" },
+        response: { code: REQUEST_OUT_OF_TIME_CODE },
       });
     } finally {
       clock.mockRestore();

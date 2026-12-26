@@ -213,8 +213,10 @@ const openForm = async (
       </IntlProvider>
     </QueryClientProvider>,
   );
-  const press = async (label: string) =>
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+  const press = async (label: string) => {
+    const button = await screen.findByRole("button", { name: label });
+    await act(async () => fireEvent.click(button));
+  };
   await press(openLabel);
   const formGone = async () =>
     await waitFor(() =>
@@ -241,15 +243,19 @@ const openForm = async (
       await press(openLabel);
     },
     leaveOut: async (line: string) => {
-      fireEvent.mouseDown(
-        screen.getByRole("combobox", { name: new RegExp(line, "u") }),
-        { button: 0 },
+      await act(async () =>
+        fireEvent.mouseDown(
+          screen.getByRole("combobox", { name: new RegExp(line, "u") }),
+          { button: 0 },
+        ),
       );
       const option = await screen.findByRole("option", {
         name: messages.billing.invoices.credit.none,
       });
-      fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
-      fireEvent.click(option);
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+        fireEvent.click(option);
+      });
       await waitFor(() =>
         expect(screen.queryAllByRole("option").length).toBe(0),
       );

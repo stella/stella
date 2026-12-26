@@ -9,16 +9,19 @@ import {
   test,
 } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { CONTACT_FIELDS } from "@stll/docx-engine/binding-sources";
 import type { TemplateStructureError } from "@stll/docx-engine/types";
 
 import type { Transaction } from "@/api/db/root";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DOCX_MAX_ENTRIES } from "@/api/lib/docx-archive";
+import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
@@ -37,6 +40,8 @@ import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-referen
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -95,7 +100,7 @@ const invokePreviewDecisions = async ({
     values: body.values,
     abortSignal,
   });
-const loadOrgAIConfigMock = mock();
+const loadOrgSettingsMock = mock();
 const anonymizeTextFieldsMock = mock();
 /** Empty catalogs, one entry per requested id, like the real loaders. */
 const emptyCatalogsByWorkspace = async ({
@@ -338,8 +343,8 @@ const createContext = ({
       configureTemplateFields: configureTemplateFieldsMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
       decideTemplateConditions: decideTemplateConditionsMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       anonymizeTextFields: anonymizeTextFieldsMock,
       loadAnonymizationAllowlistCanonicalsByWorkspace: emptyCatalogsByWorkspace,
       loadAnonymizationGazetteerEntriesByWorkspace: emptyCatalogsByWorkspace,
@@ -540,8 +545,10 @@ describe("MCP template tools", () => {
     configureTemplateFieldsMock.mockReset();
     templateDecideConditionsLogicMock.mockReset();
     decideTemplateConditionsMock.mockReset();
-    loadOrgAIConfigMock.mockReset();
-    loadOrgAIConfigMock.mockResolvedValue(Result.ok(null));
+    loadOrgSettingsMock.mockReset();
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({ managedAIResidency: "eu" }),
+    );
     anonymizeTextFieldsMock.mockReset();
   });
 
@@ -1734,6 +1741,51 @@ describe("MCP template tools", () => {
     });
   });
 
+  test("fill_template says that the time ran out and how to get what is written", async () => {
+    const refusalWith = async (code: AiFieldError["code"]) => {
+      fillStoredTemplateWithTextStrictMock.mockResolvedValue({
+        templateName: "Lease",
+        fileName: "lease.docx",
+        file: await makeDocxFile(["Written in time."]),
+        text: "Written in time.",
+        unmatchedPlaceholders: [],
+        unusedValues: [],
+        clauseWarnings: [],
+        aiFieldErrors: [
+          {
+            fieldPath: "summary",
+            itemIndex: null,
+            valuePath: "summary",
+            reason: "interrupted",
+            message: "The draft was interrupted.",
+            code,
+          },
+        ],
+        structureErrors: [],
+        conditionDecisions: [],
+      });
+      const result = await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID, values: {} },
+        context: createContext(),
+        toolName: "fill_template",
+      });
+      expect(result.isError).toBe(true);
+      return validationEnvelope(result);
+    };
+    expect(await refusalWith(AI_FAILURE_CODES.deadline_exceeded)).toMatchObject(
+      {
+        message: expect.stringContaining("the time for AI texts ran out"),
+        hint: expect.stringMatching(/^Set completion_mode to allow_partial/u),
+      },
+    );
+    expect(
+      await refusalWith(AI_FAILURE_CODES.local_runner_failed),
+    ).toMatchObject({
+      message: expect.not.stringContaining("ran out"),
+      hint: expect.stringMatching(/^Call list_templates/u),
+    });
+  });
+
   test.each(["failed", "no-backend"] as const)(
     "fill_template refuses a %s undecided AI condition by default with a typed issue",
     async (reason) => {
@@ -1794,34 +1846,36 @@ describe("MCP template tools", () => {
   );
 
   test("preview_template_conditions answers each condition without filling anything", async () => {
-    decideTemplateConditionsMock.mockResolvedValue({
-      conditions: [
-        {
-          path: "is_consumer",
-          label: "Consumer contract",
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: true,
-            probability: 0.94,
-            confidence: 0.88,
+    decideTemplateConditionsMock.mockResolvedValue(
+      Result.ok({
+        conditions: [
+          {
+            path: "is_consumer",
+            label: "Consumer contract",
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: true,
+              probability: 0.94,
+              confidence: 0.88,
+            },
           },
-        },
-        {
-          path: "has_arbitration",
-          label: "has_arbitration",
-          // The no carries the probability of the no, not of the yes.
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: false,
-            probability: 0.96,
-            confidence: 0.92,
+          {
+            path: "has_arbitration",
+            label: "has_arbitration",
+            // The no carries the probability of the no, not of the yes.
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: false,
+              probability: 0.96,
+              confidence: 0.92,
+            },
           },
-        },
-      ],
-      model: "jev-1.13.0",
-    });
+        ],
+        model: "jev-1.13.0",
+      }),
+    );
 
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,
@@ -1877,7 +1931,7 @@ describe("MCP template tools", () => {
         }),
       }),
     );
-    expect(loadOrgAIConfigMock).toHaveBeenCalledWith({
+    expect(loadOrgSettingsMock).toHaveBeenCalledWith({
       organizationId: toSafeId<"organization">("org_1"),
       userId: toSafeId<"user">("user_1"),
     });
@@ -1958,30 +2012,40 @@ describe("MCP template tools", () => {
       error: { code: "permission_denied" },
     });
     expect(templateDecideConditionsLogicMock).not.toHaveBeenCalled();
-    expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
   });
 
   test("preview_template_conditions stops when organization AI configuration cannot be read", async () => {
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,
     );
-    loadOrgAIConfigMock.mockResolvedValue(
-      Result.err(
-        new HandlerError({
-          status: 503,
-          code: "internal_error",
-          message: "Organization AI configuration unavailable",
-        }),
-      ),
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      }),
     );
+    const context = createContext();
+    if (context.testDependencies !== undefined) {
+      context.testDependencies.completionDeps = () => ({
+        ...cloudOnlyCompletionDeps(),
+        readCloud: () => ({
+          type: "no_model",
+          refusal: new HandlerError({
+            status: 503,
+            code: "internal_error",
+            message: "Organization AI configuration unavailable",
+          }),
+        }),
+      });
+    }
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID, values: {} },
-      context: createContext(),
+      context,
       toolName: "preview_template_conditions",
     });
     expect(result.isError).toBe(true);
     expect(validationEnvelope(result)).toMatchObject({
-      code: "internal_error",
+      code: "permission_denied",
     });
     expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
   });
@@ -2018,7 +2082,7 @@ describe("MCP template tools", () => {
         toolName: "preview_template_conditions",
       });
       expect(result.isError).not.toBe(true);
-      expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+      expect(loadOrgSettingsMock).not.toHaveBeenCalled();
       expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
     },
   );
@@ -2067,6 +2131,11 @@ describe("MCP template tools", () => {
             label: "Broken",
             decision: { state: "undecided", reason: "failed" },
           },
+          {
+            path: "later",
+            label: "Later",
+            decision: { state: "undecided", reason: "at-generation" },
+          },
         ],
         model: null,
       }),
@@ -2099,6 +2168,12 @@ describe("MCP template tools", () => {
           label: "Broken",
           state: "undecided",
           reason: "failed",
+        },
+        {
+          path: "later",
+          label: "Later",
+          state: "undecided",
+          reason: "at_generation",
         },
       ],
       model: null,

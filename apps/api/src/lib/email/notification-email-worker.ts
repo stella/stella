@@ -150,9 +150,12 @@ export type NotificationEmailResult =
       outcome: Exclude<EmailSendOutcome, { type: "skipped" }>;
     }
   /** The mail service may have taken it, so it is not sent again. */
-  | { status: "uncertain"; error: unknown }
-  /** The mail service did not take it; a later attempt sends it. */
-  | { status: "refused"; error: unknown };
+  | { status: "uncertain"; error: unknown };
+
+/** The mail service did not take the email; a later attempt sends it. */
+class NotificationEmailRefusedError extends TaggedError(
+  "NotificationEmailRefusedError",
+)<{ message: string; cause: unknown }> {}
 
 const notificationIdSchema = v.pipe(v.string(), v.uuid());
 
@@ -171,31 +174,31 @@ const notificationIdSchema = v.pipe(v.string(), v.uuid());
 export const deliverNotificationEmail = async (
   data: NotificationEmailJobData,
   deps: NotificationEmailDeps,
-): Promise<NotificationEmailResult> => {
+): Promise<Result<NotificationEmailResult, NotificationEmailRefusedError>> => {
   const parsedId = v.safeParse(notificationIdSchema, data.notificationId);
   if (!parsedId.success) {
-    return { status: "skipped", reason: "invalid_job" };
+    return Result.ok({ status: "skipped", reason: "invalid_job" });
   }
   const notificationId = brandPersistedNotificationId(parsedId.output);
   const recipient = await deps.readRecipient(notificationId);
   if (recipient === null) {
-    return { status: "skipped", reason: "not_found" };
+    return Result.ok({ status: "skipped", reason: "not_found" });
   }
   const visible = await deps.readAsRecipient(recipient, notificationId);
   if (visible === null) {
-    return { status: "skipped", reason: "not_unread" };
+    return Result.ok({ status: "skipped", reason: "not_unread" });
   }
   if (!isNotificationEmailKind(visible.kind)) {
-    return { status: "skipped", reason: "not_emailed" };
+    return Result.ok({ status: "skipped", reason: "not_emailed" });
   }
   const account = await deps.readAccount(recipient.userId);
   if (account === undefined) {
-    return { status: "skipped", reason: "no_account" };
+    return Result.ok({ status: "skipped", reason: "no_account" });
   }
   // An address nobody proved is theirs never receives what a notification
   // is about.
   if (!account.emailVerified) {
-    return { status: "skipped", reason: "unverified" };
+    return Result.ok({ status: "skipped", reason: "unverified" });
   }
   if (
     !notificationChannelEnabled(
@@ -204,11 +207,11 @@ export const deliverNotificationEmail = async (
       NOTIFICATION_CHANNEL.EMAIL,
     )
   ) {
-    return { status: "skipped", reason: "turned_off" };
+    return Result.ok({ status: "skipped", reason: "turned_off" });
   }
   const appUrl = deps.appUrl(visible);
   if (appUrl === null) {
-    return { status: "skipped", reason: "unreadable" };
+    return Result.ok({ status: "skipped", reason: "unreadable" });
   }
   const links = deps.unsubscribeLinks(recipient.userId, visible.kind);
   const email: NotificationEmail = {
@@ -221,7 +224,7 @@ export const deliverNotificationEmail = async (
     details: visible.details,
   };
   if (!(await deps.claim(recipient, notificationId))) {
-    return { status: "skipped", reason: "not_claimed" };
+    return Result.ok({ status: "skipped", reason: "not_claimed" });
   }
   const sent = await Result.tryPromise({
     try: async () => await deps.sendEmail(email),
@@ -229,21 +232,23 @@ export const deliverNotificationEmail = async (
   });
   if (Result.isError(sent)) {
     if (!emailWasNotAccepted(sent.error)) {
-      return { status: "uncertain", error: sent.error };
+      return Result.ok({ status: "uncertain", error: sent.error });
     }
     await deps.release(notificationId);
-    return { status: "refused", error: sent.error };
+    return Result.err(
+      new NotificationEmailRefusedError({
+        message: "The mail service did not take the email",
+        cause: sent.error,
+      }),
+    );
   }
   const outcome = sent.value;
-  return outcome.type === "skipped"
-    ? { status: "skipped", reason: "suppressed" }
-    : { status: "sent", outcome };
+  return Result.ok(
+    outcome.type === "skipped"
+      ? { status: "skipped", reason: "suppressed" }
+      : { status: "sent", outcome },
+  );
 };
-
-/** The mail service did not take an email; the queue tries again. */
-class NotificationEmailRefusedError extends TaggedError(
-  "NotificationEmailRefusedError",
-)<{ message: string; cause: unknown }> {}
 
 class NotificationEmailUnreadableError extends TaggedError(
   "NotificationEmailUnreadableError",
@@ -428,6 +433,35 @@ export const createNotificationEmailDeps = (
   sendEmail,
 });
 
+/** One job of the queue: rejecting is what makes it back off and try again. */
+export const runNotificationEmailJob = async (
+  data: NotificationEmailJobData,
+  deps: NotificationEmailDeps,
+): Promise<void> => {
+  const delivered = await deliverNotificationEmail(data, deps);
+  if (Result.isError(delivered)) {
+    await Promise.reject(delivered.error);
+    return;
+  }
+  const result = delivered.value;
+  const ctx = {
+    entityId: data.notificationId,
+    queue: NOTIFICATION_EMAIL_QUEUE_NAME,
+  };
+  if (result.status === "uncertain") {
+    observeFailure(result.error, { sink: UNCERTAIN_SINK, ctx });
+    return;
+  }
+  if (result.status === "skipped" && result.reason === "unreadable") {
+    observeFailure(
+      new NotificationEmailUnreadableError({
+        message: "A notification to email points at nothing it can open",
+      }),
+      { sink: FAILED_SINK, ctx },
+    );
+  }
+};
+
 /**
  * The worker that sends notification emails. It starts with every API host
  * so the queue always drains; while email is not configured nothing is
@@ -447,40 +481,8 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
   const worker = new BullMqWorker<NotificationEmailJobData>(
     NOTIFICATION_EMAIL_QUEUE_NAME,
     async (job) => {
-      if (deps === null) {
-        return;
-      }
-      const result = await deliverNotificationEmail(job.data, deps);
-      if (result.status === "refused") {
-        // Failing the job is what makes the queue back off and try again.
-        throw new NotificationEmailRefusedError({
-          message: "The mail service did not take the email",
-          cause: result.error,
-        });
-      }
-      if (result.status === "uncertain") {
-        observeFailure(result.error, {
-          sink: UNCERTAIN_SINK,
-          ctx: {
-            entityId: job.data.notificationId,
-            queue: NOTIFICATION_EMAIL_QUEUE_NAME,
-          },
-        });
-        return;
-      }
-      if (result.status === "skipped" && result.reason === "unreadable") {
-        observeFailure(
-          new NotificationEmailUnreadableError({
-            message: "A notification to email points at nothing it can open",
-          }),
-          {
-            sink: FAILED_SINK,
-            ctx: {
-              entityId: job.data.notificationId,
-              queue: NOTIFICATION_EMAIL_QUEUE_NAME,
-            },
-          },
-        );
+      if (deps !== null) {
+        await runNotificationEmailJob(job.data, deps);
       }
     },
     {

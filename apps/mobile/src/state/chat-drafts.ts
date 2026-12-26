@@ -93,8 +93,6 @@ export const createChatDrafts = (storage: DraftStorage) => {
     const scratchKey = JSON.stringify([scratch.owner, scratch.slot]);
     let destination = fresh ? scratch : savedThread;
     let loadedAs = 0;
-    const mayWriteScratch = () =>
-      (scratchHolders.get(scratchKey) ?? 0) <= loadedAs;
     const current = () => active.get(owner)?.get(slot);
     const subscribe = (listener: () => void) => {
       if (ended.has(owner)) {
@@ -132,7 +130,7 @@ export const createChatDrafts = (storage: DraftStorage) => {
           );
           drafts.subscribe(() => {
             if (current() === created) {
-              save(created);
+              save(created, "edit");
             }
           });
           publish(created, {
@@ -175,16 +173,23 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
 
     let newest = 0;
-    const save = (entry: Slot, clear?: Destination) => {
+    const save = (entry: Slot, event: "edit" | "accepted") => {
+      if (event === "accepted") {
+        if (destination === savedThread) {
+          return;
+        }
+        destination = savedThread;
+      }
       const previous = entry.snapshot;
       if (!previous || previous.storage === "unreadable") {
         return;
       }
       const version = ++newest;
-      const writeTo =
-        destination === scratch && !mayWriteScratch()
-          ? savedThread
-          : destination;
+      // Reserve the destination before queuing I/O. Only the current holder
+      // can retire a scratch draft, even while its write is still pending.
+      const holder = scratchHolders.get(scratchKey) ?? loadedAs;
+      const clearScratch = event === "accepted" && holder === loadedAs;
+      const writeTo = holder > loadedAs ? savedThread : destination;
       const {
         active: { text },
         pending,
@@ -193,19 +198,19 @@ export const createChatDrafts = (storage: DraftStorage) => {
         .map((draft) => draft.text)
         .filter((message) => message !== "");
       const content = waiting.length === 0 ? text : { text, pending: waiting };
-      if (clear || (writeTo === scratch && content === "")) {
+      if (clearScratch || (writeTo === scratch && content === "")) {
         scratchHolders.delete(scratchKey);
       } else if (writeTo === scratch) {
         scratchHolders.set(scratchKey, loadedAs);
       }
       schedule(async () => {
-        if (ended.has(owner) || (version !== newest && !clear)) {
+        if (ended.has(owner) || (version !== newest && !clearScratch)) {
           return;
         }
         const saved = await Result.tryPromise(async () => {
           await storage.write(writeTo, content);
-          if (clear) {
-            await storage.write(clear, "");
+          if (clearScratch) {
+            await storage.write(scratch, "");
           }
         });
         if (current() !== entry || version !== newest) {
@@ -220,11 +225,8 @@ export const createChatDrafts = (storage: DraftStorage) => {
 
     const accepted = () => {
       const entry = current();
-      if (entry && destination !== savedThread) {
-        destination = savedThread;
-        // Text another conversation put there since is not this one's to clear.
-        const holder = scratchHolders.get(scratchKey) ?? loadedAs;
-        save(entry, holder === loadedAs ? scratch : undefined);
+      if (entry) {
+        save(entry, "accepted");
       }
     };
     return { subscribe, snapshot: () => current()?.snapshot };

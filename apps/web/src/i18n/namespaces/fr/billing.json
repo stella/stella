@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Sélectionnez une devise pour définir un taux horaire.",
       "title": "Données de facturation"
     },
+    "changedMeanwhile": "Cette information a changé pendant votre modification ; votre version n’a donc pas été enregistrée. Vérifiez ce que la page affiche maintenant et réessayez.",
     "columns": {
       "phone": "Téléphone"
     },

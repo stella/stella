@@ -80,7 +80,7 @@ const createManualClock = () => {
 type Page = {
   request: Request;
   /** Ends the page's loaders and answers with a document. */
-  finish: () => void;
+  finish: (stream?: ReadableStream<Uint8Array>) => void;
   /** Ends the page's loaders with a failure. */
   fail: (error: unknown) => void;
 };
@@ -115,9 +115,9 @@ const renderPage = async (request: Request): Promise<Response> => {
   const renderIndex = pages.length;
   pages.push({
     request,
-    finish: () =>
+    finish: (stream) =>
       done.resolve(
-        new Response(pageBody({ cutsBody, noBody }), {
+        new Response(stream ?? pageBody({ cutsBody, noBody }), {
           status,
           headers: {
             "Content-Type": "text/html; charset=utf-8",
@@ -313,6 +313,41 @@ afterEach(() => {
 });
 
 describe("render admission in the server entry", () => {
+  test("a non-cacheable law page delivers its shell before the last rows arrive", async () => {
+    const { serverFetch } = setup();
+    const response = serverFetch(anonymousDocument("/law/cases?country=cze"));
+    await flush();
+    expect(pages).toHaveLength(1);
+    const shell = "<html><body><main>Cases";
+    const rows = "<p>Decision</p></main></body></html>";
+    const encoder = new TextEncoder();
+    const release = Promise.withResolvers<undefined>();
+    pages[0]?.finish(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(encoder.encode(shell));
+          await release.promise;
+          controller.enqueue(encoder.encode(rows));
+          controller.close();
+        },
+      }),
+    );
+    const reader = (await response).body?.getReader();
+    try {
+      expect(await reader?.read()).toEqual({
+        done: false,
+        value: encoder.encode(shell),
+      });
+    } finally {
+      release.resolve(undefined);
+    }
+    expect(await reader?.read()).toEqual({
+      done: false,
+      value: encoder.encode(rows),
+    });
+    expect((await reader?.read())?.done).toBe(true);
+  });
+
   test("bound renders run, a bounded queue waits, and the rest are refused at once without rendering", async () => {
     const { admission, clock, refusalLines, serverFetch, settleEverything } =
       setup();

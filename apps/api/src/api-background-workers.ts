@@ -6,6 +6,7 @@ import { SHAREPOINT_LINKED_WRITE_GATE } from "@/api/handlers/sharepoint/sync/age
 import { initSharepointWriteRunWorker } from "@/api/handlers/sharepoint/write-runs/run-queue";
 import { initAccountDeletionCleanupWorker } from "@/api/lib/account-deletion-cleanup-queue";
 import { createAccountExportWorker } from "@/api/lib/account-export/queue";
+import { initLawSuggestionWorker } from "@/api/lib/agent-skills/law-suggestion-queue";
 import { createBilingualRunWorker } from "@/api/lib/bilingual/run-queue";
 import { createBullMqWorkerHost } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerHostMode } from "@/api/lib/bullmq-queue";
@@ -50,6 +51,7 @@ export const initApiBackgroundWorkers = async (mode: BullMqWorkerHostMode) => {
     initEntityDeletionCleanupWorker,
     initFlowRunWorker,
     initFactExtractionRunWorker,
+    initLawSuggestionWorker,
     initListVerificationRunWorker,
     initNotificationEmailWorker,
     initPushDeliveryWorker,

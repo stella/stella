@@ -72,7 +72,10 @@ const OwnerFacts = ({
 
 const OwnerPickers = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
-  const updateContact = useUpdateContact();
+  const updateContact = useUpdateContact({
+    contactId: contact.id,
+    changeShows: "as-notice",
+  });
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -97,6 +100,7 @@ const OwnerPickers = ({ contact }: { contact: ContactData }) => {
     updateContact.mutate({
       organizationId: contact.organizationId,
       contactId: contact.id,
+      read: contact,
       ...contactOwnerPatch(field, nextValue),
     });
   };

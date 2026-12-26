@@ -53,6 +53,7 @@
       "passportNumber": "Passi number",
       "person": "Isik",
       "phoneNumber": "Telefoninumber",
+      "referenceNumber": "Viitenumber",
       "registrationNumber": "Registrikood",
       "socialSecurityNumber": "Sotsiaalkindlustuse number",
       "taxIdentificationNumber": "Maksukohustuslase number"
