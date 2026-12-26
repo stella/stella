@@ -79,7 +79,7 @@ test("an unmatched public path keeps its not-found page after hydration", async 
   });
   expect(response?.status()).toBe(404);
   const heading = page.getByRole("heading", {
-    name: "We could not find what you requested.",
+    name: "This page is not available",
   });
   await expect(heading).toBeVisible();
   await expect
