@@ -136,9 +136,18 @@ const FileActions = ({
         <>
           <DocxDocumentPeople people={people.all} />
           {onReview !== null && (
-            <Button onClick={onReview} size="sm" variant="outline">
-              <ScanSearchIcon className="me-1 size-3.5" />
-              {t("inspector.review.title")}
+            // In a tight bar the file name needs the room more than this label.
+            <Button
+              aria-label={t("inspector.review.title")}
+              onClick={onReview}
+              size="sm"
+              tooltip={t("inspector.review.title")}
+              variant="outline"
+            >
+              <ScanSearchIcon className="size-3.5" />
+              <span className="ms-1 @max-[30rem]/top-bar:hidden">
+                {t("inspector.review.title")}
+              </span>
             </Button>
           )}
           <DownloadSplitButton

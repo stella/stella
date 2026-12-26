@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -27,20 +28,21 @@ export const usePrintFile = ({ fieldId, workspaceId }: UsePrintFileOptions) => {
     }
 
     setIsPrinting(true);
-    try {
-      const data = await fetchPrintPdf({ workspaceId, fieldId });
-      await printPdfBuffer(data);
-    } catch (error: unknown) {
-      analytics.captureError(error, {
+    const printed = await Result.tryPromise({
+      try: async () =>
+        await printPdfBuffer(await fetchPrintPdf({ workspaceId, fieldId })),
+      catch: (cause) => cause,
+    });
+    setIsPrinting(false);
+    if (Result.isError(printed)) {
+      analytics.captureError(printed.error, {
         fingerprintKey: "usePrintFile:failure",
         scope: {
           type: "handler",
           handlerId: "usePrintFile:failure",
         },
       });
-      notifyUserError(error, t("errors.printFailed"));
-    } finally {
-      setIsPrinting(false);
+      notifyUserError(printed.error, t("errors.printFailed"));
     }
   };
 
