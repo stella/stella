@@ -6978,7 +6978,10 @@ jobs:
       - *desktop_vulkan_sdk
       - name: Check desktop workspace formatting
         shell: pwsh
-        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all -- --check
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: cargo --offline fmt --all --check
       - name: Clippy
         shell: pwsh
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features dev-runner-stand-in --target ${{ matrix.target }} --frozen -- -D warnings
