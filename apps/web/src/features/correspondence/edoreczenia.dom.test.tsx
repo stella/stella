@@ -3,6 +3,8 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
 // Only the lazily loaded archive reader depends on this package, so its
@@ -56,7 +58,7 @@ test("an archive reader that does not load is reported and the archive can be pi
   const notices = await view.findAllByText(messages.errors.actionFailed);
   expect(notices.length).toBeGreaterThan(0);
   expect(view.queryByText(messages.common.loading)).toBeNull();
-  expect(pick.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(pick)).toBe(false);
   expect(pick.getAttribute("aria-disabled")).not.toBe("true");
   expect(view.queryByRole("alert")).toBeNull();
   expect(uploads).toEqual([]);

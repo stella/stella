@@ -25,7 +25,7 @@
     "@stll/runtime-mode": "workspace:*",
     "@stll/time": "0.5.2",
     "better-result": "catalog:",
-    "crossws": "^0.4.16",
+    "crossws": "^0.4.17",
     "ioredis": "~6.2.0",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",

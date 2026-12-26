@@ -5,6 +5,7 @@ import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
@@ -77,11 +78,9 @@ const billable = (form: FormQueries) =>
     .getAttribute("aria-checked");
 
 const save = async (form: FormQueries) => {
-  const button = form.getByRole("button", { name: messages.common.save });
-  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
-  await act(async () => {
-    fireEvent.click(button);
-  });
+  await pressWhenEnabled(() =>
+    form.getByRole("button", { name: messages.common.save }),
+  );
 };
 
 describe("the billable flag on the matter's day", () => {

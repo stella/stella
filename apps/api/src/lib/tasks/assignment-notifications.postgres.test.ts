@@ -7,7 +7,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import type { TaskAssigneeRole } from "@/api/lib/entity-constants";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
-import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
+import {
+  oweTaskAssigned,
+  taskAssignedNotifications,
+} from "@/api/lib/tasks/assignment-notifications";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -89,11 +92,14 @@ if (!databaseUrl || !runPostgresTests) {
               workspaceId,
               assignments: [{ entityId: taskId, userId: colleagueId, role }],
             });
-            return await taskAssignedNotifications(tx, {
+            const owed = await oweTaskAssigned(tx, {
               actorUserId,
               workspaceId,
               written,
             });
+            return owed === null
+              ? []
+              : await taskAssignedNotifications(tx, owed);
           });
 
         const first = await assign(TASK_ASSIGNEE_ROLE.ASSIGNEE);

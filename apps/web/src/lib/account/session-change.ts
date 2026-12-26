@@ -10,7 +10,7 @@ import type { SettledWork } from "@/hooks/settle-open-work";
 import { confirmInNextDocument } from "@/lib/account/next-document-notice";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { leaveHeldPage, openNextDocument } from "@/lib/account/page-document";
-import { hideSessionDocument } from "@/lib/account/session-document";
+import { endSessionPage } from "@/lib/account/session-document";
 import {
   SESSION_CHANGE,
   signalSessionChange,
@@ -133,8 +133,7 @@ export const signOutAndRelease = async (
       signalSessionChange(change);
     });
   if (!result.error) {
-    left.endPage();
-    hideSessionDocument();
+    endSessionPage();
   }
   return result;
 };
@@ -142,7 +141,7 @@ export const signOutAndRelease = async (
 /** Ends the session of an account that was just deleted. Open work has nothing
  *  left to be saved to, so nothing is asked. */
 export const endDeletedAccountSession = async (deletedUserId: string) => {
-  await leaveOpenWork(async (left) => {
+  await leaveOpenWork(async () => {
     const signedOut = await Result.tryPromise(async () => {
       const { authClient } = await import("@/lib/auth-client");
       return await authClient.signOut();
@@ -153,7 +152,6 @@ export const endDeletedAccountSession = async (deletedUserId: string) => {
     }
     forgetUserStorage(deletedUserId);
     signalSessionChange(SESSION_CHANGE.signedOut);
-    left.endPage();
-    hideSessionDocument();
+    endSessionPage();
   });
 };

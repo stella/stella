@@ -12,6 +12,8 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register();
 const { useState } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
@@ -183,7 +185,7 @@ test("scrolling keeps the breadcrumb in a pinned row outside the viewport", asyn
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" })),
     );
-    expect(resetZoom.hasAttribute("aria-disabled")).toBe(false);
+    expect(isDisabledControl(resetZoom)).toBe(false);
     await act(async () => fireEvent.click(resetZoom));
     expect(reset).toHaveBeenCalledTimes(1);
     expect(resetZoom.getAttribute("aria-disabled")).toBe("true");

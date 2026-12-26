@@ -12,6 +12,8 @@ import {
 } from "@stll/property-testing/commonmark-code-oracle";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 /**
  * Random chat answers for the renderer properties: the Markdown a model
  * streams, including the constructs that break incremental renderers (code
@@ -361,10 +363,7 @@ const activeContent = (root: Element): string[] =>
     // GFM task lists keep inputs, but only as disabled checkboxes.
     if (
       node.tagName === "INPUT" &&
-      !(
-        node.getAttribute("type") === "checkbox" &&
-        node.hasAttribute("disabled")
-      )
+      !(node.getAttribute("type") === "checkbox" && node.matches(":disabled"))
     ) {
       found.push(`<input ${node.getAttribute("type") ?? ""}>`);
     }
@@ -836,16 +835,12 @@ describe("code block actions while an answer streams", () => {
     ];
     expect(renderedBlock()?.dataset["incomplete"]).toBe("true");
     expect(actions().length).toBeGreaterThan(0);
-    expect(actions().every((button) => button.hasAttribute("disabled"))).toBe(
-      true,
-    );
+    expect(actions().every((button) => isDisabledControl(button))).toBe(true);
     // The stream ends with the same text: only the streaming flag changes.
     await view.update(open, { isAnimating: false });
     expect(renderedBlock()?.dataset["incomplete"]).toBeUndefined();
     expect(actions().length).toBeGreaterThan(0);
-    expect(actions().some((button) => button.hasAttribute("disabled"))).toBe(
-      false,
-    );
+    expect(actions().some((button) => isDisabledControl(button))).toBe(false);
   });
 });
 

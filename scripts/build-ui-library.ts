@@ -4,7 +4,7 @@ const modules = [
   ...new Bun.Glob("src/**/*.{ts,tsx}").scanSync({ onlyFiles: true }),
 ].filter(
   (file) =>
-    !/\.(?:test|playwright\.spec|d)\.tsx?$/u.test(file) &&
+    !/\.(?:test|tear|playwright\.spec|d)\.tsx?$/u.test(file) &&
     !file.includes("/fixtures/"),
 );
 await Bun.build({
