@@ -1,4 +1,5 @@
 {
-  "add-column": "A nullable column without a default changes only the catalog of the notifications table and rewrites no row. The migration has a one-second lock timeout and a five-second statement timeout.",
-  "add-foreign-key": "The NOT VALID foreign key checks new writes only and scans no stored notification. It takes a SHARE ROW EXCLUSIVE lock on comments and notifications, held until the short catalog-only migration commits; the one-second lock timeout bounds the wait to acquire it."
+  "add-column": "A nullable column without a default, and two NOT NULL columns whose constant defaults answer for every stored row, change only the catalog of the notifications table and rewrite no row. The migration has a one-second lock timeout and a five-second statement timeout.",
+  "add-foreign-key": "The NOT VALID foreign key checks new writes only and scans no stored notification. It takes a SHARE ROW EXCLUSIVE lock on comments and notifications, held until the short catalog-only migration commits; the one-second lock timeout bounds the wait to acquire it.",
+  "create-policy": "Both feature gate policies are catalog-only and read no row; every stored notification names no comment and is open under them. The one-second lock timeout bounds the wait to acquire the lock."
 }
