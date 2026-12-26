@@ -474,3 +474,15 @@ test("a change whose answer was lost, but which the server stored, is no failure
     messages.notifications.preferences.saveFailed,
   );
 });
+
+test("a pause whose time has passed is not shown", async () => {
+  const phone = await open({
+    state: {
+      answer: "agreed",
+      pausedUntil: "2026-11-04T00:00:00.000Z",
+      revision: "stored",
+    },
+  });
+  expect(phone.isOn()).toBe("true");
+  expect(phone.shown()).not.toContain(text.stopped);
+});

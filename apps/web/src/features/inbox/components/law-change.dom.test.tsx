@@ -84,10 +84,10 @@ test("a dated change shows both wordings, the civil date, the transition and a l
 });
 
 test("a suggestion that waits for a computer says until when, in the reader's time", () => {
-  const waiting = showChange(wording, "en", "2026-11-04T08:00:00.000Z");
+  const waiting = showChange(wording, "en", "2126-11-04T08:00:00.000Z");
   // What joins the day and the time differs between runtimes.
   expect(waiting.container.textContent).toMatch(
-    /The suggestion is waiting for a member's computer until Nov 4, 2026\D+12:00/u,
+    /The suggestion is waiting for a member's computer until Nov 4, 2126\D+12:00/u,
   );
   cleanup();
   expect(showChange(wording, "en").container.textContent).not.toContain(

@@ -6,7 +6,8 @@ import type { LawSuggestionComputerState } from "./law-suggestion-computer-query
 
 const SETTINGS_PATH = "/v1/organization-settings";
 const ANSWER_PATH = `${SETTINGS_PATH}/my-law-suggestions`;
-const PAUSED_UNTIL = "2026-11-04T00:00:00.000Z";
+/** Ahead of the clock of any run, as a pause that still stands is. */
+export const PAUSED_UNTIL = "2126-11-04T00:00:00.000Z";
 
 const answerBody = v.object({
   answer: v.string(),

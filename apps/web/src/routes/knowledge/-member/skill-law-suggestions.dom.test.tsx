@@ -201,14 +201,26 @@ test.each<{ name: string; options: ServeOptions }>([
 
 test("the page says until when a suggestion waits for a computer", async () => {
   serve({
-    skill: { lawSuggestionWaitsUntil: "2026-11-04T08:00:00.000Z" },
+    skill: { lawSuggestionWaitsUntil: "2126-11-04T08:00:00.000Z" },
     state: { answer: "agreed", revision: "stored" },
   });
   const tab = openTab();
   await tab.findByText(
-    /^The suggestion is waiting for a member's computer until Nov 4, 2026\D+8:00/u,
+    /^The suggestion is waiting for a member's computer until Nov 4, 2126\D+8:00/u,
   );
   expect(tab.queryByText(title)).toBeNull();
+});
+
+test("a wait whose time has passed is not shown", async () => {
+  serve({
+    skill: { lawSuggestionWaitsUntil: "2026-11-04T08:00:00.000Z" },
+    state: { answer: "agreed", revision: "stored" },
+  });
+  const tab = openTab();
+  await tab.settled();
+  await waitFor(() =>
+    expect(tab.queryByText(/is waiting for/u) === null).toBe(true),
+  );
 });
 
 test.each([messages.common.turnOn, messages.common.notNow])(

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { panic } from "better-result";
 import { View } from "react-native";
+import { Temporal } from "temporal-polyfill/full";
 import { useTranslations } from "use-intl";
 
 import { lawSuggestionSwitchNote } from "@stll/api-contract/law-suggestion-computer";
@@ -12,6 +13,7 @@ import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
 import { LoadFailedCard } from "@/components/load-failure";
+import { useNow } from "@/components/use-now";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type {
   LawSuggestionComputerStore,
@@ -69,11 +71,18 @@ const ReadySetting = ({
 }) => {
   const t = useTranslations();
   const agreed = state.answer === "agreed";
+  const { pausedUntil } = state;
+  // No event says that a pause is over.
+  const now = useNow(pausedUntil !== null);
   const note = lawSuggestionSwitchNote({
     agents: state.agentsOnComputer ?? "unknown",
     organization: state.organization,
     answer: state.answer,
-    pausedUntil: state.pausedUntil,
+    pausedUntil:
+      pausedUntil !== null &&
+      Temporal.Instant.from(pausedUntil).epochMilliseconds > now
+        ? pausedUntil
+        : null,
   });
   const busy = saving === "saving";
   const title = t("lawSuggestionsOnComputer.title");

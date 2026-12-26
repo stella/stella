@@ -10,7 +10,11 @@ import {
 } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
-import { lawSuggestionsApi, MEMBER } from "./law-suggestions-api.test-fixtures";
+import {
+  lawSuggestionsApi,
+  MEMBER,
+  PAUSED_UNTIL,
+} from "./law-suggestions-api.test-fixtures";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/account/connections",
@@ -143,6 +147,20 @@ test("after Stop the keyboard is on the switch", async () => {
   );
 });
 
+test("a pause whose time has passed is not shown", async () => {
+  mount({
+    state: {
+      answer: "agreed",
+      pausedUntil: "2026-11-04T00:00:00.000Z",
+      revision: "stored",
+    },
+  });
+  await waitFor(() => expect(isOn()).toBe(true));
+  await waitFor(() =>
+    expect(screen.queryByText(text.stopped) === null).toBe(true),
+  );
+});
+
 test("turning it off while a suggestion runs ends the suggestion", async () => {
   const { server } = mount({
     state: { answer: "agreed", running: "running", revision: "stored" },
@@ -196,7 +214,7 @@ test("an answer changed elsewhere is shown instead of overwritten", async () => 
   server.state = {
     ...server.state,
     answer: "agreed",
-    pausedUntil: "2026-11-04T00:00:00.000Z",
+    pausedUntil: PAUSED_UNTIL,
     revision: "from-the-phone",
   };
 

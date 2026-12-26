@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { useTimePassed } from "@/hooks/use-time-passed";
 import { useFormatter } from "@/i18n/formatting-context";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 
@@ -16,13 +17,17 @@ export const LawSuggestionWait = ({
 }: LawSuggestionWaitProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  if (until === null || until === undefined) {
+  const end =
+    until === null || until === undefined ? undefined : new Date(until);
+  // No event says that the wait is over.
+  const over = useTimePassed(end);
+  if (end === undefined || over) {
     return null;
   }
   return (
     <p className={className}>
       {t("inbox.lawChange.waiting", {
-        date: format.dateTime(new Date(until), MEDIUM_DATE_SHORT_TIME_FORMAT),
+        date: format.dateTime(end, MEDIUM_DATE_SHORT_TIME_FORMAT),
       })}
     </p>
   );

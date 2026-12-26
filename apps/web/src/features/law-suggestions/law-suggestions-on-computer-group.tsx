@@ -7,6 +7,7 @@ import { lawSuggestionSwitchNote } from "@stll/api-contract/law-suggestion-compu
 import { ItemRow, RowsSection, type RowState, ToggleRow } from "@stll/ui/rows";
 import { RowsSkeleton } from "@stll/ui/rows-shell";
 
+import { useTimePassed } from "@/hooks/use-time-passed";
 import { detached } from "@/lib/detached";
 import { useQueryViewError } from "@/lib/use-query-view";
 
@@ -29,6 +30,11 @@ export const LawSuggestionsOnComputerGroup = () => {
   const agents = useComputerAgents();
   useQueryViewError(view, "LawSuggestionsOnComputerGroup:query");
   const stored = view.type === "items" ? view.items : null;
+  const pausedUntil = stored?.pausedUntil ?? null;
+  // No event says that a pause is over.
+  const pauseOver = useTimePassed(
+    pausedUntil === null ? undefined : new Date(pausedUntil),
+  );
   const group = useRef<HTMLDivElement>(null);
   const noteStopPressed = useFocusAfterRow({
     // The switch takes the focus only once the change is through.
@@ -101,7 +107,7 @@ export const LawSuggestionsOnComputerGroup = () => {
           agents,
           organization: state.organization,
           answer: state.answer,
-          pausedUntil: state.pausedUntil,
+          pausedUntil: pauseOver ? null : pausedUntil,
         }),
       );
       const settled: RowState =
