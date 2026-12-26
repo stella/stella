@@ -690,8 +690,8 @@ const show = async (next: Partial<Screen>) =>
   await act(async () => useScreen.setState(next));
 
 /** The grace the panes have to hand the editor over is up. */
-const outlastHandOver = () =>
-  finishReleasedDocxEditors(Number.MAX_SAFE_INTEGER);
+const outlastHandOver = async () =>
+  await finishReleasedDocxEditors(Number.MAX_SAFE_INTEGER);
 
 const goBackToEditing = async () => {
   fireEvent.click(

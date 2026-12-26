@@ -211,10 +211,7 @@ export const leafRedirectFrameScope = (
 // Knowledge is drawn in the member's frame. Where it is open to everyone, only
 // once the session is read again, which can fail after the navigation. Every
 // other page with a frame belongs to the layout that names it.
-const frameOwnerOf = (
-  routesById: object,
-  routeId: string,
-): string | undefined => {
+const frameOwnerOf = (routesById: object, routeId: string): unknown => {
   for (
     let route = routeById(routesById, routeId);
     route !== undefined;
@@ -225,7 +222,8 @@ const frameOwnerOf = (
       if (scope === APP_FRAME_SCOPE.knowledge) {
         return isPublicKnowledgeEnabled() ? scope : APP_FRAME_SCOPE.member;
       }
-      return scope === APP_FRAME_SCOPE.member ? scope : route.id;
+      const layoutId: unknown = route.id;
+      return scope === APP_FRAME_SCOPE.member ? scope : layoutId;
     }
   }
   return undefined;

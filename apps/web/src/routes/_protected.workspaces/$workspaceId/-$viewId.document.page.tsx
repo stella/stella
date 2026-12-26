@@ -46,7 +46,6 @@ import {
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
-import { useDocumentPageEditor } from "@/components/docx/use-document-page-editor";
 import { FileDropOverlay } from "@/components/file-drop-zone";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import type { DocumentPane } from "@/components/inspector/document-pane";
@@ -105,6 +104,7 @@ import {
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
 import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
+import { useDocumentPageEditor } from "./-components/document/use-document-page-editor";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",

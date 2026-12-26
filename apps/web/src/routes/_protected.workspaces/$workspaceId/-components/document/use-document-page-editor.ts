@@ -4,11 +4,10 @@ import { Result } from "better-result";
 
 import { useLatestCallback } from "@stll/ui/effects";
 
+import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
-
-import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 
 type UseDocumentPageEditorOptions = {
   fieldId: string;
