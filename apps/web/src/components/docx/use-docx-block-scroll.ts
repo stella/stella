@@ -35,7 +35,8 @@ type BlockTarget = {
   text?: string | undefined;
   seq?: number;
 };
-type Target = BlockTarget | { type: "comment"; paraId: string; seq: number };
+type Target =
+  BlockTarget | { type: "comment"; commentKey: string; seq: number };
 
 /** Whether a request made through the store is still the one it asks for. */
 const isCurrent = ({ seq, type }: Target): boolean => {
@@ -64,13 +65,13 @@ const showBlock = (
  * Opens the comments and shows the text the comment stands at. False when the
  * document no longer has the comment.
  */
-const showComment = (editor: ScrollEditor, paraId: string): boolean => {
+const showComment = (editor: ScrollEditor, commentKey: string): boolean => {
   const place = placeOfComment(
     {
       anchors: editor.getCommentAnchors(),
       comments: editor.getDocument()?.package.document.comments,
     },
-    paraId,
+    commentKey,
   );
   if (place.type === "gone") {
     return false;
@@ -130,7 +131,7 @@ const createBlockScroll = (onCommentGone: () => void) => {
         return;
       case "comment":
         useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
-        if (!showComment(editor, target.paraId)) {
+        if (!showComment(editor, target.commentKey)) {
           onCommentGone();
         }
         return;
@@ -183,7 +184,7 @@ export const useDocxBlockScroll = (fieldId: string) => {
     ) {
       scroll.request({
         type: "comment",
-        paraId: comment.paraId,
+        commentKey: comment.commentKey,
         seq: comment.seq,
       });
     }

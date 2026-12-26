@@ -117,12 +117,12 @@ export const createInspectorCommandSlice = (
         : state,
     ),
 
-  requestDocxComment: ({ tabId, paraId }) =>
+  requestDocxComment: ({ tabId, commentKey }) =>
     set((state) => {
       const seq = state.blockScrollSeq + 1;
       return {
         blockScrollSeq: seq,
-        pendingDocxComment: { tabId, paraId, seq },
+        pendingDocxComment: { tabId, commentKey, seq },
       };
     }),
 

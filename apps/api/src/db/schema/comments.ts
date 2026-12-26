@@ -147,6 +147,11 @@ export const documentCommentMentions = p.pgTable(
      * by, which stays the same across saves and versions.
      */
     commentParaId: p.varchar("comment_para_id", { length: 8 }).notNull(),
+    /**
+     * When the comment was written, as the file spells it; null where it says
+     * nothing. A new comment can take the `w14:paraId` of a deleted one.
+     */
+    commentDate: p.text("comment_date"),
     /** The person named. */
     userId: p
       .text("user_id")
@@ -177,7 +182,14 @@ export const documentCommentMentions = p.pgTable(
     // One comment tells one person once, whatever is saved or tried again.
     p
       .unique("document_comment_mentions_person_key")
-      .on(table.entityId, table.propertyId, table.commentParaId, table.userId),
+      .on(
+        table.entityId,
+        table.propertyId,
+        table.commentParaId,
+        table.commentDate,
+        table.userId,
+      )
+      .nullsNotDistinct(),
     p.index("document_comment_mentions_workspace_idx").on(table.workspaceId),
     p.index("document_comment_mentions_property_idx").on(table.propertyId),
     p.index("document_comment_mentions_user_idx").on(table.userId),

@@ -130,7 +130,7 @@ export type MobilePushData = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
-  /** The comment in the document pointed at, by its `w14:paraId`. */
+  /** The comment in the document pointed at, as `documentCommentKey` names it. */
   documentCommentId: string | null;
   /** Which of the document's files holds that comment. */
   documentPropertyId: string | null;

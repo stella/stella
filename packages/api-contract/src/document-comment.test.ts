@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   documentAuthorName,
+  documentCommentKey,
   placeOfComment,
   takePeopleNamed,
   writesLabel,
@@ -64,6 +65,24 @@ describe("where a document shows a comment", () => {
   test("a reply is shown where its thread stands", () => {
     expect(placeOfComment(document, "11111111")).toEqual(text);
     expect(placeOfComment(document, "22222222")).toEqual(text);
+  });
+
+  test("a comment that took the id of a deleted one is not the one asked for", () => {
+    const written = {
+      anchors: document.anchors,
+      comments: [
+        {
+          id: 1,
+          date: "2026-12-02T09:00:00Z",
+          content: [{ paraId: "11111111" }],
+        },
+      ],
+    };
+    const at = (date: string | null) =>
+      placeOfComment(written, documentCommentKey({ date, paraId: "11111111" }));
+    expect(at("2026-12-02T09:00:00Z").type).toBe("text");
+    expect(at("2026-12-01T09:00:00Z")).toEqual({ type: "gone" });
+    expect(at(null)).toEqual({ type: "gone" });
   });
 
   test("a comment without its text and one no longer there are told apart", () => {

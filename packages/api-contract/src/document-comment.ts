@@ -49,6 +49,7 @@ export const takePeopleNamed = <Composer>(
 type WrittenComment = {
   id: number;
   parentId?: number | undefined;
+  date?: string | undefined;
   content: readonly { paraId?: string | undefined }[];
 };
 
@@ -71,15 +72,31 @@ export type CommentPlace =
   | { type: "text"; blockId: string; quote: string };
 
 /**
+ * A comment as one string, for a link and for comparing two files: its
+ * `w14:paraId`, which a later comment can take over, and when it was written.
+ */
+export const documentCommentKey = ({
+  date,
+  paraId,
+}: {
+  date?: string | null | undefined;
+  paraId: string;
+}): string => (date ? `${paraId}@${date}` : paraId);
+
+/**
  * Where an open document shows the comment a notification points at. A reply
  * stands where its thread does.
  */
 export const placeOfComment = (
   { anchors, comments }: OpenDocumentComments,
-  paraId: string,
+  commentKey: string,
 ): CommentPlace => {
-  const comment = comments?.find(({ content }) =>
-    content.some((paragraph) => paragraph.paraId === paraId),
+  const comment = comments?.find(({ content, date }) =>
+    content.some(
+      ({ paraId }) =>
+        paraId !== undefined &&
+        documentCommentKey({ date, paraId }) === commentKey,
+    ),
   );
   if (comment === undefined) {
     return { type: "gone" };

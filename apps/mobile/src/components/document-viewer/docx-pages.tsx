@@ -110,7 +110,7 @@ export type DocumentCommentHost = {
   listPeople: () => Promise<CommentPeople>;
   /** A comment that names people was written in the page. */
   onNamed: (commentId: number, userIds: string[]) => void;
-  /** The comment to show once the page is up, by its `w14:paraId`. */
+  /** The comment to show once the page is up, by its `documentCommentKey`. */
   shown: string | null;
   /** That comment is on screen, or the document no longer has it. */
   onPlaced: (found: boolean) => void;

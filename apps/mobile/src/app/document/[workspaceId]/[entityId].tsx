@@ -199,7 +199,7 @@ const DocumentScreen = () => {
     entityId,
     name,
   } = useLocalSearchParams<{
-    /** The comment a notification points at, by its `w14:paraId`. */
+    /** The comment a notification points at, by its `documentCommentKey`. */
     comment?: string;
     /** Which of the document's files that comment is in. */
     file?: string;

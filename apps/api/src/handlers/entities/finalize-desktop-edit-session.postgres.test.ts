@@ -1357,7 +1357,11 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       expect(await told()).toEqual([
         {
           userId: colleagueId,
-          documentComment: { paraId: "5A3B1C2D", propertyId },
+          documentComment: {
+            date: "2026-12-01T09:00:00Z",
+            paraId: "5A3B1C2D",
+            propertyId,
+          },
         },
       ]);
     } finally {

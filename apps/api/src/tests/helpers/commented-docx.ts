@@ -4,6 +4,9 @@ import {
   parseDocx,
 } from "@stll/folio-core/server";
 
+/** When a comment that gives no date of its own was written. */
+export const COMMENT_DATE = "2026-12-01T09:00:00Z";
+
 type WrittenComment = {
   /** `w:id`, which names the comment while the document is open. */
   id: number;
@@ -11,6 +14,8 @@ type WrittenComment = {
   paraId: string;
   text: string;
   author?: string;
+  /** `w:date`; null for a comment that has none. */
+  date?: string | null;
 };
 
 /** A stored document whose one paragraph carries `comments`. */
@@ -35,7 +40,7 @@ export const commentedDocx = async (
   body.comments = comments.map((comment) => ({
     id: comment.id,
     author: comment.author ?? "Eva",
-    date: "2026-12-01T09:00:00Z",
+    ...(comment.date === null ? {} : { date: comment.date ?? COMMENT_DATE }),
     content: [
       {
         type: "paragraph",

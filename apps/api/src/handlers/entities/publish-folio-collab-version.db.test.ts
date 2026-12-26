@@ -64,7 +64,10 @@ import * as extractionOwner from "@/api/lib/search/process-extraction";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { commentedDocx } from "@/api/tests/helpers/commented-docx";
+import {
+  COMMENT_DATE,
+  commentedDocx,
+} from "@/api/tests/helpers/commented-docx";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -480,7 +483,11 @@ test("a shared edit tells whom its comments name once a published version holds 
   expect(await toldOf(room)).toEqual([
     {
       userId: ids.userA2,
-      documentComment: { paraId: COMMENT.paraId, propertyId: room.propertyId },
+      documentComment: {
+        date: COMMENT_DATE,
+        paraId: COMMENT.paraId,
+        propertyId: room.propertyId,
+      },
     },
   ]);
   expect((await readRoom(room)).commentMentionIntents).toEqual([later, reused]);
@@ -528,7 +535,11 @@ test("names sent to a shared edit wait for its next version, and are looked for 
   expect(await toldOf(room)).toEqual([
     {
       userId: ids.userA2,
-      documentComment: { paraId: comment.paraId, propertyId: room.propertyId },
+      documentComment: {
+        date: COMMENT_DATE,
+        paraId: comment.paraId,
+        propertyId: room.propertyId,
+      },
     },
   ]);
   expect((await readRoom(room)).commentMentionIntents).toBeNull();

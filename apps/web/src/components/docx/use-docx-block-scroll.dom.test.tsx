@@ -147,7 +147,7 @@ test.each([
   act(() => {
     useInspectorCommandStore
       .getState()
-      .requestDocxComment({ tabId: "doc", paraId });
+      .requestDocxComment({ tabId: "doc", commentKey: paraId });
   });
   const h = harness();
   h.mount();
@@ -169,7 +169,7 @@ test("a comment the document no longer has is said to be gone", () => {
     act(() => {
       useInspectorCommandStore
         .getState()
-        .requestDocxComment({ tabId: "doc", paraId: "00000001" });
+        .requestDocxComment({ tabId: "doc", commentKey: "00000001" });
     });
     expect(h.calls).toEqual([]);
     expect(toasts).toHaveBeenCalledTimes(1);

@@ -328,7 +328,10 @@ function RouteComponentInner({
       requestBlockScroll({ tabId: initialFieldId, blockId: initialBlockId });
     }
     if (initialCommentId) {
-      requestDocxComment({ tabId: initialFieldId, paraId: initialCommentId });
+      requestDocxComment({
+        tabId: initialFieldId,
+        commentKey: initialCommentId,
+      });
     }
   });
   const { data: entity, error: entityError } = useSuspenseQuery(

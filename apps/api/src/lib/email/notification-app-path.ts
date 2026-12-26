@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { documentCommentKey } from "@stll/api-contract/document-comment";
 import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
 import type {
   DocumentCommentRef,
@@ -56,7 +57,7 @@ export const notificationAppPath = ({
     case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
       return documentFieldId === null
         ? null
-        : `${matter}/${DEFAULT_VIEW_SEGMENT}/document?entity=${segment(entityId)}&field=${segment(documentFieldId)}${documentComment === null ? "" : `&comment=${segment(documentComment.paraId)}`}`;
+        : `${matter}/${DEFAULT_VIEW_SEGMENT}/document?entity=${segment(entityId)}&field=${segment(documentFieldId)}${documentComment === null ? "" : `&comment=${segment(documentCommentKey(documentComment))}`}`;
     // A mention on a list item opens Lists, the surface the comment sits on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       return `${matter}/lists`;

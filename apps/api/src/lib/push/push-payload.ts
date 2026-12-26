@@ -1,3 +1,4 @@
+import { documentCommentKey } from "@stll/api-contract/document-comment";
 import {
   MOBILE_PUSH_DATA_KEY,
   MOBILE_PUSH_DATA_VERSION,
@@ -65,7 +66,10 @@ export const buildMobilePushPayload = ({
     workspaceId: notification.workspaceId,
     entityType: notification.entityType,
     entityId: notification.entityId,
-    documentCommentId: notification.documentComment?.paraId ?? null,
+    documentCommentId:
+      notification.documentComment === null
+        ? null
+        : documentCommentKey(notification.documentComment),
     documentPropertyId: notification.documentComment?.propertyId ?? null,
   },
 });

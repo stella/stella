@@ -10,10 +10,11 @@ CREATE TABLE "document_comment_mentions" (
 	"entity_id" uuid NOT NULL,
 	"property_id" uuid NOT NULL,
 	"comment_para_id" varchar(8) NOT NULL,
+	"comment_date" text,
 	"user_id" text NOT NULL,
 	"author_id" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "document_comment_mentions_person_key" UNIQUE("entity_id","property_id","comment_para_id","user_id"),
+	CONSTRAINT "document_comment_mentions_person_key" UNIQUE NULLS NOT DISTINCT("entity_id","property_id","comment_para_id","comment_date","user_id"),
 	CONSTRAINT "entity_feature_gate_states_check" CHECK ("entity_feature_gate" IN ('pending', 'open', 'legal-lists', 'missing')),
 	CONSTRAINT "entity_feature_gate_ready_check" CHECK ("entity_feature_gate" <> 'pending')
 );--> statement-breakpoint

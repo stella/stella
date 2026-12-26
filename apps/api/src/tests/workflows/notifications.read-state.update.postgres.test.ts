@@ -24,7 +24,11 @@ testPostgresWriteWorkflow(
           v.object({
             id: v.string(),
             documentComment: v.nullable(
-              v.object({ paraId: v.string(), propertyId: v.string() }),
+              v.object({
+                date: v.nullable(v.string()),
+                paraId: v.string(),
+                propertyId: v.string(),
+              }),
             ),
           }),
         ),
@@ -34,6 +38,7 @@ testPostgresWriteWorkflow(
       const mention = async (paraId: string) => {
         const id = createSafeId<"notification">();
         const documentComment = {
+          date: "2026-12-01T09:00:00Z",
           paraId,
           propertyId: createSafeId<"property">(),
         };

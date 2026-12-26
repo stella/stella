@@ -55,7 +55,7 @@ type DocumentViewProps = {
   commentWords?: CommentPeopleWords | undefined;
   listCommentPeople?: () => Promise<CommentPeople>;
   onCommentNamed?: (commentId: number, userIds: string[]) => void;
-  /** The comment to show first, by its `w14:paraId`. */
+  /** The comment to show first, by its `documentCommentKey`. */
   shownComment?: string | undefined;
   /** That comment is on screen, or the document no longer has it. */
   onCommentPlaced?: (found: boolean) => void;

@@ -29,14 +29,18 @@ describe("the path a mention opens", () => {
   test("a mention in a document's comment opens at the comment", () => {
     expect(
       notificationAppPath({
-        documentComment: { paraId: "5A3B1C2D", propertyId: ENTITY_ID },
+        documentComment: {
+          date: "2026-12-01T09:00:00Z",
+          paraId: "5A3B1C2D",
+          propertyId: ENTITY_ID,
+        },
         documentFieldId: FIELD_ID,
         entityId: ENTITY_ID,
         entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
         workspaceId: WORKSPACE_ID,
       }),
     ).toBe(
-      `/workspaces/${WORKSPACE_ID}/all/document?entity=${ENTITY_ID}&field=${FIELD_ID}&comment=5A3B1C2D`,
+      `/workspaces/${WORKSPACE_ID}/all/document?entity=${ENTITY_ID}&field=${FIELD_ID}&comment=5A3B1C2D%402026-12-01T09%3A00%3A00Z`,
     );
   });
 
@@ -66,7 +70,11 @@ describe("the path a mention opens", () => {
 
   test("reserved characters stay inside the document link's own parts", () => {
     const path = notificationAppPath({
-      documentComment: { paraId: RESERVED, propertyId: RESERVED },
+      documentComment: {
+        date: RESERVED,
+        paraId: RESERVED,
+        propertyId: RESERVED,
+      },
       documentFieldId: RESERVED,
       entityId: RESERVED,
       entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
@@ -80,7 +88,7 @@ describe("the path a mention opens", () => {
     expect([...url.searchParams]).toEqual([
       ["entity", RESERVED],
       ["field", RESERVED],
-      ["comment", RESERVED],
+      ["comment", `${RESERVED}@${RESERVED}`],
     ]);
     expect(url.hash).toBe("");
   });

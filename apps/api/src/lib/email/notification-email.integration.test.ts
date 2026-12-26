@@ -349,6 +349,7 @@ const mentionOnDocument = async ({
             entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
             entityId,
             documentComment: {
+              date: null,
               paraId: COMMENT_PARA_ID,
               propertyId: filePropertyId,
             },

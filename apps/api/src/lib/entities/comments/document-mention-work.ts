@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { writesLabel } from "@stll/api-contract/document-comment";
+import {
+  documentCommentKey,
+  writesLabel,
+} from "@stll/api-contract/document-comment";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
@@ -65,13 +68,15 @@ const storedComments = (
   }));
 };
 
-/** Whether two files hold the same comment; an edit gives a key to one that
- *  had none, so what it says and who wrote it when count as well. */
+/** Whether two files hold the same comment. A new comment can take the key of a
+ *  deleted one, so who wrote it when counts too; an edit gives a key to one that
+ *  had none, which what it says then stands in for. */
 const isSameComment = (left: StoredComment, right: StoredComment) =>
-  (left.paraId !== null && left.paraId === right.paraId) ||
-  (left.author === right.author &&
-    left.date === right.date &&
-    left.text === right.text);
+  left.author === right.author &&
+  left.date === right.date &&
+  (left.paraId === null || right.paraId === null
+    ? left.text === right.text
+    : left.paraId === right.paraId);
 
 type LandedOptions = {
   mentions: readonly CommentMentionIntent[];
@@ -92,7 +97,7 @@ export const landedMentions = ({ before, mentions, stored }: LandedOptions) =>
       writesLabel(comment.text, mention.label) &&
       (mention.writtenAs === null || mention.writtenAs === comment.author) &&
       !before.some((earlier) => isSameComment(earlier, comment))
-      ? [{ ...mention, paraId: comment.paraId }]
+      ? [{ ...mention, date: comment.date, paraId: comment.paraId }]
       : [];
   });
 
@@ -223,6 +228,7 @@ const tellNamedBy = async (
         entityId,
         propertyId,
         commentParaId: mention.paraId,
+        commentDate: mention.date,
         userId: mention.userId,
         authorId,
       })),
@@ -234,6 +240,7 @@ const tellNamedBy = async (
   const rows = await db
     .select({
       id: documentCommentMentions.id,
+      date: documentCommentMentions.commentDate,
       paraId: documentCommentMentions.commentParaId,
       userId: documentCommentMentions.userId,
     })
@@ -251,17 +258,19 @@ const tellNamedBy = async (
       ),
     );
   const named = new Set(
-    reached.map((mention) => `${mention.paraId}:${mention.userId}`),
+    reached.map(
+      (mention) => `${mention.userId}:${documentCommentKey(mention)}`,
+    ),
   );
   await fanOutNotifications(
     rows
-      .filter((row) => named.has(`${row.paraId}:${row.userId}`))
+      .filter((row) => named.has(`${row.userId}:${documentCommentKey(row)}`))
       .map((row): NewNotification => ({
         kind: NOTIFICATION_KIND.MENTION,
         metadata: { actorName: told.actorName },
         entityType: "document",
         entityId,
-        documentComment: { paraId: row.paraId, propertyId },
+        documentComment: { date: row.date, paraId: row.paraId, propertyId },
         workspaceId,
         organizationId,
         userId: brandPersistedUserId(row.userId),

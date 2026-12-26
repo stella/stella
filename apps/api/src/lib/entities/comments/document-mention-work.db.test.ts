@@ -35,7 +35,10 @@ import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document
 import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 import { createFileKey } from "@/api/lib/file-key";
 import { runOwedWork } from "@/api/lib/idempotency/owed-work";
-import { commentedDocx } from "@/api/tests/helpers/commented-docx";
+import {
+  COMMENT_DATE,
+  commentedDocx,
+} from "@/api/tests/helpers/commented-docx";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
@@ -216,11 +219,15 @@ const leaveMatter = async (userId: SafeId<"user">) => {
     );
 };
 
-const heard = ({ propertyId }: Document, userId: SafeId<"user">) => ({
+const heard = (
+  { propertyId }: Document,
+  userId: SafeId<"user">,
+  date: string | null = COMMENT_DATE,
+) => ({
   userId,
   kind: "mention" as const,
   entityType: "document" as const,
-  documentComment: { paraId: PARA_ID, propertyId },
+  documentComment: { date, paraId: PARA_ID, propertyId },
 });
 
 test("a person a stored comment names is told once, at that comment, however often the document is saved", async () => {
@@ -237,6 +244,38 @@ test("a person a stored comment names is told once, at that comment, however oft
     "done",
   );
   expect(await told(document)).toEqual([heard(document, ids.userA2)]);
+});
+
+test("a new comment that took the key of a deleted one tells of itself, once", async () => {
+  const document = await createDocument();
+  const later = { ...COMMENT, date: "2026-12-02T09:00:00Z" };
+  const empty = await storeVersion(document, 0, []);
+  const first = await storeVersion(document, 1, [COMMENT]);
+  expect(await tell(document, first, [intent()], empty)).toBe("done");
+  // One edit deletes the first comment and writes another.
+  const second = await storeVersion(document, 2, [later]);
+  expect(await tell(document, second, [intent()], first)).toBe("done");
+  const both = [
+    heard(document, ids.userA2),
+    heard(document, ids.userA2, later.date),
+  ];
+  expect(await told(document)).toEqual(both);
+
+  const third = await storeVersion(document, 3, [later]);
+  expect(await tell(document, third, [intent()], second)).toBe("done");
+  expect(await tell(document, third, [intent()], first)).toBe("done");
+  expect(await told(document)).toEqual(both);
+});
+
+test("a comment without a date is told once", async () => {
+  const document = await createDocument();
+  const undated = { ...COMMENT, date: null };
+  const base = await storeVersion(document, 0, []);
+  const first = await storeVersion(document, 1, [undated]);
+  expect(await tell(document, first, [intent()], base)).toBe("done");
+  const second = await storeVersion(document, 2, [undated]);
+  expect(await tell(document, second, [intent()], base)).toBe("done");
+  expect(await told(document)).toEqual([heard(document, ids.userA2, null)]);
 });
 
 test("a comment the stored version does not hold tells nobody", async () => {

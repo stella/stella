@@ -44,7 +44,8 @@ document_comment_mentions.workspace_id                     safeWorkspaceId  fk,n
 document_comment_mentions.entity_id                        safeUuid         fk,not null       comments.ts:142  The document the comment is in; the row is deleted with it.
 document_comment_mentions.property_id                      safeUuid         fk,not null       comments.ts:144  The file column whose document holds the comment.
 document_comment_mentions.comment_para_id                  varchar          not null          comments.ts:149  The comment, as the file names it: the `w14:paraId` its thread is keyed by, which stays the same across saves and versions.
-document_comment_mentions.user_id                          text             fk,not null       comments.ts:151  The person named.
-document_comment_mentions.author_id                        text             fk,null           comments.ts:156  Who wrote the comment; null once their account is deleted.
-document_comment_mentions.created_at                       timestamptz      default,not null  comments.ts:159
+document_comment_mentions.comment_date                     text             null              comments.ts:154  When the comment was written, as the file spells it; null where it says nothing.
+document_comment_mentions.user_id                          text             fk,not null       comments.ts:156  The person named.
+document_comment_mentions.author_id                        text             fk,null           comments.ts:161  Who wrote the comment; null once their account is deleted.
+document_comment_mentions.created_at                       timestamptz      default,not null  comments.ts:164
 ```

@@ -208,7 +208,11 @@ describe("following a mention", () => {
 
   test("in a document's comment opens the commented file at that comment", async () => {
     await showMention({
-      documentComment: { paraId: "5A3B1C2D", propertyId: FILE_PROPERTY_ID },
+      documentComment: {
+        date: "2026-12-01T09:00:00Z",
+        paraId: "5A3B1C2D",
+        propertyId: FILE_PROPERTY_ID,
+      },
       entityId: DOCUMENT_ID,
       entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
       workspaceId: TEST_MATTER_ID,
@@ -222,7 +226,7 @@ describe("following a mention", () => {
       expect(
         useInspectorCommandStore.getState().pendingDocxComment,
       ).toMatchObject({
-        paraId: "5A3B1C2D",
+        commentKey: "5A3B1C2D@2026-12-01T09:00:00Z",
         tabId: FILE_FIELD_ID,
       }),
     );

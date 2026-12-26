@@ -1,3 +1,4 @@
+import { documentCommentKey } from "@stll/api-contract/document-comment";
 import type { DocumentCommentRef } from "@stll/api-contract/notifications";
 
 import {
@@ -63,9 +64,10 @@ const openDisplayableFile = ({
   });
   if (comment !== undefined) {
     useInspectorTabsStore.getState().setFileFacet(tab.id, "preview");
-    useInspectorCommandStore
-      .getState()
-      .requestDocxComment({ tabId: tab.id, paraId: comment.paraId });
+    useInspectorCommandStore.getState().requestDocxComment({
+      tabId: tab.id,
+      commentKey: documentCommentKey(comment),
+    });
   }
   return true;
 };
