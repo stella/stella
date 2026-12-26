@@ -14,6 +14,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   caseLawDecisions,
+  caseLawDroppedCopies,
   caseLawRereadItems,
   caseLawRereadRuns,
   caseLawSources,
@@ -148,26 +149,25 @@ if (!runPostgresTests || !databaseUrl) {
               astS3Key: v2Keys.astKey,
             })
             .where(eq(caseLawDecisions.id, decisionId));
-          await settleRereadItemTx(tx, {
-            runId: run1,
-            seq: 1,
-            outcome: {
+          // Seed an elapsed deadline at settlement. Later edits to it must fail.
+          await tx
+            .update(caseLawRereadItems)
+            .set({
               state: "done",
+              completedAt: sql`now() - interval '31 days'`,
               priorSnapshot: v0Snap,
               priorTextS3Key: v0Keys.textKey,
               priorNormalizedS3Key: v0Keys.sectionsKey,
               priorAstS3Key: v0Keys.astKey,
-            },
-          });
+              priorExpiresAt: sql`now() - interval '1 day'`,
+            })
+            .where(eq(caseLawRereadItems.runId, run1));
           await settleRereadItemTx(tx, {
             runId: run2,
             seq: 1,
             outcome: {
               state: "done",
               priorSnapshot: v1Snap,
-              priorTextS3Key: v1Keys.textKey,
-              priorNormalizedS3Key: v1Keys.sectionsKey,
-              priorAstS3Key: v1Keys.astKey,
             },
           });
         });
@@ -182,16 +182,6 @@ if (!runPostgresTests || !databaseUrl) {
 
         // Expire Run 1 only: v0 is released and recorded in corpus_address_holds,
         // while v1 remains held by Run 2.
-        await db
-          .update(caseLawRereadItems)
-          .set({ priorExpiresAt: sql`now() - interval '1 hour'` })
-          .where(
-            and(
-              eq(caseLawRereadItems.runId, run1),
-              eq(caseLawRereadItems.seq, 1),
-            ),
-          );
-
         const sweep = await clearExpiredRereadPriorStates({
           scopedDb,
           batchLimit: 10,
@@ -253,6 +243,21 @@ if (!runPostgresTests || !databaseUrl) {
         );
         expect(v1AfterWithdraw).toBe(false);
 
+        const owed = await db
+          .select({
+            address: caseLawDroppedCopies.address,
+          })
+          .from(caseLawDroppedCopies)
+          .where(
+            and(
+              eq(caseLawDroppedCopies.decisionId, decisionId),
+              sql`${caseLawDroppedCopies.owedSince} IS NOT NULL AND ${caseLawDroppedCopies.nextAttemptAt} IS NOT NULL`,
+            ),
+          );
+        expect(owed.map(({ address }) => address).toSorted()).toEqual(
+          [v1Keys.textKey, v1Keys.sectionsKey, v1Keys.astKey].toSorted(),
+        );
+
         // Late write of prior_*_s3_key on a withdrawn decision is refused by the guard.
         const { runId: run3 } = await scopedDb(
           async (tx) =>
@@ -271,9 +276,6 @@ if (!runPostgresTests || !databaseUrl) {
                   outcome: {
                     state: "done",
                     priorSnapshot: v1Snap,
-                    priorTextS3Key: v1Keys.textKey,
-                    priorNormalizedS3Key: v1Keys.sectionsKey,
-                    priorAstS3Key: v1Keys.astKey,
                   },
                 }),
             ),
@@ -304,6 +306,9 @@ if (!runPostgresTests || !databaseUrl) {
         await db
           .delete(caseLawDecisions)
           .where(eq(caseLawDecisions.id, decisionId));
+        await db
+          .delete(caseLawDroppedCopies)
+          .where(eq(caseLawDroppedCopies.decisionId, decisionId));
         await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
       }
     });

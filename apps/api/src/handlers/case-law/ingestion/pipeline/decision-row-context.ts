@@ -14,7 +14,6 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import type { CaseLawRereadPriorState } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type {
@@ -38,7 +37,6 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import type { RereadGateDecision } from "@/api/lib/case-law/reread-gate";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -88,20 +86,7 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
      * the reservation is released and the row took the pending path.
      */
     stagedCorpus?: StagedCorpusClaim | undefined;
-    /**
-     * Optional re-read gate decided BEFORE the write transaction. When present,
-     * checked under the row lock right before the first `tx.update` on
-     * `case_law_decisions`; omitted by every normal ingestion caller.
-     */
-    rereadGate?: DecisionRereadGate | undefined;
   };
-
-export type DecisionRereadGate = {
-  readonly runId: SafeId<"caseLawRereadRun">;
-  readonly seq: number;
-  readonly decision: RereadGateDecision;
-  readonly priorSnapshot: CaseLawRereadPriorState;
-};
 
 export type StagedCorpusClaim = {
   readonly staged: StagedCorpusWrite;

@@ -551,6 +551,79 @@ if (!databaseUrl || !runPostgresTests) {
       expect(remainingItems).toEqual([]);
     });
 
+    test("settlement requires all three matching pointers and freezes each until clearing", async () => {
+      const row = await seedDecision("Dovolání se odmítá.");
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            decisionIds: [row.id],
+          }),
+      );
+      runIds.push(runId);
+      const snapshot = buildPriorState(
+        row.id,
+        row.keys,
+        row.sourceRawS3Key,
+        row.contentHash,
+      );
+      const keys = {
+        priorTextS3Key: row.keys.textKey,
+        priorNormalizedS3Key: row.keys.sectionsKey,
+        priorAstS3Key: row.keys.astKey,
+      };
+      const expiresAt = sql`now() + interval '30 days'`;
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ state: "done", completedAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /prior_keys_match_state/u,
+      );
+      for (const key of Object.keys(keys)) {
+        for (const replacement of [null, "other"]) {
+          // db-await-in-loop: each rejected transition must leave the item pending
+          await expectPgError(
+            db
+              .update(caseLawRereadItems)
+              .set({
+                state: "done",
+                completedAt: sql`now()`,
+                priorExpiresAt: expiresAt,
+                priorSnapshot: snapshot,
+                ...keys,
+                [key]: replacement,
+              })
+              .where(eq(caseLawRereadItems.runId, runId)),
+            "23514",
+            /prior_keys_match_state/u,
+          );
+        }
+      }
+      await markItemDoneWithPrior(runId, 1, snapshot, expiresAt);
+      for (const key of Object.keys(keys)) {
+        // db-await-in-loop: probe each column separately
+        await expectPgError(
+          db
+            .update(caseLawRereadItems)
+            .set({ [key]: "other" })
+            .where(eq(caseLawRereadItems.runId, runId)),
+          "23514",
+          /Cannot alter a finished/u,
+        );
+      }
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ priorExpiresAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /Cannot alter a finished/u,
+      );
+      expect((await readItem(runId, 1))?.priorSnapshot).toEqual(snapshot);
+    });
+
     test("prior_state mark guard refuses redacted, withdrawn, retired, and missing decisions, and serializes with erasure in both orders across two connections", async () => {
       const redacted = await seedDecision("Rozhodnutí již vymazané.");
       const withdrawn = await seedDecision("Rozhodnutí již stažené.");

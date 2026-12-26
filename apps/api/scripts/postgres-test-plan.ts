@@ -29,6 +29,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay.postgres.test.ts",
     "src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts",
+    "src/handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
     "src/handlers/case-law/ingestion/reconciliation-listing-revisions.postgres.test.ts",
     "src/handlers/case-law/withdraw-document.postgres.test.ts",
     "src/handlers/entities/versions/list.postgres.test.ts",
@@ -39,6 +40,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     // A worker must see only its own enqueue when claiming the next due key.
     "src/lib/case-law/citation-key-reopen-drain.postgres.test.ts",
     "src/lib/case-law/maintenance-lane-queue.postgres.test.ts",
+    "src/lib/case-law/reread-store.postgres.test.ts",
     "src/lib/case-law/sitemap-removal-refresh.postgres.test.ts",
     "src/lib/document-processing-retry.postgres.test.ts",
     "src/lib/email/correspondence/concurrent-filing.postgres.test.ts",

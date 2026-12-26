@@ -232,7 +232,20 @@ export const caseLawRereadItems = p.pgTable(
     ),
     p.check(
       "case_law_reread_items_prior_keys_match_state",
-      sql`(${t.priorSnapshot} IS NULL) = (${t.priorTextS3Key} IS NULL AND ${t.priorNormalizedS3Key} IS NULL AND ${t.priorAstS3Key} IS NULL)`,
+      sql`(
+        (${t.state} = 'done') = (${t.priorClearedAt} IS NOT NULL)
+        AND ${t.priorSnapshot} IS NULL AND ${t.priorTextS3Key} IS NULL
+        AND ${t.priorNormalizedS3Key} IS NULL AND ${t.priorAstS3Key} IS NULL
+      ) OR (
+        ${t.state} = 'done' AND ${t.priorSnapshot} IS NOT NULL
+        AND ${t.priorTextS3Key} IS NOT NULL AND ${t.priorNormalizedS3Key} IS NOT NULL
+        AND ${t.priorAstS3Key} IS NOT NULL
+        AND ${t.priorSnapshot} @> jsonb_build_object(
+          'textS3Key', ${t.priorTextS3Key},
+          'normalizedS3Key', ${t.priorNormalizedS3Key},
+          'astS3Key', ${t.priorAstS3Key}
+        )
+      )`,
     ),
     p.check(
       "case_law_reread_items_prior_clear_whole",

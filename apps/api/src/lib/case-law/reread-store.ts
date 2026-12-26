@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -16,11 +16,18 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import {
   lockExpiredRereadItemsForClearTx,
+  lockFreeCaseLawDecisionRows,
   lockRereadItemsForClearTx,
 } from "@/api/lib/db/aggregate-lock";
 import { transitionScopedBatch } from "@/api/lib/db/transitions";
-import { recordCorpusAddressHoldsTx } from "@/api/lib/legal-search/corpus-address-holds";
-import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { referencedCorpusAddressesTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  isHoldableCorpusAddress,
+  lockCorpusAddressesTx,
+  recordCorpusAddressHoldsTx,
+} from "@/api/lib/legal-search/corpus-address-holds";
+import { CORPUS_PACK_PREFIX } from "@/api/lib/legal-search/corpus-pack";
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 
 const INSERT_CHUNK_SIZE = 500;
 const REREAD_CLEAR_BATCH_LIMIT = 1000;
@@ -98,12 +105,12 @@ type LockedRereadItemKey = {
   seq: number;
 };
 
-const addressForHold = (pointer: string | null): string | null => {
-  if (pointer === null || pointer.length === 0) {
-    return null;
-  }
-  const location = parseCorpusLocation(pointer);
-  return location.type === "packed" ? location.packKey : pointer;
+const itemPairs = (items: readonly LockedRereadItemKey[]) => {
+  const pairs = sql.join(
+    items.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
+    sql`, `,
+  );
+  return sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`;
 };
 
 const clearLockedRereadPriorStatesTx = async (
@@ -129,46 +136,17 @@ const clearLockedRereadPriorStatesTx = async (
     priorClearedAt: sql`now()`,
     priorClearReason: reason,
   });
-  const pairs = sql.join(
-    locked.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
-    sql`, `,
-  );
-  const priorKeys =
-    reason === "expired"
-      ? await tx
-          .select({
-            priorTextS3Key: caseLawRereadItems.priorTextS3Key,
-            priorNormalizedS3Key: caseLawRereadItems.priorNormalizedS3Key,
-            priorAstS3Key: caseLawRereadItems.priorAstS3Key,
-          })
-          .from(caseLawRereadItems)
-          .where(
-            and(
-              sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
-              isNotNull(caseLawRereadItems.priorSnapshot),
-            ),
-          )
-          .limit(locked.length)
-      : [];
   const cleared = await tx
     .update(caseLawRereadItems)
     .set(clear.set)
     .where(
       and(
         clear.setWhere,
-        sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
+        itemPairs(locked),
         isNotNull(caseLawRereadItems.priorSnapshot),
       ),
     )
     .returning({ seq: caseLawRereadItems.seq });
-  if (reason === "expired" && priorKeys.length > 0) {
-    const holds = priorKeys.flatMap((row) =>
-      [row.priorTextS3Key, row.priorNormalizedS3Key, row.priorAstS3Key]
-        .map(addressForHold)
-        .filter((addr): addr is string => addr !== null),
-    );
-    await recordCorpusAddressHoldsTx(tx, holds);
-  }
   return cleared.length;
 };
 
@@ -176,9 +154,6 @@ type SettleRereadItemOutcome =
   | {
       readonly state: "done";
       readonly priorSnapshot: CaseLawRereadPriorState;
-      readonly priorTextS3Key: string;
-      readonly priorNormalizedS3Key: string;
-      readonly priorAstS3Key: string;
     }
   | { readonly state: "refused"; readonly refusalReason: string }
   | { readonly state: "unchanged" }
@@ -210,9 +185,9 @@ export const settleRereadItemTx = async (
       set = {
         ...baseSet,
         priorSnapshot: outcome.priorSnapshot,
-        priorTextS3Key: outcome.priorTextS3Key,
-        priorNormalizedS3Key: outcome.priorNormalizedS3Key,
-        priorAstS3Key: outcome.priorAstS3Key,
+        priorTextS3Key: outcome.priorSnapshot.textS3Key,
+        priorNormalizedS3Key: outcome.priorSnapshot.normalizedS3Key,
+        priorAstS3Key: outcome.priorSnapshot.astS3Key,
         priorExpiresAt: sql`now() + interval '30 days'`,
       };
       break;
@@ -230,7 +205,7 @@ export const settleRereadItemTx = async (
     options: { from: ["pending"], to: outcome.state, set },
     recordTransitionAuditEvent: () => undefined,
   });
-  return changed.length > 0;
+  return changed.length === 1;
 };
 
 type ClearRereadPriorStateParams = {
@@ -299,7 +274,11 @@ export const clearRereadPriorStateForDecisionsTx = async (
     }
     const { lockedCount, clearedCount } = await clearOneRereadDecisionBatchTx(
       tx,
-      { decisionIds, reason, batchLimit },
+      {
+        decisionIds,
+        reason,
+        batchLimit,
+      },
     );
     totalCleared += clearedCount;
     if (lockedCount < batchLimit) {
@@ -339,11 +318,73 @@ const clearOneExpiredBatch = async (
   batchLimit: number,
 ): Promise<number> =>
   await scopedDb(async (tx) => {
-    const locked = await lockExpiredRereadItemsForClearTx(tx, batchLimit);
-    return await clearLockedRereadPriorStatesTx(tx, {
+    // Finished keys cannot change. Discover them before locking so expiry
+    // follows the same address -> decision -> item order as replacement.
+    const address = (column: SQLWrapper) =>
+      sql<string | null>`coalesce(${packKeyOfPointerSql(column)}, ${column})`;
+    const due = await tx
+      .select({
+        runId: caseLawRereadItems.runId,
+        seq: caseLawRereadItems.seq,
+        decisionId: caseLawRereadItems.decisionId,
+        text: address(caseLawRereadItems.priorTextS3Key),
+        sections: address(caseLawRereadItems.priorNormalizedS3Key),
+        ast: address(caseLawRereadItems.priorAstS3Key),
+      })
+      .from(caseLawRereadItems)
+      .where(
+        and(
+          isNotNull(caseLawRereadItems.priorSnapshot),
+          sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
+        ),
+      )
+      .orderBy(
+        caseLawRereadItems.priorExpiresAt,
+        caseLawRereadItems.runId,
+        caseLawRereadItems.seq,
+      )
+      .limit(batchLimit);
+    const addressesOf = (row: (typeof due)[number]) =>
+      [row.text, row.sections, row.ast].filter(
+        (key): key is string =>
+          key !== null &&
+          key.length <= 512 &&
+          isHoldableCorpusAddress(key) &&
+          (key.startsWith(CORPUS_PACK_PREFIX) ||
+            key.split("/").at(3) === row.decisionId),
+      );
+    await lockCorpusAddressesTx(tx, due.flatMap(addressesOf));
+    const free = await lockFreeCaseLawDecisionRows({
+      tx,
+      decisionIds: due.map(({ decisionId }) => decisionId),
+    });
+    const candidates = due.filter(({ decisionId }) => free.has(decisionId));
+    if (candidates.length === 0) {
+      return 0;
+    }
+    const locked = await lockExpiredRereadItemsForClearTx(
+      tx,
+      itemPairs(candidates),
+      batchLimit,
+    );
+    const cleared = await clearLockedRereadPriorStatesTx(tx, {
       locked,
       reason: "expired",
     });
+    const ids = new Set(locked.map(({ runId, seq }) => `${runId}:${seq}`));
+    const released = candidates.filter(({ runId, seq }) =>
+      ids.has(`${runId}:${seq}`),
+    );
+    const addresses = [...new Set(released.flatMap(addressesOf))];
+    const referenced = await referencedCorpusAddressesTx(tx, {
+      decisionIds: released.map(({ decisionId }) => decisionId),
+      addresses,
+    });
+    await recordCorpusAddressHoldsTx(
+      tx,
+      addresses.filter((key) => !referenced.has(key)),
+    );
+    return cleared;
   });
 
 const countOverdueRereadPriorStates = async (

@@ -46,7 +46,10 @@ import {
   MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import type { ForeignOwnedDecision } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type {
+  DecisionInputProvenance,
+  ForeignOwnedDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { planSupplementComposition } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
@@ -1229,10 +1232,10 @@ export const DECISION_IDENTITY_OUTCOME = {
   IDENTITY_CONFLICT: "identity-conflict",
 } as const;
 
-export type StoredInputFence = {
-  decisionId: SafeId<"caseLawDecision">;
-  sourceRawS3Key: string;
-};
+export type StoredInputFence = Omit<
+  Extract<DecisionInputProvenance, { type: "stored" }>,
+  "type"
+>;
 
 /**
  * One owner of the stored-input fence comparison: used inside identity
@@ -1939,31 +1942,35 @@ const resolveDecisionIdentityOnceTx = async (
       adoptedByEcli: ecliIdentity.type === "adopted",
     });
 
-  if (
-    existing &&
-    incomingSupersedesExisting &&
-    existing.sourceDocumentId !== persistedSourceDocumentId
-  ) {
-    // Bind a newly learned canonical identity before any partial or
-    // tombstone fast return. An inverse fallback observation never replaces
-    // a previously bound canonical ID; the registry resolves it instead.
-    await bindCanonicalSourceDocumentIdTx(tx, {
+  // A protected re-read owns no publisher identities. Even a failed attempt
+  // must leave the canonical id and its reservations untouched.
+  if (storedFence === undefined || storedFence.replacement === undefined) {
+    if (
+      existing &&
+      incomingSupersedesExisting &&
+      existing.sourceDocumentId !== persistedSourceDocumentId
+    ) {
+      // Bind a newly learned canonical identity before any partial or
+      // tombstone fast return. An inverse fallback observation never replaces
+      // a previously bound canonical ID; the registry resolves it instead.
+      await bindCanonicalSourceDocumentIdTx(tx, {
+        sourceId,
+        existing,
+        persistedSourceDocumentId,
+      });
+    }
+
+    await reserveResolvedSourceIdentitiesTx(tx, {
       sourceId,
+      decisionId,
       existing,
-      persistedSourceDocumentId,
+      storedDecisionId,
+      incomingSupersedesExisting,
+      exactSourceIdentityCandidates,
+      repairSourceIdentityCandidates,
+      ecliIdentity,
     });
   }
-
-  await reserveResolvedSourceIdentitiesTx(tx, {
-    sourceId,
-    decisionId,
-    existing,
-    storedDecisionId,
-    incomingSupersedesExisting,
-    exactSourceIdentityCandidates,
-    repairSourceIdentityCandidates,
-    ecliIdentity,
-  });
 
   // The supplements this judgment's document takes in: none for nearly
   // every decision, which the docket index answers without a row. Read in

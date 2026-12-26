@@ -7,33 +7,27 @@ ALTER TABLE "case_law_reread_items"
   ADD COLUMN "prior_ast_s3_key" text,
   ADD CONSTRAINT "case_law_reread_items_prior_keys_match_state"
     CHECK (
-      ("prior_state" IS NULL) = (
-        "prior_text_s3_key" IS NULL
+      (
+        ("state" = 'done') = ("prior_cleared_at" IS NOT NULL)
+        AND "prior_state" IS NULL
+        AND "prior_text_s3_key" IS NULL
         AND "prior_normalized_s3_key" IS NULL
         AND "prior_ast_s3_key" IS NULL
+      ) OR (
+        "state" = 'done' AND "prior_state" IS NOT NULL
+        AND "prior_text_s3_key" IS NOT NULL
+        AND "prior_normalized_s3_key" IS NOT NULL
+        AND "prior_ast_s3_key" IS NOT NULL
+        AND "prior_state" @> jsonb_build_object(
+          'textS3Key',
+          "prior_text_s3_key",
+          'normalizedS3Key',
+          "prior_normalized_s3_key",
+          'astS3Key',
+          "prior_ast_s3_key"
+        )
       )
     ) NOT VALID;--> statement-breakpoint
-
--- squawk-ignore require-concurrent-index-creation -- newly created empty table case_law_reread_items; transactional migration bounded by 2s lock_timeout
-CREATE INDEX "case_law_reread_items_prior_text_pack_idx"
-  ON "case_law_reread_items" USING btree (
-    (substring("prior_text_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'))
-  )
-  WHERE (substring("prior_text_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$') IS NOT NULL);--> statement-breakpoint
-
--- squawk-ignore require-concurrent-index-creation -- newly created empty table case_law_reread_items; transactional migration bounded by 2s lock_timeout
-CREATE INDEX "case_law_reread_items_prior_normalized_pack_idx"
-  ON "case_law_reread_items" USING btree (
-    (substring("prior_normalized_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'))
-  )
-  WHERE (substring("prior_normalized_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$') IS NOT NULL);--> statement-breakpoint
-
--- squawk-ignore require-concurrent-index-creation -- newly created empty table case_law_reread_items; transactional migration bounded by 2s lock_timeout
-CREATE INDEX "case_law_reread_items_prior_ast_pack_idx"
-  ON "case_law_reread_items" USING btree (
-    (substring("prior_ast_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'))
-  )
-  WHERE (substring("prior_ast_s3_key" from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$') IS NOT NULL);--> statement-breakpoint
 
 CREATE OR REPLACE FUNCTION public.guard_sealed_case_law_reread_item()
 RETURNS trigger
@@ -99,6 +93,24 @@ BEGIN
       END IF;
     END IF;
 
+    IF OLD.state <> 'pending' AND OLD.prior_cleared_at IS NULL THEN
+      IF OLD.prior_state IS NOT NULL AND NEW.prior_state IS NULL
+        AND NEW.prior_cleared_at IS NOT NULL
+        AND (NEW.prior_clear_reason <> 'expired' OR OLD.prior_expires_at <= now())
+      THEN
+        RETURN NEW;
+      END IF;
+      IF ROW(NEW.prior_state, NEW.prior_text_s3_key, NEW.prior_normalized_s3_key,
+             NEW.prior_ast_s3_key, NEW.prior_expires_at, NEW.prior_cleared_at)
+         IS DISTINCT FROM
+         ROW(OLD.prior_state, OLD.prior_text_s3_key, OLD.prior_normalized_s3_key,
+             OLD.prior_ast_s3_key, OLD.prior_expires_at, OLD.prior_cleared_at)
+      THEN
+        RAISE EXCEPTION 'Cannot alter a finished case-law reread snapshot'
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
+
     RETURN NEW;
   END IF;
 
@@ -117,7 +129,7 @@ BEGIN
 END
 $function$;--> statement-breakpoint
 
--- stella-migration-safety: reviewed drop-object - recreates the prior_state BEFORE INSERT trigger in the same transaction with expanded WHEN clause on empty case_law_reread_items; rolled back atomically if the migration fails
+-- stella-migration-safety: reviewed drop-object - recreates the prior_state BEFORE INSERT trigger in the same transaction with expanded WHEN clause on case_law_reread_items; rolled back atomically if the migration fails
 DROP TRIGGER IF EXISTS case_law_reread_items_prior_state_insert_guard ON public.case_law_reread_items;--> statement-breakpoint
 CREATE TRIGGER case_law_reread_items_prior_state_insert_guard
 BEFORE INSERT ON public.case_law_reread_items
@@ -130,7 +142,7 @@ WHEN (
 )
 EXECUTE FUNCTION public.guard_case_law_reread_item_prior_state();--> statement-breakpoint
 
--- stella-migration-safety: reviewed drop-object - recreates the prior_state BEFORE UPDATE trigger in the same transaction with expanded WHEN clause on empty case_law_reread_items; rolled back atomically if the migration fails
+-- stella-migration-safety: reviewed drop-object - recreates the prior_state BEFORE UPDATE trigger in the same transaction with expanded WHEN clause on case_law_reread_items; rolled back atomically if the migration fails
 DROP TRIGGER IF EXISTS case_law_reread_items_prior_state_update_guard ON public.case_law_reread_items;--> statement-breakpoint
 CREATE TRIGGER case_law_reread_items_prior_state_update_guard
 BEFORE UPDATE ON public.case_law_reread_items
@@ -143,7 +155,7 @@ WHEN (
 )
 EXECUTE FUNCTION public.guard_case_law_reread_item_prior_state();--> statement-breakpoint
 
--- stella-migration-safety: reviewed security-definer - trigger-only function with a fixed search path and PUBLIC execute revoked in 20261226115806; clears prior_state and prior_*_s3_key atomically on decision mark/delete
+-- stella-migration-safety: reviewed security-definer - trigger-only function with a fixed search path and PUBLIC execute revoked in 20261226150816; clears prior_state and prior_*_s3_key atomically on decision mark/delete
 CREATE OR REPLACE FUNCTION public.clear_case_law_reread_prior_on_decision_mark()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -191,4 +203,60 @@ BEGIN
 
   RETURN NULL;
 END
-$function$;
+$function$;--> statement-breakpoint
+
+-- The decision mark can run before the handler examines its other owners.
+-- Hand standalone copies to the ordinary retry worker in the same commit.
+-- A packed member is denied individually, never by dropping its whole pack.
+-- stella-migration-safety: reviewed security-definer - only a trigger can transfer the cleared row's former keys to the removal ledger, with fixed search path and PUBLIC execute revoked below
+CREATE OR REPLACE FUNCTION public.remove_cleared_case_law_reread_copies()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  copy record;
+  pack text;
+BEGIN
+  FOR copy IN SELECT * FROM (VALUES
+    ('text', OLD.prior_text_s3_key),
+    ('sections', OLD.prior_normalized_s3_key),
+    ('ast', OLD.prior_ast_s3_key)
+  ) AS copies(kind, address)
+  LOOP
+    IF length(copy.address) > 512 THEN
+      CONTINUE;
+    END IF;
+    pack := substring(copy.address from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$');
+    IF pack IS NOT NULL THEN
+      INSERT INTO public.case_law_corpus_tombstones (location, pack_key, decision_id, reason)
+      VALUES (copy.address, pack, OLD.decision_id,
+              CASE NEW.prior_clear_reason WHEN 'erased' THEN 'redaction' ELSE 'withdrawal' END)
+      ON CONFLICT DO NOTHING;
+    ELSIF copy.address LIKE 'legal-corpus/documents/%'
+      AND split_part(copy.address, '/', 4) = OLD.decision_id::text
+    THEN
+      UPDATE public.case_law_dropped_copies
+      SET owed_since = coalesce(owed_since, now()), next_attempt_at = now()
+      WHERE decision_id = OLD.decision_id AND address = copy.address;
+      IF NOT FOUND THEN
+        INSERT INTO public.case_law_dropped_copies
+          (decision_id, source_id, kind, address, owed_since, next_attempt_at)
+        SELECT OLD.decision_id, r.source_id, copy.kind, copy.address, now(), now()
+        FROM public.case_law_reread_runs r WHERE r.id = OLD.run_id;
+      END IF;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END
+$function$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.remove_cleared_case_law_reread_copies() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER case_law_reread_items_remove_cleared_copies
+AFTER UPDATE ON public.case_law_reread_items
+FOR EACH ROW
+WHEN (
+  OLD.prior_state IS NOT NULL AND NEW.prior_state IS NULL
+  AND NEW.prior_clear_reason IN ('erased', 'withdrawn')
+)
+EXECUTE FUNCTION public.remove_cleared_case_law_reread_copies();

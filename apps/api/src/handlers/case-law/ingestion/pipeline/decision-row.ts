@@ -27,6 +27,10 @@ import {
   lockSourceIdentitiesTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
+import {
+  admitReplacementTx,
+  settleReplacementTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-reread";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import {
@@ -36,7 +40,6 @@ import {
   writeDecisionJudges,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type {
-  DecisionRereadGate,
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
@@ -82,7 +85,6 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
@@ -338,66 +340,6 @@ type RowUpdate = Pick<
   | "withdrawnCopy"
 >;
 
-const verifyRereadGateUnderLockTx = async (
-  tx: Transaction,
-  decisionId: SafeId<"caseLawDecision">,
-  plannedContentHash: string,
-  gate: DecisionRereadGate,
-): Promise<typeof DECISION_ROW_WRITE_STATUS.REREAD_REFUSED | null> => {
-  const [lockedRow] = await tx
-    .select({
-      contentHash: caseLawDecisions.contentHash,
-      sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
-      textS3Key: caseLawDecisions.textS3Key,
-      normalizedS3Key: caseLawDecisions.normalizedS3Key,
-      astS3Key: caseLawDecisions.astS3Key,
-      redactedAt: caseLawDecisions.redactedAt,
-      textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
-      retiredAt: caseLawDecisions.retiredAt,
-    })
-    .from(caseLawDecisions)
-    .where(eq(caseLawDecisions.id, decisionId))
-    .limit(1);
-  const pre = gate.decision.preconditions;
-  const moved =
-    lockedRow === undefined ||
-    lockedRow.redactedAt !== null ||
-    lockedRow.textWithdrawnAt !== null ||
-    lockedRow.retiredAt !== null ||
-    lockedRow.contentHash !== pre.oldContentHash ||
-    lockedRow.sourceRawS3Key !== pre.rawKey ||
-    lockedRow.textS3Key !== pre.oldTextS3Key ||
-    lockedRow.normalizedS3Key !== pre.oldNormalizedS3Key ||
-    lockedRow.astS3Key !== pre.oldAstS3Key ||
-    plannedContentHash !== pre.newContentHash;
-  if (moved) {
-    await settleRereadItemTx(tx, {
-      runId: gate.runId,
-      seq: gate.seq,
-      outcome: { state: "moved" },
-    });
-    return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
-  }
-  switch (gate.decision.type) {
-    case "unchanged":
-      await settleRereadItemTx(tx, {
-        runId: gate.runId,
-        seq: gate.seq,
-        outcome: { state: "unchanged" },
-      });
-      return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
-    case "refuse":
-      await settleRereadItemTx(tx, {
-        runId: gate.runId,
-        seq: gate.seq,
-        outcome: { state: "refused", refusalReason: gate.decision.reason },
-      });
-      return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
-    case "allow":
-      return null;
-  }
-};
-
 /**
  * A stored decision's own rows from this write: the row, its aliases,
  * merged supplements, identifiers and judges. A status ends the write; null
@@ -433,17 +375,6 @@ const refreshDecisionRowTx = async (
     plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
     inputProvenance,
   } = write;
-  if (write.rereadGate !== undefined) {
-    const gateOutcome = await verifyRereadGateUnderLockTx(
-      tx,
-      existing.id,
-      corpusContentHash(write.plan.corpusPayload),
-      write.rereadGate,
-    );
-    if (gateOutcome !== null) {
-      return gateOutcome;
-    }
-  }
   // A stale date basis takes the same path as an update that matched no row.
   const updated = staleDatePolicyBasis
     ? []
@@ -839,6 +770,21 @@ const writeDecisionRow = async (
       ) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
+      const replacement =
+        inputProvenance.type === "stored"
+          ? inputProvenance.replacement
+          : undefined;
+      const prior =
+        replacement === undefined
+          ? null
+          : await admitReplacementTx(tx, write, {
+              replacement,
+              set,
+              replacedState,
+            });
+      if (replacement !== undefined && prior === null) {
+        return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations
       // below are rewritten and settled. A status here ends the write.
@@ -874,18 +820,10 @@ const writeDecisionRow = async (
         projectionLock,
       });
       if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
-        if (write.rereadGate !== undefined) {
-          await settleRereadItemTx(tx, {
-            runId: write.rereadGate.runId,
-            seq: write.rereadGate.seq,
-            outcome: {
-              state: "done",
-              priorSnapshot: write.rereadGate.priorSnapshot,
-              priorTextS3Key: write.rereadGate.priorSnapshot.textS3Key,
-              priorNormalizedS3Key:
-                write.rereadGate.priorSnapshot.normalizedS3Key,
-              priorAstS3Key: write.rereadGate.priorSnapshot.astS3Key,
-            },
+        if (replacement !== undefined && prior !== null) {
+          await settleReplacementTx(tx, replacement.item, {
+            state: "done",
+            priorSnapshot: prior,
           });
         }
         await clearOwnedUnreadDetail(tx, unread);

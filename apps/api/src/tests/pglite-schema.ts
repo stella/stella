@@ -3379,10 +3379,11 @@ export const installPgliteCaseLawRereadTriggers = async (
     const source = executableSql(statement);
     return (
       source.startsWith("CREATE FUNCTION ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
       source.startsWith("CREATE TRIGGER ")
     );
   });
-  if (initial.length !== 10) {
+  if (initial.length !== 14) {
     panic(
       `Case-law reread migration trigger statements changed: ${initial.length}`,
     );
@@ -3394,10 +3395,11 @@ export const installPgliteCaseLawRereadTriggers = async (
     return (
       source.startsWith("CREATE OR REPLACE FUNCTION ") ||
       source.startsWith("DROP TRIGGER ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
       source.startsWith("CREATE TRIGGER ")
     );
   });
-  if (updates.length !== 6) {
+  if (updates.length !== 9) {
     panic(
       `Case-law reread prior-keys migration trigger statements changed: ${updates.length}`,
     );
