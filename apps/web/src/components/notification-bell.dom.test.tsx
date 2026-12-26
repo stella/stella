@@ -25,6 +25,8 @@ const { QueryClient, QueryClientProvider } =
 const { RouterProvider } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { Popover, PopoverTrigger } = await import("@stll/ui/popover");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { NotificationPanel } = await import("@/components/notification-bell");
@@ -43,6 +45,7 @@ const {
 
 const DOCUMENT_ID = "019a0000-0000-7000-8000-000000000801";
 const FILE_FIELD_ID = "019a0000-0000-7000-8000-000000000802";
+const FILE_PROPERTY_ID = "019a0000-0000-7000-8000-000000000803";
 const DOCUMENT_NAME = "Lease agreement.pdf";
 // Every character that would end or split a path segment or a query value.
 const RESERVED = "a/b?c&d=e#f %+";
@@ -69,7 +72,7 @@ beforeEach(() => {
             fields: [
               {
                 id: FILE_FIELD_ID,
-                propertyId: "019a0000-0000-7000-8000-000000000803",
+                propertyId: FILE_PROPERTY_ID,
                 content: {
                   type: "file",
                   fileName: DOCUMENT_NAME,
@@ -94,6 +97,7 @@ afterEach(() => {
     minimized: false,
     tabs: [],
   });
+  useInspectorCommandStore.setState(useInspectorCommandStore.getInitialState());
   mock.restore();
 });
 
@@ -102,10 +106,12 @@ afterAll(async () => {
 });
 
 type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
+  documentComment?: Notification["documentComment"];
   workspaceId: string;
 };
 
 const showMention = async ({
+  documentComment = null,
   entityId,
   entityType,
   workspaceId,
@@ -114,6 +120,7 @@ const showMention = async ({
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
     kind: "mention",
     metadata: { actorName: "Radek Hovorka" },
+    documentComment,
     entityType,
     entityId,
     workspaceId: toSafeId<"workspace">(workspaceId),
@@ -197,6 +204,29 @@ describe("following a mention", () => {
     );
     expect(router.state.location.search).toEqual({ reveal: DOCUMENT_ID });
     expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("in a document's comment opens the commented file at that comment", async () => {
+    await showMention({
+      documentComment: { paraId: "5A3B1C2D", propertyId: FILE_PROPERTY_ID },
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      workspaceId: TEST_MATTER_ID,
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    );
+
+    await waitFor(() =>
+      expect(
+        useInspectorCommandStore.getState().pendingDocxComment,
+      ).toMatchObject({
+        paraId: "5A3B1C2D",
+        tabId: FILE_FIELD_ID,
+      }),
+    );
+    expect(useInspectorTabsStore.getState().activeId).toBe(FILE_FIELD_ID);
   });
 
   test("a newer route wins while a document mention is resolving", async () => {

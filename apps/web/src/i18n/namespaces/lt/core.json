@@ -651,6 +651,7 @@
       "clauseDirectivesInvalid": "Susietoje sąlygoje yra netinkamų direktyvų. Prieš pildydami šabloną, pataisykite sąlygą.",
       "clauseDirectivesInvalidDetails": "Sąlygoje {clauseName}, esančioje lauke {slotName}, yra netinkamų direktyvų. Atidarykite sąlygų redaktorių, pataisykite nurodytas pastraipas ir dar kartą užpildykite šabloną.",
       "clauseDirectivesOverrideInvalidDetails": "Sąlygos {clauseName} pakeistas tekstas lauke {slotName} turi netinkamų direktyvų. Pataisykite šio pildymo pakeistą tekstą ir bandykite dar kartą.",
+      "commentMentionDocumentClosed": "Dokumentas nebėra atvertas redaguoti, todėl paminėtiems asmenims nepranešta. Atidarykite jį iš naujo ir paminėkite juos naujame komentare.",
       "commentMentionNoAccess": "Vienas iš paminėtų asmenų negali atidaryti šios bylos. Pašalinkite jo vardą arba suteikite jam prieigą ir bandykite dar kartą.",
       "correspondenceSourceChanged": "Ši korespondencija per tą laiką pasikeitė. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
       "deeplKeyRejected": "Išsaugotas „DeepL“ raktas buvo atmestas. Pakeiskite jį organizacijos nustatymuose.",

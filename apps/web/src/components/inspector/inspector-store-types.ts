@@ -278,8 +278,12 @@ type InspectorCommandState = {
      */
     seq: number;
   } | null;
-  /** Last issued {@link pendingBlockScroll} sequence. Never reset by a clear,
-   *  so a cleared-and-re-requested scroll is never mistaken for the old one. */
+  /** The comment a notification opens in a DOCX tab, until its editor has
+   *  shown it or found it gone. */
+  pendingDocxComment: { tabId: string; paraId: string; seq: number } | null;
+  /** Last issued {@link pendingBlockScroll} or {@link pendingDocxComment}
+   *  sequence. Never reset by a clear, so a cleared-and-re-requested scroll is
+   *  never mistaken for the old one. */
   blockScrollSeq: number;
   pendingPdfPageScroll: {
     tabId: string;
@@ -554,6 +558,9 @@ type InspectorCommandActions = {
    *  the pending request is a no-op, so a slow consumer finishing an old
    *  scroll cannot swallow a newer one. */
   clearPendingBlockScroll: (seq: number) => void;
+  /** Asks a DOCX tab to show a comment, by its `w14:paraId`. */
+  requestDocxComment: (request: { tabId: string; paraId: string }) => void;
+  clearPendingDocxComment: (seq: number) => void;
   requestPdfPageScroll: (request: {
     tabId: string;
     pageNumber: number;

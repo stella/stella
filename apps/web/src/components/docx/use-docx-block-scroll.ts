@@ -1,12 +1,27 @@
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import { placeOfComment } from "@stll/api-contract/document-comment";
 import type { DocxEditorRef } from "@stll/folio-react";
-import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { FOLIO_SCROLL_EVENT } from "@/lib/folio-scroll-event";
 
 type ScrollEditor = Pick<
   DocxEditorRef,
-  "onLayoutChange" | "ensureEditorView" | "scrollToBlock" | "highlightPassage"
+  | "onLayoutChange"
+  | "ensureEditorView"
+  | "scrollToBlock"
+  | "highlightPassage"
+  | "getDocument"
+  | "getCommentAnchors"
+  | "setCommentsPanelOpen"
 > & {
   getEditorRef: () => {
     getView: () => object | null;
@@ -14,9 +29,60 @@ type ScrollEditor = Pick<
   } | null;
 };
 
-type Target = { blockId: string; text?: string | undefined; seq?: number };
+type BlockTarget = {
+  type: "block";
+  blockId: string;
+  text?: string | undefined;
+  seq?: number;
+};
+type Target = BlockTarget | { type: "comment"; paraId: string; seq: number };
 
-const createBlockScroll = () => {
+/** Whether a request made through the store is still the one it asks for. */
+const isCurrent = ({ seq, type }: Target): boolean => {
+  if (seq === undefined) {
+    return true;
+  }
+  const { pendingBlockScroll, pendingDocxComment } =
+    useInspectorCommandStore.getState();
+  const asked = type === "block" ? pendingBlockScroll : pendingDocxComment;
+  return asked?.seq === seq;
+};
+
+const showBlock = (
+  editor: ScrollEditor,
+  { blockId, seq, text }: BlockTarget,
+) => {
+  const found = text
+    ? editor.highlightPassage({ blockId, text }) !== "none"
+    : editor.scrollToBlock(blockId);
+  if (found && seq !== undefined) {
+    useInspectorCommandStore.getState().clearPendingBlockScroll(seq);
+  }
+};
+
+/**
+ * Opens the comments and shows the text the comment stands at. False when the
+ * document no longer has the comment.
+ */
+const showComment = (editor: ScrollEditor, paraId: string): boolean => {
+  const place = placeOfComment(
+    {
+      anchors: editor.getCommentAnchors(),
+      comments: editor.getDocument()?.package.document.comments,
+    },
+    paraId,
+  );
+  if (place.type === "gone") {
+    return false;
+  }
+  editor.setCommentsPanelOpen(true);
+  if (place.type === "text") {
+    editor.highlightPassage({ blockId: place.blockId, text: place.quote });
+  }
+  return true;
+};
+
+const createBlockScroll = (onCommentGone: () => void) => {
   let editor: ScrollEditor | null = null;
   let pending: Target | null = null;
   let stopListening: (() => void) | undefined;
@@ -30,11 +96,7 @@ const createBlockScroll = () => {
     if (!pending || !editor) {
       return;
     }
-    if (
-      pending.seq !== undefined &&
-      useInspectorCommandStore.getState().pendingBlockScroll?.seq !==
-        pending.seq
-    ) {
+    if (!isCurrent(pending)) {
       pending = null;
       unsubscribe();
       return;
@@ -54,14 +116,22 @@ const createBlockScroll = () => {
 
     // Dispatching a selection can itself trigger layout. Consume the request
     // first so later paints cannot drag the reader back to the citation.
-    const { blockId, text, seq } = pending;
+    const target = pending;
     pending = null;
     unsubscribe();
-    const found = text
-      ? editor.highlightPassage({ blockId, text }) !== "none"
-      : editor.scrollToBlock(blockId);
-    if (found && seq !== undefined) {
-      useInspectorCommandStore.getState().clearPendingBlockScroll(seq);
+    switch (target.type) {
+      case "block":
+        showBlock(editor, target);
+        return;
+      case "comment":
+        useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
+        if (!showComment(editor, target.paraId)) {
+          onCommentGone();
+        }
+        return;
+      default:
+        target satisfies never;
+        panic("Unhandled scroll target");
     }
   };
 
@@ -80,8 +150,15 @@ const createBlockScroll = () => {
 };
 
 export const useDocxBlockScroll = (fieldId: string) => {
-  const [scroll] = useKeyedState(fieldId, createBlockScroll);
+  const t = useTranslations();
+  const onCommentGone = useLatestCallback(() =>
+    notifyUserProblem("expected", t("folio.comments.gone")),
+  );
+  const [scroll] = useKeyedState(fieldId, () =>
+    createBlockScroll(onCommentGone),
+  );
   const pending = useInspectorCommandStore((s) => s.pendingBlockScroll);
+  const comment = useInspectorCommandStore((s) => s.pendingDocxComment);
 
   useExternalSyncEffect(() => {
     if (
@@ -89,9 +166,23 @@ export const useDocxBlockScroll = (fieldId: string) => {
       useInspectorCommandStore.getState().pendingBlockScroll?.seq ===
         pending.seq
     ) {
-      scroll.request(pending);
+      scroll.request({ type: "block", ...pending });
     }
   }, [fieldId, pending, scroll]);
+
+  useExternalSyncEffect(() => {
+    if (
+      comment?.tabId === fieldId &&
+      useInspectorCommandStore.getState().pendingDocxComment?.seq ===
+        comment.seq
+    ) {
+      scroll.request({
+        type: "comment",
+        paraId: comment.paraId,
+        seq: comment.seq,
+      });
+    }
+  }, [comment, fieldId, scroll]);
 
   useExternalSyncEffect(() => {
     // `FOLIO_SCROLL_EVENT` isn't in the WindowEventMap because it's
@@ -129,7 +220,7 @@ export const useDocxBlockScroll = (fieldId: string) => {
           ? rawText
           : undefined;
 
-      scroll.request({ blockId, text });
+      scroll.request({ type: "block", blockId, text });
     };
 
     window.addEventListener(FOLIO_SCROLL_EVENT, handler);

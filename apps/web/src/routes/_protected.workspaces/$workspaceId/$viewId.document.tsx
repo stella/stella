@@ -53,6 +53,8 @@ export const Route = createFileRoute(
     // Folio block to land on in a DOCX (report citation links). Consumed once
     // on mount through the inspector's pending block scroll.
     block: v.optional(v.string()),
+    // The comment a mention e-mail opens in a DOCX, by its `w14:paraId`.
+    comment: v.optional(v.string()),
     panel: v.optional(v.picklist(["versions"])),
     editing: optionalFlagSearchSchema,
     // Which pane reads the document review. Absent is the default

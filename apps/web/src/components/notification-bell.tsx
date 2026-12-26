@@ -394,6 +394,8 @@ type NotificationTarget =
       workspaceId: string | null;
     }
   | {
+      /** The comment to show, where a document was opened for one. */
+      documentComment: Notification["documentComment"];
       entityId: string;
       entityType: Exclude<
         NotificationEntityType,
@@ -411,6 +413,7 @@ type NotificationTarget =
  * A chat opens by its id alone, inside or outside a matter.
  */
 const notificationTarget = ({
+  documentComment,
   entityId,
   entityType,
   workspaceId,
@@ -421,7 +424,9 @@ const notificationTarget = ({
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return { entityId, entityType, workspaceId };
   }
-  return workspaceId === null ? null : { entityId, entityType, workspaceId };
+  return workspaceId === null
+    ? null
+    : { documentComment, entityId, entityType, workspaceId };
 };
 
 type NotificationLinkProps = {
@@ -469,7 +474,7 @@ const NotificationLink = ({
       </PopoverClose>
     );
   }
-  const { entityId, entityType, workspaceId } = target;
+  const { documentComment, entityId, entityType, workspaceId } = target;
   // The tree reveals the document first, so the inspector opens over its
   // matter, as a document found in search does.
   const openDocument = async () => {
@@ -485,6 +490,7 @@ const NotificationLink = ({
       return;
     }
     await openEntityInInspector({
+      comment: documentComment ?? undefined,
       documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
       entityId,
       // The pointer carries no name; the tab takes the one the entity read

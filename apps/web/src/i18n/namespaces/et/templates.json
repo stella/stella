@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Lisa kommentaar…",
       "cancel": "Tühista",
+      "gone": "Seda kommentaari ei ole enam dokumendis.",
       "hideAll": "Peida kommentaarid",
+      "mentionsNotSent": "Kommentaaris mainitud inimesi ei õnnestunud teavitada.",
       "moreReplies": "{count, plural, one {veel # vastus} other {veel # vastust}}",
       "noComments": "Kommentaare veel pole.",
       "reply": "Vasta",

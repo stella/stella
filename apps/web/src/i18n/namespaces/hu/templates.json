@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Megjegyzés hozzáadása…",
       "cancel": "Mégse",
+      "gone": "Ez a megjegyzés már nincs a dokumentumban.",
       "hideAll": "Megjegyzések elrejtése",
+      "mentionsNotSent": "A megjegyzésben megemlített személyeket nem sikerült értesíteni.",
       "moreReplies": "{count, plural, one {még # válasz} other {még # válasz}}",
       "noComments": "Még nincsenek megjegyzések.",
       "reply": "Válasz",
