@@ -399,6 +399,8 @@
     "dictationDenied": "يحتاج الإملاء إلى الميكروفون. اسمح به لهذا الموقع في متصفحك.",
     "dictationFailed": "تعذّر تفريغ التسجيل. حاول مرة أخرى.",
     "dictationFinish": "إنهاء الإملاء",
+    "dictationMicrophoneEnded": "توقّف الميكروفون. يجري تفريغ ما سُجّل حتى الآن.",
+    "dictationMicrophoneMuted": "الميكروفون مكتوم. ألغِ كتمه لمتابعة الإملاء.",
     "dictationNoMicrophone": "لم يتم العثور على ميكروفون. وصّل ميكروفونًا وحاول مرة أخرى.",
     "dictationSilent": "لم يُسمع أي كلام.",
     "dictationTranscribing": "جارٍ التفريغ…",

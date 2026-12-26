@@ -399,6 +399,8 @@
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationMicrophoneEnded": "Mikrofon lakkas töötamast. Seni salvestatut transkribeeritakse.",
+    "dictationMicrophoneMuted": "Mikrofon on vaigistatud. Dikteerimise jätkamiseks lülita see sisse.",
     "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",

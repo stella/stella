@@ -11,15 +11,24 @@ import { DictateIcon, SquareIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
-import type { DictationRecording } from "@/components/chat/chat-dictation-audio";
+import type {
+  DictationRecording,
+  MicrophoneProblem,
+} from "@/components/chat/chat-dictation-audio";
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import { useMessageLocale } from "@/i18n/message-locale";
+import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
 type Phase = "idle" | "acquiring" | "recording" | "transcribing";
+
+const MICROPHONE_PROBLEM_KEYS = {
+  muted: "chat.dictationMicrophoneMuted",
+  ended: "chat.dictationMicrophoneEnded",
+} as const satisfies Record<MicrophoneProblem, TranslationKey>;
 
 type ActiveSession = {
   recording: DictationRecording;
@@ -130,6 +139,9 @@ export const ChatComposerDictation = ({
       async () =>
         await acquireAndStartRecording({
           isStillValid: () => runGeneration === generation.current,
+          onMicrophoneProblem: (problem) => {
+            notifyUserProblem("expected", t(MICROPHONE_PROBLEM_KEYS[problem]));
+          },
           onStop: (audio, recorder) => {
             if (activeSession.current?.recording.recorder !== recorder) {
               return;

@@ -399,6 +399,8 @@
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationMicrophoneEnded": "Mikrofonas nustojo veikti. Tai, kas jau įrašyta, transkribuojama.",
+    "dictationMicrophoneMuted": "Mikrofonas nutildytas. Įjunkite jį, kad galėtumėte diktuoti toliau.",
     "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
