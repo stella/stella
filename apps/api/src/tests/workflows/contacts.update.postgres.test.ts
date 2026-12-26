@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -70,7 +71,20 @@ testPostgresWriteWorkflow(
             defaultHourlyRate: cents(15_050),
           });
         });
-        const input = (currency: string) =>
+        const storedVersion = async () =>
+          await db.transaction(async (tx) => {
+            await tx.execute(
+              sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
+            );
+            const [row] = await tx
+              .select({ updatedAt: contacts.updatedAt })
+              .from(contacts)
+              .where(eq(contacts.id, contactId));
+            return row
+              ? row.updatedAt.toISOString()
+              : panic("The contact fixture is missing");
+          });
+        const input = (currency: string, expectedUpdatedAt: string) =>
           createTestHandlerContext<Parameters<typeof updateContact.handler>[0]>(
             {
               scopedDb: NO_DB,
@@ -93,11 +107,11 @@ testPostgresWriteWorkflow(
                 organizationId,
                 userId,
               ),
-              body: { currency },
+              body: { currency, expectedUpdatedAt },
             },
           );
         const update = async (currency: string) =>
-          await updateContact.handler(input(currency));
+          await updateContact.handler(input(currency, await storedVersion()));
         const read = async () =>
           await db.transaction(async (tx) => {
             await tx.execute(
@@ -113,9 +127,9 @@ testPostgresWriteWorkflow(
                 .where(eq(contacts.id, contactId))
             ).at(0);
           });
-        expect(await update("JPY")).toEqual({ id: contactId });
+        expect(await update("JPY")).toMatchObject({ id: contactId });
         expect(await read()).toEqual({ currency: "JPY", rate: cents(151) });
-        expect(await update("KWD")).toEqual({ id: contactId });
+        expect(await update("KWD")).toMatchObject({ id: contactId });
         expect(await read()).toEqual({ currency: "KWD", rate: cents(151_000) });
         await db.transaction(async (tx) => {
           await tx.execute(
@@ -129,7 +143,7 @@ testPostgresWriteWorkflow(
             })
             .where(eq(contacts.id, contactId));
         });
-        expect(await update("KWD")).toEqual({ id: contactId });
+        expect(await update("KWD")).toMatchObject({ id: contactId });
         expect(await read()).toEqual({
           currency: "KWD",
           rate: cents(9_007_199_254_740_000),
@@ -152,6 +166,7 @@ testPostgresWriteWorkflow(
           target: contactId,
         };
         const setupEvents = Array.from({ length: 3 }, () => updateEvent);
+        const version = await storedVersion();
         await verify({
           before: {
             contact: { currency: "JPY", rate: cents(9_007_199_254_741) },
@@ -178,7 +193,7 @@ testPostgresWriteWorkflow(
                 );
             }),
           }),
-          refused: input("KWD"),
+          refused: input("KWD", version),
           refusal: {
             code: 400,
             response: {
@@ -186,8 +201,11 @@ testPostgresWriteWorkflow(
                 "Currency change would put the contact rate out of range",
             },
           },
-          retry: input("USD"),
-          success: { id: contactId },
+          retry: input("USD", version),
+          storedSuccess: async () => ({
+            id: contactId,
+            updatedAt: await storedVersion(),
+          }),
           after: {
             contact: { currency: "USD", rate: cents(900_719_925_474_100) },
             events: [...setupEvents, updateEvent],

@@ -13,11 +13,15 @@ import {
 import { desktopRunnerDocumentCalls, desktopRunnerRuns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import {
+  contentLookupKey,
+  decryptContent,
+  encryptContent,
+} from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { transitionLifecycle } from "@/api/lib/db/transitions";
-import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import { exactArgumentsText } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { goingChatRun } from "@/api/lib/desktop-runner/tool-grants";
@@ -154,7 +158,10 @@ export const openDocumentCall = async (
   db: DesktopRunnerDb,
   { owner, runId, toolName, args, decidedCallId, now }: OpenDocumentCallOptions,
 ): Promise<OpenedDocumentCall> => {
-  const argumentsHash = appCallArgumentsHash(args);
+  const argumentsHash = await contentLookupKey(
+    owner.organizationId,
+    exactArgumentsText(args),
+  );
   const sealed = await encryptContent(
     owner.organizationId,
     JSON.stringify(args),

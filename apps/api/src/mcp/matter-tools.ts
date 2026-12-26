@@ -205,6 +205,7 @@ import {
   invalidCursorResult,
   notFoundResult,
   structuredEgressPlan,
+  structuredErrorResult,
   toolDataResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -759,6 +760,14 @@ const saveContactArgsSchema = nullAsAbsent(
     v.strictObject({
       ...CONTACT_SAVE_FIELD_SCHEMAS,
       contact_id: v.optional(uuidInputSchema("Update ID; omit to create")),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "On update copy updatedAt from read_contact or save_contact",
+          ),
+        ),
+      ),
       type: v.optional(
         v.pipe(v.picklist(CONTACT_TYPES), v.description("Create kind")),
       ),
@@ -815,6 +824,17 @@ const saveContactArgsSchema = nullAsAbsent(
         "external can only be set when creating a contact",
       ),
       ["external"],
+    ),
+    // An update names the version it was read at, so it cannot overwrite a
+    // change made since.
+    v.forward(
+      v.partialCheck(
+        [["contact_id"], ["expected_updated_at"]],
+        ({ contact_id, expected_updated_at }) =>
+          contact_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a contact; read it with read_contact",
+      ),
+      ["expected_updated_at"],
     ),
     // Creating (no contact_id) requires type and a name to display.
     v.forward(
@@ -998,6 +1018,11 @@ const projectContactUpdateFields = (input: SaveContactInput) => ({
     : { responsibleAttorneyId: input.responsible_attorney_id }),
 });
 
+const SAVE_CONTACT_REREAD_HINT =
+  "Call read_contact and check whether the fields you are changing still hold " +
+  "what you expected; for a field it does not return, ask the user. Then call " +
+  "save_contact again with its updatedAt as expected_updated_at.";
+
 const handleSaveContactTool: TypedMcpToolHandler<
   v.InferInput<typeof SAVE_CONTACT_PROJECTION>
 > = async ({ args, context }) => {
@@ -1053,11 +1078,16 @@ const handleSaveContactTool: TypedMcpToolHandler<
     return toolDataResult(
       projectionPayload(SAVE_CONTACT_PROJECTION, {
         contactId: created.value.id,
+        updatedAt: created.value.updatedAt.toISOString(),
       }),
     );
   }
   if (!hasEffectiveAuthority(context, { contact: ["update"] })) {
     return errorResult("Forbidden");
+  }
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (expectedUpdatedAt === undefined) {
+    return panic("save_contact update branch reached without a version");
   }
   const contactId = brandPersistedContactId(input.contact_id);
   const body = projectContactUpdateFields(input);
@@ -1070,10 +1100,17 @@ const handleSaveContactTool: TypedMcpToolHandler<
       organizationId: context.organizationId,
       contactId,
       recordAuditEvent: context.recordAuditEvent,
-      body,
+      body: { ...body, expectedUpdatedAt },
     }),
   );
   if (Result.isError(updated)) {
+    if (HandlerError.is(updated.error) && updated.error.status === 409) {
+      return structuredErrorResult({
+        code: "conflict",
+        message: "The contact changed since it was read, so nothing was saved",
+        hint: SAVE_CONTACT_REREAD_HINT,
+      });
+    }
     return internalFailureResult(
       updated.error,
       "mcp.handleSaveContactTool.updated_error",
@@ -1082,6 +1119,7 @@ const handleSaveContactTool: TypedMcpToolHandler<
   return toolDataResult(
     projectionPayload(SAVE_CONTACT_PROJECTION, {
       contactId: updated.value.id,
+      updatedAt: updated.value.updatedAt,
     }),
   );
 };

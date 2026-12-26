@@ -34,7 +34,7 @@ type SetupOptions = {
 
 /** One stored call that moves through `views`, a step on each read of it. */
 const setup = (
-  views: DocumentCallView[],
+  views: (DocumentCallView | null)[],
   {
     document = DOCUMENT,
     found,
@@ -142,6 +142,22 @@ describe("a run's wait for the page that changes its document", () => {
   test("says that the run was stopped, not that the document is closed", async () => {
     const { request } = setup([OPEN], { document: null });
     expect(await request()).toEqual({ type: "run_unavailable" });
+  });
+
+  test("says that the run is gone when its call was deleted during the wait", async () => {
+    for (const views of [[null], [OPEN, null], [OPEN, CLAIMED, null]]) {
+      const { request } = setup(views, { document: null });
+      expect(await request()).toEqual({ type: "run_unavailable" });
+    }
+  });
+
+  test("says that the run is gone when an answered call was deleted before it was read", async () => {
+    const { opens, request } = setup([null], {
+      document: null,
+      found: { type: "answered", callId: CALL_ID },
+    });
+    expect(await request()).toEqual({ type: "run_unavailable" });
+    expect(opens).toHaveLength(1);
   });
 
   describe("after a page took the same change and left", () => {

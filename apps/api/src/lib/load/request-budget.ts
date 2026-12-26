@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HTTP_SERVER_ERROR_MIN } from "@/api/lib/errors/provider-call-error";
@@ -11,7 +12,7 @@ export class RequestOutOfTimeError extends HandlerError<503> {
   constructor() {
     super({
       status: 503,
-      code: "service_unavailable",
+      code: REQUEST_OUT_OF_TIME_CODE,
       message: "The request ran out of time before it was done.",
       hint: "Try again in a moment.",
       retryable: true,
@@ -21,7 +22,7 @@ export class RequestOutOfTimeError extends HandlerError<503> {
 }
 
 /** Kept for a step that stores or queues, so its answer still arrives. */
-const STORE_RESERVE_MS = 5000;
+export const STORE_RESERVE_MS = 5000;
 
 type Step<T, E> = () => Promise<Result<T, E>>;
 

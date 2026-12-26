@@ -635,10 +635,10 @@ const send = async (ui: ReturnType<typeof testing.render>, count: number) => {
     testing.fireEvent.click(
       ui.getByRole("button", { name: messages.chat.sendPrompt }),
     );
-    await testing.waitFor(() => {
-      expect(unexpected).toEqual([]);
-      expect(sends).toHaveLength(count);
-    });
+  });
+  await testing.waitFor(() => {
+    expect(unexpected).toEqual([]);
+    expect(sends).toHaveLength(count);
   });
 };
 

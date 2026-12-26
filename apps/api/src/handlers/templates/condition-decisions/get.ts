@@ -1,30 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  memberAIAccessError,
-  ownAIKeyRequiredError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import {
-  ACCOUNT_ACCESS,
-  authorizeHandlerUsage,
-  createSafeRootHandler,
-} from "@/api/lib/api-handlers";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
 import {
-  createModelActionAdmitter,
-  modelActionRefusal,
-} from "@/api/lib/rate-limit/model-action-admission";
-import {
-  decideTemplateConditions as runTemplateDecisions,
-  templateDecideConditionsLogic,
-} from "@/api/lib/templates/template-decide-conditions";
+  type MemberConditionPreviewSeams,
+  previewMemberConditions,
+} from "@/api/lib/templates/member-condition-preview";
+import { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 
 const decideConditionsBodySchema = v.object({ values: jsonObjectSchema });
 
@@ -56,17 +40,9 @@ const config = {
   body: decideConditionsBodySchema,
 } satisfies HandlerConfig;
 
-type CreateConditionPreviewHandlerOptions = {
-  authorizeUsage?: typeof authorizeHandlerUsage;
-  createAdmitter?: typeof createModelActionAdmitter;
-  decideConditions?: typeof runTemplateDecisions;
-};
-
-export const createConditionPreviewHandler = ({
-  authorizeUsage = authorizeHandlerUsage,
-  createAdmitter = createModelActionAdmitter,
-  decideConditions = runTemplateDecisions,
-}: CreateConditionPreviewHandlerOptions) =>
+export const createConditionPreviewHandler = (
+  seams: MemberConditionPreviewSeams,
+) =>
   createSafeRootHandler(
     config,
     async function* ({
@@ -86,101 +62,19 @@ export const createConditionPreviewHandler = ({
           templateId: params.templateId,
           body,
           abortSignal: request.signal,
-          runDecisions: async ({ fields, values, abortSignal }) => {
-            const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-              await getOrgAISettings();
-            if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-              return Result.err(storedAIConfigUnreadableError());
-            }
-            if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.ownKeyRequired) {
-              return Result.err(ownAIKeyRequiredError());
-            }
-            const accessError = memberAIAccessError(orgAIConfigStatus);
-            if (accessError !== null) {
-              return Result.err(accessError);
-            }
-            const authorization = await authorizeUsage({
-              metering: { actionType: "chat", modelTask: "classify" },
+          runDecisions: async ({ fields, values, abortSignal }) =>
+            await previewMemberConditions({
+              ...seams,
+              abortSignal,
+              fields,
+              getOrgAISettings,
               organizationId: session.activeOrganizationId,
-              orgAIConfig,
-              workspaceId: null,
-              userId: user.id,
               safeDb,
-            });
-            if (Result.isError(authorization)) {
-              return Result.err(authorization.error);
-            }
-            return await authorization.value.execute(async () => {
-              const admit = createAdmitter({
-                organizationId: session.activeOrganizationId,
-                userId: user.id,
-                organizationStateDb: scopedDb,
-                actionKind: "templates.fill",
-              });
-              const admitted = await admit(
-                async ({ signal, admission }) =>
-                  await decideConditions({
-                    fields,
-                    values,
-                    orgAIConfig,
-                    skillContext: {
-                      organizationId: session.activeOrganizationId,
-                      userId: user.id,
-                      safeDb,
-                    },
-                    abortSignal: AbortSignal.any([abortSignal, signal]),
-                    generation: {
-                      completion: CONDITION_DECISION_ID,
-                      dataClass: "customer",
-                      userId: user.id,
-                      orgAIConfig,
-                      managedAIResidency,
-                      organizationId: session.activeOrganizationId,
-                      admission,
-                      tenantWorkspaceIds: [],
-                      task: "classify",
-                      serviceTier: "standard",
-                      caching: resolveCaching({
-                        promptCachingEnabled: false,
-                        task: "classify",
-                        scopeKey: params.templateId,
-                      }),
-                      prompt:
-                        "Decide the template conditions from the supplied values.",
-                      analytics: createTanStackAIAnalyticsCallbacks({
-                        dataClass: "customer",
-                        feature: "templates.preview-conditions",
-                        modelTask: "classify",
-                        orgAIConfig,
-                        modelTier: admission.modelTier,
-                        organizationId: session.activeOrganizationId,
-                        traceId: Bun.randomUUIDv7(),
-                        usageMetering: {
-                          actionType: "chat",
-                          organizationId: session.activeOrganizationId,
-                          safeDb,
-                          serviceTier: "standard",
-                          userId: user.id,
-                          workspaceId: null,
-                        },
-                      }),
-                    },
-                    usageMetering: {
-                      actionType: "chat",
-                      organizationId: session.activeOrganizationId,
-                      safeDb,
-                      serviceTier: "standard",
-                      userId: user.id,
-                      workspaceId: null,
-                      callId: Bun.randomUUIDv7(),
-                    },
-                  }),
-              );
-              return Result.isError(admitted)
-                ? Result.err(modelActionRefusal(admitted.error))
-                : Result.ok(admitted.value);
-            });
-          },
+              scopedDb,
+              templateId: params.templateId,
+              userId: user.id,
+              values,
+            }),
         }),
       );
       return Result.ok(decided);

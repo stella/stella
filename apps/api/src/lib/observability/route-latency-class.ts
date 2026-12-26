@@ -899,7 +899,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/lists/:workspaceId/generation-candidates/accept": "crud",
   "POST /v1/lists/:workspaceId/generation-candidates/reject": "crud",
   "POST /v1/lists/:workspaceId/generations": "crud",
-  "POST /v1/lists/:workspaceId/item-comments": "crud",
   "POST /v1/lists/:workspaceId/item-reviews": "crud",
   "POST /v1/lists/:workspaceId/item-sources": "crud",
   "POST /v1/lists/:workspaceId/sample-case": "crud",

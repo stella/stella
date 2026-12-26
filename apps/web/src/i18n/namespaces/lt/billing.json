@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Norėdami nustatyti valandinį įkainį, pasirinkite valiutą.",
       "title": "Atsiskaitymo duomenys"
     },
+    "changedMeanwhile": "Šie duomenys pasikeitė jums redaguojant, todėl jūsų versija neišsaugota. Patikrinkite, ką puslapis rodo dabar, ir bandykite dar kartą.",
     "columns": {
       "phone": "Telefonas"
     },

@@ -66,11 +66,11 @@ import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/wor
 import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/workspace-members-read";
 import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type {
-  loadManagedAIResidency,
   loadOrgAIConfig,
   OrgAIConfigReader,
   OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import type { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anonymization-allowlist";
 import type { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -231,9 +231,8 @@ export type McpRequestContext = {
     loadOrgSettingsForAuth?: (
       reader: OrgAIConfigReader,
     ) => Promise<OrgSettingsForAuth>;
-    loadManagedAIResidency?: (
-      organizationId: SafeId<"organization">,
-    ) => ReturnType<typeof loadManagedAIResidency>;
+    /** Replaces the AI action owner's collaborators. */
+    completionDeps?: (safeDb: SafeDb) => MemberCallsDeps;
     /** Replaces the scoped AI-config read, transaction included. */
     loadOrgAIConfig?: (
       reader: OrgAIConfigReader,

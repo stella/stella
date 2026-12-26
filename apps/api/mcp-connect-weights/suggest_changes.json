@@ -2,8 +2,8 @@
   "name": "suggest_changes",
   "nameChars": 15,
   "descriptionChars": 2201,
-  "inputSchemaChars": 14826,
-  "totalChars": 17042,
-  "estimatedTokens": 6917,
+  "inputSchemaChars": 14882,
+  "totalChars": 17098,
+  "estimatedTokens": 6940,
   "modelVisibleTokens": null
 }

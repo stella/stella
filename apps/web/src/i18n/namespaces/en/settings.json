@@ -82,6 +82,7 @@
     "emptyUnread": "No unread notifications",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> commented on a task",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
       "flowRunFailed": "Workflow <bdi>{flowName}</bdi> failed",
@@ -102,6 +103,10 @@
         "announcement": {
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
+        },
+        "comment": {
+          "description": "When someone comments on your task or on one you commented on.",
+          "title": "Task comments"
         },
         "flowRunAwaitingApproval": {
           "description": "When a workflow is waiting for your approval.",

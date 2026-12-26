@@ -134,6 +134,7 @@
       "aiOutputModerated": "O provedor de IA moderou a resposta. Reformule a solicitação ou escolha outro modelo.",
       "aiPromptBlocked": "O provedor de IA bloqueou esta solicitação. Reformule-a ou escolha outro modelo.",
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
+      "errorAccessEnded": "Seu acesso a um caso deste chat ou aos agentes no seu computador terminou, então o agente parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
@@ -1063,6 +1064,10 @@
         "announcement": {
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
+        },
+        "comment": {
+          "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
+          "title": "Comentários em tarefas"
         },
         "flowRunAwaitingApproval": {
           "description": "Quando um fluxo de trabalho aguarda sua aprovação.",

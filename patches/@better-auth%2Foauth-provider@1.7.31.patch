@@ -1,4 +1,4 @@
-Local changes to @better-auth/oauth-provider 1.7.30:
+Local changes to @better-auth/oauth-provider 1.7.31:
 - typed token refusal reasons on the request context
   (Symbol.for("stella.oauth.token-refusal"), read by
   apps/api/src/lib/auth/oauth-token-refusal.ts), never in the response body;
@@ -15,12 +15,12 @@ Local changes to @better-auth/oauth-provider 1.7.30:
 - `resourceSeedMode: "none"`.
 Remove each item when upstream ships it.
 
-diff --git a/dist/authorize-Bke2Pai_.mjs b/dist/authorize-Bke2Pai_.mjs
-index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e80ecea452 100644
---- a/dist/authorize-Bke2Pai_.mjs
-+++ b/dist/authorize-Bke2Pai_.mjs
+diff --git a/dist/authorize-J-KKLn2h.mjs b/dist/authorize-J-KKLn2h.mjs
+index 0338aed..ea41649 100644
+--- a/dist/authorize-J-KKLn2h.mjs
++++ b/dist/authorize-J-KKLn2h.mjs
 @@ -2,7 +2,7 @@ import { $ as getSupportedAuthMethods, A as parseClientMetadata, B as toAudience
- import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DKH3M3_a.mjs";
+ import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DHxxFgg2.mjs";
  import { isBrowserFetchRequest } from "@better-auth/core/utils/fetch-metadata";
  import { isLoopbackHost, isLoopbackIP, isPublicRoutableHost } from "@better-auth/core/utils/host";
 -import { INSECURE_REDIRECT_URI_MESSAGE, RedirectUriSyntaxSchema, SafeUrlSchema, isNativePrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
@@ -415,7 +415,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  		error_description: "user not found",
  		error: "invalid_request"
  	});
-@@ -5253,10 +5310,14 @@ const METADATA_DOCUMENT_CLIENT_FIELDS = [
+@@ -5256,10 +5313,14 @@ const METADATA_DOCUMENT_CLIENT_FIELDS = [
  /**
  * The value a refresh stores for a document field the document omits. Some
  * adapters store a list field in a non-nullable array column, so a list is
@@ -432,7 +432,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  }
  function isCustomSchemeWithHost(redirectUri) {
  	const url = new URL(redirectUri);
-@@ -5283,6 +5344,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
+@@ -5286,6 +5347,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
  	if (configured !== "infer") return configured;
  	return (client.redirect_uris ?? []).some((uri) => isNonHttpRedirectUri(uri) || isExactLoopbackHttpRedirectUri(uri)) ? "native" : "web";
  }
@@ -447,7 +447,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  function invalidRedirectUri(description) {
  	throw new APIError("BAD_REQUEST", {
  		error: "invalid_redirect_uri",
-@@ -5327,6 +5396,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
+@@ -5330,6 +5399,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
  	return resources;
  }
  function validateClientRedirectUri(redirectUri, applicationType, opts) {
@@ -455,7 +455,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  	let url;
  	try {
  		url = new URL(redirectUri);
-@@ -5352,7 +5422,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
+@@ -5355,7 +5425,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
  		if (!isLoopbackHost(url.host) && isInsecureRedirectUriAllowed(opts, url)) return;
  		invalidRedirectUri(`native clients may use http only on the exact loopback hosts localhost, 127.0.0.1, or [::1]: ${redirectUri}`);
  	}
@@ -464,7 +464,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  }
  async function registerEndpoint(ctx, opts) {
  	const body = ctx.body;
-@@ -7196,45 +7266,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7199,45 +7269,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  			value: await getStoredToken(opts.storeTokens, token, "refresh_token")
  		}]
  	});
@@ -514,7 +514,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  }
  /**
  * We don't know the access token format so we try to validate it
-@@ -7299,7 +7334,7 @@ async function revokeEndpoint(ctx, opts) {
+@@ -7302,7 +7337,7 @@ async function revokeEndpoint(ctx, opts) {
  	} catch (error) {
  		if (isAPIError(error)) {
  			if (error.body?.error === "unsupported_token_type") throw error;
@@ -523,7 +523,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  			throw error;
  		} else if (error instanceof Error) {
  			logger.error("Introspection error:", error.message, error.stack);
-@@ -7649,6 +7684,10 @@ const oauthProvider = (options) => {
+@@ -7652,6 +7687,10 @@ const oauthProvider = (options) => {
  			}],
  			after: [{
  				matcher(ctx) {
@@ -534,7 +534,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  					return parseSetCookieHeader(ctx.context.responseHeaders?.get("set-cookie") || "").has(ctx.context.authCookies.sessionToken.name);
  				},
  				handler: createAuthMiddleware(async (ctx) => {
-@@ -8581,8 +8620,8 @@ function getAcceptedIssuers(ctx, opts) {
+@@ -8584,8 +8623,8 @@ function getAcceptedIssuers(ctx, opts) {
  * Error page url if redirect_uri has not been verified yet
  * Generates Url for custom error page
  */
@@ -545,7 +545,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  }
  /**
  * Based on the loopback port matching approach in node-oidc-provider.
-@@ -8645,14 +8684,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
+@@ -8648,14 +8687,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
  	const hasFragment = requested.includes("#");
  	const hasUserinfo = requestedUrl.username.length > 0 || requestedUrl.password.length > 0;
  	if (hasFragment || hasUserinfo) return;
@@ -574,7 +574,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  * Keep URI syntax and credential checks outside the custom trust decision.
  * Callers apply the HTTPS policy first.
  */
-@@ -8707,7 +8757,7 @@ function authorizeRedirectOnError(opts) {
+@@ -8710,7 +8760,7 @@ function authorizeRedirectOnError(opts) {
  		const raw = ctx.query ?? {};
  		const trusted = await resolveTrustedRedirectUri(ctx, opts, typeof raw.client_id === "string" ? raw.client_id : void 0, typeof raw.redirect_uri === "string" ? raw.redirect_uri : void 0);
  		if (trusted) return handleRedirect(ctx, formatErrorURL(trusted, error, error_description, typeof raw.state === "string" ? raw.state : void 0, getIssuer(ctx, opts), deriveResponseMode(raw)));
@@ -583,7 +583,7 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  	};
  }
  async function authorizeEndpoint(ctx, opts, settings) {
-@@ -8776,17 +8826,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8779,17 +8829,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
  	});
  	const promptSet = ctx.query?.prompt ? parsePrompt(ctx.query?.prompt) : void 0;
  	const promptNone = promptSet?.has("none") ?? false;
@@ -607,19 +607,19 @@ index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e8
  		const defaultResult = Boolean(findRegisteredRedirectUri(registeredUris, query.redirect_uri, isWebClient));
  		if (opts.validateRedirectUri && isSafeCustomRedirectUri(query.redirect_uri)) try {
  			isValidRedirectUri = await opts.validateRedirectUri(query.redirect_uri, registeredUris, defaultResult);
-@@ -8795,7 +8845,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8798,7 +8848,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		}
  		else if (!opts.validateRedirectUri) isValidRedirectUri = defaultResult;
  	}
--	if (!isValidRedirectUri) return handleRedirect(ctx, getErrorURL(ctx, "invalid_redirect", "invalid redirect uri"));
-+	if (!isValidRedirectUri) return handleRedirect(ctx, getErrorURL(ctx, "invalid_redirect", "invalid redirect uri", opts));
+-	if (!isValidRedirectUri) return handleRedirect(ctx, getErrorURL(ctx, "invalid_redirect", query.redirect_uri ? "invalid redirect uri" : "redirect_uri is required"));
++	if (!isValidRedirectUri) return handleRedirect(ctx, getErrorURL(ctx, "invalid_redirect", query.redirect_uri ? "invalid redirect uri" : "redirect_uri is required", opts));
  	let requestedScopes = query.scope?.split(" ").filter((s) => s);
  	if (requestedScopes) {
  		const validScopes = new Set(client.scopes ?? opts.scopes);
-diff --git a/dist/oauth-DVZXNLyX.d.mts b/dist/oauth-DVZXNLyX.d.mts
-index b4b734e7d602a2953216b9fef42b6b52a97feffa..baefa164473cc8844ac300f4edf2383162084150 100644
---- a/dist/oauth-DVZXNLyX.d.mts
-+++ b/dist/oauth-DVZXNLyX.d.mts
+diff --git a/dist/oauth-DI2LneuZ.d.mts b/dist/oauth-DI2LneuZ.d.mts
+index 26784a7..85c5e8d 100644
+--- a/dist/oauth-DI2LneuZ.d.mts
++++ b/dist/oauth-DI2LneuZ.d.mts
 @@ -1242,6 +1242,8 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
    /**
     * Controls whether boot-time `resources` config overwrites DB-edited rows.

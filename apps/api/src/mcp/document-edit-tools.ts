@@ -20,7 +20,6 @@ import {
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { readRunDocumentAccess } from "@/api/lib/desktop-runner/run-document-access";
-import { LIMITS } from "@/api/lib/limits";
 import {
   brandPersistedDocxSuggestionId,
   brandPersistedEntityId,
@@ -29,9 +28,10 @@ import {
 import { AGENT_RUN_SURFACE } from "@/api/mcp/gateway/mode-policy";
 import type { RunDocumentCalls } from "@/api/mcp/run-document-calls";
 
+import { inputSchemaFromJson } from "./input-schema-from-json";
 import { nullAsAbsent } from "./input-schemas";
 import { defineMcpToolSet } from "./tool-types";
-import type { McpToolInputSchema, TypedMcpToolHandler } from "./tool-types";
+import type { TypedMcpToolHandler } from "./tool-types";
 import {
   internalFailureResult,
   structuredErrorResult,
@@ -55,14 +55,12 @@ const cloudTool = createSuggestChangesTools(
   LOCAL_RUN_SUGGEST_CHANGES_OPTIONS,
 )[SUGGEST_CHANGES_TOOL_NAME];
 
-const { maxOperations } = LOCAL_RUN_SUGGEST_CHANGES_OPTIONS;
-
+// The operations as the cloud chat's model reads them, and nothing looser: an
+// operation the schema refuses never reaches the page.
 const argsSchema = nullAsAbsent(
   v.strictObject({
-    [DOCX_REVIEW_OPERATIONS_KEY]: v.pipe(
-      v.array(v.record(v.string(), v.unknown())),
-      v.minLength(LIMITS.mcpNonEmptyMin),
-      v.maxLength(maxOperations),
+    [DOCX_REVIEW_OPERATIONS_KEY]: inputSchemaFromJson(
+      cloudTool.inputSchema.properties[DOCX_REVIEW_OPERATIONS_KEY],
     ),
   }),
 );
@@ -370,14 +368,8 @@ export const DOCUMENT_EDIT_TOOL_HANDLERS = {
   [SUGGEST_CHANGES_TOOL_NAME]: handleSuggestChanges,
 };
 
-// The operations' own schema, as the cloud chat's model reads it.
-const inputSchema: McpToolInputSchema = {
-  ...cloudTool.inputSchema,
-  type: "object",
-};
-
 export const DOCUMENT_EDIT_TOOL_SET = defineMcpToolSet(
-  [{ ...definition, inputSchema }] as const,
+  [definition] as const,
   DOCUMENT_EDIT_TOOL_HANDLERS,
   { [SUGGEST_CHANGES_TOOL_NAME]: defineMcpToolOutput(outputSchema) },
 );

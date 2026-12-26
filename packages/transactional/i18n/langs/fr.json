@@ -50,6 +50,7 @@
     "announcement": "Annonce",
     "assignedBy": "Attribuée par",
     "chat": "Conversation",
+    "commentBy": "Commentaire de",
     "item": "Élément",
     "matter": "Dossier",
     "mentionedBy": "Mentionné par",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Votre organisation a publié une annonce",
+    "comment": "Il y a un nouveau commentaire sur une tâche",
     "flowRunAwaitingApproval": "Un flux de travail attend votre approbation",
     "flowRunCompleted": "Un flux de travail est terminé",
     "flowRunFailed": "Un flux de travail a échoué",

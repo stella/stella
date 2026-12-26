@@ -18,6 +18,7 @@
     "./error": "./src/error.ts",
     "./public-law-table": "./src/public-law-table.ts",
     "./realtime-events": "./src/realtime-events.ts",
+    "./report-export-error": "./src/report-export-error.ts",
     "./resource-ref": "./src/resource-ref.ts",
     ".": "./src/index.ts",
     "./realtime-mutation-digest": "./src/realtime-mutation-digest.ts",

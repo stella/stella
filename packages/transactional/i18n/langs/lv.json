@@ -50,6 +50,7 @@
     "announcement": "Paziņojums",
     "assignedBy": "Piešķīra",
     "chat": "Tērzēšana",
+    "commentBy": "Komentāra autors",
     "item": "Vienums",
     "matter": "Lieta",
     "mentionedBy": "Pieminēja",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Jūsu organizācija publicēja paziņojumu",
+    "comment": "Uzdevumam pievienots jauns komentārs",
     "flowRunAwaitingApproval": "Darbplūsma gaida jūsu apstiprinājumu",
     "flowRunCompleted": "Darbplūsma ir pabeigta",
     "flowRunFailed": "Darbplūsma neizdevās",

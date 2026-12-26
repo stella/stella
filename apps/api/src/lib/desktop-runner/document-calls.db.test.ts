@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
 import {
@@ -9,14 +9,19 @@ import {
   type ChatLocalRunDocument,
 } from "@stll/api-contract/chat-local-run-document-call";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 
+import { member } from "@/api/db/auth-schema";
 import {
   desktopRunnerCommands,
   desktopRunnerDocumentCalls,
   desktopRunnerRuns,
 } from "@/api/db/schema";
+import { deleteDesktopRunners } from "@/api/lib/account-deletion-steps";
 import { toSafeId } from "@/api/lib/branded-types";
+import { contentLookupKey } from "@/api/lib/content-encryption";
+import { exactArgumentsText } from "@/api/lib/desktop-runner/app-calls";
 import {
   answerDocumentCall,
   claimDocumentCall,
@@ -29,11 +34,20 @@ import {
   readPlacedSuggestions,
 } from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
+import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
+import { internalFailureResult } from "@/api/mcp/tool-utils";
 import {
   seedChatRun,
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
+import {
+  installRecordingAnalytics,
+  installRecordingLogger,
+} from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -125,6 +139,31 @@ const seedCall = async () => {
     claimId: Bun.randomUUIDv7(),
   };
   return { ...run, callId, document, page };
+};
+
+/** A run of `runOwner`, on a computer of its own, that asked for `ARGS`. */
+const seedAskedRun = async (runOwner: RunOwner) => {
+  const computer = Bun.randomUUIDv7();
+  await seedComputer(testDb, { desktopId: computer, owner: runOwner });
+  const { runId } = await seedChatRun(testDb, {
+    desktopId: computer,
+    owner: runOwner,
+    tokenMatterIds: [],
+  });
+  await testDb
+    .update(desktopRunnerRuns)
+    .set({ openDocument: newDocument() })
+    .where(eq(desktopRunnerRuns.runId, runId));
+  const opened = await openDocumentCall(db, {
+    owner: runOwner,
+    runId,
+    toolName: TOOL,
+    args: ARGS,
+    decidedCallId: null,
+    now: now(),
+  });
+  expect(opened.type).toBe("opened");
+  return runId;
 };
 
 describe("a run's change to its open document", () => {
@@ -360,6 +399,89 @@ describe("a run's change to its open document", () => {
     ).toEqual({ threadId: null, suggestionIds: [] });
   });
 
+  test("two changes that differ only in a masked text are two calls", async () => {
+    const { runId } = await seedRun();
+    const ask = async (text: string) =>
+      await openDocumentCall(db, {
+        owner,
+        runId,
+        toolName: TOOL,
+        args: { operations: [{ type: "deleteBlock", text }] },
+        decidedCallId: null,
+        now: now(),
+      });
+    const tokens = ["a", "b"].map((digit) => `ghp_${digit.repeat(36)}`);
+    expect(new Set(tokens.map(sanitizeOutputCredentials)).size).toBe(1);
+    const opened: string[] = [];
+    for (const token of tokens) {
+      opened.push((await ask(token)).type);
+    }
+    expect(opened).toEqual(["opened", "opened"]);
+  });
+
+  test("the stored hash is the organization's own, not one anybody can compute", async () => {
+    const storedHash = async (runOwner: RunOwner) => {
+      const runId = await seedAskedRun(runOwner);
+      const row = (
+        await testDb
+          .select({ hash: desktopRunnerDocumentCalls.argumentsHash })
+          .from(desktopRunnerDocumentCalls)
+          .where(eq(desktopRunnerDocumentCalls.runId, runId))
+      ).at(0);
+      return row?.hash ?? panic("The call is stored");
+    };
+    const hash = await storedHash(owner);
+    expect(await storedHash(owner)).toBe(hash);
+    const elsewhere = await storedHash(elsewhereOwner);
+    expect(elsewhere).not.toBe(hash);
+    const text = exactArgumentsText(ARGS);
+    for (const { organizationId } of [owner, elsewhereOwner]) {
+      const computable = [text, `${organizationId}\u0000${text}`].map(
+        sha256Hex,
+      );
+      expect(computable).not.toContain(hash);
+      expect(computable).not.toContain(elsewhere);
+    }
+  });
+
+  test("a change that cannot be stored is reported without its text or hash", async () => {
+    const { runId } = await seedRun();
+    const args = { operations: [{ type: "deleteBlock", text: CLAUSE }] };
+    const hash = await contentLookupKey(
+      owner.organizationId,
+      exactArgumentsText(args),
+    );
+    // Longer than its column, so the insert itself is refused.
+    const failure = await openDocumentCall(db, {
+      owner,
+      runId,
+      toolName: "t".repeat(200),
+      args,
+      decidedCallId: null,
+      now: now(),
+    }).then(
+      () => panic("The call was stored"),
+      (error: unknown) => error,
+    );
+    // The driver's error names what it was given, so there is what to leak.
+    expect(Bun.inspect(failure)).toContain(hash);
+    const analytics = installRecordingAnalytics();
+    const logs = installRecordingLogger();
+    try {
+      const answer = internalFailureResult(
+        new DatabaseError({ message: "The store failed", cause: failure }),
+        "mcp.suggest_changes.request_error",
+      );
+      expect(logs.records.length + analytics.events.length).toBeGreaterThan(0);
+      const said = JSON.stringify([answer, logs.records, analytics.events]);
+      expect(said).not.toContain(hash);
+      expect(said).not.toContain(CLAUSE);
+    } finally {
+      logs.restore();
+      analytics.restore();
+    }
+  });
+
   test("stored rows hold no text of the document", async () => {
     const { runId, document, page } = await seedCall();
     await claimDocumentCall(db, { ...page, document, now: now() });
@@ -440,5 +562,79 @@ describe("a run's change to its open document", () => {
       ),
       { numRuns: 40 },
     );
+  });
+});
+
+describe("a departing member's runs", () => {
+  type Transaction = ReturnType<typeof testTransaction>;
+
+  /** Whose runs, and the changes they asked for, are left after `remove`. */
+  const leftAfter = async (remove: (tx: Transaction) => Promise<unknown>) => {
+    const owners = { colleague, elsewhere: elsewhereOwner, owner };
+    const seeded = await Promise.all(
+      Object.entries(owners).map(async ([name, runOwner]) => ({
+        name,
+        runId: await seedAskedRun(runOwner),
+      })),
+    );
+    const left: Record<string, { calls: number; runs: number }> = {};
+    const rolledBack = testDb.transaction(async (tx) => {
+      await remove(testTransaction(tx));
+      const runIds = seeded.map(({ runId }) => runId);
+      const runs = await tx
+        .select({ runId: desktopRunnerRuns.runId })
+        .from(desktopRunnerRuns)
+        .where(inArray(desktopRunnerRuns.runId, runIds));
+      const calls = await tx
+        .select({ runId: desktopRunnerDocumentCalls.runId })
+        .from(desktopRunnerDocumentCalls)
+        .where(inArray(desktopRunnerDocumentCalls.runId, runIds));
+      for (const { name, runId } of seeded) {
+        left[name] = {
+          calls: calls.filter((call) => call.runId === runId).length,
+          runs: runs.filter((run) => run.runId === runId).length,
+        };
+      }
+      tx.rollback();
+    });
+    expect(await rolledBack.catch((error: unknown) => error)).toBeInstanceOf(
+      TransactionRollbackError,
+    );
+    return left;
+  };
+
+  const KEPT = { calls: 1, runs: 1 };
+  const GONE = { calls: 0, runs: 0 };
+
+  test("leaving an organization deletes them there, open document and changes included", async () => {
+    const memberId =
+      (
+        await testDb
+          .select({ id: member.id })
+          .from(member)
+          .where(
+            and(
+              eq(member.organizationId, owner.organizationId),
+              eq(member.userId, owner.userId),
+            ),
+          )
+      ).at(0)?.id ?? panic("The owner is a member");
+    const left = await leftAfter(
+      async (tx) =>
+        await removeOrganizationMemberInTransaction(tx, {
+          organizationId: owner.organizationId,
+          memberId,
+          userId: owner.userId,
+          actor: { type: "user", userId: colleague.userId },
+        }),
+    );
+    expect(left).toEqual({ colleague: KEPT, elsewhere: KEPT, owner: GONE });
+  });
+
+  test("deleting the account deletes them in every organization", async () => {
+    const left = await leftAfter(
+      async (tx) => await deleteDesktopRunners(tx, owner.userId),
+    );
+    expect(left).toEqual({ colleague: KEPT, elsewhere: GONE, owner: GONE });
   });
 });

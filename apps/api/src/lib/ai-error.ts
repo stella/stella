@@ -140,6 +140,7 @@ const RUNTIME_KIND_BY_CODE: ReadonlyMap<string, AIErrorKind> = new Map([
   [AI_FAILURE_CODES.local_runner_relinked, "local_runner_relinked"],
   [AI_FAILURE_CODES.local_runner_turned_off, "local_runner_turned_off"],
   [AI_FAILURE_CODES.local_runner_unlinked, "local_runner_unlinked"],
+  [AI_FAILURE_CODES.local_runner_access_ended, "local_runner_access_ended"],
   [AI_FAILURE_CODES.local_runner_restoring, "local_runner_restoring"],
   [
     AI_FAILURE_CODES.local_runner_folder_unavailable,
@@ -667,6 +668,7 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   local_runner_relinked: true,
   local_runner_turned_off: false,
   local_runner_unlinked: false,
+  local_runner_access_ended: false,
   local_runner_restoring: true,
   local_runner_folder_unavailable: false,
   local_runner_no_computer: false,
@@ -919,6 +921,7 @@ const aiKindHandlerError = (
     case "local_runner_relinked":
     case "local_runner_turned_off":
     case "local_runner_unlinked":
+    case "local_runner_access_ended":
     case "local_runner_restoring":
     case "local_runner_folder_unavailable":
     case "local_runner_no_computer":

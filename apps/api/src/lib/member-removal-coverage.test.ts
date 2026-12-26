@@ -206,6 +206,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "correspondence_filers.filed_by_display",
   "database_backfill_states.batch",
   "desktop_edit_handoffs.linked_account",
+  // The matter, document and file version open beside the run's chat.
+  "desktop_runner_runs.open_document",
   // Harness reports: ids, states, versions and models.
   "desktop_runners.harnesses",
   // Folders linked on the computer: link ids, folder names and states.

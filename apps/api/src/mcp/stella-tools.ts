@@ -3498,6 +3498,7 @@ const handleReadContactTool: TypedMcpToolHandler<
   // with how chat anonymizes contact fields.
   const payload = projectionPayload(READ_CONTACT_PROJECTION, {
     contactId: contact.id,
+    updatedAt: contact.updatedAt.toISOString(),
     type: contact.type,
     displayName: contact.displayName,
     firstName: contact.firstName,

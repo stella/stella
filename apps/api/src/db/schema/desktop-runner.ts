@@ -24,6 +24,10 @@ import {
   chatLocalRunStepContentPolicies,
   denyStellaAccessPolicies,
 } from "@/api/db/rls";
+import type {
+  MaskedRunMessage,
+  SealedStepText,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import {
   DESKTOP_RUNNER_COMMAND_KINDS,
   DESKTOP_RUNNER_CONNECTIONS,
@@ -437,8 +441,8 @@ export const desktopRunnerEvents = p.pgTable.withRLS(
      * the question's interrupt).
      */
     requestId: p.uuid("request_id"),
-    /** The desktop message as validated. */
-    message: jsonb("message").notNull(),
+    /** The desktop message as validated, without the credentials in it. */
+    message: jsonb("message").$type<MaskedRunMessage>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -586,7 +590,7 @@ export const desktopRunnerDocumentCalls = p.pgTable.withRLS(
     id: p.uuid("id").notNull(),
     runId: p.uuid("run_id").notNull(),
     toolName: p.varchar("tool_name", { length: 128 }).notNull(),
-    /** SHA-256 of the call's arguments as the server received them. */
+    /** The organization's keyed hash of the call's exact arguments. */
     argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
     /** The call's arguments, encrypted for the run's organization. */
     argumentsEncrypted: bytea("arguments_encrypted").notNull(),
@@ -701,7 +705,7 @@ export const chatLocalRunStepContents = p.pgTable.withRLS(
     /** How many bytes are stored: a text's kept start, or the whole image. */
     storedBytes: p.integer("stored_bytes").notNull(),
     /** The stored text, encrypted for the thread's organization. */
-    textEncrypted: bytea("text_encrypted"),
+    textEncrypted: bytea("text_encrypted").$type<SealedStepText>(),
     /** The IV of `text_encrypted`; set with it. */
     textIv: bytea("text_iv"),
     /** The chat file a stored image is. */

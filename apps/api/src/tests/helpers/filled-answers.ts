@@ -33,7 +33,7 @@ import {
 } from "@/api/mcp/knowledge-tools-text-fields";
 import { readerAnnotationTextFieldSpecs } from "@/api/mcp/reader-annotation-tools";
 import type { AnonymizingMcpToolName } from "@/api/mcp/static-tool-definitions";
-import type { TemplateConditionDecisionOutput } from "@/api/mcp/template-condition-decisions";
+import type { TemplateConditionPreviewOutput } from "@/api/mcp/template-condition-decisions";
 import {
   buildPreviewConditionsTextFieldSpecs,
   buildTemplateListTextFieldSpecs,
@@ -570,7 +570,7 @@ const previewAnswers = (): FilledAnswer[] => {
     },
     { ...named(), state: "decided", value: true, decidedBy: "user" },
     { ...named(), state: "undecided", reason: "refusal" },
-  ] satisfies readonly Filled<TemplateConditionDecisionOutput>[];
+  ] satisfies readonly Filled<TemplateConditionPreviewOutput>[];
   const payload = { conditions, model: "model-1" };
   return [
     {
