@@ -12,6 +12,7 @@ import {
 import type { DeliveredFilesListing } from "@/api/handlers/chat/local-run-prompt";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
+import { readCapped } from "@/api/lib/db/read-bounded";
 
 const STORED_FILE_PART = `$.data[*].source.value ? (@ starts with "${USER_FILE_URL_PREFIX}")`;
 
@@ -50,36 +51,40 @@ export const readDeliveredFiles = async ({
     if (stored.length === 0) {
       return { files: [], more: false };
     }
-    const answers = await tx
-      .select({ id: chatMessages.id })
-      .from(chatMessages)
-      .where(
-        and(
-          eq(chatMessages.threadId, threadId),
-          eq(chatMessages.role, "assistant"),
-        ),
-      )
-      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
-      .limit(DELIVERED_FILES_ANSWERS_MAX + 1);
-    const searched = answers.slice(0, DELIVERED_FILES_ANSWERS_MAX);
-    const rows = await tx
-      .select({ role: chatMessages.role, content: chatMessages.content })
-      .from(chatMessages)
-      .where(
-        and(
-          inArray(
-            chatMessages.id,
-            searched.map(({ id }) => id),
+    const answers = await readCapped(
+      tx
+        .select({ id: chatMessages.id })
+        .from(chatMessages)
+        .where(
+          and(
+            eq(chatMessages.threadId, threadId),
+            eq(chatMessages.role, "assistant"),
           ),
-          sql`jsonb_path_exists(${chatMessages.content}, ${STORED_FILE_PART}::jsonpath)`,
-        ),
-      )
-      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
-      .limit(DELIVERED_FILES_LISTED_MAX + 1);
-    // Counted before withdrawn answers leave: those behind them stay unread.
-    const more =
-      answers.length > searched.length ||
-      rows.length > DELIVERED_FILES_LISTED_MAX;
+        )
+        .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)),
+      DELIVERED_FILES_ANSWERS_MAX,
+    );
+    const searched = answers.type === "partial" ? answers.shown : answers.rows;
+    const delivering = await readCapped(
+      tx
+        .select({ role: chatMessages.role, content: chatMessages.content })
+        .from(chatMessages)
+        .where(
+          and(
+            inArray(
+              chatMessages.id,
+              searched.map(({ id }) => id),
+            ),
+            sql`jsonb_path_exists(${chatMessages.content}, ${STORED_FILE_PART}::jsonpath)`,
+          ),
+        )
+        .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)),
+      DELIVERED_FILES_LISTED_MAX,
+    );
+    const rows =
+      delivering.type === "partial" ? delivering.shown : delivering.rows;
+    // Told by the reads, before withdrawn answers leave the rows.
+    const more = answers.type === "partial" || delivering.type === "partial";
     if (rows.length === 0) {
       return { files: [], more };
     }

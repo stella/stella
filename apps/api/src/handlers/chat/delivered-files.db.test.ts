@@ -280,8 +280,8 @@ test("a withdrawn answer's file is not listed, and still counts toward there bei
     threadId,
   });
 
-  // Of the 21 answers read, the withdrawn one leaves; an older one is unread.
+  // Of the 20 answers read, the withdrawn one leaves; older ones are unread.
   const { files: shown, more } = listed.unwrap();
-  expect(shown.map(({ id }) => id)).toEqual(files.toReversed());
+  expect(shown.map(({ id }) => id)).toEqual(files.slice(1).toReversed());
   expect(more).toBe(true);
 });
