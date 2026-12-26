@@ -4,6 +4,7 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@stll/api-contract";
+import { DOCX_REVIEW_OPERATIONS_KEY } from "@stll/api-contract/chat-docx-suggestions";
 import {
   CHAT_TOOL_GRANT_POLICY_KIND,
   getChatToolGrantPolicy,
@@ -983,12 +984,14 @@ describe("projected chat write approvals", () => {
     const approved = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
       ({ memberApproval }: McpToolDefinition) => memberApproval !== undefined,
     );
-    expect(approved.map(({ name }) => name)).toEqual(["remember"]);
-    const chatPolicies = new Map<string, string>(
-      Object.entries(MCP_CHAT_TOOL_GRANT_POLICIES),
-    );
+    expect(approved.map(({ name }) => name).toSorted()).toEqual([
+      "remember",
+      "suggest_changes",
+    ]);
     for (const { name } of approved) {
-      expect(chatPolicies.get(name), name).toBe("approve-once");
+      expect(getChatToolGrantPolicy(name), name).toBe(
+        CHAT_TOOL_GRANT_POLICY_KIND.approveOnce,
+      );
       expect(
         getServedMcpToolDefinition(name, {
           mode: AGENT_RUN_SURFACE,
@@ -1122,11 +1125,36 @@ describe("MCP registry annotation coherence", () => {
  */
 const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [];
 
+/**
+ * The document editor's own operations, in the one schema the cloud chat's
+ * model and the editor's parser read. Only a run on the member's computer is
+ * served the tool, and what it sends reaches the editor as it stands.
+ */
+const EDITOR_OPERATIONS_TOOL = "suggest_changes";
+
+/** The tool's input as stella names it: all but what is below `operations`. */
+const withoutEditorOperations = ({
+  properties,
+  ...schema
+}: McpToolDefinition["inputSchema"]) => {
+  expect(properties).toHaveProperty(DOCX_REVIEW_OPERATIONS_KEY);
+  return {
+    ...schema,
+    properties: { ...properties, [DOCX_REVIEW_OPERATIONS_KEY]: {} },
+  };
+};
+
 describe("MCP registry input naming", () => {
   test("input property names are snake_case at every depth", () => {
     const issues: string[] = [];
     for (const tool of defaultTools) {
-      collectNonSnakeCaseProperties(tool.inputSchema, tool.name, issues);
+      collectNonSnakeCaseProperties(
+        tool.name === EDITOR_OPERATIONS_TOOL
+          ? withoutEditorOperations(tool.inputSchema)
+          : tool.inputSchema,
+        tool.name,
+        issues,
+      );
     }
     expect([...new Set(issues)].toSorted()).toEqual(
       CAMEL_CASE_INPUT_PROPERTY_DEBT,

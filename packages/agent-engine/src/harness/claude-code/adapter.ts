@@ -67,7 +67,11 @@ import {
 } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
 import { CLAUDE_SETTINGS_FLAG, type ClaudeArg } from "./argv";
-import { ClaudeProcess, isSessionUnsaved } from "./background";
+import {
+  CLAUDE_TASK_STOP_DECLARATION,
+  ClaudeProcess,
+  isSessionUnsaved,
+} from "./background";
 import {
   type ClaudeCliClient,
   type ClaudeCliHandlers,
@@ -1118,6 +1122,7 @@ const openSession = async (
     initialize: {
       appendSystemPrompt: input.instructions,
       ...autoModeInitialize(input.policy.approvals),
+      ...CLAUDE_TASK_STOP_DECLARATION,
     },
   });
   if (Result.isError(connected)) {

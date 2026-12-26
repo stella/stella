@@ -1,0 +1,5 @@
+{
+  "add-constraint": "Both feature gate CHECKs are added NOT VALID, without a scan, to the notifications table, whose every stored row is open; the online gate repair validates them. Acquisition is bounded by 2s lock_timeout.",
+  "create-trigger": "The two gate triggers on the notifications table are catalog-only creations that read no rows; SHARE ROW EXCLUSIVE is held only for the short migration, and its acquisition is bounded by 2s lock_timeout.",
+  "alter-column": "Changing the gate's default edits only the catalog and rewrites no row. Acquisition is bounded by 2s lock_timeout."
+}

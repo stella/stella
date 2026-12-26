@@ -11,7 +11,10 @@ import {
 import { IntlProvider } from "use-intl";
 import * as v from "valibot";
 
-import type { TimeEntry } from "@stll/api-contract/time-entry-types";
+import type {
+  TimeEntry,
+  TimeEntrySuggestion,
+} from "@stll/api-contract/time-entry-types";
 
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -69,6 +72,10 @@ type TimeEntryWrite = {
 
 type ServeTimeEntriesOptions = {
   entries: TimeEntry[];
+  /** How many entries a page of the list holds. */
+  pageSize?: number;
+  /** What the API suggests for a day; nothing when left out. */
+  suggestionsOf?: (date: string) => TimeEntrySuggestion[];
   /** The organization settings read; refused when a test does not need it. */
   settings?: () => Response | Promise<Response>;
 };
@@ -79,7 +86,9 @@ type ServeTimeEntriesOptions = {
  */
 export const serveTimeEntries = ({
   entries,
+  pageSize = 100,
   settings = () => new Response(null, { status: 503 }),
+  suggestionsOf = () => [],
 }: ServeTimeEntriesOptions): TimeEntryWrite[] => {
   const writes: TimeEntryWrite[] = [];
   const answer = async (request: Request): Promise<Response> => {
@@ -97,14 +106,30 @@ export const serveTimeEntries = ({
         entryCount: entries.length,
         totalMinutes: minutes,
         billedMinutes: minutes,
+        latestDateWorked:
+          entries
+            .map(({ dateWorked }) => dateWorked)
+            .toSorted()
+            .at(-1) ?? null,
       });
     }
     if (/^\/time-entries\/[^/]+\/suggestions$/u.test(path)) {
+      const date =
+        new URL(request.url).searchParams.get("date") ?? "2026-01-05";
       return Response.json({
-        date: "2026-01-05",
+        date,
         activeMinutes: 0,
         loggedMinutes: 0,
-        items: [],
+        items: suggestionsOf(date),
+      });
+    }
+    if (/^\/time-entries\/[^/]+\/suggestions\/decisions$/u.test(path)) {
+      const body = v.parse(WRITE_BODY, await request.json());
+      writes.push({ method: "DECIDE", body });
+      return Response.json({
+        fingerprint: body["fingerprint"],
+        status: "accepted",
+        timeEntryId: "entry-accepted",
       });
     }
     const one = /^\/time-entries\/[^/]+\/([^/]+)$/u.exec(path)?.[1];
@@ -118,15 +143,23 @@ export const serveTimeEntries = ({
       return Response.json({ code: "not_found" }, { status: 404 });
     }
     if (request.method === "GET") {
-      const query = new URL(request.url).searchParams;
-      const from = query.get("dateFrom") ?? "";
-      const to = query.get("dateTo") ?? "9999-12-31";
+      const { searchParams } = new URL(request.url);
+      const from = searchParams.get("dateFrom") ?? "";
+      const to = searchParams.get("dateTo") ?? "9999";
+      const inRange = entries
+        .filter(({ dateWorked }) => from <= dateWorked && dateWorked <= to)
+        .toSorted((a, b) => (a.dateWorked < b.dateWorked ? -1 : 1));
+      // The cursor is the id of the first entry of the next page.
+      const cursor = searchParams.get("cursor");
+      const start = Math.max(
+        inRange.findIndex(({ id }) => id === cursor),
+        0,
+      );
+      const end = start + pageSize;
       return Response.json({
-        items: entries.filter(
-          ({ dateWorked }) => dateWorked >= from && dateWorked <= to,
-        ),
-        limit: 100,
-        nextCursor: null,
+        items: inRange.slice(start, end),
+        limit: pageSize,
+        nextCursor: inRange.at(end)?.id ?? null,
       });
     }
     const body = v.parse(WRITE_BODY, await request.json());
@@ -135,6 +168,7 @@ export const serveTimeEntries = ({
       const created = draftTimeEntry({
         id: `entry-${entries.length + 1}`,
         billable: body["billable"] === true,
+        dateWorked: String(body["dateWorked"]),
         narrative: String(body["narrative"]),
       });
       entries.push(created);

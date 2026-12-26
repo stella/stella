@@ -9,10 +9,10 @@ import { PGLITE_TEST_DATABASE_MODULES } from "./pglite-test-modules";
  * They run after every ordinary suite, each in its own test process, so no CRUD
  * transaction can retain a conflicting table lock while their DDL runs. Each
  * starts on a fresh clone of the template, so rows the earlier suites left in
- * shared tables cannot change what it observes. The suites that install the
- * corpus projection seeding guard on the canonical tables
- * (`guardPostgresSuiteSeeding`) are among them, and so are suites that time
- * waits on a database-wide advisory lane another suite may also take.
+ * shared tables cannot change what it observes. Suites that time waits on a
+ * database-wide advisory lane another suite may also take are among them.
+ * Suites that install the corpus projection seeding guard need no entry:
+ * `exclusivePostgresTests` reads that from their imports.
  */
 export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
   new Set([
@@ -46,6 +46,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/lib/hosted-usage-provider/replay.postgres.test.ts",
     "src/lib/legal-search/corpus-index-generation-retire.postgres.test.ts",
     "src/lib/legal-search/corpus-index-projection-append-behind-cleanup.postgres.test.ts",
+    "src/lib/legal-search/corpus-index-projection-revision.postgres.test.ts",
     "src/lib/legal-search/corpus-index-route-proof-runner.postgres.test.ts",
     "src/lib/lists/sanctions/monitoring-concurrency.postgres.test.ts",
     "src/lib/lists/sanctions/monitoring-migrations.postgres.test.ts",
@@ -171,6 +172,39 @@ export const sharedTableDdlTargets = (
   return [...targets].toSorted();
 };
 
+/** The module `testPath` names with `specifier`, relative to the API package. */
+const importedModule = (testPath: string, specifier: string): string => {
+  const module = specifier.startsWith(".")
+    ? path.posix.normalize(
+        path.posix.join(path.posix.dirname(testPath), specifier),
+      )
+    : specifier.replace(/^@\/api\//u, "src/");
+  return module.replace(/\.[cm]?[jt]sx?$/u, "");
+};
+
+// Bun's scan lists the modules a file loads at run time: value imports,
+// `require` calls and dynamic `import()`, never type-only imports.
+const runtimeImports = new Bun.Transpiler({ loader: "ts" });
+
+const importsModule = (
+  testPath: string,
+  source: string,
+  module: string,
+): boolean =>
+  source.includes(path.posix.basename(module)) &&
+  runtimeImports
+    .scanImports(source)
+    .some(
+      ({ path: specifier }) => importedModule(testPath, specifier) === module,
+    );
+
+/**
+ * Installs a trigger on the canonical tables and leaves its index generations
+ * registered, which a later suite in the same database would observe.
+ */
+const SEEDING_GUARD_MODULE =
+  "src/tests/helpers/corpus-projection-seeding-guard-postgres";
+
 /** The PostgreSQL gate includes database and integration suites too. */
 export const exclusivePostgresTests = (
   sources: ReadonlyMap<string, string>,
@@ -178,28 +212,15 @@ export const exclusivePostgresTests = (
 ) => {
   const paths = new Set(EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS);
   for (const [file, source] of sources) {
-    if (sharedTableDdlTargets(source, sharedTables).length > 0) {
+    if (
+      sharedTableDdlTargets(source, sharedTables).length > 0 ||
+      importsModule(file, source, SEEDING_GUARD_MODULE)
+    ) {
       paths.add(file);
     }
   }
   return paths;
 };
-
-const isMigrationRunnerModule = (testPath: string, specifier: string) => {
-  if (specifier === "@/api/db/migration-runner") {
-    return true;
-  }
-  return (
-    specifier.startsWith(".") &&
-    path.posix
-      .normalize(path.posix.join(path.posix.dirname(testPath), specifier))
-      .replace(/\.[cm]?[jt]sx?$/u, "") === "src/db/migration-runner"
-  );
-};
-
-// Bun's scan lists the modules a file loads at run time: value imports,
-// `require` calls and dynamic `import()`, never type-only imports.
-const runtimeImports = new Bun.Transpiler({ loader: "ts" });
 
 // Snapshot visibility depends on transactions across the entire cluster.
 const CLUSTER_VISIBILITY_TESTS = new Set([
@@ -238,11 +259,7 @@ export const clusterExclusivePostgresTests = (
       CLUSTER_VISIBILITY_TESTS.has(testPath) ||
       CLUSTER_CATALOG_CACHE_TESTS.has(testPath) ||
       BACKEND_WAL_MEASUREMENT.test(source) ||
-      runtimeImports
-        .scanImports(source)
-        .some(({ path: specifier }) =>
-          isMigrationRunnerModule(testPath, specifier),
-        )
+      importsModule(testPath, source, "src/db/migration-runner")
     ) {
       paths.add(testPath);
     }

@@ -597,6 +597,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "use-latest": notComponent("a React hook"),
   "use-mobile": notComponent("a React hook"),
   "use-prefers-reduced-motion": notComponent("a React hook"),
+  "use-screen-height": notComponent("a React hook"),
   "use-viewport-width": notComponent("a React hook"),
   utils: notComponent("class name helpers"),
   "view-toolbar": noNative(

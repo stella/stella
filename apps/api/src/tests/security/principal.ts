@@ -20,6 +20,11 @@ import {
   resolveMemberAuthorization,
 } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
 import { readOpenRunChatThread } from "@/api/lib/desktop-runner/store";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
@@ -32,6 +37,7 @@ import {
   loadAccessibleMcpWorkspaces,
 } from "@/api/mcp/context";
 import type { McpRequestResources } from "@/api/mcp/context";
+import { createRunDocumentCalls } from "@/api/mcp/run-document-calls";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
@@ -178,6 +184,18 @@ export const buildMcpSecurityPrincipal = async ({
                 call,
               ),
             ),
+          runDocumentCalls: createRunDocumentCalls({
+            control: createDesktopRunnerControl({
+              // SAFETY: as above.
+              db: asTestRaw<DesktopRunnerDb>(db),
+              doorbell: createLocalDoorbell(),
+            }),
+            runBell: createLocalRunBell(),
+            owner: { organizationId, userId },
+            runId: credential.runId,
+            // No page is open in a security test.
+            claimMs: 0,
+          }),
         }
       : {}),
     createOperationDatabaseScope,

@@ -119,7 +119,7 @@ test(
       await page.goto(`/guidance/${randomUUID()}`, { waitUntil: "commit" });
       await expect(
         page.getByRole("heading", {
-          name: "We could not find what you requested.",
+          name: "This page is not available",
           exact: true,
         }),
       ).toBeVisible(ready);
