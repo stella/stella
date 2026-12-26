@@ -169,9 +169,10 @@ RUN VITE_API_URL="${PUBLIC_API_URL}" \
 FROM web-build AS builder
 RUN bun apps/web/scripts/publish-sourcemaps.ts
 # Record only this build's output before any previous-release files are added.
-# hadolint ignore=DL4006
-RUN find apps/web/dist/client -type f -printf '%P\n' | LC_ALL=C sort \
-    > apps/web/dist/.stella-client-assets
+RUN find apps/web/dist/client -type f -printf '%P\n' \
+      > apps/web/dist/.stella-client-assets && \
+    LC_ALL=C sort -o apps/web/dist/.stella-client-assets \
+      apps/web/dist/.stella-client-assets
 # Stage the workspace packages reached by externalized runtime dependencies
 # (closure derived from bun.lock) in their published dist shape. The runner
 # overlays this tree so it never resolves TypeScript source. Restore the
@@ -204,14 +205,18 @@ COPY --from=builder /app/apps/web/dist /assembled-dist
 # chunks), or it came from another build and the server would reference files
 # it does not carry.
 COPY --from=web-client-published / /tmp/web-client-published/
-# hadolint ignore=DL4006,DL3003
+# hadolint ignore=DL3003
 RUN published=/tmp/web-client-published client=/assembled-dist/client && \
-    if [ -n "$(find "$published" -type f -print -quit)" ]; then \
-      if [ -n "$(find "$published" -name '*.map' -print -quit)" ]; then \
+    first_file="$(find "$published" -type f -print -quit)" && \
+    if [ -n "$first_file" ]; then \
+      first_map="$(find "$published" -name '*.map' -print -quit)" && \
+      if [ -n "$first_map" ]; then \
         echo "published web client still carries source maps" >&2; exit 1; \
       fi && \
-      (cd "$published" && find . -type f | LC_ALL=C sort) > /tmp/web-client-published.files && \
-      (cd "$client" && find . -type f | LC_ALL=C sort) > /tmp/web-client-built.files && \
+      (cd "$published" && find . -type f) > /tmp/web-client-published.files && \
+      (cd "$client" && find . -type f) > /tmp/web-client-built.files && \
+      LC_ALL=C sort -o /tmp/web-client-published.files /tmp/web-client-published.files && \
+      LC_ALL=C sort -o /tmp/web-client-built.files /tmp/web-client-built.files && \
       if ! cmp -s /tmp/web-client-published.files /tmp/web-client-built.files; then \
         echo "published web client files differ from this build's" >&2; exit 1; \
       fi && \
