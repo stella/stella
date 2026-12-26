@@ -371,6 +371,8 @@ const useCommentRefusalText = () => {
         return t("mentionNotReader");
       case MESSAGE_GONE:
         return t("messageGone");
+      case undefined:
+        return null;
       default:
         return null;
     }
@@ -423,7 +425,7 @@ type SoughtCommentProps = {
  */
 export const SoughtComment = (props: SoughtCommentProps) => {
   const thread = use(ThreadCommentsContext);
-  return thread === null || thread.sought === undefined ? null : (
+  return thread?.sought !== undefined ? (
     <Suspense fallback={null}>
       <SoughtMessage
         {...props}
@@ -432,7 +434,7 @@ export const SoughtComment = (props: SoughtCommentProps) => {
         sought={thread.sought}
       />
     </Suspense>
-  );
+  ) : null;
 };
 
 const SoughtMessage = ({

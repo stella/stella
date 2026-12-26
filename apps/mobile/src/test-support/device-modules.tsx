@@ -100,7 +100,8 @@ void mock.module("expo-crypto", () => ({
   aesDecryptAsync: unused,
   aesEncryptAsync: unused,
   digest: unused,
-  digestStringAsync: async (_algorithm: string, content: string) => content,
+  digestStringAsync: async (_algorithm: string, content: string) =>
+    await Promise.resolve(content),
   getRandomBytes: (size: number) => new Uint8Array(size),
   randomUUID: () => crypto.randomUUID(),
 }));
@@ -153,15 +154,17 @@ void mock.module("expo-router", () => ({
 }));
 void mock.module("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
-  deleteItemAsync: async () => undefined,
+  deleteItemAsync: async () => await Promise.resolve(),
   getItemAsync: async (key: string) =>
-    key === "stella.session" && device.session !== null
-      ? JSON.stringify(device.session)
-      : null,
-  setItemAsync: async () => undefined,
+    await Promise.resolve(
+      key === "stella.session" && device.session !== null
+        ? JSON.stringify(device.session)
+        : null,
+    ),
+  setItemAsync: async () => await Promise.resolve(),
 }));
 void mock.module("expo-web-browser", () => ({
-  openAuthSessionAsync: async () => ({ type: "cancel" }),
+  openAuthSessionAsync: async () => await Promise.resolve({ type: "cancel" }),
 }));
 void mock.module("expo/fetch", () => ({
   fetch: async () => await device.openEventStream(),
