@@ -351,6 +351,9 @@ pub fn soft_last_word(rate: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::dictation_test_sounds::{
+    Noise, Seeded, Voice, length, noise, over, speech, word,
+  };
 
   fn sine(frequency: f64, rate: u32, seconds: f64) -> Vec<f32> {
     let count = (f64::from(rate) * seconds) as usize;
@@ -750,6 +753,148 @@ mod tests {
   #[test]
   fn room_noise_alone_is_not_speech() {
     assert!(!holds_speech(&noise_at(-60.0, 2.0), Speech::Sustained));
+  }
+
+  /// The generated sounds take their seeds from one count, so every case has
+  /// one of its own.
+  fn seeds() -> impl FnMut() -> Seeded {
+    let mut seed = 0;
+    move || {
+      seed += 1;
+      Seeded::new(seed)
+    }
+  }
+
+  const VOICES: [Voice; 2] = [Voice::Voiced, Voice::Whispered];
+  const VERDICTS: [Speech; 2] = [Speech::Sustained, Speech::Gated];
+
+  #[test]
+  fn steady_noise_alone_is_not_speech_at_any_level() {
+    let mut next = seeds();
+    for kind in Noise::ALL {
+      let mut silent = 0;
+      let mut heard = Vec::new();
+      for seconds in [2.0, 4.0, 8.0] {
+        for _ in 0..10 {
+          let mut random = next();
+          let dbfs = random.range(-50.0, -15.0);
+          let audio = noise(&mut random, kind, length(seconds), dbfs);
+          if VERDICTS
+            .iter()
+            .any(|verdict| holds_speech(&audio, *verdict))
+          {
+            heard.push((seconds, dbfs));
+          } else {
+            silent += 1;
+          }
+        }
+      }
+      // Low noise swings by chance, and a doubt counts as speech.
+      assert!(silent >= 27, "{kind:?} counted as speech: {heard:?}");
+    }
+  }
+
+  #[test]
+  fn speech_over_steady_noise_is_heard() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        // How far the speech is above the noise, down to not at all.
+        for above in [15.0, 5.0, 0.0] {
+          for _ in 0..3 {
+            let mut random = next();
+            let count = length(random.range(2.0, 4.0));
+            let dbfs = random.range(-45.0, -20.0);
+            let audio = over(
+              noise(&mut random, kind, count, dbfs - above),
+              0,
+              &speech(&mut random, voice, count, dbfs),
+            );
+            for verdict in VERDICTS {
+              assert!(
+                holds_speech(&audio, verdict),
+                "{voice:?} at {dbfs} dBFS, {above} dB above {kind:?}"
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn speech_in_a_silent_room_is_heard_however_the_recording_is_cut() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for seconds in [0.4, 1.0, 2.0, 5.0] {
+        for _ in 0..5 {
+          let mut random = next();
+          let dbfs = random.range(-45.0, -15.0);
+          let audio = speech(&mut random, voice, length(seconds), dbfs);
+          assert!(
+            holds_speech(&audio, Speech::Sustained),
+            "{voice:?} at {dbfs} dBFS for {seconds} s"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn one_short_word_in_long_noise_is_heard() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        for _ in 0..4 {
+          let mut random = next();
+          let from = length(random.range(0.0, 7.6));
+          let audio = over(
+            noise(&mut random, kind, length(8.0), -35.0),
+            from,
+            &word(&mut random, voice, -35.0),
+          );
+          assert!(
+            holds_speech(&audio, Speech::Sustained),
+            "{voice:?} word at sample {from} in {kind:?}"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn speech_is_heard_while_the_noise_floor_changes() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        for (before, after) in [(-60.0, -35.0), (-35.0, -60.0)] {
+          let mut random = next();
+          let audio = [
+            noise(&mut random, kind, length(3.0), before),
+            noise(&mut random, kind, length(3.0), after),
+          ]
+          .concat();
+          // Spoken on either side of the change.
+          for from in [0.5, 3.5] {
+            let spoken = speech(&mut random, voice, length(2.0), -35.0);
+            let audio = over(audio.clone(), length(from), &spoken);
+            assert!(
+              holds_speech(&audio, Speech::Sustained),
+              "{voice:?} at {from} s, {kind:?} from {before} to {after} dBFS"
+            );
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn a_recording_too_short_to_know_its_noise_counts_as_speech() {
+    let mut next = seeds();
+    for kind in Noise::ALL {
+      let audio = noise(&mut next(), kind, length(1.9), -35.0);
+      assert!(holds_speech(&audio, Speech::Sustained), "{kind:?}");
+    }
   }
 
   #[test]
