@@ -126,7 +126,7 @@ const projectionOf = (inlines: readonly Inline[], printed: string) => {
 };
 
 const tag =
-  /<\/?[a-zA-Z][\w:.-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>|<\?xml\s[^?]*\?>|<!--[\s\S]*?-->/uy;
+  /<\/?[a-zA-Z](?:[^"'<>]|"[^"]*"|'[^']*')*>|<\?xml\s[^?]*\?>|<!--[\s\S]*?-->/uy;
 const reference = /&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][\da-zA-Z]+);/uy;
 const pagePositions = (nodes: readonly Inline[]) => {
   const pages: { offset: number; label: string }[] = [];
@@ -282,7 +282,7 @@ const fieldRecord = ({
             note.label !== span.label ||
             !span.call ||
             !span.sourceId ||
-            !/^([[(]?[0-9]+[a-z]?[\])]?|\([a-z]\)|[a-z]|[*†‡]+)$/iu.test(
+            !/^(?:\[\d+[a-z]?\]|\(\d+[a-z]?\)|\d+[a-z]?|\([a-z]\)|[a-z]|[*†‡]+)$/iu.test(
               span.label,
             )
           ) {
