@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { BusinessRegistrySlug } from "@stll/api-contract/business-registries";
+import type { BusinessRegistrySlug } from "@stll/api-contract";
 
 import {
   REGISTRY_ID_FIELDS,

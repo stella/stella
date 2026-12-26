@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type {
   RegistryHit,
   RegistryLookupData,
@@ -35,7 +37,12 @@ export const companyRecordHit = (
       return data.hit;
     case "search":
       return data.hits.find(({ id }) => id === companyId) ?? null;
-    default:
+    case "name-search-not-found":
+    case "name-search-unavailable":
+    case undefined:
       return null;
+    default:
+      data satisfies never;
+      return panic("Unhandled register answer");
   }
 };

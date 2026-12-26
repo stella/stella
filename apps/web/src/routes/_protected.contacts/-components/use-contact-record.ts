@@ -53,7 +53,7 @@ const READ_ONLY_PARTS: ReadonlySet<string> = new Set([
   "bankAccounts",
 ]);
 
-export type ContactRecordPart =
+type ContactRecordPart =
   | keyof typeof PERSON_RECORD
   | keyof typeof ORGANIZATION_RECORD
   | keyof typeof ORGANIZATION_RATES

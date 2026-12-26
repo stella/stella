@@ -52,7 +52,7 @@ export const StyleSetSection = ({
       <ListGroupHeading>
         <ListGroupTitle>{title}</ListGroupTitle>
       </ListGroupHeading>
-      {actions && <ListGroupAction>{actions}</ListGroupAction>}
+      {Boolean(actions) && <ListGroupAction>{actions}</ListGroupAction>}
     </ListGroupHeader>
     <List data-slot="style-set-list">{children}</List>
   </ListGroup>

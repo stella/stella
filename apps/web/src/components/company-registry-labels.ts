@@ -6,6 +6,8 @@ import type { TranslationKey } from "@/i18n/types";
 type Details = NonNullable<RegistryHit["details"]>;
 type Registry = Details["registry"];
 type RecordOf<D> = D extends unknown ? D[Exclude<keyof D, "registry">] : never;
+/** A key of any member of a union, where `keyof` gives only the shared ones. */
+type KeyOfEach<Value> = Value extends object ? keyof Value : never;
 type NestedKey<Value> = Value extends readonly (infer Item)[]
   ? NestedKey<Item>
   : Value extends object
@@ -587,7 +589,7 @@ export const REGISTRY_ID_FIELDS = {
   "us-fdic": "certificate",
   vies: "vatNumber",
 } as const satisfies {
-  [Detail in Details as Detail["registry"]]: keyof RecordOf<Detail>;
+  [Detail in Details as Detail["registry"]]: KeyOfEach<RecordOf<Detail>>;
 };
 
 export const registryDetailLabel = ({

@@ -239,19 +239,18 @@ const RegistryIdLabel = ({
   registry: LookupRegistryOption["slug"];
 }) => {
   const t = useTranslations();
-  switch (registry) {
-    case "ares":
-      return t("contacts.create.icoPlaceholder");
-    case "eru":
-      return t("search.registryDetails.licenceNumber");
-    default:
-      return (
-        <RegistryDetailLabel
-          detailKey={REGISTRY_ID_FIELDS[registry]}
-          registry={registry}
-        />
-      );
+  if (registry === "ares") {
+    return t("contacts.create.icoPlaceholder");
   }
+  if (registry === "eru") {
+    return t("search.registryDetails.licenceNumber");
+  }
+  return (
+    <RegistryDetailLabel
+      detailKey={REGISTRY_ID_FIELDS[registry]}
+      registry={registry}
+    />
+  );
 };
 
 type RegistryDetailsValue = NonNullable<RegistryHit["details"]>;
@@ -330,14 +329,13 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
 
 /** Fields a record holds that the page states elsewhere or never shows. */
 const isShownElsewhere = (details: RegistryDetailsValue, key: string) => {
-  switch (details.registry) {
-    case "ares":
-      return ["actingClause", "rzp", "statutoryBodies"].includes(key);
-    case "eru":
-      return ["holder", "licenceNumber", "source_url"].includes(key);
-    default:
-      return false;
+  if (details.registry === "ares") {
+    return ["actingClause", "rzp", "statutoryBodies"].includes(key);
   }
+  return (
+    details.registry === "eru" &&
+    ["holder", "licenceNumber", "source_url"].includes(key)
+  );
 };
 
 const HIDDEN_DETAIL_KEYS: ReadonlySet<string> = new Set([

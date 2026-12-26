@@ -1654,14 +1654,16 @@ const mountChangedUnderDraft = async (client: Client) => {
     target: { value: "Unfinished" },
   });
   await lastNameArrives(null);
-  return { view, appRouter };
+  // The page hears of the change a tick after the cache holds it.
+  const conflict = await view.findByRole("alert");
+  return { view, appRouter, conflict };
 };
 
 test("a field a colleague clears keeps the draft and never saves it unasked", async () => {
   const client = createClient();
-  const { view, appRouter } = await mountChangedUnderDraft(client);
+  const { view, appRouter, conflict } = await mountChangedUnderDraft(client);
   const field = view.getByDisplayValue("Unfinished");
-  expect(view.getByRole("alert").textContent).toContain(
+  expect(conflict.textContent).toContain(
     messages.clauses.saveConflictDescription,
   );
   // Neither leaving the field nor leaving the page chooses between the two.
@@ -1801,7 +1803,7 @@ test("the matters left out are counted without the ones on the page", async () =
         name: "Lease of a flat",
         color: null,
         createdAt: "2026-01-01T00:00:00Z",
-        roles: ["other_party"],
+        roles: ["opposing_party"],
       },
     ],
   } satisfies ContactData;

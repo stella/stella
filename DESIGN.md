@@ -545,6 +545,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TextMark` `weight`: `inherit`, `medium`
 - `ToastProvider` `position`: `bottom-center`, `bottom-left`, `bottom-right`, `top-center`, `top-left`, `top-right`
 - `Toggle`, `ToggleGroupItem` `variant`: `ghost`, `muted`, `outline`
+- `ToggleGroup` `appearance`: `strip`, `tray`
 - `ToolbarIconAction` `density`: `header`, `toolbar`
 
 ### Table First Lines

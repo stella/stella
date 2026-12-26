@@ -179,7 +179,7 @@ const BillingAddress = ({
   const countryName =
     alpha2 === null
       ? address.country
-      : (format.displayName(alpha2, { type: "region" }) ?? address.country);
+      : format.displayName(alpha2, { type: "region" });
   return (
     <DetailRows>
       {address.line1 && (

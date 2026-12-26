@@ -109,8 +109,8 @@ const PersonDetailsFacts = ({
           <InfoRow
             label={t("contacts.fields.nationalities")}
             value={format.list(
-              nationalityCodes.map(
-                (code) => format.displayName(code, { type: "region" }) ?? code,
+              nationalityCodes.map((code) =>
+                format.displayName(code, { type: "region" }),
               ),
             )}
           />
