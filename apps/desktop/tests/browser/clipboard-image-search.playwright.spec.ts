@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { CLIPBOARD_HISTORY_CHANGED_EVENT } from "../../src/clipboard/clipboard-types";
 import type { ClipboardSnapshot } from "../../src/clipboard/clipboard-types";
@@ -55,9 +56,8 @@ const SNAPSHOT = {
   welcomeStatus: "completed",
 } satisfies ClipboardSnapshot;
 
-test("a picture is found by its words and keeps the selection when another turns up", async ({
-  page,
-}, testInfo) => {
+/** The Clips window over a history whose newest picture has no words yet. */
+const openClips = async (page: Page) => {
   await page.setViewportSize(IMAGE);
   await page.setContent(CONTRACT_HTML);
   const png = (await page.screenshot({ scale: "css" })).toString("base64");
@@ -84,6 +84,85 @@ test("a picture is found by its words and keeps the selection when another turns
   await page.goto("/");
   const cards = page.locator("[data-clipboard-id]");
   await expect(cards).toHaveCount(3);
+  return cards;
+};
+
+/** The newest picture's words are read, so it matches the search as well. */
+const readNewerPicture = async (page: Page) => {
+  await page.evaluate(() => {
+    Reflect.set(window, "newerPictureRead", true);
+  });
+  await emitTauriEvent(page, CLIPBOARD_HISTORY_CHANGED_EVENT);
+};
+
+const copiedIds = async (page: Page) =>
+  (await tauriInvocations(page))
+    .filter(({ command }) => command === "clipboard_copy_item")
+    .map(({ args }) => args["id"]);
+
+const RELEASE_HELD_WORK = "stella-test-release-held-work";
+
+/**
+ * Holds React's scheduled work from the moment the rail shows `id` alone. The
+ * card is drawn then, and the effects of that render have yet to run: React
+ * lets the browser paint in between, and native events land there. Install it
+ * before the page loads; `data-held-work` says that something waits.
+ */
+const holdWorkOnceAlone = async (page: Page, id: string) => {
+  await page.addInitScript(
+    ({ cardId, releaseEvent }) => {
+      const held: (() => void)[] = [];
+      let holding = false;
+      const onmessage = Object.getOwnPropertyDescriptor(
+        MessagePort.prototype,
+        "onmessage",
+      );
+      Object.defineProperty(MessagePort.prototype, "onmessage", {
+        configurable: true,
+        get(this: MessagePort): unknown {
+          return onmessage?.get?.call(this);
+        },
+        set(this: MessagePort, handler: (event: MessageEvent) => void) {
+          onmessage?.set?.call(this, (event: MessageEvent) => {
+            if (!holding) {
+              handler(event);
+              return;
+            }
+            held.push(() => {
+              handler(event);
+            });
+            document.documentElement.dataset["heldWork"] = "";
+          });
+        },
+      });
+      window.addEventListener(releaseEvent, () => {
+        holding = false;
+        for (const run of held.splice(0)) {
+          run();
+        }
+      });
+      const observer = new MutationObserver(() => {
+        const cards = document.querySelectorAll<HTMLElement>(
+          "[data-clipboard-id]",
+        );
+        if (
+          cards.length === 1 &&
+          cards.item(0).dataset["clipboardId"] === cardId
+        ) {
+          holding = true;
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    },
+    { cardId: id, releaseEvent: RELEASE_HELD_WORK },
+  );
+};
+
+test("a picture is found by its words and keeps the selection when another turns up", async ({
+  page,
+}, testInfo) => {
+  const cards = await openClips(page);
   await testInfo.attach("history", { body: await page.screenshot() });
 
   await page.getByRole("searchbox").fill("dilo");
@@ -92,18 +171,38 @@ test("a picture is found by its words and keeps the selection when another turns
   await expect(cards.getByRole("img").first()).toBeVisible();
   await testInfo.attach("found", { body: await page.screenshot() });
 
-  await page.evaluate(() => {
-    Reflect.set(window, "newerPictureRead", true);
-  });
-  await emitTauriEvent(page, CLIPBOARD_HISTORY_CHANGED_EVENT);
+  await readNewerPicture(page);
   await expect(cards).toHaveCount(2);
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(async () =>
-      (await tauriInvocations(page))
-        .filter(({ command }) => command === "clipboard_copy_item")
-        .map(({ args }) => args["id"]),
-    )
-    .toEqual(["read"]);
+  await expect.poll(async () => await copiedIds(page)).toEqual(["read"]);
+});
+
+test("a picture turning up as the results are drawn leaves the selection on the drawn one", async ({
+  page,
+}) => {
+  await holdWorkOnceAlone(page, "read");
+  const cards = await openClips(page);
+
+  await page.getByRole("searchbox").fill("dilo");
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator("html[data-held-work]")).toBeAttached();
+  const reads = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "clipboard_get_snapshot",
+    ).length;
+  const before = await reads();
+  await readNewerPicture(page);
+  await expect.poll(reads).toBe(before + 1);
+  await page.evaluate((name) => {
+    window.dispatchEvent(new Event(name));
+  }, RELEASE_HELD_WORK);
+
+  await expect(cards).toHaveCount(2);
+  await expect(
+    page.locator('[data-clipboard-id][aria-current="true"]'),
+  ).toHaveAttribute("data-clipboard-id", "read");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => await copiedIds(page)).toEqual(["read"]);
 });
