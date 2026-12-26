@@ -188,6 +188,7 @@
     "./court-identity": "./src/court-identity.ts",
     "./case-law-court-abbreviations": "./src/case-law-court-abbreviations.ts",
     "./case-law-court-year": "./src/case-law-court-year.ts",
+    "./law-suggestion-computer": "./src/law-suggestion-computer.ts",
     "./law-year": "./src/law-year.ts",
     "./case-law-court-tiers": "./src/case-law-court-tiers.ts",
     "./case-law-court-tier-locales": "./src/case-law-court-tier-locales.ts",

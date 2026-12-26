@@ -7,6 +7,7 @@ import {
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
@@ -62,6 +63,8 @@ const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { groupedChatThreadsOptions } =
   await import("@/features/chat/grouped-threads-query");
+const { lawSuggestionComputerOptions } =
+  await import("@/features/law-suggestions/law-suggestion-computer-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
 const { notificationsOptions } =
@@ -139,10 +142,15 @@ const mount = () => {
     "2026-10-31",
   );
   const pendingApprovals = timeApprovalPendingOptions(ORGANIZATION, USER);
+  const lawSuggestionComputer = lawSuggestionComputerOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+  });
   // Each query keeps its own `meta`: it names the owner a refresh must match.
   for (const { queryKey, meta } of [
     activeRuns,
     chatThreads,
+    lawSuggestionComputer,
     timers,
     matterTime,
     pendingApprovals,
@@ -175,6 +183,7 @@ const mount = () => {
     chatThreads: chatThreads.queryKey,
     contactsList,
     isStale,
+    lawSuggestionComputer: lawSuggestionComputer.queryKey,
     matterTime: matterTime.queryKey,
     notifications,
     otherFirmContacts,
@@ -224,6 +233,19 @@ test("a chat run change refreshes the active runs, the chat lists, whose rows tu
   expect(view.isStale(view.chatQueue)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(false);
   expect(view.isStale(view.contactsList)).toBe(false);
+});
+
+test("a change of the member's law suggestions refreshes their answer only", async () => {
+  const view = mount();
+  await act(async () => {
+    FakeEventSource.opened
+      .at(0)
+      ?.push(lawSuggestionComputerChangedRealtimeEvent());
+  });
+
+  expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
+  expect(view.isStale(view.notifications)).toBe(false);
+  expect(view.isStale(view.chatThreads)).toBe(false);
 });
 
 test("a chat read or pin change refreshes the chat lists only", async () => {
@@ -476,6 +498,7 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.chatQueue)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
+  expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);
   expect(view.isStale(view.otherFirmContacts)).toBe(false);
 });

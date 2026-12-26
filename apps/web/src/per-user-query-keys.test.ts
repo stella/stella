@@ -28,6 +28,7 @@ import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
+import { lawSuggestionComputerOptions } from "@/features/law-suggestions/law-suggestion-computer-query";
 import { libraryKeys } from "@/features/library/library-queries";
 import {
   sharepointAccessOptions,
@@ -266,8 +267,13 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     },
   },
   "organization-settings/my-law-suggestions/get.ts": {
-    kind: "no-web-caller",
+    kind: "keyed",
     calls: ['api["organization-settings"]["my-law-suggestions"].get'],
+    files: ["features/law-suggestions/law-suggestion-computer-query.ts"],
+    keys: () => [
+      lawSuggestionComputerOptions({ organizationId: ORG, userId: USER })
+        .queryKey,
+    ],
   },
   "organization-settings/feature-access/get.ts": {
     kind: "no-web-caller",

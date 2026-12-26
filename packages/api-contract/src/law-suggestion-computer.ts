@@ -1,0 +1,66 @@
+import { CHAT_TURN_ON_COMPUTER } from "./organization-ai-availability";
+import type { ComputerAIAvailability } from "./organization-ai-availability";
+
+/** Whether agents may run on the member's own computers, as far as is known. */
+export type ComputerAgents = "on" | "off" | "organization_off" | "unknown";
+
+type ComputerAgentsInput = {
+  /** The member's own switch; undefined until it is read. */
+  enrolled: boolean | undefined;
+  /** What was last read of their computers; undefined until it is read. */
+  computer: ComputerAIAvailability["status"] | undefined;
+};
+
+/**
+ * The member's own switch comes from their list of features, which follows
+ * every change of it at once. What was read of their computers may be older,
+ * so it only answers for the organization and for whether they may use AI.
+ */
+export const computerAgents = ({
+  enrolled,
+  computer,
+}: ComputerAgentsInput): ComputerAgents => {
+  if (computer === "organization_off") {
+    return "organization_off";
+  }
+  if (enrolled === false) {
+    return "off";
+  }
+  if (enrolled === undefined || computer === undefined) {
+    return "unknown";
+  }
+  return computer === "feature_off" ||
+    CHAT_TURN_ON_COMPUTER[computer] === "taken"
+    ? "on"
+    : "unknown";
+};
+
+type LawSuggestionSwitchNoteInput = {
+  agents: ComputerAgents;
+  /** Undefined from an API that does not say it yet: nothing is claimed. */
+  organization: "on" | "off" | undefined;
+  answer: "never_asked" | "agreed" | "declined";
+  pausedUntil: string | null;
+};
+
+/**
+ * What the member's switch for law change suggestions says beside itself, the
+ * strongest reason first. While one but `stopped` stands, the switch can be
+ * turned off and not on. It lives in the contract so that every client asks
+ * the same rule.
+ */
+export const lawSuggestionSwitchNote = ({
+  agents,
+  organization,
+  answer,
+  pausedUntil,
+}: LawSuggestionSwitchNoteInput):
+  "organization_off" | "agents_off" | "stopped" | null => {
+  if (organization === "off" || agents === "organization_off") {
+    return "organization_off";
+  }
+  if (agents === "off") {
+    return "agents_off";
+  }
+  return answer === "agreed" && pausedUntil !== null ? "stopped" : null;
+};
