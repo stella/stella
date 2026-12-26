@@ -10,7 +10,7 @@ import type {
   CapabilityCatalogEntry,
   CatalogTransport,
 } from "./generate-capability-tree.js";
-import { MAX_REQUEST_TIMEOUT_MS } from "./route-types.js";
+import { MAX_REQUEST_TIMEOUT_MS } from "./generated/mcp-cli-annotation.js";
 
 const jsonSchemaSchema = v.record(v.string(), v.unknown());
 

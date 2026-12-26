@@ -37,11 +37,11 @@ use super::state::{Backoff, RunnerState};
 use crate::device_proof::DeviceKey;
 use crate::http_client::{DesktopHttpClient, UpgradeError};
 use crate::runner_protocol::{
-  ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopMessage, HELLO_TIMEOUT,
-  HarnessReport, HarnessStatus, Hello, LinkedFolderReport, LinkedFoldersStatus,
-  MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE, PROTOCOL, RunRef,
-  RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision, UNACCEPTED_RUN,
-  Welcome,
+  ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopCapability, DesktopMessage,
+  HELLO_TIMEOUT, HarnessReport, HarnessStatus, Hello, LinkedFolderReport,
+  LinkedFoldersStatus, MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE,
+  PROTOCOL, RunRef, RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision,
+  UNACCEPTED_RUN, Welcome,
 };
 
 /// How long a connection waits for the first probes before its hello.
@@ -595,6 +595,7 @@ impl Runner {
       harnesses: self.reports.reports(),
       active_runs,
       linked_folders: self.reports.linked_folders(),
+      capabilities: DesktopCapability::ALL.to_vec(),
     }
   }
 
@@ -1057,6 +1058,18 @@ impl Runner {
         let answer =
           FolderDiffAnswer::new(diff.request_id.clone(), self.account_reports());
         self.host.diff_folder(diff, answer);
+        Ok(())
+      }
+      ServerMessage::RunBackgroundStop(RunRef { run_id }) => {
+        if self.journal.has_background(&run_id) {
+          // Answered by the count the holder reports once the work is gone.
+          // One the host does not take stays unanswered: the API tells the
+          // member that it failed.
+          let _taken = self.host.stop_background(&run_id);
+        } else {
+          // Nothing of the run is left here, so its count is 0.
+          self.account_reports().background(run_id, 0);
+        }
         Ok(())
       }
       // Answered by the caller; a second `welcome` never comes.

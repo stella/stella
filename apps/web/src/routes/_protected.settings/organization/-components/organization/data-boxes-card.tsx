@@ -20,7 +20,10 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { countryFeatureOffered } from "@/lib/organization/country-feature.logic";
+import {
+  countryFeatureOffered,
+  DATA_BOX_COUNTRIES,
+} from "@/lib/organization/country-feature.logic";
 import type { CountryFeatureRecords } from "@/lib/organization/country-feature.logic";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
@@ -32,7 +35,6 @@ import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import {
   AddDataBoxRow,
-  DATA_BOX_COUNTRIES,
   OrganizationDataBoxesCardPending,
   OrganizationDataBoxesSectionFrame,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";

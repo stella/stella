@@ -25,7 +25,7 @@ const device = (
 const RUNNING: TimerActivityTimer = {
   accumulatedSeconds: 600,
   description: "Call re: share deal",
-  id: "t1",
+  id: "01930d31-0b22-7000-8000-0123456789ab",
   lastResumedAt: "2026-11-04T09:55:00Z",
   matterId: "m1",
   state: "running",
@@ -61,7 +61,7 @@ describe("a Lock Screen update", () => {
     });
     expect(propsOf(push)).toEqual({
       actionLabel: "Pozastavit",
-      actionTarget: "stella-timer:pause:t1",
+      actionTarget: `stella-timer:pause:${RUNNING.id}`,
       actions: true,
       clock: "0:15:00",
       countingFromMs: NOW - 900_000,
@@ -69,7 +69,7 @@ describe("a Lock Screen update", () => {
       link: "app.stll.preview://timers",
       running: true,
       status: "Běží",
-      timerId: "t1",
+      timerId: RUNNING.id,
       title: "Call re: share deal",
     });
   });

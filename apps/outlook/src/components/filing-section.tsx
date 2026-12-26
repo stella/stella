@@ -3,7 +3,9 @@ import { useState } from "react";
 import { panic } from "better-result";
 
 import { Badge } from "@stll/ui/badge";
+import { CappedItems } from "@stll/ui/capped-items";
 import { Button } from "@stll/ui/components/button";
+import { Skeleton } from "@stll/ui/components/skeleton";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/lib/utils";
 import {
@@ -29,10 +31,12 @@ import {
   isFileEmailActive,
   pendingFinalizeWorkspace,
 } from "@/hooks/use-file-email";
+import type { WorkspacesState } from "@/hooks/use-workspaces";
 import { buildSavedEmailUrl } from "@/lib/saved-email-url";
 import type { MessageFileSupport, WorkspaceSummary } from "@/types";
 
-const MAX_VISIBLE_MATTERS = 12;
+/** Matters shown before "Show more": about what one look at the pane holds. */
+const VISIBLE_MATTERS = 6;
 
 /**
  * Why this email cannot be filed from this Outlook, or null when it can.
@@ -61,17 +65,19 @@ const fileUnavailableMessage = (
 type FilingSectionProps = {
   /** Whether this Outlook can hand over the whole email for filing. */
   fileSupport: MessageFileSupport;
+  /** The matters the search leaves, all of them without one. */
   matches: WorkspaceSummary[];
+  matters: WorkspacesState;
   onChoose: (workspaceId: string) => void;
   onFile: (workspace: WorkspaceSummary) => void;
   onQueryChange: (value: string) => void;
+  onReloadMatters: () => void;
   query: string;
   saveState: FileEmailState;
   /** The matter the email goes to: the one chosen, else the suggestion. */
   target: WorkspaceSummary | null;
   targetIsSuggestion: boolean;
   t: Translate;
-  workspaceError: string | null;
 };
 
 type OpenFilingState = Exclude<FileEmailState, { type: "complete" }>;
@@ -152,15 +158,16 @@ const fileButtonLabel = (state: OpenFilingState, t: Translate): string => {
 const FilingPanel = ({
   fileSupport,
   matches,
+  matters,
   onChoose,
   onFile,
   onQueryChange,
+  onReloadMatters,
   query,
   saveState,
   target,
   targetIsSuggestion,
   t,
-  workspaceError,
 }: FilingSectionProps & { saveState: OpenFilingState }) => {
   const [picking, setPicking] = useState(false);
   const active = isFileEmailActive(saveState);
@@ -191,7 +198,9 @@ const FilingPanel = ({
       title={
         <>
           {t("chooseMatter")}
-          {showPicker ? (
+          {showPicker &&
+          matters.type === "ready" &&
+          matters.workspaces.length > 0 ? (
             <ListGroupCount
               count={new Intl.NumberFormat().format(matches.length)}
             />
@@ -199,22 +208,30 @@ const FilingPanel = ({
         </>
       }
     >
-      {workspaceError === null ? null : (
-        <Notice role="alert" title={workspaceError} tone="warning">
-          <Button
-            className="mt-1"
-            render={<a href={env.webOrigin} rel="noreferrer" target="_blank" />}
-            size="xs"
-            variant="outline"
-          >
-            {t("openStella")}
-            <ExternalLinkIcon />
-          </Button>
+      {matters.type === "failed" ? (
+        <Notice role="alert" title={t("matterLoadError")} tone="warning">
+          {matters.reason === null ? null : <p>{matters.reason}</p>}
+          <div className="mt-1 flex flex-wrap gap-2">
+            <Button onClick={onReloadMatters} size="xs" variant="outline">
+              {t("tryAgain")}
+            </Button>
+            <Button
+              render={
+                <a href={env.webOrigin} rel="noreferrer" target="_blank" />
+              }
+              size="xs"
+              variant="ghost"
+            >
+              {t("openStella")}
+              <ExternalLinkIcon />
+            </Button>
+          </div>
         </Notice>
-      )}
+      ) : null}
       {showPicker ? (
         <MatterPicker
           matches={matches}
+          matters={matters}
           onChoose={(workspaceId) => {
             onChoose(workspaceId);
             onQueryChange("");
@@ -298,21 +315,49 @@ const MatterText = ({
   );
 };
 
-const MatterPicker = ({
+type MatterPickerProps = {
+  matches: WorkspaceSummary[];
+  matters: WorkspacesState;
+  onChoose: (workspaceId: string) => void;
+  onQueryChange: (value: string) => void;
+  query: string;
+  t: Translate;
+  targetId: string | null;
+};
+
+const MatterPicker = ({ matters, ...choice }: MatterPickerProps) => {
+  switch (matters.type) {
+    case "failed":
+      // The notice above says so and offers another try.
+      return null;
+    case "loading":
+      return (
+        <div aria-label={choice.t("loadingMatters")} role="status">
+          <Skeleton className="h-15 w-full rounded-xl" />
+        </div>
+      );
+    case "ready":
+      return matters.workspaces.length === 0 ? (
+        <List>
+          <ListEmpty>{choice.t("noMatters")}</ListEmpty>
+        </List>
+      ) : (
+        <MatterChoice {...choice} />
+      );
+    default:
+      matters satisfies never;
+      return panic("Unknown matters state");
+  }
+};
+
+const MatterChoice = ({
   matches,
   onChoose,
   onQueryChange,
   query,
   t,
   targetId,
-}: {
-  matches: WorkspaceSummary[];
-  onChoose: (workspaceId: string) => void;
-  onQueryChange: (value: string) => void;
-  query: string;
-  t: Translate;
-  targetId: string | null;
-}) => (
+}: Omit<MatterPickerProps, "matters">) => (
   <>
     <SearchField
       aria-label={t("matterSearch")}
@@ -322,31 +367,40 @@ const MatterPicker = ({
       placeholder={t("matterSearch")}
       value={query}
     />
-    <List className="max-h-72 overflow-y-auto">
+    <List>
       {matches.length === 0 ? (
         <ListEmpty>{t("noMatterResults")}</ListEmpty>
       ) : (
-        matches.slice(0, MAX_VISIBLE_MATTERS).map((workspace) => (
-          <ListItem
-            className={cn(
-              "h-auto justify-start rounded-none border-0 px-3 font-normal whitespace-normal before:hidden",
-              workspace.id === targetId && "bg-accent hover:bg-accent",
-            )}
-            key={workspace.id}
-            render={
-              <Button
-                aria-pressed={workspace.id === targetId}
-                onClick={() => onChoose(workspace.id)}
-                variant="ghost"
-              />
-            }
-          >
-            <ListItemMedia>
-              <MatterIcon matter={workspace} />
-            </ListItemMedia>
-            <MatterText isSuggested={false} t={t} workspace={workspace} />
-          </ListItem>
-        ))
+        <CappedItems
+          items={matches}
+          labels={{
+            showMore: (hidden) => t("showMoreMatters", { count: hidden }),
+          }}
+          limit={VISIBLE_MATTERS}
+          placement="list"
+        >
+          {(workspace) => (
+            <ListItem
+              className={cn(
+                "h-auto justify-start rounded-none border-0 px-3 font-normal whitespace-normal before:hidden",
+                workspace.id === targetId && "bg-accent hover:bg-accent",
+              )}
+              key={workspace.id}
+              render={
+                <Button
+                  aria-pressed={workspace.id === targetId}
+                  onClick={() => onChoose(workspace.id)}
+                  variant="ghost"
+                />
+              }
+            >
+              <ListItemMedia>
+                <MatterIcon matter={workspace} />
+              </ListItemMedia>
+              <MatterText isSuggested={false} t={t} workspace={workspace} />
+            </ListItem>
+          )}
+        </CappedItems>
       )}
     </List>
     {targetId === null && matches.length > 0 ? (
@@ -356,6 +410,19 @@ const MatterPicker = ({
     ) : null}
   </>
 );
+
+const filedDescription = (
+  {
+    attachedFiles,
+    skippedAttachments,
+  }: Extract<FileEmailState, { type: "complete" }>,
+  t: Translate,
+): string => {
+  if (skippedAttachments.length > 0) {
+    return t("filedWithoutSomeAttachments");
+  }
+  return attachedFiles > 0 ? t("filedWithAttachments") : t("filed");
+};
 
 const FiledRow = ({
   saveState,
@@ -383,9 +450,7 @@ const FiledRow = ({
               <bdi>{saveState.workspace.name}</bdi>
             </ListItemTitle>
             <ListItemDescription>
-              {saveState.skippedAttachments.length > 0
-                ? t("filedWithoutSomeAttachments")
-                : t("filedDescription")}
+              {filedDescription(saveState, t)}
             </ListItemDescription>
           </ListItemContent>
         </ListItem>

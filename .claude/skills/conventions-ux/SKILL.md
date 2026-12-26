@@ -85,7 +85,8 @@ should recognise it without reading the name.
   Setup on the web is the reference for setup everywhere. Only window
   controls, permissions, menus, keyboard keys and touch follow the platform.
   [review]
-- **One thing, one picture.** What two screens show alike is one component,
+- **One thing, one picture, one name.** What two screens show alike is one
+  component,
   in `@stll/ui` when two surfaces need it. A matter is `MatterIcon`, a file
   `DocumentMark`, dictation `DictateIcon`, a recording `FileAudioIcon`, a
   live voice `DotScope`, the progress of a setup `StepProgress`, the brand's
@@ -94,7 +95,9 @@ should recognise it without reading the name.
   Search for the owner before drawing anything: a
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
-  such as `SidebarPreviewFrame`. [review]
+  such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
+  Matters shows `MatterIcon`, not a document. A thing keeps its word too: the
+  list of sections is "Contents" in a decision, a statute and a book. [review]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an
@@ -131,8 +134,10 @@ first level they take in at a glance, and it is short.
 - **Decide what level one is, and make it the largest thing there.** It is
   the one or two facts the decision depends on: to sign a PDF, the file and
   the certificate. It stands about twice the size of the supporting text.
-  Facts of equal size mean nobody chose. What the person used last is
-  offered first, ready to confirm. [review]
+  Facts of equal size mean nobody chose. A large line tells something new: a
+  count, a sum, the next deadline. The time report leads with the recorded
+  hours; a question or the page's title again leads nowhere. What the person
+  used last is offered first, ready to confirm. [review]
 - **A setup screen says one thing:** a title of at most two lines, one short
   line that names the gain ("See your matters here"), then the control. How
   it works ("Sign-in opens in your browser") sits beside the control.
@@ -170,8 +175,9 @@ first level they take in at a glance, and it is short.
   or the bar under a panel, the main button stands last, at the end of the
   row (the right in English), and quieter actions stand before it. The start
   of the bar says where the person is: "1 of 6" with its arrows, or how far
-  a run has come. The bar's component sets the places, so no screen orders
-  them itself (`ReviewPage`, `DialogFooter`, `SetupFooter`). [test:
+  a run has come. Back is an arrow at the start, as in a flow run; ‹ › stand
+  only beside a count. The bar's component sets the places, so no screen
+  orders them itself (`ReviewPage`, `DialogFooter`, `SetupFooter`). [test:
   apps/web/src/components/inspector/review-page.dom.test.tsx]
 - **A setup step asks one thing.** Each choice is a title and one short
   line; an answer that is not offered says why on that line. Controls show
@@ -224,8 +230,9 @@ what looks cheaper, and fix that.
   one action at the end of the same row. Four signs that parts were only put
   in a box: a bordered field and a bordered button inside a bordered card
   (boxes in a box); a label that repeats the row or heading above it (an
-  echo); a button alone on its line with a hole beside it (an orphan); a
-  value cut off next to free space. Imagine the borders gone: if the parts no
+  echo); a line, step or button that floats, with no list, heading or edge it
+  belongs to (an orphan); a value cut off next to free space. Steps stand
+  together from the start edge. Imagine the borders gone: if the parts no
   longer hold together, the box was doing the design's job. Setup once showed
   a "Microphone" card under a row named Microphone, a cut-off device name and
   "Test microphone" on a line of its own; now the one row names the device
@@ -296,8 +303,9 @@ states. Screens arrange them.
   other alignment. Keep exceptions shrinking through the design lint
   baseline. [test: packages/ui/src/components/table.test.tsx,
   scripts/design-lint-baseline.test.ts]
-- Measure field heights and column alignment at the shared component
-  in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
+- Controls in one row share one height, set by `size`, and a new row is as
+  tall as the rows around it. Measure both, and column alignment, at the
+  shared component in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
   apps/web/e2e/ui-playground/sortable-head.geometry.spec.ts]
 - Check movement on selection, overlay clearance and contrast on the
   surfaces a control can actually cover.
@@ -357,9 +365,10 @@ through Folio gains one it does not have.
 ## Reduce Visual Noise
 
 Keep names and primary content readable before making room for counts,
-avatars or other metadata. Keep secondary information subtle. Reveal
-optional details on focus or hover with a short fade and provide a
-touch equivalent.
+avatars or other metadata. Keep secondary information subtle. More about
+words on the page waits behind a dotted underline (`DottedDetail`), as the
+label of AI text does: hover, a press and the keyboard open it.
+[test: packages/ui/src/components/dotted-detail.playwright.spec.ts]
 
 - **One mark for one state.** The selected item has its blue ring and no
   second tint under it; a window closes with the system's own controls, with
@@ -370,7 +379,9 @@ sentence that repeats a heading, button or visible state. An explanatory line
 is right only when a person needs that fact to choose safely: then put one
 short line beside the choice. Keep further explanation in on-demand help.
 Prefer a clear label over an unfamiliar icon that needs a tooltip to make
-sense. `agent:drive` lists words a page shows twice under "Worth a second
+sense. A name already in view, such as the matter someone works in, shows only
+where it differs: the side panel names a document's matter when it is another
+one. `agent:drive` lists words a page shows twice under "Worth a second
 look"; it is advice, you decide.
 [test: apps/web/e2e/unit/second-look.test.ts]
 
@@ -502,6 +513,14 @@ error next to the field.
   start, its control at the end. The section title names the group and is
   never repeated in a row; a lone switch never gets its own card.
   [test: packages/ui/src/components/settings.dom.test.tsx]
+- **A setting of one country shows only where it applies**, or where a value
+  is saved: data boxes come with Czechia, and saved ones stay in sight without
+  it. [test:
+  apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.dom.test.tsx]
+- **The likely choice comes first, not the alphabet.** The time zone field
+  offers this device's zone, then those of the practice's countries. Rare
+  entries, such as most countries and languages, appear only through search.
+  [test: apps/web/src/lib/time-zone-picker.logic.test.ts]
 - **Inventories of named things are grouped lists, not tables.**
   Connections, sessions, keys, integrations: use `@stll/ui/list`. A
   `ListGroup` has a header (title + `ListGroupCount` + one quiet line +
