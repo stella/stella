@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Install only the tools needed by this diff on the Ubuntu x86_64 runner.
-# The Docker linter also installs on the machines contributors run it on.
+# The Docker and Kotlin linters also install on the machines contributors run it on.
 set -euo pipefail
 bin="${RUNNER_TEMP:?}/source-tools"
 mkdir -p "$bin"
 
 download() {
-  local asset="$1" digest="$2"
+  local asset="$1" digest="$2" target="$bin/${3:-download}"
   bash scripts/retry.sh curl --fail --silent --show-error --location \
     --connect-timeout 10 --max-time 90 \
-    "https://github.com/$asset" --output "$bin/download"
-  echo "$digest  $bin/download" | shasum -a 256 --check
+    "https://github.com/$asset" --output "$target"
+  echo "$digest  $target" | shasum -a 256 --check
 }
 
 case "$1" in
@@ -56,6 +56,21 @@ case "$1" in
     esac
     download "hadolint/hadolint/releases/download/v2.17.0/hadolint-$platform" "$digest"
     install -m 755 "$bin/download" "$bin/hadolint"
+    ;;
+  kotlin)
+    # Both at once: the retries of two large files in a row can outlast the CI step.
+    download pinterest/ktlint/releases/download/2.0.0/ktlint \
+      863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5 ktlint.download &
+    ktlint_pid=$!
+    download detekt/detekt/releases/download/v1.23.8/detekt-cli-1.23.8-all.jar \
+      2ce2ff952e150baf28a29cda70a363b0340b3e81a55f43e51ec5edffc3d066c1 detekt.download &
+    detekt_pid=$!
+    status=0
+    wait "$ktlint_pid" || status=1
+    wait "$detekt_pid" || status=1
+    if ((status)); then exit "$status"; fi
+    install -m 755 "$bin/ktlint.download" "$bin/ktlint"
+    mv "$bin/detekt.download" "$bin/detekt.jar"
     ;;
   *) exit 2 ;;
 esac
