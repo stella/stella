@@ -544,7 +544,18 @@ export class CodexProcess {
       case "subAgentActivity":
         this.observeSubagents(item);
         return;
+      case "userMessage":
+      case "agentMessage":
+      case "reasoning":
+      case "fileChange":
+      case "mcpToolCall":
+      case "webSearch":
+      case "imageView":
+        // None of these outlives the turn.
+        return;
       default:
+        item satisfies never;
+        panic("Unhandled Codex item");
     }
   }
 
