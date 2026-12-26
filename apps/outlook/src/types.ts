@@ -47,6 +47,8 @@ export type MailSnapshot = {
   bodyText: string;
   cc: MailAddress[];
   conversationId: string | null;
+  /** Subject and recipients in one text, to know a draft by. */
+  fieldsKey: string;
   from: MailAddress | null;
   internetMessageId: string | null;
   itemInstanceKey: string;

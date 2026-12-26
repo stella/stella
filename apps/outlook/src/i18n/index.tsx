@@ -67,6 +67,8 @@ const messages = {
     draftMentionsAttachmentDescription:
       "Attach it to the reply before you send.",
     draftPlacementError: "Could not insert or copy the draft",
+    draftPlacementUnconfirmed:
+      "Outlook did not say whether it inserted the text. Look at your draft before you insert it again.",
     draftReply: "Draft reply",
     earlierDraftInserted:
       "An earlier version is already in your draft. Remove it there before you insert this one.",
@@ -90,7 +92,6 @@ const messages = {
     insertIntoDraft: "Insert into draft",
     insertIntoReply: "Insert into reply",
     insertedIntoDraft: "Inserted into draft.",
-    itemChanged: "The selected email changed. Review it and save again.",
     itemMovedOn:
       "Outlook had already moved on to this email, so nothing was done.",
     loadError: "Could not load the Outlook item.",
@@ -108,6 +109,7 @@ const messages = {
     openSource: "Open {title} in stella",
     openStella: "Open stella",
     openedReplyDraft: "Opened a reply draft.",
+    outlookSilent: "Outlook did not answer, so nothing was done. Try again.",
     placingDraft: "Placing the reply text…",
     ranOnYourComputer: "Ran on your computer · {harness}",
     refresh: "Refresh",

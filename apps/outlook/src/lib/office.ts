@@ -1,3 +1,5 @@
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+
 import {
   OUTLOOK_FEATURE_REQUIREMENTS,
   type OutlookFeature,
@@ -56,8 +58,16 @@ export const getOfficeDisplayLanguage = (): string | undefined =>
 export const isOfficeDialogApi = (value: unknown): value is Office.UI =>
   isRecord(value) && typeof value["displayDialogAsync"] === "function";
 
+/** How long Outlook may take for the fields and text of a message. */
+export const OUTLOOK_ANSWER_TIMEOUT_MS = 10_000;
+/** How long it may take for a whole message or an attached file. */
+const OUTLOOK_FILE_TIMEOUT_MS = 60_000;
+
+/** One Office call. A call Outlook leaves open fails as `unanswered`, so no
+ *  button waits for it for ever. */
 export const fromOfficeAsync = async <T>(
   invoke: (callback: OfficeAsyncCallback<T>) => void,
+  timeoutMs: number = OUTLOOK_ANSWER_TIMEOUT_MS,
 ): Promise<T> => {
   const office = getOfficeRuntime();
   if (!office) {
@@ -66,7 +76,7 @@ export const fromOfficeAsync = async <T>(
     });
   }
 
-  return await new Promise((resolve, reject) => {
+  const answer = new Promise<T>((resolve, reject) => {
     invoke((result) => {
       if (result.status === office.AsyncResultStatus.Succeeded) {
         resolve(result.value);
@@ -80,6 +90,20 @@ export const fromOfficeAsync = async <T>(
       );
     });
   });
+  try {
+    return await withTimeout(async () => await answer, {
+      label: "Office call",
+      timeoutMs,
+    });
+  } catch (error) {
+    throw error instanceof TimeoutError
+      ? new OutlookError({
+          cause: error,
+          code: "unanswered",
+          message: "Outlook did not answer.",
+        })
+      : error;
+  }
 };
 
 export const isOfficeAsyncValue = <T>(
@@ -230,8 +254,10 @@ export const getOfficeAttachmentCapabilities = (
     getContent.status === "available"
       ? {
           read: async (attachmentId) =>
-            await fromOfficeAsync<Office.AttachmentContent>((callback) =>
-              getContent.method.call(item, attachmentId, callback),
+            await fromOfficeAsync<Office.AttachmentContent>(
+              (callback) =>
+                getContent.method.call(item, attachmentId, callback),
+              OUTLOOK_FILE_TIMEOUT_MS,
             ),
           status: "available",
         }
@@ -257,8 +283,9 @@ export const getStoredMessageCapability = (
   }
   return {
     read: async () =>
-      await fromOfficeAsync<string>((callback) =>
-        getAsFile.method.call(item, callback),
+      await fromOfficeAsync<string>(
+        (callback) => getAsFile.method.call(item, callback),
+        OUTLOOK_FILE_TIMEOUT_MS,
       ),
     status: "available",
   };

@@ -77,29 +77,18 @@ const DATE_PATTERN = new RegExp(
   "giu",
 );
 
-const WEEKDAY_FIRST = new RegExp(`^${WEEKDAY}`, "iu");
-const DATE_PREPOSITION_BEFORE =
-  /\b(?:on|by|until|till|before|after|since|from)(?:[^\S\n]+the)?[^\S\n]+$/iu;
-const WORD_AFTER = /^[^\S\n]+\p{L}/u;
+const NUMBERED_PART_BEFORE =
+  /\b(?:articles?|clauses?|items?|paragraphs?|points?|sections?)[^\S\n]+$/iu;
 
 /**
- * Whether a match that ends in lower-case "may" holds the verb: "we may",
- * "clause 8 may apply". A day before it makes it the month when the words
- * around it do: "by 8 may", "Friday 8 may", or nothing said of it after.
+ * Whether a match that ends in "may" holds the verb: "we may", "clause 8 may
+ * apply". Any other day beside it makes a date: one too many costs a look,
+ * one missing costs a deadline.
  */
-const isVerbMay = ({ 0: match, index, input }: RegExpExecArray): boolean => {
-  if (!/\bmay$/u.test(match)) {
-    return false;
-  }
-  if (match === "may") {
-    return true;
-  }
-  return (
-    WORD_AFTER.test(input.slice(index + match.length)) &&
-    !WEEKDAY_FIRST.test(match) &&
-    !DATE_PREPOSITION_BEFORE.test(input.slice(0, index))
-  );
-};
+const isVerbMay = ({ 0: match, index, input }: RegExpExecArray): boolean =>
+  match === "may" ||
+  (/\d.*\bmay$/iu.test(match) &&
+    NUMBERED_PART_BEFORE.test(input.slice(0, index)));
 
 const sentenceSplitPattern = /(?<=[.!?])\s+/u;
 

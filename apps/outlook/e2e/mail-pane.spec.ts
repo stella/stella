@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
-import { answerJson, openTaskPane, selectMessage } from "./task-pane";
+import {
+  answerJson,
+  openTaskPane,
+  releaseReads,
+  selectMessage,
+  setReads,
+} from "./task-pane";
 import type { SampleMessage } from "./task-pane";
 
 const CONTRACT = {
@@ -28,6 +34,11 @@ const OTHER_DRAFT = {
   kind: "draft",
   subject: "Office party",
 } as const;
+/** Another draft that starts out just like the first. */
+const TWIN_DRAFT = { ...DRAFT, body: "Another text.", id: "draft-twin" };
+const SILENT = /Outlook did not answer/u;
+/** Longer than the pane waits for an answer of Outlook. */
+const PAST_THE_LIMIT_MS = 11_000;
 const NOTICE = /send this email's text to your organization's AI provider/u;
 const MATTER_COUNT = 30;
 
@@ -313,3 +324,136 @@ test("a failure without a reason shows only what failed", async ({ page }) => {
   await expect(page.getByText("Could not load matters")).toBeVisible();
   await expect(page.getByText("API request failed")).toHaveCount(0);
 });
+
+const WRITING_BUTTONS = ["File email", "Insert into draft"] as const;
+
+/** The pane on a draft that already has a text to insert. */
+const openWithText = async (page: Page, messages: OpenOptions["messages"]) => {
+  const writes = await openMailPane(page, {
+    answer: answerWithDraft,
+    ...(messages === undefined ? {} : { messages }),
+  });
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  await expect(
+    page.getByRole("button", { name: "Insert into draft" }),
+  ).toBeVisible();
+  writes.length = 0;
+  return writes;
+};
+
+for (const name of WRITING_BUTTONS) {
+  test(`${name} stays with the draft that was compared`, async ({ page }) => {
+    const writes = await openWithText(page, [DRAFT, TWIN_DRAFT]);
+    // Outlook moves on, unheard, while the draft is being compared.
+    await setReads(page, "hold");
+    await page.getByRole("button", { exact: true, name }).click();
+    await selectMessage(page, TWIN_DRAFT.id, "unheard");
+    await setReads(page, "answer");
+    await releaseReads(page);
+    await expect(page.getByText(/so nothing was done/u)).toBeVisible();
+    await expect(page.locator("html[data-inserted-into]")).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+}
+
+test("a press on the former email leaves the next one alone", async ({
+  page,
+}) => {
+  const writes = await openMailPane(page, { messages: [DRAFT, OTHER_DRAFT] });
+  await setReads(page, "hold");
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  await setReads(page, "answer");
+  await selectMessage(page, OTHER_DRAFT.id, "heard");
+  await expect(page.getByText(OTHER_DRAFT.subject)).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Ask about this email" });
+  await box.fill("Who is coming?");
+
+  await releaseReads(page);
+  await expect(box).toHaveValue("Who is coming?");
+  // The next press still has the question, so the held one took nothing.
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  await expect(
+    page.locator("article").getByText("Who is coming?"),
+  ).toBeVisible();
+  await expect(page.getByText(/so nothing was done/u)).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+});
+
+test("a read that fails keeps the pane as it was", async ({ page }) => {
+  const writes = await openMailPane(page, { messages: [DRAFT] });
+  const box = page.getByRole("textbox", { name: "Ask about this email" });
+  await box.fill("Accept the cap");
+  await setReads(page, "fail");
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  await expect(page.getByText(SILENT)).toBeVisible();
+  await expect(page.getByText(DRAFT.subject)).toBeVisible();
+  await expect(box).toHaveValue("Accept the cap");
+  expect(writes).toEqual([]);
+});
+
+for (const name of ["Ask", "Summarize", "Draft reply"] as const) {
+  test(`two presses on ${name} send one request`, async ({ page }) => {
+    const answer = Promise.withResolvers<undefined>();
+    const writes = await openMailPane(page, {
+      answer: async (route, pathname) => {
+        if (!pathname.includes("/ai/")) {
+          await answerJson(route, MATTERS);
+          return;
+        }
+        await answer.promise;
+        await answerJson(route, {
+          answer: "Done.",
+          draft: "Done.",
+          ranOn: { target: "cloud" },
+          sources: [],
+          summary: "Done.",
+        });
+      },
+      messages: [{ ...DRAFT, body: "We could accept the cap." }],
+    });
+    const box = page.getByRole("textbox", { name: "Ask about this email" });
+    const button = page.getByRole("button", { exact: true, name });
+    if (name === "Ask") {
+      await box.fill("Who signs?");
+    }
+    await button.click();
+    await expect.poll(() => writes.length).toBe(1);
+
+    // The second press is compared only after the first was answered.
+    if (name === "Ask") {
+      await box.fill("Who signs?");
+    }
+    await setReads(page, "hold");
+    await button.click();
+    answer.resolve(undefined);
+    await expect(page.locator("article").getByText("Done.")).toBeVisible();
+    await setReads(page, "answer");
+    await releaseReads(page);
+    await expect(page.locator("article")).toHaveCount(1);
+    await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+  });
+}
+
+for (const name of WRITING_BUTTONS) {
+  test(`${name} is free again when Outlook does not answer`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const writes = await openWithText(page, [DRAFT]);
+    const button = page.getByRole("button", { exact: true, name });
+    await setReads(page, "hold");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await page.clock.fastForward(PAST_THE_LIMIT_MS);
+    await expect(page.getByText(SILENT)).toBeVisible();
+    await expect(button).not.toHaveAttribute("aria-disabled", "true");
+    expect(writes).toEqual([]);
+
+    // Neither the pane nor its text is lost.
+    await setReads(page, "answer");
+    await page.getByRole("button", { name: "Insert into draft" }).click();
+    await expect(page.locator("html[data-inserted-into]")).toHaveCount(1);
+    await expect(page.getByText(SILENT)).toHaveCount(0);
+  });
+}

@@ -10,6 +10,7 @@ const baseSnapshot: MailSnapshot = {
   bodyText: "Please review the attached draft before Friday.",
   cc: [{ email: "partner@firm.example", name: "Partner" }],
   conversationId: "conv-1",
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Jane Client" },
   internetMessageId: "<msg-1@example.com>",

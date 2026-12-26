@@ -17,6 +17,7 @@ import { AssistTurnView } from "@/components/assist-turn";
 import { Panel } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import type { AssistKind, AssistTurn } from "@/hooks/assist-turns.logic";
+import type { RunOnMessage } from "@/hooks/message-actions.logic";
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 type AssistSectionProps = {
@@ -26,13 +27,13 @@ type AssistSectionProps = {
   onAsk: (args: {
     instruction: string;
     kind: AssistKind;
+    /** Called once the request is on its way; not at all when refused. */
+    onAsked: () => void;
     prompt: string;
-  }) => Promise<"asked" | "refused">;
-  /** Whether the email in view is still the selected one; asked before a
-   *  draft goes into Outlook. */
-  confirmSelected: () => Promise<boolean>;
+  }) => Promise<void>;
   /** Sends a failed turn's request again. */
-  onRetry: (turnId: string) => Promise<void>;
+  onRetry: (turn: AssistTurn) => Promise<void>;
+  runOnMessage: RunOnMessage;
   snapshot: MailSnapshot;
   t: Translate;
   turns: AssistTurn[];
@@ -44,11 +45,11 @@ type AssistSectionProps = {
  * common asks; results stack underneath, newest first.
  */
 export const AssistSection = ({
-  confirmSelected,
   isBusy,
   matter,
   onAsk,
   onRetry,
+  runOnMessage,
   snapshot,
   t,
   turns,
@@ -59,25 +60,25 @@ export const AssistSection = ({
 
   const submit = async (kind: AssistKind) => {
     if (kind === "summary") {
-      await onAsk({ instruction: "", kind, prompt: t("summarize") });
+      await onAsk({
+        instruction: "",
+        kind,
+        onAsked: () => undefined,
+        prompt: t("summarize"),
+      });
       return;
     }
     if (kind === "answer" && typed.length === 0) {
       return;
     }
-    const outcome = await onAsk(
-      kind === "draft"
-        ? {
-            instruction: typed || t("draftDefaultIntent"),
-            kind,
-            prompt: typed || t("draftReply"),
-          }
-        : { instruction: typed, kind, prompt: typed },
-    );
-    // What was not asked stays in the box, and so does what was typed since.
-    if (outcome === "asked") {
-      setText((current) => (current === text ? "" : current));
-    }
+    const isDraft = kind === "draft";
+    await onAsk({
+      instruction: typed || (isDraft ? t("draftDefaultIntent") : ""),
+      kind,
+      // What was not asked stays in the box, and so does what was typed since.
+      onAsked: () => setText((current) => (current === text ? "" : current)),
+      prompt: typed || (isDraft ? t("draftReply") : ""),
+    });
   };
 
   return (
@@ -191,11 +192,11 @@ export const AssistSection = ({
         <div aria-busy={isBusy} className="flex flex-col gap-5 pt-2">
           {turns.map((turn) => (
             <AssistTurnView
-              confirmSelected={confirmSelected}
               key={turn.id}
               onRetry={() => {
-                void onRetry(turn.id);
+                void onRetry(turn);
               }}
+              runOnMessage={runOnMessage}
               snapshot={snapshot}
               t={t}
               turn={turn}

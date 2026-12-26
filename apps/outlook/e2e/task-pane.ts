@@ -155,13 +155,35 @@ export const openTaskPane = async (
   await page.goto(`${PANE_ORIGIN}/taskpane.html`);
 };
 
+/** How Outlook treats the pane's reads from now on; `hold` keeps them open
+ *  until `releaseReads`. */
+export const setReads = async (
+  page: Page,
+  reads: "answer" | "fail" | "hold",
+) => {
+  await page.evaluate((value) => {
+    document.documentElement.dataset["reads"] = value;
+  }, reads);
+};
+
+/** Answers every read held so far. */
+export const releaseReads = async (page: Page) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("test:release-reads"));
+  });
+};
+
 type OfficeOptions = { dialogsSupported: boolean; messages: SampleMessage[] };
 
 /** The part of Office the pane calls. The person closes the sign-in window as
  *  soon as it opens, which Office reports as 12006. */
 const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
   const DIALOG_CLOSED = 12_006;
-  type Callback = (result: { status: string; value: unknown }) => void;
+  type Callback = (result: {
+    error?: { message: string };
+    status: string;
+    value: unknown;
+  }) => void;
   const noop = () => undefined;
   const dialog = {
     addEventHandler: (
@@ -176,11 +198,31 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
     },
     close: noop,
   };
+  const held: (() => void)[] = [];
   const read = (value: unknown, callback: Callback) => {
-    setTimeout(() => {
-      callback({ status: "succeeded", value });
-    }, 0);
+    const answer = () => callback({ status: "succeeded", value });
+    const reads = document.documentElement.dataset["reads"];
+    if (reads === "hold") {
+      held.push(answer);
+      return;
+    }
+    setTimeout(
+      reads === "fail"
+        ? () =>
+            callback({
+              error: { message: "Busy" },
+              status: "failed",
+              value: undefined,
+            })
+        : answer,
+      0,
+    );
   };
+  window.addEventListener("test:release-reads", () => {
+    for (const answer of held.splice(0)) {
+      answer();
+    }
+  });
   const later = (value: unknown) => ({
     getAsync: (callback: Callback) => read(value, callback),
   });

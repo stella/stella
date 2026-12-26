@@ -10,7 +10,12 @@ import {
   FinalizePendingError,
   type PendingFinalize,
 } from "@/api";
-import { type MessageFile, readMessageFile } from "@/lib/message-file";
+import type { RunOnMessage } from "@/hooks/message-actions.logic";
+import {
+  type MessageFile,
+  outlookFileSource,
+  readMessageFile,
+} from "@/lib/message-file";
 import {
   OutlookAPIError,
   outlookUserErrorMessage,
@@ -20,6 +25,7 @@ import {
   isAttachmentRequirementError,
   OutlookError,
 } from "@/lib/outlook-error";
+import type { SelectedItem } from "@/outlook";
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 type FiledMessage = {
@@ -48,18 +54,14 @@ export type FileEmailMessages = {
   attachmentError: string;
   attachmentRequirement: string;
   errorFallback: string;
-  itemChanged: string;
   noFileColumn: string;
   notFinalized: string;
   tooLarge: string;
 };
 
 type SaveArgs = {
-  /** Asked before a new filing starts; a refusal has told the person why. */
-  confirmSelected: () => Promise<boolean>;
-  isSelected: (snapshot: MailSnapshot) => Promise<boolean>;
-  loadLatest: () => Promise<MailSnapshot>;
-  snapshot: MailSnapshot;
+  loadLatest: (selected: SelectedItem) => Promise<MailSnapshot>;
+  runOnMessage: RunOnMessage;
   workspace: WorkspaceSummary;
 };
 
@@ -135,54 +137,44 @@ export const pendingFinalizeWorkspace = (
 export const useFileEmail = (messages: FileEmailMessages) => {
   const [state, setState] = useState<FileEmailState>({ type: "idle" });
 
-  const save = async ({
-    confirmSelected,
-    isSelected,
-    loadLatest,
-    snapshot,
-    workspace,
-  }: SaveArgs) => {
+  const save = async ({ loadLatest, runOnMessage, workspace }: SaveArgs) => {
     const retry = state.type === "error" ? state.retry : null;
-    // Finishing a stored upload reads nothing from Outlook.
-    if (retry === null) {
-      setState({ type: "reading" });
-      if (!(await confirmSelected())) {
-        setState({ type: "idle" });
-        return;
-      }
-    }
     let filedMessage: Omit<FiledMessage, "result"> = retry ?? {
       attachedFiles: 0,
       skippedAttachments: [],
       source: "mailbox",
       workspace,
     };
+    const fileSelected = async (selected: SelectedItem) => {
+      const latest = await loadLatest(selected);
+      const message = await readMessageFile(
+        latest,
+        outlookFileSource(selected.item),
+      );
+      selected.assertSelected();
+      filedMessage = {
+        attachedFiles: message.attachedFiles,
+        skippedAttachments: message.skippedAttachments,
+        source: message.source,
+        workspace,
+      };
+      setState({ type: "uploading" });
+      return await fileEmailToMatter({
+        eml: message.file,
+        workspaceId: workspace.id,
+      });
+    };
     const filed = await Result.tryPromise({
       catch: (cause) => cause,
-      try: async (): Promise<FiledEmail> => {
+      try: async (): Promise<FiledEmail | null> => {
+        // Finishing a stored upload reads nothing from Outlook.
         if (retry) {
           setState({ type: "finalizing", workspace: retry.workspace });
           return await finalizeFiledEmail(retry.pending);
         }
-        const latest = await loadLatest();
-        if (!(await isSelected(snapshot))) {
-          throw new OutlookError({ message: messages.itemChanged });
-        }
-        const message = await readMessageFile(latest);
-        if (!(await isSelected(latest))) {
-          throw new OutlookError({ message: messages.itemChanged });
-        }
-        filedMessage = {
-          attachedFiles: message.attachedFiles,
-          skippedAttachments: message.skippedAttachments,
-          source: message.source,
-          workspace,
-        };
-        setState({ type: "uploading" });
-        return await fileEmailToMatter({
-          eml: message.file,
-          workspaceId: workspace.id,
-        });
+        setState({ type: "reading" });
+        const outcome = await runOnMessage("file", fileSelected);
+        return outcome.type === "done" ? outcome.value : null;
       },
     });
     if (Result.isError(filed)) {
@@ -201,6 +193,10 @@ export const useFileEmail = (messages: FileEmailMessages) => {
             : null,
         type: "error",
       });
+      return;
+    }
+    if (filed.value === null) {
+      setState({ type: "idle" });
       return;
     }
     setState({

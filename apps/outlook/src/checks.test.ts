@@ -16,6 +16,7 @@ const snapshot = (overrides: Partial<MailSnapshot> = {}): MailSnapshot => ({
   bodyText: "",
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
@@ -162,6 +163,13 @@ describe("extractPotentialDates", () => {
       extractPotentialDates(
         snapshot({
           bodyText: "By 8 may we expect comments; clause 9 may wait.",
+        }),
+      ),
+    ).toEqual(["8 may"]);
+    expect(
+      extractPotentialDates(
+        snapshot({
+          bodyText: "Payment due 8 may at noon, unless Section 9 May apply.",
         }),
       ),
     ).toEqual(["8 may"]);

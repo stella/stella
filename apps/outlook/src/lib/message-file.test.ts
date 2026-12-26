@@ -29,6 +29,7 @@ const snapshot: MailSnapshot = {
   bodyText: "Please review the attached draft.",
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<msg-1@example.com>",
