@@ -116,6 +116,7 @@ import {
   ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
   lockAssignablePeople,
 } from "@/api/lib/tasks/assignment-membership";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -547,7 +548,9 @@ const clearMemberTaskAssignments = async ({
             },
             metadata: {
               kind: "task" as const,
-              change: reassignTo ? "assignee-reassigned" : "assignee-removed",
+              change: reassignTo
+                ? "assignee-reassigned"
+                : TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
               role: row.role,
               cause: "membership_removed",
             },

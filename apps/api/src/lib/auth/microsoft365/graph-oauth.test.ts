@@ -60,6 +60,10 @@ test("SharePoint PKCE preserves the legacy unpadded base64url digest", () => {
   expect(codeChallenge).toBe(legacyBase64Url(codeVerifier));
 });
 
+test("two SharePoint PKCE verifiers differ", () => {
+  expect(createPkce().codeVerifier).not.toBe(createPkce().codeVerifier);
+});
+
 test("refresh requests only the reviewed scopes through bounded outbound transport", async () => {
   const scope = delegatedReadScopes(["calendar.read"]);
   const fetchBytes: typeof safeOutboundFetchBytes = async (input) => {

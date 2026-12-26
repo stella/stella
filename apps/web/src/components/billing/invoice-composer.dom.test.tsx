@@ -24,6 +24,7 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
@@ -289,11 +290,13 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={MEMBER}>
-            <ToastProvider closeLabel="Close notification">
-              <RouterProvider router={router} />
-            </ToastProvider>
-          </AuthenticatedUserProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <ToastProvider closeLabel="Close notification">
+                <RouterProvider router={router} />
+              </ToastProvider>
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -788,9 +791,11 @@ const mountRefreshable = async (initial: InvoicePrefill) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={MEMBER}>
-            <RouterProvider router={router} />
-          </AuthenticatedUserProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <RouterProvider router={router} />
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -815,14 +820,12 @@ const includeBoxes = () =>
     })
     .map((box) => box.getAttribute("aria-checked"));
 
-/** The amount the composer's footer says the invoice comes to. */
+/** The amount the composer leads with: what the invoice comes to. */
 const expectTotal = (amount: number) =>
   expect(
-    screen.getByText(
-      (text) =>
-        text.startsWith("Excl. VAT") &&
-        text.endsWith(`Total ${formatCurrencyAmount(amount, "EUR")}`),
-    ),
+    screen.getByRole("heading", {
+      name: formatCurrencyAmount(amount, "EUR"),
+    }),
   ).toBeDefined();
 
 /** Saves the draft from the items step and returns what was sent. */
@@ -936,6 +939,74 @@ test("hours the person changed stay when the entry changes elsewhere", async () 
       { timeEntryId: ENTRY_ID, billedMinutes: 30, noCharge: false },
     ],
   });
+});
+
+test("hours being typed outlast a change of the window's width", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  let narrow = false;
+  const listeners = new Set<() => void>();
+  window.matchMedia = (query) => {
+    const list = matchMedia(query);
+    Object.defineProperty(list, "matches", { get: () => !narrow });
+    list.addEventListener = (_type: string, listener: unknown) => {
+      if (typeof listener === "function") {
+        listeners.add(() => {
+          Reflect.apply(listener, list, []);
+        });
+      }
+    };
+    return list;
+  };
+  try {
+    await mountRefreshable(opened());
+    const billedHours = () =>
+      screen.getByRole<HTMLInputElement>("textbox", {
+        name: messages.billing.invoiceComposer.billedHours,
+      });
+    const before = billedHours();
+    await act(async () => {
+      before.focus();
+      fireEvent.change(before, { target: { value: "0.5" } });
+    });
+    await act(async () => {
+      narrow = true;
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    const after = billedHours();
+    expect(after).not.toBe(before);
+    expect(after.value).toBe("0.5");
+    expect(document.activeElement).toBe(after);
+    await act(async () => after.blur());
+    expectTotal(10_000);
+  } finally {
+    window.matchMedia = matchMedia;
+  }
+});
+
+test("an entry that leaves the list and returns takes no focus and keeps its billed time", async () => {
+  const other = { ...openedEntry(), id: ADDED_ENTRY_ID };
+  const both = { ...opened(), timeEntries: [openedEntry(), other] };
+  const refresh = await mountRefreshable(both);
+  const fields = () =>
+    screen.getAllByRole<HTMLInputElement>("textbox", {
+      name: messages.billing.invoiceComposer.billedHours,
+    });
+  await act(async () => {
+    fireEvent.change(fields().at(0) ?? panic("Missing hours"), {
+      target: { value: "0.5" },
+    });
+  });
+  await refresh({ ...opened(), timeEntries: [other] });
+  const elsewhere = screen.getByRole("checkbox", {
+    name: messages.billing.invoiceComposer.include,
+  });
+  await act(async () => elsewhere.focus());
+  await refresh(both);
+
+  expect(document.activeElement === elsewhere).toBe(true);
+  expect(fields().map(({ value }) => value)).toEqual(["1", "1"]);
 });
 
 test("work the opened sheet did not show is never ticked", async () => {

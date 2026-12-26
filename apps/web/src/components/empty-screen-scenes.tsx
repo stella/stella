@@ -47,6 +47,7 @@ const GLASS_PLACEMENT = {
   documents: 3,
   expenses: 8,
   invoices: 4,
+  mail: 10,
   matters: 1,
   templates: 2,
   time: 9,
@@ -190,6 +191,35 @@ const File = ({
       <bdi>{name}</bdi>
     </PictureText>
   </span>
+);
+
+/** One of a scene's choices: its look is what it holds, not a button's box. */
+const SceneChoice = ({
+  children,
+  className,
+  label,
+  onPick,
+  picked,
+  shape,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Names a choice that shows no text. */
+  label?: string;
+  onPick: () => void;
+  picked: boolean;
+  shape?: "round";
+}) => (
+  <Button
+    aria-label={label}
+    aria-pressed={picked}
+    className={className}
+    onClick={onPick}
+    shape={shape}
+    variant="plain"
+  >
+    {children}
+  </Button>
 );
 
 /** The blue outline of the card a scene has picked, drawn over the card so
@@ -791,13 +821,12 @@ export const ContactsPreview = () => {
     >
       <div className="absolute inset-x-0 top-12 flex justify-center gap-6">
         {SAMPLE_CONTACTS.map(({ id, name }) => (
-          <Button
-            aria-label={name}
-            aria-pressed={id === chosen}
+          <SceneChoice
             key={id}
-            onClick={() => setChosen(id)}
+            label={name}
+            onPick={() => setChosen(id)}
+            picked={id === chosen}
             shape="round"
-            variant="plain"
           >
             <UserIdentityAvatar
               className={cn(
@@ -809,7 +838,7 @@ export const ContactsPreview = () => {
               image={null}
               name={name}
             />
-          </Button>
+          </SceneChoice>
         ))}
       </div>
       <SetupSurface className="absolute inset-x-4 top-36 mx-auto max-w-md">
@@ -827,6 +856,55 @@ export const ContactsPreview = () => {
                 </span>
               </span>
             ),
+            id,
+          }))}
+        />
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const SAMPLE_MAIL = [
+  { id: "court", date: "2027-02-03" },
+  { id: "client", date: "2027-02-01" },
+] as const;
+type MailId = (typeof SAMPLE_MAIL)[number]["id"];
+
+/** Two messages of one matter, and the text of the one picked. */
+export const MailPreview = () => {
+  const t = useSceneText();
+  const { date } = useSampleFormat();
+  const [open, setOpen] = useState<MailId>("court");
+  const sender = {
+    client: "Eva Svobodová",
+    court: t("mail.court.name"),
+  } as const satisfies Record<MailId, string>;
+  return (
+    <Stage answer={SAMPLE_MAIL.findIndex(({ id }) => id === open)} name="mail">
+      <SetupSurface className="absolute inset-x-4 top-14 flex flex-col overflow-hidden sm:inset-x-20">
+        {SAMPLE_MAIL.map(({ date: day, id }) => (
+          <SceneChoice
+            className="block w-full"
+            key={id}
+            onPick={() => setOpen(id)}
+            picked={id === open}
+          >
+            <span className="relative flex w-full items-center gap-4 border-b px-5 py-4 text-start text-sm">
+              <PictureText className="flex-1 font-medium">
+                <bdi>{sender[id]}</bdi>
+              </PictureText>
+              <span className="text-muted-foreground tabular-nums">
+                {date(day)}
+              </span>
+              <PickedOutline picked={id === open} />
+            </span>
+          </SceneChoice>
+        ))}
+        <Swap
+          chosen={open}
+          className="p-6"
+          versions={SAMPLE_MAIL.map(({ id }) => ({
+            content: <span className={BIG_CLASS}>{t(`mail.${id}.text`)}</span>,
             id,
           }))}
         />
@@ -871,16 +949,15 @@ export const ClausesPreview = () => {
             key={id}
           >
             <SetupSurface className="h-full">
-              <Button
-                aria-pressed={id === chosen}
+              <SceneChoice
                 className="size-full"
-                onClick={() => setChosen(id)}
-                variant="plain"
+                onPick={() => setChosen(id)}
+                picked={id === chosen}
               >
                 <span className="block w-full p-3 text-start text-xs font-medium sm:p-4 sm:text-sm">
                   {words(nameKey)}
                 </span>
-              </Button>
+              </SceneChoice>
             </SetupSurface>
             {/* The card lies on white paper, so it keeps an edge at rest. */}
             <span

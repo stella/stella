@@ -27,7 +27,7 @@ export const CORRESPONDENCE_STATE_LABEL_KEYS = {
 export const CORRESPONDENCE_AUTH_LABEL_KEYS = {
   pass: "correspondence.authResults.pass",
   fail: "correspondence.authResults.fail",
-  none: "common.none",
+  none: "correspondence.authResults.none",
   unknown: "correspondence.authResults.unknown",
 } as const satisfies Record<CorrespondenceAuthResult, TranslationKey>;
 

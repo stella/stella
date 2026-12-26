@@ -179,6 +179,7 @@
     "done": "Done",
     "doubleClickToRename": "Double-click to rename",
     "download": "Download",
+    "downloadCopy": "Download copy",
     "downloadOriginal": "Download original",
     "downloading": "Downloading…",
     "dragAndDrop": {
@@ -241,6 +242,15 @@
           "draft": "Drafting the appeal",
           "number": "Invoice {number}",
           "review": "Contract review"
+        },
+        "mail": {
+          "client": {
+            "text": "Here is the signed agreement."
+          },
+          "court": {
+            "name": "Regional court",
+            "text": "The hearing moves to 14 March at 9:00."
+          }
         },
         "matters": {
           "deadline": "File the appeal",

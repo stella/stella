@@ -179,6 +179,7 @@
     "done": "Hecho",
     "doubleClickToRename": "Haz doble clic para renombrar",
     "download": "Descargar",
+    "downloadCopy": "Descargar copia",
     "downloadOriginal": "Descargar el original",
     "downloading": "Descargando…",
     "dragAndDrop": {
@@ -241,6 +242,15 @@
           "draft": "Redacción de la apelación",
           "number": "Factura {number}",
           "review": "Revisión del contrato"
+        },
+        "mail": {
+          "client": {
+            "text": "Aquí tienes el contrato firmado."
+          },
+          "court": {
+            "name": "Tribunal regional",
+            "text": "La vista se traslada al 14 de marzo a las 9:00."
+          }
         },
         "matters": {
           "deadline": "Interponer la apelación",

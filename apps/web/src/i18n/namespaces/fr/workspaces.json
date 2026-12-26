@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configurez la correspondance entrante avant de créer une adresse.",
     "addressTitle": "Adresse e-mail du dossier",
-    "assertedOriginal": "En-têtes d’origine (selon l’expéditeur du transfert)",
     "attachmentCountMismatch": "Pièces jointes au message original : {expected, number}. Pièces classées ici : {linked, number}. Vérifiez le message original.",
     "authResults": {
       "fail": "Échec",
+      "none": "Aucune vérification disponible",
       "pass": "Réussie",
       "unknown": "Indéterminé"
     },
     "backToList": "Retour à la correspondance",
+    "copyAddress": "Copier l’adresse e-mail du dossier",
     "courtPortal": {
       "details": "Collez les détails d’une notification. Ils seront enregistrés dans un fichier texte avec le reçu EPOK et les pièces jointes sélectionnées.",
       "invalid": "Indiquez une seule fois Identyfikator et Sygnatura sur deux lignes distinctes, dans la limite de {limit, number} caractères au total.",
@@ -56,7 +57,7 @@
       },
       "title": "Messages rejetés"
     },
-    "empty": "Aucune correspondance pour le moment.",
+    "emptyDescription": "Les e-mails envoyés à ce dossier sont conservés ici avec leurs pièces jointes : plus besoin de chercher dans une messagerie.",
     "filers": "Déposants",
     "forwardedBy": "Transféré par <address>{sender}</address>",
     "forwardedByAuthenticated": "Transféré par <address>{sender}</address> · authentifié",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Choisissez une archive ZIP lisible d’e-Doręczenia avec un seul message PDF PPSA-E, limitée à {size, number} Mo et {entries, number} éléments.",
     "markHandled": "Marquer comme traité",
     "markNew": "Marquer comme nouveau",
+    "newMessages": "{count, plural, one {{shown} nouveau message} many {{shown} nouveaux messages} other {{shown} nouveaux messages}}",
     "noAddress": "Aucune adresse e-mail active.",
     "openSourceFile": "Ouvrir le fichier e-mail",
     "originalSender": "Expéditeur d’origine",
@@ -76,9 +78,11 @@
     "rotateAddress": "Renouveler l’adresse",
     "rotateConsequence": "Le dossier reçoit une nouvelle adresse. Les e-mails envoyés à l’ancienne adresse n’arriveront plus dans le dossier. Cette action est irréversible.",
     "rotateTitle": "Renouveler {address} ?",
+    "senderUnconfirmed": "Ce message ne provient peut-être pas de <address>{sender}</address>.",
     "sentAt": "Envoyé le",
+    "sentTo": "À <name>{recipients}</name>",
+    "sentToWithCopies": "À <name>{recipients}</name>, copie à <name>{copies}</name>",
     "sharedMailboxFiler": "Boîte partagée {address}, approuvée par {approver}",
-    "statedInFile": "En-têtes (selon le fichier)",
     "states": {
       "handled": "Traité"
     },
@@ -1144,7 +1148,18 @@
           "pending": "Approbation en attente",
           "rejected": "Approbation rejetée"
         },
+        "assignees": {
+          "added": "A attribué à {name}",
+          "addedUnnamed": "A attribué à quelqu’un",
+          "removed": "A retiré l’attribution à {name} de",
+          "removedUnnamed": "A retiré une attribution de"
+        },
         "automatedService": "Service automatisé",
+        "comments": {
+          "added": "A commenté",
+          "deleted": "A supprimé un commentaire sur",
+          "edited": "A modifié un commentaire sur"
+        },
         "deletedUser": "Utilisateur supprimé",
         "details": {
           "approval": "Approbation",
@@ -1162,8 +1177,12 @@
           "decided": "A traité {count, plural, one {# constat} other {# constats} many {# constats}} dans la révision de",
           "started": "A lancé une révision de"
         },
+        "documentTranslation": {
+          "started": "A lancé une traduction de"
+        },
         "empty": "Aucune activité dans ce dossier pour le moment.",
         "fields": {
+          "assignee": "assigné",
           "dueDate": "échéance",
           "name": "nom",
           "parentFolder": "dossier parent",
@@ -1204,6 +1223,7 @@
           "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
+        "targetDeleted": "supprimé",
         "targets": {
           "automation": "automatisation",
           "correspondence": "correspondance",
@@ -1391,7 +1411,6 @@
         "discardDescription": "Vos modifications de pages seront perdues.",
         "discardTitle": "Abandonner les modifications ?",
         "documentLimit": "L’organiseur prend en charge jusqu’à {maxSources} PDF ou {maxPages} pages.",
-        "downloadCopy": "Télécharger une copie",
         "downloadSelectedPages": "Télécharger les pages sélectionnées",
         "duplicate": "Dupliquer",
         "editPages": "Modifier les pages",
@@ -1641,6 +1660,14 @@
         "loadingTemplates": "Chargement des modèles…",
         "noTemplates": "Aucun modèle de rapport disponible.",
         "openReport": "Ouvrir le rapport",
+        "page": {
+          "exportAgain": "Exportez-le à nouveau depuis le dossier.",
+          "failed": "Le rapport n’a pas pu être créé",
+          "gone": "Ce rapport n’est plus disponible",
+          "preparing": "Préparation de votre rapport",
+          "preparingDetail": "Vous pouvez quitter cette page. Le rapport est créé en arrière-plan.",
+          "title": "Export du rapport"
+        },
         "submit": "Exporter le rapport",
         "templateLabel": "Modèle de rapport",
         "title": "Exporter le rapport",

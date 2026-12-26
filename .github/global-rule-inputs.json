@@ -362,7 +362,7 @@
     },
     {
       "path": "scripts/ci/check-sources.sh",
-      "reason": "The PR gate checks the full contents of added, modified and renamed shell, Swift and SQL files against the entry base."
+      "reason": "The PR gate checks the full contents of added, modified and renamed shell, Swift and SQL files against the entry base, and every Dockerfile or Kotlin file when one or its lint changes."
     },
     {
       "path": "scripts/fork-contributor-commands.sh",

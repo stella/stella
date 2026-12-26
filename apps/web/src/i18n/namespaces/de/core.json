@@ -179,6 +179,7 @@
     "done": "Fertig",
     "doubleClickToRename": "Zum Umbenennen doppelklicken",
     "download": "Herunterladen",
+    "downloadCopy": "Kopie herunterladen",
     "downloadOriginal": "Original herunterladen",
     "downloading": "Download läuft…",
     "dragAndDrop": {
@@ -241,6 +242,15 @@
           "draft": "Entwurf der Berufung",
           "number": "Rechnung {number}",
           "review": "Vertragsprüfung"
+        },
+        "mail": {
+          "client": {
+            "text": "Anbei der unterzeichnete Vertrag."
+          },
+          "court": {
+            "name": "Landgericht",
+            "text": "Der Termin wird auf den 14. März um 9:00 Uhr verlegt."
+          }
         },
         "matters": {
           "deadline": "Berufung einlegen",

@@ -121,6 +121,7 @@ const grade = async (guidance?: string) =>
       fileFieldId: targetFieldId,
       fileId: "target-file-fixture",
       simplifiedName: "F0",
+      paragraphHashes: new Map(),
       blocks: [
         {
           id: "target-block",

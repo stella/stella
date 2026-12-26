@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop atrodas paziņojumu apgabalā. Ja ikona ir paslēpta zem ^, velciet to uz uzdevumjoslu.",
     "doneTitle": "Viss gatavs",
     "enablingDictation": "Notiek diktēšanas ieslēgšana…",
+    "errorClose": "Šo logu neizdevās aizvērt. Mēģiniet vēlreiz vai restartējiet lietotni stella desktop.",
     "errorLoad": "stella desktop nevarēja ielādēt iestatīšanu.",
     "fixBody": "stella desktop tā ir vajadzīga kaut kam, ko iestatījāt. Ieslēdziet to atkal vai izvēlieties Ne tagad, lai vairs nejautātu.",
     "fixTitle": "Atļauja tika izslēgta",

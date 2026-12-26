@@ -86,9 +86,23 @@
     ],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
+    "scripts/check-hadolint.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-hadolint.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
     "scripts/check-instruction-references.test.ts": ["**"],
     "scripts/check-journeys.test.ts": ["**"],
+    "scripts/check-kotlin.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-kotlin.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-local-skill-overrides.test.sh": ["**"],
     "scripts/check-lockfile-release-ages.test.ts": ["**"],
     "scripts/check-marketing-content.test.ts": ["**"],

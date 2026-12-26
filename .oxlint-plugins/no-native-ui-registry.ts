@@ -508,6 +508,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
   ),
+  "step-progress-face": noNative(
+    "the step progress without steps to open, for a loading view",
+  ),
   steps: owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
@@ -970,6 +973,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "step-progress": webOnly("the app has no setup in steps"),
+  "step-progress-face": webOnly(
+    "the web's loading face of that progress; the app has no setup in steps",
+  ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
     "StellaWordmarkLatin from @stll/ui/stella-wordmark",

@@ -102,7 +102,6 @@
       "teamCodes": "Codici di fatturazione del team",
       "teamCodesDescription": "Disponibili in ogni pratica accanto ai codici propri della pratica."
     },
-    "decimalHours": "({hours}h)",
     "deleteSelected": "Elimina selezionate",
     "duration": "Durata",
     "editEntry": "Modifica voce",
@@ -143,6 +142,7 @@
       "durationSummary": "Lavorato {elapsed} · {billedMinutes} min fatturati",
       "matterInaccessible": "Scegli una pratica a cui hai accesso.",
       "narrativeRequired": "Aggiungi una descrizione prima di confermare il tempo.",
+      "originalEntryChanged": "La registrazione del tempo collegata a questo timer è cambiata. Controlla la registrazione, poi scarta il timer.",
       "pause": "Pausa",
       "periodLocked": "Questo mese è bloccato. Chiedi a un amministratore di sbloccarlo.",
       "resume": "Riprendi",
@@ -172,11 +172,9 @@
       "issuedTitle": "Fattura {number} emessa",
       "issuedWithoutNumberTitle": "Fattura emessa",
       "lines": "Righe della fattura",
-      "loggedHours": "{hours} h registrate",
+      "loggedHours": "{hours} registrate",
       "noCharge": "Nessun addebito",
       "noClient": "Questa pratica non ha un cliente, quindi la fattura non ha ancora un committente.",
-      "noExpenses": "Nessuna spesa approvata e non fatturata in questa pratica.",
-      "noTime": "Nessun tempo approvato e non fatturato in questa pratica.",
       "noVat": "Senza IVA",
       "notReadyDescription": "Puoi salvare subito una bozza ed emetterla quando tutto sarà configurato.",
       "notReadyTitle": "Non pronta per l’emissione",
@@ -184,7 +182,7 @@
       "openInvoice": "Apri fattura",
       "otherCurrency": "{count, plural, one {# elemento è registrato in una valuta diversa da {currency} e resta non fatturato} many {# elementi sono registrati in una valuta diversa da {currency} e restano non fatturati} other {# elementi sono registrati in una valuta diversa da {currency} e restano non fatturati}}, in attesa di una fattura separata.",
       "outsideScope": "Fuori campo IVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# elemento è in attesa di approvazione} many {# elementi sono in attesa di approvazione} other {# elementi sono in attesa di approvazione}}. Rivedi le approvazioni.",
+      "pendingApprovals": "Rivedi {count, plural, one {# elemento in attesa} many {# elementi in attesa} other {# elementi in attesa}}",
       "rate": "Tariffa",
       "readyDescription": "L’emissione assegna il numero successivo della tua serie di numerazione e blocca la fattura. Una bozza può ancora essere modificata.",
       "readyTitle": "Pronta per l’emissione",
@@ -205,9 +203,8 @@
       "tax": "Imposte e valuta",
       "taxableSupplyDate": "Data di effettuazione dell’operazione",
       "timeEntries": "Registrazioni del tempo",
-      "timeSummary": "{count, plural, one {# registrazione} many {# registrazioni} other {# registrazioni}} · {hours} h",
+      "timeSummary": "{count, plural, one {# registrazione} many {# registrazioni} other {# registrazioni}} · {hours}",
       "title": "Nuova fattura",
-      "totalsSummary": "Imponibile {net} · IVA {vat} · Totale {total}",
       "vat": "Trattamento IVA",
       "vatRate": "IVA {rate} %",
       "vatReasons": {
@@ -219,7 +216,8 @@
         "outsideScope": "La partita IVA del cliente è registrata fuori dall’UE, quindi il luogo della prestazione è all’estero",
         "reverseCharge": "La partita IVA del cliente è registrata in un altro paese",
         "sellerNotVatPayer": "L’emittente non è soggetto passivo IVA"
-      }
+      },
+      "vatSummary": "Imponibile {net} · IVA {vat}"
     },
     "invoiceNarrative": "Descrizione in fattura",
     "invoiceNarrativePlaceholder": "Descrizione visibile al cliente (facoltativa)",
@@ -231,6 +229,7 @@
         "fillIn": "Inserisci una descrizione e un importo"
       },
       "allDocuments": "Tutti i tipi di documento",
+      "amountInclVat": "Importo IVA incl.",
       "confirmDelete": "Questa azione eliminerà definitivamente questa bozza di fattura e scollegherà tutte le voci. Questa azione non può essere annullata.",
       "confirmVoid": "Annullare questa fattura scollegherà tutte le voci di tempo e le spese, riportandole allo stato precedente.",
       "createInvoice": "Crea fattura",
@@ -281,8 +280,8 @@
         "xlsxLines": "Righe di fattura (XLSX)"
       },
       "finalize": "Finalizza",
+      "finalizedHere": "La fattura {number} è finalizzata. Se la riporti in bozza, mantiene questo numero.",
       "invoiceDate": "Data fattura",
-      "invoiceDetail": "Dettaglio fattura",
       "invoiceNumber": "Numero fattura",
       "issueCreditNote": "Emetti nota di credito",
       "lineOverrides": {
@@ -293,6 +292,8 @@
       "linkedExpenses": "Spese collegate",
       "linkedTimeEntries": "Voci di tempo collegate",
       "markSent": "Segna come inviata",
+      "markSentConsequence": "stella non invia nulla. Dopo, la fattura non potrà più tornare in bozza.",
+      "markSentTitle": "Segnare questa fattura come inviata?",
       "newAdvance": "Nuova fattura di acconto",
       "noEntries": "Nessuna voce collegata a questa fattura",
       "noNumberYet": "Ancora senza numero",
@@ -304,7 +305,6 @@
         "amountTooHigh": "L’importo supera il residuo di {amount}.",
         "confirmVoid": "Il pagamento resta registrato come annullato e non viene più conteggiato per questa fattura.",
         "credited": "Accreditato",
-        "empty": "Nessun pagamento registrato",
         "method": "Metodo di pagamento",
         "methods": {
           "bank_transfer": "Bonifico bancario",
@@ -313,12 +313,13 @@
           "other": "Altro metodo"
         },
         "outstandingAmount": "Residuo {amount}",
+        "outstandingOf": "Residuo {amount} su {total}",
+        "paidAmount": "Pagato {amount}",
         "paidOn": "Data del pagamento",
         "partiallyPaid": "Pagata in parte",
         "record": "Registra pagamento",
         "refundAmount": "Rimborso dovuto {amount}",
         "refundDue": "Rimborso dovuto",
-        "summary": "Pagato {paid}, residuo {outstanding}",
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
         "void": "Annulla pagamento",
@@ -354,7 +355,6 @@
       "sendByEmail": "Invia per email",
       "sending": {
         "failed": "Non è stato possibile inviare la fattura",
-        "historyEmpty": "Questa fattura non è ancora stata inviata per email.",
         "historyTitle": "Inviata per email",
         "linkInfo": "I destinatari ricevono un link sicuro per visualizzare e scaricare la fattura. Nessun allegato viene aggiunto all’email.",
         "linkStatus": {
@@ -534,7 +534,6 @@
     "refunds": {
       "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
       "date": "Data del rimborso",
-      "empty": "Nessun rimborso registrato",
       "record": "Registra rimborso",
       "summary": "Rimborsato {amount}",
       "title": "Rimborsi",
@@ -937,7 +936,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Questa fattura è stata stornata per intero; non è dovuto nulla.",
+    "credited": "Questa fattura è stata stornata per intero",
+    "creditedDescription": "Non è dovuto nulla.",
     "downloadEInvoice": {
       "isdoc": "Scarica ISDOC",
       "peppol_sk": "Scarica fattura elettronica (Peppol)",
@@ -958,8 +958,9 @@
         "title": "Questo link non è più disponibile"
       }
     },
-    "overpaid": "Hai pagato {amount} in più del dovuto; il mittente ti deve questo importo.",
-    "paid": "Questa fattura è stata pagata.",
+    "overpaid": "Hai pagato {amount} in più del dovuto",
+    "overpaidDescription": "Il mittente ti deve questo importo.",
+    "paid": "Questa fattura è stata pagata",
     "paymentQr": "Codice QR di pagamento",
     "validUntil": "Questo link è valido fino al {date}."
   }

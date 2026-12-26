@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { loadRouteResource } from "@/lib/errors/route-resource";
+import { preloadRouteResource } from "@/lib/errors/route-resource";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { correspondenceByIdOptions } from "@/lib/workspaces/queries/correspondence";
 
@@ -12,7 +12,12 @@ export const Route = createFileRoute(
 )({
   component: CorrespondenceDetailPage,
   loader: async ({ context, params }) => {
-    await loadRouteResource({
+    // A read that failed otherwise is said by the page itself.
+    await preloadRouteResource({
+      fingerprintKey:
+        "workspaces.workspaceId.correspondence.correspondenceId.loader:failure",
+      routeTemplate:
+        "/_protected/workspaces/$workspaceId/correspondence/$correspondenceId",
       ids: [params.workspaceId, params.correspondenceId],
       load: async () =>
         await ensureRouteQueryData(

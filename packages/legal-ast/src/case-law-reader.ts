@@ -107,17 +107,19 @@ export const fulltextBlocksBelow = (
  * the headings itself, so its lines are left out of the view, and a heading
  * stored at its parent's level is nested where its designator (`(a)`, `1.`,
  * a leading dash) places it in the outline; storage keeps both as the source
- * gave them.
+ * gave them. The table of related proceedings is the publisher's note only as
+ * the first block, where the parser puts it; any later table is the court's.
  */
 export const visibleDecisionParts = (ast: DocumentAst | null) => {
   const { primary, editions } = documentParts(ast ?? { blocks: [] });
   const sourceContents = leadingSourceContentsBlockIds(primary);
   const visible: Block[] = [];
-  for (const block of primary) {
-    if (
-      sourceContents.has(block.id) ||
-      (block.type === "table" && block.role === "related-proceedings")
-    ) {
+  for (const [index, block] of primary.entries()) {
+    const isLeadingRelatedProceedings =
+      index === 0 &&
+      block.type === "table" &&
+      block.role === "related-proceedings";
+    if (isLeadingRelatedProceedings || sourceContents.has(block.id)) {
       continue;
     }
     visible.push(block);

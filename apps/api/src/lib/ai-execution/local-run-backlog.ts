@@ -147,7 +147,7 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   show_visual: CLOUD_ONLY_CHAT_TOOL,
   skill_build: CLOUD_ONLY_CHAT_TOOL,
   spawn_subagents: "subagents",
-  suggest_changes: CLOUD_ONLY_CHAT_TOOL,
+  suggest_changes: "suggest_changes",
   suggest_template_fields: CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-body": CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-resource": CLOUD_ONLY_CHAT_TOOL,

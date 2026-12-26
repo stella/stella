@@ -90,6 +90,10 @@ const FILE = {
 
 type OpenFile = Parameters<typeof buildActiveFileSection>[0]["activeFile"];
 
+/** A run that has no open document to suggest changes to. */
+const withoutDocumentTool = (tools: LocalRunStellaTools): LocalRunStellaTools =>
+  new Set([...tools].filter((name) => name !== "suggest_changes"));
+
 /** What the member has open beside the chat. */
 type OpenContext =
   | { type: "nothing" }
@@ -791,11 +795,44 @@ describe("a prompt names only the tools of its place", () => {
       section({
         type: "local_run",
         skillTools: [],
-        stellaTools: RUN_TOOL_SETS["every tool"] ?? new Set(),
+        stellaTools: withoutDocumentTool(
+          RUN_TOOL_SETS["every tool"] ?? new Set(),
+        ),
         stellaWrites: "asks",
         webSearch: "asks",
       }),
     ).not.toContain("suggest_changes");
+  });
+
+  test("a run served `suggest_changes` is told how to change the document it sees, and only that one", () => {
+    const section = (openName: string) =>
+      openFileSection(
+        OPEN_CONTEXTS[openName] ?? { type: "nothing" },
+        {
+          type: "local_run",
+          skillTools: [],
+          stellaTools: RUN_TOOL_SETS["every tool"] ?? new Set(),
+          stellaWrites: "asks",
+          webSearch: "asks",
+        },
+        createChatRefRegistry(),
+      );
+    const prompt = section("docx in the editor");
+    expect(prompt).toContain("Call `suggest_changes`");
+    // What an operation pins the paragraph by is in the list it is read from.
+    expect(prompt).toContain(`"blockContentHash":"${"a".repeat(32)}"`);
+    expect(prompt).not.toContain("You have no tool here that changes it");
+    for (const openName of [
+      "docx before its editor is ready",
+      "pdf",
+      "draft",
+      "template",
+    ]) {
+      expect(section(openName)).toContain(
+        "You have no tool here that changes it",
+      );
+      expect(section(openName)).not.toContain("suggest_changes");
+    }
   });
 
   test("a run on the computer is told how to read the open file and that it cannot change it", () => {
@@ -816,7 +853,9 @@ describe("a prompt names only the tools of its place", () => {
         },
         createChatRefRegistry(),
       );
-    const everyTool = RUN_TOOL_SETS["every tool"] ?? new Set();
+    const everyTool = withoutDocumentTool(
+      RUN_TOOL_SETS["every tool"] ?? new Set(),
+    );
     for (const openName of [
       "docx in the editor",
       "docx before its editor is ready",

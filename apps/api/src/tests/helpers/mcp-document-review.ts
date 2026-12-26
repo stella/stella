@@ -21,6 +21,7 @@ import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import type { StoredReviewFix } from "@/api/lib/document-review/contract";
 import {
   buildDocumentReviewFindingRow,
   writeReviewFindingBatch,
@@ -368,18 +369,34 @@ export const exerciseDocumentReviewTools = async (
       proposedText:
         "4.1 Give notice within thirty days.\n4.2 Deliver by email.",
       supportingEvidenceVerified: true,
-      targetAnchors: citations,
+      targetAnchors: citations.map((citation) => ({
+        ...citation,
+        blockContentHash: "a".repeat(32),
+      })),
       targetLanguage: "EN-GB",
     });
     expect(grouped?.kind).toBe("replaceParagraphs");
+    const paragraph = {
+      kind: "replaceBlock",
+      blockId: "para-4",
+      text: "4.1 Give notice within thirty days.",
+    } as const;
     const single = {
       kind: "replaceInBlock",
       blockId: "para-4",
       find: "ten days",
       replace: "thirty days",
     } as const;
-    const fixFor = (item: GradedPosition) =>
-      item.sourceId === high.sourceId ? grouped : single;
+    const fixFor = (item: GradedPosition) => {
+      switch (item.sourceId) {
+        case high.sourceId:
+          return grouped;
+        case urgent.sourceId:
+          return { ...paragraph, blockContentHash: "a".repeat(32) };
+        default:
+          return single;
+      }
+    };
     const write = memberScopedDb(db, scope);
     await write(async (tx) => {
       await tx
@@ -415,7 +432,10 @@ export const exerciseDocumentReviewTools = async (
             rationale: "Only ten days are allowed.",
             recommendation: "Extend notice.",
             fix: fixFor(item),
-            citations,
+            citations:
+              item.sourceId === urgent.sourceId
+                ? citations.slice(0, 1)
+                : citations,
           },
         },
       });
@@ -460,6 +480,27 @@ export const exerciseDocumentReviewTools = async (
     expect(payload(await read(sibling))).toMatchObject({
       error: { code: "not_found" },
     });
+    const reportedFixes = new Map<string, StoredReviewFix>([
+      [
+        high.sourceId,
+        {
+          kind: "replaceParagraphs",
+          replacements: [
+            {
+              blockId: "para-4",
+              find: "4.1 Give notice within ten days.",
+              replace: "4.1 Give notice within thirty days.",
+            },
+            {
+              blockId: "para-5",
+              find: "4.2 Deliver by post.",
+              replace: "4.2 Deliver by email.",
+            },
+          ],
+        },
+      ],
+      [urgent.sourceId, paragraph],
+    ]);
     const expectedReview = {
       runId,
       status: "completed",
@@ -475,24 +516,7 @@ export const exerciseDocumentReviewTools = async (
         extracted: { value: "10", text: "ten days" },
         rationale: "Only ten days are allowed.",
         recommendation: "Extend notice.",
-        fix:
-          item === high
-            ? {
-                kind: "replaceParagraphs",
-                replacements: [
-                  {
-                    blockId: "para-4",
-                    find: "4.1 Give notice within ten days.",
-                    replace: "4.1 Give notice within thirty days.",
-                  },
-                  {
-                    blockId: "para-5",
-                    find: "4.2 Deliver by post.",
-                    replace: "4.2 Deliver by email.",
-                  },
-                ],
-              }
-            : single,
+        fix: reportedFixes.get(item.sourceId) ?? single,
       })),
     };
     expect(payload(await read(ids.entityA1))).toEqual({

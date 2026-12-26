@@ -230,9 +230,9 @@ export const removeTaskAssignment = async ({
   workspaceId,
   entityId,
   userId,
-}: RemoveTaskAssignmentOptions) => {
+}: RemoveTaskAssignmentOptions): Promise<boolean> => {
   // audit: skip - removeAssigneeHandler and moveAssigneeHandler record task events in the same transaction.
-  await tx
+  const removed = await tx
     .delete(taskAssignees)
     .where(
       and(
@@ -240,7 +240,9 @@ export const removeTaskAssignment = async ({
         eq(taskAssignees.entityId, entityId),
         eq(taskAssignees.userId, userId),
       ),
-    );
+    )
+    .returning({ id: taskAssignees.id });
+  return removed.length > 0;
 };
 
 type StandingTaskAssigneesOptions = {

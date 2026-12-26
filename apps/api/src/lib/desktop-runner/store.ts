@@ -28,6 +28,7 @@ import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
   type ChatBackgroundTasks,
 } from "@stll/api-contract/chat-background-tasks";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
@@ -2330,6 +2331,8 @@ type InsertRunOptions = {
   linkedFolderId: string | null;
   /** The chat turn that starts and reads the run, when one does. */
   chat?: ChatRunBinding | null;
+  /** The document the run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /**
    * The `run.start` as stored: `withNote` when a restore of the chat's folder
    * was not told to an accepted run yet, chosen inside the admission.
@@ -2525,6 +2528,7 @@ export const insertAssignedRun = async (
       linkedFolderId,
       chatThreadId: options.chat?.threadId ?? null,
       chatTurnId: options.chat?.turnId ?? null,
+      openDocument: options.openDocument ?? null,
       state: "assigned",
       leaseExpiresAt: leaseUntil(now, options.leaseMs),
       createdAt: now,

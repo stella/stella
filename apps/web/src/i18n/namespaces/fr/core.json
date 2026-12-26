@@ -179,6 +179,7 @@
     "done": "Terminé",
     "doubleClickToRename": "Double-cliquez pour renommer",
     "download": "Télécharger",
+    "downloadCopy": "Télécharger une copie",
     "downloadOriginal": "Télécharger l’original",
     "downloading": "Téléchargement en cours…",
     "dragAndDrop": {
@@ -241,6 +242,15 @@
           "draft": "Rédaction de l’appel",
           "number": "Facture {number}",
           "review": "Examen du contrat"
+        },
+        "mail": {
+          "client": {
+            "text": "Voici le contrat signé."
+          },
+          "court": {
+            "name": "Cour d’appel",
+            "text": "L’audience est reportée au 14 mars à 9 h."
+          }
         },
         "matters": {
           "deadline": "Interjeter appel",

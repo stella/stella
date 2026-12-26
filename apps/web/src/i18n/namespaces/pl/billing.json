@@ -102,7 +102,6 @@
       "teamCodes": "Kody rozliczeniowe zespołu",
       "teamCodesDescription": "Dostępne w każdej sprawie obok jej własnych kodów."
     },
-    "decimalHours": "({hours} godz.)",
     "deleteSelected": "Usuń zaznaczone",
     "duration": "Czas trwania",
     "editEntry": "Edytuj wpis",
@@ -143,6 +142,7 @@
       "durationSummary": "Przepracowano {elapsed} · {billedMinutes} min do rozliczenia",
       "matterInaccessible": "Wybierz sprawę, do której masz dostęp.",
       "narrativeRequired": "Dodaj opis przed potwierdzeniem czasu.",
+      "originalEntryChanged": "Wpis czasu powiązany z tym stoperem się zmienił. Sprawdź ten wpis, a następnie odrzuć stoper.",
       "pause": "Wstrzymaj",
       "periodLocked": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
       "resume": "Wznów",
@@ -172,11 +172,9 @@
       "issuedTitle": "Faktura {number} wystawiona",
       "issuedWithoutNumberTitle": "Faktura wystawiona",
       "lines": "Pozycje faktury",
-      "loggedHours": "zapisano {hours} h",
+      "loggedHours": "zapisano {hours}",
       "noCharge": "Bez opłaty",
       "noClient": "Ta sprawa nie ma klienta, więc faktura nie ma jeszcze nabywcy.",
-      "noExpenses": "W tej sprawie nie ma zatwierdzonych, niezafakturowanych wydatków.",
-      "noTime": "W tej sprawie nie ma zatwierdzonego, niezafakturowanego czasu.",
       "noVat": "Bez VAT",
       "notReadyDescription": "Możesz teraz zapisać szkic i wystawić go po skonfigurowaniu.",
       "notReadyTitle": "Jeszcze nie można wystawić",
@@ -184,7 +182,7 @@
       "openInvoice": "Otwórz fakturę",
       "otherCurrency": "{count, plural, one {# pozycja jest zapisana} few {# pozycje są zapisane} many {# pozycji jest zapisanych} other {# pozycji jest zapisanych}} w innej walucie niż {currency} i czekają na osobną fakturę.",
       "outsideScope": "Niepodlegające opodatkowaniu VAT w kraju, 0 %",
-      "pendingApprovals": "{count, plural, one {# pozycja czeka} few {# pozycje czekają} many {# pozycji czeka} other {# pozycji czeka}} na zatwierdzenie. Przejrzyj zatwierdzenia.",
+      "pendingApprovals": "Sprawdź {count, plural, one {# oczekującą pozycję} few {# oczekujące pozycje} many {# oczekujących pozycji} other {# oczekującej pozycji}}",
       "rate": "Stawka",
       "readyDescription": "Wystawienie nadaje fakturze kolejny numer z serii i blokuje ją. Szkic można dalej edytować.",
       "readyTitle": "Gotowa do wystawienia",
@@ -205,9 +203,8 @@
       "tax": "Podatek i waluta",
       "taxableSupplyDate": "Data dostawy lub wykonania usługi",
       "timeEntries": "Wpisy czasu",
-      "timeSummary": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}} · {hours} h",
+      "timeSummary": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}} · {hours}",
       "title": "Nowa faktura",
-      "totalsSummary": "Netto {net} · VAT {vat} · Razem {total}",
       "vat": "Rozliczenie VAT",
       "vatRate": "VAT {rate} %",
       "vatReasons": {
@@ -219,7 +216,8 @@
         "outsideScope": "NIP klienta jest zarejestrowany poza UE, więc miejsce świadczenia jest za granicą",
         "reverseCharge": "Numer VAT klienta jest zarejestrowany w innym kraju",
         "sellerNotVatPayer": "Sprzedawca nie jest czynnym podatnikiem VAT"
-      }
+      },
+      "vatSummary": "Netto {net} · VAT {vat}"
     },
     "invoiceNarrative": "Opis na fakturze",
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",
@@ -231,6 +229,7 @@
         "fillIn": "Wpisz opis i kwotę"
       },
       "allDocuments": "Wszystkie rodzaje dokumentów",
+      "amountInclVat": "Kwota z VAT",
       "confirmDelete": "Spowoduje to trwałe usunięcie wersji roboczej faktury i odłączenie wszystkich wpisów. Tej operacji nie można cofnąć.",
       "confirmVoid": "Unieważnienie faktury spowoduje odłączenie wszystkich wpisów czasu i wydatków oraz przywrócenie ich do poprzedniego statusu.",
       "createInvoice": "Utwórz fakturę",
@@ -281,8 +280,8 @@
         "xlsxLines": "Pozycje faktur (XLSX)"
       },
       "finalize": "Zatwierdź",
+      "finalizedHere": "Faktura {number} jest zatwierdzona. Po przywróceniu do wersji roboczej zachowa ten numer.",
       "invoiceDate": "Data wystawienia",
-      "invoiceDetail": "Szczegóły faktury",
       "invoiceNumber": "Numer faktury",
       "issueCreditNote": "Wystaw fakturę korygującą",
       "lineOverrides": {
@@ -293,6 +292,8 @@
       "linkedExpenses": "Powiązane wydatki",
       "linkedTimeEntries": "Powiązane wpisy czasu",
       "markSent": "Oznacz jako wysłaną",
+      "markSentConsequence": "stella niczego nie wysyła. Potem faktury nie będzie już można przywrócić do wersji roboczej.",
+      "markSentTitle": "Oznaczyć tę fakturę jako wysłaną?",
       "newAdvance": "Nowa faktura zaliczkowa",
       "noEntries": "Brak wpisów powiązanych z tą fakturą",
       "noNumberYet": "Jeszcze bez numeru",
@@ -304,7 +305,6 @@
         "amountTooHigh": "Kwota przekracza pozostałą do zapłaty kwotę {amount}.",
         "confirmVoid": "Płatność pozostanie w ewidencji jako anulowana i nie będzie już zaliczana na poczet tej faktury.",
         "credited": "Skorygowana",
-        "empty": "Nie zarejestrowano jeszcze żadnych płatności",
         "method": "Forma płatności",
         "methods": {
           "bank_transfer": "Przelew bankowy",
@@ -313,12 +313,13 @@
           "other": "Inna forma"
         },
         "outstandingAmount": "Pozostało do zapłaty {amount}",
+        "outstandingOf": "Pozostało do zapłaty {amount} z {total}",
+        "paidAmount": "Zapłacono {amount}",
         "paidOn": "Data płatności",
         "partiallyPaid": "Częściowo zapłacona",
         "record": "Zarejestruj płatność",
         "refundAmount": "Do zwrotu {amount}",
         "refundDue": "Do zwrotu",
-        "summary": "Zapłacono {paid}, pozostało {outstanding}",
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
@@ -354,7 +355,6 @@
       "sendByEmail": "Wyślij e-mailem",
       "sending": {
         "failed": "Nie udało się wysłać faktury",
-        "historyEmpty": "Ta faktura nie została jeszcze wysłana e-mailem.",
         "historyTitle": "Wysłane e-mailem",
         "linkInfo": "Odbiorcy otrzymają bezpieczny link do wyświetlenia i pobrania faktury. Do wiadomości nic nie jest załączane.",
         "linkStatus": {
@@ -534,7 +534,6 @@
     "refunds": {
       "confirmVoid": "Kwota będzie ponownie należna.",
       "date": "Data zwrotu",
-      "empty": "Nie zarejestrowano zwrotów",
       "record": "Zarejestruj zwrot",
       "summary": "Zwrócono {amount}",
       "title": "Zwroty",
@@ -937,7 +936,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ta faktura została w całości skorygowana; nic nie jest do zapłaty.",
+    "credited": "Ta faktura została w całości skorygowana",
+    "creditedDescription": "Nic nie jest do zapłaty.",
     "downloadEInvoice": {
       "isdoc": "Pobierz ISDOC",
       "peppol_sk": "Pobierz e-fakturę (Peppol)",
@@ -958,8 +958,9 @@
         "title": "Ten link nie jest już dostępny"
       }
     },
-    "overpaid": "Zapłacono o {amount} więcej niż należało; nadawca jest Ci winien tę kwotę.",
-    "paid": "Ta faktura została opłacona.",
+    "overpaid": "Zapłacono o {amount} więcej niż należało",
+    "overpaidDescription": "Nadawca jest Ci winien tę kwotę.",
+    "paid": "Ta faktura została opłacona",
     "paymentQr": "Kod QR do płatności",
     "validUntil": "Link jest ważny do {date}."
   }
