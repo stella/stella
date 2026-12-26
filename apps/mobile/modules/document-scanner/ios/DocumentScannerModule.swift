@@ -24,7 +24,7 @@ public class DocumentScannerModule: Module {
     }
 
     // Captures a single photo with the system camera into the review folder.
-    AsyncFunction("capturePhoto") { (review: String, promise: Promise) in
+    AsyncFunction("capturePhoto") { [self] (review: String, promise: Promise) in
       guard let folder = ScanFiles.folder(of: review) else {
         promise.reject("ERR_SCANNER_FAILED", "The photo has no review to go to.")
         return
@@ -67,7 +67,7 @@ public class DocumentScannerModule: Module {
 
     // A review's pages go into its own folder (`review` names it), so one
     // review's discard leaves another's files alone.
-    AsyncFunction("scan") { (review: String, promise: Promise) in
+    AsyncFunction("scan") { [self] (review: String, promise: Promise) in
       guard let folder = ScanFiles.folder(of: review) else {
         promise.reject("ERR_SCANNER_FAILED", "The scan has no review to go to.")
         return
@@ -149,7 +149,7 @@ struct PdfPageRecord: Record {
 }
 
 /// Why a scan's files could not be written or bound.
-final class ScanFilesException: GenericException<String> {
+final class ScanFilesException: GenericException<String>, @unchecked Sendable {
   override var reason: String { param }
 }
 

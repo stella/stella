@@ -9,7 +9,7 @@ public class KeyboardDictationModule: Module {
 
     Events("onCapture", "onStatus")
 
-    OnCreate {
+    OnCreate { [self] in
       let session = KeyboardDictationSession.shared
       session.onCapture = { [weak self] in
         self?.sendEvent("onCapture", [:])
