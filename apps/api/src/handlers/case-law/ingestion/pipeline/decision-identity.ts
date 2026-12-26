@@ -2,9 +2,12 @@ import { panic, Result } from "better-result";
 import {
   and,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
+  ne,
+  not,
   notInArray,
   or,
   sql,
@@ -1219,7 +1222,192 @@ export const DECISION_IDENTITY_OUTCOME = {
    * this one writes nothing.
    */
   ABSORBED: "absorbed",
+  /**
+   * A stored row with no publisher id cannot adopt an id already held or
+   * claimed by another decision of its source.
+   */
+  IDENTITY_CONFLICT: "identity-conflict",
 } as const;
+
+export type StoredInputFence = {
+  decisionId: SafeId<"caseLawDecision">;
+  sourceRawS3Key: string;
+};
+
+/**
+ * One owner of the stored-input fence comparison: used inside identity
+ * resolution under the row lock before any binding or reservation, and by
+ * `rowRefusesInput` afterwards.
+ */
+export const storedInputMatchesRow = (
+  fence: Pick<StoredInputFence, "decisionId" | "sourceRawS3Key">,
+  row:
+    | { id: SafeId<"caseLawDecision">; sourceRawS3Key: string | null }
+    | undefined,
+): boolean =>
+  row !== undefined &&
+  row.id === fence.decisionId &&
+  row.sourceRawS3Key === fence.sourceRawS3Key;
+
+export type StoredIdentityConflict =
+  | { type: "retired"; decisionId: SafeId<"caseLawDecision"> }
+  | { type: "held"; ownerDecisionId: SafeId<"caseLawDecision"> };
+
+const sortedUniqueStrings = (values: readonly string[]): string[] =>
+  [...new Set(values)].toSorted((left, right) => {
+    if (left < right) {
+      return -1;
+    }
+    return left > right ? 1 : 0;
+  });
+
+type ConflictingOwnerQueryParams = {
+  sourceId: SafeId<"caseLawSource">;
+  candidates: readonly string[];
+  decisionId: SafeId<"caseLawDecision">;
+};
+
+/**
+ * Query builder for another active decision of `sourceId` holding any of
+ * `candidates` on `case_law_decisions` (resolving retired twins through
+ * aliases so a twin retired into `decisionId` is recognized as itself).
+ * Exported so index-plan tests explain the exact production query.
+ */
+export const conflictingDecisionRowOwnerQuery = (
+  tx: Transaction,
+  { sourceId, candidates, decisionId }: ConflictingOwnerQueryParams,
+) =>
+  tx
+    .select({ id: canonicalDecisionIdSql(caseLawDecisions.id) })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        isNotNull(caseLawDecisions.sourceDocumentId),
+        inArray(caseLawDecisions.sourceDocumentId, candidates),
+        ne(canonicalDecisionIdSql(caseLawDecisions.id), decisionId),
+      ),
+    )
+    .limit(1);
+
+/**
+ * Query builder for another active decision of `sourceId` claiming any of
+ * `candidates` in `case_law_decision_source_identities` (resolved through
+ * aliases to its canonical owner). Exported so index-plan tests explain the
+ * exact production query.
+ */
+export const conflictingSourceIdentityClaimOwnerQuery = (
+  tx: Transaction,
+  { sourceId, candidates, decisionId }: ConflictingOwnerQueryParams,
+) =>
+  tx
+    .select({
+      decisionId: canonicalDecisionIdSql(
+        caseLawDecisionSourceIdentities.decisionId,
+      ),
+    })
+    .from(caseLawDecisionSourceIdentities)
+    .where(
+      and(
+        eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+        inArray(caseLawDecisionSourceIdentities.sourceDocumentId, candidates),
+        ne(
+          canonicalDecisionIdSql(caseLawDecisionSourceIdentities.decisionId),
+          decisionId,
+        ),
+        exists(
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              eq(
+                caseLawDecisions.id,
+                canonicalDecisionIdSql(
+                  caseLawDecisionSourceIdentities.decisionId,
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+
+/**
+ * Whether another decision of `sourceId` already holds or claims any of
+ * `sourceDocumentIds`, either on `case_law_decisions` or via a
+ * `case_law_decision_source_identities` reservation (both resolved through
+ * aliases to their canonical owner). Uses `IN (...)` so the unique and primary
+ * key indexes are used.
+ */
+const findConflictingSourceDocumentOwnerTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    sourceDocumentIds,
+    decisionId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    sourceDocumentIds: readonly string[];
+    decisionId: SafeId<"caseLawDecision">;
+  },
+): Promise<SafeId<"caseLawDecision"> | null> => {
+  const candidates = sortedUniqueStrings(sourceDocumentIds);
+  if (candidates.length === 0) {
+    return null;
+  }
+  const heldByRow = await conflictingDecisionRowOwnerQuery(tx, {
+    sourceId,
+    candidates,
+    decisionId,
+  });
+  const rowOwner = heldByRow.at(0)?.id;
+  if (rowOwner !== undefined) {
+    return rowOwner;
+  }
+  const heldByClaim = await conflictingSourceIdentityClaimOwnerQuery(tx, {
+    sourceId,
+    candidates,
+    decisionId,
+  });
+  return heldByClaim.at(0)?.decisionId ?? null;
+};
+
+/**
+ * Read-only check shared by stored identity resolution (under the row lock)
+ * and dry-run preview: verifies the stored row is not retired into an alias
+ * and that no other active decision holds or claims any of its exact
+ * `sourceDocumentIds` (for both null-id adoption and populated rows).
+ */
+export const checkStoredIdentityConflictTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    decisionId,
+    sourceDocumentIds,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    decisionId: SafeId<"caseLawDecision">;
+    sourceDocumentIds: readonly string[];
+  },
+): Promise<StoredIdentityConflict | null> => {
+  const retired = await tx
+    .select({ id: caseLawDecisionAliases.retiredDecisionId })
+    .from(caseLawDecisionAliases)
+    .where(eq(caseLawDecisionAliases.retiredDecisionId, decisionId))
+    .limit(1);
+  if (retired.length > 0) {
+    return { type: "retired", decisionId };
+  }
+  if (sourceDocumentIds.length === 0) {
+    return null;
+  }
+  const ownerDecisionId = await findConflictingSourceDocumentOwnerTx(tx, {
+    sourceId,
+    sourceDocumentIds,
+    decisionId,
+  });
+  return ownerDecisionId === null ? null : { type: "held", ownerDecisionId };
+};
 
 type ObservedDocument = {
   sourceId: SafeId<"caseLawSource">;
@@ -1306,6 +1494,8 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
   proposedDecisionId: SafeId<"caseLawDecision">;
   /** The stored decision a re-parse writes, when the input is one. */
   storedDecisionId?: SafeId<"caseLawDecision"> | undefined;
+  /** Stored-raw replay fence: only set for input provenance `"stored"`. */
+  storedFence?: StoredInputFence | undefined;
 };
 
 /**
@@ -1359,6 +1549,290 @@ const claimedDecisionIdsOf = (
   ),
 ];
 
+const verifyLockedStoredRowTx = async (
+  tx: Transaction,
+  {
+    storedFence,
+    sourceId,
+    existing,
+    observed,
+    exactSourceIdentityCandidates,
+  }: {
+    storedFence: StoredInputFence;
+    sourceId: SafeId<"caseLawSource">;
+    existing: IdentityRow | undefined;
+    observed: ObservedDecision["observed"];
+    exactSourceIdentityCandidates: readonly string[];
+  },
+) => {
+  if (
+    existing === undefined ||
+    !storedInputMatchesRow(storedFence, existing) ||
+    existing.redactedAt !== null
+  ) {
+    return { type: "fence-refused" } as const;
+  }
+  const conflict = await checkStoredIdentityConflictTx(tx, {
+    sourceId,
+    decisionId: existing.id,
+    sourceDocumentIds: exactSourceIdentityCandidates,
+  });
+  return conflict === null
+    ? ({ type: "ok" } as const)
+    : ({
+        type: DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT,
+        conflict,
+        sourceDocumentId: observed.sourceDocumentId ?? "",
+      } as const);
+};
+
+const findRowForIdentityPassTx = async (
+  tx: Transaction,
+  options: ResolveDecisionIdentityOptions,
+) => {
+  if (options.storedFence !== undefined) {
+    // A stored replay never resolves to another row than its own.
+    const storedRow = await findIdentityRowTx(tx, {
+      matchedBy: "id",
+      id: options.storedFence.decisionId,
+    });
+    return {
+      type: "found" as const,
+      claimedDecisionId: options.storedFence.decisionId,
+      existing: storedRow.type === "found" ? storedRow.row : undefined,
+      ecliIdentity: { type: "not-applicable" as const },
+    };
+  }
+  const claimsRead =
+    options.sourceIdentityCandidates.length === 0
+      ? { type: "complete" as const, rows: [] }
+      : await readBounded(
+          tx
+            .select({
+              decisionId: canonicalDecisionIdSql(
+                caseLawDecisionSourceIdentities.decisionId,
+              ),
+              sourceDocumentId:
+                caseLawDecisionSourceIdentities.sourceDocumentId,
+            })
+            .from(caseLawDecisionSourceIdentities)
+            .where(
+              and(
+                eq(caseLawDecisionSourceIdentities.sourceId, options.sourceId),
+                inArray(
+                  caseLawDecisionSourceIdentities.sourceDocumentId,
+                  options.sourceIdentityCandidates,
+                ),
+              ),
+            ),
+          MAX_SOURCE_IDENTITY_CANDIDATES,
+        );
+  if (claimsRead.type === "overflow") {
+    return panic("Publisher identity claims exceed their candidate cap");
+  }
+  const claims = claimsRead.rows;
+  const exactClaimedDecisionIds = claimedDecisionIdsOf(
+    claims,
+    options.exactSourceIdentityCandidates,
+  );
+  if (exactClaimedDecisionIds.length > 1) {
+    panic("Publisher identities have conflicting decision owners");
+  }
+  const exactClaimedDecisionId = exactClaimedDecisionIds.at(0);
+  const repairClaimedDecisionIds = claimedDecisionIdsOf(
+    claims,
+    options.repairSourceIdentityCandidates,
+  );
+  const repairClaimedDecisionId =
+    repairClaimedDecisionIds.length === 1
+      ? repairClaimedDecisionIds.at(0)
+      : undefined;
+  const found = await findExistingDecisionTx(tx, {
+    exactSourceIdentityCandidates: options.exactSourceIdentityCandidates,
+    legacyCaseNumbers: options.legacyCaseNumbers,
+    observed: options.observed,
+    storageIdentity: options.storageIdentity,
+    repairSourceIdentityCandidates: options.repairSourceIdentityCandidates,
+    sourceId: options.sourceId,
+    statedEcliIdentity: options.statedEcliIdentity,
+    exactClaimedDecisionId,
+    repairClaimedDecisionId,
+    storedDecisionId: options.storedDecisionId,
+  });
+  return found.type === EXISTING_ROW_CHANGED
+    ? found
+    : { ...found, type: "found" as const };
+};
+
+/**
+ * Build the source-identity reservation insert. Normal crawls use
+ * `ON CONFLICT DO NOTHING` so existing reservations are never locked or
+ * dirtied; stored replays with `abandonedTakeoverCandidates` use a guarded
+ * `ON CONFLICT DO UPDATE` that only takes over reservations whose canonical
+ * decision no longer exists.
+ */
+export const sourceIdentityReservationQuery = (
+  tx: Transaction,
+  {
+    sourceId,
+    decisionId,
+    identities,
+    abandonedTakeoverCandidates,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    decisionId: SafeId<"caseLawDecision">;
+    identities: readonly string[];
+    abandonedTakeoverCandidates?: readonly string[] | undefined;
+  },
+) => {
+  const uniqueIdentities = [...new Set(identities)];
+  // audit: skip — background publisher-identity ownership; public data
+  const baseInsert = tx.insert(caseLawDecisionSourceIdentities).values(
+    uniqueIdentities.map((sourceDocumentId) => ({
+      sourceId,
+      sourceDocumentId,
+      decisionId,
+    })),
+  );
+  if (
+    abandonedTakeoverCandidates !== undefined &&
+    abandonedTakeoverCandidates.length > 0
+  ) {
+    const takeover = replayWrite(caseLawDecisionSourceIdentities, {
+      decisionId,
+    });
+    return baseInsert.onConflictDoUpdate({
+      target: [
+        caseLawDecisionSourceIdentities.sourceId,
+        caseLawDecisionSourceIdentities.sourceDocumentId,
+      ],
+      set: takeover.set,
+      setWhere:
+        and(
+          takeover.setWhere,
+          inArray(
+            caseLawDecisionSourceIdentities.sourceDocumentId,
+            abandonedTakeoverCandidates,
+          ),
+          not(
+            exists(
+              tx
+                .select({ id: caseLawDecisions.id })
+                .from(caseLawDecisions)
+                .where(
+                  eq(
+                    caseLawDecisions.id,
+                    canonicalDecisionIdSql(
+                      caseLawDecisionSourceIdentities.decisionId,
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ) ?? panic("Abandoned reservation predicate must be non-empty"),
+    });
+  }
+  return baseInsert.onConflictDoNothing();
+};
+
+const reserveResolvedSourceIdentitiesTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    decisionId,
+    existing,
+    storedDecisionId,
+    incomingSupersedesExisting,
+    exactSourceIdentityCandidates,
+    repairSourceIdentityCandidates,
+    ecliIdentity,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    decisionId: SafeId<"caseLawDecision">;
+    existing: IdentityRow | undefined;
+    storedDecisionId: SafeId<"caseLawDecision"> | undefined;
+    incomingSupersedesExisting: boolean;
+    exactSourceIdentityCandidates: readonly string[];
+    repairSourceIdentityCandidates: readonly string[];
+    ecliIdentity: EcliIdentityMatch;
+  },
+) => {
+  const existingIdentity = existing?.sourceDocumentId ?? undefined;
+  const identitiesToReserve = [...exactSourceIdentityCandidates];
+  if (
+    existingIdentity !== undefined &&
+    incomingSupersedesExisting &&
+    repairSourceIdentityCandidates.includes(existingIdentity)
+  ) {
+    // Adoption proves this digest's owner; retain it for inverse fallback replay.
+    identitiesToReserve.push(existingIdentity);
+  }
+  switch (ecliIdentity.type) {
+    case "adopted":
+      identitiesToReserve.push(ecliIdentity.previousSourceDocumentId);
+      logger.info(DECISION_REKEYED_BY_ECLI, {
+        sourceId,
+        decisionId,
+        previousSourceDocumentId: ecliIdentity.previousSourceDocumentId,
+        sourceDocumentId: ecliIdentity.sourceDocumentId,
+      });
+      break;
+    case "ambiguous":
+      logger.warn(DECISION_ECLI_IDENTITY_AMBIGUOUS, {
+        sourceId,
+        sourceDocumentId: ecliIdentity.sourceDocumentId,
+      });
+      break;
+    case "not-applicable":
+    case "unmatched":
+      break;
+    default:
+      ecliIdentity satisfies never;
+      panic(`Unhandled ECLI identity match: ${String(ecliIdentity)}`);
+  }
+  const storedRowGone =
+    storedDecisionId !== undefined && existing === undefined;
+  if (identitiesToReserve.length > 0 && !storedRowGone) {
+    await sourceIdentityReservationQuery(tx, {
+      sourceId,
+      decisionId,
+      identities: identitiesToReserve,
+      ...(storedDecisionId === undefined
+        ? {}
+        : { abandonedTakeoverCandidates: exactSourceIdentityCandidates }),
+    });
+  }
+};
+
+const bindCanonicalSourceDocumentIdTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    existing,
+    persistedSourceDocumentId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    existing: IdentityRow;
+    persistedSourceDocumentId: string | undefined;
+  },
+) => {
+  const binding = replayWrite(caseLawDecisions, {
+    sourceDocumentId: persistedSourceDocumentId,
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
+  // audit: skip — background identity repair for public case-law data
+  await tx
+    .update(caseLawDecisions)
+    .set(binding.set)
+    .where(
+      and(
+        binding.setWhere,
+        eq(caseLawDecisions.id, existing.id),
+        eq(caseLawDecisions.sourceId, sourceId),
+      ),
+    );
+};
+
 /**
  * Decide which decision this observation writes, and reserve its publisher
  * identities for it, in one transaction.
@@ -1376,79 +1850,21 @@ const claimedDecisionIdsOf = (
  */
 const resolveDecisionIdentityOnceTx = async (
   tx: Transaction,
-  {
+  options: ResolveDecisionIdentityOptions,
+) => {
+  const {
     observed,
-    storageIdentity,
     exactSourceIdentityCandidates,
-    legacyCaseNumbers,
     repairSourceIdentityCandidates,
     sourceIdentityCandidates,
     sourceId,
-    statedEcliIdentity,
     proposedDecisionId,
     storedDecisionId,
-  }: ResolveDecisionIdentityOptions,
-) => {
+    storedFence,
+  } = options;
   await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
 
-  // One row per candidate at most (the identity key is unique), and
-  // `observeDecision` caps the candidates: overflow is a broken invariant.
-  const claimsRead =
-    sourceIdentityCandidates.length === 0
-      ? { type: "complete" as const, rows: [] }
-      : await readBounded(
-          tx
-            .select({
-              decisionId: canonicalDecisionIdSql(
-                caseLawDecisionSourceIdentities.decisionId,
-              ),
-              sourceDocumentId:
-                caseLawDecisionSourceIdentities.sourceDocumentId,
-            })
-            .from(caseLawDecisionSourceIdentities)
-            .where(
-              and(
-                eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
-                inArray(
-                  caseLawDecisionSourceIdentities.sourceDocumentId,
-                  sourceIdentityCandidates,
-                ),
-              ),
-            ),
-          MAX_SOURCE_IDENTITY_CANDIDATES,
-        );
-  if (claimsRead.type === "overflow") {
-    return panic("Publisher identity claims exceed their candidate cap");
-  }
-  const claims = claimsRead.rows;
-  const exactClaimedDecisionIds = claimedDecisionIdsOf(
-    claims,
-    exactSourceIdentityCandidates,
-  );
-  if (exactClaimedDecisionIds.length > 1) {
-    panic("Publisher identities have conflicting decision owners");
-  }
-  const exactClaimedDecisionId = exactClaimedDecisionIds.at(0);
-  const repairClaimedDecisionIds = claimedDecisionIdsOf(
-    claims,
-    repairSourceIdentityCandidates,
-  );
-  const repairClaimedDecisionId =
-    repairClaimedDecisionIds.length === 1
-      ? repairClaimedDecisionIds.at(0)
-      : undefined;
-  const found = await findExistingDecisionTx(tx, {
-    exactSourceIdentityCandidates,
-    legacyCaseNumbers,
-    observed,
-    storageIdentity,
-    repairSourceIdentityCandidates,
-    sourceId,
-    statedEcliIdentity,
-    exactClaimedDecisionId,
-    repairClaimedDecisionId,
-    storedDecisionId,
-  });
+  const found = await findRowForIdentityPassTx(tx, options);
   if (found.type === EXISTING_ROW_CHANGED) {
     return found;
   }
@@ -1463,6 +1879,7 @@ const resolveDecisionIdentityOnceTx = async (
   // Only an observation that reached a row stored under another document can
   // be a retired twin's, so the usual replay asks nothing more.
   if (
+    storedFence === undefined &&
     existing !== undefined &&
     observed.sourceDocumentId !== undefined &&
     existing.sourceDocumentId !== observed.sourceDocumentId &&
@@ -1491,8 +1908,30 @@ const resolveDecisionIdentityOnceTx = async (
       return { type: EXISTING_ROW_CHANGED } as const;
     }
   }
+  if (storedFence !== undefined) {
+    const verified = await verifyLockedStoredRowTx(tx, {
+      storedFence,
+      sourceId,
+      existing,
+      observed,
+      exactSourceIdentityCandidates,
+    });
+    if (verified.type === "fence-refused") {
+      // Nothing bound and no claim written; `rowRefusesInput` settles it.
+      return {
+        type: DECISION_IDENTITY_OUTCOME.RESOLVED,
+        existing,
+        decisionId: existing?.id ?? storedFence.decisionId,
+        persistedSourceDocumentId: existing?.sourceDocumentId ?? undefined,
+        composition: null,
+        ecliIdentity: { type: "not-applicable" as const },
+      };
+    }
+    if (verified.type === DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT) {
+      return verified;
+    }
+  }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;
-  const existingIdentity = existing?.sourceDocumentId ?? undefined;
   const { incomingSupersedesExisting, persistedSourceDocumentId } =
     persistedSourceDocumentIdOf({
       observed,
@@ -1508,75 +1947,23 @@ const resolveDecisionIdentityOnceTx = async (
     // Bind a newly learned canonical identity before any partial or
     // tombstone fast return. An inverse fallback observation never replaces
     // a previously bound canonical ID; the registry resolves it instead.
-    const binding = replayWrite(caseLawDecisions, {
-      sourceDocumentId: persistedSourceDocumentId,
-      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    await bindCanonicalSourceDocumentIdTx(tx, {
+      sourceId,
+      existing,
+      persistedSourceDocumentId,
     });
-    // audit: skip — background identity repair for public case-law data
-    await tx
-      .update(caseLawDecisions)
-      .set(binding.set)
-      .where(
-        and(
-          binding.setWhere,
-          eq(caseLawDecisions.id, existing.id),
-          eq(caseLawDecisions.sourceId, sourceId),
-        ),
-      );
   }
 
-  const identitiesToReserve = [...exactSourceIdentityCandidates];
-  if (
-    existingIdentity !== undefined &&
-    incomingSupersedesExisting &&
-    repairSourceIdentityCandidates.includes(existingIdentity)
-  ) {
-    // Adoption proves this digest's owner; retain it for inverse fallback replay.
-    identitiesToReserve.push(existingIdentity);
-  }
-  switch (ecliIdentity.type) {
-    case "adopted":
-      // The withdrawn id stays reserved for this decision, so a stale listing
-      // that still names it resolves here instead of inserting it again; the
-      // reservation rows are the record of the re-key.
-      identitiesToReserve.push(ecliIdentity.previousSourceDocumentId);
-      logger.info(DECISION_REKEYED_BY_ECLI, {
-        sourceId,
-        decisionId,
-        previousSourceDocumentId: ecliIdentity.previousSourceDocumentId,
-        sourceDocumentId: ecliIdentity.sourceDocumentId,
-      });
-      break;
-    case "ambiguous":
-      logger.warn(DECISION_ECLI_IDENTITY_AMBIGUOUS, {
-        sourceId,
-        sourceDocumentId: ecliIdentity.sourceDocumentId,
-      });
-      break;
-    case "not-applicable":
-    case "unmatched":
-      break;
-    default:
-      ecliIdentity satisfies never;
-      return panic(`Unhandled ECLI identity match: ${String(ecliIdentity)}`);
-  }
-  // A stored input whose row is gone writes nothing (`rowRefusesInput`), so
-  // it reserves nothing: an identity would name a row that no longer exists.
-  const storedRowGone =
-    storedDecisionId !== undefined && existing === undefined;
-  if (identitiesToReserve.length > 0 && !storedRowGone) {
-    // audit: skip — background publisher-identity ownership; public data
-    await tx
-      .insert(caseLawDecisionSourceIdentities)
-      .values(
-        identitiesToReserve.map((sourceDocumentId) => ({
-          sourceId,
-          sourceDocumentId,
-          decisionId,
-        })),
-      )
-      .onConflictDoNothing();
-  }
+  await reserveResolvedSourceIdentitiesTx(tx, {
+    sourceId,
+    decisionId,
+    existing,
+    storedDecisionId,
+    incomingSupersedesExisting,
+    exactSourceIdentityCandidates,
+    repairSourceIdentityCandidates,
+    ecliIdentity,
+  });
 
   // The supplements this judgment's document takes in: none for nearly
   // every decision, which the docket index answers without a row. Read in
@@ -1598,10 +1985,16 @@ const resolveDecisionIdentityOnceTx = async (
   };
 };
 
-/** What identity resolution decided for an observation. */
-type DecisionIdentityResolution = Exclude<
+/** What identity resolution decided for a stored-raw replay. */
+export type StoredDecisionIdentityResolution = Exclude<
   Awaited<ReturnType<typeof resolveDecisionIdentityOnceTx>>,
   { type: typeof EXISTING_ROW_CHANGED }
+>;
+
+/** What identity resolution decided for a non-stored observation or recovery. */
+type DecisionIdentityResolution = Exclude<
+  StoredDecisionIdentityResolution,
+  { type: typeof DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT }
 >;
 
 const MAX_RESOLUTION_PASSES = 8;
@@ -1610,7 +2003,7 @@ const resolveDecisionIdentityFromPassTx = async (
   tx: Transaction,
   options: ResolveDecisionIdentityOptions,
   pass: number,
-): Promise<DecisionIdentityResolution> => {
+): Promise<StoredDecisionIdentityResolution> => {
   const resolution = await resolveDecisionIdentityOnceTx(tx, options);
   if (resolution.type !== EXISTING_ROW_CHANGED) {
     return resolution;
@@ -1631,9 +2024,38 @@ const resolveDecisionIdentityFromPassTx = async (
  */
 export const resolveDecisionIdentityTx = async (
   tx: Transaction,
-  options: ResolveDecisionIdentityOptions,
-): Promise<DecisionIdentityResolution> =>
-  await resolveDecisionIdentityFromPassTx(tx, options, 1);
+  options: Omit<ResolveDecisionIdentityOptions, "storedFence">,
+): Promise<DecisionIdentityResolution> => {
+  const resolved = await resolveDecisionIdentityFromPassTx(tx, options, 1);
+  if (resolved.type === DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT) {
+    return panic(
+      "Stored identity conflict is impossible without a stored input fence",
+    );
+  }
+  return resolved;
+};
+
+type ResolveStoredDecisionIdentityOptions = Omit<
+  ResolveDecisionIdentityOptions,
+  "storedDecisionId" | "storedFence"
+> & {
+  storedFence: StoredInputFence;
+};
+
+/**
+ * Resolve identity for a stored-raw replay inside the same retry loop and
+ * row lock as `resolveDecisionIdentityOnceTx`, without a second lock call or
+ * pre-pass unlocked read.
+ */
+export const resolveStoredDecisionIdentityTx = async (
+  tx: Transaction,
+  options: ResolveStoredDecisionIdentityOptions,
+): Promise<StoredDecisionIdentityResolution> =>
+  await resolveDecisionIdentityFromPassTx(
+    tx,
+    { ...options, storedDecisionId: options.storedFence.decisionId },
+    1,
+  );
 
 /**
  * The publisher document id a write stores for a decision: the observed one

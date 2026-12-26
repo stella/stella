@@ -321,15 +321,17 @@ export const runRetainedFailureEvidence = async (
   );
   signal?.throwIfAborted();
   const written = attempted.isOk() ? attempted.value : attempted;
-  if (
-    written.isOk() &&
-    written.value.status === PROCESS_DECISION_STATUS.COMPLETE
-  ) {
-    return await finish({ type: "applied" });
+  if (written.isErr()) {
+    return await retry(classifyReplayFailure(written.error));
   }
-  return await retry(
-    written.isOk()
-      ? replayFailure("writer-retryable")
-      : classifyReplayFailure(written.error),
-  );
+  const outcome = written.value;
+  switch (outcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return await finish({ type: "applied" });
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return await retry(replayFailure("writer-retryable"));
+    default:
+      outcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
 };

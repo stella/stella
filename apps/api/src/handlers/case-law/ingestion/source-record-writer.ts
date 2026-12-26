@@ -67,11 +67,17 @@ const writerFor =
       signal.throwIfAborted();
       return { status: "failed", reason: errorTag(written.error) };
     }
-    if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      signal.throwIfAborted();
-      return { status: "failed", reason: written.value.reason };
+    const outcome = written.value;
+    switch (outcome.status) {
+      case PROCESS_DECISION_STATUS.COMPLETE:
+        return { status: "written" };
+      case PROCESS_DECISION_STATUS.RETRYABLE:
+        signal.throwIfAborted();
+        return { status: "failed", reason: outcome.reason };
+      default:
+        outcome satisfies never;
+        return panic("Unhandled decision write status");
     }
-    return { status: "written" };
   };
 
 /**

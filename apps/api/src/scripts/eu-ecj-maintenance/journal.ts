@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -142,9 +142,16 @@ export const runTipDecisionStep = async (
   if (written.isErr()) {
     return { type: "pipeline-failed", reason: errorTag(written.error) };
   }
-  return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
-    ? { type: "processed" }
-    : { type: "pipeline-failed", reason: written.value.reason };
+  const outcome = written.value;
+  switch (outcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return { type: "processed" };
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return { type: "pipeline-failed", reason: outcome.reason };
+    default:
+      outcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
 };
 
 type TipAttemptJournal<T> = {
