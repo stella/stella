@@ -270,17 +270,20 @@ type NotificationRowProps = {
 /**
  * One item with its newest news: the item's name leads and the news stands
  * under it. An item without a name of its own is its news alone, and one that
- * cannot be opened any more says so in place of a link.
+ * cannot be opened any more says only that, in place of a link.
  */
 const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
   const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
-  const message = <NotificationMessage notification={notification} />;
+  const message =
+    item.status === "unavailable" ? (
+      t("notifications.cannotOpen")
+    ) : (
+      <NotificationMessage notification={notification} />
+    );
   const name = item.status === "available" ? item.name : null;
-  const detail =
-    item.status === "unavailable" ? t("notifications.cannotOpen") : null;
   // The dot already says that one thing is new.
   const hasMore = unreadEventCount > 1;
   const rowClassName =
@@ -321,10 +324,10 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
             role={unread ? "img" : undefined}
           />
         </span>
-        {(name !== null || detail !== null || hasMore) && (
+        {(name !== null || hasMore) && (
           <span className="text-muted-foreground flex gap-2 pe-4 text-xs">
             <span className="min-w-0 flex-1">
-              {name === null ? detail : message}
+              {name === null ? null : message}
             </span>
             {hasMore && (
               <span className="shrink-0 tabular-nums">

@@ -219,7 +219,8 @@ const NotificationRow = ({
   const unread = notification.readAt === null;
   const unavailable = item.status === "unavailable";
   const href = unavailable ? null : routeForNotification(notification);
-  const message = useNotificationMessage(notification);
+  const news = useNotificationMessage(notification);
+  const message = unavailable ? t("cannotOpen") : news;
   const name = item.status === "available" ? item.name : null;
   const detail = name === null ? null : message;
   const actor = notification.metadata["actorName"];
@@ -264,9 +265,6 @@ const NotificationRow = ({
             {name ?? message ?? t("title")}
           </Text>
           {detail === null ? null : <Text variant="caption">{detail}</Text>}
-          {unavailable ? (
-            <Text variant="caption">{t("cannotOpen")}</Text>
-          ) : null}
         </View>
         <View className="items-end gap-0.5">
           <View className="flex-row items-center gap-1.5">

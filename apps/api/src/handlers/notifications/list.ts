@@ -1,11 +1,20 @@
 import { panic, Result } from "better-result";
-import { and, count, desc, inArray, isNull, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
-import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
 
 import { notifications } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -20,8 +29,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
   inNotificationInbox,
-  isLaterNotification,
-  notificationItemKeySql,
   readNotificationItems,
   readUnreadCountInTx,
   sameNotificationItem,
@@ -30,7 +37,11 @@ import type { NotificationInbox } from "@/api/lib/notifications/notification-ite
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
-import { notificationCursor, toNotificationListItem } from "./read-model";
+import {
+  notificationCursor,
+  notificationCursorOn,
+  toNotificationListItem,
+} from "./read-model";
 import type { UnreadNotificationEvents } from "./read-model";
 
 const config = {
@@ -60,38 +71,141 @@ const config = {
   }),
 } satisfies HandlerConfig;
 
-const newer = alias(notifications, "newer");
+/** An event of the inbox, beside the one a page lists. */
+const event = alias(notifications, "event");
 
-const newestFirst = sql`order by ${notifications.createdAt} desc, ${notifications.id} desc`;
+type ItemPage = {
+  cursor: ReturnType<typeof notificationCursor.decode>;
+  inbox: NotificationInbox;
+  limit: number;
+};
 
-/** What is unread in each of these items, by item; an item all read has no entry. */
+/**
+ * The newest event of each item, newest first, `limit` of them after `cursor`.
+ *
+ * One pass over the inbox: an item's events are sorted, never compared with
+ * each other, so an item with thousands of them costs what as many items do.
+ */
+const newestEventIds = (
+  tx: Transaction,
+  { cursor, inbox, limit }: ItemPage,
+) => {
+  // What points at nothing is an item of its own.
+  const ownItem = sql`case when ${event.entityId} is null then ${event.id} end`;
+  const newest = tx
+    .selectDistinctOn([event.entityType, event.entityId, ownItem], {
+      id: event.id,
+      createdAt: event.createdAt,
+    })
+    .from(event)
+    .where(inNotificationInbox(event, inbox))
+    // SAFETY: one person's inbox, cut to the page by the query around it; a
+    // limit here would cut items by their id.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing page query applies the limit; see SAFETY above
+    .orderBy(
+      desc(event.entityType),
+      desc(event.entityId),
+      desc(ownItem),
+      desc(event.createdAt),
+      desc(event.id),
+    )
+    .as("newest_event");
+  return tx
+    .select({ id: newest.id })
+    .from(newest)
+    .where(
+      cursor === null
+        ? undefined
+        : notificationCursorOn(newest.createdAt).keysetAfter({
+            cursor,
+            idColumn: newest.id,
+            direction: "descending",
+          }),
+    )
+    .orderBy(desc(newest.createdAt), desc(newest.id))
+    .limit(limit);
+};
+
+type PageRow = Pick<
+  typeof notifications.$inferSelect,
+  | "commentId"
+  | "entityId"
+  | "entityType"
+  | "id"
+  | "kind"
+  | "metadata"
+  | "readAt"
+>;
+
+/**
+ * What is unread in the item of each row, by the row's id; an item all read
+ * has no entry. Every item is looked up by its pointer, through
+ * `notifications_item_idx`.
+ */
 const readUnreadEvents = async (
   tx: Transaction,
   inbox: NotificationInbox,
-  itemKeys: readonly string[],
+  rows: readonly PageRow[],
 ): Promise<Map<string, UnreadNotificationEvents>> => {
-  if (itemKeys.length === 0) {
-    return new Map();
+  const unread = new Map<string, UnreadNotificationEvents>();
+  const pointing: SafeId<"notification">[] = [];
+  for (const row of rows) {
+    if (row.entityId !== null) {
+      pointing.push(row.id);
+    } else if (row.readAt === null) {
+      // It points at nothing, so it is all there is to its item.
+      unread.set(row.id, {
+        count: 1,
+        commentId: row.commentId,
+        mentionMetadata:
+          row.kind === NOTIFICATION_KIND.MENTION ? row.metadata : null,
+      });
+    }
   }
-  const key = notificationItemKeySql(notifications);
-  const rows = await tx
+  if (pointing.length === 0) {
+    return unread;
+  }
+  const unreadOfItem = and(
+    inNotificationInbox(event, inbox),
+    sameNotificationItem(event, notifications),
+    isNull(event.readAt),
+  );
+  const total = tx
+    .select({ count: count().as("unread_count") })
+    .from(event)
+    .where(unreadOfItem)
+    .as("total");
+  const comment = tx
+    .select({ commentId: event.commentId })
+    .from(event)
+    .where(and(unreadOfItem, isNotNull(event.commentId)))
+    .orderBy(desc(event.createdAt), desc(event.id))
+    .limit(1)
+    .as("newest_comment");
+  const mention = tx
+    .select({ metadata: event.metadata })
+    .from(event)
+    .where(and(unreadOfItem, eq(event.kind, NOTIFICATION_KIND.MENTION)))
+    .orderBy(desc(event.createdAt), desc(event.id))
+    .limit(1)
+    .as("newest_mention");
+  const found = await tx
     .select({
-      key: key.as("item_key"),
-      count: count(),
-      commentId: sql<SafeId<"comment"> | null>`(array_agg(${notifications.commentId} ${newestFirst}) filter (where ${notifications.commentId} is not null))[1]`,
-      mentionMetadata: sql<NotificationMetadataValue | null>`(array_agg(${notifications.metadata} ${newestFirst}) filter (where ${notifications.kind} = ${NOTIFICATION_KIND.MENTION}))[1]`,
+      id: notifications.id,
+      count: total.count,
+      commentId: comment.commentId,
+      mentionMetadata: mention.metadata,
     })
     .from(notifications)
-    .where(
-      and(
-        inNotificationInbox(notifications, inbox),
-        isNull(notifications.readAt),
-        inArray(key, [...itemKeys]),
-      ),
-    )
-    .groupBy(sql`1`)
-    .limit(itemKeys.length);
-  return new Map(rows.map(({ key: itemKey, ...unread }) => [itemKey, unread]));
+    .innerJoinLateral(total, gt(total.count, 0))
+    .leftJoinLateral(comment, sql`true`)
+    .leftJoinLateral(mention, sql`true`)
+    .where(inArray(notifications.id, pointing))
+    .limit(pointing.length);
+  for (const { id, ...events } of found) {
+    unread.set(id, events);
+  }
+  return unread;
 };
 
 const listNotifications = createSafeRootHandler(
@@ -123,7 +237,7 @@ const listNotifications = createSafeRootHandler(
       userId: user.id,
     };
 
-    const { items, rows, unreadByItem, unreadCount } = yield* Result.await(
+    const { items, rows, unreadByRow, unreadCount } = yield* Result.await(
       safeDb(async (tx) => {
         const pageRows = await tx
           .select({
@@ -138,32 +252,12 @@ const listNotifications = createSafeRootHandler(
             createdAt: notifications.createdAt,
             createdAtCursor:
               notificationCursor.cursorValue.as("created_at_cursor"),
-            itemKey: notificationItemKeySql(notifications).as("item_key"),
           })
           .from(notifications)
           .where(
-            and(
-              inNotificationInbox(notifications, inbox),
-              cursor === null
-                ? undefined
-                : notificationCursor.keysetAfter({
-                    cursor,
-                    idColumn: notifications.id,
-                    direction: "descending",
-                  }),
-              // An item stands where its newest event does, on one page only.
-              notExists(
-                tx
-                  .select({ id: newer.id })
-                  .from(newer)
-                  .where(
-                    and(
-                      inNotificationInbox(newer, inbox),
-                      sameNotificationItem(newer, notifications),
-                      isLaterNotification(newer, notifications),
-                    ),
-                  ),
-              ),
+            inArray(
+              notifications.id,
+              newestEventIds(tx, { cursor, inbox, limit: limit + 1 }),
             ),
           )
           .orderBy(desc(notifications.createdAt), desc(notifications.id))
@@ -171,11 +265,7 @@ const listNotifications = createSafeRootHandler(
         return {
           rows: pageRows,
           items: await readNotificationItems(tx, pageRows),
-          unreadByItem: await readUnreadEvents(
-            tx,
-            inbox,
-            pageRows.map(({ itemKey }) => itemKey),
-          ),
+          unreadByRow: await readUnreadEvents(tx, inbox, pageRows),
           // Counted server-side on every page so the badge is the truth for the
           // whole history, not for the page the client happens to hold.
           unreadCount: await readUnreadCountInTx(tx, inbox),
@@ -194,7 +284,7 @@ const listNotifications = createSafeRootHandler(
       items: page.items.map(({ item, row }) =>
         toNotificationListItem(
           row,
-          unreadByItem.get(row.itemKey),
+          unreadByRow.get(row.id),
           item ?? panic("Every listed row has its item read"),
         ),
       ),

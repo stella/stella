@@ -68,6 +68,7 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
 
   const { landed, landOn } = useCommentLanding({
     comments: shown,
+    failed: comments.isError,
     hasNextPage: comments.hasNextPage,
     isFetching: comments.isFetching,
     loaded: view.type === "items",
@@ -81,7 +82,13 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       <Heading className="mb-2" level={3} tone="muted" variant="note">
         {t("folio.comments.visibility")}
       </Heading>
-      <QueryViewFeedback message={t("tasks.commentsLoadFailed")} view={view} />
+      <QueryViewFeedback
+        message={t("tasks.commentsLoadFailed")}
+        onRetry={
+          comments.isFetchNextPageError ? comments.fetchNextPage : undefined
+        }
+        view={view}
+      />
       {shown.length > 0 && (
         <ul className="-mx-3 mb-2">
           {shown.map((comment) => (
@@ -128,6 +135,8 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
 
 type CommentLanding = {
   comments: readonly TaskComment[];
+  /** The last read failed, so only its reader's retry reads on. */
+  failed: boolean;
   hasNextPage: boolean;
   isFetching: boolean;
   /** The conversation was read, so a comment it lacks is on a later page. */
@@ -139,10 +148,12 @@ type CommentLanding = {
 /**
  * Opens the conversation at the comment a notification tells of: reads on
  * until it holds the comment, brings it into view and keeps it marked. A
- * comment that is in none of the pages was deleted, and the request ends.
+ * comment that is in none of the pages was deleted, and the request ends. A
+ * page that cannot be read stops the search until it is asked for again.
  */
 const useCommentLanding = ({
   comments,
+  failed,
   hasNextPage,
   isFetching,
   loaded,
@@ -156,7 +167,7 @@ const useCommentLanding = ({
   const clear = useInspectorCommandStore((state) => state.clearCommentFocus);
   const isShown = comments.some(({ id }) => id === request?.commentId);
   const seek = useLatestCallback(() => {
-    if (request === null || isShown || !loaded || isFetching) {
+    if (request === null || isShown || !loaded || isFetching || failed) {
       return;
     }
     if (hasNextPage) {
@@ -170,6 +181,7 @@ const useCommentLanding = ({
     isShown,
     loaded,
     isFetching,
+    failed,
     hasNextPage,
     seek,
   ]);

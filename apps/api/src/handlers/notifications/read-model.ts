@@ -1,3 +1,4 @@
+import type { SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
@@ -43,10 +44,14 @@ export const notificationParamsSchema = v.object({
   notificationId: resourceIdSchema("notification"),
 });
 
-export const notificationCursor = createTimestampIdCursorCodec({
-  column: notifications.createdAt,
-  brandId: brandPersistedNotificationId,
-});
+/** The inbox's position, over `createdAt` of the table or of an alias of it. */
+export const notificationCursorOn = (createdAt: SQLWrapper) =>
+  createTimestampIdCursorCodec({
+    column: createdAt,
+    brandId: brandPersistedNotificationId,
+  });
+
+export const notificationCursor = notificationCursorOn(notifications.createdAt);
 
 /** The parts of a listed row that are columns of an event. */
 type NotificationEvent = {
@@ -54,7 +59,8 @@ type NotificationEvent = {
   id: SafeId<"notification">;
   /**
    * What the row says happened, with `metadata`: the item's newest event, or
-   * its newest unread mention of the reader, which outranks the rest.
+   * its newest unread mention of the reader, which outranks the rest. An
+   * unavailable item has no metadata.
    */
   kind: NotificationKind;
   metadata: NotificationMetadataValue;
@@ -76,7 +82,7 @@ type NotificationEvent = {
 export type NotificationListItem = NotificationEvent & {
   /** What the row is about, as its reader may see it now. */
   item: NotificationItem;
-  /** How many of the item's events are unread. */
+  /** How many of the item's events are unread; at most one for an unavailable item. */
   unreadEventCount: number;
 };
 
@@ -98,6 +104,24 @@ export const toNotificationListItem = (
   unread: UnreadNotificationEvents | undefined,
   item: NotificationItem,
 ): NotificationListItem => {
+  if (item.status === "unavailable") {
+    // Its reader may no longer see what the news says, or who it names: the
+    // row stays, unread as one thing, so that it can be cleared.
+    return {
+      id: newest.id,
+      kind: newest.kind,
+      metadata: {},
+      entityType: newest.entityType,
+      entityId: newest.entityId,
+      workspaceId: newest.workspaceId,
+      commentId: null,
+      readAt:
+        unread === undefined ? (newest.readAt?.toISOString() ?? null) : null,
+      createdAt: newest.createdAt.toISOString(),
+      item,
+      unreadEventCount: unread === undefined ? 0 : 1,
+    };
+  }
   const mention = unread?.mentionMetadata ?? null;
   return {
     id: newest.id,
