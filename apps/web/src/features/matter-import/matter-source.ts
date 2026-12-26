@@ -9,6 +9,7 @@ import {
   UNMAPPED,
 } from "./matter-import.logic";
 import type { MatterMapping, MatterResult } from "./matter-import.logic";
+import type { MigrationPackage } from "./migration-package";
 
 /**
  * A reader owns the source format. It can flatten linked records, supply
@@ -21,6 +22,7 @@ export type MatterSource<Input> = (input: Input) => Promise<
       headers: string[];
       records: { id: string; cells: string[]; row?: number }[];
       mapping?: MatterMapping;
+      linked?: Pick<MigrationPackage, "records" | "files">;
     },
     ClientOperationError
   >
@@ -65,6 +67,7 @@ export const prepareMatterSource = async <Input>(
   }
   return Result.ok({
     headers,
+    ...(source.value.linked && { linked: source.value.linked }),
     rows: records.map((record) => record.cells),
     mapping,
     sourceIds: [...ids],
@@ -154,11 +157,31 @@ const jsonRecords: MatterSource<File> = async (file) => {
   return Result.ok({ headers, records });
 };
 
+const archive: MatterSource<File> = async (file) => {
+  const loaded = await Result.tryPromise(async () => {
+    const { readMigrationPackage } = await import("./migration-package");
+    return await readMigrationPackage(file);
+  });
+  if (loaded.isErr() || loaded.value.isErr()) {
+    return Result.err(invalidRecords());
+  }
+  const { matters, records, files } = loaded.value.value;
+  return Result.ok({
+    headers: ["name", "reference", "client"],
+    records: matters.map(({ id, name, reference, client }) => ({
+      id,
+      cells: [name, reference ?? "", client ?? ""],
+    })),
+    ...(records.length > 0 && { linked: { records, files } }),
+  });
+};
+
 const readers: readonly (readonly [string, MatterSource<File>])[] = [
   [".csv", spreadsheet],
   [".tsv", spreadsheet],
   [".xlsx", spreadsheet],
   [".json", jsonRecords],
+  [".zip", archive],
 ];
 export const MATTER_SOURCE_ACCEPT = readers.map(([ext]) => ext).join(",");
 export const readMatterSource = async (file: File) => {

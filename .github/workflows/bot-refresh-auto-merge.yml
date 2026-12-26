@@ -58,6 +58,7 @@ jobs:
             // their generated files are code compiled from upstream sources.
             const upstreamPinPaths = [
               /^packages\/deadlines\/data\/holidays\/(?:holidays\.tsv|provenance\.json)$/u,
+              /^packages\/deadlines\/scripts\/export-holidays\.py\.lock$/u,
               /^packages\/deadlines\/src\/holidays\.generated\.ts$/u,
               /^packages\/api-contract\/data\/us-courts\/(?:courts-db-locations\.tsv|courts-db\.LICENSE|provenance\.json)$/u,
               /^packages\/api-contract\/src\/us-(?:courts|abbreviated-courts)\.generated\.ts$/u,

@@ -16,6 +16,7 @@ const snapshot = (overrides: Partial<MailSnapshot> = {}): MailSnapshot => ({
   bodyText: "",
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
@@ -118,10 +119,88 @@ describe("extractPotentialDates", () => {
     expect(result.filter((m) => m === "Monday")).toHaveLength(1);
   });
 
+  test("keeps every part a date names, in the order of the text", () => {
+    const datesIn = (bodyText: string) =>
+      extractPotentialDates(snapshot({ bodyText }));
+    for (const date of [
+      "8 January",
+      "8 January 2027",
+      "8th of January",
+      "January 8",
+      "January 8, 2027",
+      "Friday, 8 January 2027",
+      "Friday, January 8",
+      "8-10 January",
+      "8 and 9 January",
+      "8 Jan 2027",
+      "January 2027",
+      "8 May",
+      "8 may 2027",
+      "8 may",
+      "may 8",
+      "may 2027",
+      "8 JaNuary 2027",
+      "fRiday, 8 january",
+      "2027-01-08",
+      "08/01/2027",
+    ]) {
+      expect(datesIn(`Comments follow by ${date}.`)).toEqual([date]);
+    }
+    expect(datesIn("On 12/03, then Monday, then 8 January.")).toEqual([
+      "12/03",
+      "Monday",
+      "8 January",
+    ]);
+  });
+
+  test("does not read the verb may as a month", () => {
+    expect(
+      extractPotentialDates(
+        snapshot({ bodyText: "Clause 8 may apply. You may sign." }),
+      ),
+    ).toEqual([]);
+    expect(
+      extractPotentialDates(
+        snapshot({
+          bodyText: "By 8 may we expect comments; clause 9 may wait.",
+        }),
+      ),
+    ).toEqual(["8 may"]);
+    expect(
+      extractPotentialDates(
+        snapshot({
+          bodyText: "Payment due 8 may at noon, unless Section 9 May apply.",
+        }),
+      ),
+    ).toEqual(["8 may"]);
+  });
+
   test("caps at eight signals", () => {
     const body =
       "Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April";
     expect(extractPotentialDates(snapshot({ bodyText: body }))).toHaveLength(8);
+  });
+
+  test("reads a very long email", () => {
+    const LENGTH = 200_000;
+    const filled = (part: string) =>
+      part.repeat(Math.ceil(LENGTH / part.length));
+    for (const part of [
+      " ",
+      "8 ",
+      "8 - ",
+      "may ",
+      "8        ",
+      "clause ",
+      "clause 8 may ",
+      "8 and 8 of the ",
+    ]) {
+      expect(
+        extractPotentialDates(
+          snapshot({ bodyText: `${filled(part)}\nReply by 8 January 2027.` }),
+        ),
+      ).toEqual(["8 January 2027"]);
+    }
   });
 
   test("returns an empty array for empty body", () => {

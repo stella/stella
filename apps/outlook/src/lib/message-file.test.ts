@@ -29,6 +29,7 @@ const snapshot: MailSnapshot = {
   bodyText: "Please review the attached draft.",
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<msg-1@example.com>",
@@ -56,6 +57,7 @@ describe("readMessageFile", () => {
     });
 
     expect(message.source).toBe("mailbox");
+    expect(message.attachedFiles).toBe(1);
     expect(message.file.name).toBe("SPA review.eml");
     expect(message.file.type).toBe("message/rfc822");
     expect(new Uint8Array(await message.file.arrayBuffer())).toEqual(mime);

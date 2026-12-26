@@ -592,14 +592,20 @@ const refetchPlanned = async ({
               continue;
             }
             const processed = written.value;
-            if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-              counts.retryable += 1;
-              celexFailed = true;
-              console.error(
-                `${celex} (${decision.language}): retryable — ${processed.reason}`,
-              );
-            } else {
-              counts.complete += 1;
+            switch (processed.status) {
+              case PROCESS_DECISION_STATUS.COMPLETE:
+                counts.complete += 1;
+                break;
+              case PROCESS_DECISION_STATUS.RETRYABLE:
+                counts.retryable += 1;
+                celexFailed = true;
+                console.error(
+                  `${celex} (${decision.language}): retryable — ${processed.reason}`,
+                );
+                break;
+              default:
+                processed satisfies never;
+                panic("Unhandled decision write status");
             }
           }
           return celexFailed ? "failed" : "completed";

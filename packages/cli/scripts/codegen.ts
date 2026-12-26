@@ -24,14 +24,13 @@ import {
   capabilityDomainsOf,
 } from "../src/generate-capability-tree.js";
 import { generateRouteMap } from "../src/generate-route-map.js";
+import { mcpCliAnnotationSchema } from "../src/generated/mcp-cli-annotation.js";
 import { MCP_CLI_TOOL_SCOPES } from "../src/generated/mcp-contract.js";
 import type { ResourceListing } from "../src/resource-types.js";
 import type {
-  DiscriminatorSubcommand,
   RegistryToolListing,
   ToolAnnotation,
 } from "../src/route-types.js";
-import { MAX_REQUEST_TIMEOUT_MS } from "../src/route-types.js";
 import { writeGeneratedFile } from "../src/write-generated-file.js";
 
 const runtimeOnly = process.argv.includes("--runtime-only");
@@ -54,159 +53,11 @@ const annotationOutputUrl = new URL(
   import.meta.url,
 );
 
-const stringArraySchema = v.array(v.string());
-
-const discriminatorSubcommandSchema = v.object({
-  command: v.string(),
-  destructive: v.optional(v.boolean()),
-  include: v.optional(stringArraySchema),
-  required: v.optional(stringArraySchema),
-});
-
-const compositeSectionSchema = v.object({
-  title: v.string(),
-  rows: v.pipe(v.string(), v.minLength(1)),
-  columns: stringArraySchema,
-});
-
-const cliAnnotationSchema = v.object({
-  command: stringArraySchema,
-  additionalScopes: v.optional(v.array(v.picklist(MCP_CLI_TOOL_SCOPES))),
-  requestTimeoutMs: v.optional(
-    v.pipe(
-      v.number(),
-      v.integer(),
-      v.minValue(1),
-      v.maxValue(MAX_REQUEST_TIMEOUT_MS),
-    ),
-  ),
-  excluded: v.optional(v.literal(true)),
-  scope: v.optional(v.picklist(MCP_CLI_TOOL_SCOPES)),
-  itemsKey: v.optional(v.string()),
-  columns: v.optional(stringArraySchema),
-  windowedText: v.optional(
-    v.object({ textPath: v.pipe(v.string(), v.minLength(1)) }),
-  ),
-  paginationless: v.optional(v.literal(true)),
-  perEntryCursor: v.optional(v.literal(true)),
-  downloadable: v.optional(v.literal(true)),
-  inputOnly: v.optional(stringArraySchema),
-  discriminator: v.optional(
-    v.object({
-      prop: v.string(),
-      subcommands: v.record(v.string(), discriminatorSubcommandSchema),
-    }),
-  ),
-  flagRename: v.optional(v.record(v.string(), v.string())),
-  feature: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
-  featureId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
-  localFileBase64Prop: v.optional(v.pipe(v.string(), v.minLength(1))),
-  confirmPassthrough: v.optional(v.literal(true)),
-  composite: v.optional(
-    v.object({
-      summary: stringArraySchema,
-      sections: v.tupleWithRest(
-        [compositeSectionSchema],
-        compositeSectionSchema,
-      ),
-    }),
-  ),
-});
-
-type ParsedDiscriminatorSubcommand = v.InferOutput<
-  typeof discriminatorSubcommandSchema
->;
-type ParsedCliAnnotation = v.InferOutput<typeof cliAnnotationSchema>;
-
-const projectDiscriminatorSubcommand = (
-  subcommand: ParsedDiscriminatorSubcommand,
-): DiscriminatorSubcommand => {
-  const projected: DiscriminatorSubcommand = { command: subcommand.command };
-  if (subcommand.destructive !== undefined) {
-    projected.destructive = subcommand.destructive;
-  }
-  if (subcommand.include !== undefined) {
-    projected.include = subcommand.include;
-  }
-  if (subcommand.required !== undefined) {
-    projected.required = subcommand.required;
-  }
-  return projected;
-};
-
-const projectToolAnnotation = (cli: ParsedCliAnnotation): ToolAnnotation => {
-  const annotation: ToolAnnotation = { command: cli.command };
-  if (cli.additionalScopes !== undefined) {
-    annotation.additionalScopes = cli.additionalScopes;
-  }
-  if (cli.requestTimeoutMs !== undefined) {
-    annotation.requestTimeoutMs = cli.requestTimeoutMs;
-  }
-  if (cli.excluded !== undefined) {
-    annotation.excluded = cli.excluded;
-  }
-  if (cli.feature !== undefined) {
-    annotation.feature = cli.feature;
-  }
-  if (cli.featureId !== undefined) {
-    annotation.featureId = cli.featureId;
-  }
-  if (cli.scope !== undefined) {
-    annotation.scope = cli.scope;
-  }
-  if (cli.itemsKey !== undefined) {
-    annotation.itemsKey = cli.itemsKey;
-  }
-  if (cli.columns !== undefined) {
-    annotation.columns = cli.columns;
-  }
-  if (cli.windowedText !== undefined) {
-    annotation.windowedText = cli.windowedText;
-  }
-  if (cli.paginationless !== undefined) {
-    annotation.paginationless = cli.paginationless;
-  }
-  if (cli.perEntryCursor !== undefined) {
-    annotation.perEntryCursor = cli.perEntryCursor;
-  }
-  if (cli.downloadable !== undefined) {
-    annotation.downloadable = cli.downloadable;
-  }
-  if (cli.inputOnly !== undefined) {
-    annotation.inputOnly = cli.inputOnly;
-  }
-  if (cli.discriminator !== undefined) {
-    const subcommands = Object.fromEntries(
-      Object.entries(cli.discriminator.subcommands).map(([key, subcommand]) => [
-        key,
-        projectDiscriminatorSubcommand(subcommand),
-      ]),
-    );
-    annotation.discriminator = {
-      prop: cli.discriminator.prop,
-      subcommands,
-    };
-  }
-  if (cli.flagRename !== undefined) {
-    annotation.flagRename = cli.flagRename;
-  }
-  if (cli.localFileBase64Prop !== undefined) {
-    annotation.localFileBase64Prop = cli.localFileBase64Prop;
-  }
-  if (cli.confirmPassthrough !== undefined) {
-    annotation.confirmPassthrough = cli.confirmPassthrough;
-  }
-  if (cli.composite !== undefined) {
-    annotation.composite = cli.composite;
-  }
-  return annotation;
-};
-
 // Validate the snapshot into the four wire fields so the codegen input is typed
 // (not `any` off `.json()`) and a malformed snapshot fails loudly.
 const listingSchema = v.array(
   v.object({
-    cli: cliAnnotationSchema,
+    cli: mcpCliAnnotationSchema(MCP_CLI_TOOL_SCOPES),
     name: v.string(),
     description: v.string(),
     inputSchema: v.record(v.string(), v.unknown()),
@@ -246,7 +97,7 @@ for (const tool of snapshot.output) {
     ...(tool.annotations === undefined ? {} : { annotations }),
   });
   Object.defineProperty(toolAnnotations, tool.name, {
-    value: projectToolAnnotation(tool.cli),
+    value: tool.cli satisfies ToolAnnotation,
     enumerable: true,
     configurable: true,
     writable: true,

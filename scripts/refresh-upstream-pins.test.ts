@@ -13,6 +13,7 @@ import {
   readCurrentPins,
   readSourceTexts,
   regeneratedFiles,
+  regenerationJobs,
   renderBody,
   resolvePlan,
   REVIEW_REQUIRED,
@@ -536,6 +537,35 @@ describe("the committed pins", () => {
     expect(pins.courtsDb.commit).toMatch(/^[0-9a-f]{40}$/u);
     expect(pins.courtsDb.digest).toMatch(/^[0-9a-f]{64}$/u);
     expect(pins.reportersDb).toMatch(/^[0-9a-f]{40}$/u);
+  });
+
+  test("a holiday bump locks the new pin before export and publishes its lock", () => {
+    const plan: Plan = {
+      cutoff: iso(CUTOFF_MS),
+      bumps: [
+        {
+          pin: "holidays",
+          from: PINS.holidays,
+          to: "9.999",
+          publishedAt: iso(CUTOFF_MS),
+        },
+      ],
+    };
+    const script = "packages/deadlines/scripts/export-holidays.py";
+    const [generator, tests] = regenerationJobs(plan);
+    expect(generator?.steps).toEqual([
+      ["uv", "lock", "--no-build", "--script", script],
+      ["uv", "run", "--locked", "--no-build", "--script", script],
+      ["bun", "scripts/generate-holidays.ts", "--write"],
+    ]);
+    expect(tests?.kind).toBe("tests");
+    const lock = `${script}.lock`;
+    expect(regeneratedFiles(plan, [{ status: " M", file: lock }])).toEqual([
+      lock,
+    ]);
+    expect(() =>
+      regeneratedFiles({ ...plan, bumps: [] }, [{ status: " M", file: lock }]),
+    ).toThrow("no moved pin owns");
   });
 
   test("a plan rewrites only the pin values, and all of them or none", async () => {

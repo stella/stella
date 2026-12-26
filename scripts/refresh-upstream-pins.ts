@@ -47,7 +47,6 @@ import {
   readFile,
   writeFile,
 } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 
 // A relative import: `resolve` runs before any install.
@@ -202,6 +201,7 @@ export const PIN_SOURCE_FILES: Readonly<Record<PinId, readonly string[]>> = {
 export const GENERATED_FILES: Readonly<Record<PinId, readonly RegExp[]>> = {
   holidays: [
     /^packages\/deadlines\/data\/holidays\/(?:holidays\.tsv|provenance\.json)$/u,
+    /^packages\/deadlines\/scripts\/export-holidays\.py\.lock$/u,
     /^packages\/deadlines\/src\/holidays\.generated\.ts$/u,
   ],
   snowball: [
@@ -938,11 +938,7 @@ const PACKAGE_TESTS = [
 }[];
 
 /** Generators first, then the tests of every package a moved pin feeds. */
-export const regenerationJobs = (
-  plan: Plan,
-  scratch: string,
-): RegenerationJob[] => {
-  const python = path.join(scratch, "holidays-venv", "bin", "python");
+export const regenerationJobs = (plan: Plan): RegenerationJob[] => {
   const generators = plan.bumps.map((bump): RegenerationJob => {
     switch (bump.pin) {
       case "holidays": {
@@ -951,17 +947,21 @@ export const regenerationJobs = (
           kind: "generator",
           label: "holidays export and table",
           steps: [
-            ["python3", "-m", "venv", path.join(scratch, "holidays-venv")],
             [
-              python,
-              "-m",
-              "pip",
-              "install",
-              "--disable-pip-version-check",
-              "--only-binary=:all:",
-              `holidays==${bump.to}`,
+              "uv",
+              "lock",
+              "--no-build",
+              "--script",
+              SLOTS.holidaysVersion.file,
             ],
-            [python, "-I", SLOTS.holidaysVersion.file],
+            [
+              "uv",
+              "run",
+              "--locked",
+              "--no-build",
+              "--script",
+              SLOTS.holidaysVersion.file,
+            ],
             ["bun", "scripts/generate-holidays.ts", "--write"],
           ],
         };
@@ -1023,7 +1023,7 @@ export type Failure = {
 
 /** Failures as recorded by `regenerate`, held to the jobs the plan implies. */
 export const parseFailures = (value: unknown, plan: Plan): Failure[] => {
-  const jobs = regenerationJobs(plan, os.tmpdir());
+  const jobs = regenerationJobs(plan);
   if (!isRecord(value) || !Array.isArray(value["failures"])) {
     return fail("the failure report is not an object with a failures list");
   }
@@ -1101,9 +1101,8 @@ export const regeneratedFiles = (
   });
 
 const regenerate = async (plan: Plan, outDir: string): Promise<void> => {
-  const scratch = path.join(os.tmpdir(), "upstream-pins-refresh");
   const failures: Failure[] = [];
-  for (const job of regenerationJobs(plan, scratch)) {
+  for (const job of regenerationJobs(plan)) {
     process.stdout.write(`\n== ${job.label}\n`);
     if (!(await runSteps(job.steps))) {
       failures.push({ pins: job.pins, kind: job.kind, label: job.label });

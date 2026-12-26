@@ -44,10 +44,15 @@ import { downloadFile } from "@/lib/utils";
 import { workspacesRouteOptions } from "@/lib/workspaces/queries";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { LinkedImport } from "./linked-import";
+import {
+  type LinkedHandoff,
+  LinkedImport,
+  useLinkedReviewer,
+} from "./linked-import";
 import { matterImportCatalog } from "./matter-import-catalog";
 import {
   hasColumnConflict,
+  linkedDestinationsReady,
   MATTER_FIELDS,
   type MatterMapping,
   type MatterPreview,
@@ -63,6 +68,7 @@ import {
   readMatterSource,
   restoreMatterReport,
 } from "./matter-source";
+import type { MigrationPackage } from "./migration-package";
 import { useMatterBatch } from "./use-matter-batch";
 
 type MatterImportProps = {
@@ -86,6 +92,7 @@ export const MatterImport = ({ open, onOpenChange }: MatterImportProps) => {
 
 type Spreadsheet = Parameters<typeof previewMatters>[0] & {
   headers: string[];
+  linked?: Pick<MigrationPackage, "records" | "files">;
   sourceIds: string[];
   inputFingerprint: string;
   workspaceIds: Set<string>;
@@ -94,7 +101,10 @@ type Spreadsheet = Parameters<typeof previewMatters>[0] & {
 const reviewSheet = (sheet: Spreadsheet) => {
   const preview = previewMatters(sheet);
   const ready = preview.filter((row) => row.status === "ready").length;
-  return { sheet, preview, ready, skipped: preview.length - ready };
+  const blocked = Boolean(
+    sheet.linked && !linkedDestinationsReady(preview, sheet.linked.records),
+  );
+  return { sheet, preview, ready, skipped: preview.length - ready, blocked };
 };
 
 const ImportDialog = ({
@@ -105,10 +115,12 @@ const ImportDialog = ({
   const common = useTranslations("common");
 
   const review = useImportReview(organizationId);
-  const batch = useMatterBatch(review.preview);
-
+  const { sheet, ready, reading, error, blocked } = review;
+  const { handoff, reviewLinked } = usePackageHandoff(sheet, organizationId);
+  const batch = useMatterBatch(review.preview, reviewLinked);
   const { running, results, start } = batch;
-  const { sheet, ready, reading, error } = review;
+  const resumeLinked =
+    sheet?.linked && ready === 0 && Boolean(sheet.imported?.size);
   const [saved, setSaved] = useState(false);
   const blocker = useUnsavedWork({
     surface: "import-report",
@@ -137,6 +149,12 @@ const ImportDialog = ({
         <DialogPanel className="flex flex-col gap-4">
           <ImportInputs review={review} running={running} results={results} />
           <ReviewRows review={review} batch={batch} />
+          {blocked && !results && (
+            <p role="alert">{t("linked.packageBlocked")}</p>
+          )}
+          {results && sheet?.linked && !handoff && (
+            <p role="alert">{t("linked.destination")}</p>
+          )}
         </DialogPanel>
         {!running && (
           <DialogFooter>
@@ -167,7 +185,11 @@ const ImportDialog = ({
                 {common("download")} <bdi>JSON</bdi>
               </Button>
             )}
-            {!results && !reading && !error && ready > 0 && (
+            {results && handoff && <LinkedImport handoff={handoff} />}
+            {!results && !reading && !error && !blocked && resumeLinked && (
+              <Button onClick={start}>{t("linked.title")}</Button>
+            )}
+            {!results && !reading && !error && !blocked && ready > 0 && (
               <Button onClick={start}>
                 {t("matterImport.start", { count: ready })}
               </Button>
@@ -177,6 +199,33 @@ const ImportDialog = ({
       </DialogPopup>
     </Dialog>
   );
+};
+
+const usePackageHandoff = (
+  sheet: Spreadsheet | undefined,
+  organizationId: string,
+) => {
+  const prepare = useLinkedReviewer();
+  const [handoff, setHandoff] = useState<LinkedHandoff | null>(null);
+  const reviewLinked = async (results: MatterResult[]) => {
+    if (
+      !sheet?.linked ||
+      !linkedDestinationsReady(results, sheet.linked.records)
+    ) {
+      return;
+    }
+    const sources = {
+      ...sheet.linked,
+      report: matterReport(results, {
+        organizationId,
+        inputFingerprint: sheet.inputFingerprint,
+        mapping: sheet.mapping,
+      }),
+    };
+    const review = await prepare(sources, null);
+    setHandoff({ sources, review });
+  };
+  return { handoff, reviewLinked };
 };
 
 const loadImportContext = async (
@@ -283,7 +332,13 @@ const useImportReview = (organizationId: string) => {
     setReview(reviewSheet({ ...parsed.value, ...context }));
   };
 
-  const { sheet, preview = [], ready = 0, skipped = 0 } = review ?? {};
+  const {
+    sheet,
+    preview = [],
+    ready = 0,
+    skipped = 0,
+    blocked = false,
+  } = review ?? {};
   const restore = async (selected: File) => {
     if (!sheet) {
       return;
@@ -335,6 +390,7 @@ const useImportReview = (organizationId: string) => {
   return {
     sheet,
     preview,
+    blocked,
     ready,
     skipped,
     profile,
@@ -374,6 +430,11 @@ const ImportInputs = ({
   return (
     <>
       {!file && <LinkedImport />}
+      {sheet?.linked && !results && (
+        <p role="status">
+          {t("linked.packageReady", { count: sheet.linked.records.length })}
+        </p>
+      )}
       {!results && (
         <FileInput
           accept={MATTER_SOURCE_ACCEPT}

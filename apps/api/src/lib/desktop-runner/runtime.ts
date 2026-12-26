@@ -45,6 +45,15 @@ const COMPUTER_READY_RING_SINK = failureSink({
 
 const INSTANCE_ID = `api:${process.pid}:${Bun.randomUUIDv7()}`;
 
+/** An open chat of the member reads its background work again. */
+const announceBackgroundTasks = ({ userId, organizationId }: RunOwner) => {
+  broadcastToUser(
+    userId,
+    organizationId,
+    chatBackgroundTasksChangedRealtimeEvent(),
+  );
+};
+
 let control: DesktopRunnerControl | null = null;
 
 /**
@@ -63,6 +72,7 @@ export const getDesktopRunnerControl = (): {
       gateway === null
         ? null
         : await gateway.requestFolderDiff(sessionId, request),
+    announceBackgroundTasks,
   });
   return { control, runBell: getRunnerRunBell() };
 };
@@ -119,13 +129,7 @@ export const startDesktopRunnerGateway = async () => {
     db: rootDb,
     doorbell: getRunnerDoorbell(),
     runBell: getRunnerRunBell(),
-    announceBackgroundTasks: (owner) => {
-      broadcastToUser(
-        owner.userId,
-        owner.organizationId,
-        chatBackgroundTasksChangedRealtimeEvent(),
-      );
-    },
+    announceBackgroundTasks,
     announceComputerReady: (owner) => {
       // A computer of the member reported about its harnesses: ring each
       // thread held as computer-away whose head belongs to this member so the

@@ -214,6 +214,8 @@ const TABLE_CLASSIFICATIONS = {
   caseLawRankingSignalChanges: RESEARCH_CORPUS_EXCLUSION,
   caseLawDroppedCopies: RESEARCH_CORPUS_EXCLUSION,
   caseLawSavedStates: RESEARCH_CORPUS_EXCLUSION,
+  caseLawRereadRuns: RESEARCH_CORPUS_EXCLUSION,
+  caseLawRereadItems: RESEARCH_CORPUS_EXCLUSION,
   caseLawRawSweeps: RESEARCH_CORPUS_EXCLUSION,
   caseLawReconciliationItems: RESEARCH_CORPUS_EXCLUSION,
   caseLawReconciliationWalkPages: RESEARCH_CORPUS_EXCLUSION,

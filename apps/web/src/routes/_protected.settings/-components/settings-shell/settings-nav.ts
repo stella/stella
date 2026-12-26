@@ -2,7 +2,10 @@ import { rankBySearchQuery } from "@/i18n/search-rank.logic";
 import type { Role } from "@/lib/auth-client";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import { isBillingSettingsAccessible } from "@/lib/organization/billing-settings.logic";
-import { countryFeatureOffered } from "@/lib/organization/country-feature.logic";
+import {
+  countryFeatureOffered,
+  DATA_BOX_COUNTRIES,
+} from "@/lib/organization/country-feature.logic";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import {
   SETTINGS_ELSEWHERE,
@@ -23,7 +26,6 @@ import type {
   SettingsWordKey,
   SettingsWords,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
-import { DATA_BOX_COUNTRIES } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 
 export type SettingsNavAccess = {
   role: Role | undefined;
