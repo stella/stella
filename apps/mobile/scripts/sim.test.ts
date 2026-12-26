@@ -90,7 +90,7 @@ describe("another simulator by name", () => {
 
 test("the development client opens the Metro bundle on its port", () => {
   expect(developmentClientUrl(8197)).toBe(
-    "exp+stella://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8197",
+    "exp+stella://?__expo_url=http%3A%2F%2F127.0.0.1%3A8197",
   );
 });
 

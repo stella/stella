@@ -1,6 +1,7 @@
 appId: app.stll.mobile.dev
 name: Sign in to the local simulator fixture in the system browser
 ---
+- openLink: "${MAESTRO_DRAFT_CLIENT}"
 - extendedWaitUntil:
     visible: "Continue with email"
     timeout: 120000

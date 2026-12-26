@@ -113,7 +113,7 @@ export const chooseSimulator = (
 
 /** The link that opens a Metro bundle in the development client. */
 export const developmentClientUrl = (metroPort: number) =>
-  `exp+stella://expo-development-client/?url=${encodeURIComponent(`http://localhost:${String(metroPort)}`)}`;
+  `exp+stella://?__expo_url=${encodeURIComponent(`http://127.0.0.1:${String(metroPort)}`)}`;
 
 /** The server the sign-in screen is prefilled with, or why there is none. */
 export const serverUrl = (
@@ -380,28 +380,31 @@ export const runSimulator = async (
     simulator.udid,
     DEVELOPMENT_IDENTIFIER,
   ]);
-  const opened = await run([
-    "xcrun",
-    "simctl",
-    "openurl",
-    simulator.udid,
-    journey
-      ? `${developmentClientUrl(port)}&__expo_disable_onboarding=1&__expo_disable_auto_launch=1&__expo_disable_fab=1`
-      : developmentClientUrl(port),
-  ]);
   if (journey) {
     try {
-      if (opened.exitCode !== 0) {
-        return fail(opened.stderr);
-      }
       const signedIn = await runVisibly([
         "maestro",
         "--device",
         simulator.udid,
         "test",
+        "-e",
+        `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(port)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`,
         "scripts/share-journey/ios/sign-in.yaml",
       ]);
       if (signedIn !== 0) {
+        const output = path.join(
+          REPO_ROOT,
+          ".stella-dev/evidence/share/startup",
+        );
+        mkdirSync(output, { recursive: true });
+        await runVisibly([
+          "xcrun",
+          "simctl",
+          "io",
+          simulator.udid,
+          "screenshot",
+          path.join(output, "sign-in.png"),
+        ]);
         return signedIn;
       }
       return await runVisibly([
@@ -415,6 +418,13 @@ export const runSimulator = async (
       await stop();
     }
   }
+  const opened = await run([
+    "xcrun",
+    "simctl",
+    "openurl",
+    simulator.udid,
+    developmentClientUrl(port),
+  ]);
   if (opened.exitCode === 0) {
     process.stdout.write(
       "The app is open on the simulator. Sign in as test@stella.dev; the sign-in page fills in the emailed code. Press Ctrl-C to stop.\n",

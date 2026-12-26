@@ -49,6 +49,7 @@ jobs:
     timeout-minutes: 90
     env:
       APP_VARIANT: development
+      MAESTRO_CLI_NO_ANALYTICS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +88,7 @@ jobs:
           echo "iOS share and relaunch · $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/share-evidence"
           remaining=$((24 * 1024 * 1024))
-          for file in .stella-dev/evidence/share/*/{trace.json,shared.png,restored.png,journey.mp4}; do
+          for file in .stella-dev/evidence/share/*/{trace.json,sign-in.png,shared.png,restored.png,journey.mp4}; do
             [[ -f "$file" && ! -L "$file" ]] || continue
             bytes=$(stat -f %z "$file")
             if (( bytes > remaining )); then
