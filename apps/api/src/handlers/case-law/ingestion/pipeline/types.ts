@@ -16,7 +16,7 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type {
-  ProcessResult,
+  StoredProcessResult,
   StoredRederivation,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
@@ -75,7 +75,7 @@ export type ForeignOwnerStep = ForeignOwnedDecision & {
  * decision another source owns.
  */
 export type AttemptStep =
-  ProcessResult | typeof RECONCILE_CONTENTION | ForeignOwnerStep;
+  StoredProcessResult | typeof RECONCILE_CONTENTION | ForeignOwnerStep;
 
 export const DECISION_ROW_WRITE_STATUS = {
   APPLIED: "applied",

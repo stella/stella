@@ -76,6 +76,8 @@ export const applyStoredDecisionBackfill = async (
     case PROCESS_DECISION_STATUS.RETRYABLE:
       report.deferred += 1;
       return;
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return;
     default:
       outcome satisfies never;
       panic("Unhandled stored-decision backfill outcome");

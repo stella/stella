@@ -629,7 +629,10 @@ describe("a row the court lists without its stored identity is recaptured by doc
   });
 
   for (const [name, overrides] of [
-    ["stored without its universal id", { sourceDocumentId: null }],
+    [
+      "stored without its universal id anywhere",
+      { sourceDocumentId: null, sourceUrl: null, documentUrl: null },
+    ],
     [
       "stored with a malformed docket list",
       { metadata: { additionalCaseNumbers: DOCKET } },
@@ -770,5 +773,79 @@ describe("a row the court lists without its stored identity is recaptured by doc
     });
 
     expect(replayed).toEqual({ type: "parsed", result: decision });
+  });
+
+  test("a legacy row with an empty id column adopts the id from its stored URLs", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+    const withId = legacyRow(decision, served, {});
+    const withoutId = legacyRow(decision, served, { sourceDocumentId: null });
+
+    const fromColumn = await czNsAdapter.reparseStoredRaw?.(withId);
+    const fromUrl = await czNsAdapter.reparseStoredRaw?.(withoutId);
+
+    if (fromColumn?.type !== "parsed") {
+      throw new TypeError("Expected legacy row with id to parse");
+    }
+    expect("adoptedSourceDocumentId" in fromColumn).toBe(false);
+    expect(fromUrl).toEqual({
+      ...fromColumn,
+      adoptedSourceDocumentId: LISTED_ROW.unid,
+    });
+  });
+
+  test("a legacy row naming two different ids is refused as an identity mismatch", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+    const other = "0123456789abcdef0123456789abcdef";
+    const otherUrl = (decision.sourceUrl ?? "").replace(
+      LISTED_ROW.unid,
+      () => other,
+    );
+
+    expect(
+      await czNsAdapter.reparseStoredRaw?.(
+        legacyRow(decision, served, {
+          sourceDocumentId: null,
+          sourceUrl: decision.sourceUrl ?? null,
+          documentUrl: otherUrl,
+        }),
+      ),
+    ).toMatchObject({
+      type: "rejected",
+      rejection: "identity-mismatch",
+    });
+
+    expect(
+      await czNsAdapter.reparseStoredRaw?.(
+        legacyRow(decision, served, {
+          sourceDocumentId: LISTED_ROW.unid,
+          sourceUrl: otherUrl,
+          documentUrl: otherUrl,
+        }),
+      ),
+    ).toMatchObject({
+      type: "rejected",
+      rejection: "identity-mismatch",
+    });
+  });
+
+  test("a legacy row naming no id anywhere is refused as incomplete metadata", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+
+    expect(
+      await czNsAdapter.reparseStoredRaw?.(
+        legacyRow(decision, served, {
+          sourceDocumentId: null,
+          sourceUrl: null,
+          documentUrl: null,
+        }),
+      ),
+    ).toEqual({
+      type: "rejected",
+      rejection: "incomplete-metadata",
+      detail: "missing source document id",
+    });
   });
 });

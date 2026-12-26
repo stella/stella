@@ -33,6 +33,7 @@ export const wrappedErrorDetail = (error: unknown): string => {
 export const PROCESS_DECISION_STATUS = {
   COMPLETE: "complete",
   RETRYABLE: "retryable",
+  IDENTITY_CONFLICT: "identity-conflict",
 } as const;
 
 export const PROCESS_DECISION_RETRY_REASON = {
@@ -147,6 +148,20 @@ export type ProcessResult =
       reason: (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON];
       /** Set when the retry is a raw-source write that did not land. */
       rawWriteFailure?: RawWriteFailureKind;
+    };
+
+/**
+ * Stored-raw replay can also end with a typed identity conflict when adopting
+ * a publisher document id already held or claimed by another decision of the
+ * same source.
+ */
+export type StoredProcessResult =
+  | ProcessResult
+  | {
+      status: typeof PROCESS_DECISION_STATUS.IDENTITY_CONFLICT;
+      inserted: false;
+      sourceDocumentId: string;
+      ownerDecisionId?: SafeId<"caseLawDecision">;
     };
 
 /**

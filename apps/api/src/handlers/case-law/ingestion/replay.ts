@@ -87,6 +87,7 @@ import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pi
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
+  findConflictingSourceDocumentOwnerTx,
   findIdentityRowTx,
   type IdentityRow,
   persistedSourceDocumentIdOf,
@@ -118,6 +119,7 @@ import {
   PROCESS_DECISION_STATUS,
   type ProcessResult,
   processResultForCorpusOutcome,
+  type StoredProcessResult,
   type StoredRederivation,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
@@ -3504,6 +3506,93 @@ const keptOnDryRun = (
  * own dedup asks only whether the publisher's document moved, and here it
  * did not: the payload the parser derives from it did.
  */
+type VerifyReplayRowIdentityOptions = {
+  base: Omit<ReplayRowReport, "outcome">;
+  reparsed: Extract<StoredRawReparseOutcome, { type: "parsed" }>;
+  resolveSourceContract: SourceContractResolver;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  sourceLease: CaseLawSourceIngestionLease | null;
+};
+
+const verifyReplayRowIdentity = async ({
+  base,
+  reparsed,
+  resolveSourceContract,
+  row,
+  scopedDb,
+  sourceId,
+  sourceLease,
+}: VerifyReplayRowIdentityOptions) => {
+  // A legacy spelling the adapter vouched for stands in for the regenerated
+  // docket, and only on a row the write locates by publisher document: one
+  // keyed by its docket would be inserted again under the new spelling.
+  const identityCaseNumber =
+    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
+      ? reparsed.legacyCaseNumber
+      : reparsed.result.caseNumber;
+  // A null-id row may adopt a publisher document id only when the adapter
+  // explicitly declares that exact id; a row holding an id never gets another.
+  const adoptedSourceDocumentId =
+    row.sourceDocumentId === null &&
+    reparsed.adoptedSourceDocumentId !== undefined &&
+    reparsed.adoptedSourceDocumentId === reparsed.result.sourceDocumentId
+      ? reparsed.adoptedSourceDocumentId
+      : null;
+  const { heldDecisionAttachment, languageIdentity } =
+    await resolveSourceContract(sourceId);
+  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
+    caseNumber: identityCaseNumber,
+    country: reparsed.result.country,
+    language: reparsed.result.language,
+    sourceDocumentId:
+      adoptedSourceDocumentId !== null
+        ? null
+        : (reparsed.result.sourceDocumentId ?? null),
+  });
+  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
+  if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
+    return {
+      type: "rejected" as const,
+      report: {
+        ...base,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        detail: `selected ${JSON.stringify(selectedIdentity)}, regenerated ${JSON.stringify(regeneratedIdentity)}`,
+      },
+    };
+  }
+  // Dry-run preview reuses the writer's own conflict query so preview and
+  // write give the same answer; a write checks inside its binding transaction.
+  if (sourceLease === null && adoptedSourceDocumentId !== null) {
+    const ownerDecisionId = await scopedDb(
+      async (tx) =>
+        await findConflictingSourceDocumentOwnerTx(tx, {
+          sourceId,
+          sourceDocumentId: adoptedSourceDocumentId,
+          decisionId: row.id,
+        }),
+    );
+    if (ownerDecisionId !== null) {
+      return {
+        type: "rejected" as const,
+        report: {
+          ...base,
+          outcome: REPLAY_ROW_OUTCOME.REJECTED,
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+          detail: `source document id ${adoptedSourceDocumentId} is already held by ${ownerDecisionId}`,
+        },
+      };
+    }
+  }
+  return {
+    type: "matched" as const,
+    heldDecisionAttachment,
+    languageIdentity,
+  };
+};
+
 const replayRow = async ({
   resolveSourceContract,
   metadataUrlSchema,
@@ -3574,30 +3663,19 @@ const replayRow = async ({
     return plainTextRefusalResult(row, plainTextOutcome.error);
   }
 
-  // A legacy spelling the adapter vouched for stands in for the regenerated
-  // docket, and only on a row the write locates by publisher document: one
-  // keyed by its docket would be inserted again under the new spelling.
-  const identityCaseNumber =
-    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
-      ? reparsed.legacyCaseNumber
-      : reparsed.result.caseNumber;
-  const { heldDecisionAttachment, languageIdentity } =
-    await resolveSourceContract(sourceId);
-  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
-    caseNumber: identityCaseNumber,
-    country: reparsed.result.country,
-    language: reparsed.result.language,
-    sourceDocumentId: reparsed.result.sourceDocumentId ?? null,
+  const identityCheck = await verifyReplayRowIdentity({
+    base,
+    reparsed,
+    resolveSourceContract,
+    row,
+    scopedDb,
+    sourceId,
+    sourceLease,
   });
-  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
-  if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
-    return Result.ok({
-      ...base,
-      outcome: REPLAY_ROW_OUTCOME.REJECTED,
-      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
-      detail: `selected ${JSON.stringify(selectedIdentity)}, regenerated ${JSON.stringify(regeneratedIdentity)}`,
-    });
+  if (identityCheck.type === "rejected") {
+    return Result.ok(identityCheck.report);
   }
+  const { heldDecisionAttachment, languageIdentity } = identityCheck;
 
   // Only a dry run previews, and only when its caller asked: a write, and
   // the inspection that precedes one, pay for no reading beyond the first
@@ -3795,7 +3873,7 @@ const rowAfterWrite = ({
 }: {
   row: Omit<ReplayRowReport, "outcome">;
   claim: ReplayWriteClaim;
-  disposition: ProcessResult;
+  disposition: StoredProcessResult;
 }): ReplayRowReport => {
   switch (disposition.status) {
     case PROCESS_DECISION_STATUS.COMPLETE:
@@ -3866,6 +3944,17 @@ const rowAfterWrite = ({
         REPLAY_ROW_OUTCOME.RETRYABLE,
         disposition.reason,
       );
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return {
+        ...withoutCitationVerdict(
+          row,
+          REPLAY_ROW_OUTCOME.REJECTED,
+          disposition.ownerDecisionId === undefined
+            ? `source document id ${disposition.sourceDocumentId} is already held by another decision`
+            : `source document id ${disposition.sourceDocumentId} is already held by ${disposition.ownerDecisionId}`,
+        ),
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      };
     default:
       disposition satisfies never;
       return panic("Unhandled replay write disposition");

@@ -5,6 +5,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   notInArray,
   or,
   sql,
@@ -1219,7 +1220,66 @@ export const DECISION_IDENTITY_OUTCOME = {
    * this one writes nothing.
    */
   ABSORBED: "absorbed",
+  /**
+   * A stored row with no publisher id cannot adopt an id already held or
+   * claimed by another decision of its source.
+   */
+  IDENTITY_CONFLICT: "identity-conflict",
 } as const;
+
+/**
+ * Whether another decision of `sourceId` already holds or claims
+ * `sourceDocumentId`, either on `case_law_decisions` or via a
+ * `case_law_decision_source_identities` reservation (resolved through
+ * aliases to its canonical owner).
+ */
+export const findConflictingSourceDocumentOwnerTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    sourceDocumentId,
+    decisionId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    sourceDocumentId: string;
+    decisionId: SafeId<"caseLawDecision">;
+  },
+): Promise<SafeId<"caseLawDecision"> | null> => {
+  const heldByRow = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        ne(caseLawDecisions.id, decisionId),
+      ),
+    )
+    .limit(1);
+  const rowOwner = heldByRow.at(0)?.id;
+  if (rowOwner !== undefined) {
+    return rowOwner;
+  }
+  const heldByClaim = await tx
+    .select({
+      decisionId: canonicalDecisionIdSql(
+        caseLawDecisionSourceIdentities.decisionId,
+      ),
+    })
+    .from(caseLawDecisionSourceIdentities)
+    .where(
+      and(
+        eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+        eq(caseLawDecisionSourceIdentities.sourceDocumentId, sourceDocumentId),
+        ne(
+          canonicalDecisionIdSql(caseLawDecisionSourceIdentities.decisionId),
+          decisionId,
+        ),
+      ),
+    )
+    .limit(1);
+  return heldByClaim.at(0)?.decisionId ?? null;
+};
 
 type ObservedDocument = {
   sourceId: SafeId<"caseLawSource">;
@@ -1374,6 +1434,71 @@ const claimedDecisionIdsOf = (
  * A row removed or changed after the read that matched it is answered as
  * `EXISTING_ROW_CHANGED`; `resolveDecisionIdentityTx` then resolves again.
  */
+const conflictingStoredAdoptionTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    storedDecisionId,
+    sourceDocumentId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    storedDecisionId: SafeId<"caseLawDecision"> | undefined;
+    sourceDocumentId: string | undefined;
+  },
+) => {
+  if (storedDecisionId === undefined || sourceDocumentId === undefined) {
+    return null;
+  }
+  const storedRow = await findIdentityRowTx(tx, {
+    matchedBy: "id",
+    id: storedDecisionId,
+  });
+  if (storedRow.type !== "found" || storedRow.row.sourceDocumentId !== null) {
+    return null;
+  }
+  const ownerDecisionId = await findConflictingSourceDocumentOwnerTx(tx, {
+    sourceId,
+    sourceDocumentId,
+    decisionId: storedDecisionId,
+  });
+  return ownerDecisionId === null
+    ? null
+    : ({
+        type: DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT,
+        ownerDecisionId,
+        sourceDocumentId,
+      } as const);
+};
+
+const bindCanonicalSourceDocumentIdTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    existing,
+    persistedSourceDocumentId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    existing: IdentityRow;
+    persistedSourceDocumentId: string | undefined;
+  },
+) => {
+  const binding = replayWrite(caseLawDecisions, {
+    sourceDocumentId: persistedSourceDocumentId,
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
+  // audit: skip — background identity repair for public case-law data
+  await tx
+    .update(caseLawDecisions)
+    .set(binding.set)
+    .where(
+      and(
+        binding.setWhere,
+        eq(caseLawDecisions.id, existing.id),
+        eq(caseLawDecisions.sourceId, sourceId),
+      ),
+    );
+};
+
 const resolveDecisionIdentityOnceTx = async (
   tx: Transaction,
   {
@@ -1390,6 +1515,15 @@ const resolveDecisionIdentityOnceTx = async (
   }: ResolveDecisionIdentityOptions,
 ) => {
   await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
+
+  const conflict = await conflictingStoredAdoptionTx(tx, {
+    sourceId,
+    storedDecisionId,
+    sourceDocumentId: observed.sourceDocumentId,
+  });
+  if (conflict !== null) {
+    return conflict;
+  }
 
   // One row per candidate at most (the identity key is unique), and
   // `observeDecision` caps the candidates: overflow is a broken invariant.
@@ -1508,21 +1642,11 @@ const resolveDecisionIdentityOnceTx = async (
     // Bind a newly learned canonical identity before any partial or
     // tombstone fast return. An inverse fallback observation never replaces
     // a previously bound canonical ID; the registry resolves it instead.
-    const binding = replayWrite(caseLawDecisions, {
-      sourceDocumentId: persistedSourceDocumentId,
-      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    await bindCanonicalSourceDocumentIdTx(tx, {
+      sourceId,
+      existing,
+      persistedSourceDocumentId,
     });
-    // audit: skip — background identity repair for public case-law data
-    await tx
-      .update(caseLawDecisions)
-      .set(binding.set)
-      .where(
-        and(
-          binding.setWhere,
-          eq(caseLawDecisions.id, existing.id),
-          eq(caseLawDecisions.sourceId, sourceId),
-        ),
-      );
   }
 
   const identitiesToReserve = [...exactSourceIdentityCandidates];

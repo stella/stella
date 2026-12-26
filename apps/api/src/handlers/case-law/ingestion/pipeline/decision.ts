@@ -7,6 +7,7 @@ import {
   READ_OUTCOME_METADATA_KEY,
 } from "@stll/case-law-ingestion-core/read-outcome";
 
+import { CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CITATION_ARRIVAL_DRAIN_OWNER,
@@ -66,7 +67,10 @@ import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type {
+  ProcessResult,
+  StoredProcessResult,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import {
@@ -117,6 +121,7 @@ import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 /** Complete without a write: the decision was taken down or struck off. */
 const COMPLETE_TAKEN_DOWN = {
@@ -645,16 +650,42 @@ const resolveAttemptIdentity = async (
   DecisionIdentity | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep }
 > => {
   const proposedDecisionId = createSafeId<"caseLawDecision">();
-  const identity = await scopedDb(
-    async (tx) =>
-      await resolveDecisionIdentityTx(tx, {
-        ...observation,
-        sourceId,
-        statedEcliIdentity,
-        proposedDecisionId,
-        storedDecisionId: provenanceDecisionId(inputProvenance),
-      }),
-  );
+  const resolved = await Result.tryPromise({
+    try: async () =>
+      await scopedDb(
+        async (tx) =>
+          await resolveDecisionIdentityTx(tx, {
+            ...observation,
+            sourceId,
+            statedEcliIdentity,
+            proposedDecisionId,
+            storedDecisionId: provenanceDecisionId(inputProvenance),
+          }),
+      ),
+    catch: (cause: unknown) => cause,
+  });
+  if (resolved.isErr()) {
+    if (
+      inputProvenance.type === "stored" &&
+      observation.observed.sourceDocumentId !== undefined &&
+      isPgConstraintError(
+        resolved.error,
+        PG_ERROR.UNIQUE_VIOLATION,
+        CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
+      )
+    ) {
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step: {
+          status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+          inserted: false,
+          sourceDocumentId: observation.observed.sourceDocumentId,
+        },
+      };
+    }
+    throw resolved.error;
+  }
+  const identity = resolved.value;
   switch (identity.type) {
     case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
       return {
@@ -672,6 +703,16 @@ const resolveAttemptIdentity = async (
       return {
         type: SETTLED_BEFORE_WRITE,
         step: absorbedStep(inputProvenance),
+      };
+    case DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT:
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step: {
+          status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+          inserted: false,
+          sourceDocumentId: identity.sourceDocumentId,
+          ownerDecisionId: identity.ownerDecisionId,
+        },
       };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
@@ -1111,7 +1152,7 @@ const parkUnstatedCourt = async (
  */
 const processDecisionAttempt = async (
   options: ProcessDecisionAttemptOptions,
-): Promise<Result<ProcessResult, unknown>> => {
+): Promise<Result<StoredProcessResult, unknown>> => {
   options.signal?.throwIfAborted();
   if (options.adapterKey === ADAPTER_KEYS.CZ_ISIR) {
     const proceeding = czIsirProceedingFromMetadata(options.input.metadata);
@@ -1171,6 +1212,7 @@ const processDecisionAttempt = async (
   switch (step.status) {
     case PROCESS_DECISION_STATUS.COMPLETE:
     case PROCESS_DECISION_STATUS.RETRYABLE:
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
       return Result.ok(step);
     case FOREIGN_OWNER:
       if (
@@ -1214,7 +1256,7 @@ const processDecisionFromInput = async (
   resolveSourceContract: SourceContractResolver = createSourceContractResolver(
     options.scopedDb,
   ),
-): Promise<Result<ProcessResult, unknown>> => {
+): Promise<Result<StoredProcessResult, unknown>> => {
   const {
     adapterKey,
     metadataUrlSchema,
@@ -1272,16 +1314,28 @@ const processDecisionFromInput = async (
   return attempted;
 };
 
+const expectNonStoredProcessResult = (
+  outcome: Result<StoredProcessResult, unknown>,
+): Result<ProcessResult, unknown> =>
+  outcome.map((value) => {
+    if (value.status === PROCESS_DECISION_STATUS.IDENTITY_CONFLICT) {
+      return panic("Identity conflict is only returned for stored provenance");
+    }
+    return value;
+  });
+
 export const processDecision = async (
   options: ProcessDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
-  await processDecisionFromInput(
-    {
-      ...options,
-      inputProvenance: { type: "observation" },
-    },
-    resolveSourceContract,
+  expectNonStoredProcessResult(
+    await processDecisionFromInput(
+      {
+        ...options,
+        inputProvenance: { type: "observation" },
+      },
+      resolveSourceContract,
+    ),
   );
 
 type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
@@ -1293,7 +1347,7 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
 export const processStoredDecision = async (
   { sourceRawS3Key, decisionId, ...options }: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
-): Promise<Result<ProcessResult, unknown>> =>
+): Promise<Result<StoredProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
@@ -1313,11 +1367,13 @@ export const processRecoveredDecision = async (
   },
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
-  await processDecisionFromInput(
-    {
-      ...options,
-      refresh: DECISION_REFRESH.ALWAYS,
-      inputProvenance: { type: "recovery", fence },
-    },
-    resolveSourceContract,
+  expectNonStoredProcessResult(
+    await processDecisionFromInput(
+      {
+        ...options,
+        refresh: DECISION_REFRESH.ALWAYS,
+        inputProvenance: { type: "recovery", fence },
+      },
+      resolveSourceContract,
+    ),
   );

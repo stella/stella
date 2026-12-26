@@ -17,6 +17,7 @@
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 // parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
+// parser-output-unchanged: [cz-ns] stored-raw replay reads the held universal id from stored document URLs when the id column is empty; crawl output and rows holding an id are unchanged.
 import { panic, Result } from "better-result";
 
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
@@ -1166,14 +1167,22 @@ const reparseStoredRaw = (
   if (listed !== null) {
     return reparseFromListedRow({ stored, raw, listed });
   }
-  if (stored.sourceDocumentId === null) {
+  const held = czNsHeldUnid(stored);
+  if (held.type === "unnamed") {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
       detail: "missing source document id",
     };
   }
-  if (!CZ_NS_DOCUMENT_ID_PATTERN.test(stored.sourceDocumentId)) {
+  if (held.type === "contradictory") {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      detail: held.detail,
+    };
+  }
+  if (!CZ_NS_DOCUMENT_ID_PATTERN.test(held.unid)) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
@@ -1199,7 +1208,7 @@ const reparseStoredRaw = (
   }
   const result = buildCzNsDecisionFromPages({
     row: {
-      unid: stored.sourceDocumentId,
+      unid: held.unid,
       caseNumber: stored.caseNumber,
       additionalCaseNumbers:
         additionalCaseNumbers.type === "valid"
@@ -1226,6 +1235,9 @@ const reparseStoredRaw = (
       sourceRaw: raw,
       sourceRawContentType: stored.contentType ?? undefined,
     },
+    ...(stored.sourceDocumentId === null
+      ? { adoptedSourceDocumentId: result.sourceDocumentId }
+      : {}),
   };
 };
 

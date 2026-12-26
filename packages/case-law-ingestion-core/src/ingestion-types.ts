@@ -1301,6 +1301,13 @@ export type StoredRawReparseOutcome =
        * must match exactly.
        */
       legacyCaseNumber?: string | undefined;
+      /**
+       * The publisher document id adopted for a stored row whose own
+       * `sourceDocumentId` column is null, read from the row's stored fields
+       * (such as its document URL). Absent, `sourceDocumentId` must match the
+       * stored row exactly.
+       */
+      adoptedSourceDocumentId?: string | undefined;
     }
   /**
    * The payload is a supplement to another decision. A replay does not write

@@ -441,10 +441,19 @@ const recomposeHolder = async ({
                       : "the rebuild failed",
                 };
               }
-              if (written.value.status !== PROCESS_DECISION_STATUS.COMPLETE) {
+              if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
                 return {
                   type: "withheld",
                   reason: `retryable: ${written.value.reason}`,
+                };
+              }
+              if (
+                written.value.status ===
+                PROCESS_DECISION_STATUS.IDENTITY_CONFLICT
+              ) {
+                return {
+                  type: "withheld",
+                  reason: `identity-conflict: ${written.value.sourceDocumentId}`,
                 };
               }
               // A write can complete without landing (a newer observation owns
