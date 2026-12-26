@@ -524,6 +524,7 @@ export type StructuralApiRefusalCode =
   | "matter_cannot_store_documents"
   | "max_tokens"
   | "mcp_authorization_approval_required"
+  | "mcp_connection_not_found"
   | "mcp_oauth_binding_invalid"
   | "mcp_oauth_client_auth_unsupported"
   | "mcp_oauth_client_metadata_rejected"

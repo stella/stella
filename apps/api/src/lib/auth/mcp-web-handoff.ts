@@ -143,23 +143,29 @@ const liveGrant = (database: Pick<HandoffDatabase, "select">) =>
     )
     .innerJoin(organization, eq(organization.id, member.organizationId));
 
-export const createWebHandoffService = ({
-  db,
-  budget,
-  now = () => new Date(),
-  textEnabled,
-  enabled,
-}: HandoffServiceOptions) => {
-  const consumeBudget = async (
-    key: string,
-    limit: { max: number; windowMs: number },
-  ) => {
+const createBudgetConsumer =
+  (budget: HandoffBudgetContext) =>
+  async (key: string, limit: { max: number; windowMs: number }) => {
     const counterKey = `mcp-web-handoff:${sha256Hex(key)}`;
     const counter = await budget.increment(counterKey, limit.windowMs);
     await budget.complete(counterKey);
     return counter.count <= limit.max;
   };
-  const mint = async (
+
+type HandoffMintOptions = Omit<HandoffServiceOptions, "db"> & {
+  db: Pick<HandoffDatabase, "transaction">;
+};
+
+/** Makes sign-in links; it needs no more of the database than a transaction. */
+export const createWebHandoffMint = ({
+  db,
+  budget,
+  now = () => new Date(),
+  textEnabled,
+  enabled,
+}: HandoffMintOptions) => {
+  const consumeBudget = createBudgetConsumer(budget);
+  return async (
     ctx: WebHandoffMintContext,
     paths: readonly string[],
     kind: HandoffKind,
@@ -242,7 +248,16 @@ export const createWebHandoffService = ({
       return code;
     });
   };
+};
 
+export const createWebHandoffService = ({
+  db,
+  budget,
+  now = () => new Date(),
+  textEnabled,
+  enabled,
+}: HandoffServiceOptions) => {
+  const consumeBudget = createBudgetConsumer(budget);
   const listSessionClients = async (userId: SafeId<"user">) => {
     const result = await Result.tryPromise({
       try: async () =>
@@ -291,7 +306,7 @@ export const createWebHandoffService = ({
     }
   };
   return {
-    mint,
+    mint: createWebHandoffMint({ db, budget, now, textEnabled, enabled }),
     listSessionClients,
     isEnabled: enabled,
     ...createHandoffRedemption({

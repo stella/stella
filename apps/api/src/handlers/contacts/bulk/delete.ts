@@ -30,9 +30,7 @@ import {
   lockLegalHoldOrganization,
 } from "@/api/lib/workspaces/legal-holds/holds";
 
-export { CONTACT_BULK_DELETE_LIMIT } from "@stll/api-contract";
-
-export const bulkDeleteContactsBodySchema = v.strictObject({
+const bulkDeleteContactsBodySchema = v.strictObject({
   contactIds: v.pipe(
     v.array(resourceIdSchema("contact")),
     v.minLength(1),

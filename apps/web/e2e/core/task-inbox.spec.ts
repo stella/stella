@@ -1,4 +1,5 @@
 import { CORE_WORKFLOW } from "../core/workflows";
+import { answered } from "../helpers/answered";
 import {
   API_REQUEST_TIMEOUT_MS,
   apiGet,
@@ -160,9 +161,14 @@ test(
 
       // The colleague completes the task from the inbox.
       await statusTrigger.click(ready);
-      await colleaguePage
-        .getByRole("option", { name: "Done", exact: true })
-        .click(ready);
+      await answered(
+        colleaguePage,
+        { ...ready, method: "PATCH", path: `/v1/tasks/${matter.id}` },
+        async () =>
+          await colleaguePage
+            .getByRole("option", { name: "Done", exact: true })
+            .click(ready),
+      );
       await expect(
         colleaguePane.getByRole("combobox").filter({ hasText: "Done" }).first(),
       ).toBeVisible(ready);
@@ -174,10 +180,20 @@ test(
         upcoming.getByRole("button", { name: TASK_NAME, exact: true }),
       ).toHaveCount(0);
 
-      await colleaguePage.reload({ waitUntil: "commit" });
+      const openWork = await answered(
+        colleaguePage,
+        { ...ready, method: "POST", path: "/v1/entity-views/query-window" },
+        async () => await colleaguePage.reload({ waitUntil: "commit" }),
+      );
+      expect(
+        await openWork.text(),
+        "the inbox is read without the finished task",
+      ).not.toContain(createdTask.entityId);
       await expect(colleaguePage.getByRole("tab").first()).toBeVisible(ready);
+      // The side panel keeps the task open across the reload, so only the
+      // inbox itself is asked.
       await expect(
-        colleaguePage.getByText(TASK_NAME, { exact: true }),
+        colleaguePage.getByRole("main").getByText(TASK_NAME, { exact: true }),
       ).toHaveCount(0);
 
       const finalOwner = await readTask(request);

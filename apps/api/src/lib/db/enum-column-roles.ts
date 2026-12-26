@@ -776,6 +776,9 @@ export const ENUM_COLUMN_ROLES = {
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
   },
+  owed_work: {
+    kind: ATTRIBUTE,
+  },
   pdf_hidden_text_checks: {
     entity_feature_gate: ATTRIBUTE,
     not_checked_reason: ATTRIBUTE,
