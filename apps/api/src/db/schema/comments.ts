@@ -7,7 +7,7 @@ import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
 } from "../entity-feature-gate-columns";
-import { chatMessages } from "./chat";
+import { chatMessages, chatThreads } from "./chat";
 import {
   commentAuthorPolicies,
   commentMentionAuthorPolicies,
@@ -30,6 +30,9 @@ import { entities } from "./entities";
  * written out as `@Name`, so it reads the same in an export or an API answer;
  * `comment_mentions` says whom each one names.
  *
+ * A comment in a chat belongs to the thread and points at the message it is
+ * on: when a retry or an edit removes that message, the comment stays.
+ *
  * A comment on a chat message is for people: it is no part of the message, and
  * nothing that builds model context reads this table.
  */
@@ -46,9 +49,12 @@ export const comments = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id"),
     /** The task or list item the comment is on; deleted with it. */
     entityId: safeUuid<"entity">("entity_id"),
-    /** The chat thread of the message the comment is on. */
+    /** The chat thread the comment is in; deleted with it. */
     threadId: safeUuid<"chatThread">("thread_id"),
-    /** The chat message the comment is on; deleted with it. */
+    /**
+     * The chat message the comment is on, named when it is written; null once
+     * a retry or an edit has removed that message.
+     */
     messageId: safeUuid<"chatMessage">("message_id"),
     /** What the author wrote, as plain text. */
     body: p.varchar({ length: COMMENT_BODY_MAX_LENGTH }).notNull(),
@@ -78,14 +84,23 @@ export const comments = p.pgTable(
       .onDelete("cascade"),
     p
       .foreignKey({
+        name: "comments_thread_fk",
+        columns: [table.threadId],
+        foreignColumns: [chatThreads.id],
+      })
+      .onDelete("cascade"),
+    // The migration clears `message_id` alone, `ON DELETE SET NULL
+    // ("message_id")`: a column list drizzle cannot declare.
+    p
+      .foreignKey({
         name: "comments_message_fk",
         columns: [table.messageId, table.threadId],
         foreignColumns: [chatMessages.id, chatMessages.threadId],
       })
-      .onDelete("cascade"),
+      .onDelete("set null"),
     p.check(
       "comments_parent_check",
-      sql`(${table.workspaceId} IS NOT NULL AND ${table.entityId} IS NOT NULL AND ${table.threadId} IS NULL AND ${table.messageId} IS NULL) OR (${table.workspaceId} IS NULL AND ${table.entityId} IS NULL AND ${table.threadId} IS NOT NULL AND ${table.messageId} IS NOT NULL)`,
+      sql`(${table.workspaceId} IS NOT NULL AND ${table.entityId} IS NOT NULL AND ${table.threadId} IS NULL AND ${table.messageId} IS NULL) OR (${table.workspaceId} IS NULL AND ${table.entityId} IS NULL AND ${table.threadId} IS NOT NULL)`,
     ),
     p
       .index("comments_entity_id_idx")

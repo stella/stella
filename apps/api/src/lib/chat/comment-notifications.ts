@@ -140,30 +140,35 @@ export const chatCommentMentionWork = defineOwedWork(
 
 /**
  * Whom a comment in a chat concerns without naming them: the chat's owner and
- * those who commented on the same message before. Whoever it names is told of
- * the mention instead, and its author never.
+ * those who commented on the same message before; the owner alone once that
+ * message is gone. Whoever it names is told of the mention instead, and its
+ * author never.
  */
 export const readChatCommentAudience = async (
   db: Pick<SchedulerDb, "select" | "selectDistinct">,
   { commentId, organizationId }: CommentScope,
 ) => {
   const comment = await readChatComment(db, { commentId, organizationId });
-  if (comment === null || comment.messageId === null) {
+  if (comment === null) {
     return null;
   }
   const { actorId, messageId, ownerId, threadId } = comment;
   const earlier = alias(comments, "earlier");
-  const commented = db
-    .select({ userId: earlier.authorId })
-    .from(earlier)
-    .where(
-      and(
-        eq(earlier.messageId, messageId),
-        eq(earlier.threadId, threadId),
-        isNotNull(earlier.authorId),
-        sql`(${earlier.createdAt}, ${earlier.id}) < (select b.created_at, b.id from ${comments} b where b.id = ${commentId})`,
-      ),
-    );
+  const concerned =
+    messageId === null
+      ? eq(member.userId, ownerId)
+      : // sql-perf-allow: bounded by one thread and the organization membership limit
+        sql`(${member.userId} = ${ownerId} OR ${member.userId} IN (${db
+          .select({ userId: earlier.authorId })
+          .from(earlier)
+          .where(
+            and(
+              eq(earlier.messageId, messageId),
+              eq(earlier.threadId, threadId),
+              isNotNull(earlier.authorId),
+              sql`(${earlier.createdAt}, ${earlier.id}) < (select b.created_at, b.id from ${comments} b where b.id = ${commentId})`,
+            ),
+          )}))`;
   const named = db
     .select({ userId: commentMentions.userId })
     .from(commentMentions)
@@ -179,8 +184,7 @@ export const readChatCommentAudience = async (
         readersOf(organizationId, threadId),
         ne(member.userId, actorId),
         notInArray(member.userId, named),
-        // sql-perf-allow: bounded by one thread and the organization membership limit
-        sql`(${member.userId} = ${ownerId} OR ${member.userId} IN (${commented}))`,
+        concerned,
       ),
     );
   return {

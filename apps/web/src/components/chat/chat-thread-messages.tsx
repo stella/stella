@@ -1,4 +1,12 @@
-import { createContext, memo, use, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  memo,
+  use,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
@@ -295,6 +303,7 @@ import {
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
+  EarlierVersionComments,
   MessageCommentButton,
   MessageComments,
 } from "@/features/chat/comments/thread-comments";
@@ -1091,6 +1100,9 @@ export const ChatThreadMessages = ({
               header={turn.type === "user" ? turn.header : undefined}
               body={turn.body}
             >
+              {turn.type === "user" && (
+                <EarlierVersionComments afterMessageId={turn.header.id} />
+              )}
               {turnConsult && first && (
                 <ChatRenderErrorBoundary
                   fallback={<MessageRenderFallback message={first} />}
@@ -1105,17 +1117,22 @@ export const ChatThreadMessages = ({
                 </ChatRenderErrorBoundary>
               )}
               {turn.body.map(({ message, index }) => {
-                if (
-                  turnConsult &&
+                const shownAsConsult =
+                  turnConsult !== undefined &&
                   message === first &&
-                  message.role === "activity"
-                ) {
-                  return null;
-                }
-                return renderMessageNode(
-                  message,
-                  index,
-                  message === first ? turnConsult : undefined,
+                  message.role === "activity";
+                return (
+                  <Fragment
+                    key={chatMessageRowKey(activitySession, message.id)}
+                  >
+                    {!shownAsConsult &&
+                      renderMessageNode(
+                        message,
+                        index,
+                        message === first ? turnConsult : undefined,
+                      )}
+                    <EarlierVersionComments afterMessageId={message.id} />
+                  </Fragment>
                 );
               })}
             </TurnSkills>,

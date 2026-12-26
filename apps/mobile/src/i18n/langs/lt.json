@@ -56,6 +56,7 @@
     "attachmentUploading": "Įkeliama…",
     "comments": {
       "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
       "mentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
       "messageGone": "Šios žinutės pokalbyje nebėra.",
       "notSharedYet": "Dar nebendrinama",

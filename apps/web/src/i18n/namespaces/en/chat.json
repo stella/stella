@@ -280,6 +280,7 @@
     "commandsSection": "Commands",
     "comments": {
       "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
       "notSharedYet": "Not shared yet",
       "onlyPeople": "Only people see this.",
       "shareAndComment": "Share to view and comment",

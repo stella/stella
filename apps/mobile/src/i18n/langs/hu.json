@@ -56,6 +56,7 @@
     "attachmentUploading": "Feltöltés…",
     "comments": {
       "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
+      "earlierVersion": "Megjegyzések a válasz egy korábbi verziójához",
       "mentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
       "messageGone": "Ez az üzenet már nincs a csevegésben.",
       "notSharedYet": "Még nincs megosztva",

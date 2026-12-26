@@ -8,7 +8,7 @@ import { useFormatter, useTranslations } from "use-intl";
 
 import {
   sharedByComment,
-  threadCommentsByMessage,
+  threadCommentPlaces,
 } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
@@ -38,9 +38,13 @@ import type { ThreadComment, ThreadPerson } from "@/state/thread-comments";
 
 type ThreadPeopleLoad = Promise<Result<ThreadPerson[], ApiError>>;
 
+/** The chat as loaded: a comment further up waits for its page. */
+type LoadedMessages = { hasOlder: boolean; messageIds: readonly string[] };
+
 type ThreadComments = {
   canComment: boolean;
   comments: Promise<Result<ThreadComment[], ApiError>>;
+  loaded: LoadedMessages;
   /** The message whose box is open, if any. */
   openOn: string | null;
   people: ThreadPeopleLoad;
@@ -55,6 +59,7 @@ type ThreadComments = {
 const ThreadCommentsContext = createContext<ThreadComments | null>(null);
 
 type ThreadCommentsProviderProps = PropsWithChildren<{
+  loaded: LoadedMessages;
   sought: string | undefined;
   source: AccessTokenSource;
   /** Whether the server holds the chat yet; until then it has no comments. */
@@ -159,38 +164,14 @@ const MessageConversation = ({
   thread: ThreadComments;
 }) => {
   const t = useTranslations();
-  const loaded = use(thread.comments);
-  const explain = useCommentRefusalText();
-  const comments =
-    (Result.isOk(loaded)
-      ? threadCommentsByMessage(loaded.value).get(messageId)
-      : undefined) ?? [];
+  const comments = useCommentPlaces(thread)?.onMessage.get(messageId) ?? [];
   const open = thread.openOn === messageId;
   if (comments.length === 0 && !open) {
     return null;
   }
-  const { people, reload, source, threadId } = thread;
   return (
-    <View
-      accessibilityLabel={t("tasks.comments.title")}
-      className="border-border bg-card gap-1 rounded-xl border px-3 py-2"
-    >
-      {comments.map((comment) => (
-        <View
-          className={comment.id === thread.sought ? "bg-accent rounded-lg" : ""}
-          key={comment.id}
-        >
-          <CommentRow
-            comment={comment}
-            comments={{ fetch, path: threadCommentsPath(threadId), source }}
-            explain={explain}
-            onChanged={reload}
-            // An edit shares nothing, so it names only who can open the chat.
-            offers={({ readsThread }) => (readsThread ? {} : null)}
-            people={people}
-          />
-        </View>
-      ))}
+    <CommentSection>
+      <CommentList comments={comments} thread={thread} />
       {open ? (
         <Suspense fallback={<Loader />}>
           <NewThreadComment messageId={messageId} thread={thread} />
@@ -208,7 +189,96 @@ const MessageConversation = ({
           <Text variant="caption">{t("chat.comments.reply")}</Text>
         </Button>
       ) : null}
+    </CommentSection>
+  );
+};
+
+/** Where each comment stands; null while they could not be read. */
+const useCommentPlaces = ({ comments, loaded }: ThreadComments) => {
+  const read = use(comments);
+  return Result.isOk(read) ? threadCommentPlaces(read.value, loaded) : null;
+};
+
+const CommentSection = ({ children }: PropsWithChildren) => {
+  const t = useTranslations("tasks");
+  return (
+    <View
+      accessibilityLabel={t("comments.title")}
+      className="border-border bg-card gap-1 rounded-xl border px-3 py-2"
+    >
+      {children}
     </View>
+  );
+};
+
+const CommentList = ({
+  comments,
+  thread: { people, reload, sought, source, threadId },
+}: {
+  comments: readonly ThreadComment[];
+  thread: ThreadComments;
+}) => {
+  const explain = useCommentRefusalText();
+  return comments.map((comment) => (
+    <View
+      className={comment.id === sought ? "bg-accent rounded-lg" : ""}
+      key={comment.id}
+    >
+      <CommentRow
+        comment={comment}
+        comments={{ fetch, path: threadCommentsPath(threadId), source }}
+        explain={explain}
+        onChanged={reload}
+        // An edit shares nothing, so it names only who can open the chat.
+        offers={({ readsThread }) => (readsThread ? {} : null)}
+        people={people}
+      />
+    </View>
+  ));
+};
+
+type EarlierVersionCommentsProps = {
+  /** The message they stand after; without it, those at the chat's end. */
+  afterMessageId?: string;
+};
+
+/**
+ * What people said about an answer that a retry or an edit has replaced, right
+ * after the last message kept before it. Its authors still edit and delete; a
+ * new comment goes on a message.
+ */
+export const EarlierVersionComments = ({
+  afterMessageId,
+}: EarlierVersionCommentsProps) => {
+  const thread = use(ThreadCommentsContext);
+  return thread === null ? null : (
+    <Suspense fallback={null}>
+      <EarlierVersionConversation
+        afterMessageId={afterMessageId}
+        thread={thread}
+      />
+    </Suspense>
+  );
+};
+
+const EarlierVersionConversation = ({
+  afterMessageId,
+  thread,
+}: {
+  afterMessageId: string | undefined;
+  thread: ThreadComments;
+}) => {
+  const t = useTranslations("chat.comments");
+  const places = useCommentPlaces(thread);
+  const comments =
+    (afterMessageId === undefined
+      ? places?.atEnd
+      : places?.afterMessage.get(afterMessageId)) ?? [];
+  return comments.length === 0 ? null : (
+    <CommentSection>
+      <Text variant="caption">{t("earlierVersion")}</Text>
+      <CommentList comments={comments} thread={thread} />
+    </CommentSection>
   );
 };
 
@@ -304,12 +374,14 @@ const useCommentRefusalText = () => {
   };
 };
 
-/** At the chat's end: that its comments are loading, or did not load. */
+/** At the chat's end: that its comments are loading, or did not load, and
+ *  those with no other place left. */
 export const ThreadCommentsStatus = () => {
   const thread = use(ThreadCommentsContext);
   return thread === null ? null : (
     <Suspense fallback={<Loader />}>
       <CommentsFailure thread={thread} />
+      <EarlierVersionConversation afterMessageId={undefined} thread={thread} />
     </Suspense>
   );
 };
@@ -336,11 +408,10 @@ const CommentsFailure = ({ thread }: { thread: ThreadComments }) => {
 };
 
 type SoughtCommentProps = {
-  hasOlder: boolean;
   loadOlder: () => void;
-  messageIds: readonly string[];
   older: "failed" | "idle" | "loading";
-  reveal: (messageId: string) => void;
+  /** Brings a message into view; null, the end of the chat. */
+  reveal: (messageId: string | null) => void;
 };
 
 /**
@@ -354,6 +425,7 @@ export const SoughtComment = (props: SoughtCommentProps) => {
       <SoughtMessage
         {...props}
         comments={thread.comments}
+        loaded={thread.loaded}
         sought={thread.sought}
       />
     </Suspense>
@@ -362,23 +434,26 @@ export const SoughtComment = (props: SoughtCommentProps) => {
 
 const SoughtMessage = ({
   comments,
-  hasOlder,
+  loaded: { hasOlder, messageIds },
   loadOlder,
-  messageIds,
   older,
   reveal,
   sought,
 }: SoughtCommentProps & {
   comments: ThreadComments["comments"];
+  loaded: LoadedMessages;
   sought: string;
 }) => {
-  const loaded = use(comments);
-  const messageId = Result.isOk(loaded)
-    ? loaded.value.find(({ id }) => id === sought)?.messageId
+  const read = use(comments);
+  const comment = Result.isOk(read)
+    ? read.value.find(({ id }) => id === sought)
     : undefined;
-  const target = messageId ?? null;
-  const shown = target !== null && messageIds.includes(target);
-  const missing = target !== null && !shown && hasOlder && older === "idle";
+  const at = comment?.messageId ?? comment?.afterMessageId ?? null;
+  const above = at !== null && !messageIds.includes(at);
+  const missing = above && hasOlder && older === "idle";
+  const shown = comment !== undefined && !(above && hasOlder);
+  // A place that is not in the chat at all leaves the comment at its end.
+  const target = above ? null : at;
   const readOlder = useLatestCallback(loadOlder);
   const show = useLatestCallback(reveal);
   useExternalSyncEffect(() => {
@@ -388,7 +463,7 @@ const SoughtMessage = ({
     // The page that lands changes `messageIds`, which asks again.
   }, [missing, messageIds.length, readOlder]);
   useExternalSyncEffect(() => {
-    if (shown && target !== null) {
+    if (shown) {
       show(target);
     }
   }, [show, shown, target]);

@@ -56,6 +56,7 @@
     "attachmentUploading": "Envoi…",
     "comments": {
       "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
       "mentionNotReader": "Seules les personnes qui peuvent déjà ouvrir cette conversation peuvent être mentionnées. Retirez le nom, puis réessayez.",
       "messageGone": "Ce message n’est plus dans la conversation.",
       "notSharedYet": "Pas encore partagé",

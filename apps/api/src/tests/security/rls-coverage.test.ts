@@ -362,6 +362,18 @@ const isWorkspacePolicyExpression = (expr: string) =>
   expr.includes(WORKSPACE_ACCESS_VIEW_NAME) &&
   !expr.includes("stella_workspace_is_authorized");
 
+const MATTER_OR_THREAD_TABLES = ["comments", "comment_mentions"];
+
+/** A row in a chat: read as its thread is, or (mentions) as its comment is. */
+const isThreadRowPolicyExpression = (table: string, expr: string) =>
+  expr.includes("workspace_id IS NULL") &&
+  (table === "comment_mentions"
+    ? expr.includes("c.id = comment_mentions.comment_id") &&
+      expr.includes("c.workspace_id IS NULL")
+    : expr.includes("ct.id = comments.thread_id") &&
+      expr.includes("chat_thread_shares") &&
+      expr.includes(SETTING_ORGANIZATION_ID));
+
 /** A row without a matter: the organization's, or (lines) its table's. */
 const isUnownedRowPolicyExpression = (table: string, expr: string) =>
   expr.includes("workspace_id IS NULL") &&
@@ -795,6 +807,8 @@ describe("policy coverage", () => {
     // card's lines pass with their table. The dedicated assertion below
     // checks both halves.
     ...MATTER_OR_ORGANIZATION_TABLES,
+    // Rows of a matter, or of a chat thread; asserted on their own below.
+    ...MATTER_OR_THREAD_TABLES,
   ]);
   const APPEND_ONLY = new Set([
     "audit_logs",
@@ -1099,6 +1113,35 @@ describe("policy coverage", () => {
               !isUnownedRowPolicyExpression(table, expr),
           ),
         ).toEqual([]);
+      }
+    }
+  });
+
+  test("comment tables admit a row without a matter only through its chat", async () => {
+    const policies = await fetchStellaPolicies(testDb);
+    for (const table of MATTER_OR_THREAD_TABLES) {
+      const own = policies.filter((p) => p.table_name === table);
+      for (const pol of own.filter((p) => !p.permissive)) {
+        expect(restrictivePolicyViolation(pol)).toBeUndefined();
+      }
+      for (const command of ["r", "a", "w", "d"]) {
+        const expressions = own
+          .filter((p) => p.permissive && p.command === command)
+          .map((p) => (command === "a" ? p.check_expr : p.using_expr) ?? "");
+        const [inChat, others] = [
+          expressions.filter((expr) =>
+            isThreadRowPolicyExpression(table, expr),
+          ),
+          expressions.filter(
+            (expr) => !isThreadRowPolicyExpression(table, expr),
+          ),
+        ];
+        expect(inChat).toHaveLength(1);
+        expect(others.length).toBeGreaterThan(0);
+        expect(others.every(isWorkspacePolicyExpression)).toBe(true);
+        if (table === "comments" && command === "a") {
+          expect(inChat.at(0)).toContain("message_id IS NOT NULL");
+        }
       }
     }
   });

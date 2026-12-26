@@ -56,6 +56,7 @@
     "attachmentUploading": "Augšupielādē…",
     "comments": {
       "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
       "mentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
       "messageGone": "Šī ziņojuma tērzēšanā vairs nav.",
       "notSharedYet": "Vēl nav kopīgots",

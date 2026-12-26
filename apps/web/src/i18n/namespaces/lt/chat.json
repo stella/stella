@@ -280,6 +280,7 @@
     "commandsSection": "Komandos",
     "comments": {
       "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
       "notSharedYet": "Dar nebendrinama",
       "onlyPeople": "Tai mato tik žmonės.",
       "shareAndComment": "Bendrinti peržiūrai ir komentuoti",

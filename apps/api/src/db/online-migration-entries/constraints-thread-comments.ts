@@ -6,6 +6,7 @@ export default {
   lifecycle: "pending",
   type: "constraints",
   values: [
+    { tableName: "comments", constraintName: "comments_thread_fk" },
     { tableName: "comments", constraintName: "comments_message_fk" },
     { tableName: "comments", constraintName: "comments_parent_check" },
     {

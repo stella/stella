@@ -395,6 +395,7 @@ import {
   hasPersistedGeneratedDocumentActiveDraftContext,
 } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { announceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import {
@@ -2022,6 +2023,14 @@ const acceptIncomingTurn = async ({
         );
       }
       ({ execution: turnExecution, superseded } = accepted.value);
+      if (deleteMessageIdsBeforeLatest.length > 0) {
+        // People's comments on them stay, and stand elsewhere now.
+        announceChatCommentsChange({
+          organizationId,
+          threadId: body.threadId,
+          userId,
+        });
+      }
     }
     if (
       turnAcceptance !== undefined &&

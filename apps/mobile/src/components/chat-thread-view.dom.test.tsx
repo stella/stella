@@ -152,8 +152,12 @@ const { createRoot } = await import("react-dom/client");
 const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider, useChanged } = await import("@/components/changes");
 const { ChatThreadView } = await import("@/components/chat-thread-view");
-const { MessageComments, ThreadCommentsProvider, ThreadCommentsStatus } =
-  await import("@/components/thread-comments");
+const {
+  EarlierVersionComments,
+  MessageComments,
+  ThreadCommentsProvider,
+  ThreadCommentsStatus,
+} = await import("@/components/thread-comments");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 
@@ -275,9 +279,14 @@ test("a chat's comments stand at their own message, and a failed read says so un
     });
     return null;
   };
-  const comment = (id: string, messageId: string, body: string) => ({
+  const comment = (
+    id: string,
+    { after = null, on = null }: { after?: string | null; on?: string | null },
+    body: string,
+  ) => ({
     id,
-    messageId,
+    messageId: on,
+    afterMessageId: after,
     authorId: "user-2",
     authorImage: null,
     authorName: "Eva Nova",
@@ -293,8 +302,10 @@ test("a chat's comments stand at their own message, and a failed read says so un
       return readable && pathname === `/v1/chat/threads/${THREAD_ID}/comments`
         ? Response.json({
             items: [
-              comment("c1", "answer-1", "Check the date"),
-              comment("c2", "answer-2", "Looks right"),
+              comment("c1", { on: "answer-1" }, "Check the date"),
+              comment("c2", { on: "answer-2" }, "Looks right"),
+              comment("c3", { after: "answer-3" }, "Too short"),
+              comment("c4", {}, "Which court?"),
             ],
             nextCursor: null,
           })
@@ -315,6 +326,7 @@ test("a chat's comments stand at their own message, and a failed read says so un
         <ChangesProvider>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <ThreadCommentsProvider
+              loaded={{ hasOlder: false, messageIds: ["answer-1", "answer-3"] }}
               sought={undefined}
               source={testSource()}
               stored
@@ -323,6 +335,7 @@ test("a chat's comments stand at their own message, and a failed read says so un
               {["answer-1", "answer-3"].map((id) => (
                 <section data-message={id} key={id}>
                   <MessageComments messageId={id} />
+                  <EarlierVersionComments afterMessageId={id} />
                 </section>
               ))}
               <ThreadCommentsStatus />
@@ -346,6 +359,13 @@ test("a chat's comments stand at their own message, and a failed read says so un
   expect(at("answer-1").textContent).toContain("Check the date");
   // A message nobody commented on says nothing, and a comment on a message
   // that is not loaded stands nowhere else.
-  expect(at("answer-3").textContent).toBe("");
+  expect(at("answer-3").textContent).not.toContain("Check the date");
   expect(container.textContent).not.toContain("Looks right");
+  // One whose answer was replaced stays where the chat was cut, or at its end.
+  expect(at("answer-3").textContent).toContain(
+    messages.chat.comments.earlierVersion,
+  );
+  expect(at("answer-3").textContent).toContain("Too short");
+  expect(at("answer-1").textContent).not.toContain("Which court?");
+  expect(container.textContent).toContain("Which court?");
 });

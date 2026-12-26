@@ -14,6 +14,7 @@ const READERS = [
   "handlers/chat/comments/add.ts",
   "handlers/chat/comments/delete.ts",
   "handlers/chat/comments/list.ts",
+  "handlers/chat/comments/places.ts",
   "handlers/chat/comments/shared.ts",
   "handlers/chat/comments/update.ts",
   "handlers/tasks/comments/create.ts",

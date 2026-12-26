@@ -30,13 +30,18 @@ const { ActionRow } = await import("@stll/ui/action-row");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { documentOfParts } =
   await import("@/components/comments/comment-document.logic");
-const { MessageCommentButton, MessageComments, ThreadCommentsProvider } =
-  await import("./thread-comments");
+const {
+  EarlierVersionComments,
+  MessageCommentButton,
+  MessageComments,
+  ThreadCommentsProvider,
+} = await import("./thread-comments");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
 const THREAD = "00000000-0000-7000-8000-00000000f002";
 const ANSWER = "00000000-0000-7000-8000-00000000f003";
 const OLDER_ANSWER = "00000000-0000-7000-8000-00000000f004";
+const QUESTION = "00000000-0000-7000-8000-00000000f005";
 const USER = "00000000-0000-7000-8000-0000000000ff";
 const CHAT = `/v1/chat/threads/${THREAD}`;
 
@@ -62,6 +67,7 @@ const stored = {
   mentions: [{ userId: "eva", start: 4, end: 13 }],
   mine: true,
   messageId: ANSWER,
+  afterMessageId: null,
 };
 
 const person = (userId: string, name: string, readsThread: boolean) => ({
@@ -131,7 +137,7 @@ const show = (
           >
             <ThreadCommentsProvider
               loaded={{
-                messageIds: [ANSWER],
+                messageIds: [QUESTION, ANSWER],
                 hasOlder,
                 isLoadingOlder: false,
                 loadOlder,
@@ -141,6 +147,9 @@ const show = (
               stored
               threadId={THREAD}
             >
+              <div data-testid="question">
+                <EarlierVersionComments afterMessageId={QUESTION} />
+              </div>
               <div data-testid="answer">
                 <ActionRow density="default">
                   <MessageCommentButton messageId={ANSWER} />
@@ -210,8 +219,10 @@ const openBox = async () => {
 
 test("a comment stands at its message, and says nothing where there is none", async () => {
   show(
-    chatServer([stored, { ...stored, id: OLDER_ANSWER, messageId: null }])
-      .answer,
+    chatServer([
+      stored,
+      { ...stored, id: OLDER_ANSWER, messageId: OLDER_ANSWER },
+    ]).answer,
   );
   await waitFor(() =>
     expect(screen.getByTestId("answer").textContent).toContain("Eva Nova"),
@@ -306,5 +317,40 @@ test("a link to a comment brings in the page its message is on, and marks the co
       document.querySelector("[data-chat-comment-sought]")?.textContent,
     ).toContain("Eva Nova"),
   );
+  expect(asked).toBe(1);
+});
+
+test("comments on a replaced answer stay where the chat was cut, their author's to change, with no reply", async () => {
+  const kept = { ...stored, messageId: null, afterMessageId: QUESTION };
+  show(chatServer([kept]).answer, { sought: stored.id });
+  await screen.findByText(messages.chat.comments.earlierVersion);
+  const at = screen.getByTestId("question");
+  expect(at.textContent).toContain("Eva Nova");
+  expect(at.querySelector("[data-chat-comment-sought]")?.textContent).toContain(
+    "Eva Nova",
+  );
+  expect(at.querySelector("[role=textbox]")).toBeNull();
+  await button(messages.legalReader.annotations.editComment);
+  await button(messages.common.deleteComment);
+});
+
+test("where the cut is not in the chat, comments on a replaced answer stand at its end, and a link finds them there", async () => {
+  let asked = 0;
+  const kept = { ...stored, messageId: null, afterMessageId: OLDER_ANSWER };
+  const loadOlder = () => {
+    asked += 1;
+  };
+  const shown = { sought: stored.id, loadOlder };
+  // The page further up may hold the place, so it comes first.
+  show(chatServer([kept]).answer, { ...shown, hasOlder: true });
+  await waitFor(() => expect(asked).toBe(1));
+  expect(screen.queryByText(messages.chat.comments.earlierVersion)).toBeNull();
+  cleanup();
+  show(chatServer([kept]).answer, shown);
+  await screen.findByText(messages.chat.comments.earlierVersion);
+  expect(screen.getByTestId("question").textContent).toBe("");
+  expect(
+    document.querySelector("[data-chat-comment-sought]")?.textContent,
+  ).toContain("Eva Nova");
   expect(asked).toBe(1);
 });

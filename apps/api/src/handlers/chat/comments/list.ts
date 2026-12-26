@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { comments } from "@/api/db/schema";
+import { withThreadCommentPlaces } from "@/api/handlers/chat/comments/places";
 import { requireReadableThreadOnTx } from "@/api/handlers/chat/comments/shared";
 import { threadParams } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -23,7 +24,8 @@ const config = {
 
 /**
  * People's comments in a chat the caller can open, oldest first, each with
- * the message it is on. A read of its own, so no reader of the chat's messages
+ * the message it is on, or where its conversation was cut once that message is
+ * gone. A read of its own, so no reader of the chat's messages
  * ever carries one.
  */
 const listThreadComments = createSafeRootHandler(
@@ -35,15 +37,18 @@ const listThreadComments = createSafeRootHandler(
           organizationId: session.activeOrganizationId,
           userId: user.id,
         });
-        return thread.isErr()
-          ? Result.err(thread.error)
-          : Result.ok(
-              await readCommentPage(tx, {
-                of: sql`${comments.threadId} = ${threadId}`,
-                cursor: query.cursor,
-                viewerId: user.id,
-              }),
-            );
+        if (thread.isErr()) {
+          return Result.err(thread.error);
+        }
+        const { items, nextCursor } = await readCommentPage(tx, {
+          of: sql`${comments.threadId} = ${threadId}`,
+          cursor: query.cursor,
+          viewerId: user.id,
+        });
+        return Result.ok({
+          items: await withThreadCommentPlaces(tx, items),
+          nextCursor,
+        });
       }),
     );
     return Result.ok(page);

@@ -162,6 +162,14 @@ export const seedChatThreadSharesScaling = async (
       authorId: people.owner,
       body: "Check the date.",
     },
+    // Its answer was replaced since.
+    {
+      id: createSafeId<"comment">(),
+      threadId,
+      messageId: null,
+      authorId: people.owner,
+      body: "Too short.",
+    },
     ...otherThreadIds.map((id, index) => ({
       id: createSafeId<"comment">(),
       threadId: id,

@@ -280,6 +280,7 @@
     "commandsSection": "الأوامر",
     "comments": {
       "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "earlierVersion": "تعليقات على نسخة سابقة من الإجابة",
       "notSharedYet": "لم تتم المشاركة بعد",
       "onlyPeople": "يراها الأشخاص فقط.",
       "shareAndComment": "مشاركة للعرض والتعليق",

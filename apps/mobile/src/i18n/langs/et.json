@@ -56,6 +56,7 @@
     "attachmentUploading": "Üleslaadimine…",
     "comments": {
       "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
       "mentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
       "messageGone": "Seda sõnumit vestluses enam pole.",
       "notSharedYet": "Pole veel jagatud",

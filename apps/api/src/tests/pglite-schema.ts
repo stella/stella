@@ -2880,6 +2880,29 @@ export const installPgliteSharepointPolicyFence = async (
   }
 };
 
+/**
+ * Give the comment's message key its `ON DELETE SET NULL ("message_id")`:
+ * schema push has no column list, and would clear the thread too.
+ */
+export const installPgliteCommentMessageKey = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const key =
+    readMigrationStatements(
+      nodePath.join(
+        DRIZZLE_DIR,
+        "20261226110000_thread_comments",
+        "migration.sql",
+      ),
+    ).find((statement) =>
+      statement.includes('ADD CONSTRAINT "comments_message_fk"'),
+    ) ?? panic("Expected the comment message key");
+  await db.execute(
+    sql.raw('ALTER TABLE "comments" DROP CONSTRAINT "comments_message_fk"'),
+  );
+  await db.execute(sql.raw(key));
+};
+
 /** Install the chat thread share inviter guard that schema push omits. */
 export const installPgliteChatThreadShareInviter = async (
   db: PgliteSchemaDb,

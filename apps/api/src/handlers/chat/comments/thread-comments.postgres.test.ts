@@ -373,7 +373,7 @@ const read = async (fixture: Fixture, person: Person, thread: Thread) => {
             items: v.array(
               v.object({
                 body: v.string(),
-                messageId: v.string(),
+                messageId: v.nullable(v.string()),
                 mine: v.boolean(),
               }),
             ),
@@ -863,6 +863,10 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
           body: "Bez rodiče",
         }),
       ).toBe(true);
+      // Written on a message, though it may outlive it.
+      expect(await insert("owner", { ...row, id: id(), messageId: null })).toBe(
+        true,
+      );
       expect(await insert("owner", { ...row, id: id() })).toBe(false);
     });
   });
@@ -924,32 +928,91 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
     });
   });
 
-  test("a deleted message or chat takes its comments and mentions along", async () => {
+  test("a comment outlives the message it is on, with its mentions and its news, and goes with the chat", async () => {
     await withFixture(async (fixture) => {
       const thread = await seedThread(fixture, { workspaceId: null });
       const left = async () => ({
-        comments: (await stateOf(fixture, thread)).comments.length,
+        comments: await fixture.db
+          .select({ messageId: comments.messageId })
+          .from(comments)
+          .where(eq(comments.threadId, thread.threadId)),
         mentions: (
           await fixture.db
             .select({ id: commentMentions.id })
             .from(commentMentions)
             .where(eq(commentMentions.userId, fixture.people.bystander))
         ).length,
+        filed: await filed(fixture),
       });
-      const named = naming(fixture, "bystander", ["bystander"]);
-      written(await write(fixture, "owner", thread, named));
-      expect(await left()).toEqual({ comments: 1, mentions: 1 });
-      await fixture.db
-        .delete(chatMessages)
-        .where(eq(chatMessages.id, thread.answerId));
-      expect(await left()).toEqual({ comments: 0, mentions: 0 });
+      written(
+        await write(
+          fixture,
+          "owner",
+          thread,
+          naming(fixture, "bystander", ["bystander"]),
+        ),
+      );
+      await runOwed(fixture);
+      const commentId = written(
+        await write(fixture, "bystander", thread, plain("Krátké")),
+      );
+      // As a retry and an edit remove it: on the sender's own connection.
+      const removed = await safeDbOf(
+        fixture,
+        "owner",
+      )(async (tx) => {
+        await tx
+          .delete(chatMessages)
+          .where(eq(chatMessages.id, thread.answerId));
+      });
+      expect(removed.isOk()).toBe(true);
+      // News still owed when the message went reaches the owner.
+      await runOwed(fixture);
+      const kept = {
+        comments: [{ messageId: null }, { messageId: null }],
+        mentions: 1,
+        filed: ["bystander:mention", "owner:chat_comment"],
+      };
+      expect(await left()).toEqual(kept);
+      expect(await inbox(fixture, "bystander")).toEqual(["mention"]);
 
-      const second = await seedThread(fixture, { workspaceId: null });
-      written(await write(fixture, "owner", second, named));
+      const listed = await call(
+        listThreadComments,
+        fixture,
+        "bystander",
+        "/v1/chat/threads/:threadId/comments",
+        { params: { threadId: thread.threadId }, query: {} },
+      );
+      expect(listed.value).toMatchObject({
+        items: [
+          { messageId: null, afterMessageId: thread.questionId },
+          { messageId: null, afterMessageId: thread.questionId },
+        ],
+      });
+
+      // Its author still changes it; nobody answers a message that is gone.
+      const at = { params: { threadId: thread.threadId, commentId } };
+      const path = "/v1/chat/threads/:threadId/comments/:commentId";
+      expect(
+        await call(updateThreadComment, fixture, "bystander", path, {
+          ...at,
+          body: { body: "Příliš krátké", mentions: [] },
+        }),
+      ).toMatchObject({ status: 200 });
+      expect(
+        codeOf(await write(fixture, "bystander", thread, plain("A teď?"))),
+      ).toEqual({ status: 404, code: "chat_message_not_found" });
+      expect(
+        await call(deleteThreadComment, fixture, "bystander", path, at),
+      ).toMatchObject({ status: 200 });
+      expect(await read(fixture, "owner", thread)).toEqual([
+        "Podívej se, @Radek Šindelář.",
+      ]);
+
       await fixture.db
         .delete(chatThreads)
-        .where(eq(chatThreads.id, second.threadId));
-      expect(await left()).toEqual({ comments: 0, mentions: 0 });
+        .where(eq(chatThreads.id, thread.threadId));
+      expect(await left()).toEqual({ comments: [], mentions: 0, filed: [] });
     });
   });
 

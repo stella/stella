@@ -17,6 +17,8 @@ import {
 const threadCommentSchema = v.object({
   ...writtenCommentEntries,
   messageId: v.nullable(v.string()),
+  /** Once that message is replaced: the last one kept before it. */
+  afterMessageId: v.nullable(v.string()),
 });
 export type ThreadComment = v.InferOutput<typeof threadCommentSchema>;
 

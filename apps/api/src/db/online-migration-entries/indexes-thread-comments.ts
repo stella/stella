@@ -1,7 +1,7 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-// A thread's comments in order, and what the foreign key reads when a message
-// is deleted.
+// A thread's comments in order, and what the foreign keys read when a thread or
+// a message is deleted.
 export default {
   id: "indexes-thread-comments",
   introducedBy: "20261226110000_thread_comments",

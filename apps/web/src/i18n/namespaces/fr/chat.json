@@ -280,6 +280,7 @@
     "commandsSection": "Commandes",
     "comments": {
       "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
       "notSharedYet": "Pas encore partagé",
       "onlyPeople": "Seules des personnes voient ceci.",
       "shareAndComment": "Partager en lecture et commenter",

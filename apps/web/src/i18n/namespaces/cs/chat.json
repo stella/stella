@@ -280,6 +280,7 @@
     "commandsSection": "Příkazy",
     "comments": {
       "cannotOpenYet": "{names}: zatím bez přístupu k tomuto chatu.",
+      "earlierVersion": "Komentáře ke starší verzi odpovědi",
       "notSharedYet": "Zatím nesdíleno",
       "onlyPeople": "Vidí jen lidé.",
       "shareAndComment": "Sdílet ke čtení a okomentovat",

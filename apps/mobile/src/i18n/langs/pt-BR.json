@@ -56,6 +56,7 @@
     "attachmentUploading": "Enviando…",
     "comments": {
       "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
+      "earlierVersion": "Comentários sobre uma versão anterior da resposta",
       "mentionNotReader": "Só é possível mencionar quem já consegue abrir este chat. Remova o nome e tente novamente.",
       "messageGone": "Esta mensagem não está mais no chat.",
       "notSharedYet": "Ainda não compartilhado",

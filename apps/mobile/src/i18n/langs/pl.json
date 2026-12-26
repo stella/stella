@@ -56,6 +56,7 @@
     "attachmentUploading": "Przesyłanie…",
     "comments": {
       "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
       "mentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
       "messageGone": "Tej wiadomości nie ma już w czacie.",
       "notSharedYet": "Jeszcze nie udostępniono",

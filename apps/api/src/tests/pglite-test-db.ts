@@ -84,6 +84,7 @@ import {
   installPgliteCitationDoctrineRls,
   installPgliteCitationIdentifierMatchKey,
   installPgliteClientContactsRead,
+  installPgliteCommentMessageKey,
   installPgliteConflictCheckRoutines,
   installPgliteCorpusChangeLog,
   installPgliteCorpusIndexGenerationRetire,
@@ -1143,6 +1144,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteSyntheticMembershipTrigger(db);
   await installPgliteSharepointPolicyFence(db);
   await installPgliteChatThreadShareInviter(db);
+  await installPgliteCommentMessageKey(db);
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);

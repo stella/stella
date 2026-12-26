@@ -56,6 +56,7 @@
     "attachmentUploading": "جارٍ الرفع…",
     "comments": {
       "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "earlierVersion": "تعليقات على نسخة سابقة من الإجابة",
       "mentionNotReader": "لا يمكن ذكر إلا من يستطيع فتح هذه الدردشة بالفعل. أزل الاسم وحاول مرة أخرى.",
       "messageGone": "لم تعد هذه الرسالة موجودة في الدردشة.",
       "notSharedYet": "لم تتم المشاركة بعد",

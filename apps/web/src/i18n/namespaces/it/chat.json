@@ -280,6 +280,7 @@
     "commandsSection": "Comandi",
     "comments": {
       "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "earlierVersion": "Commenti su una versione precedente della risposta",
       "notSharedYet": "Non ancora condivisa",
       "onlyPeople": "Lo vedono solo le persone.",
       "shareAndComment": "Condividi in lettura e commenta",

@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -10,11 +14,13 @@ import {
   chatThreads,
   commentMentions,
   comments,
+  notifications,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createMockTextAdapter } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { withThreadCommentPlaces } from "@/api/handlers/chat/comments/places";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -120,6 +126,7 @@ const seedCommentedThread = async () => {
       body: `@Alice ${SAID_BETWEEN_PEOPLE}`,
       messageId,
       threadId,
+      createdAt: new Date(Date.UTC(2026, 10, 2, 8, 31, index)),
     });
     await testDb.insert(commentMentions).values({
       id: createSafeId<"commentMention">(),
@@ -132,11 +139,8 @@ const seedCommentedThread = async () => {
   return { threadId, messageIds };
 };
 
-test("no model is given a comment, not for an answer, a summary, a recap or a memory", async () => {
-  const {
-    messageIds: [first, last],
-    threadId,
-  } = await seedCommentedThread();
+/** A harness whose `given` holds what each model call was given. */
+const createListeningHarness = () => {
   const given: string[] = [];
   const harness = createApprovalHarness({
     ids,
@@ -168,6 +172,15 @@ test("no model is given a comment, not for an answer, a summary, a recap or a me
       },
     }),
   });
+  return { given, harness };
+};
+
+test("no model is given a comment, not for an answer, a summary, a recap or a memory", async () => {
+  const {
+    messageIds: [first, last],
+    threadId,
+  } = await seedCommentedThread();
+  const { given, harness } = createListeningHarness();
   queries.length = 0;
   try {
     for (const turn of [1, 2]) {
@@ -246,4 +259,95 @@ test("no model is given a comment, not for an answer, a summary, a recap or a me
     .where(eq(comments.threadId, threadId));
   expect(kept).toHaveLength(2);
   expect(JSON.stringify(kept)).toContain(SAID_BETWEEN_PEOPLE);
+});
+
+test("a retry and an edit keep what people said about the answer they replace, and give it to no model", async () => {
+  const {
+    messageIds: [question],
+    threadId,
+  } = await seedCommentedThread();
+  if (question === undefined) {
+    panic("The chat was seeded with a question");
+  }
+  const { given, harness } = createListeningHarness();
+  const placed = async () =>
+    await scopedDb(
+      async (tx) =>
+        await withThreadCommentPlaces(
+          tx,
+          await tx
+            .select({ id: comments.id, messageId: comments.messageId })
+            .from(comments)
+            .where(eq(comments.threadId, threadId))
+            .orderBy(asc(comments.createdAt))
+            .limit(10),
+        ),
+    );
+  const told = await placed();
+  const onAnswer = told.at(1)?.id ?? panic("The answer has a comment");
+  await testDb.insert(notifications).values({
+    commentId: onAnswer,
+    entityId: threadId,
+    entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+    idempotencyKey: `comment:${onAnswer}`,
+    kind: NOTIFICATION_KIND.CHAT_COMMENT,
+    metadata: { actorName: "Alice" },
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+  });
+  const kept = async () => ({
+    places: await placed(),
+    mentions: (
+      await testDb
+        .select({ id: commentMentions.id })
+        .from(commentMentions)
+        .innerJoin(comments, eq(comments.id, commentMentions.commentId))
+        .where(eq(comments.threadId, threadId))
+    ).length,
+    notifications: (
+      await testDb
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(eq(notifications.commentId, onAnswer))
+    ).length,
+  });
+  const onQuestion = told.at(0)?.id ?? panic("The question has a comment");
+  const cut = {
+    places: [
+      { id: onQuestion, messageId: question, afterMessageId: null },
+      { id: onAnswer, messageId: null, afterMessageId: question },
+    ],
+    mentions: 2,
+    notifications: 1,
+  };
+  try {
+    for (const rewrite of [{ regenerates: true }, { edits: true }]) {
+      const response = await harness.sendUnchecked(
+        harness.sendContext({
+          ...rewrite,
+          message: {
+            id: question,
+            role: "user",
+            parts: [{ type: "text", content: "Jaká je promlčecí lhůta?" }],
+          },
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+      );
+      expect(response).toBeInstanceOf(Response);
+      if (!(response instanceof Response)) {
+        return;
+      }
+      expect(await response.text()).toContain("RUN_FINISHED");
+      expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
+      expect(await kept()).toEqual(cut);
+    }
+  } finally {
+    await harness.close();
+  }
+  expect(given.length).toBeGreaterThan(0);
+  expect(given.join("\n")).not.toContain(SAID_BETWEEN_PEOPLE);
+
+  await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+  expect(await kept()).toEqual({ places: [], mentions: 0, notifications: 0 });
 });

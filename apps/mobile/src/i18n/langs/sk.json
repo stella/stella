@@ -56,6 +56,7 @@
     "attachmentUploading": "Nahrávam…",
     "comments": {
       "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
+      "earlierVersion": "Komentáre k staršej verzii odpovede",
       "mentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
       "messageGone": "Táto správa už v chate nie je.",
       "notSharedYet": "Zatiaľ nezdieľané",

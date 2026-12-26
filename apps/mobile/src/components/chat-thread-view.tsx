@@ -58,6 +58,7 @@ import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import {
+  EarlierVersionComments,
   SoughtComment,
   ThreadCommentsProvider,
   ThreadCommentsStatus,
@@ -465,24 +466,54 @@ const shownBeside = (
         entry.id !== live?.replaces),
   );
 
+/** Every message on screen: the live turn shows its own question. */
+const messageIdsOf = (
+  shown: readonly ChatEntry[],
+  live: LiveTurn | null,
+): string[] => {
+  const question = live?.question;
+  const ids = shown.map(({ id }) => id);
+  return question === undefined ? ids : [...ids, question.id];
+};
+
+/** Brings a message into view, or with none the end of the chat. */
+const revealMessage = (
+  list: ReadingAnchoredListHandle | null,
+  live: LiveTurn | null,
+  messageId: string | null,
+): void => {
+  // The live turn, with its question, is below every row.
+  if (messageId === null || messageId === live?.question?.id) {
+    list?.scrollToStart();
+  } else {
+    list?.scrollToRow(messageId);
+  }
+};
+
 type ThreadEntryProps = {
   entry: ChatEntry;
   onLongPress: (() => void) | undefined;
   onRetry: (() => void) | undefined;
 };
 
-/** A message, followed by the drafts it wrote, each opening its pages. */
+/** A message, then the drafts it wrote, each opening its pages, and what was
+ *  said about an answer replaced after it. */
 const ThreadEntry = ({ entry, onLongPress, onRetry }: ThreadEntryProps) => {
   const message = (
     <ChatMessage entry={entry} onLongPress={onLongPress} onRetry={onRetry} />
   );
-  return entry.drafts.length === 0 ? (
-    message
-  ) : (
-    <View style={styles.live}>
-      {message}
-      <ChatDraftDocuments drafts={entry.drafts} />
-    </View>
+  return (
+    <>
+      {entry.drafts.length === 0 ? (
+        message
+      ) : (
+        <View style={styles.live}>
+          {message}
+          <ChatDraftDocuments drafts={entry.drafts} />
+        </View>
+      )}
+      <EarlierVersionComments afterMessageId={entry.id} />
+    </>
   );
 };
 
@@ -715,6 +746,10 @@ const ThreadMessages = ({
 
   return (
     <ThreadCommentsProvider
+      loaded={{
+        hasOlder: cursor !== null,
+        messageIds: messageIdsOf(shown, live),
+      }}
       sought={soughtCommentId}
       source={source}
       stored={stored}
@@ -732,12 +767,10 @@ const ThreadMessages = ({
         />
         <View style={styles.listFrame}>
           <SoughtComment
-            hasOlder={cursor !== null}
             loadOlder={readOlderPage}
-            messageIds={shown.map(({ id }) => id)}
             older={older}
             reveal={(messageId) => {
-              listHandle.current?.scrollToRow(messageId);
+              revealMessage(listHandle.current, live, messageId);
             }}
           />
           <ReadingAnchoredList
@@ -1252,10 +1285,13 @@ const LiveTurnView = ({
   return (
     <View style={styles.live}>
       {turn.question === undefined ? null : (
-        <ChatMessage
-          entry={namedOwn(turn.question, self)}
-          uploading={uploading}
-        />
+        <>
+          <ChatMessage
+            entry={namedOwn(turn.question, self)}
+            uploading={uploading}
+          />
+          <EarlierVersionComments afterMessageId={turn.question.id} />
+        </>
       )}
       {/* A run that retries before it writes anything still says so. */}
       {answer.blocks.length === 0 &&

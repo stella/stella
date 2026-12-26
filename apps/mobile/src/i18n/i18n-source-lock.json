@@ -46,6 +46,7 @@
   "chat.attachmentReading": "Preparing…",
   "chat.attachmentUploading": "Uploading…",
   "chat.comments.cannotOpenYet": "{names} can’t open this chat yet.",
+  "chat.comments.earlierVersion": "Comments on an earlier version of the answer",
   "chat.comments.mentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
   "chat.comments.messageGone": "This message is no longer in the chat.",
   "chat.comments.notSharedYet": "Not shared yet",

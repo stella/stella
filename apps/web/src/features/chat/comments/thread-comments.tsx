@@ -7,9 +7,12 @@ import { useTranslations } from "use-intl";
 
 import {
   sharedByComment,
-  threadCommentsByMessage,
+  threadCommentPlaces,
 } from "@stll/api-contract/comments";
-import type { CommentContent } from "@stll/api-contract/comments";
+import type {
+  CommentContent,
+  ThreadCommentPlaces,
+} from "@stll/api-contract/comments";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { MessageSquareIcon } from "@stll/ui/icons";
@@ -38,11 +41,11 @@ import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type ThreadComments = {
-  byMessage: ReadonlyMap<string, readonly ThreadComment[]>;
   canComment: boolean;
   /** The message whose box is open, if any. */
   openOn: string | null;
   setOpenOn: (messageId: string | null) => void;
+  places: ThreadCommentPlaces<ThreadComment>;
   /** The comment the page was opened at. */
   sought: string | null;
   threadId: string;
@@ -88,8 +91,10 @@ export const ThreadCommentsProvider = ({
   useQueryViewError(view, "ThreadComments:query");
   const comments = view.type === "items" ? view.items : [];
 
-  // A comment on a message further up brings its page of the chat in.
-  const soughtOn = comments.find(({ id }) => id === sought)?.messageId ?? null;
+  // A comment further up brings its page of the chat in.
+  const soughtComment = comments.find(({ id }) => id === sought);
+  const soughtOn =
+    soughtComment?.messageId ?? soughtComment?.afterMessageId ?? null;
   const missing =
     soughtOn !== null &&
     !loaded.messageIds.includes(soughtOn) &&
@@ -103,18 +108,22 @@ export const ThreadCommentsProvider = ({
     }
   }, [missing, loadOlder]);
 
+  const places = threadCommentPlaces(comments, loaded);
+  const thread: ThreadComments = {
+    canComment,
+    openOn,
+    places,
+    setOpenOn,
+    sought: sought ?? null,
+    threadId,
+  };
+
   return (
-    <ThreadCommentsContext
-      value={{
-        byMessage: threadCommentsByMessage(comments),
-        canComment,
-        openOn,
-        setOpenOn,
-        sought: sought ?? null,
-        threadId,
-      }}
-    >
+    <ThreadCommentsContext value={thread}>
       {children}
+      {places.atEnd.length > 0 && (
+        <EarlierVersionConversation comments={places.atEnd} thread={thread} />
+      )}
       {view.type === "error" && (
         <div className="px-4" data-chat-copy-exclude>
           <QueryViewFeedback
@@ -149,7 +158,7 @@ export const MessageCommentButton = ({ messageId }: { messageId: string }) => {
 /** What people said about one message, with the box to answer in. */
 export const MessageComments = ({ messageId }: { messageId: string }) => {
   const thread = use(ThreadCommentsContext);
-  const comments = thread?.byMessage.get(messageId) ?? [];
+  const comments = thread?.places.onMessage.get(messageId) ?? [];
   if (
     thread === null ||
     (comments.length === 0 && thread.openOn !== messageId)
@@ -165,21 +174,49 @@ export const MessageComments = ({ messageId }: { messageId: string }) => {
   );
 };
 
-const MessageConversation = ({
+/**
+ * What people said about an answer that a retry or an edit has replaced, right
+ * after the last message kept before it.
+ */
+export const EarlierVersionComments = ({
+  afterMessageId,
+}: {
+  afterMessageId: string;
+}) => {
+  const thread = use(ThreadCommentsContext);
+  const comments = thread?.places.afterMessage.get(afterMessageId);
+  return thread === null || comments === undefined ? null : (
+    <EarlierVersionConversation comments={comments} thread={thread} />
+  );
+};
+
+/** Its authors still edit and delete; a new comment goes on a message. */
+const EarlierVersionConversation = ({
   comments,
-  messageId,
   thread,
 }: {
   comments: readonly ThreadComment[];
-  messageId: string;
   thread: ThreadComments;
 }) => {
   const t = useTranslations();
-  const { threadId } = thread;
+  const { readers } = useThreadPeople(thread);
+  return (
+    <CommentSection>
+      <p className="text-muted-foreground px-3 pt-1 text-xs">
+        {t("chat.comments.earlierVersion")}
+      </p>
+      <CommentList comments={comments} people={readers} thread={thread} />
+    </CommentSection>
+  );
+};
+
+/** Whom an edit can name, and whom a new comment can. */
+const useThreadPeople = ({ canComment, threadId }: ThreadComments) => {
+  const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const people = useQuery({
     ...threadPeopleOptions({ activeOrganizationId, threadId, userId }),
-    enabled: thread.canComment,
+    enabled: canComment,
   });
   const peopleView = queryView(people);
   useQueryViewError(peopleView, "ThreadComments:people-query");
@@ -204,8 +241,15 @@ const MessageConversation = ({
           },
         }
       : peopleView;
-  const update = useUpdateThreadComment(threadId);
-  const remove = useDeleteThreadComment(threadId);
+  return {
+    everyone,
+    readerIds: new Set(reading.map((person) => person.userId)),
+    readers,
+  };
+};
+
+const CommentSection = ({ children }: { children: ReactNode }) => {
+  const t = useTranslations();
   return (
     <section
       aria-label={t("folio.comments.visibility")}
@@ -213,24 +257,54 @@ const MessageConversation = ({
       data-chat-copy-exclude
       data-chat-message-comments
     >
+      {children}
+    </section>
+  );
+};
+
+const CommentList = ({
+  comments,
+  people,
+  thread: { sought, threadId },
+}: {
+  comments: readonly ThreadComment[];
+  people: CommentPeople;
+  thread: ThreadComments;
+}) => {
+  const update = useUpdateThreadComment(threadId);
+  const remove = useDeleteThreadComment(threadId);
+  return (
+    <ul>
+      {comments.map((comment) => (
+        <SoughtComment key={comment.id} sought={sought === comment.id}>
+          <CommentRow
+            comment={comment}
+            onDelete={async () => await remove(comment.id)}
+            onSave={async (content) =>
+              await update({ commentId: comment.id, content })
+            }
+            people={people}
+          />
+        </SoughtComment>
+      ))}
+    </ul>
+  );
+};
+
+const MessageConversation = ({
+  comments,
+  messageId,
+  thread,
+}: {
+  comments: readonly ThreadComment[];
+  messageId: string;
+  thread: ThreadComments;
+}) => {
+  const { everyone, readerIds, readers } = useThreadPeople(thread);
+  return (
+    <CommentSection>
       {comments.length > 0 && (
-        <ul>
-          {comments.map((comment) => (
-            <SoughtComment
-              key={comment.id}
-              sought={thread.sought === comment.id}
-            >
-              <CommentRow
-                comment={comment}
-                onDelete={async () => await remove(comment.id)}
-                onSave={async (content) =>
-                  await update({ commentId: comment.id, content })
-                }
-                people={readers}
-              />
-            </SoughtComment>
-          ))}
-        </ul>
+        <CommentList comments={comments} people={readers} thread={thread} />
       )}
       {thread.canComment && (
         <NewThreadComment
@@ -239,11 +313,11 @@ const MessageConversation = ({
           onDone={() => thread.setOpenOn(null)}
           open={thread.openOn === messageId}
           people={everyone}
-          readerIds={new Set(reading.map((person) => person.userId))}
-          threadId={threadId}
+          readerIds={readerIds}
+          threadId={thread.threadId}
         />
       )}
-    </section>
+    </CommentSection>
   );
 };
 

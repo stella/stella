@@ -56,6 +56,7 @@
     "attachmentUploading": "Uploading…",
     "comments": {
       "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
       "mentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
       "messageGone": "This message is no longer in the chat.",
       "notSharedYet": "Not shared yet",

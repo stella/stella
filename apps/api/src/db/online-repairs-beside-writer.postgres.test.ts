@@ -2276,6 +2276,12 @@ const SEEDS = {
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
   ),
+  comments_thread_fk: noRowSeed(
+    "comments",
+    "comments_thread_fk",
+    FIXTURE_THREAD_COMMENT,
+    { parents: withFixtureMessage },
+  ),
   comments_message_fk: noRowSeed(
     "comments",
     "comments_message_fk",
