@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 
@@ -313,66 +313,41 @@ describe("sso-provisioning", () => {
     },
   );
 
-  test.each([
-    { decision: "approved", decide: approveOrganizationSsoPendingMember },
-    { decision: "rejected", decide: rejectOrganizationSsoPendingMember },
-  ])(
-    "an account deleted during its sign-in leaves no new request: $decision",
-    async ({ decide }) => {
-      const adminId = await insertUser(`${unique("adm5")}@law.example.com`);
-      const leaving = await insertUser(`${unique("lea")}@law.example.com`);
-      const orgId = await insertOrg("Leaving Firm");
-      await updateOrganizationSsoRequirement(testDb, {
-        organizationId: orgId,
-        requirement: "optional",
-        provisioningMode: "admin_approval",
-        seatLimit: null,
-      });
-      const signIn = async () =>
-        await provisionSsoMemberOnSignIn(testDb, {
+  test.each(["admin_approval", "jit_active"] as const)(
+    "a deleted account is answered like an uninvited person: %s",
+    async (provisioningMode) => {
+      const present = await insertUser(`${unique("pre")}@law.example.com`);
+      const deleted = await insertUser(`${unique("del")}@law.example.com`);
+      await testDb
+        .update(user)
+        .set({ deletedAt: new Date(clock.now()) })
+        .where(eq(user.id, deleted));
+      const orgId = await insertOrg("Answering Firm");
+      const signIn = async (
+        userId: typeof present,
+        mode: "invite_only" | typeof provisioningMode,
+      ) => {
+        (
+          await updateOrganizationSsoRequirement(testDb, {
+            organizationId: orgId,
+            requirement: "optional",
+            provisioningMode: mode,
+            seatLimit: null,
+          })
+        ).unwrap();
+        return await provisionSsoMemberOnSignIn(testDb, {
           organizationId: orgId,
-          userId: leaving,
-          email: "leaving@law.example.com",
+          userId,
+          email: "person@law.example.com",
           name: "Fixture Person",
           ssoProviderId: null,
           now: new Date(clock.now()),
         });
-      const first = await signIn();
-      if (first.status !== "pending") {
-        panic("the first sign-in left no request");
-      }
-      (
-        await decide(testDb, {
-          organizationId: orgId,
-          pendingId: first.pendingId,
-          reviewedBy: adminId,
-          now: new Date(clock.now()),
-        })
-      ).unwrap();
-      await testDb
-        .delete(member)
-        .where(
-          and(eq(member.organizationId, orgId), eq(member.userId, leaving)),
-        );
+      };
 
-      // The request is gone by the time the sign-in writes: the nested delete
-      // wins, so the statement that fired the trigger affects no row.
-      await testDb.execute(sql`
-        CREATE FUNCTION remove_request_first() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;
-          DELETE FROM organization_sso_pending_member WHERE id = OLD.id;
-          RETURN NULL;
-        END $$`);
-      await testDb.execute(sql`
-        CREATE TRIGGER remove_request_first
-        BEFORE UPDATE OR DELETE ON organization_sso_pending_member
-        FOR EACH ROW EXECUTE FUNCTION remove_request_first()`);
-      try {
-        expect(await signIn()).toEqual({ status: "invite_only" });
-      } finally {
-        await testDb.execute(sql`DROP FUNCTION remove_request_first CASCADE`);
-      }
+      const uninvited = await signIn(present, "invite_only");
+      expect(uninvited).toEqual({ status: "invite_only" });
+      expect(await signIn(deleted, provisioningMode)).toEqual(uninvited);
       expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
         [],
       );
