@@ -1,5 +1,6 @@
 {
   "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/chat/comments/shared.ts",
   "delta": 1,
   "reason": "A comment shares its chat with the people it names, at most the mention limit of ten. Each is access-checked and shared by the same function as a share made on its own, one after the other under the thread lock."
 }
