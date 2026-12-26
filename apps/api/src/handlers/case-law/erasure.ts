@@ -16,6 +16,7 @@ import {
 } from "@/api/db/schema";
 import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { clearRereadPriorStateForDecisionsTx } from "@/api/handlers/case-law/reread-store";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -590,6 +591,25 @@ const fenceErasedPayloadsTx = async (
   return { supplementRawKeys, supplements: erased };
 };
 
+const clearRedactedDecisionDerivativesTx = async (
+  rowTx: Transaction,
+  redactedIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  // A doctrine review quotes the citing decision's own text as evidence, so
+  // it goes with that text. Re-reviewing a redacted decision has no text to
+  // quote from, so nothing re-creates it.
+  // audit: skip — GDPR redaction; recorded in case_law_index_jobs by caller
+  await rowTx
+    .delete(caseLawCitationDoctrineReviews)
+    .where(
+      inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
+    );
+  await clearRereadPriorStateForDecisionsTx(rowTx, {
+    decisionIds: redactedIds,
+    reason: "erased",
+  });
+};
+
 /**
  * Fence the redaction group. Under the graph first, the order every writer
  * takes: graph, republication, sources, decision rows. A removed decision
@@ -735,14 +755,7 @@ const fenceRedactionTx = async (
       .where(
         and(redaction.setWhere, inArray(caseLawDecisions.id, redactedIds)),
       );
-    // A doctrine review quotes the citing decision's own text as evidence, so
-    // it goes with that text. Re-reviewing a redacted decision has no text to
-    // quote from, so nothing re-creates it.
-    await rowTx
-      .delete(caseLawCitationDoctrineReviews)
-      .where(
-        inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
-      );
+    await clearRedactedDecisionDerivativesTx(rowTx, redactedIds);
     return { value: undefined, written: writtenDecisions(decisions) };
   });
 

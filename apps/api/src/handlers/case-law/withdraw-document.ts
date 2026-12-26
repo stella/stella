@@ -18,8 +18,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import { clearRereadPriorStateForDecisionsTx } from "@/api/handlers/case-law/reread-store";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withdrawCaseLawTextCopiesTx } from "@/api/lib/case-law/dropped-copies";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -327,6 +329,11 @@ const markTextWithdrawn = async <Refused>(
       return { type: "contended" };
     }
     await recordMark?.(tx, { joined: row.previous !== null, since });
+    const withdrawnIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
+    await clearRereadPriorStateForDecisionsTx(tx, {
+      decisionIds: withdrawnIds,
+      reason: "withdrawn",
+    });
     const pointers = await selectCorpusPointers(tx, decisionId);
     return pointers === undefined
       ? { type: "missing" }
@@ -549,6 +556,11 @@ const emptyWithdrawnRow = async ({
       // What earlier writes replaced says the withdrawn text too.
       await withdrawCaseLawTextCopiesTx(tx, decisionId);
     }
+    const withdrawnIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
+    await clearRereadPriorStateForDecisionsTx(tx, {
+      decisionIds: withdrawnIds,
+      reason: "withdrawn",
+    });
     if (sourceLock.value !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: sourceLock.value,
