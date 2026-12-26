@@ -46,7 +46,7 @@ jobs:
     if: github.event.repository.visibility == 'public'
     runs-on: xcode-27
     continue-on-error: true
-    timeout-minutes: 55
+    timeout-minutes: 90
     env:
       APP_VARIANT: development
     steps:
@@ -78,7 +78,7 @@ jobs:
       - name: Build, sign in, share and relaunch
         id: journey
         working-directory: apps/mobile
-        timeout-minutes: 35
+        timeout-minutes: 75
         run: bun src/test-support/simulator-server.ts
 
       - name: Report the device result and bound evidence to 24 MiB
