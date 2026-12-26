@@ -34,7 +34,11 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
-import type { HarnessTurn, HarnessTurnInput } from "../adapter";
+import type {
+  HarnessLiveSession,
+  HarnessTurn,
+  HarnessTurnInput,
+} from "../adapter";
 import {
   approvalMessage,
   type HarnessApprovalRequest,
@@ -106,11 +110,15 @@ const DONE = {
 } as const satisfies ProviderReply;
 
 const running: HarnessTurn[] = [];
+const kept: HarnessLiveSession[] = [];
 const roots: string[] = [];
 const backgroundErrors: unknown[] = [];
 afterEach(async () => {
   for (const turn of running.splice(0)) {
     await turn.dispose();
+  }
+  for (const session of kept.splice(0)) {
+    await session.end();
   }
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
@@ -908,6 +916,7 @@ describe.skipIf(skipReason !== null)(
             expect(events.at(-1)).toEqual(COMPLETED);
             const live =
               (await turn.release()) ?? panic("The turn kept no process");
+            kept.push(live);
             expect(live.backgroundTasks).toBe(1);
 
             const ended = deferred<number>();

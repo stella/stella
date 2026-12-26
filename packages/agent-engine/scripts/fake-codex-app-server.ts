@@ -667,8 +667,7 @@ export const FAKE_NESTED_THREAD_ID = "thread-nested";
 const FAKE_OWN_TURN_ID = "turn-own";
 
 /** The main thread starts a turn itself while no turn of the client runs. */
-const ownTurn: FakeStep[] = [
-  ...subagentOutlivesTurn(spawnedByActivity),
+const ownTurnStarts: FakeStep[] = [
   {
     notify: "turn/started",
     params: {
@@ -677,6 +676,11 @@ const ownTurn: FakeStep[] = [
     },
   },
   { expect: "turn/interrupt", result: {} },
+];
+
+const ownTurn: FakeStep[] = [
+  ...subagentOutlivesTurn(spawnedByActivity),
+  ...ownTurnStarts,
 ];
 
 export const FAKE_SCENARIOS = {
@@ -756,6 +760,13 @@ export const FAKE_SCENARIOS = {
   ],
   /** The main thread's own turn goes on whatever it is asked. */
   own_turn_goes_on: [...ownTurn, ...nextTurnOfTwoRequests],
+  /** It starts one while the next turn is told which models read images. */
+  own_turn_during_model_list: [
+    ...subagentOutlivesTurn(spawnedByActivity),
+    { expect: "model/list", result: { data: [], nextCursor: "more" } },
+    ...ownTurnStarts,
+    ...nextTurnOfTwoRequests,
+  ],
   /** A streamed answer and nothing else. */
   text: [
     ...freshTurn(),

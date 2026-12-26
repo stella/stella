@@ -3167,11 +3167,15 @@ describe("Codex subagents after a turn", () => {
     onTestFinished(async () => {
       await live.end();
     });
-    const nextTurn = async (session = live) =>
+    const nextTurn = async (
+      session = live,
+      overrides: Partial<HarnessTurnInput> = {},
+    ) =>
       await started.adapter.startTurn(
         turnInput(started.workspaceDir, {
           threadId: session.sessionId,
           continuation: { type: "live", session },
+          ...overrides,
         }),
       );
     return { ...started, live, nextTurn };
@@ -3271,6 +3275,23 @@ describe("Codex subagents after a turn", () => {
     });
     expect(await released((await nextTurn()).unwrap())).toBeNull();
     expect(launches()).toBe(1);
+  });
+
+  test("one it starts while the next turn's images are prepared holds that turn back too", async () => {
+    const { live, nextTurn, received } = await keptBy(
+      "own_turn_during_model_list",
+    );
+    expect(await nextCount(live)).toBe(0);
+    const next = await nextTurn(live, {
+      inputFiles: [
+        { type: "image", mediaType: "image/png", base64: "iVBORw0K" },
+      ],
+    });
+    expect(Result.isError(next)).toBe(true);
+    expect(interrupts(received())).toBe(1);
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
   });
 
   test("no turn starts beside one of the main thread's own that goes on", async () => {
