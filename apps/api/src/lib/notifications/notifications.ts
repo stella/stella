@@ -47,6 +47,7 @@ type TotalEntityRefMap<
       entityType: NotificationEntityType | null;
       entityId: string | null;
       workspaceId: SafeId<"workspace"> | null;
+      commentId?: SafeId<"comment"> | null;
     }
   >,
 > = T;
@@ -59,6 +60,10 @@ type TotalEntityRefMap<
  * `workspaceId` travels with the pointer because every target route is
  * `/workspaces/:workspaceId/...`: an entity id alone is not addressable. It is
  * the matter the producer already validated, never a value off a request body.
+ *
+ * A kind that tells of a comment names it in `commentId`: the notification is
+ * deleted with the comment. Null for a comment kept outside `comments`; one
+ * written in a document's file is named by `documentComment` instead.
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
@@ -75,12 +80,14 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
         entityType:
           | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
           | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+        commentId: SafeId<"comment"> | null;
       }
   );
   [NOTIFICATION_KIND.COMMENT]: {
     entityType: "task";
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
+    commentId: SafeId<"comment">;
   };
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
@@ -260,6 +267,7 @@ const insertNotifications = async (
             documentComment:
               "documentComment" in row ? row.documentComment : null,
             workspaceId: row.workspaceId,
+            commentId: "commentId" in row ? row.commentId : null,
             idempotencyKey: row.idempotencyKey,
             inInbox: channels.includes(NOTIFICATION_CHANNEL.IN_APP),
           },
