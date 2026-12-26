@@ -2,11 +2,9 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { legalListItemComments } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -14,12 +12,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import {
-  fanOutCrossUserNotifications,
-  resolveMentionTargets,
-} from "@/api/lib/notifications/notifications";
-import type { NewNotification } from "@/api/lib/notifications/notifications";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
+import { commentMentionWork } from "@/api/lib/lists/comment-mention-work";
+import { resolveMentionTargets } from "@/api/lib/notifications/notifications";
 
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
@@ -94,6 +89,16 @@ const createItemComment = createSafeHandler(
           text: body.body,
           workspaceId,
         });
+        // A mention names other people, and this handler's scope refuses a row
+        // addressed to somebody else, so the comment owes the notifications.
+        if (mentions.userIds.length > 0) {
+          await oweWork(tx, {
+            kind: "list_comment_mention",
+            sourceId: id,
+            organizationId: session.activeOrganizationId,
+            payload: { commentId: id, workspaceId },
+          });
+        }
         return { id, mentions };
       }),
     );
@@ -104,33 +109,7 @@ const createItemComment = createSafeHandler(
     }
 
     if (result.mentions.userIds.length > 0) {
-      const rows = result.mentions.userIds.map(
-        (mentioned): NewNotification => ({
-          kind: NOTIFICATION_KIND.MENTION,
-          metadata: { actorName: result.mentions.actorName },
-          entityType: "entity",
-          entityId: body.itemEntityId,
-          // The handler's validated matter, the same one the mention was
-          // resolved against, so the recipient's link cannot point outside it.
-          workspaceId,
-          organizationId: session.activeOrganizationId,
-          userId: mentioned,
-          idempotencyKey: `mention:${result.id}`,
-        }),
-      );
-      // Fanned out after the comment commits, not inside its transaction: a
-      // mention names OTHER people, and the user-and-organization RLS scope
-      // this handler runs under refuses a row addressed to somebody else, so
-      // there is no transaction that can hold both writes. Detached rather
-      // than awaited because the comment is already durable and its author
-      // must not see the write fail over a colleague's badge — the rejection
-      // still reaches error capture rather than being swallowed.
-      afterCommit(() => {
-        detached(
-          async () => fanOutCrossUserNotifications(rows),
-          "notifications.list-item-mention",
-        );
-      });
+      startOwedWork(commentMentionWork, { sourceId: result.id });
     }
 
     return Result.ok({ id: result.id });

@@ -25,7 +25,6 @@ import {
 } from "@/api/handlers/sharepoint/import-file";
 import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
-import { detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
@@ -33,7 +32,8 @@ import {
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import { uploadFlowsWork } from "@/api/lib/flows/upload-flows-work";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
@@ -123,26 +123,6 @@ const endedEarly = failureSink({
   event: "sharepoint_import.ended_early",
   expected: [],
 });
-
-const uploadFlowsFailure = failureSink({
-  event: "sharepoint_import.upload_flows_failed",
-  expected: [],
-});
-
-const startUploadFlows = (
-  args: Parameters<typeof maybeStartUploadTriggeredFlows>[0],
-): void => {
-  detached(
-    async () =>
-      maybeStartUploadTriggeredFlows(args).catch((error: unknown) => {
-        observeFailure(error, {
-          sink: uploadFlowsFailure,
-          ctx: { workspaceId: args.workspaceId },
-        });
-      }),
-    "sharepoint-import.maybe-start-upload-triggered-flows",
-  );
-};
 
 /**
  * The time a file must still have when its import starts. Files without it
@@ -276,12 +256,7 @@ const importSharepointFiles = createSafeHandler(
               // revoked grant) must not skip them for documents already
               // created.
               if (result.status === "created") {
-                startUploadFlows({
-                  entityId: result.entityId,
-                  fileName: result.name,
-                  organizationId,
-                  workspaceId,
-                });
+                startOwedWork(uploadFlowsWork, { sourceId: result.entityId });
                 broadcastOrganizationResourceSetUpdated(
                   organizationId,
                   RESOURCE_TYPE.WORKSPACE,

@@ -27,15 +27,46 @@ const tags = {
   notifications: "@core-notifications",
   ownAccount: "@core-own-account",
   matterNumbers: "@core-matter-numbers",
+  accountDeletion: "@core-account-deletion",
+  dataBoxes: "@core-data-boxes",
+  firmTools: "@core-firm-tools",
+  twoFactorRequired: "@core-two-factor-required",
+  companySignIn: "@core-company-sign-in",
+  agentApproval: "@core-agent-approval",
+  linkedPage: "@core-linked-page",
+  signInRecovery: "@core-sign-in-recovery",
+  toolCatalogue: "@core-tool-catalogue",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
+
+const listedDataBoxes = v.object({ boxIds: v.array(v.string()) });
+const signInRule = v.object({
+  requirement: v.literal("required"),
+  memberCounts: v.object({ not_set_up: v.literal(0) }),
+});
+
+const connectedSignIn = v.object({
+  domains: v.tuple([v.object({ status: v.literal("verified") })]),
+  providers: v.tuple([v.object({ providerId: identifier })]),
+});
 
 const listedOrganizations = v.array(v.object({ id: v.string() }));
 
 export const accessArea = {
   tags,
   covers: {
+    [tags.accountDeletion]: {
+      screens: ["/settings/account/profile"],
+      queues: ["account-deletion-cleanup"],
+    },
+    [tags.firmTools]: {
+      screens: [
+        "/settings/organization/ai",
+        "/settings/organization/connections",
+        "/settings/organization/tools",
+      ],
+    },
     [tags.inviteAccept]: {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
@@ -44,6 +75,12 @@ export const accessArea = {
     },
     [tags.twoFactor]: {
       screens: ["/auth", "/auth/two-factor", "/settings/account/security"],
+    },
+    [tags.twoFactorRequired]: {
+      screens: ["/admin/two-factor", "/settings/organization/two-factor"],
+    },
+    [tags.companySignIn]: {
+      screens: ["/admin/sso", "/settings/organization/sso"],
     },
     [tags.dataExportDelete]: {
       screens: ["/settings/organization/general"],
@@ -70,8 +107,42 @@ export const accessArea = {
         "/settings/organization/matter-numbering",
       ],
     },
+    [tags.agentApproval]: { screens: ["/agent-claim"] },
+    [tags.linkedPage]: {
+      screens: ["/auth/handoff", "/auth/reauth"],
+    },
+    [tags.signInRecovery]: { screens: ["/auth/error"] },
+    [tags.signUp]: { screens: ["/auth/otp", "/onboarding"] },
+    [tags.organizationLogin]: { screens: ["/auth/organization"] },
+    [tags.professionalUse]: { screens: ["/auth/professional-use"] },
+    [tags.toolCatalogue]: {
+      screens: [
+        "/knowledge/tools",
+        "/knowledge/tools/catalogue",
+        "/knowledge/tools/$entry",
+        "/knowledge/tools/contribute",
+        "/mcp/oauth-callback",
+      ],
+    },
   },
   required: {
+    [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
+    [tags.dataBoxes]: [
+      "add-data-box",
+      "add-data-box",
+      "remove-data-box",
+      "navigation",
+      "data-boxes",
+    ],
+    [tags.firmTools]: [
+      "set-billing-drafts",
+      "switch-tool",
+      "switch-tool",
+      "switch-tool",
+      "navigation",
+      "tools",
+      "billing-drafts",
+    ],
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],
     [tags.inviteAccept]: [
@@ -132,6 +203,25 @@ export const accessArea = {
       "verify-authenticator",
       "end-device",
       "devices",
+    ],
+    // The owner's authenticator, the rule taken back and set again, then the
+    // colleague's authenticator.
+    [tags.twoFactorRequired]: [
+      "enable-two-factor",
+      "verify-authenticator",
+      "set-two-factor-rule",
+      "set-two-factor-rule",
+      "enable-two-factor",
+      "verify-authenticator",
+      "navigation",
+      "two-factor-rule",
+    ],
+    // The save's first reply is lost; the second press is the one seen.
+    [tags.companySignIn]: [
+      "add-sign-in-domain",
+      "save-sign-in-connection",
+      "navigation",
+      "sign-in-setup",
     ],
     [tags.dataExportDelete]: [
       "export-own-data",
@@ -254,8 +344,51 @@ export const accessArea = {
       "download",
       "navigation",
     ],
+    // The first press's reply is lost; the second is the one seen. No page
+    // lists the access, so the agent's own read proves it.
+    [tags.agentApproval]: ["approve-agent", "agent-matters"],
+    [tags.linkedPage]: ["send", "share-chat", "chat-shares"],
+    // The code after the refusal, then the one after starting over.
+    [tags.signInRecovery]: [
+      "sign-in-by-code",
+      "matter",
+      "sign-in-by-code",
+      "matter",
+    ],
+    [tags.toolCatalogue]: ["switch-tool", "navigation", "tools"],
   },
   writes: {
+    "delete-account": {
+      pattern: /^POST \/v1\/me\/delete\/verify$/u,
+      domain: null,
+      // The one open task that somebody takes over.
+      body: v.pipe(
+        v.object({
+          reassignments: v.strictTuple([v.object({ entityId: identifier })]),
+        }),
+        v.transform(({ reassignments: [{ entityId }] }) => ({
+          taskId: entityId,
+        })),
+      ),
+    },
+    "add-data-box": {
+      pattern:
+        /^POST \/v1\/organization-settings\/correspondence\/data-boxes$/u,
+      domain: "organization-settings",
+    },
+    "remove-data-box": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/correspondence\/data-boxes\/(?<dataBoxId>[^/]+)$/u,
+      domain: "organization-settings",
+    },
+    "set-billing-drafts": {
+      pattern: /^POST \/v1\/organization-settings\/billing-drafts$/u,
+      domain: "organization-settings",
+    },
+    "switch-tool": {
+      pattern: /^PATCH \/v1\/mcp\/native-tools\/[^/]+$/u,
+      domain: null,
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -306,6 +439,18 @@ export const accessArea = {
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
+    },
+    "set-two-factor-rule": {
+      pattern: /^PUT \/v1\/organization-settings\/two-factor\/policy$/u,
+      domain: "organization-settings",
+    },
+    "add-sign-in-domain": {
+      pattern: /^POST \/v1\/organization-settings\/sso\/domains$/u,
+      domain: "organization-settings",
+    },
+    "save-sign-in-connection": {
+      pattern: /^POST \/v1\/organization-settings\/sso\/providers\/saml$/u,
+      domain: "organization-settings",
     },
     "enable-two-factor": {
       pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
@@ -409,9 +554,50 @@ export const accessArea = {
         /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
       domain: "organization-settings",
     },
+    "approve-agent": {
+      pattern: /^POST \/agent\/identity\/confirm$/u,
+      domain: null,
+    },
+    "sign-in-by-code": {
+      pattern: /^POST \/api\/auth\/sign-in\/email-otp$/u,
+      domain: null,
+    },
   },
   asks: {},
   reads: {
+    "billing-drafts": {
+      pattern: /^GET \/v1\/organization-settings\/billing-drafts$/u,
+    },
+    // Counts only when the box that was removed is no longer listed.
+    "data-boxes": {
+      pattern: /^GET \/v1\/organization-settings\/correspondence\/data-boxes$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedDataBoxes, value);
+        const removed = targets.get("dataBoxId");
+        return (
+          list.success &&
+          removed !== undefined &&
+          !list.output.boxIds.includes(removed)
+        );
+      },
+    },
+    tools: { pattern: /^GET \/v1\/mcp\/connectors$/u },
+    // Counts only when the rule is on and every member meets it.
+    "two-factor-rule": {
+      pattern: /^GET \/v1\/organization-settings\/two-factor$/u,
+      accepts: ({ value }) => v.is(signInRule, value),
+    },
+    // Counts only with a proven domain and the connection saved for it.
+    "sign-in-setup": {
+      pattern: /^GET \/v1\/organization-settings\/sso$/u,
+      accepts: ({ value }) => v.is(connectedSignIn, value),
+    },
+    // What an agent outside the browser reads with the access it was given.
+    "agent-matters": {
+      pattern: /^POST \/mcp$/u,
+      accepts: ({ value }) =>
+        v.is(v.object({ tool: v.literal("list_matters") }), value),
+    },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },

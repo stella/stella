@@ -14,9 +14,13 @@ import {
   entityVersions,
   folioCollabRoomTokens,
   legalHolds,
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpOAuthClients,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
+  owedWork,
   pdfSigningSessions,
   properties,
   sharepointConnections,
@@ -54,6 +58,12 @@ const tables = [
   desktopRunners,
   // The signing sessions a legal hold retains stay.
   legalHolds,
+  // A removed connection leaves its tokens for revocation, with what its
+  // provider needs to take them back.
+  owedWork,
+  mcpConnectors,
+  mcpConnectorAuthorizationReviews,
+  mcpOAuthClients,
   workspaces,
   workspaceMembers,
   member,
@@ -68,6 +78,7 @@ const snapshot = async (tx: Transaction) => ({
     .select()
     .from(bufferObjectCleanupIntents)
     .orderBy(bufferObjectCleanupIntents.id),
+  revocations: await tx.select().from(owedWork).orderBy(owedWork.sourceId),
   mcpConnections: await tx
     .select()
     .from(mcpUserConnections)
@@ -243,12 +254,32 @@ if (!databaseUrl || !enabled) {
                 workspaceId: scope.workspaceId,
                 userId: scope.userId,
               });
+              await tx.insert(mcpConnectors).values({
+                id: connectorId,
+                slug: `registry-${connectorId}`,
+                organizationId: scope.organizationId,
+                displayName: "Registry",
+                description: "",
+                url: "https://mcp.example.test",
+                authType: "oauth2",
+              });
+              await tx.insert(mcpOAuthClients).values({
+                id: createSafeId<"mcpOAuthClient">(),
+                organizationId: scope.organizationId,
+                connectorId,
+                authorizationServerUrl: "https://auth.example.test",
+                clientId: "client",
+                registrationResponse: {},
+              });
               await tx.insert(mcpUserConnections).values({
                 id: createSafeId<"mcpUserConnection">(),
                 organizationId: scope.organizationId,
                 userId: scope.userId,
                 connectorId,
                 status: "connected",
+                accessTokenEncrypted: Buffer.from([1]),
+                accessTokenIv: Buffer.from([2]),
+                authorizationServerUrl: "https://auth.example.test",
               });
               await tx.insert(mcpOAuthState).values({
                 state: Bun.randomUUIDv7(),
@@ -427,6 +458,23 @@ if (!databaseUrl || !enabled) {
                 row.organizationId !== organizationId || row.userId !== userId,
             ),
           );
+          expect(before.revocations).toEqual([]);
+          expect(after.revocations).toMatchObject(
+            before.mcpConnections
+              .filter(
+                (row) =>
+                  row.organizationId === organizationId &&
+                  row.userId === userId,
+              )
+              .map((row) => ({
+                kind: "mcp_token_revocation",
+                sourceId: row.id,
+                organizationId,
+                payload: { userId },
+                keepUntil: expect.any(Date),
+              })),
+          );
+          expect(after.revocations).toHaveLength(1);
           expect(after.mcpStates).toEqual(
             before.mcpStates.filter(
               (row) =>

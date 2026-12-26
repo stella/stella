@@ -21,7 +21,7 @@ import { ORGANIZATION_NAME_MAX_LENGTH } from "@stll/api-contract/organization-cr
 
 import { partitionRoundRobin } from "../execution-profile";
 import { apiDelete, apiGet, apiPut, E2E_API_ORIGIN } from "../helpers/api";
-import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
+import { LOADED_MAIN, ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { findChromeDividerProblems } from "../helpers/chrome-divider";
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { findControlsOverText } from "../helpers/control-over-text";
@@ -1184,7 +1184,7 @@ const renderSmokeRoute = async ({
   await assertNoRouteBoundary(page, route.template);
   // Cold-compiled route chunks can take longer than the default 10s expect
   // timeout to paint <main> on a fresh CI runner.
-  await expect(page.locator("main").first(), route.template).toBeVisible({
+  await expect(page.locator(LOADED_MAIN).first(), route.template).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 };

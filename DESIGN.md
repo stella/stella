@@ -365,6 +365,7 @@ When a screen needs a look the components lack, add it once here and in
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                                         |
 | Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
 | Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
+| First rows of a long list beside other content                     | `CappedItems` (`limit`, `placement`), with one row that shows the rest                                                                                                                                                             |
 | Row for a feature, an app or a permission in a card                | `IconRow` (`media`, `actions`)                                                                                                                                                                                                     |
 | Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                                                    |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useObservedPixels`, `useIntersecting`, `useObjectUrl`) |
@@ -412,6 +413,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ButtonFace` `size`: `chip`, `default`, `icon`, `icon-2xs`, `icon-lg`, `icon-round`, `icon-sm`, `icon-xl`, `icon-xs`, `inline`, `inspector-row`, `lg`, `row`, `sm`, `touch`, `xl`, `xs`
 - `ButtonFace` `variant`: `composer`, `default`, `destructive`, `destructive-ghost`, `destructive-outline`, `ghost`, `link`, `muted`, `muted-destructive`, `outline`, `secondary`
 - `ButtonTextRun` `variant`: `link`, `plain`
+- `CappedItems` `placement`: `compact`, `inline`, `list`, `text`
 - `Checkbox` `appearance`: `cell`, `default`
 - `Checkbox` `firstLine`: `control`, `text`
 - `ColorPicker`, `EntityActionsButton`, `SortableHead`, `SortableHeadFace`, `TableCell`, `TableCellFace`, `TableHead` `align`: `center`, `end`, `start`
@@ -465,6 +467,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Label` `variant`: `choice`, `choice-card`, `choice-row`, `default`, `muted`
 - `LandingBoxPending` `box`: `composer`, `search`
 - `LandingItemText` `iconTone`: `matter`, `muted`
+- `LandingLayout` `scrolls`: `columns`, `page`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
 - `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`

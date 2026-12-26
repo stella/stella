@@ -456,8 +456,7 @@
         "powerpoint": "Prezentace",
         "text": "Textový soubor",
         "word": "Dokument Word"
-      },
-      "showLess": "Zobrazit méně"
+      }
     },
     "generatedView": "Vygenerovaný přehled",
     "generatedViewDrill": "Vyhledej rozhodnutí s filtrem soudu {court} a rokem {year}.",

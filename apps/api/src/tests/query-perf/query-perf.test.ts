@@ -1019,26 +1019,32 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   note(problem);
                 }
               }
-              const small =
-                runs.at(0) ?? panic("Missing small writing-job measurement");
-              const large =
-                runs.at(1) ?? panic("Missing large writing-job measurement");
-              for (const violation of [
-                ...scaleViolations({
-                  size: small.readMetrics.sharedBlocks,
-                  double: large.readMetrics.sharedBlocks,
-                }),
-                ...writeScaleViolations({ size: small, double: large }),
-                ...statementScaleViolations({
-                  size: small.statements,
-                  double: large.statements,
-                }),
-                ...discardScaleViolations({
-                  size: small.discardedRows,
-                  double: large.discardedRows,
-                }),
-              ]) {
-                note(`${jobId}: ${violation}`);
+              if (runs.length === 0) {
+                panic(`${jobId} measured no run`);
+              }
+              for (let at = 0; at < runs.length; at += 2) {
+                const small =
+                  runs.at(at) ?? panic("Missing small writing-job measurement");
+                const large =
+                  runs.at(at + 1) ??
+                  panic("Missing large writing-job measurement");
+                for (const violation of [
+                  ...scaleViolations({
+                    size: small.readMetrics.sharedBlocks,
+                    double: large.readMetrics.sharedBlocks,
+                  }),
+                  ...writeScaleViolations({ size: small, double: large }),
+                  ...statementScaleViolations({
+                    size: small.statements,
+                    double: large.statements,
+                  }),
+                  ...discardScaleViolations({
+                    size: small.discardedRows,
+                    double: large.discardedRows,
+                  }),
+                ]) {
+                  note(`${jobId}: ${violation}`);
+                }
               }
               continue;
             }

@@ -213,7 +213,7 @@
     "@stll/template-packs": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "@stll/text-search": "catalog:",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "@stll/transactional": "workspace:*",
     "@stll/transcript": "workspace:*",
     "@stll/user-agent": "workspace:*",
