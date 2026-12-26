@@ -739,7 +739,7 @@ test("instruction refetches preserve drafts and compare edits with the latest sa
   replace(original);
   await waitFor(() => expect(hasUnsavedWork()).toBe(true));
   const enabledSave = save();
-  ok(enabledSave !== undefined && enabledSave !== null);
+  ok(enabledSave !== null);
   expect(isDisabledControl(enabledSave)).toBe(false);
   replace(updated);
   expect(hasUnsavedWork()).toBe(false);
