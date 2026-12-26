@@ -19,7 +19,11 @@ export default {
       {
         path: "apps/api/src/handlers/api-keys/rotate.ts",
         reason:
-          "Issues a machine key through the lifecycle's credential fence.",
+          "Replaces a machine key through the lifecycle's credential fence.",
+      },
+      {
+        path: "apps/api/src/handlers/api-keys/revoke.ts",
+        reason: "Ends a machine key inside the lifecycle's transaction.",
       },
       {
         path: "apps/api/src/handlers/api-keys/personal/create.ts",

@@ -21,6 +21,9 @@ defaults:
 # The TestFlight build stamps its fingerprint on macOS and updates are
 # published on Linux. A macOS job checks that both agree on iOS: if they did
 # not, no update would ever reach a build.
+#
+# A change of the iOS fingerprint also builds the app as a release does, for a
+# device and unsigned.
 on:
   pull_request:
     paths:
@@ -162,6 +165,66 @@ jobs:
           echo "- **ios**: macOS \`$macos\`, Linux \`$LINUX_IOS\`. Updates published on Linux would never reach a build stamped on macOS." >> "$GITHUB_STEP_SUMMARY"
           echo "::error::The iOS fingerprint differs between macOS ($macos) and Linux ($LINUX_IOS)."
           exit 1
+
+  release-build:
+    name: iOS release build
+    needs: fingerprint
+    if: contains(needs.fingerprint.outputs.changed, 'ios') && github.event.repository.visibility == 'public'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      APP_VARIANT: preview
+      # Stand-ins, so the project holds every target a signed release does.
+      APPLE_TEAM_ID: "0000000000"
+      MOBILE_PROFILE_UUID: 00000000-0000-0000-0000-000000000001
+      MOBILE_WIDGETS_PROFILE_UUID: 00000000-0000-0000-0000-000000000002
+      MOBILE_SHARE_PROFILE_UUID: 00000000-0000-0000-0000-000000000003
+      MOBILE_KEYBOARD_PROFILE_UUID: 00000000-0000-0000-0000-000000000004
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The newest non-beta one, as the release selects it.
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(find /Applications -maxdepth 1 \( -name 'Xcode_*.app' -o -name 'Xcode.app' \) ! -iname '*beta*' | sort -V | tail -n 1)"
+          sudo xcode-select --switch "$xcode"
+          xcodebuild -version
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install the merge result's mobile dependencies
+        timeout-minutes: 10
+        run: bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'
+
+      - name: Generate the native iOS project
+        working-directory: apps/mobile
+        run: bunx --bun expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: apps/mobile/ios
+        run: pod install || pod install --repo-update
+
+      - name: Build the app
+        working-directory: apps/mobile/ios
+        env:
+          EXPO_NO_BUNDLE_SPLITTING: "1"
+        run: |
+          workspaces=(*.xcworkspace)
+          xcodebuild build \
+            -workspace "${workspaces[0]}" \
+            -scheme "${workspaces[0]%.xcworkspace}" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO
 
   label:
     name: Native change label

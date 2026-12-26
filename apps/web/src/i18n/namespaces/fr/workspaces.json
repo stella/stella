@@ -1144,7 +1144,18 @@
           "pending": "Approbation en attente",
           "rejected": "Approbation rejetée"
         },
+        "assignees": {
+          "added": "A attribué à {name}",
+          "addedUnnamed": "A attribué à quelqu’un",
+          "removed": "A retiré l’attribution à {name} de",
+          "removedUnnamed": "A retiré une attribution de"
+        },
         "automatedService": "Service automatisé",
+        "comments": {
+          "added": "A commenté",
+          "deleted": "A supprimé un commentaire sur",
+          "edited": "A modifié un commentaire sur"
+        },
         "deletedUser": "Utilisateur supprimé",
         "details": {
           "approval": "Approbation",
@@ -1162,8 +1173,12 @@
           "decided": "A traité {count, plural, one {# constat} other {# constats} many {# constats}} dans la révision de",
           "started": "A lancé une révision de"
         },
+        "documentTranslation": {
+          "started": "A lancé une traduction de"
+        },
         "empty": "Aucune activité dans ce dossier pour le moment.",
         "fields": {
+          "assignee": "assigné",
           "dueDate": "échéance",
           "name": "nom",
           "parentFolder": "dossier parent",
@@ -1204,6 +1219,7 @@
           "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
+        "targetDeleted": "supprimé",
         "targets": {
           "automation": "automatisation",
           "correspondence": "correspondance",

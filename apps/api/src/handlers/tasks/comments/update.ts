@@ -14,6 +14,7 @@ import {
   writeCommentMentions,
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { TASK_COMMENT_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -103,7 +104,11 @@ const updateTaskComment = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
           resourceId: taskId,
-          metadata: { kind: "task", change: "comment-edited", commentId },
+          metadata: {
+            kind: "task",
+            change: TASK_COMMENT_AUDIT_CHANGE.EDITED,
+            commentId,
+          },
         });
         return Result.ok(named.value);
       }),

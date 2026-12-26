@@ -1144,7 +1144,18 @@
           "pending": "Genehmigung ausstehend",
           "rejected": "Genehmigung abgelehnt"
         },
+        "assignees": {
+          "added": "{name} zugewiesen zu",
+          "addedUnnamed": "Bearbeiter zugewiesen zu",
+          "removed": "Zuweisung von {name} aufgehoben bei",
+          "removedUnnamed": "Zuweisung aufgehoben bei"
+        },
         "automatedService": "Automatisierter Dienst",
+        "comments": {
+          "added": "Kommentar hinzugefügt zu",
+          "deleted": "Kommentar gelöscht zu",
+          "edited": "Kommentar bearbeitet zu"
+        },
         "deletedUser": "Gelöschter Benutzer",
         "details": {
           "approval": "Genehmigung",
@@ -1162,8 +1173,12 @@
           "decided": "{count, plural, one {# Ergebnis} other {# Ergebnisse}} entschieden in der Prüfung von",
           "started": "Dokumentenprüfung gestartet für"
         },
+        "documentTranslation": {
+          "started": "Übersetzung gestartet für"
+        },
         "empty": "Noch keine Aktivität in dieser Akte.",
         "fields": {
+          "assignee": "Bearbeiter",
           "dueDate": "Fälligkeitsdatum",
           "name": "Name",
           "parentFolder": "übergeordneter Ordner",
@@ -1204,6 +1219,7 @@
           "chat": "Chat-Unterhaltung",
           "mcp": "Verbundenes Werkzeug"
         },
+        "targetDeleted": "gelöscht",
         "targets": {
           "automation": "Automatisierung",
           "correspondence": "Korrespondenz",

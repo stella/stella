@@ -938,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "This invoice has been credited in full; nothing is due.",
+    "credited": "This invoice has been credited in full",
+    "creditedDescription": "Nothing is due.",
     "downloadEInvoice": {
       "isdoc": "Download ISDOC",
       "peppol_sk": "Download e-invoice (Peppol)",
@@ -959,8 +960,9 @@
         "title": "This link is no longer available"
       }
     },
-    "overpaid": "You have paid {amount} more than is due; the sender owes you that amount.",
-    "paid": "This invoice has been paid.",
+    "overpaid": "You have paid {amount} more than is due",
+    "overpaidDescription": "The sender owes you that amount.",
+    "paid": "This invoice has been paid",
     "paymentQr": "Payment QR code",
     "validUntil": "This link is valid until {date}."
   }

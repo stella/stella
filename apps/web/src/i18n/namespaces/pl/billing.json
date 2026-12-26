@@ -938,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ta faktura została w całości skorygowana; nic nie jest do zapłaty.",
+    "credited": "Ta faktura została w całości skorygowana",
+    "creditedDescription": "Nic nie jest do zapłaty.",
     "downloadEInvoice": {
       "isdoc": "Pobierz ISDOC",
       "peppol_sk": "Pobierz e-fakturę (Peppol)",
@@ -959,8 +960,9 @@
         "title": "Ten link nie jest już dostępny"
       }
     },
-    "overpaid": "Zapłacono o {amount} więcej niż należało; nadawca jest Ci winien tę kwotę.",
-    "paid": "Ta faktura została opłacona.",
+    "overpaid": "Zapłacono o {amount} więcej niż należało",
+    "overpaidDescription": "Nadawca jest Ci winien tę kwotę.",
+    "paid": "Ta faktura została opłacona",
     "paymentQr": "Kod QR do płatności",
     "validUntil": "Link jest ważny do {date}."
   }

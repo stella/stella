@@ -9,14 +9,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.log10
-import org.json.JSONArray
-import org.json.JSONObject
 
+// Each default is named by its property.
+@Suppress("MagicNumber")
 data class ChunkRules(
   val minimumMs: Long = 10_000L,
   val maximumMs: Long = 60_000L,
@@ -42,15 +44,27 @@ data class CapturedPiece(
 )
 
 interface KeyboardDeliveryListener {
-  fun onPhaseChanged(phase: String, jobId: String?)
-  fun onOutcomeDelivered(jobId: String, outcome: String, text: String?)
+  fun onPhaseChanged(
+    phase: String,
+    jobId: String?,
+  )
+
+  fun onOutcomeDelivered(
+    jobId: String,
+    outcome: String,
+    text: String?,
+  )
+
   fun onSessionEnded()
 }
 
 /**
  * Shared in-process dictation session used by both `KeyboardDictationModule`
  * (React Native JS host) and `StellaInputMethodService` (Android IME).
+ *
+ * The app and the keyboard share this one session, so its functions share its lock.
  */
+@Suppress("TooManyFunctions")
 object KeyboardDictationSession {
   private const val PREFS_NAME = "stella_keyboard_dictation"
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
@@ -62,6 +76,7 @@ object KeyboardDictationSession {
   private const val KEY_MICROPHONE = "microphone"
   private const val KEY_SEEN_AT = "keyboardSeenAt"
   private const val TICK_INTERVAL_MS = 100L
+
   // Require consecutive non-silent ticks (>= 300ms) so single key-click or
   // tap transients cannot trigger a hallucinated cloud decode.
   private const val REQUIRED_SPEECH_TICKS = 3
@@ -72,7 +87,9 @@ object KeyboardDictationSession {
   val SUPPORTED_MICROPHONES = setOf("built-in", "system")
 
   @Volatile var onCapture: (() -> Unit)? = null
+
   @Volatile var onStatus: (() -> Unit)? = null
+
   @Volatile var deliveryListener: KeyboardDeliveryListener? = null
 
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -96,51 +113,57 @@ object KeyboardDictationSession {
   private var recorder: MediaRecorder? = null
   private var currentFile: File? = null
 
-  private val tickRunnable = object : Runnable {
-    override fun run() {
-      synchronized(this@KeyboardDictationSession) {
-        if (phase != "recording") return
-        val now = System.currentTimeMillis()
-        val pieceElapsed = now - pieceStartedAtMs
-        val totalElapsed = now - jobStartedAtMs
-        val amplitude = try {
-          recorder?.maxAmplitude ?: 0
-        } catch (_: Exception) {
-          0
-        }
-        val db = if (amplitude > 0) 20.0 * log10(amplitude / 32767.0) else -120.0
-        if (db <= currentRules.silenceDb) {
-          consecutiveSpeechTicks = 0
-          if (silenceStartedAtMs == null) {
-            silenceStartedAtMs = now
+  // The decibel formula and the full scale of a 16-bit sample.
+  @Suppress("MagicNumber")
+  private val tickRunnable =
+    object : Runnable {
+      override fun run() {
+        synchronized(this@KeyboardDictationSession) {
+          if (phase != "recording") return
+          val now = System.currentTimeMillis()
+          val pieceElapsed = now - pieceStartedAtMs
+          val totalElapsed = now - jobStartedAtMs
+          val amplitude =
+            try {
+              recorder?.maxAmplitude ?: 0
+            } catch (_: Exception) {
+              0
+            }
+          val db = if (amplitude > 0) 20.0 * log10(amplitude / 32767.0) else -120.0
+          if (db <= currentRules.silenceDb) {
+            consecutiveSpeechTicks = 0
+            if (silenceStartedAtMs == null) {
+              silenceStartedAtMs = now
+            }
+          } else {
+            silenceStartedAtMs = null
+            consecutiveSpeechTicks += 1
+            if (consecutiveSpeechTicks >= REQUIRED_SPEECH_TICKS) {
+              heardSpeechInPiece = true
+            }
           }
-        } else {
-          silenceStartedAtMs = null
-          consecutiveSpeechTicks += 1
-          if (consecutiveSpeechTicks >= REQUIRED_SPEECH_TICKS) {
-            heardSpeechInPiece = true
-          }
-        }
-        val pausedLongEnough =
-          silenceStartedAtMs != null && (now - (silenceStartedAtMs ?: now)) >= currentRules.pauseMs
+          val pausedLongEnough =
+            silenceStartedAtMs != null && (now - (silenceStartedAtMs ?: now)) >= currentRules.pauseMs
 
-        when {
-          totalElapsed >= currentRules.totalMaxMs -> {
-            finishCaptureLocked(cancelled = false)
-            return
-          }
-          pieceElapsed >= currentRules.maximumMs ||
-            (pieceElapsed >= currentRules.minimumMs && pausedLongEnough) -> {
-            rotatePieceLocked()
+          when {
+            totalElapsed >= currentRules.totalMaxMs -> {
+              finishCaptureLocked(cancelled = false)
+              return
+            }
+
+            pieceElapsed >= currentRules.maximumMs ||
+              (pieceElapsed >= currentRules.minimumMs && pausedLongEnough) -> {
+              rotatePieceLocked()
+            }
           }
         }
+        mainHandler.postDelayed(this, TICK_INTERVAL_MS)
       }
-      mainHandler.postDelayed(this, TICK_INTERVAL_MS)
     }
-  }
 
-  private fun prefs(context: Context): SharedPreferences =
-    context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  // ktlint keeps an expression body of this length on one line.
+  @Suppress("MaxLineLength")
+  private fun prefs(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
   @Synchronized
   fun configure(context: Context): Boolean {
@@ -156,7 +179,10 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setKeepWarm(context: Context, seconds: Int): Boolean {
+  fun setKeepWarm(
+    context: Context,
+    seconds: Int,
+  ): Boolean {
     appContext = context.applicationContext
     prefs(context).edit().putInt(KEY_KEEP_WARM, seconds).apply()
     emitStatus()
@@ -164,7 +190,10 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setLayout(context: Context, layout: String): Boolean {
+  fun setLayout(
+    context: Context,
+    layout: String,
+  ): Boolean {
     if (!SUPPORTED_LAYOUTS.contains(layout)) return false
     appContext = context.applicationContext
     prefs(context).edit().putString(KEY_LAYOUT, layout).apply()
@@ -181,7 +210,10 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setHaptics(context: Context, haptics: String): Boolean {
+  fun setHaptics(
+    context: Context,
+    haptics: String,
+  ): Boolean {
     if (!SUPPORTED_HAPTICS.contains(haptics)) return false
     appContext = context.applicationContext
     prefs(context).edit().putString(KEY_HAPTICS, haptics).apply()
@@ -196,13 +228,18 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setCloudModels(context: Context, models: List<CloudModel>, selectedModelId: String?): Boolean {
+  fun setCloudModels(
+    context: Context,
+    models: List<CloudModel>,
+    selectedModelId: String?,
+  ): Boolean {
     appContext = context.applicationContext
-    val sanitized = models.mapNotNull { model ->
-      val id = model.id.trim()
-      val label = model.label.trim()
-      if (id.isEmpty() || label.isEmpty()) null else CloudModel(id = id, label = label)
-    }
+    val sanitized =
+      models.mapNotNull { model ->
+        val id = model.id.trim()
+        val label = model.label.trim()
+        if (id.isEmpty() || label.isEmpty()) null else CloudModel(id = id, label = label)
+      }
     val json = JSONArray()
     for (model in sanitized) {
       val obj = JSONObject()
@@ -245,14 +282,18 @@ object KeyboardDictationSession {
 
   @Synchronized
   fun getSelectedCloudModelId(context: Context): String? {
-    val saved = prefs(context).getString(KEY_CLOUD_MODEL_ID, null)?.trim()?.takeIf { it.isNotEmpty() }
-      ?: return null
+    val saved =
+      prefs(context).getString(KEY_CLOUD_MODEL_ID, null)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return null
     val models = getCloudModels(context)
     return if (models.any { it.id == saved }) saved else null
   }
 
   @Synchronized
-  fun setMicrophone(context: Context, microphone: String): Boolean {
+  fun setMicrophone(
+    context: Context,
+    microphone: String,
+  ): Boolean {
     if (!SUPPORTED_MICROPHONES.contains(microphone)) return false
     appContext = context.applicationContext
     prefs(context).edit().putString(KEY_MICROPHONE, microphone).apply()
@@ -260,7 +301,10 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setLanguage(context: Context, language: String): Boolean {
+  fun setLanguage(
+    context: Context,
+    language: String,
+  ): Boolean {
     if (language !in SUPPORTED_LANGUAGES) return false
     prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
     emitStatus()
@@ -279,8 +323,14 @@ object KeyboardDictationSession {
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
 
+  // The number is the milliseconds in a second.
+  @Suppress("MagicNumber")
   @Synchronized
-  fun start(context: Context, warmSeconds: Int, rules: ChunkRules): String {
+  fun start(
+    context: Context,
+    warmSeconds: Int,
+    rules: ChunkRules,
+  ): String {
     appContext = context.applicationContext
     if (!hasRecordPermission(context)) {
       return "denied"
@@ -319,8 +369,14 @@ object KeyboardDictationSession {
     return if (startCapture(jobId, language, modelId)) jobId else null
   }
 
+  // Each early return refuses a capture that cannot start.
+  @Suppress("ReturnCount")
   @Synchronized
-  fun startCapture(jobId: String, language: String, modelId: String? = null): Boolean {
+  fun startCapture(
+    jobId: String,
+    language: String,
+    modelId: String? = null,
+  ): Boolean {
     val ctx = appContext ?: return false
     if (!hasRecordPermission(ctx)) return false
     if (phase == "recording") {
@@ -380,7 +436,11 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun deliver(jobId: String, outcome: String, text: String?): Boolean {
+  fun deliver(
+    jobId: String,
+    outcome: String,
+    text: String?,
+  ): Boolean {
     if (currentJobId != jobId) {
       return false
     }
@@ -395,26 +455,29 @@ object KeyboardDictationSession {
 
   @Synchronized
   fun takeCaptures(): List<Map<String, Any>> {
-    val taken = pendingCaptures.map { piece ->
-      buildMap<String, Any> {
-        put("jobId", piece.jobId)
-        put("index", piece.index)
-        if (piece.uri != null) {
-          put("uri", piece.uri)
+    val taken =
+      pendingCaptures.map { piece ->
+        buildMap<String, Any> {
+          put("jobId", piece.jobId)
+          put("index", piece.index)
+          if (piece.uri != null) {
+            put("uri", piece.uri)
+          }
+          put("language", piece.language)
+          if (!piece.modelId.isNullOrEmpty()) {
+            put("modelId", piece.modelId)
+          }
+          put("durationMs", piece.durationMs)
+          put("last", piece.last)
+          if (piece.cancelled) put("cancelled", true)
         }
-        put("language", piece.language)
-        if (!piece.modelId.isNullOrEmpty()) {
-          put("modelId", piece.modelId)
-        }
-        put("durationMs", piece.durationMs)
-        put("last", piece.last)
-        if (piece.cancelled) put("cancelled", true)
       }
-    }
     pendingCaptures.clear()
     return taken
   }
 
+  // Each branch adds one optional field.
+  @Suppress("CyclomaticComplexMethod")
   @Synchronized
   fun status(context: Context?): Map<String, Any> {
     val ctx = context?.applicationContext ?: appContext
@@ -445,24 +508,28 @@ object KeyboardDictationSession {
     }
   }
 
+  // The sampling rate and bit rate sit in the setters that name them.
+  @Suppress("MagicNumber")
   private fun beginRecorderLocked(context: Context): Boolean {
     val dir = File(context.cacheDir, "keyboard-dictation")
     if (!dir.exists()) dir.mkdirs()
     val jobId = currentJobId ?: return false
     val outFile = File(dir, "$jobId-$pieceIndex.m4a")
     val micPref = prefs(context).getString(KEY_MICROPHONE, "built-in")
-    val audioSource = if (micPref == "system") {
-      MediaRecorder.AudioSource.VOICE_RECOGNITION
-    } else {
-      MediaRecorder.AudioSource.MIC
-    }
+    val audioSource =
+      if (micPref == "system") {
+        MediaRecorder.AudioSource.VOICE_RECOGNITION
+      } else {
+        MediaRecorder.AudioSource.MIC
+      }
 
-    val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      MediaRecorder(context)
-    } else {
-      @Suppress("DEPRECATION")
-      MediaRecorder()
-    }
+    val mediaRecorder =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        MediaRecorder(context)
+      } else {
+        @Suppress("DEPRECATION")
+        MediaRecorder()
+      }
     return try {
       mediaRecorder.setAudioSource(audioSource)
       mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -483,7 +550,8 @@ object KeyboardDictationSession {
     } catch (_: Exception) {
       try {
         mediaRecorder.release()
-      } catch (_: Exception) {}
+      } catch (_: Exception) {
+      }
       outFile.delete()
       false
     }
@@ -503,7 +571,8 @@ object KeyboardDictationSession {
       } finally {
         try {
           activeRecorder.release()
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
       }
     }
     val validFile = if (file != null && file.exists() && file.length() > 0L) file else null

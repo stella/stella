@@ -1144,7 +1144,18 @@
           "pending": "الموافقة قيد الانتظار",
           "rejected": "رُفضت الموافقة"
         },
+        "assignees": {
+          "added": "أسند إلى {name}",
+          "addedUnnamed": "أسند إلى أحد الأشخاص",
+          "removed": "ألغى الإسناد إلى {name} في",
+          "removedUnnamed": "ألغى إسنادًا في"
+        },
         "automatedService": "خدمة آلية",
+        "comments": {
+          "added": "علّق على",
+          "deleted": "حذف تعليقًا على",
+          "edited": "عدّل تعليقًا على"
+        },
         "deletedUser": "مستخدم محذوف",
         "details": {
           "approval": "الموافقة",
@@ -1162,8 +1173,12 @@
           "decided": "بتّ في {count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}} في مراجعة المستند",
           "started": "بدأ مراجعة المستند"
         },
+        "documentTranslation": {
+          "started": "بدأ ترجمة المستند"
+        },
         "empty": "لا يوجد نشاط في هذا الملف القانوني بعد.",
         "fields": {
+          "assignee": "المُكلَّف",
           "dueDate": "تاريخ الاستحقاق",
           "name": "الاسم",
           "parentFolder": "المجلد الأصل",
@@ -1204,6 +1219,7 @@
           "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
+        "targetDeleted": "محذوف",
         "targets": {
           "automation": "الأتمتة",
           "correspondence": "المراسلة",

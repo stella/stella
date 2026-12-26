@@ -1144,7 +1144,18 @@
           "pending": "Aprovação pendente",
           "rejected": "Aprovação rejeitada"
         },
+        "assignees": {
+          "added": "Atribuiu a {name}",
+          "addedUnnamed": "Atribuiu a alguém",
+          "removed": "Removeu a atribuição a {name} de",
+          "removedUnnamed": "Removeu uma atribuição de"
+        },
         "automatedService": "Serviço automatizado",
+        "comments": {
+          "added": "Comentou em",
+          "deleted": "Excluiu um comentário em",
+          "edited": "Editou um comentário em"
+        },
         "deletedUser": "Usuário excluído",
         "details": {
           "approval": "Aprovação",
@@ -1162,8 +1173,12 @@
           "decided": "Decidiu {count, plural, one {# constatação} other {# constatações} many {# constatações}} na revisão de",
           "started": "Iniciou uma revisão de"
         },
+        "documentTranslation": {
+          "started": "Iniciou uma tradução de"
+        },
         "empty": "Ainda não há atividade neste caso.",
         "fields": {
+          "assignee": "responsável",
           "dueDate": "data de vencimento",
           "name": "nome",
           "parentFolder": "pasta principal",
@@ -1204,6 +1219,7 @@
           "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
+        "targetDeleted": "excluído",
         "targets": {
           "automation": "automação",
           "correspondence": "correspondência",

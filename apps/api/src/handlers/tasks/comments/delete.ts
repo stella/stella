@@ -13,6 +13,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readTaskCommentInboxes } from "@/api/lib/entities/comments/audience";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastToUser } from "@/api/lib/sse";
+import { TASK_COMMENT_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -90,7 +91,11 @@ const deleteTaskComment = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
           resourceId: taskId,
-          metadata: { kind: "task", change: "comment-deleted", commentId },
+          metadata: {
+            kind: "task",
+            change: TASK_COMMENT_AUDIT_CHANGE.DELETED,
+            commentId,
+          },
         });
         return Result.ok(concerned);
       }),

@@ -10,6 +10,7 @@ import type { Transaction } from "@/api/db/root";
 import { abortTransaction } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
 import {
+  machineApiKeyAlreadyRevoked,
   mintMachineApiKey,
   toMachineApiKeySummary,
   validateGrantablePermissions,
@@ -39,6 +40,7 @@ import {
   PERSONAL_API_KEY_SCOPES,
 } from "@/api/lib/machine-api-key-config";
 import type {
+  ApiKeyKind,
   PERSONAL_API_KEY_POLICIES,
   PersonalApiKeyScope,
 } from "@/api/lib/machine-api-key-config";
@@ -59,11 +61,20 @@ import {
 } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
+type KeyScope = {
+  kind: ApiKeyKind;
+  organizationId: SafeId<"organization">;
+};
+const keyScope = ({ kind, organizationId }: KeyScope) =>
+  and(machineApiKeyOrganizationScope(organizationId), apiKeyKindScope(kind));
 const personalScope = (organizationId: SafeId<"organization">) =>
-  and(
-    machineApiKeyOrganizationScope(organizationId),
-    apiKeyKindScope(API_KEY_KIND.personal),
-  );
+  keyScope({ kind: API_KEY_KIND.personal, organizationId });
+const machineScope = (organizationId: SafeId<"organization">) =>
+  keyScope({ kind: API_KEY_KIND.machine, organizationId });
+/**
+ * The answer for a key in another organization too: a 403 would confirm that
+ * the id is real to someone enumerating ids across tenants.
+ */
 const keyNotFound = () =>
   new HandlerError({ status: 404, message: "API key not found" });
 
@@ -192,10 +203,21 @@ const mutatePersonalKeys = async <T>(
         ? error
         : new HandlerError({
             status: 500,
-            message: "Could not manage personal API keys",
+            message: "Could not manage API keys",
             cause: error,
           }),
   });
+
+const requireOrganizationAdministrator = (memberRole: AuthorizedMemberRole) => {
+  if (!hasMemberPermission(memberRole, { organizationSettings: ["update"] })) {
+    abortTransaction(
+      new HandlerError({
+        status: 403,
+        message: "Organization administrator access required",
+      }),
+    );
+  }
+};
 
 export const readPersonalApiKeyPolicy = async (
   organizationId: SafeId<"organization">,
@@ -328,7 +350,34 @@ export const createPersonalApiKey = async (options: MintPersonalKeyOptions) =>
 type MintedMachineApiKey = InferOk<
   Awaited<ReturnType<typeof mintMachineApiKey>>
 >;
-type IssueMachineApiKeyOptions = Parameters<typeof mintMachineApiKey>[0] & {
+type MintMachineKeyOptions = {
+  key: Parameters<typeof mintMachineApiKey>[0];
+  memberRole: AuthorizedMemberRole;
+};
+const mintMachineKey = async (
+  fence: CredentialIssuanceFence,
+  { key, memberRole }: MintMachineKeyOptions,
+) => {
+  // The role locked in this transaction decides what the key may carry: a
+  // caller demoted after its request was validated cannot keep the grant.
+  const grantable = validateGrantablePermissions({
+    memberRole,
+    requested: key.permissions,
+  });
+  if (grantable.type === "error") {
+    return abortTransaction(grantable.error);
+  }
+  const minted = await mintMachineApiKey(
+    key,
+    createApiKeyUnderFence(fence, new Date()),
+  );
+  if (minted.isErr()) {
+    return abortTransaction(minted.error);
+  }
+  return minted.value;
+};
+
+type IssueMachineApiKeyOptions = MintMachineKeyOptions["key"] & {
   /** The issuing browser session; a credential without one cannot issue. */
   sessionId: string | null;
   recordAuditEvent: AuditRecorder;
@@ -360,38 +409,27 @@ export const issueMachineApiKey = async ({
     },
     async ({ fence, memberRole }) => {
       const issuing = issuingFence(fence);
-      // The role locked in this transaction decides what the key may carry: a
-      // caller demoted after its request was validated cannot keep the grant.
-      const grantable = validateGrantablePermissions({
+      const minted = await mintMachineKey(issuing, {
+        key: options,
         memberRole,
-        requested: options.permissions,
       });
-      if (grantable.type === "error") {
-        return abortTransaction(grantable.error);
-      }
-      const minted = await mintMachineApiKey(
-        options,
-        createApiKeyUnderFence(issuing, new Date()),
-      );
-      if (minted.isErr()) {
-        return abortTransaction(minted.error);
-      }
-      await recordAuditEvent(issuing.tx, auditEvent(minted.value));
-      return minted.value;
+      await recordAuditEvent(issuing.tx, auditEvent(minted));
+      return minted;
     },
   );
 
 type KeyOptions = MutationOptions & { keyId: string };
-const loadPersonalKeyRow = async (
-  tx: Transaction,
-  options: KeyOptions & { access: "own" | "organization" },
-) => {
+type LockKeyRowOptions = KeyOptions & {
+  kind: ApiKeyKind;
+  access: "own" | "organization";
+};
+const lockKeyRow = async (tx: Transaction, options: LockKeyRowOptions) => {
   const [row] = await tx
     .select(machineApiKeyColumns)
     .from(apikey)
     .where(
       and(
-        personalScope(options.organizationId),
+        keyScope(options),
         eq(apikey.id, options.keyId),
         options.access === "own"
           ? eq(apikey.referenceId, options.userId)
@@ -409,7 +447,7 @@ const loadPersonalKey = async (
   tx: Transaction,
   options: KeyOptions & { access: "own" | "organization" },
 ) => {
-  const row = await loadPersonalKeyRow(tx, options);
+  const row = await lockKeyRow(tx, { ...options, kind: API_KEY_KIND.personal });
   const key = toMachineApiKeySummary(row);
   if (!key || key.kind !== API_KEY_KIND.personal) {
     return abortTransaction(keyNotFound());
@@ -417,24 +455,132 @@ const loadPersonalKey = async (
   return { ...key, expiresAt: row.expiresAt };
 };
 
+/** A machine key belongs to the organization, whoever minted it. */
+const loadMachineKey = async (tx: Transaction, options: KeyOptions) => {
+  const key = toMachineApiKeySummary(
+    await lockKeyRow(tx, {
+      ...options,
+      kind: API_KEY_KIND.machine,
+      access: "organization",
+    }),
+  );
+  if (!key || key.kind !== API_KEY_KIND.machine) {
+    return abortTransaction(keyNotFound());
+  }
+  return key;
+};
+
+export const revokeMachineApiKey = async (options: KeyOptions) =>
+  mutatePersonalKeys(
+    { ...options, authority: MANAGE },
+    async ({ tx, memberRole }) => {
+      requireOrganizationAdministrator(memberRole);
+      const key = await loadMachineKey(tx, options);
+      // A repeated request succeeds without recording a second revocation.
+      if (key.enabled) {
+        await tx
+          .update(apikey)
+          .set({ enabled: false, updatedAt: new Date() })
+          .where(
+            and(machineScope(options.organizationId), eq(apikey.id, key.id)),
+          );
+        await options.recordAuditEvent(tx, {
+          action: AUDIT_ACTION.DELETE,
+          resourceType: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+          resourceId: key.id,
+          metadata: {
+            name: key.name,
+            scopes: key.scopes,
+            reason: "revoked",
+          },
+        });
+      }
+      return { id: key.id, revoked: true };
+    },
+  );
+
+/**
+ * Replaces a machine key with one of the same name, scopes, permissions and
+ * audience, issued to the caller. The replacement, the end of the original and
+ * both receipts commit together. The key's row stays locked from the check
+ * that it is enabled, so of two rotations, or a rotation and a revocation,
+ * only the first finds a key to replace.
+ */
+export const rotateMachineApiKey = async (
+  options: KeyOptions & {
+    sessionId: string | null;
+    expiresInDays?: number | undefined;
+  },
+) =>
+  mutatePersonalKeys(
+    { ...options, authority: { type: "issue", sessionId: options.sessionId } },
+    async ({ tx, memberRole, fence }) => {
+      requireOrganizationAdministrator(memberRole);
+      const key = await loadMachineKey(tx, options);
+      if (!key.enabled) {
+        return abortTransaction(machineApiKeyAlreadyRevoked());
+      }
+      const replacement = await mintMachineKey(issuingFence(fence), {
+        key: {
+          name: key.name,
+          scopes: key.scopes,
+          permissions: key.permissions,
+          expiresInDays: options.expiresInDays,
+          // Carried, never re-chosen: dropping the binding would hand back a
+          // wider credential than the one it replaces.
+          audience: key.audience,
+          userId: options.userId,
+          organizationId: options.organizationId,
+        },
+        memberRole,
+      });
+      await tx
+        .update(apikey)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(machineScope(options.organizationId), eq(apikey.id, key.id)),
+        );
+      await options.recordAuditEvent(tx, [
+        {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+          resourceId: replacement.id,
+          metadata: {
+            name: replacement.name,
+            scopes: replacement.scopes,
+            permissions: replacement.permissions,
+            rotatedFrom: key.id,
+          },
+        },
+        {
+          action: AUDIT_ACTION.DELETE,
+          resourceType: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+          resourceId: key.id,
+          metadata: {
+            name: key.name,
+            scopes: key.scopes,
+            reason: "rotated",
+            rotatedTo: replacement.id,
+          },
+        },
+      ]);
+      return { ...replacement, revokedKeyId: key.id };
+    },
+  );
+
 export const revokePersonalApiKey = async (
   options: KeyOptions & { access: "own" | "organization" },
 ) =>
   mutatePersonalKeys(
     { ...options, authority: MANAGE },
     async ({ tx, memberRole }) => {
-      if (
-        options.access === "organization" &&
-        !hasMemberPermission(memberRole, { organizationSettings: ["update"] })
-      ) {
-        return abortTransaction(
-          new HandlerError({
-            status: 403,
-            message: "Organization administrator access required",
-          }),
-        );
+      if (options.access === "organization") {
+        requireOrganizationAdministrator(memberRole);
       }
-      const key = await loadPersonalKeyRow(tx, options);
+      const key = await lockKeyRow(tx, {
+        ...options,
+        kind: API_KEY_KIND.personal,
+      });
       if (key.enabled) {
         await tx
           .update(apikey)
@@ -515,16 +661,7 @@ export const updatePersonalApiKeyPolicy = async (
   mutatePersonalKeys(
     { ...options, authority: MANAGE },
     async ({ tx, memberRole }) => {
-      if (
-        !hasMemberPermission(memberRole, { organizationSettings: ["update"] })
-      ) {
-        return abortTransaction(
-          new HandlerError({
-            status: 403,
-            message: "Organization administrator access required",
-          }),
-        );
-      }
+      requireOrganizationAdministrator(memberRole);
       if (options.policy === "disabled") {
         const revoked = await tx
           .update(apikey)

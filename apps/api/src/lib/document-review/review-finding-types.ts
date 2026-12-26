@@ -6,9 +6,9 @@ import type { VerdictMatchedRef } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   DocxFolioCitation,
-  GroundedReviewFix,
   ReferenceConsensus,
   ReferenceImpact,
+  StoredReviewFix,
 } from "@/api/lib/document-review/contract";
 import type { ReviewDelta } from "@/api/lib/document-review/review-delta";
 import type {
@@ -19,10 +19,6 @@ import type {
   ExtractedAskValue,
   VerdictTier,
 } from "@/api/lib/workflow/verdict-tiers";
-
-/** A one-click redline, derived from the finding's delta, in the folio
- *  editor's AI-edit op vocabulary. */
-export type ReviewFix = GroundedReviewFix;
 
 export type ReviewFinding = {
   positionId: string;
@@ -62,5 +58,7 @@ export type ReviewFinding = {
     fileFieldId: SafeId<"field">;
     passages: { id: string; blockId: string }[];
   }[];
-  fix: ReviewFix | null;
+  /** A one-click redline, derived from the finding's delta, in the folio
+   *  editor's AI-edit op vocabulary. */
+  fix: StoredReviewFix | null;
 };

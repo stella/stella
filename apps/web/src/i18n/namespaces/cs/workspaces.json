@@ -1144,7 +1144,18 @@
           "pending": "Schválení se vyřizuje",
           "rejected": "Schválení zamítnuto"
         },
+        "assignees": {
+          "added": "Přiřadil(a) {name} k úkolu",
+          "addedUnnamed": "Přiřadil(a) řešitele k úkolu",
+          "removed": "Odebral(a) {name} z úkolu",
+          "removedUnnamed": "Odebral(a) řešitele z úkolu"
+        },
         "automatedService": "Automatizovaná služba",
+        "comments": {
+          "added": "Okomentoval(a) úkol",
+          "deleted": "Smazal(a) komentář u úkolu",
+          "edited": "Upravil(a) komentář u úkolu"
+        },
         "deletedUser": "Odstraněný uživatel",
         "details": {
           "approval": "Schválení",
@@ -1162,8 +1173,12 @@
           "decided": "Rozhodl(a) o {count, plural, one {# zjištění} few {# zjištěních} other {# zjištěních} many {# zjištění}} v kontrole dokumentu",
           "started": "Spustil(a) kontrolu dokumentu"
         },
+        "documentTranslation": {
+          "started": "Spustil(a) překlad dokumentu"
+        },
         "empty": "V tomto spisu zatím není žádná aktivita.",
         "fields": {
+          "assignee": "řešitel",
           "dueDate": "termín",
           "name": "název",
           "parentFolder": "nadřazená složka",
@@ -1204,6 +1219,7 @@
           "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
+        "targetDeleted": "odstraněno",
         "targets": {
           "automation": "automatizace",
           "correspondence": "korespondence",
