@@ -1,7 +1,6 @@
 import { chatCommentsChangedRealtimeEvent } from "@stll/api-contract";
-import { CHAT_THREAD_PARTICIPANT_ROLES } from "@stll/api-contract/chat-thread-shares";
 
-import { readChatQueueAudience } from "@/api/db/root";
+import { readChatThreadReaders } from "@/api/db/root";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { broadcastToUser } from "@/api/lib/sse";
@@ -23,11 +22,7 @@ export const announceChatCommentsChange = ({
 }): void => {
   broadcastToUser(userId, organizationId, chatCommentsChangedRealtimeEvent());
   detached(async () => {
-    const readers = await readChatQueueAudience({
-      organizationId,
-      roles: CHAT_THREAD_PARTICIPANT_ROLES,
-      threadIds: [threadId],
-    });
+    const readers = await readChatThreadReaders({ organizationId, threadId });
     for (const reader of readers) {
       if (reader !== userId) {
         broadcastToUser(

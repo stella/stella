@@ -24,7 +24,7 @@ import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 const config = {
   effect: "write",
   contract: "patch",
-  permissions: { comment: ["update"] },
+  permissions: { chat: ["create"], comment: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: threadCommentParams,
@@ -75,14 +75,11 @@ const updateThreadComment = createSafeRootHandler(
         if (changed.length === 0) {
           abortTransaction(chatCommentNotFoundError());
         }
-        const named = await writeThreadCommentMentionsOnTx({
+        const writeId = await writeThreadCommentMentionsOnTx({
           ...body,
           commentId,
           organizationId,
           readers,
-          recordAuditEvent,
-          shareWith: [],
-          threadId,
           tx,
           userId: user.id,
         });
@@ -95,7 +92,7 @@ const updateThreadComment = createSafeRootHandler(
             workspaceId: thread.value.workspaceId,
           }),
         );
-        return named;
+        return { mentionWriteId: writeId };
       }),
     );
     if (written.mentionWriteId !== null) {

@@ -18,7 +18,7 @@ import { announceChatCommentsChange } from "@/api/lib/chat/comment-announcement"
 const config = {
   effect: "write",
   contract: "patch",
-  permissions: { comment: ["delete"] },
+  permissions: { chat: ["create"], comment: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: threadCommentParams,

@@ -60,7 +60,10 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
-import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
+import {
+  readChatThreadPeopleOnTx,
+  readChatThreadReadersOnTx,
+} from "@/api/lib/db/chat-thread-people";
 import { sweepHandedOverChatTurnsOnTx } from "@/api/lib/db/chat-turn-handover-system";
 import { recordLegalResolveAuditInTransaction } from "@/api/lib/db/legal-resolve-audit";
 import type { LegalResolveAudit } from "@/api/lib/db/legal-resolve-audit";
@@ -392,6 +395,14 @@ export const readChatThreadPeople = async (
   await withAggregateTransaction(
     rootDb,
     async (tx) => await readChatThreadPeopleOnTx({ ...options, tx }),
+  );
+/** Everyone who reads a thread, whatever their role in it. Ids only. */
+export const readChatThreadReaders = async (
+  options: Omit<Parameters<typeof readChatThreadReadersOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadReadersOnTx({ ...options, tx }),
   );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,

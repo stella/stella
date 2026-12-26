@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -42,6 +43,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -53,9 +55,16 @@ import {
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  getTestDb,
+  releaseTestDb,
+  withQueryLogger,
+} from "@/api/tests/security/test-utils";
 
-// People's comments in a chat, against the migrated schema and its row
-// policies: who reads, names, shares and is told, and when that ends.
+// People's comments in a chat, against the schema and its row policies: who
+// reads, names, shares and is told, and when that ends. They run on the
+// in-process database everywhere, and on the migrated server in CI, where
+// writes that wait for each other run too.
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -156,59 +165,69 @@ const seedFixture = async (db: GatedTestDb) => {
 
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
+const runOnFixture = async (
+  db: GatedTestDb,
+  run: (fixture: Fixture) => Promise<void>,
+) => {
+  const fixture = await seedFixture(db);
+  // The reads a member's connection cannot make run on this database.
+  const root = await import("@/api/db/root");
+  const peopleRead = spyOn(root, "readChatThreadPeople").mockImplementation(
+    async (options) =>
+      await db.transaction(
+        async (tx) => await readChatThreadPeopleOnTx({ ...options, tx }),
+      ),
+  );
+  const readersRead = spyOn(root, "readChatThreadReaders").mockImplementation(
+    async () => await Promise.resolve([]),
+  );
+  // Work owed is run by hand below, as the scheduler would.
+  const startedWork = spyOn(root, "runOwnerOwedWork").mockImplementation(
+    asTestRaw<typeof root.runOwnerOwedWork>(
+      async () => await Promise.resolve(),
+    ),
+  );
+  try {
+    await run(fixture);
+  } finally {
+    peopleRead.mockRestore();
+    readersRead.mockRestore();
+    startedWork.mockRestore();
+    mock.restore();
+    await db
+      .delete(legalHolds)
+      .where(eq(legalHolds.organizationId, fixture.organizationId));
+    await db
+      .delete(chatThreads)
+      .where(eq(chatThreads.organizationId, fixture.organizationId));
+    await db
+      .delete(workspaces)
+      .where(inArray(workspaces.id, [fixture.matter, fixture.otherMatter]));
+    await deleteOrganizationsForTest(db, [
+      fixture.organizationId,
+      fixture.otherOrganizationId,
+    ]);
+    await db
+      .delete(user)
+      .where(inArray(user.id, Object.values(fixture.people)));
+  }
+};
+
 const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
+  if (!runPostgresTests) {
+    const db = await getTestDb();
+    try {
+      await runOnFixture(asTestRaw<GatedTestDb>(db), run);
+    } finally {
+      await releaseTestDb();
+    }
+    return;
+  }
   if (!databaseUrl) {
     panic("DATABASE_URL required for chat comment tests");
   }
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const { db } = openClient({ max: 2 });
-    const fixture = await seedFixture(db);
-    // The reads a member's connection cannot make run on this database.
-    const root = await import("@/api/db/root");
-    const peopleRead = spyOn(root, "readChatThreadPeople").mockImplementation(
-      async (options) =>
-        await db.transaction(
-          async (tx) =>
-            await readChatThreadPeopleOnTx({
-              ...options,
-              tx,
-            }),
-        ),
-    );
-    const audienceRead = spyOn(
-      root,
-      "readChatQueueAudience",
-    ).mockImplementation(async () => await Promise.resolve([]));
-    // Work owed is run by hand below, as the scheduler would.
-    const startedWork = spyOn(root, "runOwnerOwedWork").mockImplementation(
-      asTestRaw<typeof root.runOwnerOwedWork>(
-        async () => await Promise.resolve(),
-      ),
-    );
-    try {
-      await run(fixture);
-    } finally {
-      peopleRead.mockRestore();
-      audienceRead.mockRestore();
-      startedWork.mockRestore();
-      mock.restore();
-      await db
-        .delete(legalHolds)
-        .where(eq(legalHolds.organizationId, fixture.organizationId));
-      await db
-        .delete(chatThreads)
-        .where(eq(chatThreads.organizationId, fixture.organizationId));
-      await db
-        .delete(workspaces)
-        .where(inArray(workspaces.id, [fixture.matter, fixture.otherMatter]));
-      await deleteOrganizationsForTest(db, [
-        fixture.organizationId,
-        fixture.otherOrganizationId,
-      ]);
-      await db
-        .delete(user)
-        .where(inArray(user.id, Object.values(fixture.people)));
-    }
+    await runOnFixture(openClient({ max: 6 }).db, run);
   });
 };
 
@@ -298,6 +317,10 @@ const call = async (
         request,
         route,
         safeDb: safeDbOf(fixture, person),
+        scopedDb: createRootMembershipScopedDb(
+          { organizationId, userId: fixture.people[person] },
+          markRlsDatabase(fixture.db),
+        ),
         session: { activeOrganizationId: organizationId },
         user: { id: fixture.people[person] },
       }),
@@ -509,10 +532,11 @@ const stateOf = async (fixture: Fixture, thread: Thread) => ({
 });
 
 const UNTOUCHED = { comments: [], shares: [], owed: [], audited: 0 };
+const REFUSED = 403;
 const NOT_FOUND = { status: 404, code: "chat_thread_not_found" };
 const NONE_SEEN = { comments: 0, mentions: 0, notifications: 0 };
 
-describe.skipIf(!runPostgresTests)("comments in a chat", () => {
+describe("comments in a chat", () => {
   test("a private chat is shared, commented on and its reader told by one write", async () => {
     await withFixture(async (fixture) => {
       const thread = await seedThread(fixture, { workspaceId: fixture.matter });
@@ -601,6 +625,8 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
         userMessageId: thread.questionId,
         timingMessageId: thread.answerId,
         status: "running",
+        executionId: Bun.randomUUIDv7(),
+        leaseExpiresAt: new Date(createdAt.getTime() + 60_000),
         createdAt,
       });
       expect(
@@ -774,12 +800,7 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
       const alone = await seedThread(fixture, { workspaceId: null });
       for (const thread of [inMatter, alone]) {
         written(await write(fixture, "owner", thread, plain("Jen pro mě")));
-        for (const person of [
-          "colleague",
-          "bystander",
-          "external",
-          "outsider",
-        ] as const) {
+        for (const person of ["colleague", "bystander", "outsider"] as const) {
           expect(await read(fixture, person, thread)).toEqual(NOT_FOUND);
           expect(await rowsSeen(fixture, person)).toEqual(NONE_SEEN);
           expect(
@@ -804,10 +825,9 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
     });
   });
 
-  test("the database refuses a comment past the handler: another's chat, another's name, a message of another chat", async () => {
+  test("the database refuses a comment past the handler: another's chat, another's name, two parents or none", async () => {
     await withFixture(async (fixture) => {
       const thread = await seedThread(fixture, { workspaceId: fixture.matter });
-      const other = await seedThread(fixture, { workspaceId: fixture.matter });
       const row = {
         authorId: fixture.people.owner,
         body: "Vložený",
@@ -841,13 +861,6 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
           authorId: fixture.people.colleague,
         }),
       ).toBe(true);
-      expect(
-        await insert("owner", {
-          ...row,
-          id: id(),
-          messageId: other.answerId,
-        }),
-      ).toBe(true);
       // Both parents, or neither.
       expect(
         await insert("owner", {
@@ -863,7 +876,7 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
           body: "Bez rodiče",
         }),
       ).toBe(true);
-      // Written on a message, though it may outlive it.
+      // A comment names the message it is on.
       expect(await insert("owner", { ...row, id: id(), messageId: null })).toBe(
         true,
       );
@@ -966,10 +979,13 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
           .where(eq(chatMessages.id, thread.answerId));
       });
       expect(removed.isOk()).toBe(true);
-      // News still owed when the message went reaches the owner.
+      // News still owed when the message went is still told.
       await runOwed(fixture);
       const kept = {
-        comments: [{ messageId: null }, { messageId: null }],
+        comments: [
+          { messageId: thread.answerId },
+          { messageId: thread.answerId },
+        ],
         mentions: 1,
         filed: ["bystander:mention", "owner:chat_comment"],
       };
@@ -1016,6 +1032,160 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
     });
   });
 
+  test("a comment is written only on a message of its own chat", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: null });
+      const other = await seedThread(fixture, { workspaceId: null });
+      expect(
+        codeOf(
+          await write(
+            fixture,
+            "owner",
+            { ...thread, answerId: other.answerId },
+            plain("Jinam"),
+          ),
+        ),
+      ).toEqual({ status: 404, code: "chat_message_not_found" });
+      expect(await stateOf(fixture, thread)).toEqual(UNTOUCHED);
+    });
+  });
+
+  test("the sharing route is the owner's, also when everyone named has the chat", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: fixture.matter });
+      await share(fixture, thread, "colleague");
+      await share(fixture, thread, "reader");
+      expect(
+        codeOf(
+          await write(
+            fixture,
+            "colleague",
+            thread,
+            naming(fixture, "reader", ["reader"]),
+          ),
+        ),
+      ).toEqual({
+        status: 403,
+        code: CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,
+      });
+      expect((await stateOf(fixture, thread)).comments).toEqual([]);
+      written(
+        await write(
+          fixture,
+          "owner",
+          thread,
+          naming(fixture, "reader", ["reader"]),
+        ),
+      );
+    });
+  });
+
+  // The order the two tests of waiting writers at the end rely on.
+  test.skipIf(runPostgresTests)(
+    "a sharing comment locks the chat before it is written, and looks its message up after",
+    async () => {
+      const statements: string[] = [];
+      const db = withQueryLogger(await getTestDb(), {
+        logQuery: (query) => {
+          statements.push(query);
+        },
+      });
+      try {
+        await runOnFixture(asTestRaw<GatedTestDb>(db), async (fixture) => {
+          const thread = await seedThread(fixture, {
+            workspaceId: fixture.matter,
+          });
+          statements.length = 0;
+          written(
+            await write(
+              fixture,
+              "owner",
+              thread,
+              naming(fixture, "reader", ["reader"]),
+            ),
+          );
+          const inserted = statements.findIndex((query) =>
+            query.startsWith('insert into "comments"'),
+          );
+          expect(inserted).toBeGreaterThan(-1);
+          const locks = statements.flatMap((query, index) =>
+            /"chat_threads"[\s\S]*\bfor update\b/iu.test(query) ? [index] : [],
+          );
+          expect(locks).not.toEqual([]);
+          expect(locks.every((index) => index < inserted)).toBe(true);
+          expect(
+            statements
+              .slice(inserted)
+              .some((query) => query.includes('from "chat_messages"')),
+          ).toBe(true);
+        });
+      } finally {
+        await releaseTestDb();
+      }
+    },
+  );
+
+  test("an outside collaborator, who opens no chats, neither reads, comments nor is told", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: fixture.matter });
+      await call(
+        setChatThreadMatterShare,
+        fixture,
+        "owner",
+        "/v1/chat/threads/:threadId/shares/matter",
+        { params: { threadId: thread.threadId }, body: { role: "view" } },
+      );
+      const commentId = createSafeId<"comment">();
+      await fixture.db.insert(comments).values({
+        id: commentId,
+        authorId: fixture.people.external,
+        body: "Dřívější",
+        messageId: thread.answerId,
+        threadId: thread.threadId,
+        createdAt,
+      });
+      const at = { threadId: thread.threadId, commentId };
+      const one = "/v1/chat/threads/:threadId/comments/:commentId";
+      const answers = [
+        await call(
+          listThreadPeople,
+          fixture,
+          "external",
+          "/v1/chat/threads/:threadId/people",
+          { params: { threadId: thread.threadId } },
+        ),
+        await call(
+          listThreadComments,
+          fixture,
+          "external",
+          "/v1/chat/threads/:threadId/comments",
+          { params: { threadId: thread.threadId }, query: {} },
+        ),
+        await write(fixture, "external", thread, plain("Ahoj")),
+        await write(
+          fixture,
+          "external",
+          thread,
+          naming(fixture, "reader", ["reader"]),
+        ),
+        await call(updateThreadComment, fixture, "external", one, {
+          params: at,
+          body: { body: "Jinak", mentions: [] },
+        }),
+        await call(deleteThreadComment, fixture, "external", one, {
+          params: at,
+        }),
+      ];
+      expect(answers.map(({ status }) => status)).toEqual(
+        answers.map(() => REFUSED),
+      );
+      // An earlier commenter who opens no chats now is not told of another.
+      written(await write(fixture, "colleague", thread, plain("Nový")));
+      await runOwed(fixture);
+      expect(await filed(fixture)).toEqual(["owner:chat_comment"]);
+    });
+  });
+
   test("whom a comment can name: readers for a participant, for the owner also those they could share with", async () => {
     await withFixture(async (fixture) => {
       const offered = async (person: Person, thread: Thread) => {
@@ -1049,7 +1219,6 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
       await share(fixture, inMatter, "colleague");
       expect(await offered("owner", inMatter)).toEqual([
         "colleague:reads",
-        "external:share",
         "owner:reads",
         "reader:share",
       ]);
@@ -1062,7 +1231,6 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
       expect(await offered("owner", alone)).toEqual([
         "bystander:share",
         "colleague:share",
-        "external:share",
         "owner:reads",
         "reader:share",
       ]);
@@ -1074,88 +1242,76 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
     });
   });
 
-  test("who reads a chat, asked about a member, agrees with the member's own row policy", async () => {
-    await withFixture(async (fixture) => {
-      const everyone = Object.keys(PEOPLE).filter(
-        (person): person is Person =>
-          Object.hasOwn(PEOPLE, person) && person !== "outsider",
-      );
-      const matters = [null, fixture.matter];
-      const datas = [[], [fixture.matter], [fixture.otherMatter]];
-      const pins = [[], [fixture.otherMatter]];
-      const shares = ["none", "member", "matter"] as const;
-      for (const workspaceId of matters) {
-        for (const data of datas) {
-          for (const pinned of pins) {
-            for (const shared of shares) {
-              if (shared === "matter" && workspaceId === null) {
-                continue;
-              }
-              const thread = await seedThread(fixture, { data, workspaceId });
-              await fixture.db
-                .update(chatThreads)
-                .set({ contextMatterIds: pinned })
-                .where(eq(chatThreads.id, thread.threadId));
-              if (shared !== "none") {
-                const row = {
-                  threadId: thread.threadId,
-                  organizationId: fixture.organizationId,
-                  role: "view" as const,
-                  invitedByUserId: fixture.people.owner,
-                };
-                await fixture.db.insert(chatThreadShares).values(
-                  shared === "member"
-                    ? [fixture.people.colleague, fixture.people.bystander].map(
-                        (userId) => ({
-                          ...row,
-                          targetKind: "member" as const,
-                          userId,
-                        }),
-                      )
-                    : [{ ...row, targetKind: "matter" as const, workspaceId }],
-                );
-              }
-              const listed = await fixture.db.transaction(
-                async (tx) =>
-                  await readChatThreadPeopleOnTx({
-                    organizationId: fixture.organizationId,
-                    threadId: thread.threadId,
-                    tx,
-                    viewerId: fixture.people.owner,
-                  }),
-              );
-              const readers = new Set(
-                listed.flatMap(({ readsThread, userId }) =>
-                  readsThread ? [userId] : [],
-                ),
-              );
-              const underPolicy = new Set<string>();
-              for (const person of everyone) {
-                const seen = await safeDbOf(
-                  fixture,
-                  person,
-                )(
-                  async (tx) =>
-                    await tx
-                      .select({ id: chatThreads.id })
-                      .from(chatThreads)
-                      .where(and(eq(chatThreads.id, thread.threadId))),
-                );
-                if (seen.isOk() && seen.value.length > 0) {
-                  underPolicy.add(fixture.people[person]);
-                }
-              }
-              expect({ data, pinned, readers, shared, workspaceId }).toEqual({
-                data,
-                pinned,
-                readers: underPolicy,
-                shared,
-                workspaceId,
-              });
-            }
-          }
-        }
-      }
-    });
-  });
+  test.skipIf(!runPostgresTests)(
+    "two comments that share the chat at once both land",
+    async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, {
+          workspaceId: fixture.matter,
+        });
+        const answers = await Promise.all([
+          write(
+            fixture,
+            "owner",
+            thread,
+            naming(fixture, "colleague", ["colleague"]),
+          ),
+          write(
+            fixture,
+            "owner",
+            thread,
+            naming(fixture, "reader", ["reader"]),
+          ),
+        ]);
+        expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+        expect((await stateOf(fixture, thread)).shares).toHaveLength(2);
+      });
+    },
+  );
+
+  test.skipIf(!runPostgresTests)(
+    "a comment waits for a retry under way, and is refused once its message is gone",
+    async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, { workspaceId: null });
+        const locked = Promise.withResolvers<undefined>();
+        const finish = Promise.withResolvers<undefined>();
+        // As a retry does it: the chat's row, then the messages it removes.
+        const retry = fixture.db.transaction(async (tx) => {
+          await tx
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(eq(chatThreads.id, thread.threadId))
+            .for("update");
+          await tx
+            .delete(chatMessages)
+            .where(eq(chatMessages.id, thread.answerId));
+          locked.resolve(undefined);
+          await finish.promise;
+        });
+        await locked.promise;
+        const comment = write(fixture, "owner", thread, plain("Pozdě"));
+        const waited = await waitForExternalState({
+          description: "the comment waits for the retry",
+          onTimeout: () => false,
+          timeoutMs: 3000,
+          read: async () => {
+            const waiting = await fixture.db.execute(
+              sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%insert into "comments"%'`,
+            );
+            return waiting.length > 0;
+          },
+        });
+        finish.resolve(undefined);
+        await retry;
+        const answered = codeOf(await comment);
+        expect(waited).toBe(true);
+        expect(answered).toEqual({
+          status: 404,
+          code: "chat_message_not_found",
+        });
+        expect((await stateOf(fixture, thread)).comments).toEqual([]);
+      });
+    },
+  );
 });

@@ -1,21 +1,19 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
-import type { OrganizationRoleName } from "@stll/auth-model";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
+import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import { member, user } from "@/api/db/auth-schema";
-import {
-  chatThreads,
-  chatThreadShares,
-  workspaceMembers,
-} from "@/api/db/schema";
+import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
@@ -23,23 +21,39 @@ import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspac
  * caller: whom a comment in it can name, and who is told of one. No member's
  * connection can answer, since a participant sees only the share that names
  * them. It states what row security asks of the reader themself
- * (`chatDerivedThreadReadCheck`), which `chat-thread-people.postgres.test.ts`
- * holds it to.
+ * (`chatDerivedThreadReadCheck`), which `chat-thread-people.db.test.ts` holds
+ * it to.
  */
 
-const OUTSIDE_ROLE = "external" satisfies OrganizationRoleName;
+/** A member whose role opens chats: an outside collaborator's opens none. */
+export const memberOpensChats = (): SQL =>
+  inArray(
+    member.role,
+    ORGANIZATION_ROLE_NAMES.filter((role) =>
+      roleGrantsAction(role, "chat", "create"),
+    ),
+  );
 
 type ThreadMember = {
   organizationId: SafeId<"organization">;
   userId: SQLWrapper;
 };
 
+// A matter being deleted is no longer reached here, as in the row policy; a
+// null id reaches nothing.
 const reachesEvery = (
   { organizationId, userId }: ThreadMember,
   matterIds: SQLWrapper,
 ): SQL => sql`NOT EXISTS (
   SELECT 1 FROM pg_catalog.unnest(${matterIds}) AS needed(workspace_id)
-  WHERE NOT ${memberReachesMatterSql({ organizationId, userId }, sql`needed.workspace_id`)}
+  WHERE (
+    ${memberReachesMatterSql({ organizationId, userId }, sql`needed.workspace_id`)}
+    AND EXISTS (
+      SELECT 1 FROM ${workspaces} kept
+      WHERE kept.id = needed.workspace_id
+        AND kept.status <> ${WORKSPACE_STATUS.deleting}
+    )
+  ) IS NOT TRUE
 )`;
 
 /** The thread names this member, through a share or as its owner. */
@@ -105,10 +119,8 @@ type ReadChatThreadPeopleOptions = {
 
 /**
  * The people a comment in the thread can name: whoever reads it now, and for
- * its owner also whom they could share it with (`readsThread` false). An
- * outside collaborator is offered only those named on the thread and the
- * assigned members of its matter: commenting must not hand them the firm's
- * directory.
+ * its owner also whom they could share it with (`readsThread` false). Only
+ * people whose role opens chats.
  */
 export const readChatThreadPeopleOnTx = async ({
   organizationId,
@@ -117,18 +129,8 @@ export const readChatThreadPeopleOnTx = async ({
   userIds,
   viewerId,
 }: ReadChatThreadPeopleOptions) => {
-  const viewer = alias(member, "viewer");
   const person = { organizationId, userId: member.userId };
   const readsThread = memberReadsChatThreadSql(person);
-  const assigned = tx
-    .select({ one: sql`1` })
-    .from(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, chatThreads.workspaceId),
-        eq(workspaceMembers.userId, member.userId),
-      ),
-    );
   const read = await readBounded(
     tx
       .select({
@@ -139,13 +141,6 @@ export const readChatThreadPeopleOnTx = async ({
         readsThread,
       })
       .from(chatThreads)
-      .innerJoin(
-        viewer,
-        and(
-          eq(viewer.organizationId, organizationId),
-          eq(viewer.userId, viewerId),
-        ),
-      )
       .innerJoin(member, eq(member.organizationId, organizationId))
       .innerJoin(user, eq(user.id, member.userId))
       .where(
@@ -156,6 +151,7 @@ export const readChatThreadPeopleOnTx = async ({
             organizationId,
             userId: sql`${viewerId}::text`,
           }),
+          memberOpensChats(),
           isNull(user.deletedAt),
           userIds === undefined
             ? undefined
@@ -165,8 +161,6 @@ export const readChatThreadPeopleOnTx = async ({
             readsThread,
             and(eq(chatThreads.userId, viewerId), shareableWith(person)),
           ),
-          // sql-perf-allow: bounded by one thread and the organization membership limit; the share and assignment probes seek their unique keys
-          sql`(${viewer.role} <> ${OUTSIDE_ROLE} OR ${namedOnThread(person)} OR EXISTS (${assigned}))`,
         ),
       )
       .orderBy(asc(user.name), asc(member.userId)),
@@ -175,4 +169,38 @@ export const readChatThreadPeopleOnTx = async ({
   return read.type === "overflow"
     ? panic("Organization members exceed the membership limit")
     : read.rows;
+};
+
+/**
+ * Everyone who reads the thread now, so a change beside it reaches their open
+ * chats. Ids only; each of them reads again under their own row policies.
+ */
+export const readChatThreadReadersOnTx = async ({
+  organizationId,
+  threadId,
+  tx,
+}: Pick<
+  ReadChatThreadPeopleOptions,
+  "organizationId" | "threadId" | "tx"
+>): Promise<SafeId<"user">[]> => {
+  const read = await readBounded(
+    tx
+      .select({ userId: member.userId })
+      .from(chatThreads)
+      .innerJoin(member, eq(member.organizationId, organizationId))
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          memberOpensChats(),
+          isNull(user.deletedAt),
+          memberReadsChatThreadSql({ organizationId, userId: member.userId }),
+        ),
+      )
+      .orderBy(asc(member.userId)),
+    LIMITS.organizationMembersCount,
+  );
+  return read.type === "overflow"
+    ? panic("Organization members exceed the membership limit")
+    : read.rows.map((row) => brandPersistedUserId(row.userId));
 };

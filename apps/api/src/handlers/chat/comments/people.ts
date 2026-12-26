@@ -11,7 +11,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 const config = {
   effect: "unverified",
   contract: "patch",
-  permissions: { comment: ["create"] },
+  permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
   mcp: { type: "internal", reason: "chat_thread_ui" },

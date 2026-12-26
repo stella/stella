@@ -24,7 +24,10 @@ import {
   comments,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { memberReadsChatThreadSql } from "@/api/lib/db/chat-thread-people";
+import {
+  memberOpensChats,
+  memberReadsChatThreadSql,
+} from "@/api/lib/db/chat-thread-people";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
 import { fanOutNotifications } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
@@ -51,7 +54,6 @@ const readChatComment = async (
     .select({
       actorId: member.userId,
       actorName: user.name,
-      messageId: comments.messageId,
       ownerId: chatThreads.userId,
       threadId: chatThreads.id,
       workspaceId: chatThreads.workspaceId,
@@ -85,6 +87,7 @@ const readersOf = (
   and(
     eq(member.organizationId, organizationId),
     isNull(user.deletedAt),
+    memberOpensChats(),
     eq(chatThreads.id, threadId),
     memberReadsChatThreadSql({ organizationId, userId: member.userId }),
   );
@@ -140,9 +143,9 @@ export const chatCommentMentionWork = defineOwedWork(
 
 /**
  * Whom a comment in a chat concerns without naming them: the chat's owner and
- * those who commented on the same message before; the owner alone once that
- * message is gone. Whoever it names is told of the mention instead, and its
- * author never.
+ * those who commented on the same message before, whether or not it is still
+ * there. Whoever it names is told of the mention instead, and its author
+ * never.
  */
 export const readChatCommentAudience = async (
   db: Pick<SchedulerDb, "select" | "selectDistinct">,
@@ -152,23 +155,27 @@ export const readChatCommentAudience = async (
   if (comment === null) {
     return null;
   }
-  const { actorId, messageId, ownerId, threadId } = comment;
+  const { actorId, ownerId, threadId } = comment;
   const earlier = alias(comments, "earlier");
-  const concerned =
-    messageId === null
-      ? eq(member.userId, ownerId)
-      : // sql-perf-allow: bounded by one thread and the organization membership limit
-        sql`(${member.userId} = ${ownerId} OR ${member.userId} IN (${db
-          .select({ userId: earlier.authorId })
-          .from(earlier)
-          .where(
-            and(
-              eq(earlier.messageId, messageId),
-              eq(earlier.threadId, threadId),
-              isNotNull(earlier.authorId),
-              sql`(${earlier.createdAt}, ${earlier.id}) < (select b.created_at, b.id from ${comments} b where b.id = ${commentId})`,
-            ),
-          )}))`;
+  const written = alias(comments, "written");
+  const commentedBefore = db
+    .select({ userId: earlier.authorId })
+    .from(written)
+    .innerJoin(
+      earlier,
+      and(
+        eq(earlier.threadId, written.threadId),
+        eq(earlier.messageId, written.messageId),
+      ),
+    )
+    .where(
+      and(
+        eq(written.id, commentId),
+        isNotNull(earlier.authorId),
+        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column comparison evaluated in Postgres; no JS Date is bound
+        sql`(${earlier.createdAt}, ${earlier.id}) < (${written.createdAt}, ${written.id})`,
+      ),
+    );
   const named = db
     .select({ userId: commentMentions.userId })
     .from(commentMentions)
@@ -184,7 +191,8 @@ export const readChatCommentAudience = async (
         readersOf(organizationId, threadId),
         ne(member.userId, actorId),
         notInArray(member.userId, named),
-        concerned,
+        // sql-perf-allow: bounded by one thread and the organization membership limit
+        sql`(${member.userId} = ${ownerId} OR ${member.userId} IN (${commentedBefore}))`,
       ),
     );
   return {
@@ -257,6 +265,7 @@ export const chatSharedWork = defineOwedWork(
           eq(chatThreadShares.organizationId, organizationId),
           eq(member.organizationId, organizationId),
           isNull(user.deletedAt),
+          memberOpensChats(),
           memberReadsChatThreadSql({ organizationId, userId: member.userId }),
         ),
       )

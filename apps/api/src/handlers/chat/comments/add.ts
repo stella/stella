@@ -9,6 +9,7 @@ import {
   announceSharedWith,
   readNamedThreadReaders,
   requireReadableThreadOnTx,
+  shareWithNamedOnTx,
   threadCommentAuditEvent,
   type ThreadCommentContent,
   writeThreadCommentMentionsOnTx,
@@ -61,8 +62,8 @@ type AddThreadCommentOptions = {
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-  /** Those named whom the same write shares the chat with. */
-  shareWith: readonly string[];
+  /** Those named whom the same write shares the chat with; null shares nothing. */
+  shareWith: readonly string[] | null;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
 };
@@ -99,6 +100,30 @@ export const addThreadComment = async ({
         if (thread.isErr()) {
           abortTransaction(thread.error);
         }
+        const sharedWith =
+          shareWith === null
+            ? []
+            : await shareWithNamedOnTx({
+                mentions: content.mentions,
+                organizationId,
+                readers,
+                recordAuditEvent,
+                shareWith,
+                threadId,
+                tx,
+                userId,
+              });
+        const id = createSafeId<"comment">();
+        await tx.insert(comments).values({
+          id,
+          authorId: userId,
+          body: content.body,
+          messageId,
+          threadId,
+        });
+        // After the insert, whose reference to the thread locks its row: a
+        // retry or an edit locks it too before it removes messages, so the
+        // message found here stays until this commits.
         const messages = await tx
           .select({ id: chatMessages.id })
           .from(chatMessages)
@@ -118,23 +143,12 @@ export const addThreadComment = async ({
             }),
           );
         }
-        const id = createSafeId<"comment">();
-        await tx.insert(comments).values({
-          id,
-          authorId: userId,
-          body: content.body,
-          messageId,
-          threadId,
-        });
-        const named = await writeThreadCommentMentionsOnTx({
+        const mentionWriteId = await writeThreadCommentMentionsOnTx({
           body: content.body,
           commentId: id,
           mentions: content.mentions,
           organizationId,
-          readers,
-          recordAuditEvent,
-          shareWith,
-          threadId,
+          readers: new Set([...readers, ...sharedWith]),
           tx,
           userId,
         });
@@ -153,7 +167,7 @@ export const addThreadComment = async ({
           organizationId,
           payload: { commentId: id },
         });
-        return { id, ...named };
+        return { id, mentionWriteId, sharedWith };
       }),
     );
     if (written.mentionWriteId !== null) {

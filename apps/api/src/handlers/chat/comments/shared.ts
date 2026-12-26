@@ -131,22 +131,28 @@ export const readNamedThreadReaders = async ({
     );
   });
 
-type ShareWithNamedOptions = {
-  mentions: ThreadCommentContent["mentions"];
+type ThreadWrite = {
   organizationId: SafeId<"organization">;
-  readers: ReadonlySet<string>;
-  recordAuditEvent: AuditRecorder;
-  shareWith: readonly string[];
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   userId: SafeId<"user">;
 };
 
+type ShareWithNamedOptions = ThreadWrite & {
+  mentions: ThreadCommentContent["mentions"];
+  readers: ReadonlySet<string>;
+  recordAuditEvent: AuditRecorder;
+  shareWith: readonly string[];
+};
+
 /**
  * Share the thread, to view, with the named people the author chose to share
- * it with, under the same rules and refusals as sharing it on its own.
- * Aborts the whole write when one of them cannot have it. Answers with whom
- * it was shared.
+ * it with, under the same rules and refusals as sharing it on its own: the
+ * thread's owner alone, asked first, also when everyone named has it already.
+ * Call it before the comment is written: the comment's own reference to the
+ * thread takes a weaker lock, and two writes that each held that one would
+ * wait for each other here. Aborts the whole write when one of them cannot
+ * have it. Answers with whom it was shared.
  */
 export const shareWithNamedOnTx = async ({
   mentions,
@@ -158,6 +164,12 @@ export const shareWithNamedOnTx = async ({
   tx,
   userId,
 }: ShareWithNamedOptions): Promise<SafeId<"user">[]> => {
+  const owned = await lockOwnedThreadOnTx({
+    tx,
+    threadId,
+    organizationId,
+    userId,
+  });
   const named = new Set(mentions.map((mention) => mention.userId));
   if (shareWith.some((id) => !named.has(id))) {
     abortTransaction(
@@ -173,12 +185,6 @@ export const shareWithNamedOnTx = async ({
     return [];
   }
   const role = CHAT_THREAD_PARTICIPANT_ROLE.view;
-  const owned = await lockOwnedThreadOnTx({
-    tx,
-    threadId,
-    organizationId,
-    userId,
-  });
   refuseCoworkOnComputerOnTx(owned, role);
   await refuseFirstShareWhileTurnRunsOnTx({ threadId, tx });
   const shared: SafeId<"user">[] = [];
@@ -200,31 +206,33 @@ export const shareWithNamedOnTx = async ({
   return shared;
 };
 
-type WriteThreadCommentMentionsOptions = ShareWithNamedOptions & {
+type WriteThreadCommentMentionsOptions = Omit<ThreadWrite, "threadId"> & {
   body: string;
   commentId: SafeId<"comment">;
+  mentions: ThreadCommentContent["mentions"];
+  /** Who reads the chat, those this write shares it with included. */
+  readers: ReadonlySet<string>;
 };
 
 /**
- * Whom a comment in a chat names, with the sharing that lets them open it, in
- * the comment's own transaction: the comment, the shares and the mentions all
- * land, or none do. Answers with whom it shared the chat with and the news
- * owed to those newly named.
+ * Whom a comment in a chat names, in the comment's own transaction. Answers
+ * with the write that owes the newly named their news, if there are any.
  */
 export const writeThreadCommentMentionsOnTx = async ({
   body,
   commentId,
-  ...sharing
-}: WriteThreadCommentMentionsOptions) => {
-  const { mentions, organizationId, readers, tx, userId } = sharing;
-  const sharedWith = await shareWithNamedOnTx(sharing);
-  const allowed = new Set([...readers, ...sharedWith]);
+  mentions,
+  organizationId,
+  readers,
+  tx,
+  userId,
+}: WriteThreadCommentMentionsOptions): Promise<string | null> => {
   const added = await replaceCommentMentions({
     body,
     commentId,
     mentions,
     namable: async (userIds) =>
-      await Promise.resolve(userIds.filter((id) => allowed.has(id))),
+      await Promise.resolve(userIds.filter((id) => readers.has(id))),
     refusal: () =>
       new HandlerError({
         status: 400,
@@ -239,7 +247,7 @@ export const writeThreadCommentMentionsOnTx = async ({
   }
   const told = added.value.filter((id) => id !== userId);
   if (told.length === 0) {
-    return { sharedWith, mentionWriteId: null };
+    return null;
   }
   const writeId = Bun.randomUUIDv7();
   await oweWork(tx, {
@@ -248,7 +256,7 @@ export const writeThreadCommentMentionsOnTx = async ({
     organizationId,
     payload: { writeId, commentId, userIds: told },
   });
-  return { sharedWith, mentionWriteId: writeId };
+  return writeId;
 };
 
 /** After the commit, so the people it was shared with re-read their chats. */
