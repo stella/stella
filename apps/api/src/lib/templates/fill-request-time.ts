@@ -91,7 +91,7 @@ export const webFillTime =
 
 /**
  * The time of a fill that ends with its document however long a cloud model
- * takes: a document saved into a matter, or an answer that is streamed. Only
+ * takes: a document saved into a matter, or one no web request waits for. Only
  * the member's computer keeps to a request's time.
  */
 export const computerFillTime =

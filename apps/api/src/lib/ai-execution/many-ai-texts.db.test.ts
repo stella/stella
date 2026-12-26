@@ -334,8 +334,10 @@ describe("work of many AI texts on the member's computer", () => {
   /** An MCP session of the member's, over the fixture's own records. */
   const mcpContext = (
     completionDeps: ProofCompletionDeps,
+    request?: Request,
   ): AuthorizedMcpRequestContext =>
     authorizedMcpContextForTest({
+      ...(request === undefined ? {} : { request }),
       ...inMatter(),
       accessibleWorkspaceIds: [ids.wsA1],
       accessibleWorkspaceIdSet: new Set<string>([ids.wsA1]),
@@ -1345,6 +1347,41 @@ describe("work of many AI texts on the member's computer", () => {
     }
   });
 
+  test("an agent's fill over HTTP ends within its request, with the fields it had no time for named", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(6));
+    await using slow = await endingAfterTwoTexts();
+    const limits = spyOn(AbortSignal, "timeout").mockImplementation(
+      slow.timeout,
+    );
+    try {
+      const result = await handleMcpToolCall({
+        args: {
+          template_id: templateId,
+          values: {},
+          completion_mode: "allow_partial",
+        },
+        context: mcpContext(
+          slow.deps,
+          new Request("http://localhost/mcp", { method: "POST" }),
+        ),
+        toolName: "fill_template",
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        completionStatus: "partial",
+        aiFieldErrors: Array.from({ length: 4 }, () => ({
+          reason: expect.any(String),
+        })),
+      });
+      expect(slow.cloud.dispatches).toBe(2);
+      expect(slow.limitsSet()).toBe(1);
+    } finally {
+      limits.mockRestore();
+    }
+  });
+
   /** The cloud writes at once, but each text takes 30 s of the clock. */
   const writingSlowly = async () => {
     const time = createTestClock();
@@ -1377,7 +1414,7 @@ describe("work of many AI texts on the member's computer", () => {
     };
   };
 
-  test("an agent's fill in the cloud writes every text, however long they take", async () => {
+  test("a tool's fill no web request waits for writes every text, however long they take", async () => {
     withCloudModel();
     const templateId = createSafeId<"template">();
     await seedTemplate(templateId, "document", fieldMarkers(4));

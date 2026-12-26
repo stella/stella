@@ -92,7 +92,10 @@ import {
   fieldConfigurationIssuePath,
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
-import { computerFillTime } from "@/api/lib/templates/fill-request-time";
+import {
+  computerFillTime,
+  webFillTime,
+} from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
   lostDocumentAuthority,
@@ -1183,9 +1186,10 @@ const handleFillTemplateTool: McpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
+  const { request } = context;
   const budget = createRequestBudget({
     workMs: REQUEST_WORK_LIMIT_MS,
-    signal: new AbortController().signal,
+    signal: request?.signal ?? new AbortController().signal,
   });
   // AI fields behave here as in the web fill routes, except that a skill an
   // instruction links stays plain text. fill_template is org-scoped (no matter
@@ -1197,8 +1201,12 @@ const handleFillTemplateTool: McpToolHandler<
     scopedDb: context.scopedDb,
     feature: "templates.fill",
     linkedSkills: "plain-text",
-    operationSignal: context.request?.signal,
-    modelTime: computerFillTime(budget),
+    // Every protocol version answers a tool call over HTTP with one body, so
+    // the texts keep to the time that answer has.
+    modelTime:
+      request === undefined
+        ? computerFillTime(budget)
+        : webFillTime(budget, "docx"),
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });
