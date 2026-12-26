@@ -81,15 +81,15 @@
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
-      "comment": "<bdi>{actorName}</bdi> přidal komentář k úkolu",
+      "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
       "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
       "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
       "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
-      "mention": "<bdi>{actorName}</bdi> vás zmínil v komentáři",
+      "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
-      "taskAssigned": "<bdi>{actorName}</bdi> vám přiřadil úkol"
+      "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",

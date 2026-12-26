@@ -28,7 +28,7 @@ export type NotificationPreferenceRow = {
 };
 
 export type NotificationPreferences = {
-  /** Every kind, in the order every client lists them. */
+  /** Every kind the server has, in the order every client lists them. */
   readonly rows: readonly NotificationPreferenceRow[];
   /** Whether any phone of theirs is registered in this organization. */
   readonly pushDeviceRegistered: boolean;
@@ -36,7 +36,9 @@ export type NotificationPreferences = {
 
 // An older app meets a newer server: channels and kinds it does not know yet
 // are left out rather than failing the whole answer, since it could not
-// label them anyway. Every kind it does know must be there.
+// label them anyway. A newer app also meets an older self-hosted server, which
+// has no `comment` kind to answer with: that row is left out. Every other kind
+// must be there.
 const channelSetSchema = v.object({
   [NOTIFICATION_CHANNEL.IN_APP]: v.boolean(),
   [NOTIFICATION_CHANNEL.PUSH]: v.boolean(),
@@ -45,7 +47,7 @@ const channelSetSchema = v.object({
 
 const kindEntries = {
   [NOTIFICATION_KIND.MENTION]: channelSetSchema,
-  [NOTIFICATION_KIND.COMMENT]: channelSetSchema,
+  [NOTIFICATION_KIND.COMMENT]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
@@ -54,12 +56,18 @@ const kindEntries = {
   [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channelSetSchema,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channelSetSchema,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channelSetSchema,
-} as const satisfies Record<NotificationKind, typeof channelSetSchema>;
+} as const satisfies Record<
+  NotificationKind,
+  v.GenericSchema<unknown, NotificationChannelSet | undefined>
+>;
 
 const matrixSchema = v.pipe(
   v.object(kindEntries),
   v.transform((matrix): readonly NotificationPreferenceRow[] =>
-    NOTIFICATION_KIND_ORDER.map((kind) => ({ kind, channels: matrix[kind] })),
+    NOTIFICATION_KIND_ORDER.flatMap((kind) => {
+      const channels = matrix[kind];
+      return channels === undefined ? [] : [{ kind, channels }];
+    }),
   ),
 );
 

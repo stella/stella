@@ -81,15 +81,15 @@
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
-      "comment": "علّق <bdi>{actorName}</bdi> على مهمة",
+      "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
       "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
-      "mention": "ذكرك <bdi>{actorName}</bdi> في تعليق",
+      "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
       "reportExportFailed": "فشل تصدير تقريرك",
       "reportExportSucceeded": "تقريرك جاهز",
-      "taskAssigned": "أسند إليك <bdi>{actorName}</bdi> مهمة"
+      "taskAssigned": "<bdi>{actorName}</bdi>: مهمة جديدة لك"
     },
     "loadOlder": "تحميل الأقدم",
     "markAllRead": "تعليم الكل كمقروء",

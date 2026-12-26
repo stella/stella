@@ -340,13 +340,22 @@ export const createNotificationsInTransaction = async (
 export const fanOutNotifications = async (
   rows: readonly NewNotification[],
   database: NotificationFanOutDb,
+  pingRecipients: (
+    pings: readonly NotificationPing[],
+  ) => void = pingNotificationRecipients,
 ): Promise<void> => {
-  pingNotificationRecipients(
-    await insertNotifications(
-      rows,
-      async (insert) => await database.transaction(insert),
-    ),
-  );
+  // Each batch commits alone, and a retry returns only the rows it adds. So
+  // each batch is pinged before the next is filed: were a later one to fail,
+  // nobody already filed would be left without their alert.
+  for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
+    pingRecipients(
+      // db-await-in-loop: one bounded batch, committed and pinged before the next.
+      await insertNotifications(
+        batch,
+        async (insert) => await database.transaction(insert),
+      ),
+    );
+  }
 };
 
 /**

@@ -122,6 +122,22 @@ describe("how each notification reaches the person", () => {
     expect(read.isErr()).toBe(true);
   });
 
+  test("reads an answer from a server that predates comments, leaving out their row", async () => {
+    const { [NOTIFICATION_KIND.COMMENT]: _unknown, ...older } = matrix();
+    const { fetch, source } = phoneAnswering({
+      preferences: older,
+      pushDeviceRegistered: true,
+    });
+
+    const read = await readNotificationPreferences({ fetch, source });
+
+    expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
+      NOTIFICATION_KIND_ORDER.filter(
+        (kind) => kind !== NOTIFICATION_KIND.COMMENT,
+      ),
+    );
+  });
+
   test("reads an answer from a newer server, leaving out the kinds and channels this app does not know", async () => {
     const withNewChannel = { ...ALL_ON, sms: true };
     const { fetch, source } = phoneAnswering({
