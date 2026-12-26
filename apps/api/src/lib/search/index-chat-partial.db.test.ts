@@ -201,10 +201,11 @@ const pagePayloadSchema = v.array(v.object({ searchable_text: v.string() }));
 const pageTexts = (params: readonly unknown[]): string[] => {
   const payload =
     params.find(
-      (param) => typeof param === "string" && param.startsWith("["),
+      (param): param is string =>
+        typeof param === "string" && param.startsWith("["),
     ) ?? panic("The page has no payload");
   return v
-    .parse(pagePayloadSchema, JSON.parse(String(payload)))
+    .parse(pagePayloadSchema, JSON.parse(payload))
     .map(({ searchable_text: text }) => text);
 };
 
@@ -379,7 +380,7 @@ const applyChange = async ({
 };
 
 test(
-  "a rebuild after any change leaves the index of a rebuild from nothing",
+  "a partial chat index rebuild equals a full one and writes only changed messages",
   async () => {
     await assertProperty(
       "a partial chat index rebuild equals a full one and writes only changed messages",
