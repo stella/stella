@@ -1391,7 +1391,6 @@
         "discardDescription": "Le modifiche alle pagine andranno perse.",
         "discardTitle": "Scartare le modifiche?",
         "documentLimit": "L’organizzatore supporta fino a {maxSources} PDF o {maxPages} pagine.",
-        "downloadCopy": "Scarica una copia",
         "downloadSelectedPages": "Scarica le pagine selezionate",
         "duplicate": "Crea una copia",
         "editPages": "Modifica le pagine",

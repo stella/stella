@@ -215,15 +215,6 @@ describe("private reader answer corpus excerpts", () => {
           ...read.ast,
           blocks: [
             {
-              type: "paragraph",
-              id: "block-docket",
-              anchorId: "docket-1",
-              role: "case-number",
-              plainText: "1 Test 2026",
-              inlines: [{ type: "text", text: "1 Test 2026" }],
-            },
-            ...read.ast.blocks,
-            {
               type: "table",
               id: "block-related",
               anchorId: "related-1",
@@ -238,6 +229,15 @@ describe("private reader answer corpus excerpts", () => {
                 ],
               ],
             },
+            {
+              type: "paragraph",
+              id: "block-docket",
+              anchorId: "docket-1",
+              role: "case-number",
+              plainText: "1 Test 2026",
+              inlines: [{ type: "text", text: "1 Test 2026" }],
+            },
+            ...read.ast.blocks,
             {
               type: "table",
               id: "block-table",

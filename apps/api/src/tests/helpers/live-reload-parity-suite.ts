@@ -108,10 +108,11 @@ let fixtureFile: string | undefined;
  * The live view's database fixture for the test file `file`: a test file
  * that runs the suite's conversations calls it once at module scope. The
  * fixture is the process's, so a second test file in the same process
- * fails at once instead of sharing it.
+ * fails at once instead of sharing it. A repeat of the same file sets the
+ * fixture up again after the previous pass has closed it.
  */
 export const registerLiveReloadParityFixture = (file: string) => {
-  if (fixtureFile !== undefined) {
+  if (fixtureFile !== undefined && fixtureFile !== file) {
     throw new Error(
       `The live view fixture already runs for ${fixtureFile}; run ${file} in a process of its own`,
     );
@@ -156,7 +157,7 @@ export const registerLiveReloadParityFixture = (file: string) => {
         if (seededThreadIds.length > 0) {
           await testDb
             .delete(chatThreads)
-            .where(inArray(chatThreads.id, seededThreadIds));
+            .where(inArray(chatThreads.id, seededThreadIds.splice(0)));
         }
         // Its grants go with it.
         await testDb
@@ -1423,7 +1424,7 @@ export const runsOf = (
     cutOff: fc.boolean(),
     reasoning: fc.boolean(),
     text: fc.boolean(),
-    textAfterCalls: fc.constant(false),
+    textAfterCalls: fc.boolean(),
   });
   const stepsArb: fc.Arbitrary<StepShape[]> = fc.array(stepArb, {
     maxLength: 3,
@@ -1811,6 +1812,28 @@ const keepTextBelowWaitingCard = async ({
   });
 };
 
+/** Every mix of two calls, then text: answering the cards goes on with the
+ *  turn, and the next message's request can be built from it. */
+const continuePastTextAfterCalls = async (
+  calls: CallKind[],
+  decision: Decision,
+) => {
+  await inConversation(async (model, real) => {
+    await new SendUserMessage(
+      [[{ ...STEP, calls, textAfterCalls: true }]],
+      "Draft the NDA",
+    ).run(model, real);
+    // The fixture must reach the fault: the text follows calls that wait.
+    expect(partOrderOf(real.client.messages())).toContain("text:After call-1");
+    expect(real.ledger.pending.length).toBeGreaterThan(0);
+    await new ResolveCards([decision], [TEXT_ANSWER]).run(model, real);
+    await new SendUserMessage([TEXT_ANSWER], "Use the buyer's form").run(
+      model,
+      real,
+    );
+  });
+};
+
 /** A second tab that joins the run once the text after the call has streamed
  *  shows the parts in the order the first tab does. */
 const joinAfterTextBelowCard = async () => {
@@ -1904,6 +1927,29 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           reloadFirst: true,
           text: false,
         });
+      },
+      API_TEST_TIMEOUT_MS,
+    );
+
+    test.each(
+      (
+        [
+          ["approval", "ask-user"],
+          ["ask-user", "approval"],
+          ["plain", "approval"],
+          ["approval", "plain"],
+          ["approval", "client"],
+          ["approval", "approval"],
+        ] satisfies [CallKind, CallKind][]
+      ).flatMap((calls) =>
+        (["approve", "deny"] as const).map(
+          (decision) => [calls.join(" and "), decision, calls] as const,
+        ),
+      ),
+    )(
+      "goes on after text follows two calls: %s, %s",
+      async (_label, decision, calls) => {
+        await continuePastTextAfterCalls(calls, decision);
       },
       API_TEST_TIMEOUT_MS,
     );

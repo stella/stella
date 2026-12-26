@@ -1391,7 +1391,6 @@
         "discardDescription": "Your page edits will be lost.",
         "discardTitle": "Discard changes?",
         "documentLimit": "The organizer supports up to {maxSources} PDFs or {maxPages} pages.",
-        "downloadCopy": "Download copy",
         "downloadSelectedPages": "Download selected pages",
         "duplicate": "Make a copy",
         "editPages": "Edit pages",

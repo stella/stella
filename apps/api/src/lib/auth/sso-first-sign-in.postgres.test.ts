@@ -10,6 +10,7 @@ import {
   createIdentityProvider,
   createOrganization,
   fixtureOidcConfig,
+  holdVerifiedDomain,
   IDP_ORIGIN,
   sessionOf,
   signInWithSso,
@@ -50,6 +51,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           domain,
           oidcConfig: fixtureOidcConfig(),
         });
+        await holdVerifiedDomain(rootDb, organization.id, domain);
         const email = `pg-first-${unique()}@${domain}`;
         const signedIn = await signInWithSso(
           await createIdentityProvider(),

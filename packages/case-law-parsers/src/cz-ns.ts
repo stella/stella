@@ -1122,7 +1122,6 @@ const classifyBlocks = (
         id,
         anchorId,
         type: "table",
-        role: "related-proceedings",
         rows: chunk.rows,
         plainText,
       });
