@@ -19,6 +19,7 @@ import {
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
@@ -3258,7 +3259,8 @@ export type ChatRunSession =
  *   resume appends, a fork writes a new one) and is never cut in place, so
  *   what it held through that boundary is still what that run left, and the
  *   new session holds exactly the chat up to that answer. The session itself
- *   is not changed, so a retried start forks the same prefix again.
+ *   is not changed, so a retried start forks the same prefix again. A point
+ *   from before a run that lost its session is not forked.
  * - Fresh, for anything else: an answer from the cloud or from another
  *   computer, harness or folder in its place, or a harness that cannot fork.
  *   A revision since the continued run's turn began of any message before
@@ -3386,6 +3388,21 @@ export const readChatRunSession = async (
   if (!capabilities.includes("fork")) {
     return { type: "fresh" };
   }
+  // A later run that lost its session: whichever session that was, an earlier
+  // run may have left the same one, so no point before the loss is forked.
+  const lostRuns = alias(runs, "lost_run");
+  const lostSince = db
+    .select({ runId: lostRuns.runId })
+    .from(lostRuns)
+    .where(
+      and(
+        eq(lostRuns.chatThreadId, runs.chatThreadId),
+        eq(lostRuns.desktopId, runs.desktopId),
+        eq(lostRuns.harness, runs.harness),
+        isNotNull(lostRuns.harnessSessionLost),
+        sql`(${lostRuns.createdAt}, ${lostRuns.runId}) > (select r.created_at, r.run_id from desktop_runner_runs r where r.run_id = ${runs.runId})`,
+      ),
+    );
   // The run whose completed turn answered that message, at the point its
   // turn ended in its session.
   const forked = (
@@ -3403,6 +3420,7 @@ export const readChatRunSession = async (
           eq(runs.outcome, "completed"),
           isNotNull(runs.harnessSessionId),
           isNotNull(runs.harnessBoundary),
+          notExists(lostSince),
           eq(chatTurns.threadId, chat.threadId),
           eq(chatTurns.assistantMessageId, sql`(${continued})`),
           unrevisedSince(chatTurns.id),
