@@ -1,14 +1,15 @@
 import type { Result } from "better-result";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
-import { chatMessages } from "@/api/db/schema";
+import { chatMessages, userFiles } from "@/api/db/schema";
 import {
   DELIVERED_FILES_LISTED_MAX,
   deliveredFilesOf,
 } from "@/api/handlers/chat/local-run-prompt";
+import type { DeliveredFilesListing } from "@/api/handlers/chat/local-run-prompt";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 
@@ -20,34 +21,67 @@ type ReadDeliveredFilesOptions = {
   threadId: SafeId<"chatThread">;
 };
 
+/** The newest answers looked at for files; an older one's are not listed. */
+export const DELIVERED_FILES_ANSWERS_MAX = 200;
+
 /**
  * The newest files the thread's answers delivered, newest first. Read from the
  * stored thread, not from the turn's history: a compacted answer leaves the
- * history while its files stay in the chat. Reads one answer more than the
- * prompt lists, so the prompt can say that there are more.
+ * history while its files stay in the chat.
+ *
+ * No column says which answer delivered a file, so answers are searched for
+ * it. A chat that stores no file has none searched, and any other only its
+ * newest ones, picked by index before their content is read. `more` says that
+ * older answers were left out, which may have delivered files too.
  */
 export const readDeliveredFiles = async ({
   caseLawDb,
   safeDb,
   threadId,
 }: ReadDeliveredFilesOptions): Promise<
-  Result<ReturnType<typeof deliveredFilesOf>, SafeDbError>
+  Result<DeliveredFilesListing, SafeDbError>
 > =>
   await safeDb(async (tx) => {
-    const rows = await tx
-      .select({ role: chatMessages.role, content: chatMessages.content })
+    const stored = await tx
+      .select({ id: userFiles.id })
+      .from(userFiles)
+      .where(eq(userFiles.threadId, threadId))
+      .limit(1);
+    if (stored.length === 0) {
+      return { files: [], more: false };
+    }
+    const answers = await tx
+      .select({ id: chatMessages.id })
       .from(chatMessages)
       .where(
         and(
           eq(chatMessages.threadId, threadId),
           eq(chatMessages.role, "assistant"),
+        ),
+      )
+      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+      .limit(DELIVERED_FILES_ANSWERS_MAX + 1);
+    const searched = answers.slice(0, DELIVERED_FILES_ANSWERS_MAX);
+    const rows = await tx
+      .select({ role: chatMessages.role, content: chatMessages.content })
+      .from(chatMessages)
+      .where(
+        and(
+          inArray(
+            chatMessages.id,
+            searched.map(({ id }) => id),
+          ),
           sql`jsonb_path_exists(${chatMessages.content}, ${STORED_FILE_PART}::jsonpath)`,
         ),
       )
       .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
       .limit(DELIVERED_FILES_LISTED_MAX + 1);
+    // Counted before withdrawn answers leave: those behind them stay unread.
+    const more =
+      answers.length > searched.length ||
+      rows.length > DELIVERED_FILES_LISTED_MAX;
     if (rows.length === 0) {
-      return [];
+      return { files: [], more };
     }
     // An answer withdrawn from the history withholds its files here too.
     const { projection, subjectByThread } = await readChatCopyProjection({
@@ -56,10 +90,11 @@ export const readDeliveredFiles = async ({
       values: rows,
       caseLawDb,
     });
-    return deliveredFilesOf(
+    const files = deliveredFilesOf(
       rows
         .toReversed()
         .map((row) => projection.chat(row, subjectByThread.get(threadId)))
         .map(({ content, role }) => ({ parts: content.data, role })),
     );
+    return { files, more };
   });

@@ -595,8 +595,13 @@ export const deliveredFilesOf = (
   return [...files.values()];
 };
 
-type DeliveredFilesOptions = {
+export type DeliveredFilesListing = {
   files: readonly DeliveredFile[];
+  /** Whether the chat may hold delivered files besides these. */
+  more: boolean;
+};
+
+type DeliveredFilesOptions = DeliveredFilesListing & {
   maxChars: number;
   tools: LocalRunStellaTools;
 };
@@ -608,6 +613,7 @@ type DeliveredFilesOptions = {
 export const buildDeliveredFilesSection = ({
   files,
   maxChars,
+  more,
   tools,
 }: DeliveredFilesOptions): string => {
   const saveDocument = servedTool(tools, "save_document");
@@ -616,7 +622,7 @@ export const buildDeliveredFilesSection = ({
   }
   const thisTurn =
     "SAVING FILES TO A MATTER: A file you write to outputs/ is stored in stella only after your turn ends, so you cannot save it to a matter in the same turn. When the user asks for that, deliver the file, say that it is not in the matter, and that they can save it there from the file's card in the chat.";
-  if (files.length === 0) {
+  if (files.length === 0 && !more) {
     return thisTurn;
   }
   const rule = `To save a file an earlier answer delivered as a new document, call ${saveDocument} with its address as \`${SAVE_DOWNLOAD_URL}\`, the matter's id as \`${MATTER_ID}\` and the file's name as \`${SAVE_NAME}\`, so that the user sees which file you ask to save. To save it as a new version of a document, pass only that document's id as \`${DOCUMENT_ID}\` and the address. Use only an address listed here, and say that a file is saved only when the tool returned success.`;
@@ -624,12 +630,12 @@ export const buildDeliveredFilesSection = ({
     maxChars,
     render: (shown) =>
       shown === 0
-        ? `${thisTurn} Earlier answers delivered files too, and their addresses did not fit here: the user can save those from their cards.`
+        ? `${thisTurn} Earlier answers may have delivered files too, which are not listed here: the user can save those from their cards.`
         : joinLines([
             thisTurn,
             rule,
-            shown < files.length
-              ? "The newest delivered files (there are more; the user can save those from their cards):"
+            more || shown < files.length
+              ? "The newest delivered files (there may be more; the user can save those from their cards):"
               : "The files earlier answers delivered, newest first:",
             ...files
               .slice(0, shown)

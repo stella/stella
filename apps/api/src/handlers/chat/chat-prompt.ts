@@ -778,10 +778,10 @@ const deliveredFilesSection = async (
     return Result.ok(fixedPromptSection("deliveredFiles", ""));
   }
   const delivered = await readDeliveredFiles(thread);
-  return delivered.map((files) =>
+  return delivered.map((listing) =>
     promptSection("deliveredFiles", (maxChars) =>
       buildDeliveredFilesSection({
-        files,
+        ...listing,
         maxChars,
         tools: target.stellaTools,
       }),

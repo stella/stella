@@ -10,10 +10,13 @@ import {
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads } from "@/api/db/schema";
+import { chatMessages, chatThreads, userFiles } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { buildChatSystemPromptParts } from "@/api/handlers/chat/chat-prompt";
-import { readDeliveredFiles } from "@/api/handlers/chat/delivered-files";
+import {
+  DELIVERED_FILES_ANSWERS_MAX,
+  readDeliveredFiles,
+} from "@/api/handlers/chat/delivered-files";
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
@@ -22,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { chatFileAddress } from "@/api/lib/file-delivery/chat-file-address";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-checkpoint";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -49,6 +53,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const id of threads) {
+    await testDb.delete(userFiles).where(eq(userFiles.threadId, id));
     await testDb.delete(chatThreads).where(eq(chatThreads.id, id));
   }
   await releaseRlsFixture();
@@ -97,6 +102,25 @@ const seedThread = async (turns: readonly Turn[]) => {
     }),
   }));
   await testDb.insert(chatMessages).values(rows);
+  const files = turns.flatMap(({ file }) => (file === undefined ? [] : [file]));
+  if (files.length > 0) {
+    await testDb.insert(userFiles).values(
+      files.map((id) => ({
+        id,
+        threadId,
+        userId: ids.userA1,
+        fileName: "lease.pdf",
+        mimeType: PDF_MIME_TYPE,
+        sizeBytes: 1,
+        sha256Hex: "a".repeat(64),
+        s3Key: createUserFileKey({
+          fileId: id,
+          mimeType: PDF_MIME_TYPE,
+          organizationId: ids.orgA,
+        }),
+      })),
+    );
+  }
   return { threadId, messageIds: rows.map(({ id }) => id) };
 };
 
@@ -180,7 +204,7 @@ test("a file of a compacted answer keeps its address in the prompt", async () =>
   expect(prompt).not.toContain(elsewhere);
 });
 
-test("the newest twenty files are listed, and the prompt says that there are more", async () => {
+test("the newest twenty files are listed, and the prompt says that there may be more", async () => {
   const files = Array.from({ length: 23 }, () => createSafeId<"userFile">());
   const { threadId } = await seedThread(
     files.map((file) => ({ role: "assistant", file })),
@@ -190,16 +214,52 @@ test("the newest twenty files are listed, and the prompt says that there are mor
 
   const listed = files.filter((file) => prompt.includes(chatFileAddress(file)));
   expect(listed).toEqual(files.slice(-20));
-  expect(prompt).toContain("there are more");
+  expect(prompt).toContain("there may be more");
 });
 
-test("a withdrawn answer's file is not listed", async () => {
-  const [withdrawnFile, file] = [
-    createSafeId<"userFile">(),
-    createSafeId<"userFile">(),
-  ];
+test("a file of an answer too old to be searched is not listed, and the prompt says that there may be more", async () => {
+  const old = createSafeId<"userFile">();
+  const answers = (count: number): Turn[] =>
+    Array.from({ length: count }, () => ({ role: "assistant" }));
+  const delivered: Turn = { role: "assistant", file: old };
+
+  const last = await seedThread([
+    delivered,
+    ...answers(DELIVERED_FILES_ANSWERS_MAX - 1),
+  ]);
+  const searched = await readDeliveredFiles({
+    safeDb,
+    threadId: last.threadId,
+  });
+  expect(searched.unwrap()).toEqual({
+    files: [{ id: old, name: "lease.pdf" }],
+    more: false,
+  });
+
+  const { threadId } = await seedThread([
+    { role: "assistant", file: createSafeId<"userFile">() },
+    ...answers(DELIVERED_FILES_ANSWERS_MAX),
+  ]);
+  const { prompt } = await promptOf(threadId);
+  expect(prompt).not.toContain("stella://chat-file/");
+  expect(prompt).toContain("Earlier answers may have delivered files too");
+
+  // Nothing is searched, and nothing said, where the chat stores no file.
+  const none = await seedThread(answers(DELIVERED_FILES_ANSWERS_MAX + 1));
+  const unsearched = await readDeliveredFiles({
+    safeDb,
+    threadId: none.threadId,
+  });
+  expect(unsearched.unwrap()).toEqual({ files: [], more: false });
+});
+
+test("a withdrawn answer's file is not listed, and still counts toward there being more", async () => {
+  const withdrawnFile = createSafeId<"userFile">();
+  const files = Array.from({ length: 20 }, () => createSafeId<"userFile">());
   const decisionId = createSafeId<"caseLawDecision">();
   const { threadId } = await seedThread([
+    { role: "assistant", file: createSafeId<"userFile">() },
+    ...files.slice(0, 19).map((file): Turn => ({ role: "assistant", file })),
     {
       role: "assistant",
       file: withdrawnFile,
@@ -211,7 +271,7 @@ test("a withdrawn answer's file is not listed", async () => {
         }),
       })}).`,
     },
-    { role: "assistant", file },
+    ...files.slice(19).map((file): Turn => ({ role: "assistant", file })),
   ]);
 
   const listed = await readDeliveredFiles({
@@ -220,5 +280,8 @@ test("a withdrawn answer's file is not listed", async () => {
     threadId,
   });
 
-  expect(listed.unwrap().map(({ id }) => id)).toEqual([file]);
+  // Of the 21 answers read, the withdrawn one leaves; an older one is unread.
+  const { files: shown, more } = listed.unwrap();
+  expect(shown.map(({ id }) => id)).toEqual(files.toReversed());
+  expect(more).toBe(true);
 });

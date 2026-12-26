@@ -40,6 +40,7 @@ import {
   librarySections,
   libraryWorks,
   properties,
+  userFiles,
   workspaces,
 } from "@/api/db/schema";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
@@ -99,6 +100,7 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
 } from "@/api/lib/feature-access/registry";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -456,6 +458,22 @@ beforeAll(async () => {
       ],
     }),
     revision: EDITS,
+  });
+  // One stored file is enough for the chat's answers to be searched.
+  const storedFileId = createSafeId<"userFile">();
+  await testDb.insert(userFiles).values({
+    id: storedFileId,
+    threadId: ids.chatThreadWorkspaceA1,
+    userId: ids.userA1,
+    fileName: "Lease.pdf",
+    mimeType: PDF_MIME_TYPE,
+    sizeBytes: 1,
+    sha256Hex: sha256Hex(storedFileId),
+    s3Key: createUserFileKey({
+      fileId: storedFileId,
+      mimeType: PDF_MIME_TYPE,
+      organizationId: ids.orgA,
+    }),
   });
   await testDb.insert(chatMessageRevisions).values(
     Array.from({ length: EDITS }, (_, index) => ({

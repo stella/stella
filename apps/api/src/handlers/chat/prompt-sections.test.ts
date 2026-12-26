@@ -562,8 +562,15 @@ const VARIANTS = {
     wording === "consult_answer"
       ? [""]
       : [[], DELIVERED_FILES].flatMap((files) =>
-          [new Set<string>(), new Set(["save_document"])].map((tools) =>
-            buildDeliveredFilesSection({ files, maxChars: NO_ROOM, tools }),
+          [false, true].flatMap((more) =>
+            [new Set<string>(), new Set(["save_document"])].map((tools) =>
+              buildDeliveredFilesSection({
+                files,
+                maxChars: NO_ROOM,
+                more,
+                tools,
+              }),
+            ),
           ),
         ),
   organizationInstructions: ONE_WORDING,
@@ -805,6 +812,7 @@ describe("saving a file the run delivered", () => {
     const section = buildDeliveredFilesSection({
       files,
       maxChars: 10_000,
+      more: false,
       tools: SAVES,
     });
     expect(section).toContain(`"lease.pdf": stella://chat-file/${first ?? ""}`);
@@ -812,7 +820,7 @@ describe("saving a file the run delivered", () => {
     expect(section).not.toContain(attached ?? "");
   });
 
-  test("lists the newest twenty and says that there are more", () => {
+  test("lists the newest twenty and says that there may be more", () => {
     const parts = Array.from({ length: 21 }, (_, index) =>
       filePart(createSafeId<"userFile">(), `lease-${index}.pdf`),
     );
@@ -822,15 +830,16 @@ describe("saving a file the run delivered", () => {
           { role: "assistant", parts: parts.slice(0, count) },
         ]),
         maxChars: 100_000,
+        more: false,
         tools: SAVES,
       });
 
     const everyFile = sectionOf(20);
     expect(everyFile).toContain("The files earlier answers delivered");
-    expect(everyFile).not.toContain("there are more");
+    expect(everyFile).not.toContain("there may be more");
     const cut = sectionOf(21);
     expect(cut).toContain(
-      "The newest delivered files (there are more; the user can save those from their cards):",
+      "The newest delivered files (there may be more; the user can save those from their cards):",
     );
     expect(cut.split("stella://chat-file/")).toHaveLength(21);
     expect(cut).not.toContain("lease-20.pdf");
@@ -841,6 +850,7 @@ describe("saving a file the run delivered", () => {
     const section = buildDeliveredFilesSection({
       files: [{ id: createSafeId<"userFile">(), name }],
       maxChars: 10_000,
+      more: false,
       tools: SAVES,
     });
     expect(name.length).toBeGreaterThan(120);
@@ -851,6 +861,7 @@ describe("saving a file the run delivered", () => {
     const section = buildDeliveredFilesSection({
       files: [{ id: createSafeId<"userFile">(), name: "lease.pdf" }],
       maxChars: 10_000,
+      more: false,
       tools: SAVES,
     });
     expect(section).toContain(
@@ -863,11 +874,17 @@ describe("saving a file the run delivered", () => {
       buildDeliveredFilesSection({
         files: DELIVERED_FILES,
         maxChars: 10_000,
+        more: false,
         tools: new Set(),
       }),
     ).toBe("");
     expect(
-      buildDeliveredFilesSection({ files: [], maxChars: 10_000, tools: SAVES }),
+      buildDeliveredFilesSection({
+        files: [],
+        maxChars: 10_000,
+        more: false,
+        tools: SAVES,
+      }),
     ).not.toContain("save_document");
   });
 });
