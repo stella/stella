@@ -56,6 +56,8 @@ import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 
 type ChatModelSelectorProps = {
@@ -83,8 +85,8 @@ type TriggerView =
  * The composer bar's two choices, from the composer's one choice owner:
  * where the chat runs (the cloud or the member's computer, with its coding
  * agent) and which model it uses there. A composer whose turns can run only
- * in the cloud, or a member who may not run turns on a computer, sees the
- * model chip alone.
+ * in the cloud says so without a choice; a member who may not run turns on a
+ * computer sees the model chip alone.
  */
 /**
  * A status-row chip keeps its width and its glyph's size in a narrow row (its
@@ -144,7 +146,9 @@ const ComposerRunOnChip = ({
   disabled,
   models,
 }: Required<ChatModelSelectorProps>) =>
-  models.runTarget.type !== "cloud_only" && (
+  models.runTarget.type === "cloud_only" ? (
+    <CloudOnlyPlace activeOrganizationId={models.activeOrganizationId} />
+  ) : (
     <ChatRunOnChip
       activeOrganizationId={models.activeOrganizationId}
       disabled={disabled}
@@ -157,6 +161,51 @@ const ComposerRunOnChip = ({
       }
     />
   );
+
+/**
+ * Where a chat that offers no choice runs, for a member who can choose in
+ * others: said, since their last choice may be their computer.
+ */
+const CloudOnlyPlace = ({
+  activeOrganizationId,
+}: {
+  activeOrganizationId: string;
+}) => {
+  const t = useTranslations();
+  // This chat runs on no computer, so the member's computers are read only
+  // for one who may use them.
+  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
+  const runnersView = queryView(
+    useQuery({
+      ...localRunnersOptions(activeOrganizationId),
+      enabled: mayRunOnComputer,
+    }),
+  );
+  if (!mayRunOnComputer) {
+    return null;
+  }
+  // A failed read proves nothing about the member's computers, and where this
+  // chat runs is certain either way.
+  if (
+    runnersView.type !== "error" &&
+    (runnersView.type !== "items" || runnersView.items.status !== "enabled")
+  ) {
+    return null;
+  }
+  const place = t("chat.runOn.cloud");
+  return (
+    <span
+      className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs"
+      data-composer-chip="run-on"
+    >
+      <CloudIcon aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{t("chat.runOn.chipLabel", { place })}</span>
+      <span aria-hidden="true" className="@max-xl/composer-status:hidden">
+        {place}
+      </span>
+    </span>
+  );
+};
 
 type ChatRunOnChipProps = {
   activeOrganizationId: string;

@@ -379,9 +379,11 @@ fn run_test(
   };
   let started = Instant::now();
   let mut meter = LevelMeter::default();
+  let mut mixer =
+    crate::dictation_audio::ChannelMixer::new(recorder.channels, recorder.rate);
   // A stop or a dropped sender ends it; a timeout is the next reading.
   while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(LEVEL_INTERVAL) {
-    let mono = crate::dictation_audio::to_mono(&recorder.take(), recorder.channels);
+    let mono = mixer.mix(&recorder.take());
     let reading = meter.push(&mono, started.elapsed());
     crate::logging::best_effort(
       app.emit_to(
