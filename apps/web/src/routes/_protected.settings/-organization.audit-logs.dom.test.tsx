@@ -210,12 +210,20 @@ test("a log that could not be read says so outside the list of entries", async (
     </QueryClientProvider>,
   );
 
-  const retry = await view.findByRole("button", {
-    name: messages.common.retry,
+  // The log and the members its filter offers are read beside each other, and
+  // both reads fail: each says so in its own place.
+  const retries = await waitFor(() => {
+    expect(queryClient.isFetching()).toBe(0);
+    const shown = view.getAllByRole("button", { name: messages.common.retry });
+    expect(shown).toHaveLength(2);
+    return shown;
   });
-  expect(retry.closest('[data-slot="audit-log-entries"]')).toBeNull();
-  // The members the filter offers are read beside the log.
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(
+    retries.map((retry) => retry.closest('[data-slot="audit-log-filters"]')),
+  ).toContain(null);
+  expect(
+    view.container.querySelector('[data-slot="audit-log-entries"]'),
+  ).toBeNull();
 });
 
 test("runs join only neighbours alike and keep every entry in order", () => {

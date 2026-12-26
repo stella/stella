@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { api } from "@/lib/api";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import type {
@@ -14,7 +15,6 @@ import type {
   SectionFeedback,
   SectionSaveOutcome,
 } from "../-components/organization/ai-settings-section";
-import { useSettingsMutation } from "./use-settings-mutation";
 
 type KeySection = "deepl" | "search" | "fetch";
 type KeyChange = Extract<KeySettingsDraft, { action: "set" | "cleared" }>;

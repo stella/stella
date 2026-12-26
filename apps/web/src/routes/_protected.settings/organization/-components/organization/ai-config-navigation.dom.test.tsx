@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { ok } from "node:assert";
 
 import {
   BYOK_DEFAULT_MODELS,
@@ -21,6 +22,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { getModelOptionsForRole } from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
@@ -736,8 +738,9 @@ test("instruction refetches preserve drafts and compare edits with the latest sa
   expect(context.text).toBe(draft);
   replace(original);
   await waitFor(() => expect(hasUnsavedWork()).toBe(true));
-  expect(save()?.getAttribute("aria-disabled")).toBeNull();
-  expect(save()).not.toBeNull();
+  const enabledSave = save();
+  ok(enabledSave !== undefined && enabledSave !== null);
+  expect(isDisabledControl(enabledSave)).toBe(false);
   replace(updated);
   expect(hasUnsavedWork()).toBe(false);
   expect(save()).toBeNull();
