@@ -1144,7 +1144,18 @@
           "pending": "Laukiama patvirtinimo",
           "rejected": "Patvirtinimas atmestas"
         },
+        "assignees": {
+          "added": "Priskyrė {name} užduočiai",
+          "addedUnnamed": "Priskyrė vykdytoją užduočiai",
+          "removed": "Pašalino {name} iš užduoties",
+          "removedUnnamed": "Pašalino vykdytoją iš užduoties"
+        },
         "automatedService": "Automatinė paslauga",
+        "comments": {
+          "added": "Pakomentavo užduotį",
+          "deleted": "Ištrynė užduoties komentarą",
+          "edited": "Redagavo užduoties komentarą"
+        },
         "deletedUser": "Ištrintas naudotojas",
         "details": {
           "approval": "Patvirtinimas",
@@ -1162,8 +1173,12 @@
           "decided": "Nusprendė dėl {count, plural, one {# išvados} few {# išvadų} other {# išvadų} many {# išvadų}} dokumento peržiūroje:",
           "started": "Pradėjo dokumento peržiūrą:"
         },
+        "documentTranslation": {
+          "started": "Pradėjo dokumento vertimą:"
+        },
         "empty": "Šioje byloje veiklos dar nėra.",
         "fields": {
+          "assignee": "vykdytojas",
           "dueDate": "terminas",
           "name": "pavadinimas",
           "parentFolder": "pirminis aplankas",
@@ -1204,6 +1219,7 @@
           "chat": "Pokalbis",
           "mcp": "Prijungtas įrankis"
         },
+        "targetDeleted": "ištrinta",
         "targets": {
           "automation": "automatizavimas",
           "correspondence": "korespondencija",

@@ -25,6 +25,7 @@ import type {
   MatterActivityFilters,
 } from "@stll/api-contract/matter-activity";
 import { ownEntry } from "@stll/api-contract/own-key";
+import { isUuid } from "@stll/uuid-codec";
 
 import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
@@ -37,6 +38,10 @@ import {
   entities,
   entityVersions,
   fields,
+  flowRuns,
+  legislationDocuments,
+  legislationMatterLinks,
+  playbookDefinitions,
 } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
@@ -46,6 +51,7 @@ import {
 } from "@/api/lib/audit-log-details";
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ReadLinkedDecisionNames } from "@/api/lib/case-law/linked-decision-names";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { indexWalk, readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
@@ -55,13 +61,19 @@ import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import {
   brandPersistedAuditLogId,
+  brandPersistedCaseLawDecisionId,
   brandPersistedDocumentReviewRunId,
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
+  brandPersistedFlowRunId,
+  brandPersistedLegislationDocumentId,
+  brandPersistedLegislationMatterLinkId,
+  brandPersistedPlaybookDefinitionId,
 } from "@/api/lib/safe-id-boundaries";
 import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
 
 import {
+  activityAssigneeUserId,
   type ActivityDetail,
   activityLinkedEntityId,
   activityTargetSource,
@@ -95,6 +107,7 @@ const ENTITY_ACTIVITY_RESOURCE_TYPES = [
 ] as const;
 
 export type ActivityChangedField =
+  | "assignee"
   | "dueDate"
   | "name"
   | "parentFolder"
@@ -108,6 +121,7 @@ export type ActivityChangedField =
 const TASK_ACTIVITY_FIELD_MAP = {
   agendaKind: "schedule",
   allDay: "schedule",
+  assigneeUserId: "assignee",
   attendees: "schedule",
   availability: "schedule",
   dueDate: "dueDate",
@@ -126,6 +140,14 @@ const TASK_ACTIVITY_FIELD_MAP = {
   startAt: "schedule",
   status: "status",
   timeZone: "schedule",
+} as const satisfies Record<string, ActivityChangedField>;
+
+const WORK_OBLIGATION_ACTIVITY_FIELD_MAP = {
+  hardDeadlineDate: "dueDate",
+  ownerUserId: "assignee",
+  status: "status",
+  type: "type",
+  workingTargetDate: "dueDate",
 } as const satisfies Record<string, ActivityChangedField>;
 
 const ENTITY_ACTIVITY_FIELD_MAP = {
@@ -165,6 +187,9 @@ export const activityChangedFields = ({
 }): ActivityChangedField[] => {
   if (resourceType === AUDIT_RESOURCE_TYPE.FIELD) {
     return mappedChangeKeys(changes, FIELD_ACTIVITY_FIELD_MAP);
+  }
+  if (resourceType === AUDIT_RESOURCE_TYPE.WORK_OBLIGATION) {
+    return mappedChangeKeys(changes, WORK_OBLIGATION_ACTIVITY_FIELD_MAP);
   }
   return mappedChangeKeys(
     changes,
@@ -249,14 +274,18 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   end
 )`;
 
+  // An obligation is recorded under the task it governs, so both name an item.
+  const directEntityIdText = () => sql<string | null>`case
+  when ${auditLogs.resourceType} in (${AUDIT_RESOURCE_TYPE.ENTITY}, ${AUDIT_RESOURCE_TYPE.WORK_OBLIGATION})
+    then ${auditLogs.resourceId}
+  else null
+end`;
+
   const auditEntityIdSnapshot = () => sql<string | null>`coalesce(
   ${auditLogs.metadata} ->> 'entityId',
   ${projectedChanges} -> 'created' -> 'new' ->> 'entityId',
   ${projectedChanges} -> 'deleted' -> 'old' ->> 'entityId',
-  case
-    when ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-      then ${auditLogs.resourceId}
-  end
+  ${directEntityIdText()}
 )`;
 
   const versionEntries = resourceEntries({
@@ -382,6 +411,17 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
       sql`${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'kind'`,
     );
 
+  /**
+   * Whether the matter recorded the deletion of the row's entity. One that is
+   * only out of the reader's sight has no such entry, so the feed neither
+   * calls it deleted nor repeats a name an entry kept.
+   */
+  const entityDeletionRecorded = () =>
+    sql<boolean>`${deletedEntitySnapshot(
+      missingEntityId(),
+      sql`${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'kind'`,
+    )} is not null`;
+
   const siblingDeletedEntityName = () =>
     deletedEntitySnapshot(
       missingEntityId(),
@@ -412,12 +452,6 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   ) as "related_entity"
 )`;
 
-  const directEntityIdText = () => sql<string | null>`case
-  when ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    then ${auditLogs.resourceId}
-  else null
-end`;
-
   const legacyDirectEntityKind = () => sql<string | null>`(
   select ${entities.kind}
   from ${resolvedId(directEntityIdText(), "direct_entity")}
@@ -440,6 +474,7 @@ end`;
     auditEntityNameSnapshot,
     auditEntityMimeTypeSnapshot,
     siblingVersionEntityNameSnapshot,
+    entityDeletionRecorded,
     siblingDeletedEntityName,
     siblingDeletedEntityMimeType,
     legacyResourceKind,
@@ -606,6 +641,7 @@ const createActivityExpressions = (context: AuditReadContext) => {
     auditEntityNameSnapshot,
     auditEntityMimeTypeSnapshot,
     siblingVersionEntityNameSnapshot,
+    entityDeletionRecorded,
     siblingDeletedEntityName,
     siblingDeletedEntityMimeType,
     legacyResourceKind,
@@ -710,6 +746,7 @@ end`;
     auditEntityNameSnapshot,
     auditEntityMimeTypeSnapshot,
     siblingVersionEntityNameSnapshot,
+    entityDeletionRecorded,
     siblingDeletedEntityName,
     siblingDeletedEntityMimeType,
     legacyResourceKind,
@@ -733,6 +770,7 @@ type ActivityTarget = {
   // Matter colour, so a `matter` target renders its own glyph colour
   // instead of a mono one. Null for every other kind.
   color: string | null;
+  /** Its deletion is on record. One out of the reader's sight is not deleted. */
   deleted: boolean;
   encrypted: boolean | null;
   entityId: string | null;
@@ -815,6 +853,8 @@ type ActivityReadTransaction = Pick<
 > & { query: Pick<Transaction["query"], "workspaces"> };
 
 type ReadOverviewActivityPageOptions = {
+  /** Reads the public corpus, apart from the matter's own transaction. */
+  readDecisionNames: ReadLinkedDecisionNames;
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
   userId: string | null;
   cursor: string | null;
@@ -864,6 +904,7 @@ const normalizeActivityReadWindow = (
 
 const readOverviewActivity = async ({
   read,
+  readDecisionNames,
   filters,
   featureAccessSnapshot,
   userId,
@@ -880,6 +921,7 @@ const readOverviewActivity = async ({
       auditEntityNameSnapshot,
       auditEntityMimeTypeSnapshot,
       siblingVersionEntityNameSnapshot,
+      entityDeletionRecorded,
       siblingDeletedEntityName,
       siblingDeletedEntityMimeType,
       legacyResourceKind,
@@ -1010,6 +1052,13 @@ const readOverviewActivity = async ({
             approvedByUserId: auditLogs.approvedByUserId,
             createdAt: auditLogs.createdAt,
             createdAtCursor: activityCursor.cursorValue.as("created_at_cursor"),
+            assigneeUserId: sql<
+              string | null
+            >`${auditLogs.metadata} ->> 'assigneeUserId'`,
+            decisionId: sql<
+              string | null
+            >`${auditLogs.metadata} ->> 'decisionId'`,
+            entityDeletionRecorded: entityDeletionRecorded(),
             entityIdSnapshot: resolvedAuditEntityIdSnapshot(),
             entityMimeTypeSnapshot: sql<string | null>`coalesce(
               ${auditEntityMimeTypeSnapshot()},
@@ -1023,7 +1072,12 @@ const readOverviewActivity = async ({
             id: auditLogs.id,
             legacyKind: legacyResourceKind(),
             legacyWorkspaceTeamEvent: legacyWorkspaceTeamEvent(),
-            linkChange: sql<string | null>`${auditLogs.metadata} ->> 'change'`,
+            legislationDocumentId: sql<
+              string | null
+            >`${auditLogs.metadata} ->> 'documentId'`,
+            metadataChange: sql<
+              string | null
+            >`${auditLogs.metadata} ->> 'change'`,
             linkSourceId: sql<
               string | null
             >`${auditLogs.metadata} ->> 'sourceEntityId'`,
@@ -1195,6 +1249,48 @@ const readOverviewActivity = async ({
                     inArray(entities.id, entityIds),
                   ),
                 );
+        const flowRunIds = rows
+          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.FLOW_RUN)
+          .map((row) => brandPersistedFlowRunId(row.resourceId));
+        const flowRunRows =
+          flowRunIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  id: flowRuns.id,
+                  name: sql<
+                    string | null
+                  >`${flowRuns.definitionSnapshot} ->> 'name'`,
+                })
+                .from(flowRuns)
+                .where(
+                  and(
+                    eq(flowRuns.workspaceId, workspaceId),
+                    inArray(flowRuns.id, flowRunIds),
+                  ),
+                );
+        const playbookIds = rows
+          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.PLAYBOOK)
+          .map((row) => brandPersistedPlaybookDefinitionId(row.resourceId));
+        const playbookRows =
+          playbookIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  id: playbookDefinitions.id,
+                  name: playbookDefinitions.name,
+                })
+                .from(playbookDefinitions)
+                .where(
+                  and(
+                    eq(playbookDefinitions.organizationId, organizationId),
+                    inArray(playbookDefinitions.id, playbookIds),
+                  ),
+                );
+        const legislationNames = await readLinkedLegislationNames(tx, {
+          rows,
+          workspaceId,
+        });
         const workspace = await tx.query.workspaces.findFirst({
           where: {
             id: { eq: workspaceId },
@@ -1213,6 +1309,7 @@ const readOverviewActivity = async ({
                 row.triggerUserId,
                 row.approvedByUserId,
                 row.teamUserIdSnapshot,
+                activityAssigneeUserId(row),
               ])
               .filter((id): id is string => id !== null),
           ),
@@ -1224,6 +1321,9 @@ const readOverviewActivity = async ({
           compositeFieldVersions,
           entityRows,
           fieldRows,
+          flowRunRows,
+          legislationNames,
+          playbookRows,
           reviewRunRows,
           rows,
           versionRows,
@@ -1240,6 +1340,18 @@ const readOverviewActivity = async ({
         }),
       );
     }
+
+    const decisionNames = yield* Result.await(
+      Result.tryPromise(
+        async () =>
+          await readDecisionNames(
+            linkedIds(result.rows, {
+              resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
+              idOf: (row) => row.decisionId,
+            }).map(brandPersistedCaseLawDecisionId),
+          ),
+      ),
+    );
 
     const actorMap = new Map(
       result.actors.map((actor) => [
@@ -1262,6 +1374,26 @@ const readOverviewActivity = async ({
     const reviewRunEntityMap = new Map<string, string>(
       result.reviewRunRows.map((run) => [run.id, run.entityId]),
     );
+    const automationNames = new Map<string, string | null>(
+      result.flowRunRows.map(({ id, name }) => [id, name]),
+    );
+    const playbookNames = new Map<string, string>(
+      result.playbookRows.map(({ id, name }) => [id, name]),
+    );
+    const courtTargetName = (row: (typeof result.rows)[number]) => {
+      switch (row.resourceType) {
+        case AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK:
+          return row.decisionId === null
+            ? null
+            : (decisionNames.get(row.decisionId) ?? null);
+        case AUDIT_RESOURCE_TYPE.LEGISLATION_MATTER_LINK:
+          return result.legislationNames.get(row.resourceId) ?? null;
+        default:
+          // A reader's own mark follows its sharing scope, so the feed never
+          // says which document it sits on.
+          return null;
+      }
+    };
     const fieldVersionMap = new Map([
       ...result.fieldRows.map(
         (field) => [field.id, field.entityVersionId] as const,
@@ -1299,6 +1431,7 @@ const readOverviewActivity = async ({
               };
 
         const linkedEntityId = activityLinkedEntityId(row);
+        const assigneeUserId = activityAssigneeUserId(row);
 
         return {
           action: resolveActivityAction({
@@ -1320,12 +1453,16 @@ const readOverviewActivity = async ({
           }),
           detail: resolveActivityDetail({
             changes: row.changes,
-            linkChange: row.linkChange,
+            metadataChange: row.metadataChange,
             linkedName:
               linkedEntityId === null
                 ? null
                 : (entityMap.get(brandPersistedEntityId(linkedEntityId))
                     ?.name ?? null),
+            personName:
+              assigneeUserId === null
+                ? null
+                : (actorMap.get(assigneeUserId)?.name ?? null),
             resourceType: row.resourceType,
           }),
           id: row.id,
@@ -1336,8 +1473,11 @@ const readOverviewActivity = async ({
             runId: row.runId,
           }),
           target: targetForRow({
+            automationName: automationNames.get(row.resourceId) ?? null,
             category,
             correspondenceSubjectSnapshot: row.correspondenceSubjectSnapshot,
+            courtTargetName: courtTargetName(row),
+            entityDeletionRecorded: row.entityDeletionRecorded,
             entityMap,
             entityIdSnapshot: row.entityIdSnapshot,
             entityKindSnapshot: row.legacyKind,
@@ -1346,6 +1486,7 @@ const readOverviewActivity = async ({
             fieldVersionMap,
             matterColor: result.workspace?.color ?? null,
             matterName: result.workspace?.name ?? null,
+            playbookName: playbookNames.get(row.resourceId) ?? null,
             resourceId: row.resourceId,
             resourceType: row.resourceType,
             reviewDocumentNameSnapshot: row.reviewDocumentNameSnapshot,
@@ -1389,6 +1530,96 @@ export const readOverviewActivityExport = async ({
     await readOverviewActivity({ ...options, read: { type: "export", cap } })
   ).map((page) => page.items);
 
+type LinkedIdsOptions<TRow> = {
+  resourceType: string;
+  idOf: (row: TRow) => string | null;
+};
+
+/** The distinct ids the rows of one resource type recorded. */
+const linkedIds = <TRow extends { resourceType: string }>(
+  rows: readonly TRow[],
+  { resourceType, idOf }: LinkedIdsOptions<TRow>,
+): string[] => [
+  ...new Set(
+    rows.flatMap((row) => {
+      const id = row.resourceType === resourceType ? idOf(row) : null;
+      return id !== null && isUuid(id) ? [id] : [];
+    }),
+  ),
+];
+
+type ReadLinkedLegislationNamesOptions = {
+  rows: readonly {
+    legislationDocumentId: string | null;
+    resourceId: string;
+    resourceType: string;
+  }[];
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * The title of the statute each legislation link is about, by link id. A
+ * removed link says so in its own entry; an entry from before that was
+ * recorded is named while its link still stands.
+ */
+const readLinkedLegislationNames = async (
+  tx: Pick<ActivityReadTransaction, "select">,
+  { rows, workspaceId }: ReadLinkedLegislationNamesOptions,
+): Promise<Map<string, string>> => {
+  const links = rows.filter(
+    (row) => row.resourceType === AUDIT_RESOURCE_TYPE.LEGISLATION_MATTER_LINK,
+  );
+  const documentIdByLink = new Map<string, string>();
+  for (const { legislationDocumentId, resourceId } of links) {
+    if (legislationDocumentId !== null && isUuid(legislationDocumentId)) {
+      documentIdByLink.set(resourceId, legislationDocumentId);
+    }
+  }
+  const unrecordedLinkIds = links
+    .filter(({ resourceId }) => !documentIdByLink.has(resourceId))
+    .map(({ resourceId }) => brandPersistedLegislationMatterLinkId(resourceId));
+  if (unrecordedLinkIds.length > 0) {
+    const standing = await tx
+      .select({
+        documentId: legislationMatterLinks.documentId,
+        id: legislationMatterLinks.id,
+      })
+      .from(legislationMatterLinks)
+      .where(
+        and(
+          eq(legislationMatterLinks.workspaceId, workspaceId),
+          inArray(legislationMatterLinks.id, unrecordedLinkIds),
+        ),
+      );
+    for (const { documentId, id } of standing) {
+      documentIdByLink.set(id, documentId);
+    }
+  }
+  if (documentIdByLink.size === 0) {
+    return new Map();
+  }
+  const documents = await tx
+    .select({ id: legislationDocuments.id, title: legislationDocuments.title })
+    .from(legislationDocuments)
+    .where(
+      inArray(
+        legislationDocuments.id,
+        [...new Set(documentIdByLink.values())].map(
+          brandPersistedLegislationDocumentId,
+        ),
+      ),
+    );
+  const titles = new Map<string, string>(
+    documents.map(({ id, title }) => [id, title]),
+  );
+  return new Map(
+    [...documentIdByLink].flatMap(([linkId, documentId]) => {
+      const title = titles.get(documentId);
+      return title === undefined ? [] : [[linkId, title] as const];
+    }),
+  );
+};
+
 type EntityRow = {
   file: EntityFile | null;
   id: string;
@@ -1427,8 +1658,11 @@ const toEntityTarget = (entity: EntityRow): EntityTarget => {
 };
 
 type TargetForRowOptions = {
+  automationName: string | null;
   category: ActivityCategory;
   correspondenceSubjectSnapshot: string | null;
+  courtTargetName: string | null;
+  entityDeletionRecorded: boolean;
   entityMap: Map<string, EntityTarget>;
   entityIdSnapshot: string | null;
   entityKindSnapshot: string | null;
@@ -1437,6 +1671,7 @@ type TargetForRowOptions = {
   fieldVersionMap: Map<string, string>;
   matterColor: string | null;
   matterName: string | null;
+  playbookName: string | null;
   resourceId: string;
   resourceType: string;
   reviewDocumentNameSnapshot: string | null;
@@ -1446,8 +1681,11 @@ type TargetForRowOptions = {
 };
 
 const targetForRow = ({
+  automationName,
   category,
   correspondenceSubjectSnapshot,
+  courtTargetName,
+  entityDeletionRecorded,
   entityMap,
   entityIdSnapshot,
   entityKindSnapshot,
@@ -1456,6 +1694,7 @@ const targetForRow = ({
   fieldVersionMap,
   matterColor,
   matterName,
+  playbookName,
   resourceId,
   resourceType,
   reviewDocumentNameSnapshot,
@@ -1465,13 +1704,29 @@ const targetForRow = ({
 }: TargetForRowOptions): ActivityTarget => {
   const entityTarget = (entityId: string): ActivityTarget =>
     entityMap.get(entityId) ??
-    deletedEntityTarget({
+    absentEntityTarget({
       category,
+      deleted: entityDeletionRecorded,
       id: entityId,
       kindSnapshot: entityKindSnapshot,
       mimeType: entityMimeTypeSnapshot,
       name: entityNameSnapshot,
     });
+
+  /** A row about a run on a document: named and opened as that document. */
+  const runTarget = (
+    kind: "documentReviewRun" | "translationRun",
+    { entityId, name }: { entityId: string | null; name: string | null },
+  ): ActivityTarget => {
+    const document = entityId === null ? undefined : entityMap.get(entityId);
+    // The run's own id, so consecutive entries of one run stay one row.
+    return document === undefined
+      ? {
+          ...genericTarget({ color: null, id: resourceId, kind, name }),
+          deleted: entityDeletionRecorded,
+        }
+      : { ...document, id: resourceId, kind };
+  };
 
   const source = activityTargetSource(resourceType);
   switch (source) {
@@ -1481,7 +1736,7 @@ const targetForRow = ({
       const entityId = versionEntityMap.get(resourceId) ?? entityIdSnapshot;
       return entityId
         ? entityTarget(entityId)
-        : deletedEntityTarget({ category, id: resourceId, name: null });
+        : absentEntityTarget({ category, deleted: false, id: resourceId });
     }
     case "field": {
       const versionId = fieldVersionMap.get(resourceId);
@@ -1490,7 +1745,7 @@ const targetForRow = ({
         entityIdSnapshot;
       return entityId
         ? entityTarget(entityId)
-        : deletedEntityTarget({ category, id: resourceId, name: null });
+        : absentEntityTarget({ category, deleted: false, id: resourceId });
     }
     case "userFile":
       return documentTarget(resourceId);
@@ -1520,7 +1775,7 @@ const targetForRow = ({
         color: null,
         id: resourceId,
         kind: "court",
-        name: null,
+        name: courtTargetName,
       });
     case "correspondence":
       return genericTarget({
@@ -1529,56 +1784,34 @@ const targetForRow = ({
         kind: "correspondence",
         name: correspondenceSubjectSnapshot,
       });
-    case "documentReviewRun": {
-      // The row is about the reviewed document: it carries the document's
-      // identity so the feed can name it and open it, keeping the run's own
-      // id so consecutive decisions on one review stay one row.
-      const entityId = reviewRunEntityMap.get(resourceId) ?? entityIdSnapshot;
-      const document = entityId ? entityMap.get(entityId) : undefined;
-      if (!document) {
-        return genericTarget({
-          color: null,
-          id: resourceId,
-          kind: "documentReviewRun",
-          name: reviewDocumentNameSnapshot,
-        });
-      }
-      return {
-        color: null,
-        deleted: document.deleted,
-        encrypted: document.encrypted,
-        entityId: document.entityId,
-        fieldId: document.fieldId,
-        hasThumbnail: document.hasThumbnail,
-        id: resourceId,
-        kind: "documentReviewRun",
-        mimeType: document.mimeType,
-        name: document.name,
-        pdfFileId: document.pdfFileId,
-        placeholder: document.placeholder,
-        propertyId: document.propertyId,
-      };
-    }
+    case "documentReviewRun":
+      return runTarget("documentReviewRun", {
+        entityId: reviewRunEntityMap.get(resourceId) ?? entityIdSnapshot,
+        name: reviewDocumentNameSnapshot,
+      });
     case "translationRun":
-      return genericTarget({
-        color: null,
-        id: resourceId,
-        kind: "translationRun",
-        name: null,
+      return runTarget("translationRun", {
+        entityId: entityIdSnapshot,
+        name: entityDeletionRecorded ? entityNameSnapshot : null,
       });
     case "playbook":
-      return genericTarget({
-        color: null,
-        id: resourceId,
-        kind: "playbook",
-        name: entityNameSnapshot,
-      });
+      return {
+        ...genericTarget({
+          color: null,
+          id: resourceId,
+          kind: "playbook",
+          name: playbookName ?? entityNameSnapshot,
+        }),
+        // Everyone who can open the matter reads the organization's playbooks,
+        // so one that is missing here is gone.
+        deleted: playbookName === null,
+      };
     case "automation":
       return genericTarget({
         color: null,
         id: resourceId,
         kind: "automation",
-        name: null,
+        name: automationName,
       });
     default: {
       source satisfies never;
@@ -1587,16 +1820,18 @@ const targetForRow = ({
   }
 };
 
-type DeletedEntityTargetOptions = {
+type AbsentEntityTargetOptions = {
   category?: ActivityCategory;
+  /** Its deletion is on record; otherwise the reader just cannot see it. */
+  deleted: boolean;
   id: string;
-  /** Kind recorded in the audit snapshot; the entity row itself is gone. */
+  /** Kind recorded in the audit snapshot; the entity row itself is not read. */
   kindSnapshot?: string | null;
   mimeType?: string | null;
   name?: string | null;
 };
 
-const deletedEntityKind = (
+const absentEntityKind = (
   category: ActivityCategory,
   kindSnapshot: string | null,
 ): EntityTargetKind => {
@@ -1606,33 +1841,32 @@ const deletedEntityKind = (
   return category === "tasks" ? "task" : "document";
 };
 
-const deletedEntityTarget = ({
+const absentEntityTarget = ({
   category = "documents",
+  deleted,
   id,
   kindSnapshot = null,
   mimeType = null,
   name = null,
-}: DeletedEntityTargetOptions): EntityTarget => ({
+}: AbsentEntityTargetOptions): EntityTarget => ({
   color: null,
-  deleted: true,
+  deleted,
   encrypted: null,
   entityId: null,
   fieldId: null,
   hasThumbnail: false,
   id,
-  kind: deletedEntityKind(category, kindSnapshot),
+  kind: absentEntityKind(category, kindSnapshot),
   mimeType,
-  name,
+  // An entry may have kept the name of an item the reader cannot see.
+  name: deleted ? name : null,
   pdfFileId: null,
   placeholder: null,
   propertyId: null,
 });
 
-const documentTarget = (id: string): EntityTarget => ({
-  ...deletedEntityTarget({ id }),
-  deleted: false,
-  encrypted: null,
-});
+const documentTarget = (id: string): EntityTarget =>
+  absentEntityTarget({ deleted: false, id });
 
 type GenericTargetOptions = {
   color: string | null;

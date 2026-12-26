@@ -1144,7 +1144,18 @@
           "pending": "Approval pending",
           "rejected": "Approval rejected"
         },
+        "assignees": {
+          "added": "Assigned {name} to",
+          "addedUnnamed": "Assigned someone to",
+          "removed": "Unassigned {name} from",
+          "removedUnnamed": "Unassigned someone from"
+        },
         "automatedService": "Automated service",
+        "comments": {
+          "added": "Commented on",
+          "deleted": "Deleted a comment on",
+          "edited": "Edited a comment on"
+        },
         "deletedUser": "Deleted user",
         "details": {
           "approval": "Approval",
@@ -1162,8 +1173,12 @@
           "decided": "Decided {count, plural, one {# finding} other {# findings}} in the review of",
           "started": "Started a review of"
         },
+        "documentTranslation": {
+          "started": "Started a translation of"
+        },
         "empty": "No activity in this matter yet.",
         "fields": {
+          "assignee": "assignee",
           "dueDate": "due date",
           "name": "name",
           "parentFolder": "parent folder",
@@ -1204,6 +1219,7 @@
           "chat": "Chat conversation",
           "mcp": "Connected tool"
         },
+        "targetDeleted": "deleted",
         "targets": {
           "automation": "automation",
           "correspondence": "correspondence",

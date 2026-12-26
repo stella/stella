@@ -1144,7 +1144,18 @@
           "pending": "Zatwierdzenie oczekuje",
           "rejected": "Zatwierdzenie odrzucone"
         },
+        "assignees": {
+          "added": "Przypisał(-a) {name} do zadania",
+          "addedUnnamed": "Przypisał(-a) wykonawcę do zadania",
+          "removed": "Usunął(-ęła) przypisanie {name} do zadania",
+          "removedUnnamed": "Usunął(-ęła) przypisanie wykonawcy do zadania"
+        },
         "automatedService": "Usługa automatyczna",
+        "comments": {
+          "added": "Skomentował(-a) zadanie",
+          "deleted": "Usunął(-ęła) komentarz do zadania",
+          "edited": "Edytował(-a) komentarz do zadania"
+        },
         "deletedUser": "Usunięty użytkownik",
         "details": {
           "approval": "Zatwierdzenie",
@@ -1162,8 +1173,12 @@
           "decided": "Rozstrzygnął(-ęła) {count, plural, one {# ustalenie} few {# ustalenia} many {# ustaleń} other {# ustaleń}} w przeglądzie dokumentu",
           "started": "Rozpoczął(-ęła) przegląd dokumentu"
         },
+        "documentTranslation": {
+          "started": "Rozpoczął(-ęła) tłumaczenie dokumentu"
+        },
         "empty": "Brak aktywności w tej sprawie.",
         "fields": {
+          "assignee": "wykonawca",
           "dueDate": "termin",
           "name": "nazwa",
           "parentFolder": "folder nadrzędny",
@@ -1204,6 +1219,7 @@
           "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
+        "targetDeleted": "usunięto",
         "targets": {
           "automation": "automatyzacja",
           "correspondence": "korespondencja",

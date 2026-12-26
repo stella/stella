@@ -23,6 +23,7 @@ import {
   oweTaskAssigned,
   startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 
 const moveAssigneeBodySchema = v.object({
   taskId: resourceIdSchema("entity"),
@@ -130,7 +131,7 @@ export const moveAssigneeHandler = async function* ({
           resourceId: taskId,
           metadata: {
             kind: "task",
-            change: "assignee-removed",
+            change: TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
             assigneeUserId: fromUserId,
           },
         });
@@ -142,7 +143,7 @@ export const moveAssigneeHandler = async function* ({
           resourceId: taskId,
           metadata: {
             kind: "task",
-            change: "assignee-added",
+            change: TASK_ASSIGNEE_AUDIT_CHANGE.ADDED,
             assigneeUserId: toUserId,
             role: TASK_ASSIGNEE_ROLE.ASSIGNEE,
           },

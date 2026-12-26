@@ -46,6 +46,7 @@ export const TARGET_LABEL_KEYS = {
 
 /** Each label reads inside a sentence ("Updated status, due date"). */
 export const CHANGED_FIELD_LABEL_KEYS = {
+  assignee: "workspaces.overview.activity.fields.assignee",
   dueDate: "workspaces.overview.activity.fields.dueDate",
   name: "workspaces.overview.activity.fields.name",
   parentFolder: "workspaces.overview.activity.fields.parentFolder",
@@ -57,6 +58,15 @@ export const CHANGED_FIELD_LABEL_KEYS = {
   type: "workspaces.overview.activity.fields.type",
 } as const satisfies Record<
   MatterActivityItem["changedFields"][number],
+  TranslationKey
+>;
+
+export const COMMENT_CHANGE_LABEL_KEYS = {
+  added: "workspaces.overview.activity.comments.added",
+  deleted: "workspaces.overview.activity.comments.deleted",
+  edited: "workspaces.overview.activity.comments.edited",
+} as const satisfies Record<
+  Extract<MatterActivityItem["detail"], { type: "comment" }>["change"],
   TranslationKey
 >;
 
