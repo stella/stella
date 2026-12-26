@@ -7,16 +7,15 @@ trap 'rm -rf "$root"' EXIT
 cd "$root"
 git init -q
 mkdir -p scripts/fixtures bin apps/api/drizzle/example
-REAL_BUN=$(command -v bun)
-export REAL_BUN
+ln -s "$(command -v bun)" bin/real-bun
 for name in shellcheck shfmt swiftlint swiftformat bun; do
   cat >"bin/$name" <<'STUB'
 #!/usr/bin/env bash
 if [[ ${0##*/} == bun && $1 == */tracked-sources.ts ]]; then
-  exec "$REAL_BUN" "$@"
+  exec bin/real-bun "$@"
 fi
 echo "${0##*/} $*" >> calls
-[[ ${FAIL_TOOL:-} != "${0##*/}" ]]
+[[ ! -e fail-"${0##*/}" ]]
 STUB
   chmod +x "bin/$name"
 done
@@ -40,9 +39,11 @@ if grep -Eq '^bun --bun squawk format .*migration.sql' calls; then exit 1; fi
 if grep -Eq 'old.sql|test.sql' calls; then
   exit 1
 fi
-if FAIL_TOOL=swiftlint bash "$runner" "$base"; then
+touch fail-swiftlint
+if bash "$runner" "$base"; then
   echo 'A lint failure must fail the check' >&2
   exit 1
 fi
+rm fail-swiftlint
 bash "$runner" --all
 grep -Fq './old.sql' calls
