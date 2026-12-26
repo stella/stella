@@ -1,13 +1,13 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import {
+  movedSettingsSearchSchema,
   organizationSettingsDestination,
-  organizationSettingsSearchSchema,
 } from "@/routes/-organization-settings-route";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 
 export const Route = createFileRoute("/_protected/admin")({
-  validateSearch: organizationSettingsSearchSchema,
+  validateSearch: movedSettingsSearchSchema,
   beforeLoad: ({ location, search }) => {
     redirect({
       ...organizationSettingsDestination(location.pathname, search),

@@ -25,6 +25,7 @@ const row = (
   noCharge: false,
   narrative: `Work ${id}`,
   returnComment: null,
+  updatedAt: null,
   ...overrides,
 });
 

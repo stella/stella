@@ -162,8 +162,10 @@ const useRunsStream = (
     [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => undefined,
     // The app hears of notifications through push.
     [USER_EVENT_READ.NOTIFICATIONS]: () => undefined,
-    // Read by an open chat's own background count, not by this list.
-    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => undefined,
+    // An open chat reads its own background count again.
+    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => {
+      changed("chatBackgroundTasks");
+    },
     // An open chat reads its queue again.
     [USER_EVENT_READ.CHAT_QUEUES]: () => {
       changed("chatQueues");
@@ -179,6 +181,7 @@ const useRunsStream = (
   });
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
+    changed("chatBackgroundTasks");
     changed("chats");
     changed("timers");
   });

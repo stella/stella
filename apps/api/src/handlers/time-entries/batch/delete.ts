@@ -175,7 +175,6 @@ const batchDelete = createSafeHandler(
                 options: {
                   from: [BILLING_STATUS.SUBMITTED, BILLING_STATUS.APPROVED],
                   to: BILLING_STATUS.WRITTEN_OFF,
-                  set: { updatedAt: new Date() },
                   guard: eq(timeEntries.workspaceId, workspaceId),
                 },
                 recordTransitionAuditEvent: async (auditTx, changed) => {

@@ -1,7 +1,11 @@
+import { documentCommentKey } from "@stll/api-contract/document-comment";
+import type { DocumentCommentRef } from "@stll/api-contract/notifications";
+
 import {
   isEntityActiveInMainRoute,
   isFileActiveInMainRoute,
 } from "@/components/chat/entity-route-detect";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   definedFields,
@@ -29,11 +33,13 @@ const hideInspectorAfterFailedOpen = () => {
 
 const openDisplayableFile = ({
   documentOnScreen,
+  comment,
   entityId,
   fields,
   label,
   workspaceId,
 }: {
+  comment?: DocumentCommentRef | undefined;
   /** The main document page the tab defers to; `undefined` for a tab that
    * must open on its preview. */
   documentOnScreen: CurrentWorkspaceDocument;
@@ -56,6 +62,13 @@ const openDisplayableFile = ({
       ? { metadataLane: "expanded" as const }
       : {}),
   });
+  if (comment !== undefined) {
+    useInspectorTabsStore.getState().setFileFacet(tab.id, "preview");
+    useInspectorCommandStore.getState().requestDocxComment({
+      tabId: tab.id,
+      commentKey: documentCommentKey(comment),
+    });
+  }
   return true;
 };
 
@@ -138,19 +151,26 @@ type OpenEntityInInspectorOptions = {
   entityId: string;
   /** One exact file of the document; without it, its first displayable file. */
   fieldId?: string | undefined;
+  /** A comment to show in the file that holds it. */
+  comment?: DocumentCommentRef | undefined;
   label: string;
   workspaceId: string;
 };
 
+type RequestedFile = Pick<OpenEntityInInspectorOptions, "comment" | "fieldId">;
+
 const requestedFields = <TField extends FileTabSourceField>(
   fields: Iterable<TField>,
-  fieldId: string | undefined,
+  { comment, fieldId }: RequestedFile,
 ): TField[] =>
-  fieldId === undefined
-    ? [...fields]
-    : [...fields].filter(({ id }) => id === fieldId);
+  [...fields].filter(
+    ({ id, propertyId }) =>
+      (fieldId === undefined || id === fieldId) &&
+      (comment === undefined || propertyId === comment.propertyId),
+  );
 
 export const openEntityInInspector = async ({
+  comment,
   documentOnScreen,
   entity,
   entityId,
@@ -174,9 +194,10 @@ export const openEntityInInspector = async ({
     }
 
     const opened = openDisplayableFile({
+      comment,
       documentOnScreen,
       entityId,
-      fields: requestedFields(definedFields(entity), fieldId),
+      fields: requestedFields(definedFields(entity), { comment, fieldId }),
       label,
       workspaceId,
     });
@@ -211,9 +232,10 @@ export const openEntityInInspector = async ({
     }
 
     const opened = openDisplayableFile({
+      comment,
       documentOnScreen,
       entityId,
-      fields: requestedFields(data.fields, fieldId),
+      fields: requestedFields(data.fields, { comment, fieldId }),
       label: responseLabel,
       workspaceId,
     });

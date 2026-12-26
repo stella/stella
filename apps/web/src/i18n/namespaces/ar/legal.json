@@ -27,7 +27,6 @@
       "generate": "توليد خلاصات الحكم بالذكاء الاصطناعي",
       "invitation": "مع حساب مجاني، يُعِدّ الذكاء الاصطناعي ملاحظات عمل حول هذا الحكم.",
       "noCurrentSection": "لا يوجد قسم حالي للانتقال إليه.",
-      "topics": "الموضوعات",
       "treatment": "المعالجة اللاحقة"
     },
     "analyzing": "جارٍ التحليل…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "الملخّص",
+      "abstractAndTopics": "الملخّص والموضوعات",
+      "aiWordsDetail": "هذه ليست كلمات المحكمة، ولم تعتمدها المحكمة. والعبرة بنص الحكم.",
+      "aiWordsTitle": "كتبه الذكاء الاصطناعي استنادًا إلى هذا الحكم",
       "appealReviews": {
         "conflict": "المعلومات المتعلقة بالمراجعة غير مكتملة أو متعارضة. يجب التحقق من نتيجة المراجعة.",
         "overturned": "أُلغي أو عُدّل",
@@ -418,6 +420,8 @@
       "judges": "القضاة",
       "legalArea": "المجال القانوني",
       "legalSentence": "الجملة القانونية",
+      "legalSentenceAbstractAndTopics": "الجملة القانونية والملخّص والموضوعات",
+      "legalSentenceAndAbstract": "الجملة القانونية والملخّص",
       "metadataOmitted": "عدد العناصر المحذوفة أو المختصرة: {count, number}",
       "paragraphReference": "الفقرة {number}",
       "popularName": "الاسم الشائع",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "إحالة مع اقتباس",
       "quoteWithCitation": "اقتباس مع الإحالة",
       "textOnly": "النص فقط"
-    }
+    },
+    "textSize": "حجم النص"
   },
   "publicTools": {
     "addSkill": "إضافة مهارة",

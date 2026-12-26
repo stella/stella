@@ -367,8 +367,7 @@ const SavesBesideComposer = () => {
             matterId: FIRST_MATTER_ID,
             dateIncurred: "2024-12-31",
             timezoneId: "UTC",
-            amount: 1000,
-            currency: "EUR",
+            money: { amount: 1000, currency: "EUR" },
             category: "other",
             description: "Court fee",
           })

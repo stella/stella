@@ -15,7 +15,8 @@ import { TASK_ASSIGNEE_ROLES } from "@/api/lib/entity-constants";
 import type { TaskAssigneeRole } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  lockTaskAssignmentMembers,
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
@@ -60,7 +61,7 @@ export const addAssigneeHandler = async function* ({
 
   const owed = yield* Result.await(
     resultTx(safeDb, async (tx) => {
-      const members = await lockTaskAssignmentMembers({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
         userIds: [body.userId],
@@ -87,18 +88,18 @@ export const addAssigneeHandler = async function* ({
           new HandlerError({ status: 409, message: "Task is read-only" }),
         );
       }
-      if (!members.has(body.userId)) {
+      if (!assignable.has(body.userId)) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "User is not a member of this workspace",
+            message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
           }),
         );
       }
 
       const written = await writeTaskAssignments({
         tx,
-        workspaceId,
+        assignable,
         assignments: [{ entityId: body.taskId, userId: body.userId, role }],
       });
 
@@ -132,9 +133,9 @@ const addAssignee = createSafeHandler(
     effect: "write",
     contract: "patch",
     description:
-      "Assign one member of the matter to a task, in a role that defaults to " +
-      "assignee. Repeating an assignment updates that user's role instead of " +
-      "duplicating it. Refused when the user is not a member of this matter " +
+      "Assign one person who can open the matter to a task, in a role that " +
+      "defaults to assignee. Repeating an assignment updates that user's role instead of " +
+      "duplicating it. Refused when the user cannot open this matter " +
       "and when the task is read-only. Remove an assignment with " +
       "tasks.assignees.remove.",
     permissions: { entity: ["update"] },

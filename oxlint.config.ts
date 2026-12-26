@@ -4120,6 +4120,8 @@ const config = {
       // packages/transcript/src/portability.test.ts).
       files: [
         "apps/mobile/src/**/*.{ts,tsx}",
+        "packages/api-contract/src/comments.ts",
+        "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
       ],
       rules: {

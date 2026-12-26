@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import * as v from "valibot";
 
 import { aiDisclosure } from "@stll/api-contract/ai-disclosure";
@@ -246,8 +247,30 @@ const sessionSchema = v.object({
   session: v.object({ activeOrganizationId: v.string() }),
 });
 
+/** Scrolls a block's reader until the block has passed the reading line. */
+const scrollPastTop = async (block: Locator, past = 0) => {
+  await block.evaluate((heading, distance) => {
+    let viewport = heading.parentElement;
+    while (
+      viewport !== null &&
+      !["auto", "scroll"].includes(getComputedStyle(viewport).overflowY)
+    ) {
+      viewport = viewport.parentElement;
+    }
+    if (viewport === null) {
+      throw new Error("Reader viewport not found");
+    }
+    // Cross the cutoff despite fractional heading geometry and scroll rounding.
+    viewport.scrollTop +=
+      heading.getBoundingClientRect().top -
+      viewport.getBoundingClientRect().top -
+      distance +
+      1;
+  }, READER_BREADCRUMB_CLEARANCE - past);
+};
+
 for (const view of views) {
-  test(`the ${view.kind} breadcrumb shares one pinned controls row in inspector and main reader`, async ({
+  test(`the ${view.kind} names its section in the side panel's bar and in the page around the full text`, async ({
     page,
     request,
   }) => {
@@ -374,12 +397,11 @@ for (const view of views) {
     const inspector = page.locator('[data-slot="inspector-dock-pane"]');
     await expect(
       inspector.locator(`[data-anchor="${view.anchors.active}"]`),
-    ).toBeAttached({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-    for (const surface of ["inspector", "main"] as const) {
-      const root = surface === "inspector" ? inspector : page.locator("body");
-      if (surface === "main" && view.kind !== "statute") {
-        await expectMemberDecisionReader(page);
-      }
+    ).toBeAttached({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    {
+      const root = inspector;
       const breadcrumb = root.locator('[data-slot="reader-breadcrumb"]');
       await expect(breadcrumb).toHaveCount(1);
       const pinnedControls = breadcrumb.locator("..");
@@ -406,7 +428,6 @@ for (const view of views) {
                   const bounds = element.getBoundingClientRect();
                   return bounds.width > 1 && bounds.height > 1;
                 });
-                // Both surfaces render a breadcrumb: measure the one in this reader.
                 let reader: Element | null = introduction;
                 while (
                   reader?.querySelector('[data-slot="reader-breadcrumb"]') ===
@@ -442,7 +463,7 @@ for (const view of views) {
                 );
               }),
           {
-            message: `initial ${view.kind}/${surface} content clears the laid-out controls`,
+            message: `initial ${view.kind} content clears the laid-out controls`,
           },
         )
         .toBeGreaterThanOrEqual(0);
@@ -462,33 +483,14 @@ for (const view of views) {
       await page.keyboard.press("Escape");
       await expect(initialContents).toHaveAttribute("aria-expanded", "false");
       await expect(initialContents).toBeFocused();
-      if (surface === "inspector") {
-        await expect(
-          page.locator('[data-slot="inspector-dock"]'),
-        ).toHaveAttribute("data-state", "expanded");
-      }
+      await expect(
+        page.locator('[data-slot="inspector-dock"]'),
+      ).toHaveAttribute("data-state", "expanded");
       const before = await breadcrumb.boundingBox();
       expect(before).not.toBeNull();
-      await root
-        .locator(`[data-anchor="${view.anchors.active}"]`)
-        .evaluate((heading, clearance) => {
-          let viewport = heading.parentElement;
-          while (
-            viewport !== null &&
-            !["auto", "scroll"].includes(getComputedStyle(viewport).overflowY)
-          ) {
-            viewport = viewport.parentElement;
-          }
-          if (viewport === null) {
-            throw new Error("Reader viewport not found");
-          }
-          // Cross the cutoff despite fractional heading geometry and scroll rounding.
-          viewport.scrollTop +=
-            heading.getBoundingClientRect().top -
-            viewport.getBoundingClientRect().top -
-            clearance +
-            1;
-        }, READER_BREADCRUMB_CLEARANCE);
+      await scrollPastTop(
+        root.locator(`[data-anchor="${view.anchors.active}"]`),
+      );
       const current = breadcrumb.getByRole("button", {
         name: `Contents: ${headings[4].title}`,
       });
@@ -517,26 +519,6 @@ for (const view of views) {
       expect(
         Math.max(...geometry.centers) - Math.min(...geometry.centers),
       ).toBeLessThanOrEqual(1);
-      if (surface === "main") {
-        // The main reader's bar has room for the whole trail, so a crumb cut
-        // here means the width it was given is not the width it needs.
-        await expect
-          .poll(async () =>
-            breadcrumb.evaluate((navigation) =>
-              [...navigation.querySelectorAll("ol button bdi")].flatMap(
-                (text) =>
-                  text.scrollWidth > text.clientWidth ? [text.textContent] : [],
-              ),
-            ),
-          )
-          .toEqual([]);
-        // Only levels on the bar count: the trail keeps its middle in the menu.
-        for (const title of ["Část druhá", "Díl 1"]) {
-          await expect(
-            breadcrumb.locator("ol button", { hasText: title }),
-          ).toBeVisible();
-        }
-      }
       await current.click();
       await expect(
         page.locator(
@@ -582,63 +564,107 @@ for (const view of views) {
         navigation.style.flex = "";
         navigation.style.width = "";
       });
-      if (surface === "inspector") {
-        const handle = page.locator('[data-slot="inspector-resize-handle"]');
-        await handle.hover();
-        await handle.press("Home");
-        await expect(handle).toHaveAttribute(
-          "aria-valuenow",
-          String(INSPECTOR_PANE_MIN_WIDTH),
-        );
-        // Narrower paragraphs reflow past the active-heading cutoff. Select
-        // the intended section again before measuring its number.
-        await breadcrumb
-          .getByRole("button", { name: `${messages.statutes.outline}:` })
-          .click();
-        const activeDestination = page.locator(
-          `[data-contents-anchor="${view.anchors.active}"]`,
-        );
-        await expect(activeDestination).toBeVisible();
-        await activeDestination.click();
-        await expect(
-          root.locator(`[data-anchor="${view.anchors.active}"]`),
-        ).toBeInViewport();
-        await expect(current).toBeVisible();
-        await expect
-          .poll(async () =>
-            current.evaluate((button) => {
-              const number = button.querySelector("bdi");
-              if (number === null) {
-                return false;
-              }
-              const numberRect = number.getBoundingClientRect();
-              const bounds = button
-                .closest('[data-slot="reader-breadcrumb"]')
-                ?.getBoundingClientRect();
-              return (
-                bounds !== undefined &&
-                numberRect.left >= bounds.left &&
-                numberRect.right <= bounds.right
-              );
-            }),
-          )
-          .toBe(true);
-        await inspector
-          .getByRole("link", { name: messages.inspector.moveToMain })
-          .click();
-        await expect(page).toHaveURL(
-          new RegExp(
-            view.mainPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
-            "u",
-          ),
-        );
-        await expect(
-          page.locator('[data-slot="inspector-dock"]'),
-        ).toHaveAttribute("data-state", "collapsed");
-        await expect(
-          inspector.locator('[data-slot="reader-breadcrumb"]'),
-        ).toHaveCount(0);
-      }
+      const handle = page.locator('[data-slot="inspector-resize-handle"]');
+      await handle.hover();
+      await handle.press("Home");
+      await expect(handle).toHaveAttribute(
+        "aria-valuenow",
+        String(INSPECTOR_PANE_MIN_WIDTH),
+      );
+      // Narrower paragraphs reflow past the active-heading cutoff. Select
+      // the intended section again before measuring its number.
+      await breadcrumb
+        .getByRole("button", { name: `${messages.statutes.outline}:` })
+        .click();
+      const activeDestination = page.locator(
+        `[data-contents-anchor="${view.anchors.active}"]`,
+      );
+      await expect(activeDestination).toBeVisible();
+      await activeDestination.click();
+      await expect(
+        root.locator(`[data-anchor="${view.anchors.active}"]`),
+      ).toBeInViewport();
+      await expect(current).toBeVisible();
+      await expect
+        .poll(async () =>
+          current.evaluate((button) => {
+            const number = button.querySelector("bdi");
+            if (number === null) {
+              return false;
+            }
+            const numberRect = number.getBoundingClientRect();
+            const bounds = button
+              .closest('[data-slot="reader-breadcrumb"]')
+              ?.getBoundingClientRect();
+            return (
+              bounds !== undefined &&
+              numberRect.left >= bounds.left &&
+              numberRect.right <= bounds.right
+            );
+          }),
+        )
+        .toBe(true);
+      await inspector
+        .getByRole("link", { name: messages.inspector.moveToMain })
+        .click();
+      await expect(page).toHaveURL(
+        new RegExp(view.mainPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
+      );
+      await expect(
+        page.locator('[data-slot="inspector-dock"]'),
+      ).toHaveAttribute("data-state", "collapsed");
+      await expect(
+        inspector.locator('[data-slot="reader-breadcrumb"]'),
+      ).toHaveCount(0);
     }
+
+    if (view.kind !== "statute") {
+      await expectMemberDecisionReader(page);
+    }
+    const text = page.locator('[data-slot="reader-document-column"]');
+    const active = text.locator(`[data-anchor="${view.anchors.active}"]`);
+    await expect(active).toBeAttached();
+
+    const topRow = page.locator("header").first();
+
+    // No bar stands over the text: its settings are one button in the top row.
+    await expect(page.locator('[data-slot="reader-breadcrumb"]')).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("button", { name: messages.common.zoomIn, exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      topRow.getByRole("button", { name: messages.legalReader.textSize }),
+    ).toBeVisible();
+
+    // Every section keeps its tick, whoever named it.
+    const rail = page.getByRole("group", { name: messages.statutes.outline });
+    for (const name of ["Část druhá", "Hlava I", "Oddíl A", "Díl 1", "§ 5"]) {
+      await expect(rail.getByRole("button", { name }).first()).toBeAttached();
+    }
+
+    // At the start no section is named; once its heading has passed the top
+    // it is, and pressing it leads back to where the section starts.
+    const section =
+      view.kind === "statute"
+        ? topRow.locator('[data-slot="header-current-section"]')
+        : page.locator(
+            // The mark beside a heading a model wrote is a button as well.
+            '[data-slot="reader-current-section"][aria-hidden="false"] button:not([data-slot="ai-label"])',
+          );
+    await expect(section).toHaveCount(0);
+    await scrollPastTop(active, READER_BREADCRUMB_CLEARANCE);
+    await expect(section).toContainText(headings[4].title);
+    if (view.kind !== "statute") {
+      await expect(
+        page.locator(
+          '[data-slot="reader-current-section"] [data-slot="ai-label"]',
+        ),
+      ).toHaveCount(view.analysis === null ? 0 : 1);
+    }
+    await section.click();
+    await expect(active).toHaveAttribute("data-highlight", "");
+    await expect(active).toBeInViewport();
   });
 }

@@ -61,6 +61,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "desktop_time_entry_batches",
   "dictation_learned_fixes",
   "dictation_vocabulary_terms",
+  "document_comment_mentions",
   "document_processing_runs",
   "document_review_finding_decisions",
   "document_review_findings",

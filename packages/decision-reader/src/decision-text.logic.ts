@@ -10,8 +10,6 @@ import type {
   CaptionForms,
   DecisionCaption,
 } from "@stll/legal-ast/decision-caption";
-import { isPrintedPrimaryReference } from "@stll/legal-ast/decision-identifier";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { documentParts, isHeadMatterBlock } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -92,35 +90,6 @@ export const decisionCaseName = ({
   return title?.endsWith(citeSuffix) === true
     ? title.slice(0, -citeSuffix.length)
     : null;
-};
-
-/**
- * The reference the reader's reference line shows. For a primary the
- * decision prints (a docket, an authority's reference number), the document's
- * own case-number header wins, since it keeps the printed spelling. Any other
- * primary (a reporter or neutral citation) is shown as
- * stored: the document's header is then the docket, which stays visible in
- * the text itself and must not displace the citation.
- */
-export const decisionDisplayReference = ({
-  ast,
-  caseNumber,
-  caseNumberType,
-}: {
-  ast: DocumentAst | null;
-  caseNumber: string;
-  caseNumberType: DecisionPrimaryReferenceType;
-}): string => {
-  if (!isPrintedPrimaryReference(caseNumberType)) {
-    return caseNumber;
-  }
-  const caseNumberBlock =
-    ast === null
-      ? undefined
-      : documentParts(ast).primary.find(
-          (block) => block.type === "paragraph" && block.role === "case-number",
-        );
-  return caseNumberBlock?.plainText ?? caseNumber;
 };
 
 /** The blocks the reader folds behind the head-matter disclosure. */

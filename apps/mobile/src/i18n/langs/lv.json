@@ -54,6 +54,12 @@
     "attachment": "Pielikums",
     "attachmentReading": "Sagatavo…",
     "attachmentUploading": "Augšupielādē…",
+    "background": {
+      "running": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
+      "stopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "stopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
+      "undelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}"
+    },
     "composerMenu": "Atvērt pielikumu un rīku izvēlni",
     "composerPlaceholder": "Jautājiet lietotnei stella",
     "dictate": "Diktēt",
@@ -219,6 +225,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "output": {
@@ -615,6 +622,10 @@
       "dark": "Izskats: tumšs",
       "light": "Izskats: gaišs",
       "system": "Izskats: automātisks"
+    },
+    "comments": {
+      "gone": "Šī komentāra dokumentā vairs nav.",
+      "notTold": "Neizdevās paziņot komentārā pieminētajām personām."
     },
     "details": "Detalizēta informācija",
     "edit": {
@@ -1394,9 +1405,9 @@
     "markedDone": "Uzdevums pabeigts",
     "matterTitle": "Lieta",
     "mattersFailed": "Jūsu lietas neizdevās ielādēt.",
-    "membersFailed": "Neizdevās ielādēt lietas dalībniekus.",
     "name": "Uzdevuma nosaukums",
     "newTask": "Jauns uzdevums",
+    "noAccess": "Nav piekļuves",
     "nobody": "Nav piešķirts",
     "openMatter": "Atvērt lietu",
     "pickDescription": "Izvēlieties uzdevumu no saraksta, lai to redzētu šeit.",

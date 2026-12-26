@@ -265,7 +265,7 @@ const hookContractFindings = ({
     );
     return findings;
   }
-  const argument = blocks.arguments.at(2);
+  const argument = blocks.arguments.at(1);
   const fulltext =
     argument?.type === "ChainExpression" ? argument.expression : argument;
   if (
@@ -417,7 +417,7 @@ const fixture = (body: string, imports = defaultImports) => [
 const readerProps =
   'surface="full-reader" provisionAnchors={anchors} decisionId={decisionId} decision={decision}';
 const loaderInput =
-  'surface: "full-reader", decisionId, blocks: visible(ast, kind, decision.fulltext)';
+  'surface: "full-reader", decisionId, blocks: visible(ast, decision.fulltext)';
 
 test("decision reader census accepts aliases with matching decision text inputs", () => {
   expect(
@@ -431,7 +431,7 @@ test("decision reader census accepts aliases with matching decision text inputs"
   expect(
     inspectReaderSurfaces(
       fixture(
-        `const anchors = Hooks.useDecisionProvisionAnchors({ surface: "full-reader", decisionId, blocks: Text.visibleDecisionBlocks(ast, kind, decision?.fulltext) }); return <Readers.WebDecisionReader ${readerProps} />;`,
+        `const anchors = Hooks.useDecisionProvisionAnchors({ surface: "full-reader", decisionId, blocks: Text.visibleDecisionBlocks(ast, decision?.fulltext) }); return <Readers.WebDecisionReader ${readerProps} />;`,
         'import * as Readers from "./web-decision-reader"; import * as Hooks from "./case-viewer/use-decision-provision-anchors"; import * as Text from "@stll/legal-ast/case-law-reader";',
       ),
       fixtureRegistry,
@@ -482,9 +482,9 @@ test("decision reader census rejects every loader and surface bypass", () => {
     `{ ${loaderInput.replace("decisionId,", "decisionId: otherId,")} }`,
     `{ ${loaderInput.replace('"full-reader"', '"inspector"')} }`,
     '{ surface: "full-reader", decisionId, blocks: [] }',
-    '{ surface: "full-reader", decisionId, blocks: visible(ast, kind) }',
-    '{ surface: "full-reader", decisionId, blocks: visible(ast, kind, other.fulltext) }',
-    '{ surface: "full-reader", decisionId, blocks: visible(ast, kind, decision.fulltext), ...overrides }',
+    '{ surface: "full-reader", decisionId, blocks: visible(ast) }',
+    '{ surface: "full-reader", decisionId, blocks: visible(ast, other.fulltext) }',
+    '{ surface: "full-reader", decisionId, blocks: visible(ast, decision.fulltext), ...overrides }',
   ];
   for (const input of wrongInputs) {
     expect(

@@ -18,7 +18,7 @@ const sqlValues = (values: readonly string[]) =>
 
 /**
  * Metadata-only log of security emails Stella dispatched for an account holder,
- * so the user can independently verify in Settings › Security whether a
+ * so the user can independently verify in Settings › Sign-in whether a
  * security email was genuinely sent by Stella. Never stores email bodies,
  * one-time codes, links, or legal content.
  */

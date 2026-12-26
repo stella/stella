@@ -39,6 +39,7 @@ type UnsavedWorkSurface =
   | "docx-edit-session"
   | "document-docx-editor"
   | "file-upload"
+  | "import-report"
   | "markdown-file"
   | "pdf-page-organizer"
   | "playbook-editor"
@@ -77,6 +78,7 @@ const HOLDS_TYPED_TEXT = {
   // the edits.
   "document-docx-editor": false,
   "file-upload": false,
+  "import-report": false,
   "markdown-file": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,

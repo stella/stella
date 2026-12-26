@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import type {
+  DocumentCommentRef,
   NotificationEntityType,
   NotificationKind,
   NotificationMetadataValue,
@@ -49,6 +50,8 @@ export type NotificationListItem = {
   metadata: NotificationMetadataValue;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment in the document pointed at. */
+  documentComment: DocumentCommentRef | null;
   /**
    * The matter the pointer lives in, or null for a kind that points at nothing
    * and for a pointer whose matter has since been deleted. The client renders a
@@ -66,6 +69,7 @@ export const toNotificationListItem = (row: {
   metadata: NotificationMetadataValue;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  documentComment: DocumentCommentRef | null;
   workspaceId: SafeId<"workspace"> | null;
   readAt: Date | null;
   createdAt: Date;
@@ -75,6 +79,7 @@ export const toNotificationListItem = (row: {
   metadata: row.metadata,
   entityType: row.entityType,
   entityId: row.entityId,
+  documentComment: row.documentComment,
   workspaceId: row.workspaceId,
   readAt: row.readAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),

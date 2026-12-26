@@ -44,7 +44,7 @@ export const FULL_OUTPUT_REFERENCE_FILE = path.resolve(
 );
 /** Pinned digest of `FULL_OUTPUT_REFERENCE_FILE`; the recorder rewrites it. */
 export const FULL_OUTPUT_REFERENCE_SHA256 =
-  "4b099706ad7acc74c758e4b8bf2394de94af406aa1aa632e7c6b3adee5bf156a";
+  "fc558fee4e177eed45ffda5ebacebfab401799167cc5481739748a580998d426";
 const IDENTITY_TOKEN = "@@DECISION_ID@@";
 
 export type FullOutputReferencePhase = "stored" | "hydrated";
@@ -209,6 +209,36 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const recordedInCurrentForm = (recorded: unknown): unknown =>
   withCurrentDecisionFields(withCurrentAppealReviews(recorded));
 
+/** The current web views, each keeping its recorded bytes where the oracle
+ *  reads the two as equal. */
+const currentWebViews = (recorded: unknown, current: unknown): unknown =>
+  Array.isArray(current) &&
+  Array.isArray(recorded) &&
+  current.length === recorded.length
+    ? current.map((view: unknown, position) => {
+        const recordedView: unknown = recorded[position];
+        return comparable({ web: [recordedView] }) ===
+          comparable({ web: [view] })
+          ? recordedView
+          : view;
+      })
+    : current;
+
+/** A recorded output with nothing but its web views from the current one. */
+export const withCurrentWebViews = (
+  recorded: unknown,
+  current: unknown,
+): unknown =>
+  isRecord(recorded) && isRecord(current) && "web" in recorded
+    ? { ...recorded, web: currentWebViews(recorded["web"], current["web"]) }
+    : recorded;
+
+/** Whether a recorded output shows text, which every later one must show. */
+const showsRecordedText = (recorded: unknown): boolean => {
+  const response = isRecord(recorded) ? recorded["rawResponse"] : null;
+  return isRecord(response) && (response["fulltext"] ?? "") !== "";
+};
+
 /** `current`, keeping the recorded value of each field and web view that the
  *  oracle reads as equal: it ignores `class` attributes and the window of a
  *  whole read, and brings the recorded response fields to their current form. */
@@ -229,22 +259,8 @@ const keepRecordedWhereEqual = (
   return Object.fromEntries(
     Object.entries(current).map(([key, item]) => {
       const before = recorded[key];
-      if (
-        key === "web" &&
-        Array.isArray(item) &&
-        Array.isArray(before) &&
-        item.length === before.length
-      ) {
-        return [
-          key,
-          item.map((view: unknown, position) => {
-            const recordedView: unknown = before[position];
-            return comparable({ web: [recordedView] }) ===
-              comparable({ web: [view] })
-              ? recordedView
-              : view;
-          }),
-        ];
+      if (key === "web") {
+        return [key, currentWebViews(before, item)];
       }
       return [
         key,
@@ -260,7 +276,8 @@ const keepRecordedWhereEqual = (
  * The frames a re-record writes, in the recorded order. Only a `preserve`
  * frame takes the current output: a `supplemented` frame is the output before
  * an intended change, which the oracle compares the current output against,
- * so it keeps its recorded value and its current output is never read. Within
+ * so it keeps its recorded value. Where it already showed text, the oracle
+ * compares its web views whole, so those alone follow the page. Within
  * a preserve frame, each field and web view the oracle reads as equal keeps
  * its recorded bytes, so a re-record changes only what the oracle compares.
  */
@@ -277,17 +294,16 @@ export const rerecordFullOutputFrames = (
   reference.entries.map(({ cell, phase, scope }) => {
     const identity = current.identityOf(cell);
     const recorded = reference.require(cell, phase, identity).value;
-    return {
-      cell,
-      phase,
-      scope,
-      identity,
-      value:
-        scope === "supplemented"
-          ? recorded
-          : keepRecordedWhereEqual(
-              recorded,
-              current.currentOutputOf(cell, phase),
-            ),
+    const valueOf = (): unknown => {
+      if (scope === "preserve") {
+        return keepRecordedWhereEqual(
+          recorded,
+          current.currentOutputOf(cell, phase),
+        );
+      }
+      return showsRecordedText(recorded)
+        ? withCurrentWebViews(recorded, current.currentOutputOf(cell, phase))
+        : recorded;
     };
+    return { cell, phase, scope, identity, value: valueOf() };
   });

@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 /**
  * Open state for the keyboard-shortcuts cheatsheet dialog, lifted into a store
- * so it can be opened from anywhere (the `?` hotkey and the Settings entry)
+ * so it can be opened from anywhere (the `?` hotkey, and Help and feedback)
  * while the dialog itself stays mounted once at the protected-layout level.
  */
 type KeyboardShortcutsDialogState = {

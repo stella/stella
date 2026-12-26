@@ -151,6 +151,7 @@ const storedThread = (usedAnonymization: boolean) =>
     activeSkill: null,
     activeTurnId: null,
     activeTurnSteering: "not_steerable",
+    activeTurnApprovals: null,
     attachedFiles: { fileCount: 0, files: [] },
     context: EMPTY_CHAT_CONTEXT,
     contextMatterIds: [],

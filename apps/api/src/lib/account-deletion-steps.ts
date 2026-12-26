@@ -3,6 +3,7 @@ import {
   arrayOverlaps,
   count,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -164,6 +165,7 @@ import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal"
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
+  tryHoldTaskRecipients,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
@@ -174,7 +176,9 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import {
   aiMemoryHeld,
   chatSubagentRunHeld,
@@ -467,12 +471,11 @@ export type ReassignActiveTaskAssignmentsParams = {
 };
 
 /**
- * The user's active task assignments in matters they still belong to, through
- * an organization they are still a member of. Reads one row past
+ * The user's active task assignments in matters they can still open. Reads one row past
  * `LIMITS.accountDeletionTaskAssignmentsMax` so callers can refuse an
  * over-limit handoff.
  */
-export const selectActiveTaskAssignments = async (
+const selectActiveTaskAssignments = async (
   db: Pick<Transaction, "select">,
   currentUserId: string,
 ) =>
@@ -490,13 +493,6 @@ export const selectActiveTaskAssignments = async (
     .innerJoin(entities, eq(entities.id, taskAssignees.entityId))
     .innerJoin(workspaces, eq(workspaces.id, taskAssignees.workspaceId))
     .innerJoin(
-      workspaceMembers,
-      and(
-        eq(workspaceMembers.workspaceId, taskAssignees.workspaceId),
-        eq(workspaceMembers.userId, currentUserId),
-      ),
-    )
-    .innerJoin(
       member,
       and(
         eq(member.organizationId, workspaces.organizationId),
@@ -507,6 +503,10 @@ export const selectActiveTaskAssignments = async (
       and(
         eq(taskAssignees.userId, currentUserId),
         eq(entities.kind, "task"),
+        memberReachesMatterSql(
+          { organizationId: member.organizationId, userId: member.userId },
+          workspaces.id,
+        ),
         or(
           isNull(entities.status),
           inArray(entities.status, ACTIVE_TASK_REASSIGNMENT_STATUSES),
@@ -514,6 +514,72 @@ export const selectActiveTaskAssignments = async (
       ),
     )
     .limit(LIMITS.accountDeletionTaskAssignmentsMax + 1);
+
+/**
+ * The user's active tasks and who can take each of them over, for the choice
+ * made before the account is deleted.
+ */
+export const readTaskHandOver = async (
+  db: Pick<Transaction, "select">,
+  currentUserId: string,
+) => {
+  const assignments = await selectActiveTaskAssignments(db, currentUserId);
+  if (assignments.length > LIMITS.accountDeletionTaskAssignmentsMax) {
+    throw new HandlerError({
+      code: "account_deletion_task_reassignment_limit_exceeded",
+      status: 400,
+      message:
+        "Too many active task assignments to reassign during account deletion.",
+    });
+  }
+  const tasks = assignments.map((assignment) => ({
+    assigneeId: assignment.assigneeId,
+    entityId: assignment.entityId,
+    role: assignment.role,
+    taskName: assignment.taskName,
+    workspaceId: assignment.workspaceId,
+    workspaceName: assignment.workspaceName,
+  }));
+  if (tasks.length === 0) {
+    return { tasks, members: [] };
+  }
+
+  const workspaceIds = [...new Set(tasks.map((task) => task.workspaceId))];
+  const someoneElse = ne(member.userId, currentUserId);
+  const onTeam = exists(
+    db
+      .select({ one: sql`1` })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaces.id),
+          eq(workspaceMembers.userId, member.userId),
+        ),
+      ),
+  );
+  const candidatesMax = LIMITS.accountDeletionTaskReassignmentCandidatesMax;
+  const team = await selectTaskRecipients(db, {
+    workspaceIds,
+    where: and(someoneElse, onTeam),
+    limit: candidatesMax + 1,
+  });
+  if (team.length > candidatesMax) {
+    throw new HandlerError({
+      code: "account_deletion_task_reassignment_limit_exceeded",
+      status: 400,
+      message:
+        "Too many workspace members to load for account deletion task reassignment.",
+    });
+  }
+  // People who reach a matter by role fill the room the teams leave: a matter
+  // open to a large firm must not stop anyone deleting an account.
+  const byRole = await selectTaskRecipients(db, {
+    workspaceIds,
+    where: and(someoneElse, not(onTeam)),
+    limit: candidatesMax - team.length,
+  });
+  return { tasks, members: [...team, ...byRole] };
+};
 
 const REASSIGN_ACTIVE_TASKS_TABLES = [
   correspondence,
@@ -579,34 +645,24 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     const taskWorkspaceIds = currentTaskAssignments.map(
       (assignment) => assignment.workspaceId,
     );
-    const validMembershipKeys = new Set(
-      (
-        await tx
-          .select({
-            userId: workspaceMembers.userId,
-            workspaceId: workspaceMembers.workspaceId,
-          })
-          .from(workspaceMembers)
-          .innerJoin(
-            workspaces,
-            eq(workspaces.id, workspaceMembers.workspaceId),
-          )
-          .innerJoin(
-            member,
-            and(
-              eq(member.organizationId, workspaces.organizationId),
-              eq(member.userId, workspaceMembers.userId),
-            ),
-          )
-          .where(
-            and(
-              inArray(workspaceMembers.workspaceId, taskWorkspaceIds),
-              inArray(workspaceMembers.userId, reassignmentUserIds),
-            ),
-          )
-          .for("update", { of: workspaceMembers })
-      ).map((row) => `${row.workspaceId}:${row.userId}`),
-    );
+    const recipientKeys = new Set<string>();
+    if (reassignmentUserIds.length > 0) {
+      await tryHoldTaskRecipients({
+        tx,
+        organizationIds: [
+          ...new Set(currentTaskAssignments.map((row) => row.organizationId)),
+        ],
+        userIds: [...new Set(reassignmentUserIds)],
+      });
+      const recipients = await selectTaskRecipients(tx, {
+        workspaceIds: [...new Set(taskWorkspaceIds)],
+        where: inArray(member.userId, reassignmentUserIds),
+        limit: currentTaskAssignments.length * reassignmentUserIds.length,
+      });
+      for (const { userId, workspaceId } of recipients) {
+        recipientKeys.add(`${workspaceId}:${userId}`);
+      }
+    }
     const existingReassignmentKeys = new Set(
       (
         await tx
@@ -630,7 +686,7 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     const updates = validateAccountDeletionTaskReassignmentTargets({
       existingReassignmentKeys,
       targets: reassignmentTargets,
-      validMembershipKeys,
+      recipientKeys,
     });
     for (const update of updates) {
       obligationOwnerByEntityId.set(update.entityId, update.reassignedUserId);

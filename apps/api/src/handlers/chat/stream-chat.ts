@@ -40,8 +40,8 @@ import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
-  chatLocalRunNoticesOf,
   endedChatLocalRunNotices,
+  readChatLocalRunNotices,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -6679,7 +6679,14 @@ const attachLocalRunNotices = (
   message: ChatMessage,
   streamed: UIMessage,
 ): ChatMessage => {
-  const streamedNotices = chatLocalRunNoticesOf(streamed.metadata);
+  const { notices: streamedNotices, unread } = readChatLocalRunNotices(
+    streamed.metadata,
+  );
+  if (unread > 0) {
+    logger.warn("Skipped local run notices that do not read", {
+      "chat.local_run.unread_notices": unread,
+    });
+  }
   const notices = endedChatLocalRunNotices(streamedNotices) ?? streamedNotices;
   return notices.length === 0
     ? message

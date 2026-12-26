@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -66,27 +67,24 @@ const createMock = ({
           innerJoin: () => ({
             where: () => ({ limit: async () => [{ organizationId }] }),
           }),
-          where: (): unknown =>
-            table === member
-              ? Promise.resolve(rows)
-              : {
-                  orderBy: () => ({
-                    limit: () => ({
-                      for: async (lock: string) => {
-                        lockedTables.push(table);
-                        expect(lock).toBe("key share");
-                        return rows;
-                      },
-                    }),
-                  }),
-                  for: async (lock: string) => {
-                    lockedTables.push(table);
-                    expect(lock).toBe(
-                      table === entities ? "update" : "key share",
-                    );
-                    return rows;
-                  },
+          where: (): unknown => ({
+            orderBy: () => ({
+              limit: () => ({
+                for: async (lock: string) => {
+                  lockedTables.push(table);
+                  expect(lock).toBe("key share");
+                  return rows;
                 },
+              }),
+            }),
+            // The unlocked read of who can open the matter.
+            limit: async () => rows,
+            for: async (lock: string) => {
+              lockedTables.push(table);
+              expect(lock).toBe(table === entities ? "update" : "key share");
+              return rows;
+            },
+          }),
         };
       },
     }),
@@ -218,7 +216,7 @@ describe("moveAssigneeHandler", () => {
     expect(getCallCount()).toBe(1);
   });
 
-  test("returns 400 when toUserId is not a workspace member", async () => {
+  test("returns 400 when toUserId cannot open the matter", async () => {
     const { safeDb, recordAuditEvent, getCallCount } = createMock({
       isMember: false,
     });
@@ -240,7 +238,7 @@ describe("moveAssigneeHandler", () => {
     if (Result.isError(result)) {
       expect(result.error).toMatchObject({
         status: 400,
-        message: "User is not a member of this workspace",
+        message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
       });
     }
     expect(getCallCount()).toBe(1);
@@ -305,13 +303,7 @@ describe("moveAssigneeHandler", () => {
     // run inside ONE transaction — the fix for the two-transaction TOCTOU
     // gap between validating and writing.
     expect(getCallCount()).toBe(1);
-    expect(lockedTables).toEqual([
-      workspaces,
-      workspaceMembers,
-      entities,
-      workspaces,
-      workspaceMembers,
-    ]);
+    expect(lockedTables).toEqual([workspaces, member, entities]);
     expect(deletedWhere).toHaveLength(1);
     expect(insertedValues).toEqual([
       expect.objectContaining({

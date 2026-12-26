@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Pārskatīt pieslēgtās ierīces",
-    "actionNote": "Poga atver Iestatījumi › Drošība tieši pie šīs pieslēgšanās.",
+    "actionNote": "Poga atver Iestatījumi › Pieslēgšanās tieši pie šīs pieslēgšanās.",
     "body": "Jūsu kontam tikko kāds pieslēdzās no jaunas ierīces vai atrašanās vietas.",
     "device": "Ierīce",
     "deviceName": {
@@ -115,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Pārskatīt drošības iestatījumus",
-    "actionNote": "Poga atver Iestatījumi › Drošība.",
+    "actionNote": "Poga atver Iestatījumi › Pieslēgšanās.",
     "guidance": "Ja šīs izmaiņas veicāt jūs, nekas nav jādara. Ja nē, nekavējoties atveriet stella un pārskatiet drošības iestatījumus.",
     "organizationRoleElevated": {
       "body": "Jūsu loma organizācijā {organizationName} tika mainīta uz {role, select, owner {īpašnieks} other {administrators}}.",

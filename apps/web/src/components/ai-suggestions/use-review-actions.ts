@@ -18,6 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { documentAuthorName } from "@stll/api-contract/document-comment";
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
 import { useLatest, useLatestCallback } from "@stll/ui/effects";
@@ -88,7 +89,6 @@ import {
 import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
-import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -167,7 +167,7 @@ export const useReviewActions = ({
   // from account settings): they are accepting the AI's suggestion AS
   // THEMSELVES, not as "AI".
   const user = useAuthenticatedUser();
-  const wordAuthor = getWordEditAuthorName(user);
+  const wordAuthor = documentAuthorName(user);
   const owner = useAsyncOwner(
     JSON.stringify([
       user.activeOrganizationId,

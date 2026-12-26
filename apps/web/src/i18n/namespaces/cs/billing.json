@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Schválit # záznam} few {Schválit # záznamy} many {Schválit # záznamu} other {Schválit všech # záznamů}}",
       "approveSelected": "Schválit {count, plural, one {# vybraný záznam} few {# vybrané záznamy} many {# vybraného záznamu} other {# vybraných záznamů}}",
       "billedTotal": "Účtováno {duration}",
+      "choiceLeft": "Vybrané záznamy už v tomto seznamu nejsou.",
       "empty": "Ve spisu nic nečeká na schválení.",
       "emptyWeek": "Tento týden nečeká nic na schválení. Odeslaný čas se zobrazí zde.",
       "everyone": "Všichni",
@@ -28,6 +29,7 @@
       "myTime": "Můj čas",
       "pending": "{count, plural, one {# záznam ke schválení} few {# záznamy ke schválení} many {# záznamu ke schválení} other {# záznamů ke schválení}}",
       "refusals": {
+        "changed": "Záznam se mezitím změnil. Podívejte se na něj a schvalte ho znovu.",
         "invalidEntry": "Doplňte popis a zkontrolujte datum práce, pak záznam schvalte.",
         "notApprover": "Záznam může schválit jen jeho přiřazený schvalovatel nebo správce.",
         "notFound": "Tento záznam už neexistuje. Obnovte seznam.",
@@ -39,6 +41,7 @@
       "returnComment": "Důvod vrácení",
       "returnCommentRequired": "Zadejte důvod vrácení časového záznamu.",
       "returnRefusals": {
+        "changed": "Záznam se mezitím změnil. Podívejte se na něj a vraťte ho znovu.",
         "invalidEntry": "Zkontrolujte datum práce u záznamu a pak ho vraťte.",
         "notApprover": "Záznam může vrátit jen jeho přiřazený schvalovatel nebo správce.",
         "notFound": "Tento záznam už neexistuje, a proto ho nelze vrátit. Obnovte seznam.",
@@ -431,15 +434,19 @@
       "title": "Číselné řady"
     },
     "quickEntry": {
+      "changed": "Záznam se mezitím změnil. Podívejte se na něj a zkuste to znovu.",
       "editWindowLimit": "Čas lze zaznamenat nejvýše {days, plural, one {# den} few {# dny} many {# dne} other {# dní}} zpětně, nejdříve k datu {date}. Se starším datem se obraťte na správce.",
       "entrySaved": "Časový záznam uložen",
       "expenseSaved": "Výdaj uložen",
       "expenseTitle": "Přidat výdaj",
       "futureDate": "Vyberte dnešní nebo dřívější datum.",
+      "gone": "Tento záznam byl smazán nebo přesunut jinam. Co jste napsali, tu zůstalo ke zkopírování.",
       "invalidDate": "Vyberte platné datum práce.",
       "lockedThroughLimit": "Čas je uzamčený do {date} včetně. Vyberte pozdější datum.",
       "minimumUnit": "Čas se zaokrouhluje nahoru na minimální účtovací jednotku.",
       "narrativeRequired": "Před uložením času přidejte popis.",
+      "noLongerDraft": "Tento záznam už nelze změnit. Co jste napsali, tu zůstává ke zkopírování.",
+      "notReadAgain": "Změněný záznam se nepodařilo načíst. Co jste napsali, tu zůstalo. Zkuste ho uložit znovu.",
       "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy. O změnu požádejte správce.",
       "periodLocked": "Tento měsíc je uzamčený.",
       "positiveDurationRequired": "Zadejte délku větší než nula.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Záznam je starší než {days, plural, one {# den} few {# dny} many {# dne} other {# dní}}, proto ho nemůžete upravit ani přesunout na jiný den. Požádejte o to správce.",
       "saveAndAddExpense": "Uložit a přidat výdaj",
       "saveAndNew": "Uložit a přidat další",
+      "storedNow": "Mezitím změněno: <bdi>{value}</bdi>",
+      "unopenedItem": "položka, kterou nemůžete otevřít",
+      "useStored": "Převzít",
       "viewDay": "Zobrazit den"
     },
     "rates": {

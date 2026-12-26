@@ -95,6 +95,7 @@ import {
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   desktopEditClosureColumns,
+  holdOrganizationMembers,
   lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
@@ -112,7 +113,10 @@ import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
-import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
+import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
+} from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -249,6 +253,35 @@ export const tryLockMemberCleanupWorkspace = async (
   }
 };
 
+type TryHoldTaskRecipientsOptions = {
+  tx: Transaction;
+  organizationIds: readonly SafeId<"organization">[];
+  userIds: readonly string[];
+};
+
+/**
+ * Holds the memberships of the people who take over tasks during account
+ * erasure, so none of them leaves the organization unseen. Erasure already
+ * holds a membership and its matters, so it never waits here: two people
+ * handing work to each other would wait for one another.
+ */
+export const tryHoldTaskRecipients = async (
+  options: TryHoldTaskRecipientsOptions,
+) => {
+  const held = await Result.tryPromise({
+    try: async () =>
+      await holdOrganizationMembers({ ...options, noWait: true }),
+    catch: (error) => error,
+  });
+  if (Result.isError(held)) {
+    abortTransaction(
+      isPgError(held.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? removalBusy()
+        : held.error,
+    );
+  }
+};
+
 const openTaskStatus = or(
   isNull(entities.status),
   inArray(entities.status, ACTIVE_TASK_REASSIGNMENT_STATUSES),
@@ -316,7 +349,7 @@ const clearMemberObligationOwners = async ({
           ...new Set(owned.map((row) => row.workspaceId)),
         ].toSorted()) {
           // db-await-in-loop: validate held replacement memberships in matter order.
-          const members = await lockTaskAssignmentMembers({
+          const members = await lockAssignablePeople({
             tx,
             workspaceId,
             userIds: [reassignTo],
@@ -325,7 +358,7 @@ const clearMemberObligationOwners = async ({
             abortTransaction(
               new HandlerError({
                 status: 400,
-                message: "User is not a member of this workspace",
+                message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
               }),
             );
           }
@@ -450,7 +483,7 @@ const clearMemberTaskAssignments = async ({
     if (reassignTo) {
       for (const workspaceId of [...byWorkspace.keys()].toSorted()) {
         // db-await-in-loop: one held membership per affected matter, in deterministic order.
-        const members = await lockTaskAssignmentMembers({
+        const members = await lockAssignablePeople({
           tx,
           workspaceId,
           userIds: [reassignTo],
@@ -459,7 +492,7 @@ const clearMemberTaskAssignments = async ({
           abortTransaction(
             new HandlerError({
               status: 400,
-              message: "User is not a member of this workspace",
+              message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
             }),
           );
         }
@@ -924,7 +957,7 @@ const clearMemberTimeEntryApprovals = async ({
     // db-await-in-loop: persist this bounded approval batch before the next read.
     await tx
       .update(timeEntries)
-      .set({ approverUserId: null, updatedAt: new Date() })
+      .set({ approverUserId: null })
       .where(
         inArray(
           timeEntries.id,
@@ -1006,7 +1039,7 @@ export const clearMemberAssignments = async (
     abortTransaction(
       new HandlerError({
         status: 400,
-        message: "User is not a member of this workspace",
+        message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
       }),
     );
   }

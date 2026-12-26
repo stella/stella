@@ -1329,7 +1329,6 @@ describe("invoice lines", () => {
           await releaseInvoiceExpenses(testTransaction(tx), {
             invoiceId,
             selection: { type: "invoice" },
-            now: new Date("2026-12-08T09:00:00Z"),
             recordAuditEvent: async (_tx, recorded) => {
               events.push(...(Array.isArray(recorded) ? recorded : [recorded]));
             },

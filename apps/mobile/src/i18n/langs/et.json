@@ -54,6 +54,12 @@
     "attachment": "Manus",
     "attachmentReading": "Ettevalmistamine…",
     "attachmentUploading": "Üleslaadimine…",
+    "background": {
+      "running": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
+      "stopFailed": "{count, plural, one {# taustaülesannet ei õnnestunud peatada} other {# taustaülesannet ei õnnestunud peatada}}",
+      "stopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
+      "undelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}"
+    },
     "composerMenu": "Ava manuste ja tööriistade menüü",
     "composerPlaceholder": "Küsi rakenduselt stella",
     "dictate": "Dikteeri",
@@ -219,6 +225,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "output": {
@@ -615,6 +622,10 @@
       "dark": "Välimus: tume",
       "light": "Välimus: hele",
       "system": "Välimus: automaatne"
+    },
+    "comments": {
+      "gone": "Seda kommentaari ei ole enam dokumendis.",
+      "notTold": "Kommentaaris mainitud inimesi ei õnnestunud teavitada."
     },
     "details": "Üksikasjad",
     "edit": {
@@ -1394,9 +1405,9 @@
     "markedDone": "Ülesanne tehtud",
     "matterTitle": "Toimik",
     "mattersFailed": "Teie toimikuid ei õnnestunud laadida.",
-    "membersFailed": "Toimiku liikmeid ei õnnestunud laadida.",
     "name": "Ülesande nimi",
     "newTask": "Uus ülesanne",
+    "noAccess": "Juurdepääs puudub",
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",

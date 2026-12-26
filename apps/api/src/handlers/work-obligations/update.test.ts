@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 
+import { member } from "@/api/db/auth-schema";
 import {
   WORK_OBLIGATION_STATUS,
   workObligations,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -30,38 +32,51 @@ test("locks the delegated owner's membership before the obligation", async () =>
   );
   const lockOrder: unknown[] = [];
 
+  const rowsOf = (table: unknown): unknown[] => {
+    switch (table) {
+      case workspaces:
+        return [{ organizationId: "organization-1" }];
+      case member:
+      case workspaceMembers:
+        return [{ userId: nextOwnerUserId }];
+      default:
+        return [
+          {
+            entityId,
+            workspaceId,
+            ownerUserId: previousOwnerUserId,
+            status: WORK_OBLIGATION_STATUS.ACTIVE,
+            acknowledgedAt: new Date("2026-08-01T00:00:00Z"),
+            acknowledgedByUserId: previousOwnerUserId,
+            type: "task",
+            workingTargetDate: null,
+            hardDeadlineDate: null,
+            sourceType: "manual",
+            sourceEntityId: null,
+            sourceDescription: null,
+          },
+        ];
+    }
+  };
+
   const { safeDb, scopedDb } = createScopedDbMock(
     {
       execute: async () => [{ id: workspaceId }],
       select: () => ({
-        from: (table: unknown) => ({
-          where: () => ({
-            limit: () => ({
-              for: async () => {
-                lockOrder.push(table);
-                if (table === workspaceMembers) {
-                  return [{ userId: nextOwnerUserId }];
-                }
-                return [
-                  {
-                    entityId,
-                    workspaceId,
-                    ownerUserId: previousOwnerUserId,
-                    status: WORK_OBLIGATION_STATUS.ACTIVE,
-                    acknowledgedAt: new Date("2026-08-01T00:00:00Z"),
-                    acknowledgedByUserId: previousOwnerUserId,
-                    type: "task",
-                    workingTargetDate: null,
-                    hardDeadlineDate: null,
-                    sourceType: "manual",
-                    sourceEntityId: null,
-                    sourceDescription: null,
-                  },
-                ];
-              },
-            }),
-          }),
-        }),
+        from: (table: unknown) => {
+          const rows = rowsOf(table);
+          const lock = async () => {
+            lockOrder.push(table);
+            return rows;
+          };
+          // Awaited as it is, a limited read takes no lock.
+          // oxlint-disable-next-line typescript/promise-function-async -- a query builder is awaited or chained, an async function could not be chained
+          const limit = () =>
+            Object.assign(Promise.resolve(rows), { for: lock });
+          return {
+            where: () => ({ for: lock, limit, orderBy: () => ({ limit }) }),
+          };
+        },
       }),
       update: () => ({
         set: () => ({
@@ -91,5 +106,5 @@ test("locks the delegated owner's membership before the obligation", async () =>
   );
 
   expect(result).toEqual({ success: true });
-  expect(lockOrder).toEqual([workspaceMembers, workObligations]);
+  expect(lockOrder).toEqual([workspaces, member, workObligations]);
 });

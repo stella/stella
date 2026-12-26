@@ -28,13 +28,17 @@ export const CourtName = ({
   tier,
 }: CourtNameProps) => (
   <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-    <DocumentIdentityBadge
-      identity={{
-        kind: "decision",
-        courtAbbreviation: abbreviation,
-        courtTier: tier,
-      }}
-    />
+    {/* A cut abbreviation names another court ("NSS" as "NS"); the name gives
+        way instead. */}
+    <span className="flex shrink-0">
+      <DocumentIdentityBadge
+        identity={{
+          kind: "decision",
+          courtAbbreviation: abbreviation,
+          courtTier: tier,
+        }}
+      />
+    </span>
     <TruncatedText hint={false} render={<BidiText as="span" />} title={court}>
       {court}
     </TruncatedText>

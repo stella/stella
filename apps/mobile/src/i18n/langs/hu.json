@@ -54,6 +54,12 @@
     "attachment": "Melléklet",
     "attachmentReading": "Előkészítés…",
     "attachmentUploading": "Feltöltés…",
+    "background": {
+      "running": "{count, plural, one {# háttérfeladat fut} other {# háttérfeladat fut}}",
+      "stopFailed": "{count, plural, one {# háttérfeladatot nem sikerült leállítani} other {# háttérfeladatot nem sikerült leállítani}}",
+      "stopping": "{count, plural, one {# háttérfeladat leállítása…} other {# háttérfeladat leállítása…}}",
+      "undelivered": "A számítógépe kapcsolata megszakadt, mielőtt megerősítette volna a leállítást. {count, plural, one {Lehet, hogy ott még fut # háttérfeladat.} other {Lehet, hogy ott még fut # háttérfeladat.}}"
+    },
     "composerMenu": "Mellékletek és eszközök menüjének megnyitása",
     "composerPlaceholder": "Kérdezze a stella alkalmazást",
     "dictate": "Diktálás",
@@ -219,6 +225,7 @@
         "retrying": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik.",
         "retryingAttempt": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik ({attempt, number}/{maxAttempts, number}. próbálkozás).",
         "signInEnding": "A számítógépén futó kódoló ügynök {from} és {until} között újbóli bejelentkezést fog kérni. Jelentkezzen be előtte a stella desktopban.",
+        "silent": "A számítógépén futó kódoló ügynök egy ideje nem küldött semmit. Lehet, hogy még dolgozik.",
         "skillsUnavailable": "Az Ön készségeit nem sikerült betölteni ehhez az üzenethez, ezért az ügynök nélkülük dolgozott."
       },
       "output": {
@@ -615,6 +622,10 @@
       "dark": "Megjelenés: sötét",
       "light": "Megjelenés: világos",
       "system": "Megjelenés: automatikus"
+    },
+    "comments": {
+      "gone": "Ez a megjegyzés már nincs a dokumentumban.",
+      "notTold": "A megjegyzésben megemlített személyeket nem sikerült értesíteni."
     },
     "details": "Részletek",
     "edit": {
@@ -1394,9 +1405,9 @@
     "markedDone": "Feladat kész",
     "matterTitle": "Ügy",
     "mattersFailed": "Az ügyeit nem sikerült betölteni.",
-    "membersFailed": "Az ügy tagjait nem sikerült betölteni.",
     "name": "Feladat neve",
     "newTask": "Új feladat",
+    "noAccess": "Nincs hozzáférése",
     "nobody": "Nincs hozzárendelve",
     "openMatter": "Ügy megnyitása",
     "pickDescription": "Válasszon feladatot a listából, hogy itt lássa.",

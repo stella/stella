@@ -314,10 +314,9 @@ describe("provision wording below decision paragraphs", () => {
     }
   });
 
-  test("uses the headnote's inset surface for each expanded provision", async () => {
+  test("insets each expanded provision and leaves the legal sentence unboxed", async () => {
     const view = await renderDecision(true);
-    const headnoteBox = view.getByText(HEADNOTE).closest(".bg-muted\\/30");
-    expect(headnoteBox).not.toBeNull();
+    expect(view.getByText(HEADNOTE).closest(".bg-muted\\/30")).toBeNull();
     const cards = view.container.querySelectorAll(
       '[data-slot="provision-card"]',
     );
@@ -328,7 +327,6 @@ describe("provision wording below decision paragraphs", () => {
       "rounded-lg",
       "border",
     ]) {
-      expect(headnoteBox?.classList.contains(token)).toBe(true);
       for (const card of cards) {
         expect(card.classList.contains(token)).toBe(true);
       }

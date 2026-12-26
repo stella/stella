@@ -64,8 +64,8 @@ export { CopyIcon as CopyFromMenuIcon } from "lucide-react";
 export { CopyIcon as DuplicateIcon } from "lucide-react";
 
 // Single sign-on: signing in through the organization's own identity
-// provider, so it reads as the organization's building. The sign-in button,
-// the settings entry and a member's SSO sign-in method draw it.
+// provider, so it reads as the organization's building. The sign-in button
+// and a member's SSO sign-in method draw it.
 export { Building2Icon as SsoIcon } from "lucide-react";
 // A note, mark or annotation the whole organization sees, as opposed to the
 // lock of a private one.
@@ -81,8 +81,8 @@ export { Building2Icon as BusinessRegistryIcon } from "lucide-react";
 // app may reach on the computer.
 export { ShieldIcon as SecurityIcon } from "lucide-react";
 // Anonymization: names and identifiers kept out of what the AI and a
-// connected client see. Its settings entry, the chat toggle, the anonymized
-// MCP address and the anonymizing tools draw it.
+// connected client see. The chat toggle, the anonymized MCP address and the
+// anonymizing tools draw it.
 export { EyeOffIcon as AnonymizationIcon } from "lucide-react";
 // Hiding something from view: a column, a property, a secret's characters,
 // accepted items, a term the anonymization ignores.
@@ -246,7 +246,6 @@ export {
   FilterIcon,
   FilterXIcon,
   FlagIcon,
-  FlaskConicalIcon,
   FoldHorizontalIcon,
   FolderIcon,
   FolderInputIcon,

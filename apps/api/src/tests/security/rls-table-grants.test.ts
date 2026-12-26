@@ -310,6 +310,9 @@ const POST_BOOTSTRAP_COLUMN_SELECT_TABLES = new Map([
 // deliberately grant stella nothing, so the grant requirement does not
 // apply. Their migration must REVOKE ALL from stella instead.
 const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
+  // Whom stored comments name: the owed work alone writes and reads it, and a
+  // request only leaves the names with the draft.
+  "document_comment_mentions",
   "agent_skill_law_jobs",
   "organization_creation_requests",
   // Sign-in locations and review state: auth data read and written only by
@@ -358,6 +361,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // ingestion role's erasures take them; request code never reads them.
   "case_law_dropped_copies",
   "case_law_saved_states",
+  // Fixed-list re-read runs and items: internal ingestion state; request code
+  // never reads them.
+  "case_law_reread_runs",
+  "case_law_reread_items",
   // The settlement queue: owner-run triggers enqueue delete tasks, the
   // ingestion role's settlement leases and drops them; request code never
   // reads them.

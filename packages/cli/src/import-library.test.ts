@@ -90,6 +90,60 @@ const createDeps = ({
 });
 
 describe("importLibraryFiles (MCP presigned upload)", () => {
+  test("dry-run preserves future metadata and projects warnings without API-only fields", async () => {
+    const group =
+      SAMPLE_PREVIEW.plan.groups.at(0) ?? panic("Expected a sample group");
+    const warning = {
+      kind: "missing_number",
+      message: "Chapter 3 missing",
+    } as const;
+    const dependencies = createDeps({
+      invoke: async (capability) => {
+        if (capability === LIBRARY_IMPORT_CAPABILITIES.reserve) {
+          return {
+            status: "ok",
+            payload: {
+              uploadId: "upload-0001",
+              url: "https://storage.example.test/slot",
+              headers: {},
+            },
+          };
+        }
+        if (capability !== LIBRARY_IMPORT_CAPABILITIES.inspect) {
+          return panic("Unexpected commit");
+        }
+        return {
+          status: "ok",
+          payload: {
+            ...SAMPLE_PREVIEW,
+            plan: {
+              ...SAMPLE_PREVIEW.plan,
+              groups: [
+                {
+                  ...group,
+                  titleSource: "future_source",
+                  suggestedTarget: { kind: "new_work" },
+                  warnings: [{ ...warning, number: 3 }],
+                },
+              ],
+            },
+          },
+        };
+      },
+    });
+    const result = await importLibraryFiles({
+      dependencies,
+      input: { filePaths: ["/tmp/book.docx"], dryRun: true },
+    });
+    const preview =
+      Result.isOk(result) && result.value.dryRun
+        ? result.value.preview.plan.groups.at(0)
+        : panic("Expected a preview");
+    expect(preview).not.toHaveProperty("suggestedTarget");
+    expect(preview).toHaveProperty("titleSource", "future_source");
+    expect(preview?.warnings).toStrictEqual([warning]);
+  });
+
   test("reserves uploads, PUTs bytes, inspects, commits, and assigns collections via MCP", async () => {
     const calls: { capability: string; input: Record<string, unknown> }[] = [];
     const putUrls: string[] = [];

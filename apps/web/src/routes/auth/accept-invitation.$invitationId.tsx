@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
+import { returnPathOf } from "@/lib/redirect";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 
 import { InvitationPage } from "./-accept-invitation.page";
@@ -18,7 +19,7 @@ export const Route = createFileRoute("/auth/accept-invitation/$invitationId")({
     if (!context.session || !context.user) {
       throw redirect({
         to: "/auth",
-        search: { redirectTo: location.pathname },
+        search: { redirectTo: returnPathOf(location) },
         replace: true,
       });
     }
