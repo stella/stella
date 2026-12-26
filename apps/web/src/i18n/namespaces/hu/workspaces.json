@@ -1144,7 +1144,18 @@
           "pending": "Jóváhagyás függőben",
           "rejected": "Jóváhagyás elutasítva"
         },
+        "assignees": {
+          "added": "{name} hozzárendelve ehhez:",
+          "addedUnnamed": "Felelős hozzárendelve ehhez:",
+          "removed": "{name} hozzárendelése megszüntetve itt:",
+          "removedUnnamed": "Felelős hozzárendelése megszüntetve itt:"
+        },
         "automatedService": "Automatizált szolgáltatás",
+        "comments": {
+          "added": "Megjegyzést írt ehhez:",
+          "deleted": "Törölt egy megjegyzést innen:",
+          "edited": "Szerkesztett egy megjegyzést itt:"
+        },
         "deletedUser": "Törölt felhasználó",
         "details": {
           "approval": "Jóváhagyás",
@@ -1162,8 +1173,12 @@
           "decided": "Eldöntött {count, plural, one {# megállapítást} other {# megállapítást}} ebben az ellenőrzésben:",
           "started": "Ellenőrzést indított ezen:"
         },
+        "documentTranslation": {
+          "started": "Fordítást indított ehhez:"
+        },
         "empty": "Ebben az ügyben még nincs tevékenység.",
         "fields": {
+          "assignee": "felelős",
           "dueDate": "határidő",
           "name": "név",
           "parentFolder": "szülőmappa",
@@ -1204,6 +1219,7 @@
           "chat": "Csevegés",
           "mcp": "Csatlakoztatott eszköz"
         },
+        "targetDeleted": "törölve",
         "targets": {
           "automation": "automatizálás",
           "correspondence": "levelezés",

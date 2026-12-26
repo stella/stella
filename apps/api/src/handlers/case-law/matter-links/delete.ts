@@ -33,14 +33,19 @@ export const deleteMatterLinkHandler = async ({
           eq(caseLawMatterLinks.workspaceId, workspaceId),
         ),
       )
-      .returning({ id: caseLawMatterLinks.id });
+      .returning({
+        id: caseLawMatterLinks.id,
+        decisionId: caseLawMatterLinks.decisionId,
+      });
 
-    if (rows.length > 0) {
+    const removed = rows.at(0);
+    if (removed !== undefined) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
         resourceId: linkId,
         workspaceId,
+        metadata: { decisionId: removed.decisionId },
       });
     }
 

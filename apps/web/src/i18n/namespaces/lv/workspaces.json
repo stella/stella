@@ -1144,7 +1144,18 @@
           "pending": "Gaida apstiprinājumu",
           "rejected": "Apstiprinājums noraidīts"
         },
+        "assignees": {
+          "added": "Piešķīra {name} uzdevumam",
+          "addedUnnamed": "Piešķīra izpildītāju uzdevumam",
+          "removed": "Noņēma {name} no uzdevuma",
+          "removedUnnamed": "Noņēma izpildītāju no uzdevuma"
+        },
         "automatedService": "Automatizēts pakalpojums",
+        "comments": {
+          "added": "Komentēja uzdevumu",
+          "deleted": "Izdzēsa komentāru uzdevumā",
+          "edited": "Rediģēja komentāru uzdevumā"
+        },
         "deletedUser": "Dzēsts lietotājs",
         "details": {
           "approval": "Apstiprinājums",
@@ -1162,8 +1173,12 @@
           "decided": "Pieņēma lēmumu par {count, plural, zero {# secinājumiem} one {# secinājumu} other {# secinājumiem}} dokumenta pārbaudē:",
           "started": "Sāka dokumenta pārbaudi:"
         },
+        "documentTranslation": {
+          "started": "Sāka dokumenta tulkošanu:"
+        },
         "empty": "Šajā lietā vēl nav darbību.",
         "fields": {
+          "assignee": "izpildītājs",
           "dueDate": "termiņš",
           "name": "nosaukums",
           "parentFolder": "vecākmape",
@@ -1204,6 +1219,7 @@
           "chat": "Tērzēšana",
           "mcp": "Pievienots rīks"
         },
+        "targetDeleted": "dzēsts",
         "targets": {
           "automation": "automatizācija",
           "correspondence": "sarakste",

@@ -164,6 +164,17 @@ test.each([
     { change: "removed", linkedName: null, type: "taskLink" },
     "Unlinked an item from",
   ],
+  [
+    { change: "added", personName: "Marta Veselá", type: "assignee" },
+    "Assigned \u2068Marta Veselá\u2069 to",
+  ],
+  [
+    { change: "removed", personName: null, type: "assignee" },
+    "Unassigned someone from",
+  ],
+  [{ change: "added", type: "comment" }, "Commented on"],
+  [{ change: "edited", type: "comment" }, "Edited a comment on"],
+  [{ change: "deleted", type: "comment" }, "Deleted a comment on"],
 ] satisfies [MatterActivityItem["detail"], string][])(
   "a row states what happened to its target: %j",
   async (detail, sentence) => {
@@ -173,6 +184,59 @@ test.each([
       type: "single",
     });
     expect(document.body.textContent).toContain(sentence);
+  },
+);
+
+test("a row about a deleted item says so, and its own deletion does not repeat it", async () => {
+  const item = createItem(EVENT_ID);
+  const target = {
+    ...item.target,
+    deleted: true,
+    entityId: null,
+    fieldId: null,
+    kind: "task",
+    name: "File the appeal",
+  } as const;
+  const note = englishMessages.workspaces.overview.activity.targetDeleted;
+
+  await renderSheet({
+    id: "group-4",
+    items: [{ ...item, action: "update", target }],
+    type: "single",
+  });
+  expect(screen.queryAllByText("File the appeal")).not.toBeEmpty();
+  expect(screen.queryAllByText(note, { exact: true })).not.toBeEmpty();
+  cleanup();
+
+  await renderSheet({
+    id: "group-5",
+    items: [{ ...item, action: "delete", target }],
+    type: "single",
+  });
+  expect(screen.queryAllByText("File the appeal")).not.toBeEmpty();
+  expect(screen.queryAllByText(note, { exact: true })).toBeEmpty();
+});
+
+test.each([
+  ["create", "Added"],
+  ["delete", "Removed"],
+] as const)(
+  "a linked decision is not itself created or deleted: %s",
+  async (action, verb) => {
+    const item = createItem(EVENT_ID);
+    await renderSheet({
+      id: "group-6",
+      items: [
+        {
+          ...item,
+          action,
+          target: { ...item.target, kind: "court", name: "22 Cdo 1/2026" },
+        },
+      ],
+      type: "single",
+    });
+    expect(screen.queryAllByText(verb, { exact: false })).not.toBeEmpty();
+    expect(document.body.textContent).toContain("22 Cdo 1/2026");
   },
 );
 

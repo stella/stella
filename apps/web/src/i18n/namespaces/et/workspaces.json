@@ -1144,7 +1144,18 @@
           "pending": "Kinnitus ootel",
           "rejected": "Kinnitus tagasi lükatud"
         },
+        "assignees": {
+          "added": "Määras täitjaks {name} ülesandele",
+          "addedUnnamed": "Määras täitja ülesandele",
+          "removed": "Eemaldas täitja {name} ülesandelt",
+          "removedUnnamed": "Eemaldas täitja ülesandelt"
+        },
         "automatedService": "Automaatne teenus",
+        "comments": {
+          "added": "Kommenteeris ülesannet",
+          "deleted": "Kustutas kommentaari ülesandelt",
+          "edited": "Muutis kommentaari ülesandel"
+        },
         "deletedUser": "Kustutatud kasutaja",
         "details": {
           "approval": "Kinnitus",
@@ -1162,8 +1173,12 @@
           "decided": "Otsustas {count, plural, one {# leiu} other {# leidu}} dokumendi ülevaatuses",
           "started": "Alustas ülevaatust dokumendile"
         },
+        "documentTranslation": {
+          "started": "Alustas tõlget dokumendile"
+        },
         "empty": "Selles toimikus pole veel tegevust.",
         "fields": {
+          "assignee": "täitja",
           "dueDate": "tähtaeg",
           "name": "nimi",
           "parentFolder": "ülemkaust",
@@ -1204,6 +1219,7 @@
           "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
+        "targetDeleted": "kustutatud",
         "targets": {
           "automation": "automatiseerimine",
           "correspondence": "kirjavahetus",
