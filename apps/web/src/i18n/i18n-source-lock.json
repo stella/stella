@@ -5981,6 +5981,7 @@
   "organization.aiConfig.azureModelNotEnabled": "Check that the model deployment exists in the selected Azure resource and region, and that this key can access it.",
   "organization.aiConfig.baseUrl": "Base URL",
   "organization.aiConfig.bedrockModelNotEnabled": "Check model availability in the selected AWS region, model access and your IAM permissions. Enable or choose an accessible model, then retry.",
+  "organization.aiConfig.changedMeanwhile": "The AI settings changed in the meantime. Check them and save again.",
   "organization.aiConfig.chooseModelsSubtitle": "Pick a model for each role. Prices update on the right.",
   "organization.aiConfig.chooseModelsTitle": "Choose models",
   "organization.aiConfig.configure": "Configure",

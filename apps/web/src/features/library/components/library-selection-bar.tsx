@@ -157,7 +157,12 @@ export const LibrarySelectionBar = ({
                   <LinkIcon className="size-3.5" />
                 </Button>
               ) : null}
-              <SelectionAIActions onAsk={onAskAi} onExplain={onExplain} />
+              <SelectionAIActions
+                askCapability="cloudChat"
+                explainCapability="cloudChat"
+                onAsk={onAskAi}
+                onExplain={onExplain}
+              />
             </>
           )}
 

@@ -139,9 +139,10 @@ export const useChatSendGate = ({
 
 /**
  * Asks for a provider when a page opens whose chat cannot send without one,
- * and again only if it could send in between: once per opened page, so another
- * chat started in it does not ask. The answer is read again while the page
- * stays open; the same "no" does not bring back a dialog the member closed.
+ * and again only if it could send in between. The page is where this is called,
+ * so call it outside anything keyed by the chat: another chat started in the
+ * page then does not ask. The answer is read again while the page stays open;
+ * the same "no" does not bring back a dialog the member closed.
  */
 export const useChatKeyPrompt = ({
   availability,

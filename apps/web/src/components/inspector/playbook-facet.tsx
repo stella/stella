@@ -3989,10 +3989,7 @@ const FindingMoreMenu = ({
           <MoreHorizontalIcon className="size-4" />
         </MenuTrigger>
         <MenuPopup align="end" className="min-w-56">
-          <CapabilityAction
-            action={{ capability: "ai", actionKind: "chat.send" }}
-            surface="menu"
-          >
+          <CapabilityAction action={{ capability: "cloudChat" }} surface="menu">
             {(capabilityProps) => (
               <MenuItem onClick={onAskInChat} {...capabilityProps}>
                 <MessageSquareIcon className="size-3.5" />
