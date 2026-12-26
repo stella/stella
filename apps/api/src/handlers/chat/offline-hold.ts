@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   CHAT_RUN_TARGET_KIND,
+  chatRunPlaceOf,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 
@@ -42,8 +43,8 @@ type HoldSendWhileComputerAwayOptions = {
   localRun: object | undefined;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
-  /** Where the turn would run now: it decides whether to wait, and is not
-   *  kept with the message. */
+  /** Where the turn would run now: it decides whether to wait. Only its place
+   *  is kept with the message, not its model or level. */
   runTarget: ChatRunTarget;
   safeDb: SafeDb;
   /** What the server sends by itself; it waits in the queue already. */
@@ -120,7 +121,7 @@ export const holdSendWhileComputerAway = async ({
   // message; a thread created for a refused send is still the send's to undo.
   lifecycle.trackUploadedFiles([]);
   const stored = await storeQueuedSend({
-    heldSend: { threadSettings },
+    heldSend: { place: chatRunPlaceOf(runTarget), threadSettings },
     organizationId,
     recordAuditEvent,
     safeDb,

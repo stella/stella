@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  chatRunPlaceOf,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
@@ -275,6 +276,7 @@ const newChat = async () => {
     const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
     const stored = await storeQueuedSend({
       heldSend: {
+        place: chatRunPlaceOf(ON_COMPUTER),
         threadSettings: {
           adoption: null,
           matters: { type: "created" },

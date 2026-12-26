@@ -290,7 +290,7 @@ const reporting = (
 });
 
 /**
- * A drainer whose send records the target the member named and where the server
+ * A drainer whose send records the target its request names and where the server
  * placed the turn, and starts it, and whose member's computers answer `route`
  * and report `runners`.
  */
@@ -422,6 +422,7 @@ const storeSend = async (
     ...(route === "sent"
       ? {
           heldSend: {
+            place: chatRunPlaceOf(CODEX),
             threadSettings: {
               adoption: null,
               matters: { type: "created" },
@@ -974,7 +975,7 @@ if (!databaseUrl || !enabled) {
 
         expect(routed).toEqual([]);
         expect(sent).toEqual([
-          { named: CHAT_CLOUD_RUN_TARGET, placed: CHAT_CLOUD_RUN_TARGET },
+          { named: undefined, placed: CHAT_CLOUD_RUN_TARGET },
         ]);
       } finally {
         await fixture.cleanUp();

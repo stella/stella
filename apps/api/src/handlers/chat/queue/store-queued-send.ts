@@ -1,12 +1,15 @@
 import { panic, Result } from "better-result";
+import { eq } from "drizzle-orm";
 
 import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_PER_SENDER_LIMIT,
 } from "@stll/api-contract/chat-queue";
+import type { ChatRunPlace } from "@stll/api-contract/chat-run-target";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import { chatMessages, chatQueuedMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   memberMessageRefusal,
@@ -71,7 +74,22 @@ type StoredQueuedSend = {
  * admitted or refused as the send would be, and stored under a `computer-away`
  * hold with what the send changes of its thread.
  */
-type HeldSend = { threadSettings: SendThreadSettings };
+type HeldSend = {
+  /** Where it was accepted to run, which its row keeps. */
+  place: ChatRunPlace;
+  threadSettings: SendThreadSettings;
+};
+
+/**
+ * A held send as its row stores it. One that names no target runs where it was
+ * accepted to, also once its thread moved: a client that sends no place either
+ * (a script) was still told that the message waits for the computer.
+ */
+const heldSendOf = (
+  send: QueuedChatSend,
+  { place }: HeldSend,
+): QueuedChatSend =>
+  send.runTarget === undefined ? { ...send, shownPlace: place } : send;
 
 type StoreQueuedSendOptions = {
   heldSend?: HeldSend;
@@ -172,6 +190,28 @@ type StoreQueuedSendOnTxOptions = Pick<
   tx: Transaction;
 };
 
+/** Whether the locked thread holds no message yet, sent or queued: the next
+ *  one decides where the thread runs. */
+const isFirstMessageOnTx = async ({
+  threadId,
+  tx,
+}: Pick<StoreQueuedSendOnTxOptions, "threadId" | "tx">): Promise<boolean> => {
+  const sent = await tx
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId))
+    .limit(1);
+  if (sent.length > 0) {
+    return false;
+  }
+  const queued = await tx
+    .select({ id: chatQueuedMessages.id })
+    .from(chatQueuedMessages)
+    .where(eq(chatQueuedMessages.threadId, threadId))
+    .limit(1);
+  return queued.length === 0;
+};
+
 /**
  * Store a member's message in the thread's queue: the one way a message gets
  * there, whether the member queued it or sent it while their computer was
@@ -196,7 +236,7 @@ export const storeQueuedSendOnTx = async ({
   }
   const message = {
     id: send.message.id,
-    send,
+    send: heldSend === undefined ? send : heldSendOf(send, heldSend),
     senderUserId: userId,
     threadId,
     tx,
@@ -214,6 +254,8 @@ export const storeQueuedSendOnTx = async ({
   if (checked.type !== "free") {
     return { type: "refused", refusal: checked };
   }
+  const startsThread =
+    heldSend === undefined && (await isFirstMessageOnTx({ threadId, tx }));
   const queued = { ...message, position: checked.position };
   const stored =
     heldSend === undefined
@@ -229,6 +271,21 @@ export const storeQueuedSendOnTx = async ({
     await applySendThreadSettingsOnTx({
       recordAuditEvent,
       settings: heldSend.threadSettings,
+      threadId,
+      tx,
+      userId,
+      workspaceId: thread.workspaceId,
+    });
+  }
+  if (startsThread) {
+    // The turn stores no place (`queuedSendBody`), and settles the rest.
+    await applySendThreadSettingsOnTx({
+      recordAuditEvent,
+      settings: {
+        adoption: null,
+        matters: { type: "created" },
+        runTarget: { requested: send.runTarget, resumed: false },
+      },
       threadId,
       tx,
       userId,
