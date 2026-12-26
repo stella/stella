@@ -19,12 +19,16 @@ import { CommentBox } from "@/components/comments/comment-box";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { ReferenceChip } from "@/components/references/reference-chip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRelativeTime } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { taskMuteStateOptions } from "@/lib/notifications/notification-queries";
 import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -70,10 +74,6 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
-  // Every page says it; the first one is read again with each change.
-  const muteState =
-    view.type === "items" ? view.items.pages.at(0)?.muteState : undefined;
-
   const { landed, landOn } = useCommentLanding({
     comments: shown,
     failed: comments.isError,
@@ -91,13 +91,7 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
         <Heading level={3} tone="muted" variant="note">
           {t("folio.comments.visibility")}
         </Heading>
-        {muteState !== undefined && (
-          <TaskMuteButton
-            muteState={muteState}
-            taskId={taskId}
-            workspaceId={workspaceId}
-          />
-        )}
+        <TaskMute taskId={taskId} workspaceId={workspaceId} />
       </div>
       <QueryViewFeedback
         message={t("tasks.commentsLoadFailed")}
@@ -147,6 +141,27 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
         />
       )}
     </section>
+  );
+};
+
+/** The task's mute, once it is known. */
+const TaskMute = ({ taskId, workspaceId }: TaskCommentsProps) => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const view = queryView(
+    useQuery(
+      taskMuteStateOptions({ organizationId, taskId, userId, workspaceId }),
+    ),
+  );
+  useQueryViewError(view, "TaskMute:query");
+  return view.type === "items" ? (
+    <TaskMuteButton
+      muteState={view.items.muteState}
+      taskId={taskId}
+      workspaceId={workspaceId}
+    />
+  ) : (
+    <SettledQueryViewFeedback layout="compact" view={view} />
   );
 };
 

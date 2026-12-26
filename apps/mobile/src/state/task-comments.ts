@@ -25,11 +25,12 @@ const taskCommentSchema = v.object({
   mine: v.boolean(),
 });
 
-const muteStateSchema = v.picklist(Object.values(NOTIFICATION_MUTE_STATE));
+const taskMuteSchema = v.object({
+  muteState: v.picklist(Object.values(NOTIFICATION_MUTE_STATE)),
+});
 
 const taskCommentsPageSchema = v.object({
   items: v.array(taskCommentSchema),
-  muteState: muteStateSchema,
   nextCursor: v.nullable(v.string()),
 });
 
@@ -64,23 +65,17 @@ const taskPath = ({ matterId, taskId }: TaskRef) =>
   `/v1/tasks/${encodeURIComponent(matterId)}/${encodeURIComponent(taskId)}` as const;
 
 const commentsPath = (task: TaskRef) => `${taskPath(task)}/comments` as const;
-
-export type TaskConversation = {
-  readonly comments: readonly TaskComment[];
-  /** Whether the reader silenced the task. */
-  readonly muteState: NotificationMuteState;
-};
+const mutePath = (task: TaskRef) => `${taskPath(task)}/mute-state` as const;
 
 /** A task's whole conversation, oldest first. */
 export const readTaskComments = async ({
   fetch,
   source,
   ...task
-}: TaskCommentsTarget): Promise<Result<TaskConversation, ApiError>> =>
+}: TaskCommentsTarget): Promise<Result<TaskComment[], ApiError>> =>
   await Result.gen(async function* () {
     const comments: TaskComment[] = [];
     let cursor: string | null = null;
-    let muteState: NotificationMuteState;
     do {
       const query: string =
         cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
@@ -94,10 +89,26 @@ export const readTaskComments = async ({
           }),
         );
       pushEach(comments, page.items);
-      ({ muteState, nextCursor: cursor } = page);
+      cursor = page.nextCursor;
     } while (cursor !== null);
-    return Result.ok({ comments, muteState });
+    return Result.ok(comments);
   });
+
+/** Whether the person silenced a task. */
+export const readTaskMuteState = async ({
+  fetch,
+  source,
+  ...task
+}: TaskCommentsTarget): Promise<Result<NotificationMuteState, ApiError>> =>
+  Result.map(
+    await requestApi({
+      fetch,
+      path: mutePath(task),
+      schema: taskMuteSchema,
+      source,
+    }),
+    ({ muteState }) => muteState,
+  );
 
 /** Silences a task for the person, or lets its news reach them again. */
 export const setTaskMuteState = async (
@@ -108,8 +119,8 @@ export const setTaskMuteState = async (
     body: { muteState },
     fetch,
     method: "PATCH",
-    path: `${taskPath(task)}/mute-state`,
-    schema: v.object({ muteState: muteStateSchema }),
+    path: mutePath(task),
+    schema: taskMuteSchema,
     source,
   });
 

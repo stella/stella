@@ -514,6 +514,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/tasks/:workspaceId/:taskId": "crud",
   "GET /v1/tasks/:workspaceId/:taskId/comments": "crud",
   "GET /v1/tasks/:workspaceId/:taskId/links": "crud",
+  "GET /v1/tasks/:workspaceId/:taskId/mute-state": "crud",
   "GET /v1/tasks/:workspaceId/people": "crud",
   "GET /v1/template-categories": "crud",
   "GET /v1/template-packs": "crud",

@@ -6,7 +6,7 @@ import type { NotificationMuteState } from "@stll/api-contract/notifications";
 
 import { notificationMutes } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import listComments from "@/api/handlers/tasks/comments/list";
+import readMuteState from "@/api/handlers/tasks/mute-state/get";
 import updateMuteState from "@/api/handlers/tasks/mute-state/update";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -43,13 +43,12 @@ testRlsWriteWorkflow(
     };
     const shownTo = async (by: "lawyer" | "owner") => {
       const { muteState } = await shownBy(
-        listComments,
+        readMuteState,
         v.object({ muteState: v.string() }),
-        request(listComments, {
+        request(readMuteState, {
           ...at(by),
           method: "GET",
-          route: "/v1/tasks/:workspaceId/:taskId/comments",
-          query: {},
+          route: "/v1/tasks/:workspaceId/:taskId/mute-state",
         }),
       );
       return muteState;

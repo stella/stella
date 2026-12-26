@@ -6,6 +6,7 @@ import { seedMemberCandidatesScaling } from "@/api/tests/read-scaling/member-can
 import {
   seedTaskCommentScaling,
   taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
   taskPeopleScalingScenario,
 } from "@/api/tests/read-scaling/task-comments";
 import {
@@ -49,6 +50,26 @@ describe("task comment reads", () => {
           small: atPage,
           large: atThreePages,
           budget: { maxStatements: 7, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
+    } finally {
+      await small.cleanup();
+      await large.cleanup();
+    }
+  });
+
+  test("whether a task is muted is one read, however long its conversation", async () => {
+    const small = await seedTaskCommentScaling({ ...reader(), size: 1 });
+    const large = await seedTaskCommentScaling({ ...reader(), size: 100 });
+    try {
+      const atOne = await taskMuteStateScalingScenario.measure(small);
+      const atMany = await taskMuteStateScalingScenario.measure(large);
+      expect(atOne.statements).toBeGreaterThan(0);
+      expect(
+        readScalingViolations({
+          small: atOne,
+          large: atMany,
+          budget: { maxStatements: 4, maxTransactionRoundTrips: 0 },
         }),
       ).toEqual([]);
     } finally {

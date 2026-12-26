@@ -13,16 +13,9 @@ import { setTaskMuteState } from "@/state/task-comments";
 
 /**
  * Silences a task for the person, or lets its news through again, and says
- * what went wrong when it did not. The notifications list shows the state, so
- * it reads again; `onSettled` refreshes what else does.
+ * what went wrong when it did not. Whatever shows the state reads it again.
  */
-export const useTaskMute = ({
-  onSettled,
-  source,
-}: {
-  onSettled?: () => void;
-  source: AccessTokenSource;
-}) => {
+export const useTaskMute = ({ source }: { source: AccessTokenSource }) => {
   const { end } = useSession();
   const changed = useChanged();
   const [failure, setFailure] = useState<WriteFailure | null>(null);
@@ -46,7 +39,6 @@ export const useTaskMute = ({
       }
       // Also after a failure: the answer may be lost and the change kept.
       changed("notifications");
-      onSettled?.();
     });
   };
   return { failure, saving, setMuteState };

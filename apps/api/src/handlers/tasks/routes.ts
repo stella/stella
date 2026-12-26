@@ -13,6 +13,7 @@ import deleteEntityLink from "@/api/handlers/tasks/entity-links/delete";
 import listEntityLinks from "@/api/handlers/tasks/entity-links/list";
 import readTaskById from "@/api/handlers/tasks/get";
 import listMyOpenTasks from "@/api/handlers/tasks/list";
+import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
 import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTaskPeople from "@/api/handlers/tasks/people/list";
 import updateTask from "@/api/handlers/tasks/update";
@@ -28,7 +29,10 @@ export const tasksRoute = routes(
     "/links": { POST: createEntityLink, DELETE: deleteEntityLink },
     "/:taskId/links": { GET: listEntityLinks },
     "/people": { GET: listTaskPeople },
-    "/:taskId/mute-state": { PATCH: updateTaskMuteState },
+    "/:taskId/mute-state": {
+      GET: readTaskMuteState,
+      PATCH: updateTaskMuteState,
+    },
     "/:taskId/comments": { GET: listTaskComments, POST: createTaskComment },
     "/:taskId/comments/:commentId": {
       PATCH: updateTaskComment,

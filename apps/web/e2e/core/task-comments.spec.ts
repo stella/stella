@@ -123,8 +123,8 @@ test(
 
     const muteStateFor = async (api = request) => {
       const { muteState } = await apiGet<
-        ApiOk<"v1/tasks/:workspaceId/:taskId/comments", "get">
-      >(api, `/tasks/${matter.id}/${task.entityId}/comments`);
+        ApiOk<"v1/tasks/:workspaceId/:taskId/mute-state", "get">
+      >(api, `/tasks/${matter.id}/${task.entityId}/mute-state`);
       return muteState;
     };
     await reopened.pane

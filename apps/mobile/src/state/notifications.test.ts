@@ -13,7 +13,7 @@ import {
 } from "@/state/notifications";
 import type { NotificationSummary } from "@/state/notifications";
 import { routeForNotification } from "@/state/push-route";
-import { readTaskComments, setTaskMuteState } from "@/state/task-comments";
+import { readTaskMuteState, setTaskMuteState } from "@/state/task-comments";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -123,20 +123,16 @@ describe("the notifications list", () => {
     ).toEqual([newest, told, toldAgain]);
   });
 
-  test("a task is silenced at its own address, and its conversation says so", async () => {
+  test("a task is silenced at its own address, and read there", async () => {
     const task = { matterId: "w1", taskId: "t/1" };
     const written = phoneAnswering({ muteState: "muted" });
     const outcome = await setTaskMuteState({ ...task, ...written }, "muted");
     expect(outcome.isOk()).toBe(true);
     expect(written.sent).toEqual(["PATCH /v1/tasks/w1/t%2F1/mute-state"]);
 
-    const read = await readTaskComments({
-      ...task,
-      ...phoneAnswering({ items: [], muteState: "muted", nextCursor: null }),
-    });
-    expect(read.isOk() && read.value).toEqual({
-      comments: [],
-      muteState: "muted",
-    });
+    const reading = phoneAnswering({ muteState: "muted" });
+    const read = await readTaskMuteState({ ...task, ...reading });
+    expect(read.isOk() && read.value).toBe("muted");
+    expect(reading.sent).toEqual(["GET /v1/tasks/w1/t%2F1/mute-state"]);
   });
 });

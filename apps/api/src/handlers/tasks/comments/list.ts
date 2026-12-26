@@ -2,20 +2,12 @@ import { Result } from "better-result";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
-
-import {
-  commentMentions,
-  comments,
-  entities,
-  notificationMutes,
-} from "@/api/db/schema";
+import { commentMentions, comments, entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { ownTaskMute } from "@/api/lib/notifications/notification-mutes";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -88,7 +80,7 @@ const listTaskComments = createSafeHandler(
     description:
       "List a task's comments, oldest first, each with its author, whether " +
       "it is the user's own, and the people it names with the range of each " +
-      "@name in the body, and whether the user silenced the task. Pass nextCursor back as cursor for the next page.",
+      "@name in the body. Pass nextCursor back as cursor for the next page.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     access: "read",
@@ -108,9 +100,8 @@ const listTaskComments = createSafeHandler(
     const loaded = yield* Result.await(
       safeDb(async (tx) => {
         const tasks = await tx
-          .select({ id: entities.id, muteId: notificationMutes.id })
+          .select({ id: entities.id })
           .from(entities)
-          .leftJoin(notificationMutes, ownTaskMute({ taskId, userId: user.id }))
           .where(
             and(
               eq(entities.id, taskId),
@@ -119,8 +110,7 @@ const listTaskComments = createSafeHandler(
             ),
           )
           .limit(1);
-        const task = tasks.at(0);
-        if (task === undefined) {
+        if (tasks.length === 0) {
           return null;
         }
         const page = await readCursorPage(
@@ -168,15 +158,7 @@ const listTaskComments = createSafeHandler(
             ),
           ),
         ]);
-        return {
-          authors,
-          mentions,
-          muteState:
-            task.muteId === null
-              ? NOTIFICATION_MUTE_STATE.unmuted
-              : NOTIFICATION_MUTE_STATE.muted,
-          page,
-        };
+        return { authors, mentions, page };
       }),
     );
     if (loaded === null) {
@@ -207,8 +189,6 @@ const listTaskComments = createSafeHandler(
           mine: comment.authorId === user.id,
         };
       }),
-      // Theirs alone, for the task whatever the page.
-      muteState: loaded.muteState,
       nextCursor: loaded.page.nextCursor,
     });
   },

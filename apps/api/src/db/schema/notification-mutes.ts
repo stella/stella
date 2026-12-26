@@ -66,9 +66,10 @@ export const notificationMutes = p.pgTable(
       .uniqueIndex("notification_mutes_task_user_uidx")
       .on(table.taskId, table.userId),
     p.index("notification_mutes_user_idx").on(table.userId),
+    // Leads with the organization, so that deleting either finds its mutes.
     p
       .index("notification_mutes_workspace_idx")
-      .on(table.workspaceId, table.organizationId),
+      .on(table.organizationId, table.workspaceId),
     ...entityFeaturePolicies(
       table,
       new Map([[table.taskId, { target: "entities", kind: "owned-content" }]]),

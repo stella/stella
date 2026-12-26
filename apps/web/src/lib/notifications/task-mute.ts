@@ -9,9 +9,11 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { refetchFirstNotificationsPage } from "@/lib/notifications/notification-queries";
+import {
+  refetchFirstNotificationsPage,
+  taskMuteStatesRefresh,
+} from "@/lib/notifications/notification-queries";
 import { toSafeId } from "@/lib/safe-id";
-import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
 
 type TaskMute = {
   muteState: NotificationMuteState;
@@ -21,7 +23,7 @@ type TaskMute = {
 
 /**
  * Silences a task for the signed-in person, or lets its news through again.
- * The task's comments and the bell both show the state, so both read it again.
+ * The open task and the bell both show the state, so both read it again.
  */
 export const useSetTaskMuteState = () => {
   const t = useTranslations();
@@ -47,11 +49,11 @@ export const useSetTaskMuteState = () => {
       notifyUserError(error, t("notifications.mute.failed"));
     },
     // Also after a failure: the answer may be lost and the change kept.
-    onSettled: async (_data, _error, { taskId, workspaceId }) => {
+    onSettled: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: taskKeys.comments(workspaceId, taskId),
-        }),
+        queryClient.invalidateQueries(
+          taskMuteStatesRefresh({ organizationId, userId }),
+        ),
         refetchFirstNotificationsPage({ organizationId, queryClient, userId }),
       ]);
     },

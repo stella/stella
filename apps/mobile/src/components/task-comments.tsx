@@ -18,6 +18,8 @@ import { SectionTitle } from "@/components/matter-team";
 import { PickerRow } from "@/components/picker-row";
 import { useCan } from "@/components/role";
 import { useTaskMute } from "@/components/task-mute";
+import { useTaskMuteState } from "@/components/task-mute-state";
+import type { MuteStateLoad } from "@/components/task-mute-state";
 import { UserAvatar } from "@/components/user-avatar";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -39,15 +41,11 @@ import {
   readTaskComments,
   updateTaskComment,
 } from "@/state/task-comments";
-import type {
-  TaskComment,
-  TaskConversation,
-  TaskPerson,
-} from "@/state/task-comments";
+import type { TaskComment, TaskPerson } from "@/state/task-comments";
 import { useUiColors } from "@/theme";
 
 type PeopleLoad = Promise<Result<TaskPerson[], ApiError>>;
-type CommentsLoad = Promise<Result<TaskConversation, ApiError>>;
+type CommentsLoad = Promise<Result<TaskComment[], ApiError>>;
 
 type TaskCommentsProps = {
   matterId: string;
@@ -74,6 +72,7 @@ export const TaskComments = ({
   const [comments, setComments] = useState<CommentsLoad>(async () =>
     readTaskComments(target),
   );
+  const mute = useTaskMuteState(task);
   const [people] = useState<PeopleLoad>(async () => listTaskPeople(target));
   // One key per comment, kept through failed tries, so a retry stores it once.
   const [intent] = useState(() => createPutIntent(randomUUID));
@@ -84,7 +83,7 @@ export const TaskComments = ({
   return (
     <View className="gap-2">
       <Suspense fallback={<SectionTitle title={t("comments.title")} />}>
-        <CommentsHeader load={comments} onSettled={reload} task={task} />
+        <CommentsHeader load={mute.load} onRetry={mute.reload} task={task} />
       </Suspense>
       <Suspense fallback={<Loader />}>
         <CommentList
@@ -112,29 +111,46 @@ export const TaskComments = ({
   );
 };
 
+/** In the switch's place; the list under it ends a session that is over. */
+const MuteReadFailure = ({
+  error,
+  onRetry,
+}: {
+  error: ApiError;
+  onRetry: () => void;
+}) => {
+  const t = useTranslations("tasks");
+  return error._tag === "SignedOutError" ? null : (
+    <Button onPress={onRetry} size="sm" variant="outline">
+      {t("retry")}
+    </Button>
+  );
+};
+
 /** The heading, with the switch that silences the task for the reader alone. */
 const CommentsHeader = ({
   load,
-  onSettled,
+  onRetry,
   task: { matterId, source, taskId },
 }: {
-  load: CommentsLoad;
-  onSettled: () => void;
+  load: MuteStateLoad;
+  onRetry: () => void;
   task: TaskCommentsProps;
 }) => {
   const t = useTranslations("tasks");
   const mute = useTranslations("notifications.mute");
   const ui = useUiColors();
   const loaded = use(load);
-  const { failure, saving, setMuteState } = useTaskMute({ onSettled, source });
-  // The list under it says why the comments did not load.
-  const muteState = Result.isOk(loaded) ? loaded.value.muteState : null;
-  const muted = muteState === NOTIFICATION_MUTE_STATE.muted;
+  const { failure, saving, setMuteState } = useTaskMute({ source });
+  const muted =
+    Result.isOk(loaded) && loaded.value === NOTIFICATION_MUTE_STATE.muted;
   return (
     <>
       <View className="flex-row items-center justify-between gap-2">
         <SectionTitle title={t("comments.title")} />
-        {muteState === null ? null : (
+        {Result.isError(loaded) ? (
+          <MuteReadFailure error={loaded.error} onRetry={onRetry} />
+        ) : (
           <Button
             accessibilityLabel={muted ? mute("unmute") : mute("mute")}
             disabled={saving}
@@ -196,7 +212,7 @@ const CommentList = ({
       </View>
     );
   }
-  return loaded.value.comments.map((comment) => {
+  return loaded.value.map((comment) => {
     const row = (
       <CommentRow
         comment={comment}

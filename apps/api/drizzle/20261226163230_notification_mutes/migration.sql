@@ -19,7 +19,7 @@ ALTER TABLE "notification_mutes" ADD CONSTRAINT "notification_mutes_task_fk" FOR
 ALTER TABLE "notification_mutes" ADD CONSTRAINT "notification_mutes_workspace_organization_fk" FOREIGN KEY ("workspace_id","organization_id") REFERENCES "workspaces"("id","organization_id") ON DELETE CASCADE;--> statement-breakpoint
 CREATE UNIQUE INDEX "notification_mutes_task_user_uidx" ON "notification_mutes" ("task_id","user_id");--> statement-breakpoint
 CREATE INDEX "notification_mutes_user_idx" ON "notification_mutes" ("user_id");--> statement-breakpoint
-CREATE INDEX "notification_mutes_workspace_idx" ON "notification_mutes" ("workspace_id","organization_id");--> statement-breakpoint
+CREATE INDEX "notification_mutes_workspace_idx" ON "notification_mutes" ("organization_id","workspace_id");--> statement-breakpoint
 ALTER TABLE "notification_mutes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "notification_mutes" TO stella;--> statement-breakpoint
 CREATE POLICY "entity_feature_gate_maintenance" ON "public"."notification_mutes" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
