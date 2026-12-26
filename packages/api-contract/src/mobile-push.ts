@@ -130,6 +130,8 @@ export type MobilePushData = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment it tells of, which the app opens the item at. */
+  commentId: string | null;
 };
 
 export type MobilePushPayload = {
@@ -140,7 +142,7 @@ export type MobilePushPayload = {
      */
     alert: { title?: string; subtitle?: string; body: string };
     sound: "default";
-    /** The person's unread notifications in this organization. */
+    /** How many items hold unread news for the person in this organization. */
     badge?: number;
   };
   [MOBILE_PUSH_DATA_KEY]: MobilePushData;
@@ -155,4 +157,5 @@ export const mobilePushDataSchema = v.object({
   workspaceId: v.nullable(v.pipe(v.string(), v.minLength(1))),
   entityType: v.nullable(v.picklist(NOTIFICATION_ENTITY_TYPES)),
   entityId: v.nullable(v.pipe(v.string(), v.minLength(1))),
+  commentId: v.nullable(v.pipe(v.string(), v.minLength(1))),
 });

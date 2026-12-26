@@ -78,6 +78,7 @@
     "invalidTitle": "Ši nuoroda negalioja"
   },
   "notifications": {
+    "cannotOpen": "Šio elemento nebegalima atidaryti",
     "empty": "Pranešimų kol kas nėra",
     "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Įkelti senesnius",
     "markAllRead": "Žymėti visus kaip skaitytus",
+    "newCount": "{count, plural, one {# naujas} few {# nauji} many {# naujo} other {# naujų}}",
     "preferences": {
       "channel": {
         "inApp": "Programoje",

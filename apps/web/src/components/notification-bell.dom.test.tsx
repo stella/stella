@@ -27,6 +27,8 @@ const { IntlProvider } = await import("use-intl");
 const { Popover, PopoverTrigger } = await import("@stll/ui/popover");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
 const { NotificationPanel } = await import("@/components/notification-bell");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -101,13 +103,17 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
-  workspaceId: string;
-};
+type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
+  Partial<Pick<Notification, "commentId" | "item" | "unreadEventCount">> & {
+    workspaceId: string;
+  };
 
 const showMention = async ({
+  commentId = null,
   entityId,
   entityType,
+  item = { status: "available", name: null },
+  unreadEventCount = 1,
   workspaceId,
 }: MentionTarget) => {
   const mention = {
@@ -117,8 +123,11 @@ const showMention = async ({
     entityType,
     entityId,
     workspaceId: toSafeId<"workspace">(workspaceId),
+    commentId,
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
+    item,
+    unreadEventCount,
   } satisfies Notification;
   const onRead = mock((_notification: Notification) => undefined);
   const OpenPanel = () => (
@@ -273,5 +282,54 @@ describe("following a mention", () => {
       expect({ hash, search }).toEqual({ hash: "", search: "" });
       cleanup();
     }
+  });
+});
+
+describe("an item's row", () => {
+  const TASK = {
+    entityId: DOCUMENT_ID,
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    workspaceId: TEST_MATTER_ID,
+  } as const;
+
+  test("leads with the item's name and says how much is new", async () => {
+    await showMention({
+      ...TASK,
+      item: { status: "available", name: "Draft the lease" },
+      unreadEventCount: 3,
+    });
+    const row = await screen.findByRole("button", { name: /Draft the lease/u });
+    expect(row.textContent).toMatch(
+      /Draft the lease.+Radek Hovorka mentioned you.+3 new$/u,
+    );
+  });
+
+  test("on a task opens it at the comment, and reads what the row showed", async () => {
+    const commentId = toSafeId<"comment">(
+      "019a0000-0000-7000-8000-000000000805",
+    );
+    const { mention, onRead } = await showMention({ ...TASK, commentId });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    );
+    expect(useInspectorTabsStore.getState().activeId).toBe(TASK.entityId);
+    expect(
+      useInspectorCommandStore.getState().pendingCommentFocus,
+    ).toMatchObject({ tabId: TASK.entityId, commentId });
+    expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("that cannot be opened any more says so and leads nowhere", async () => {
+    const { onRead, router } = await showMention({
+      ...TASK,
+      item: { status: "unavailable" },
+    });
+    const { pathname } = router.state.location;
+    const row = await screen.findByRole("button", { name: /Radek Hovorka/u });
+    expect(row.textContent).toContain(messages.notifications.cannotOpen);
+    fireEvent.click(row);
+    expect(onRead).toHaveBeenCalledTimes(1);
+    expect(router.state.location.pathname).toBe(pathname);
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 });

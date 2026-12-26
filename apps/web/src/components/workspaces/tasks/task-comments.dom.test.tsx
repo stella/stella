@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -24,6 +24,8 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
 const { TaskComments } = await import("./task-comments");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -35,6 +37,7 @@ const COMMENTS = `/v1/tasks/${WORKSPACE}/${TASK}/comments`;
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
   cleanup();
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
@@ -171,4 +174,56 @@ test("a refused edit keeps the box and its words, and a saved one closes it", as
   } finally {
     toasts.mockRestore();
   }
+});
+
+test("a notification's comment is found on a later page, brought into view and marked", async () => {
+  const landing = "019a0000-0000-7000-8000-00000000c0de";
+  const scrolled: string[] = [];
+  spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+    function scroll(this: HTMLElement) {
+      scrolled.push(this.textContent);
+    },
+  );
+  useInspectorCommandStore
+    .getState()
+    .requestCommentFocus({ tabId: TASK, commentId: landing });
+  show(({ method, url }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (method !== "GET" || pathname !== COMMENTS) {
+      return undefined;
+    }
+    return searchParams.has("cursor")
+      ? Response.json({
+          items: [
+            {
+              ...stored,
+              id: landing,
+              body: "The newest one",
+              mentions: [],
+            },
+          ],
+          nextCursor: null,
+        })
+      : Response.json({ items: [stored], nextCursor: stored.id });
+  });
+  const newest = await screen.findByText("The newest one");
+  await waitFor(() => expect(scrolled).toHaveLength(1));
+  expect(scrolled.at(0)).toContain("The newest one");
+  expect(newest.closest("li")?.getAttribute("aria-current")).toBe("true");
+  expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull();
+});
+
+test("a notification's comment that was deleted ends the search", async () => {
+  useInspectorCommandStore.getState().requestCommentFocus({
+    tabId: TASK,
+    commentId: "019a0000-0000-7000-8000-00000000dead",
+  });
+  show(({ method, url }) =>
+    method === "GET" && new URL(url).pathname === COMMENTS
+      ? Response.json({ items: [stored], nextCursor: null })
+      : undefined,
+  );
+  await waitFor(() =>
+    expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull(),
+  );
 });

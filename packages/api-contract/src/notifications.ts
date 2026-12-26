@@ -105,6 +105,21 @@ export const NOTIFICATION_ENTITY_TYPES = [
 ] as const satisfies readonly NotificationEntityType[];
 
 /**
+ * One value per item an inbox lists: what its rows point at, or the row itself
+ * when it points at nothing. An item keeps it while its newest event changes.
+ */
+export const notificationItemKey = ({
+  entityId,
+  entityType,
+  id,
+}: {
+  entityId: string | null;
+  entityType: NotificationEntityType | null;
+  id: string;
+}): string =>
+  entityType === null || entityId === null ? id : `${entityType}:${entityId}`;
+
+/**
  * Values a message parameter may take. Deliberately narrow: metadata is
  * message input, not a payload, so it can never carry nested state.
  */

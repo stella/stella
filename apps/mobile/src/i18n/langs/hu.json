@@ -1053,6 +1053,23 @@
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
   },
   "notifications": {
+    "cannotOpen": "Ez az elem már nem nyitható meg",
+    "empty": "Még nincsenek értesítések",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
+      "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
+      "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
+      "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
+      "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
+      "reportExportFailed": "A jelentés exportálása sikertelen",
+      "reportExportSucceeded": "A jelentése elkészült",
+      "taskAssigned": "<bdi>{actorName}</bdi> feladatot osztott ki Önnek"
+    },
+    "loadFailed": "Az értesítéseit nem sikerült betölteni.",
+    "markAllRead": "Összes megjelölése olvasottként",
+    "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1107,7 +1124,8 @@
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },
-    "title": "Értesítések"
+    "title": "Értesítések",
+    "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
   "palette": {
     "noResults": "Semmi sem felel meg ennek: „{query}”",

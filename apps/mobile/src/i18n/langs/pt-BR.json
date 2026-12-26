@@ -1053,6 +1053,23 @@
     "offline": "Sem conexão · alterações serão sincronizadas ao reconectar"
   },
   "notifications": {
+    "cannotOpen": "Este item não pode mais ser aberto",
+    "empty": "Nenhuma notificação ainda",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
+      "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
+      "flowRunFailed": "O fluxo de trabalho <bdi>{flowName}</bdi> falhou",
+      "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
+      "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
+      "reportExportFailed": "Falha ao exportar seu relatório",
+      "reportExportSucceeded": "Seu relatório está pronto",
+      "taskAssigned": "<bdi>{actorName}</bdi> atribuiu uma tarefa a você"
+    },
+    "loadFailed": "Não foi possível carregar suas notificações.",
+    "markAllRead": "Marcar todas como lidas",
+    "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1107,7 +1124,8 @@
       "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
       "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },
-    "title": "Notificações"
+    "title": "Notificações",
+    "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
   "palette": {
     "noResults": "Nada corresponde a “{query}”",

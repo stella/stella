@@ -7,12 +7,15 @@ import { useTranslations } from "use-intl";
 import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
+import { cn } from "@stll/ui/utils";
 
 import { CommentBox } from "@/components/comments/comment-box";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ReferenceChip } from "@/components/references/reference-chip";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -63,6 +66,16 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
+  const { landed, landOn } = useCommentLanding({
+    comments: shown,
+    hasNextPage: comments.hasNextPage,
+    isFetching: comments.isFetching,
+    loaded: view.type === "items",
+    loadMore: () =>
+      detached(comments.fetchNextPage(), "task-comments.landing-page"),
+    taskId,
+  });
+
   return (
     <section className="border-t px-4 py-3">
       <Heading className="mb-2" level={3} tone="muted" variant="note">
@@ -72,7 +85,12 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       {shown.length > 0 && (
         <ul className="-mx-3 mb-2">
           {shown.map((comment) => (
-            <li key={comment.id}>
+            <li
+              aria-current={landed === comment.id || undefined}
+              className={cn("rounded-lg", landed === comment.id && "bg-accent")}
+              key={comment.id}
+              ref={landOn(comment.id)}
+            >
               <TaskCommentRow
                 comment={comment}
                 people={peopleView}
@@ -106,6 +124,67 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       )}
     </section>
   );
+};
+
+type CommentLanding = {
+  comments: readonly TaskComment[];
+  hasNextPage: boolean;
+  isFetching: boolean;
+  /** The conversation was read, so a comment it lacks is on a later page. */
+  loaded: boolean;
+  loadMore: () => void;
+  taskId: string;
+};
+
+/**
+ * Opens the conversation at the comment a notification tells of: reads on
+ * until it holds the comment, brings it into view and keeps it marked. A
+ * comment that is in none of the pages was deleted, and the request ends.
+ */
+const useCommentLanding = ({
+  comments,
+  hasNextPage,
+  isFetching,
+  loaded,
+  loadMore,
+  taskId,
+}: CommentLanding) => {
+  const [landed, setLanded] = useState<string | null>(null);
+  const request = useInspectorCommandStore(({ pendingCommentFocus }) =>
+    pendingCommentFocus?.tabId === taskId ? pendingCommentFocus : null,
+  );
+  const clear = useInspectorCommandStore((state) => state.clearCommentFocus);
+  const isShown = comments.some(({ id }) => id === request?.commentId);
+  const seek = useLatestCallback(() => {
+    if (request === null || isShown || !loaded || isFetching) {
+      return;
+    }
+    if (hasNextPage) {
+      loadMore();
+    } else {
+      clear(request.sequence);
+    }
+  });
+  useExternalSyncEffect(seek, [
+    request,
+    isShown,
+    loaded,
+    isFetching,
+    hasNextPage,
+    seek,
+  ]);
+  const landOn = (commentId: string) =>
+    request === null || request.commentId !== commentId
+      ? undefined
+      : (row: HTMLLIElement | null) => {
+          if (row === null) {
+            return;
+          }
+          row.scrollIntoView({ block: "center" });
+          setLanded(commentId);
+          clear(request.sequence);
+        };
+  return { landed, landOn };
 };
 
 const TaskCommentRow = ({

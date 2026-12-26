@@ -1,4 +1,4 @@
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -10,13 +10,7 @@ import { isNotificationEmailKind } from "@stll/transactional/emails/notification
 import type { NotificationEmailKind } from "@stll/transactional/emails/notification";
 import type { NotificationDetails } from "@stll/transactional/push/notification-details";
 
-import {
-  chatThreads,
-  entities,
-  flowRuns,
-  notifications,
-  reportExports,
-} from "@/api/db/schema";
+import { notifications } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
@@ -41,6 +35,7 @@ import {
 } from "@/api/lib/email/unsubscribe-token";
 import { LIMITS } from "@/api/lib/limits";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
+import { readNotificationItems } from "@/api/lib/notifications/notification-items";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -48,12 +43,9 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
-  brandPersistedChatThreadId,
   brandPersistedEntityId,
-  brandPersistedFlowRunId,
   brandPersistedNotificationId,
   brandPersistedOrganizationId,
-  brandPersistedReportExportId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
@@ -310,70 +302,6 @@ const currentDocumentFieldId = async (
     : null;
 };
 
-type NotificationPointer = Pick<
-  NotificationDestination,
-  "entityId" | "entityType"
-> & { workspaceId: SafeId<"workspace"> | null };
-
-/** Whether `tx` may see what a notification points at; one that points at nothing hides nothing. */
-const pointedItemVisible = async (
-  tx: Transaction,
-  { entityId, entityType, workspaceId }: NotificationPointer,
-): Promise<boolean> => {
-  if (entityType === null || entityId === null) {
-    return true;
-  }
-  if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
-    return (
-      (await tx.$count(
-        chatThreads,
-        eq(chatThreads.id, brandPersistedChatThreadId(entityId)),
-      )) > 0
-    );
-  }
-  // Everything else lives in a matter, gone when the row no longer names it.
-  if (workspaceId === null) {
-    return false;
-  }
-  switch (entityType) {
-    case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
-    case NOTIFICATION_ENTITY_TYPE.ENTITY:
-    case NOTIFICATION_ENTITY_TYPE.TASK:
-      return (
-        (await tx.$count(
-          entities,
-          and(
-            eq(entities.id, brandPersistedEntityId(entityId)),
-            eq(entities.workspaceId, workspaceId),
-          ),
-        )) > 0
-      );
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return (
-        (await tx.$count(
-          flowRuns,
-          and(
-            eq(flowRuns.id, brandPersistedFlowRunId(entityId)),
-            eq(flowRuns.workspaceId, workspaceId),
-          ),
-        )) > 0
-      );
-    case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
-      return (
-        (await tx.$count(
-          reportExports,
-          and(
-            eq(reportExports.id, brandPersistedReportExportId(entityId)),
-            eq(reportExports.workspaceId, workspaceId),
-          ),
-        )) > 0
-      );
-    default:
-      entityType satisfies never;
-      return panic("Unknown notification entity type", { entityType });
-  }
-};
-
 /** Delivery that reads the database as the worker does. */
 export const createNotificationEmailDeps = (
   db: Pick<BullMqWorkerContext["db"], "select" | "update">,
@@ -431,7 +359,8 @@ export const createNotificationEmailDeps = (
         return null;
       }
       const { metadata, ...pointer } = row;
-      if (!(await pointedItemVisible(tx, pointer))) {
+      const [item] = await readNotificationItems(tx, [pointer]);
+      if (item?.status === "unavailable") {
         return null;
       }
       const pointsAtDocument =

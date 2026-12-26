@@ -265,6 +265,13 @@ type InspectorCommandState = {
   /** The chat tab whose composer takes the caret once it can: the person just
    *  opened or selected that tab, and has not moved on since. */
   pendingComposerFocus: { tabId: string; sequence: number } | null;
+  /** The comment an item opens at: its conversation scrolls to it, marks it
+   *  and retires the request. */
+  pendingCommentFocus: {
+    tabId: string;
+    commentId: string;
+    sequence: number;
+  } | null;
   pendingBlockScroll: {
     tabId: string;
     blockId: string;
@@ -538,6 +545,8 @@ type InspectorCommandActions = {
   /** Drops a composer request whose tab is no longer the one on screen, so
    *  it cannot move the caret when that tab next comes to the front. */
   retainComposerFocusFor: (visibleTabId: string | null) => void;
+  requestCommentFocus: (request: { tabId: string; commentId: string }) => void;
+  clearCommentFocus: (sequence: number) => void;
   requestDocxEdit: (tabId: string) => void;
   clearDocxEditRequest: () => void;
   requestFileChatDraft: (request: {

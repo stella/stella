@@ -112,6 +112,18 @@ export const notifications = p.pgTable(
       .index("notifications_user_org_unread_idx")
       .on(table.userId, table.organizationId)
       .where(sql`${table.readAt} IS NULL`),
+    // Finds an item's newer events, for an inbox of one row per item.
+    p
+      .index("notifications_item_idx")
+      .on(
+        table.userId,
+        table.organizationId,
+        table.entityType,
+        table.entityId,
+        table.createdAt,
+        table.id,
+      )
+      .where(sql`${table.inInbox}`),
     // Finds what goes when a comment is deleted.
     p
       .index("notifications_comment_idx")

@@ -78,6 +78,7 @@
     "invalidTitle": "هذا الرابط غير صالح"
   },
   "notifications": {
+    "cannotOpen": "لم يعد من الممكن فتح هذا العنصر",
     "empty": "لا توجد إشعارات بعد",
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "تحميل الأقدم",
     "markAllRead": "تعليم الكل كمقروء",
+    "newCount": "{count, plural, zero {# جديد} one {# جديد} two {# جديد} few {# جديدة} many {# جديدًا} other {# جديد}}",
     "preferences": {
       "channel": {
         "inApp": "داخل التطبيق",

@@ -26,7 +26,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createUnsubscribeFromEmail } from "@/api/handlers/email-unsubscribe/unsubscribe";
-import { readUnreadCountInTx } from "@/api/handlers/notifications/read-model";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
@@ -52,6 +51,7 @@ import {
   NOTIFICATION_DETAIL_MAX_LENGTH,
   readNotificationDetails,
 } from "@/api/lib/notifications/notification-details";
+import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,

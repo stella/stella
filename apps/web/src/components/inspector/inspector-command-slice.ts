@@ -10,6 +10,7 @@ export const createInspectorCommandSlice = (
   desktopOpenAttention: null,
   pendingRenameTabId: null,
   pendingComposerFocus: null,
+  pendingCommentFocus: null,
   pendingBlockScroll: null,
   blockScrollSeq: 0,
   pendingPdfPageScroll: null,
@@ -79,6 +80,22 @@ export const createInspectorCommandSlice = (
       state.pendingComposerFocus.tabId === visibleTabId
         ? state
         : { pendingComposerFocus: null },
+    ),
+
+  requestCommentFocus: ({ tabId, commentId }) =>
+    set((state) => ({
+      pendingCommentFocus: {
+        tabId,
+        commentId,
+        sequence: (state.pendingCommentFocus?.sequence ?? 0) + 1,
+      },
+    })),
+
+  clearCommentFocus: (sequence) =>
+    set((state) =>
+      state.pendingCommentFocus?.sequence === sequence
+        ? { pendingCommentFocus: null }
+        : state,
     ),
 
   requestDocxEdit: (tabId) =>
@@ -151,6 +168,13 @@ export const createInspectorCommandSlice = (
         !tabIds.has(state.pendingRenameTabId)
       ) {
         patch.pendingRenameTabId = null;
+        changed = true;
+      }
+      if (
+        state.pendingCommentFocus !== null &&
+        !tabIds.has(state.pendingCommentFocus.tabId)
+      ) {
+        patch.pendingCommentFocus = null;
         changed = true;
       }
       if (

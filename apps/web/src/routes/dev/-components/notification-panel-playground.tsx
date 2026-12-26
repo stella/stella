@@ -15,56 +15,73 @@ const notificationId = (n: number) =>
     `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   );
 
+const PLACE_ID = "00000000-0000-4000-8000-000000000100";
+
 const items = [
   {
     id: notificationId(1),
     kind: "mention",
-    metadata: { actorName: "Eva Schmidt" },
-    entityType: null,
-    entityId: null,
-    workspaceId: null,
+    metadata: { actorName: "Tomás Novak" },
+    entityType: "task",
+    entityId: PLACE_ID,
+    workspaceId: toSafeId<"workspace">(PLACE_ID),
+    commentId: null,
     readAt: null,
-    createdAt: ago(12),
+    createdAt: ago(4),
+    item: { status: "available", name: "Share purchase agreement" },
+    unreadEventCount: 3,
   },
   {
     id: notificationId(2),
-    kind: "flow_run_awaiting_approval",
-    metadata: { flowName: "Share purchase agreement review" },
-    entityType: null,
-    entityId: null,
-    workspaceId: null,
+    kind: "task_assigned",
+    metadata: { actorName: "Clara Novak" },
+    entityType: "task",
+    entityId: PLACE_ID,
+    workspaceId: toSafeId<"workspace">(PLACE_ID),
+    commentId: null,
     readAt: null,
-    createdAt: ago(95),
+    createdAt: ago(190),
+    item: { status: "available", name: "Confirm the seller's shareholding" },
+    unreadEventCount: 1,
   },
   {
     id: notificationId(3),
-    kind: "task_assigned",
-    metadata: { actorName: "Tomás Novak" },
-    entityType: null,
-    entityId: null,
-    workspaceId: null,
+    kind: "flow_run_awaiting_approval",
+    metadata: { flowName: "Share purchase agreement review" },
+    entityType: "flow_run",
+    entityId: PLACE_ID,
+    workspaceId: toSafeId<"workspace">(PLACE_ID),
+    commentId: null,
     readAt: null,
     createdAt: ago(60 * 26),
+    item: { status: "available", name: null },
+    unreadEventCount: 1,
   },
   {
     id: notificationId(4),
-    kind: "report_export_succeeded",
-    metadata: {},
-    entityType: null,
-    entityId: null,
-    workspaceId: null,
+    kind: "comment",
+    metadata: { actorName: "Jan Dvořák" },
+    entityType: "task",
+    entityId: PLACE_ID,
+    workspaceId: toSafeId<"workspace">(PLACE_ID),
+    commentId: null,
     readAt: ago(60 * 40),
     createdAt: ago(60 * 50),
+    item: { status: "available", name: "Disclosure letter" },
+    unreadEventCount: 0,
   },
   {
     id: notificationId(5),
-    kind: "flow_run_failed",
-    metadata: { flowName: "Due diligence summary" },
-    entityType: null,
-    entityId: null,
-    workspaceId: null,
+    kind: "comment",
+    metadata: { actorName: "Eva Schmidt" },
+    entityType: "task",
+    entityId: PLACE_ID,
+    workspaceId: toSafeId<"workspace">(PLACE_ID),
+    commentId: null,
     readAt: ago(60 * 70),
     createdAt: ago(60 * 80),
+    item: { status: "unavailable" },
+    unreadEventCount: 0,
   },
   {
     id: notificationId(6),
@@ -73,15 +90,18 @@ const items = [
     entityType: null,
     entityId: null,
     workspaceId: null,
+    commentId: null,
     readAt: ago(60 * 24 * 6),
     createdAt: ago(60 * 24 * 7),
+    item: { status: "none" },
+    unreadEventCount: 0,
   },
 ] as const satisfies readonly Notification[];
 
 const noop = () => undefined;
 
-/** The bell and its popup over fixture rows: unread and read, a person's
- *  action and the system's, a failure and a pending approval. */
+/** The bell and its popup over fixture rows: unread and read, several events
+ *  of one item, a person's action and the system's, and an item that is gone. */
 export const NotificationPanelPlayground = () => (
   <section
     className="flex min-h-[40rem] w-full justify-end p-4"

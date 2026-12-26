@@ -12,6 +12,7 @@ import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { readNotificationOverrides } from "@/api/lib/db/account-row";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
+import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -263,6 +264,7 @@ const createDeliveryDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          commentId: notifications.commentId,
         })
         .from(notifications)
         .where(and(eq(notifications.id, notificationId), unread))
@@ -281,10 +283,7 @@ const createDeliveryDeps = (
           }),
         },
         // The badge counts what the inbox shows.
-        unreadCount: await tx.$count(
-          notifications,
-          and(unread, eq(notifications.inInbox, true)),
-        ),
+        unreadCount: await readUnreadCountInTx(tx, recipient),
       };
     }),
   listDevices: async (recipient) => await listDeliverableDevices(db, recipient),

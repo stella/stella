@@ -1,6 +1,6 @@
-import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import type {
   NotificationEntityType,
   NotificationKind,
@@ -8,10 +8,10 @@ import type {
 } from "@stll/api-contract/notifications";
 
 import { notifications } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { NotificationItem } from "@/api/lib/notifications/notification-items";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -30,8 +30,6 @@ const UNPROJECTED_NOTIFICATION_COLUMNS = [
   "organizationId",
   // Producer-only dedup key for replay-safe inserts; never read back.
   "idempotencyKey",
-  // Ties the row to its comment, so both are deleted together.
-  "commentId",
   // Bookkeeping of the email about the row.
   "emailClaimedAt",
   // The list returns only rows in the inbox, so every row it returns is one.
@@ -47,54 +45,84 @@ export const notificationCursor = createTimestampIdCursorCodec({
   brandId: brandPersistedNotificationId,
 });
 
-export type NotificationListItem = {
+/** The parts of a listed row that are columns of an event. */
+type NotificationEvent = {
+  /** The item's newest event. Marking it read reads the earlier ones with it. */
   id: SafeId<"notification">;
+  /**
+   * What the row says happened, with `metadata`: the item's newest event, or
+   * its newest unread mention of the reader, which outranks the rest.
+   */
   kind: NotificationKind;
   metadata: NotificationMetadataValue;
   entityType: NotificationEntityType | null;
   entityId: string | null;
   /**
    * The matter the pointer lives in, or null for a kind that points at nothing
-   * and for a pointer whose matter has since been deleted. The client renders a
-   * link only when it has all three, so a stale pointer degrades to plain text
-   * rather than to a route that cannot resolve.
+   * and for a pointer whose matter has since been deleted.
    */
   workspaceId: SafeId<"workspace"> | null;
+  /** The comment the item opens at: the newest unread one, else the newest event's. */
+  commentId: SafeId<"comment"> | null;
+  /** Null while any event of the item is unread. */
   readAt: string | null;
+  /** When the newest event happened. */
   createdAt: string;
 };
 
-export const toNotificationListItem = (row: {
-  id: SafeId<"notification">;
-  kind: NotificationKind;
-  metadata: NotificationMetadataValue;
-  entityType: NotificationEntityType | null;
-  entityId: string | null;
-  workspaceId: SafeId<"workspace"> | null;
-  readAt: Date | null;
-  createdAt: Date;
-}): NotificationListItem => ({
-  id: row.id,
-  kind: row.kind,
-  metadata: row.metadata,
-  entityType: row.entityType,
-  entityId: row.entityId,
-  workspaceId: row.workspaceId,
-  readAt: row.readAt?.toISOString() ?? null,
-  createdAt: row.createdAt.toISOString(),
-});
+export type NotificationListItem = NotificationEvent & {
+  /** What the row is about, as its reader may see it now. */
+  item: NotificationItem;
+  /** How many of the item's events are unread. */
+  unreadEventCount: number;
+};
+
+/** What the unread events of an item add to its newest one. */
+export type UnreadNotificationEvents = {
+  count: number;
+  commentId: SafeId<"comment"> | null;
+  /** The metadata of the newest unread mention, null when there is none. */
+  mentionMetadata: NotificationMetadataValue | null;
+};
+
+type NewestNotificationEvent = Omit<
+  NotificationEvent,
+  "createdAt" | "readAt"
+> & { createdAt: Date; readAt: Date | null };
+
+export const toNotificationListItem = (
+  newest: NewestNotificationEvent,
+  unread: UnreadNotificationEvents | undefined,
+  item: NotificationItem,
+): NotificationListItem => {
+  const mention = unread?.mentionMetadata ?? null;
+  return {
+    id: newest.id,
+    kind: mention === null ? newest.kind : NOTIFICATION_KIND.MENTION,
+    metadata: mention ?? newest.metadata,
+    entityType: newest.entityType,
+    entityId: newest.entityId,
+    workspaceId: newest.workspaceId,
+    commentId: unread?.commentId ?? newest.commentId,
+    readAt:
+      unread === undefined ? (newest.readAt?.toISOString() ?? null) : null,
+    createdAt: newest.createdAt.toISOString(),
+    item,
+    unreadEventCount: unread?.count ?? 0,
+  };
+};
 
 // Totality guard, bidirectional: every schema column must be projected onto
 // the response or explicitly excused above, and the projection cannot carry
 // a field that traces back to no real column.
 type MissingProjectedNotificationColumn = UnprojectedColumns<
   NotificationRow,
-  NotificationListItem,
+  NotificationEvent,
   (typeof UNPROJECTED_NOTIFICATION_COLUMNS)[number]
 >;
 type UnexpectedProjectedNotificationColumn = UnbackedProjectionKeys<
   NotificationRow,
-  NotificationListItem,
+  NotificationEvent,
   (typeof UNPROJECTED_NOTIFICATION_COLUMNS)[number]
 >;
 
@@ -102,28 +130,3 @@ true satisfies MissingProjectedNotificationColumn extends never ? true : never;
 true satisfies UnexpectedProjectedNotificationColumn extends never
   ? true
   : never;
-
-/**
- * Unread notifications for one user in one organization.
- *
- * Counted in the database rather than derived from the page the client holds:
- * the panel shows a bounded page, so a client-side count would report "20"
- * forever once history exceeds a page. Served by the partial unread index, so
- * the scan is proportional to what is unread, not to the whole history.
- */
-export const readUnreadCountInTx = async (
-  tx: Transaction,
-  {
-    organizationId,
-    userId,
-  }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
-) =>
-  await tx.$count(
-    notifications,
-    and(
-      eq(notifications.userId, userId),
-      eq(notifications.organizationId, organizationId),
-      eq(notifications.inInbox, true),
-      isNull(notifications.readAt),
-    ),
-  );
