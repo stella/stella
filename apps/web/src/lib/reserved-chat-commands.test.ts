@@ -58,13 +58,26 @@ const collectHandlers = () => {
 };
 
 describe("getReservedChatCommands", () => {
-  test("offers /rename-chat and /make-skill only alongside a persisted thread", () => {
+  test("offers /rename-chat in a chat that was begun and /make-skill once a message was sent", () => {
     expect(
-      getReservedChatCommands({ hasPersistedThread: false }).map((c) => c.id),
+      getReservedChatCommands({
+        hasSentMessages: false,
+        hasSentOrQueuedMessages: false,
+      }).map((c) => c.id),
     ).toEqual(["new"]);
     expect(
-      getReservedChatCommands({ hasPersistedThread: true }).map((c) => c.id),
+      getReservedChatCommands({
+        hasSentMessages: true,
+        hasSentOrQueuedMessages: true,
+      }).map((c) => c.id),
     ).toEqual(["new", "rename-chat", "make-skill"]);
+    // Its first message still waits in the queue.
+    expect(
+      getReservedChatCommands({
+        hasSentMessages: false,
+        hasSentOrQueuedMessages: true,
+      }).map((c) => c.id),
+    ).toEqual(["new", "rename-chat"]);
   });
 });
 
@@ -73,14 +86,16 @@ describe("runReservedChatCommand", () => {
     // The declared command set and the exercised handler set must coincide:
     // a command with no handler would not compile (the record is total), and
     // a handler for a nonexistent command would be dead code.
-    const declared = getReservedChatCommands({ hasPersistedThread: true }).map(
-      (c) => c.id,
-    );
+    const declared = getReservedChatCommands({
+      hasSentMessages: true,
+      hasSentOrQueuedMessages: true,
+    }).map((c) => c.id);
     const { calls, handlers } = collectHandlers();
     expect(Object.keys(handlers).toSorted()).toEqual(declared.toSorted());
 
     for (const command of getReservedChatCommands({
-      hasPersistedThread: true,
+      hasSentMessages: true,
+      hasSentOrQueuedMessages: true,
     })) {
       expect(
         runReservedChatCommand(`<p>${command.command}</p>`, handlers),

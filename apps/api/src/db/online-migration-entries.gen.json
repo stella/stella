@@ -130,6 +130,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3134,6 +3139,11 @@
   },
   {
     "id": "repairs-chat-message-rewrites-kept-for",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-queued-messages-computer-wait",
     "lifecycle": "pending",
     "type": "repairs"
   },

@@ -34,7 +34,10 @@ import {
   readChatThreadContexts,
 } from "@/api/handlers/chat/threads/list-context";
 import type { ChatThreadContext } from "@/api/handlers/chat/threads/list-context";
-import { chatThreadHasMessages } from "@/api/handlers/chat/threads/list-visibility";
+import {
+  chatThreadHasSentMessages,
+  chatThreadIsListed,
+} from "@/api/handlers/chat/threads/list-visibility";
 import {
   LATEST_ANSWER,
   SHARED_UNREAD_BESIDE_LATEST_ANSWER,
@@ -85,6 +88,8 @@ type ChatThreadListItem = {
   access: ChatThreadAccess;
   context: ChatThreadContext;
   decision: ChatThreadDecision | null;
+  /** False while its first message still waits in the queue. */
+  hasSentMessages: boolean;
   id: string;
   origin: ChatThreadOrigin;
   pinState: ChatThreadPinState;
@@ -266,6 +271,7 @@ const listStreamConditions = (
 const THREAD_LIST_PROJECTION = {
   createdAt: chatThreads.createdAt,
   forkedFromMessageId: chatThreads.forkedFromMessageId,
+  hasSentMessages: chatThreadHasSentMessages,
   id: chatThreads.id,
   pinnedAt: chatThreads.pinnedAt,
   subjectDecisionId: chatThreads.subjectDecisionId,
@@ -467,7 +473,7 @@ export const createGetThreads = ({
         ${chatThreads.workspaceId} IS NULL
         OR ${workspacesTable.status} <> 'deleting'
       )`,
-        chatThreadHasMessages,
+        chatThreadIsListed,
       ];
       // The matter filter goes through the same access check as every other
       // matter-scoped chat call, so a matter the caller cannot open (or one
@@ -640,6 +646,7 @@ export const createGetThreads = ({
           access,
           context,
           decision,
+          hasSentMessages: thread.hasSentMessages,
           id: thread.id,
           origin,
           ...readerStatesOf(thread),

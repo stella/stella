@@ -316,6 +316,7 @@
       "edit": "Modifica",
       "held": {
         "computer-away": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+        "computer_away_expired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
         "member": "Coda in pausa.",
         "send-refused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
         "turn-failed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
@@ -326,6 +327,7 @@
       "moveUp": "Sposta su",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "notice": "In coda: verrà inviato al termine della risposta corrente",
       "pause": "Metti in pausa la coda",
       "prompt": "Invia quando l’agente ha finito",

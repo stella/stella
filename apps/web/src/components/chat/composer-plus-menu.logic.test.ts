@@ -182,9 +182,10 @@ describe("resolveComposerMenuShortcut", () => {
 });
 
 test("pins only reorder available skills and prompts while preserving commands and catalog order", () => {
-  const commands = getReservedChatCommands({ hasPersistedThread: true }).map(
-    (command) => ({ kind: "command", command }) as const,
-  );
+  const commands = getReservedChatCommands({
+    hasSentMessages: true,
+    hasSentOrQueuedMessages: true,
+  }).map((command) => ({ kind: "command", command }) as const);
   const skill = (id: string) =>
     ({
       kind: "skill",

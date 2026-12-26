@@ -316,6 +316,7 @@
       "edit": "Szerkesztés",
       "held": {
         "computer-away": "Várakozás a számítógépére: a sorban álló üzenetek elmennek, amint csatlakozik.",
+        "computer_away_expired": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Folytassa a sort az újrapróbálkozáshoz.",
         "member": "A sor szüneteltetve.",
         "send-refused": "A sor szüneteltetve: az első üzenetet nem sikerült elküldeni. Szerkessze vagy távolítsa el, majd folytassa.",
         "turn-failed": "A sor szüneteltetve: az utolsó válasz sikertelen volt. Folytassa a következő üzenet elküldéséhez.",
@@ -326,6 +327,7 @@
       "moveUp": "Mozgatás fel",
       "noLongerQueued": "Ez az üzenet már nincs a sorban.",
       "notSent": "Nem sikerült elküldeni",
+      "notSentComputerAway": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Az újrapróbálkozáshoz válassza a „Küldés most” lehetőséget.",
       "notice": "Sorba állítva – a jelenlegi válasz befejeztével küldjük el",
       "pause": "Sor szüneteltetése",
       "prompt": "Küldés, amikor az ügynök végzett",

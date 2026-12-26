@@ -776,6 +776,7 @@ const TemplateStudioChatInner = ({
   const {
     activitySession,
     error,
+    hasSentOrQueuedMessages,
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
@@ -825,6 +826,7 @@ const TemplateStudioChatInner = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
 
@@ -1268,8 +1270,7 @@ const TemplateStudioChatInner = ({
   // ---- render -------------------------------------------------------------------
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasMessages = messages.length > 0;
-  const hasThreadContent = hasMessages || error !== undefined;
+  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   const lastMessageId = messages.at(-1)?.id ?? null;
   // Auto-open the thread panel as soon as the first message lands so users see
   // streaming without having to click the chevron. Adjust-state-during-render on
@@ -1572,7 +1573,7 @@ const TemplateStudioChatInner = ({
               mode: "edit",
             },
           ]}
-          onNewThread={hasMessages ? startNewThread : null}
+          onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
           queueWhileGenerating
           sendDisabledReason={editorReady ? undefined : "editor-loading"}
           skillChat={{
@@ -1588,12 +1589,12 @@ const TemplateStudioChatInner = ({
           }}
           skillsOrganizationId={activeOrganizationId}
           status={isGenerating ? "generating" : "idle"}
-          threadHasMessages={hasMessages}
+          threadHasMessages={hasSentOrQueuedMessages}
           dock={
             <ChatComposerDock
               data={data}
               models={null}
-              onNewThread={hasMessages ? startNewThread : null}
+              onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
               status="ready"
               threadRef={threadRef}
             />

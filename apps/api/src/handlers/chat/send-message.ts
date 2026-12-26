@@ -207,6 +207,7 @@ import {
   refuseAnswerAgainOnComputer,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
+  resolveLocalRunControl,
 } from "@/api/handlers/chat/local-run-plan";
 import { loadLocalRunMcpTools } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
@@ -219,9 +220,14 @@ import {
   loadClientMessages,
   servedHistoryReader,
 } from "@/api/handlers/chat/message-page";
+import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
+import {
+  type QueuedSendAnswer,
+  queuedSendAnswerSchema,
+} from "@/api/handlers/chat/queue/chat-queue-store";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -360,12 +366,16 @@ import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
+import type { HttpStatusResponse } from "@/api/http/status";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import { captureError, detached } from "@/api/lib/analytics/capture";
-import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type {
+  HandlerConfig,
+  SafeHandlerGenerator,
+} from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -519,6 +529,8 @@ const config = {
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   responseMediaType: SSE_MEDIA_TYPE,
+  // Beside the turn's stream: a message that waits for the member's computer.
+  response: { 202: queuedSendAnswerSchema },
   mcp: { type: "internal", reason: "realtime_stream" },
   // Its turn's place decides whether the send spends a budget
   // (`decideChatTurnPlace`), so the wrapper meters none.
@@ -2515,6 +2527,7 @@ const prepareValidatedIncomingMessage = async ({
       answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
+      uploadedFiles: uploadResult.value.uploadedFiles,
       uploadedMessage: uploadResult.value.message,
       webSearchProviders,
     });
@@ -2863,6 +2876,25 @@ const refreshAutomaticEditTarget = async ({
   }
 };
 
+const sendThreadSettingsOf = ({
+  matters,
+  requestedRunTarget,
+  resumed,
+  thread,
+}: {
+  matters: SendThreadSettings["matters"];
+  requestedRunTarget: ChatSendRequest["runTarget"];
+  resumed: boolean;
+  thread: AcceptIncomingTurnOptions["thread"];
+}): SendThreadSettings => ({
+  adoption: thread.type === "existing" ? thread.adoption : null,
+  matters,
+  runTarget: {
+    requested: requestedRunTarget,
+    resumed,
+  },
+});
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -2884,7 +2916,9 @@ export const createSendMessage = (
       set,
       user,
       getOrgAISettings,
-    }) {
+    }): SafeHandlerGenerator<
+      Response | HttpStatusResponse<202, QueuedSendAnswer>
+    > {
       const requestedBody = transportBody.forwardedProps;
       const parentRunId =
         "parentRunId" in requestedBody ? requestedBody.parentRunId : undefined;
@@ -3312,6 +3346,7 @@ export const createSendMessage = (
           answeredInterrupts,
           thirdPartyBoundary,
           thread,
+          uploadedFiles,
           uploadedMessage,
           webSearchProviders,
         } = preparedIncomingMessage;
@@ -3386,6 +3421,33 @@ export const createSendMessage = (
               : { runtime: dependencies.localRunRuntime }),
           }),
         );
+        const threadSettings = sendThreadSettingsOf({
+          matters: sendMatters,
+          requestedRunTarget: requestedBody.runTarget,
+          resumed: resume !== undefined,
+          thread,
+        });
+        const held = yield* Result.await(
+          holdSendWhileComputerAway({
+            body: requestedBody,
+            control: resolveLocalRunControl(dependencies.localRunRuntime),
+            lifecycle,
+            localRun,
+            organizationId: session.activeOrganizationId,
+            recordAuditEvent,
+            runTarget: body.runTarget,
+            safeDb,
+            serverStartedTurn: session.serverStartedTurn,
+            threadSettings,
+            uploadedFiles,
+            uploadedMessage,
+            userId: user.id,
+            workspaceId,
+          }),
+        );
+        if (held !== null) {
+          return Result.ok(held);
+        }
         // One decision for the turn: the prompt's browser line and the
         // browser tool offer both read it, so they cannot disagree.
         const turnBrowserExtension = resolveTurnBrowserExtension({
@@ -3424,14 +3486,7 @@ export const createSendMessage = (
           safeDb,
           answeredInterrupts,
           thread,
-          threadSettings: {
-            adoption: thread.type === "existing" ? thread.adoption : null,
-            matters: sendMatters,
-            runTarget: {
-              requested: requestedBody.runTarget,
-              resumed: resume !== undefined,
-            },
-          },
+          threadSettings,
           uploadedMessage,
           userId: user.id,
           validationThreadState,

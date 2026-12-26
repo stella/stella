@@ -230,7 +230,7 @@ const cases = [
     component: () => (
       <FileChatTitleSlot
         activeOrganizationId={user.activeOrganizationId}
-        hasMessages
+        hasSentMessages
         persistedThread={persistedThread}
         threadRef={{ scope: "global", threadId: toChatThreadId("thread") }}
         usedAnonymization={false}

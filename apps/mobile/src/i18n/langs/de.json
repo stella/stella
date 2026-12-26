@@ -316,6 +316,7 @@
       "edit": "Bearbeiten",
       "held": {
         "computer-away": "Warten auf Ihren Computer: Nachrichten in der Warteschlange werden gesendet, sobald er verbunden ist.",
+        "computer_away_expired": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Setzen Sie die Warteschlange fort, um es erneut zu versuchen.",
         "member": "Warteschlange pausiert.",
         "send-refused": "Warteschlange pausiert: Die erste Nachricht konnte nicht gesendet werden. Bearbeiten oder entfernen Sie sie und setzen Sie dann fort.",
         "turn-failed": "Warteschlange pausiert: Die letzte Antwort ist fehlgeschlagen. Setzen Sie fort, um die nächste Nachricht zu senden.",
@@ -326,6 +327,7 @@
       "moveUp": "Nach oben",
       "noLongerQueued": "Diese Nachricht ist nicht mehr in der Warteschlange.",
       "notSent": "Konnte nicht gesendet werden",
+      "notSentComputerAway": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Wählen Sie „Jetzt senden“, um es erneut zu versuchen.",
       "notice": "Eingereiht – wird gesendet, sobald die aktuelle Antwort abgeschlossen ist",
       "pause": "Warteschlange pausieren",
       "prompt": "Senden, wenn der Agent fertig ist",

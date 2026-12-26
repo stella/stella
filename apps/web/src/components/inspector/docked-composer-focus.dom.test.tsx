@@ -4,6 +4,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { plugin } from "bun";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   drainReactScheduler,
   unregisterDomEnvironment,
@@ -11,7 +13,9 @@ import {
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import type { ChatQueue } from "@/features/chat/chat-queue";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { toSafeId } from "@/lib/safe-id";
 
 // The docked chat over a fake server that answers when a test says so, beside
 // a page with a field of its own: whose the caret is depends on when it loads.
@@ -105,8 +109,14 @@ const EMPTY_THREAD = {
   webSearchEnabled: false,
 } satisfies ThreadResponse;
 
+const EMPTY_CHAT = {
+  thread: EMPTY_THREAD,
+  queue: { hold: null, items: [] },
+} satisfies { thread: ThreadResponse; queue: ChatQueue };
+
 const PAGE_BUTTON = "Page button";
 const OPEN_SEARCH = "Open search";
+const WAITING_MESSAGE = "Check the notice period";
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -182,8 +192,10 @@ const NewChatShortcut = () => {
   return null;
 };
 
+type ServedChat = { thread: ThreadResponse; queue: ChatQueue };
+
 /** The page and its inspector; the conversation loads on `answer`. */
-const openPage = async () => {
+const openPage = async ({ queue, thread }: ServedChat = EMPTY_CHAT) => {
   const answered = Promise.withResolvers<null>();
   // The suggested skills stay under way behind the conversation.
   const skills = Promise.withResolvers<Response>();
@@ -193,10 +205,10 @@ const openPage = async () => {
       const { pathname } = new URL(new Request(input, init).url);
       if (pathname.endsWith(`/chat/threads/${THREAD_ID}/messages`)) {
         await answered.promise;
-        return Response.json(EMPTY_THREAD);
+        return Response.json(thread);
       }
       if (pathname.endsWith(`/chat/threads/${THREAD_ID}/queue`)) {
-        return Response.json({ hold: null, items: [] });
+        return Response.json(queue);
       }
       if (pathname.endsWith("/v1/skills")) {
         skillReads += 1;
@@ -351,6 +363,44 @@ test("a chat the person opened takes the caret once", async () => {
   }));
   await dockedComposerSettled();
   expect(focused()).toBe(PAGE_BUTTON);
+});
+
+test("a chat whose only message still waits is renamed without a suggested title", async () => {
+  restoreTab();
+  const { answer } = await openPage({
+    thread: { ...EMPTY_THREAD, threadExists: true },
+    queue: {
+      hold: {
+        reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+        queuedMessageId: null,
+        refusalCode: null,
+        turnId: null,
+      },
+      items: [
+        {
+          attachmentCount: 0,
+          createdAt: "2026-01-01T00:00:20.000Z",
+          id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c9"),
+          position: 1,
+          preview: WAITING_MESSAGE,
+          refusalCode: null,
+          revision: 0,
+          runTarget: null,
+          senderUserId: user.id,
+          sendMode: CHAT_SEND_MODE.rawOverride,
+        },
+      ],
+    },
+  });
+  answer();
+  await testing.screen.findByText(WAITING_MESSAGE);
+
+  useInspectorCommandStore.getState().requestRename(THREAD_ID);
+
+  const suggest = await testing.screen.findByRole("button", {
+    name: messages.chat.renameUnavailableEmptyThread,
+  });
+  expect(suggest.matches(":disabled, [aria-disabled='true']")).toBe(true);
 });
 
 test("a chat the person picked on the rail takes the caret", async () => {

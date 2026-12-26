@@ -1078,6 +1078,18 @@ export const chatQueuedMessages = p.pgTable(
      * revision; refused, the mark is cleared. Null when no steer is open.
      */
     steeredRevision: p.integer("steered_revision"),
+    /**
+     * When its wait for the sender's computer began, moved forward by the
+     * time an interruption took. Null until it waits for one, and again after
+     * the member's Resume or Send now.
+     */
+    computerWaitStartedAt: timestamptz("computer_wait_started_at"),
+    /**
+     * When that wait stopped without the message being sent; null while it
+     * goes on. One that had lasted `CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS` by then
+     * has expired.
+     */
+    computerWaitEndedAt: timestamptz("computer_wait_ended_at"),
     /** When a queue sweep last tried this thread's queue; the next sweep tries the oldest first. */
     sweptAt: timestamptz("swept_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -1096,6 +1108,10 @@ export const chatQueuedMessages = p.pgTable(
       .onDelete("restrict"),
     p.check("chat_queued_messages_position_check", sql`${table.position} >= 1`),
     p.check("chat_queued_messages_revision_check", sql`${table.revision} >= 0`),
+    p.check(
+      "chat_queued_messages_computer_wait_check",
+      sql`${table.computerWaitEndedAt} IS NULL OR (${table.computerWaitStartedAt} IS NOT NULL AND ${table.computerWaitEndedAt} >= ${table.computerWaitStartedAt})`,
+    ),
     p
       .index("chat_queued_messages_org_user_thread_position_idx")
       .on(table.organizationId, table.userId, table.threadId, table.position),

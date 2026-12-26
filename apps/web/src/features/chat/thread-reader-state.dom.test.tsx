@@ -46,6 +46,7 @@ const slice = (readState: ThreadSlice["readState"]): ThreadSlice => ({
   createdAt: "2026-10-11T09:00:00.000Z",
   decision: null,
   id: THREAD_ID,
+  hasSentMessages: true,
   origin: "original",
   pinState: "unpinned",
   readState,
