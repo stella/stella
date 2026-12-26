@@ -54,6 +54,12 @@
     "attachment": "Manus",
     "attachmentReading": "Ettevalmistamine…",
     "attachmentUploading": "Üleslaadimine…",
+    "background": {
+      "running": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
+      "stopFailed": "{count, plural, one {# taustaülesannet ei õnnestunud peatada} other {# taustaülesannet ei õnnestunud peatada}}",
+      "stopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
+      "undelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}"
+    },
     "composerMenu": "Ava manuste ja tööriistade menüü",
     "composerPlaceholder": "Küsi rakenduselt stella",
     "dictate": "Dikteeri",

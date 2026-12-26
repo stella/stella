@@ -54,6 +54,12 @@
     "attachment": "Priedas",
     "attachmentReading": "Ruošiama…",
     "attachmentUploading": "Įkeliama…",
+    "background": {
+      "running": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
+      "stopFailed": "{count, plural, one {Nepavyko sustabdyti # foninės užduoties} few {Nepavyko sustabdyti # foninių užduočių} many {Nepavyko sustabdyti # foninės užduoties} other {Nepavyko sustabdyti # foninių užduočių}}",
+      "stopping": "{count, plural, one {Stabdoma # foninė užduotis…} few {Stabdomos # foninės užduotys…} many {Stabdoma # foninės užduoties…} other {Stabdoma # foninių užduočių…}}",
+      "undelivered": "Jūsų kompiuteris atsijungė nepatvirtinęs sustabdymo. {count, plural, one {Jame fone galbūt vis dar vykdoma # užduotis.} few {Jame fone galbūt vis dar vykdomos # užduotys.} many {Jame fone galbūt vis dar vykdoma # užduoties.} other {Jame fone galbūt vis dar vykdoma # užduočių.}}"
+    },
     "composerMenu": "Atverti priedų ir įrankių meniu",
     "composerPlaceholder": "Klauskite programos stella",
     "dictate": "Diktuoti",
