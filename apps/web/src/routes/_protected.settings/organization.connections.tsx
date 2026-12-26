@@ -7,7 +7,11 @@ import { redirectRouteComponent } from "@/routes/-route-pending-view";
 export const Route = createFileRoute(
   "/_protected/settings/organization/connections",
 )({
-  beforeLoad: () => redirectMovedSettings("/settings/organization/connections"),
+  beforeLoad: ({ location }) =>
+    redirectMovedSettings(
+      "/settings/organization/connections",
+      location.search,
+    ),
   component: redirectRouteComponent({
     to: MOVED_SETTINGS["/settings/organization/connections"].to,
   }),

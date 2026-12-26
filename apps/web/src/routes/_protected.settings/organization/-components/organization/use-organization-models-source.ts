@@ -15,9 +15,14 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { resolveProviderKeyNeed } from "@/routes/_protected.settings/organization/-components/organization/ai-config-form.logic";
 import type { ProviderKeyNeed } from "@/routes/_protected.settings/organization/-components/organization/ai-config-form.logic";
 
-/** The answer, `reading` until it is in, `undefined` when the read failed. */
-const useAvailabilityAnswer = ():
-  OrganizationAIAvailability | "reading" | undefined => {
+type AvailabilityAnswer = OrganizationAIAvailability | "reading" | undefined;
+
+/** The answer, `reading` until it is in, `undefined` when the read failed.
+ *  `current` says whether the last read gave it. */
+const useAvailabilityAnswer = (): {
+  answer: AvailabilityAnswer;
+  current: boolean;
+} => {
   const { activeOrganizationId: organizationId, id: userId } =
     useAuthenticatedUser();
   const view = queryView(
@@ -26,12 +31,15 @@ const useAvailabilityAnswer = ():
   useQueryViewError(view, "AIConfigForm:availability");
   switch (view.type) {
     case "items":
-      return view.items;
+      return {
+        answer: view.items,
+        current: view.refetchError === undefined,
+      };
     case "pending":
-      return "reading";
+      return { answer: "reading", current: true };
     case "empty":
     case "error":
-      return undefined;
+      return { answer: undefined, current: true };
     default:
       view satisfies never;
       return panic("Unhandled AI availability view");
@@ -42,7 +50,7 @@ const useAvailabilityAnswer = ():
 export const useProviderKeyNeed = (configured: boolean): ProviderKeyNeed =>
   resolveProviderKeyNeed({
     configured,
-    availability: useAvailabilityAnswer(),
+    availability: useAvailabilityAnswer().answer,
   });
 
 /** Whose models AI runs on: stella's, or the organization's own providers. */
@@ -52,7 +60,7 @@ export type OrganizationModelsSource =
 
 export const useOrganizationModelsSource = (): OrganizationModelsSource => {
   const { activeOrganizationId: organizationId } = useAuthenticatedUser();
-  const availability = useAvailabilityAnswer();
+  const { answer: availability, current } = useAvailabilityAnswer();
   // Only an organization that may keep its own keys has any to read.
   const mayConfigure =
     typeof availability === "object" &&
@@ -61,6 +69,13 @@ export const useOrganizationModelsSource = (): OrganizationModelsSource => {
     useQuery({ ...aiConfigOptions({ organizationId }), enabled: mayConfigure }),
   );
   useQueryViewError(config, "useOrganizationModelsSource:config");
+  // An older answer may no longer be true, so a failed read says it failed.
+  if (
+    !current ||
+    (config.type === "items" && config.refetchError !== undefined)
+  ) {
+    return { type: "unknown" };
+  }
   // A stored provider the settings no longer offer is not in use there either.
   const providers =
     config.type === "items" && config.items.configured

@@ -32,17 +32,18 @@ const GIVE_UP_MS = 15_000;
 const RETRY_MS = 50;
 
 /** A count may stand beside the name in the same heading. */
-const reads = (element: Element, title: string): boolean =>
-  element.textContent.trim() === title ||
-  [...element.childNodes].some((part) => part.textContent?.trim() === title);
+const reads = (element: Element, titles: readonly string[]): boolean =>
+  [element, ...element.childNodes].some((part) =>
+    titles.includes(part.textContent?.trim() ?? ""),
+  );
 
-const findTitle = (content: HTMLElement, title: string) => {
-  const titles = [...content.querySelectorAll<HTMLElement>(TITLES)].filter(
-    (element) => reads(element, title),
+const findTitle = (content: HTMLElement, titles: readonly string[]) => {
+  const found = [...content.querySelectorAll<HTMLElement>(TITLES)].filter(
+    (element) => reads(element, titles),
   );
   return (
-    titles.find((element) => element.checkVisibility()) ??
-    titles.find((element) => element.closest(CLOSED_FOLD) !== null)
+    found.find((element) => element.checkVisibility()) ??
+    found.find((element) => element.closest(CLOSED_FOLD) !== null)
   );
 };
 
@@ -89,13 +90,13 @@ const takeFocus = (element: HTMLElement) => {
 type LandOnSettingOptions = {
   /** The page's column: the setting is looked for nowhere else. */
   content: HTMLElement;
-  /** The setting's name as the page shows it. */
-  title: string;
+  /** The names the page may show the setting by. */
+  titles: readonly string[];
 };
 
 /** Lands on the setting once the page shows it, and again if a loading view
  *  gives way to the page. The reader's first move ends it. */
-export const landOnSetting = ({ content, title }: LandOnSettingOptions) => {
+export const landOnSetting = ({ content, titles }: LandOnSettingOptions) => {
   const listeners = new AbortController();
   let landed: HTMLElement | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +108,7 @@ export const landOnSetting = ({ content, title }: LandOnSettingOptions) => {
       landed.scrollIntoView({ block: "nearest" });
       return;
     }
-    const element = findTitle(content, title);
+    const element = findTitle(content, titles);
     if (element === undefined) {
       return;
     }

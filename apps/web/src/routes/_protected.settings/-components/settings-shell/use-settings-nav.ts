@@ -89,6 +89,7 @@ type UseSettingsNavOptions = {
 export const useSettingsNav = ({ readSharepoint }: UseSettingsNavOptions) => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const memoryEnabled = useCallerFeatureEnabled(CALLER_FEATURE.aiMemory);
+  const citationCheck = useCallerFeatureEnabled(CALLER_FEATURE.citationCheck);
   const timeBilling = useTimeBillingChromeEnabled();
   // The same read `useTimeBillingChromeEnabled` makes and reports.
   const navigationQuery = useQuery(
@@ -128,6 +129,7 @@ export const useSettingsNav = ({ readSharepoint }: UseSettingsNavOptions) => {
         permissions: { chat: ["create"] },
       }),
     beta: betaFeaturesAvailable(),
+    citationCheck,
     timeBilling,
     sharepoint: sharepointOffer(sharepointView) === "offered",
     ...known,

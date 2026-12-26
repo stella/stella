@@ -5,6 +5,7 @@ export const ALL_OPEN = {
   role: "owner",
   memory: true,
   beta: true,
+  citationCheck: true,
   timeBilling: true,
   usage: true,
   sharepoint: true,

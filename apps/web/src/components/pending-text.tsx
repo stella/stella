@@ -47,6 +47,25 @@ export const PendingTextIntlScope = ({
   );
 };
 
+/**
+ * Draws the labels under it as bars while `withheld`, for names the member may
+ * turn out not to be shown.
+ */
+export const PendingNamesScope = ({
+  children,
+  withheld,
+}: PropsWithChildren<{ withheld: boolean }>) => {
+  const formatter = use(PendingIntlContext);
+  const label = use(RowsLabelContext);
+  return (
+    <PendingIntlContext value={withheld ? undefined : formatter}>
+      <RowsLabelContext value={withheld ? undefined : label}>
+        {children}
+      </RowsLabelContext>
+    </PendingIntlContext>
+  );
+};
+
 // The static labels pending views show. A closed union keeps the
 // translator's key type small (`t` checks each one is a real message); a
 // page adds its labels here as it gains a pending view.

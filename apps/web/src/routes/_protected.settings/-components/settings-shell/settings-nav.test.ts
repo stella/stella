@@ -8,11 +8,13 @@ import { stripDiacritics } from "@stll/text-normalize";
 import cs from "@/i18n/langs/cs.json";
 import en from "@/i18n/langs/en.json";
 import { MOVED_SETTINGS, movedSettings } from "@/routes/-moved-settings.logic";
+import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
 import {
   settingAt,
   SETTINGS_ELSEWHERE,
   SETTINGS_MENU,
   settingsPlace,
+  settingTitles,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 import type {
   SettingsFind,
@@ -31,6 +33,7 @@ const ALL_CLOSED = {
   role: "owner",
   memory: false,
   beta: false,
+  citationCheck: false,
   timeBilling: false,
   usage: false,
   sharepoint: false,
@@ -50,6 +53,7 @@ const CLOSES = {
   billing: { timeBilling: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
+  citationCheck: { citationCheck: false },
   dataBoxes: { practice: [] },
   deleteOrganization: { deleteOrganization: false },
   localRuns: { localRuns: false },
@@ -185,7 +189,10 @@ describe("the settings menu", () => {
   test("an unknown role shows and finds only the account", () => {
     const access = { ...ALL_OPEN, role: undefined };
     expect(settingsNavGroups(access).map(({ id }) => id)).toEqual(["you"]);
-    expect(search("two-factor", { access })).toEqual([]);
+    // Their own second step, never the organization's rule about it.
+    expect(search("two-factor", { access }).map(({ id }) => id)).toEqual([
+      "/settings/account/security settings.account.twoFactor.authenticatorApp",
+    ]);
     expect(search("VAT", { access })).toEqual([]);
   });
 
@@ -326,6 +333,46 @@ describe("the settings search", () => {
         where: { type: "line", line: "settings.words.inLibrary" },
       });
     }
+  });
+
+  test.each([
+    ["hu", "árak"],
+    ["et", "hinnad"],
+    ["ar", "أسعار"],
+  ])("the %s plural %s finds the plan", async (locale, query) => {
+    const messages = await messagesOf(locale);
+    expect(search(query, { messages }).map(({ id }) => id)).toContain(
+      "/settings/organization/usage",
+    );
+  });
+
+  test.each([
+    ["CLI", "settings.connections.cliTitle"],
+    ["check citations", "settings.account.checkCitationsWhileWriting"],
+    ...MEMORY_TABS.map(
+      ({ labelKey }) => [translator(en)(labelKey), labelKey] as const,
+    ),
+  ])("%s finds %s", (query, setting) => {
+    expect(search(query).map(({ opens }) => opens)).toContainEqual(
+      expect.objectContaining({ setting }),
+    );
+  });
+
+  test("the domains are found before a provider is connected", () => {
+    const access = { ...ALL_OPEN, ssoProvider: false };
+    const setting = "settings.organization.sso.domains.title";
+    for (const query of ["domains", "verify domain"]) {
+      expect(
+        search(query, { access }).map(({ opens }) => opens),
+      ).toContainEqual({
+        type: "setting",
+        to: "/settings/organization/sso",
+        setting,
+      });
+    }
+    expect(
+      settingTitles({ pathname: "/settings/organization/sso", setting }),
+    ).toEqual([setting, "settings.organization.sso.overview.domainTitle"]);
   });
 
   test("ignores case and accents", () => {

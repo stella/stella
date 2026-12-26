@@ -3,9 +3,12 @@ import type { ReactElement, ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
 import { ChevronDownIcon, SearchIcon } from "@stll/ui/icons";
+import { InlineSkeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
-import { PendingText } from "@/components/pending-text";
+import { usePendingCache } from "@/components/pending-cache";
+import { PendingNamesScope, PendingText } from "@/components/pending-text";
+import { cachedManagementAccess } from "@/lib/organization/cached-permissions.logic";
 import { SETTINGS_ENTRY_ICONS } from "@/routes/_protected.settings/-components/settings-shell/settings-icons.logic";
 import { SETTINGS_MENU } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 import type { SettingsMenuEntry } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
@@ -102,31 +105,54 @@ const PENDING_MENU = SETTINGS_MENU.map(({ entries, id, labelKey }) => {
   };
 });
 
-/** The menu before the member is known: the rows its audience sees, at rest. */
-export const SettingsNavPending = ({ area }: { area: SettingsArea }) => (
-  <div className={SETTINGS_NAV_CLASS}>
-    {PENDING_MENU.filter(({ id }) => id === "you" || area === id).map(
-      ({ entries, id, labelKey }) => (
-        <div className={SETTINGS_NAV_SECTION_CLASS} key={id}>
-          <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
-            <PendingText barClassName="w-16" id={labelKey} />
-          </div>
-          {entries.map((entry) => {
-            const Icon = SETTINGS_ENTRY_ICONS[entry.to];
-            return (
-              <span className={SETTINGS_NAV_ITEM_CLASS} key={entry.to}>
-                <Icon className="size-4" />
-                <span>
-                  <PendingText barClassName="w-20" id={entry.labelKey} />
-                </span>
-              </span>
-            );
-          })}
-        </div>
-      ),
-    )}
-  </div>
-);
+/** Whether an area's names wait: an organization page's address may be opened
+ *  by a member who is about to be sent away from it. */
+const useNamesWithheld = (area: SettingsArea): boolean => {
+  const cache = usePendingCache();
+  return (
+    area === "organization" &&
+    (cache === null || !cachedManagementAccess(cache))
+  );
+};
+
+/** The menu before the member is known: the rows its audience sees, at rest.
+ *  The organization's stay nameless until the member is known to manage it. */
+export const SettingsNavPending = ({ area }: { area: SettingsArea }) => {
+  const organizationWithheld = useNamesWithheld("organization");
+  return (
+    <div className={SETTINGS_NAV_CLASS}>
+      {PENDING_MENU.filter(({ id }) => id === "you" || area === id).map(
+        ({ entries, id, labelKey }) => {
+          const withheld = id === "organization" && organizationWithheld;
+          return (
+            <PendingNamesScope key={id} withheld={withheld}>
+              <div className={SETTINGS_NAV_SECTION_CLASS}>
+                <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
+                  <PendingText barClassName="w-16" id={labelKey} />
+                </div>
+                {entries.map((entry) => {
+                  const Icon = SETTINGS_ENTRY_ICONS[entry.to];
+                  return (
+                    <span className={SETTINGS_NAV_ITEM_CLASS} key={entry.to}>
+                      {withheld ? (
+                        <InlineSkeleton className="size-4" />
+                      ) : (
+                        <Icon className="size-4" />
+                      )}
+                      <span>
+                        <PendingText barClassName="w-20" id={entry.labelKey} />
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </PendingNamesScope>
+          );
+        },
+      )}
+    </div>
+  );
+};
 
 /** The phone's menu button before the member is known. */
 export const SettingsPhoneMenuPending = () => (
@@ -196,9 +222,15 @@ export const SettingsPagePending = ({
    *  draws. Every page names it, so none draws the wrong navigation. */
   area: SettingsArea;
   children: ReactElement;
-}): ReactElement =>
-  use(SettingsChromeContext) ? (
-    children
-  ) : (
-    <SettingsShellPending area={area}>{children}</SettingsShellPending>
+}): ReactElement => {
+  const page = (
+    <PendingNamesScope withheld={useNamesWithheld(area)}>
+      {children}
+    </PendingNamesScope>
   );
+  return use(SettingsChromeContext) ? (
+    page
+  ) : (
+    <SettingsShellPending area={area}>{page}</SettingsShellPending>
+  );
+};

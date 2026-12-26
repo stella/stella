@@ -16,7 +16,8 @@ import {
  * picks it up after the redirect.
  */
 export const Route = createFileRoute("/_protected/settings/account/desktop")({
-  beforeLoad: () => redirectMovedSettings("/settings/account/desktop"),
+  beforeLoad: ({ location }) =>
+    redirectMovedSettings("/settings/account/desktop", location.search),
   // Named for the page the redirect leads to, so a cold load draws its
   // title, crumb and shape.
   head: () => ({

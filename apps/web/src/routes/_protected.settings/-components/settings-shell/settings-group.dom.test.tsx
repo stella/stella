@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
@@ -25,7 +26,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { MattersGroupPage, SecurityGroupPage } =
+const { AIGroupPage, MattersGroupPage, SecurityGroupPage } =
   await import("./settings-group.page");
 
 const user = {
@@ -164,6 +165,55 @@ test("a value that could not be read says so, never what it may be", async () =>
 });
 
 const SHAREPOINT_READ = "/v1/sharepoint/connection";
+
+const BUILT_IN_AI = {
+  available: true,
+  instanceProvisioned: true,
+  orgConfigured: false,
+  unavailableReason: null,
+  providerConfiguration: "allowed",
+  deferredServiceTierAvailable: false,
+  mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
+} as const satisfies OrganizationAIAvailability;
+
+test("whose models AI runs on is not named from an answer that failed to refresh", async () => {
+  const { aiAvailabilityOptions, aiConfigOptions } =
+    await import("@/lib/organization/ai-config-queries");
+  const organizationId = user.activeOrganizationId;
+  const availability = aiAvailabilityOptions({
+    organizationId,
+    userId: user.id,
+  }).queryKey;
+  const config = aiConfigOptions({ organizationId }).queryKey;
+  const MODELS = en.admin.modelsAndProviders;
+  const paths = {
+    "/v1/organization-settings/ai-availability": BUILT_IN_AI,
+    "/v1/organization-settings/ai-config": { configured: false },
+  };
+  for (const [failing, key] of [
+    ["/v1/organization-settings/ai-availability", availability],
+    ["/v1/organization-settings/ai-config", config],
+  ] as const) {
+    serve(paths);
+    const { client, row, view } = await renderGroup(AIGroupPage);
+    await waitFor(() =>
+      expect(row(MODELS)?.textContent).toBe(
+        `${MODELS}${en.catalogue.firstParty}`,
+      ),
+    );
+    serve({
+      ...paths,
+      [failing]: Response.json({ message: "Unavailable" }, { status: 503 }),
+    });
+    await act(async () => await client.invalidateQueries({ queryKey: key }));
+    await waitFor(() =>
+      expect(row(MODELS)?.textContent).toBe(`${MODELS}${en.common.loadFailed}`),
+    );
+    view.unmount();
+  }
+});
 
 test("SharePoint has no row where this deployment does not offer it", async () => {
   let asked = false;

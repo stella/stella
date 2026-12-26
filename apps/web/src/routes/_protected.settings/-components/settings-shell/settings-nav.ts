@@ -45,6 +45,8 @@ export type SettingsNavAccess = {
   localRuns: boolean;
   /** The released browser extension connects to this deployment. */
   browserExtension: boolean;
+  /** The organization may check citations. */
+  citationCheck: boolean;
   /** Chat's browser works on some websites, as far as is known. */
   browserSites: boolean;
   /** A sign-in provider is connected, as far as is known. */
@@ -240,10 +242,10 @@ const settingsFindable = (groups: readonly SettingsNavGroup[]): Findable[] => {
       },
     })),
     ...pages.flatMap(({ finds, to }) =>
-      finds.map(({ labelKey, names, words }): Findable => ({
+      finds.map(({ labelKey, names, shownAs, words = [] }): Findable => ({
         labelKey,
         names,
-        words,
+        words: shownAs === undefined ? words : [shownAs, ...words],
         answer: {
           id: `${to} ${labelKey}`,
           opens: { type: "setting", to, setting: labelKey },

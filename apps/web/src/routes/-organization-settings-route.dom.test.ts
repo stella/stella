@@ -12,7 +12,10 @@ import { createAppQueryClient } from "@/lib/react-query";
 import { parseRouteSearch, stringifyRouteSearch } from "@/route-search-params";
 import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
 import { MOVED_SETTINGS } from "@/routes/-moved-settings.logic";
-import { organizationSettingsDestination } from "@/routes/-organization-settings-route";
+import {
+  movedSettingsSearchSchema,
+  organizationSettingsDestination,
+} from "@/routes/-organization-settings-route";
 
 const EMPTY_SEARCH = {};
 /** The route fields this test reads or clears before navigating. */
@@ -131,6 +134,52 @@ test.each(Object.entries(MOVED_SETTINGS))(
     );
   },
 );
+
+// Whatever a page reads from its address, an old address of it hands over.
+const CARRIED =
+  "?q=alice&slug=krs&kind=mcp&setup=picker&step=2&connection=sso_abcd";
+
+test.each(Object.entries(MOVED_SETTINGS))(
+  "%s hands over what its page reads from the address",
+  async (address, moved) => {
+    const searchOnArrival = async (from: string) => {
+      const router = createTestRouter(`${from}${CARRIED}`);
+      await router.load();
+      expect(router.state.location.pathname).toBe(moved.to);
+      return router.state.matches.at(-1)?.search;
+    };
+    expect(await searchOnArrival(address)).toEqual(
+      await searchOnArrival(moved.to),
+    );
+  },
+);
+
+test("an old address hands over every field a page it leads to reads", () => {
+  const targets = new Set<string>(
+    Object.values(MOVED_SETTINGS).map(({ to }) => to),
+  );
+  const read = Object.values(createTestRouter("/admin").routesById)
+    .filter(({ fullPath }) => targets.has(fullPath))
+    .flatMap(({ options }) => {
+      const schema: unknown =
+        "validateSearch" in options ? options.validateSearch : undefined;
+      return typeof schema === "object" &&
+        schema !== null &&
+        "entries" in schema
+        ? Object.keys(schema.entries ?? {})
+        : [];
+    });
+  expect(read).toContain("slug");
+  expect(Object.keys(movedSettingsSearchSchema.entries)).toEqual(
+    expect.arrayContaining(read),
+  );
+});
+
+test("an old address of the tools opens the tool it names", async () => {
+  const router = createTestRouter("/settings/organization/catalogue?slug=krs");
+  await router.load();
+  expect(router.state.location.search).toEqual({ slug: "krs" });
+});
 
 test("legacy member search is forwarded with its matching section", () => {
   expect(

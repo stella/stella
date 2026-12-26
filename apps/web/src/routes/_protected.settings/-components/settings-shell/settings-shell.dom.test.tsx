@@ -50,6 +50,7 @@ const { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } =
 const { SettingsRow, SettingsSection } = await import("@stll/ui/settings");
 const { Tabs, TabsList, TabsPanel, TabsTab } = await import("@stll/ui/tabs");
 const { SettingsShell } = await import("./settings-shell");
+const { usePageFilter } = await import("./use-page-filter");
 
 const state = createTestState({ file: import.meta.path, config: env });
 
@@ -461,6 +462,50 @@ describe("an address that points at a setting", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(document.activeElement).toBe(row ?? null));
     expect(appRouter.state.location.hash).toBe("billing.vatRates.title");
+  });
+
+  test("clears what the page is filtered by, and leaves a later filter alone", async () => {
+    const title = en.settings.connections.mcpTitle;
+    const FilteredPage = () => {
+      const [filter, setFilter] = usePageFilter();
+      return (
+        <>
+          <input
+            aria-label="Filter"
+            dir="ltr"
+            onChange={({ target }) => setFilter(target.value)}
+            value={filter}
+          />
+          {filter === "" && <SettingsRow title={title} />}
+        </>
+      );
+    };
+    const { view } = await open(
+      "/settings/account/connections",
+      <FilteredPage />,
+    );
+    const typeFilter = (value: string) =>
+      fireEvent.change(view.getByLabelText("Filter"), { target: { value } });
+    const land = async () => {
+      const field = await searchFor(view, title);
+      field.focus();
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          view.container.querySelector("[data-slot=settings-row-title]"),
+        ),
+      );
+    };
+
+    typeFilter("drive");
+    expect(view.container.querySelector("[data-slot=settings-row-title]")).toBe(
+      null,
+    );
+    await land();
+    typeFilter("mail");
+    expect(view.getByLabelText("Filter")).toHaveProperty("value", "mail");
+    // The same setting again: the filter typed since goes as well.
+    await land();
   });
 
   test("opens the fold it is in", async () => {

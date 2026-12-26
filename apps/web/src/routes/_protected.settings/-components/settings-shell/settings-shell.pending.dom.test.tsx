@@ -21,6 +21,7 @@ const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { getWorkspacePrimaryNavItems, SIDEBAR_BELL } =
   await import("@/components/workspace-primary-nav");
 const {
+  SETTINGS_NAV_ITEM_CLASS,
   SETTINGS_NAV_SECTION_LABEL_CLASS,
   SettingsChromeScope,
   SettingsPagePending,
@@ -90,8 +91,24 @@ const withIntl = (node: ReactNode) => (
   </IntlProvider>
 );
 
+/** The menu's rows, and the search field over them. */
 const navRowCount = (container: HTMLElement) =>
-  container.querySelectorAll(".bg-muted\\/30 svg").length;
+  [
+    ...container.querySelectorAll(
+      ".bg-muted\\/30 span, .bg-muted\\/30 .lucide-search",
+    ),
+  ].filter(
+    (element) =>
+      element.matches(".lucide-search") ||
+      element.className === SETTINGS_NAV_ITEM_CLASS,
+  ).length;
+
+/** Under a member whose role is known to manage the organization. */
+const asManager = (node: ReactNode) => {
+  const client = new QueryClient();
+  client.setQueryData(rootKeys.role, "owner");
+  return <PendingCacheScope client={client}>{node}</PendingCacheScope>;
+};
 
 const ungatedRows = (id: (typeof SETTINGS_MENU)[number]["id"]) =>
   SETTINGS_MENU.filter((group) => group.id === id).flatMap(({ entries }) =>
@@ -136,9 +153,11 @@ describe("a settings page's pending view", () => {
   test("an organization page's chrome adds the organization's sections", () => {
     const view = testing.render(
       withIntl(
-        <SettingsPagePending area="organization">
-          <p data-testid="page" />
-        </SettingsPagePending>,
+        asManager(
+          <SettingsPagePending area="organization">
+            <p data-testid="page" />
+          </SettingsPagePending>,
+        ),
       ),
     );
     // The search and the account rows, then every organization row
@@ -291,9 +310,11 @@ describe("the organization forms' pending views", () => {
     test(`${name}: the real heading, and no loading line where content belongs`, () => {
       const view = testing.render(
         withIntl(
-          <SettingsChromeScope>
-            <View />
-          </SettingsChromeScope>,
+          asManager(
+            <SettingsChromeScope>
+              <View />
+            </SettingsChromeScope>,
+          ),
         ),
       );
       const heading = view.getByRole("heading", { level: 1 });
@@ -303,6 +324,38 @@ describe("the organization forms' pending views", () => {
       );
       // Inside the live shell: the page alone, no second navigation.
       expect(navRowCount(view.container)).toBe(0);
+    });
+
+    test(`${name}: names nothing of the organization until the role is known`, () => {
+      const pending = (role?: string) => {
+        const client = new QueryClient();
+        if (role !== undefined) {
+          client.setQueryData(rootKeys.role, role);
+        }
+        return withIntl(
+          <PendingCacheScope client={client}>
+            <View />
+          </PendingCacheScope>,
+        );
+      };
+      const account = testing.render(
+        withIntl(
+          <SettingsPagePending area="account">
+            <span />
+          </SettingsPagePending>,
+        ),
+      ).container.textContent;
+      expect(account).toContain(messages.common.profile);
+      for (const role of [undefined, "member"]) {
+        const view = testing.render(pending(role));
+        expect(view.container.textContent).toBe(account);
+        expect(navRowCount(view.container)).toBe(
+          UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
+        );
+      }
+      expect(testing.render(pending("owner")).container.textContent).toContain(
+        messages.settings.menu.yourFirm,
+      );
     });
 
     test(`${name}: drawn before intl, the organization's chrome and no text`, () => {
@@ -322,6 +375,7 @@ describe("the AI page's pending view and the organization's features", () => {
 
   const renderWithCache = (featureIds: readonly string[] | null) => {
     const client = new QueryClient();
+    client.setQueryData(rootKeys.role, "owner");
     client.setQueryData(rootKeys.session, {
       user: { id: "user-a" },
       session: { activeOrganizationId: "org-a" },

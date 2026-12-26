@@ -9,19 +9,13 @@ import {
 import { RowsPanel, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { PendingText } from "@/components/pending-text";
+import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
 
 /*
  * The memory panel's pieces in a pending phase (`MemoryPanel`): the tab
  * strip, the composer and the list, at the live panel's geometry. The list's
  * placeholder also stands in while a tab's list loads inside the live panel.
  */
-
-/** The panel's tabs in order, by label; "Mine" opens first. */
-export const MEMORY_TABS = [
-  { key: "mine", labelKey: "memory.tabs.mine" },
-  { key: "firm", labelKey: "memory.tabs.firm" },
-  { key: "matter", labelKey: "memory.tabs.matter" },
-] as const;
 
 /** A tab's content column under the strip. */
 export const MEMORY_TAB_CONTENT_CLASS =

@@ -30,7 +30,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { pendingReviews } from "@/routes/_protected.settings/-account.security.logic";
 import { landOnSetting } from "@/routes/_protected.settings/-components/settings-shell/setting-landing";
 import { SETTINGS_ENTRY_ICONS } from "@/routes/_protected.settings/-components/settings-shell/settings-icons.logic";
-import { settingAt } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
+import {
+  settingAt,
+  settingTitles,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 import type { SettingsAnswer } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
 import { activeSettingsEntry } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
 import { SettingsSearch } from "@/routes/_protected.settings/-components/settings-shell/settings-search";
@@ -47,6 +50,7 @@ import {
   SettingsPhoneMenuPending,
   SettingsShellLayout,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
+import { SettingLandingScope } from "@/routes/_protected.settings/-components/settings-shell/use-page-filter";
 import { useSettingsNav } from "@/routes/_protected.settings/-components/settings-shell/use-settings-nav";
 
 type SettingsShellProps = {
@@ -79,6 +83,8 @@ export const SettingsShell = ({ children }: SettingsShellProps) => {
     readSharepoint: false,
   });
   const active = activeSettingsEntry(groups, pathname);
+  const landing =
+    setting === undefined ? undefined : `${visit} ${repeats} ${setting}`;
   const endSearch = () => {
     setQuery("");
     setPhoneSearch("closed");
@@ -262,11 +268,13 @@ export const SettingsShell = ({ children }: SettingsShellProps) => {
           {roleView.type !== "pending" && <QueryViewFeedback view={roleView} />}
           {setting !== undefined && (
             <SettingLanding
-              key={`${visit} ${repeats} ${setting}`}
-              title={t(setting)}
+              key={landing}
+              titles={settingTitles({ pathname, setting }).map((key) => t(key))}
             />
           )}
-          <SettingsChromeScope>{children}</SettingsChromeScope>
+          <SettingLandingScope value={landing}>
+            <SettingsChromeScope>{children}</SettingsChromeScope>
+          </SettingLandingScope>
         </SettingsContent>
       </ScrollArea>
     </SettingsShellLayout>
@@ -274,11 +282,11 @@ export const SettingsShell = ({ children }: SettingsShellProps) => {
 };
 
 /** Lands on the setting the address points at. */
-const SettingLanding = ({ title }: { title: string }) => {
+const SettingLanding = ({ titles }: { titles: readonly string[] }) => {
   const ref = useRef<HTMLSpanElement>(null);
   useMountEffect(() => {
     const content = ref.current?.parentElement;
-    return content ? landOnSetting({ content, title }) : undefined;
+    return content ? landOnSetting({ content, titles }) : undefined;
   });
   return <span hidden ref={ref} />;
 };

@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
+
 /*
  * The one list of what the settings area holds. The menu, its search, the
  * breadcrumbs, the page titles and the grouped pages all read it, so a page
@@ -21,6 +23,7 @@ export type SettingsGate =
   | "billing"
   | "browserExtension"
   | "browserSites"
+  | "citationCheck"
   | "dataBoxes"
   | "deleteOrganization"
   | "localRuns"
@@ -46,6 +49,10 @@ export const SETTINGS_MENU = [
           { labelKey: "settings.organization.timeZone.title" },
           { labelKey: "settings.account.preferredName" },
           { labelKey: "settings.account.wordEditShortcut" },
+          {
+            labelKey: "settings.account.checkCitationsWhileWriting",
+            gate: "citationCheck",
+          },
           { labelKey: "settings.account.localePreferences" },
           { labelKey: "common.language" },
           {
@@ -67,7 +74,10 @@ export const SETTINGS_MENU = [
         type: "page",
         to: "/settings/account/notifications",
         labelKey: "notifications.title",
-        finds: [{ labelKey: "notifications.preferences.thisBrowser" }],
+        finds: [
+          { labelKey: "settings.account.chatNotifications" },
+          { labelKey: "notifications.preferences.thisBrowser" },
+        ],
       },
       {
         type: "page",
@@ -78,7 +88,10 @@ export const SETTINGS_MENU = [
           {
             labelKey: "settings.account.twoFactor.authenticatorApp",
             names: ["2FA", "MFA"],
-            words: ["settings.words.twoStep"],
+            words: [
+              "settings.organization.twoFactor.title",
+              "settings.words.twoStep",
+            ],
           },
           {
             labelKey: "settings.account.security.devicesTitle",
@@ -99,6 +112,7 @@ export const SETTINGS_MENU = [
         to: "/settings/account/connections",
         labelKey: "settings.connections.title",
         finds: [
+          { labelKey: "agentSetup.title" },
           { labelKey: "settings.connections.integrationsTitle" },
           { labelKey: "sharepoint.title", gate: "sharepoint" },
           { labelKey: "settings.connections.connectedAppsTitle" },
@@ -111,7 +125,7 @@ export const SETTINGS_MENU = [
             gate: "browserSites",
           },
           { labelKey: "settings.connections.mcpTitle" },
-          { labelKey: "settings.connections.cliTitle" },
+          { labelKey: "settings.connections.cliTitle", names: ["CLI"] },
           { labelKey: "settings.account.security.desktopApp" },
         ],
       },
@@ -120,11 +134,7 @@ export const SETTINGS_MENU = [
         to: "/settings/account/memory",
         labelKey: "memory.pageTitle",
         gate: "memory",
-        finds: [
-          { labelKey: "memory.useInAnswers" },
-          { labelKey: "memory.tabs.mine" },
-          { labelKey: "memory.tabs.firm" },
-        ],
+        finds: [{ labelKey: "memory.useInAnswers" }, ...MEMORY_TABS],
       },
     ],
   },
@@ -154,6 +164,7 @@ export const SETTINGS_MENU = [
             labelKey: "settings.organization.slug.title",
             words: ["settings.words.webAddress"],
           },
+          { labelKey: "admin.organizationId" },
           { labelKey: "admin.leaveOrganization" },
           { labelKey: "admin.deleteOrganization", gate: "deleteOrganization" },
         ],
@@ -202,6 +213,12 @@ export const SETTINGS_MENU = [
                 finds: [
                   {
                     labelKey: "settings.organization.sso.domains.title",
+                    // Its name until a provider is connected.
+                    shownAs: "settings.organization.sso.overview.domainTitle",
+                  },
+                  {
+                    labelKey:
+                      "settings.organization.sso.active.provisioningTitle",
                     gate: "ssoProvider",
                   },
                   {
@@ -299,7 +316,11 @@ export const SETTINGS_MENU = [
               {
                 to: "/settings/organization/anonymization",
                 labelKey: "settings.organization.anonymization.title",
-                finds: [],
+                finds: [
+                  {
+                    labelKey: "settings.organization.anonymization.listTitle",
+                  },
+                ],
               },
               {
                 to: "/settings/organization/dictation",
@@ -325,6 +346,8 @@ export const SETTINGS_MENU = [
                 to: "/settings/organization/matter-numbering",
                 labelKey: "settings.organization.matterNumbering",
                 finds: [
+                  { labelKey: "organization.matterNumber.pattern" },
+                  { labelKey: "organization.matterNumber.padding" },
                   { labelKey: "organization.matterNumber.showInTitle" },
                   {
                     labelKey: "organization.documentNaming.pattern",
@@ -400,6 +423,7 @@ export const SETTINGS_MENU = [
         words: [
           "settings.words.subscription",
           "settings.words.price",
+          "settings.words.prices",
           "settings.words.limit",
         ],
         gate: "usage",
@@ -439,6 +463,8 @@ export type SettingsLabelKey =
 export type SettingsFind = SettingsWords & {
   labelKey: SettingsLabelKey;
   gate?: SettingsGate;
+  /** Another name the page may show it by, found as well. */
+  shownAs?: SettingsShownAsKey;
 };
 
 /** What people look for in the settings that has no setting here: `line` is
@@ -504,8 +530,11 @@ type SettingsItem =
   | SettingsDetail
   | SettingsDetail["finds"][number];
 
+type SettingsShownAsKey = Extract<SettingsItem, { shownAs: string }>["shownAs"];
+
 /** Every word the list names a setting by, beside its own name. */
 export type SettingsWordKey =
+  | SettingsShownAsKey
   | Extract<SettingsItem, { words: readonly string[] }>["words"][number]
   | Elsewhere["words"][number];
 
@@ -559,16 +588,15 @@ export const settingsPlace = (
     : [parent.labelKey, page.labelKey];
 };
 
-const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsLabelKey[]> =
-  new Map(
-    SETTINGS_MENU.flatMap(({ entries }) => [...entries])
-      .flatMap((entry): { finds: readonly SettingsFind[]; to: string }[] =>
-        entry.type === "group"
-          ? entry.sections.flatMap(({ pages }) => [...pages])
-          : [entry],
-      )
-      .map(({ finds, to }) => [to, finds.map(({ labelKey }) => labelKey)]),
-  );
+const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
+  SETTINGS_MENU.flatMap(({ entries }) => [...entries])
+    .flatMap((entry): { finds: readonly SettingsFind[]; to: string }[] =>
+      entry.type === "group"
+        ? entry.sections.flatMap(({ pages }) => [...pages])
+        : [entry],
+    )
+    .map(({ finds, to }) => [to, finds]),
+);
 
 /** The setting an address points at (`#settings.account.beta`), if its page
  *  has it. */
@@ -579,7 +607,22 @@ export const settingAt = ({
   hash: string;
   pathname: string;
 }): SettingsLabelKey | undefined =>
-  SETTINGS_FINDS.get(pathname)?.find((labelKey) => labelKey === hash);
+  SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
+    ?.labelKey;
+
+/** Every name the page may show a setting by. */
+export const settingTitles = ({
+  pathname,
+  setting,
+}: {
+  pathname: string;
+  setting: SettingsLabelKey;
+}): readonly (SettingsLabelKey | SettingsShownAsKey)[] => {
+  const shownAs = SETTINGS_FINDS.get(pathname)?.find(
+    ({ labelKey }) => labelKey === setting,
+  )?.shownAs;
+  return shownAs === undefined ? [setting] : [setting, shownAs];
+};
 
 /** A grouped page's name and sections. */
 export const settingsGroup = (to: SettingsGroupPath): SettingsGroupEntry =>
