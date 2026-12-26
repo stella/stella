@@ -113,6 +113,7 @@ export const FAILURE_TAGS = [
   "CitationStorageFieldError",
   "CitationTextGateError",
   "ClaudeCliRequestError",
+  "ClaudeTaskKindNotKept",
   "ClaudeTextRestated",
   "ClientDocumentUnsupportedError",
   "CodexTerminalListError",

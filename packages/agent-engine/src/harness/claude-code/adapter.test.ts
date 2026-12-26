@@ -25,6 +25,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import { settledWithin } from "@stll/test-kit";
 
 import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
@@ -3947,7 +3948,7 @@ describe("Claude Code skill folders", () => {
   });
 });
 
-describe("Claude Code background commands after a turn", () => {
+describe("Claude Code background work after a turn", () => {
   const completedTurn = async (scenario: FakeScenarioName) => {
     const harness = harnessFor(scenario);
     const started = await harness.adapter.startTurn(
@@ -4098,7 +4099,160 @@ describe("Claude Code background commands after a turn", () => {
     );
   });
 
-  test("a sub-agent is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {
+  const kept = async (scenario: FakeScenarioName) => {
+    const completed = await completedTurn(scenario);
+    const live = await completed.turn.release();
+    if (live === null) {
+      throw new Error("The turn did not keep its process.");
+    }
+    return { ...completed, live };
+  };
+  const stopped = ({
+    controlRequests,
+  }: Pick<Awaited<ReturnType<typeof completedTurn>>, "controlRequests">) =>
+    controlRequests("stop_task").map(({ request }) => request?.["task_id"]);
+
+  /** The tasks of a kind that is not kept were reported, `count` of them. */
+  const expectNotKept = (count: number) => {
+    expect(backgroundErrors.splice(0)).toEqual(
+      Array.from({ length: count }, () =>
+        expect.objectContaining({ _tag: "ClaudeTaskKindNotKept" }),
+      ),
+    );
+  };
+
+  test("a sub-agent alone keeps the process, works on, and is stopped before the process ends", async () => {
+    const left = await kept("background_agent");
+    const { live, received, controlRequests } = left;
+    expect(live.backgroundTasks).toBe(1);
+    // Without this, an interrupt would end every sub-agent with the turn.
+    expect(received()[0]).toMatchObject({
+      request: { subtype: "initialize", perTaskStopAffordance: true },
+    });
+    await live.end();
+    // What the sub-agent wrote was no turn of the CLI's own.
+    expect(controlRequests("interrupt")).toEqual([]);
+    expect(stopped(left)).toEqual(["task-agent"]);
+    expect(live.backgroundTasks).toBe(0);
+  });
+
+  test("of two sub-agents, one that ends first leaves the other at work, which a refused permission does not hang", async () => {
+    const left = await kept("background_two_agents");
+    const { live, controlRequests, logPath } = left;
+    expect(live.backgroundTasks).toBe(2);
+    const counts: number[] = [];
+    live.watch((count) => {
+      counts.push(count);
+    });
+    await settledWithin(live.ended, {
+      description: "the process to end once both sub-agents did",
+      timeoutMs: 10_000,
+    });
+    expect(counts).toEqual([1, 0]);
+    // Only the turn the CLI opened itself, not what the sub-agents wrote.
+    expect(controlRequests("interrupt")).toHaveLength(1);
+    expect(stopped(left)).toEqual([]);
+    // An error is no approval, and the sub-agent got it.
+    expect(readFileSync(logPath, "utf-8")).toContain(
+      JSON.stringify({ decision: null }),
+    );
+  });
+
+  test("the next turn takes the process while the CLI's own turn about one sub-agent ends, and the other works on", async () => {
+    const left = await kept("background_agent_next_turn");
+    const { adapter, live, workspaceDir } = left;
+    await backgroundTasksReach(live, 1);
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+      }),
+    );
+    if (Result.isError(next)) {
+      throw next.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of next.value.events) {
+      events.push(event);
+    }
+    expect(terminal(events)).toMatchObject({ type: "turn.completed" });
+    const again = await next.value.release();
+    expect(again?.backgroundTasks).toBe(1);
+    expect(stopped(left)).toEqual([]);
+    await again?.end();
+    expect(stopped(left)).toEqual(["task-agent-b"]);
+  });
+
+  test("the process of a sub-agent that ended is held until its report is saved", async () => {
+    const { live, logPath } = await kept("background_agent_report_waits");
+    const counts: number[] = [];
+    live.watch((count) => {
+      counts.push(count);
+    });
+    await settledWithin(live.ended, {
+      description: "the process to end once the report was saved",
+      timeoutMs: 10_000,
+    });
+    expect(counts).toEqual([0]);
+    expect(readFileSync(logPath, "utf-8")).toContain(
+      JSON.stringify({ savedReport: true }),
+    );
+  });
+
+  test("a message sent as a sub-agent ends waits for the CLI's own turn about it", async () => {
+    const left = await kept("background_agent_report_then_turn");
+    const { adapter, live, startups, workspaceDir } = left;
+    await backgroundTasksReach(live, 0);
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+      }),
+    );
+    if (Result.isError(next)) {
+      throw next.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of next.value.events) {
+      events.push(event);
+    }
+    await next.value.dispose();
+    expect(terminal(events)).toMatchObject({ type: "turn.completed" });
+    expect(left.controlRequests("interrupt")).toHaveLength(1);
+    expect(startups()).toHaveLength(1);
+  });
+
+  test("Stop during a turn ends the sub-agent it left, which the interrupt spares", async () => {
+    const harness = harnessFor("background_agent_turn_interrupted");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir),
+    );
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const events: HarnessEvent[] = [];
+    let toolCalls = 0;
+    for await (const event of started.value.events) {
+      events.push(event);
+      // The sub-agent's own call is the first, the turn's command the second.
+      if (event.type === "tool.started" && ++toolCalls === 2) {
+        await started.value.interrupt();
+      }
+    }
+    expect(terminal(events)).toMatchObject({ type: "turn.interrupted" });
+    expect(await started.value.release()).toBeNull();
+    expect(stopped(harness)).toEqual(["task-agent"]);
+  });
+
+  test("a task of a kind that is not kept is stopped when a kept sub-agent starts one", async () => {
+    const left = await kept("background_agent_starts_other");
+    await settledWithin(left.live.ended, {
+      description: "the process to end once its tasks did",
+      timeoutMs: 10_000,
+    });
+    expect(stopped(left)).toEqual(["task-other"]);
+    expectNotKept(1);
+  });
+
+  test("a task of a kind that is not kept is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {
     const { turn, controlRequests } = await completedTurn(
       "background_own_turn",
     );
@@ -4107,17 +4261,19 @@ describe("Claude Code background commands after a turn", () => {
       throw new Error("The turn did not keep its process.");
     }
     expect(controlRequests("stop_task").map(({ request }) => request)).toEqual([
-      { subtype: "stop_task", task_id: "task-agent" },
+      { subtype: "stop_task", task_id: "task-other" },
     ]);
-    expect(live.backgroundTasks).toBe(2);
+    expect(live.backgroundTasks).toBe(3);
     // The CLI lists one command fewer only once it was interrupted.
-    await backgroundTasksReach(live, 1);
+    await backgroundTasksReach(live, 2);
     expect(controlRequests("interrupt")).toHaveLength(1);
     await live.end();
     expect(controlRequests("stop_task").map(({ request }) => request)).toEqual([
-      { subtype: "stop_task", task_id: "task-agent" },
+      { subtype: "stop_task", task_id: "task-other" },
       { subtype: "stop_task", task_id: "task-serve" },
+      { subtype: "stop_task", task_id: "task-agent" },
     ]);
+    expectNotKept(1);
   });
 
   test("the next turn waits for a turn the CLI opened itself to end, so its result is not the next turn's", async () => {
@@ -4150,17 +4306,18 @@ describe("Claude Code background commands after a turn", () => {
     await next.value.dispose();
   });
 
-  test("a sub-agent that cannot be stopped keeps nothing: the process and its work end", async () => {
+  test("a task of another kind that cannot be stopped keeps nothing: the process and its work end", async () => {
     const { turn, logPath } = await completedTurn(
-      "background_agent_unstoppable",
+      "background_other_unstoppable",
     );
     expect(await turn.release()).toBeNull();
     expect(readFileSync(logPath, "utf-8")).toContain(
       JSON.stringify({ stoppedTask: "task-serve" }),
     );
+    expectNotKept(1);
   });
 
-  test("a turn the CLI opens while its sub-agent stops is interrupted, and the next turn waits for it", async () => {
+  test("a turn the CLI opens while another task stops is interrupted, and the next turn waits for it", async () => {
     const { adapter, workspaceDir, turn } = await completedTurn(
       "background_own_turn_while_stopping",
     );
@@ -4183,6 +4340,7 @@ describe("Claude Code background commands after a turn", () => {
     expect(events.filter(({ type }) => type === "turn.failed")).toEqual([]);
     expect(terminal(events)).toMatchObject({ type: "turn.completed" });
     await next.value.dispose();
+    expectNotKept(1);
   });
 
   test("a kept process ends by itself once its last background command exits", async () => {
