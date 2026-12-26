@@ -5,7 +5,7 @@ base=${1:?expected a base revision or --all}
 paths=$(mktemp)
 trap 'rm -f "$paths"' EXIT
 if [[ $base == --all ]]; then
-  git ls-files -z >"$paths"
+  bun "$(dirname "$0")/tracked-sources.ts" >"$paths"
 else
   git diff --no-renames --name-only --diff-filter=AMT -z "$base" -- >"$paths"
 fi
