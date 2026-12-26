@@ -13,13 +13,41 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
+import {
+  waitForExternalState,
+  waitForFileContent,
+} from "@stll/property-testing/external-state";
 
 import { buildApiTestCommand } from "./api-test-command";
 import {
   testProcessBudgets,
   TestProcessSupervisor,
 } from "./test-process-supervisor";
+
+const CHILD_TIMEOUT_MS = 2000;
+const STOP_GRACE_MS = 150;
+
+/** Timers that run when the test says so, each known by its delay. */
+const createManualTimers = () => {
+  const pending = new Map<number, () => void>();
+  return {
+    schedule: (callback: () => void, delayMs: number) => {
+      if (pending.has(delayMs)) {
+        panic(`A timer of ${delayMs} ms is already pending`);
+      }
+      pending.set(delayMs, callback);
+      return () => {
+        pending.delete(delayMs);
+      };
+    },
+    fire: (delayMs: number) => {
+      const callback =
+        pending.get(delayMs) ?? panic(`No timer of ${delayMs} ms is pending`);
+      pending.delete(delayMs);
+      callback();
+    },
+  };
+};
 
 const createFixture = (
   options: Partial<ConstructorParameters<typeof TestProcessSupervisor>[0]> = {},
@@ -45,11 +73,12 @@ const createFixture = (
     onStderr: (text) => {
       stderr.push(text);
     },
-    childTimeoutMs: 2000,
+    childTimeoutMs: CHILD_TIMEOUT_MS,
     deadlineMs: 10_000,
-    stopGraceMs: 150,
+    stopGraceMs: STOP_GRACE_MS,
     ...options,
   });
+  const runs: Promise<unknown>[] = [];
   return {
     directory,
     progress,
@@ -58,8 +87,17 @@ const createFixture = (
     stderr,
     started: started.promise,
     supervisor,
-    cleanup: () => {
+    run: async (request: Parameters<typeof supervisor.run>[0]) => {
+      const pending = supervisor.run(request);
+      runs.push(pending);
+      return await pending;
+    },
+    cleanup: async () => {
+      // A failed test may leave a run behind; it writes to the directory until
+      // it settles. The stop also keeps one from starting its process.
+      supervisor.stop("The test ended");
       supervisor.kill();
+      await Promise.allSettled(runs);
       supervisor.dispose();
       rmSync(directory, { recursive: true, force: true });
     },
@@ -72,9 +110,20 @@ const readLogs = (directory: string) =>
     .map((file) => readFileSync(path.join(directory, file), "utf-8"))
     .join("");
 
+/** What the logs hold is also in the output and the tail of a diagnostic. */
+const waitForLogs = async (directory: string, texts: readonly string[]) =>
+  await waitForExternalState({
+    description: `the logs hold ${texts.join(" and ")}`,
+    read: () => {
+      const logs = readLogs(directory);
+      return texts.every((text) => logs.includes(text));
+    },
+  });
+
 for (const kind of ["batch", "snapshot"] as const) {
   test(`a hung ${kind} preserves progress and identity, fails once, and kills an uncooperative child`, async () => {
-    const fixture = createFixture();
+    const timers = createManualTimers();
+    const fixture = createFixture({ schedule: timers.schedule });
     const files =
       kind === "snapshot"
         ? ["scripts/build-pglite-snapshot.ts"]
@@ -89,7 +138,7 @@ for (const kind of ["batch", "snapshot"] as const) {
         setInterval(() => {}, 1000);
       `;
     try {
-      const pending = fixture.supervisor.run({
+      const pending = fixture.run({
         command: () => [process.execPath, "-e", child],
         cwd: fixture.directory,
         env: process.env,
@@ -115,6 +164,17 @@ for (const kind of ["batch", "snapshot"] as const) {
         expect(active).toContain(file);
       }
 
+      await waitForLogs(fixture.directory, [
+        "progress before hang",
+        "stderr before hang",
+      ]);
+      timers.fire(CHILD_TIMEOUT_MS);
+      await waitForFileContent({
+        description: "the child handles SIGTERM",
+        path: path.join(fixture.directory, "term.received"),
+        parse: (content) => (content === "yes" ? content : undefined),
+      });
+      timers.fire(STOP_GRACE_MS);
       const result = await pending;
       const pid = Number(
         readFileSync(path.join(fixture.directory, "child.pid"), "utf-8"),
@@ -153,7 +213,7 @@ for (const kind of ["batch", "snapshot"] as const) {
       expect(fixture.diagnostics).toHaveLength(1);
       expect(readFailure()).toBe(failure);
     } finally {
-      fixture.cleanup();
+      await fixture.cleanup();
     }
   }, 12_000);
 }
@@ -161,7 +221,7 @@ for (const kind of ["batch", "snapshot"] as const) {
 test("normal buffered children keep their output apart from startup progress", async () => {
   const fixture = createFixture();
   try {
-    const result = await fixture.supervisor.run({
+    const result = await fixture.run({
       command: () => [
         process.execPath,
         "-e",
@@ -192,7 +252,7 @@ test("normal buffered children keep their output apart from startup progress", a
     expect(registry.failure).toBeNull();
     expect(registry.processes).toEqual([]);
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 });
 
@@ -205,7 +265,7 @@ test("completed child success survives active registry persistence failure", asy
   });
   temporaryRegistryPath = path.join(fixture.directory, "active.json.tmp");
   try {
-    const result = await fixture.supervisor.run({
+    const result = await fixture.run({
       command: () => [process.execPath, "-e", 'console.log("complete")'],
       cwd: fixture.directory,
       env: process.env,
@@ -224,7 +284,7 @@ test("completed child success survives active registry persistence failure", asy
       "Could not persist active process registry",
     );
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 });
 
@@ -256,7 +316,7 @@ import { expect, test } from "bun:test";
         });
       `,
       );
-      const result = await fixture.supervisor.run({
+      const result = await fixture.run({
         command: (junitPath) => {
           junitPaths.push(junitPath);
           return buildApiTestCommand({
@@ -308,14 +368,14 @@ import { expect, test } from "bun:test";
     expect(registry.failure).toBeNull();
     expect(registry.processes).toEqual([]);
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 });
 
 test("stream mode forwards both streams and still persists raw output", async () => {
   const fixture = createFixture();
   try {
-    const result = await fixture.supervisor.run({
+    const result = await fixture.run({
       command: () => [
         process.execPath,
         "-e",
@@ -337,7 +397,7 @@ test("stream mode forwards both streams and still persists raw output", async ()
     expect(readLogs(fixture.directory)).toContain("live stdout\n");
     expect(readLogs(fixture.directory)).toContain("live stderr\n");
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 });
 
@@ -346,7 +406,7 @@ test("one child watchdog aborts every active lane and preserves both identities"
   try {
     const pending = [4, 7].map(
       async (lane) =>
-        await fixture.supervisor.run({
+        await fixture.run({
           command: () => [
             process.execPath,
             "-e",
@@ -389,7 +449,7 @@ test("one child watchdog aborts every active lane and preserves both identities"
       expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
     }
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 }, 12_000);
 
@@ -398,7 +458,7 @@ test("the runner deadline aborts active work and prevents the next child from st
   let launches = 0;
   try {
     const run = async () =>
-      await fixture.supervisor.run({
+      await fixture.run({
         command: () => {
           launches += 1;
           return [
@@ -425,7 +485,7 @@ test("the runner deadline aborts active work and prevents the next child from st
     expect(launches).toBe(1);
     expect(fixture.diagnostics).toHaveLength(1);
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 }, 12_000);
 
@@ -433,7 +493,7 @@ test("raw logs stay bounded while keeping the latest output for timeout diagnost
   const maxLogBytes = 4096;
   const fixture = createFixture({ maxLogBytes, tailBytes: 1024 });
   try {
-    const result = await fixture.supervisor.run({
+    const result = await fixture.run({
       command: () => [
         process.execPath,
         "-e",
@@ -468,7 +528,7 @@ test("raw logs stay bounded while keeping the latest output for timeout diagnost
     expect(fixture.diagnostics.join("")).toContain("latest progress marker");
     expect(fixture.diagnostics).toHaveLength(1);
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 }, 12_000);
 
@@ -481,7 +541,7 @@ test("a startup callback failure reaps the child before propagating the original
     },
   });
   try {
-    const pending = fixture.supervisor.run({
+    const pending = fixture.run({
       command: () => [process.execPath, "-e", "setInterval(() => {}, 1000);"],
       cwd: fixture.directory,
       env: process.env,
@@ -509,7 +569,7 @@ test("a startup callback failure reaps the child before propagating the original
     expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
     expect(fixture.diagnostics.join("")).toContain("startup-failure");
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 }, 12_000);
 
@@ -526,7 +586,7 @@ test("a missing log directory cannot prevent stopping and reaping the child", as
     },
   });
   try {
-    const pending = fixture.supervisor.run({
+    const pending = fixture.run({
       command: () => [
         process.execPath,
         "-e",
@@ -561,7 +621,7 @@ test("a missing log directory cannot prevent stopping and reaping the child", as
     expect(diagnostics).toContain("progress before disk failure");
     expect(diagnostics).toContain("Could not persist stopped process registry");
   } finally {
-    fixture.cleanup();
+    await fixture.cleanup();
   }
 }, 12_000);
 
@@ -589,7 +649,7 @@ posixTest(
     setInterval(() => { allocation[0] = allocation[0] === 1 ? 2 : 1; }, 1000);
   `;
     try {
-      const result = await fixture.supervisor.run({
+      const result = await fixture.run({
         command: () => [
           process.execPath,
           "-e",
@@ -635,7 +695,7 @@ posixTest(
         read: () => !alive(),
       });
     } finally {
-      fixture.cleanup();
+      await fixture.cleanup();
     }
   },
   15_000,
@@ -661,7 +721,7 @@ posixTest(
     setInterval(() => { allocation[0] = allocation[0] === 1 ? 2 : 1; }, 1000);
   `;
     try {
-      const result = await fixture.supervisor.run({
+      const result = await fixture.run({
         command: () => [
           "/bin/sh",
           "-c",
@@ -702,7 +762,7 @@ posixTest(
         read: () => !alive(),
       });
     } finally {
-      fixture.cleanup();
+      await fixture.cleanup();
     }
   },
   15_000,
@@ -711,11 +771,13 @@ posixTest(
 posixTest(
   "a hung child tree keeps output separate, terminates descendants once, and finalizes JUnit",
   async () => {
-    const fixture = createFixture();
+    // The grace never ends here: the whole tree must stop on SIGTERM.
+    const timers = createManualTimers();
+    const fixture = createFixture({ schedule: timers.schedule });
     const markerPath = path.join(fixture.directory, "descendant-term.received");
     let junitPath = "";
     try {
-      const result = await fixture.supervisor.run({
+      const pending = fixture.run({
         command: (pathForJUnit) => {
           junitPath = pathForJUnit;
           const descendant = `
@@ -752,6 +814,12 @@ posixTest(
         },
         mode: "buffered",
       });
+      await waitForLogs(fixture.directory, [
+        "parent progress before hang",
+        "descendant stderr before hang",
+      ]);
+      timers.fire(CHILD_TIMEOUT_MS);
+      const result = await pending;
       expect(result.exitCode).toBe(124);
       expect(result.output).toContain("parent progress before hang");
       expect(result.output).toContain("descendant stderr before hang");
@@ -772,7 +840,7 @@ posixTest(
         "descendant stderr before hang",
       );
     } finally {
-      fixture.cleanup();
+      await fixture.cleanup();
     }
   },
   10_000,
@@ -784,7 +852,7 @@ posixTest(
     const fixture = createFixture({ stopGraceMs: 8000, deadlineMs: 20_000 });
     const heartbeatPath = path.join(fixture.directory, "descendant.heartbeat");
     try {
-      const result = await fixture.supervisor.run({
+      const result = await fixture.run({
         command: () => [
           process.execPath,
           "-e",
@@ -859,7 +927,7 @@ posixTest(
         },
       });
     } finally {
-      fixture.cleanup();
+      await fixture.cleanup();
     }
   },
   10_000,
