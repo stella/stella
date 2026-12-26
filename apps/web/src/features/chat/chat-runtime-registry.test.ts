@@ -420,7 +420,7 @@ describe("the runtime a surface shows now", () => {
         const target = chatCloudRunTarget(sentAt);
         const runtime = acquireFor(
           queryClient,
-          waiting(target, `${sentAt} ${servedAt}`, questionId),
+          waiting(target, `${sentAt} ${servedAt ?? "none"}`, questionId),
           { ...context, getRunTarget: () => target },
         );
         recordBrowserTurnLevel(threadId, questionId, sentAt);
