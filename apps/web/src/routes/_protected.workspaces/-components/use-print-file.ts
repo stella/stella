@@ -29,7 +29,7 @@ export const usePrintFile = ({ fieldId, workspaceId }: UsePrintFileOptions) => {
     setIsPrinting(true);
     try {
       const data = await fetchPrintPdf({ workspaceId, fieldId });
-      printPdfBuffer(data);
+      await printPdfBuffer(data);
     } catch (error: unknown) {
       analytics.captureError(error, {
         fingerprintKey: "usePrintFile:failure",

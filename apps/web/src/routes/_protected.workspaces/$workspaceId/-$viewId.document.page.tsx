@@ -18,7 +18,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ZoomInIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -37,10 +36,7 @@ import {
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import { shouldUseDocxBrowserEditor } from "@/components/docx/docx-browser-editor.logic";
-import {
-  DocxEditorActionBar,
-  DocxEditorMenuRow,
-} from "@/components/docx/docx-editor-action-bar";
+import { DocxEditorActionBar } from "@/components/docx/docx-editor-action-bar";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
@@ -97,7 +93,6 @@ import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
-import { DocumentZoomControls } from "@/routes/_protected.workspaces/-components/document-zoom-controls";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -109,6 +104,7 @@ import {
 } from "./-$viewId.document.pending";
 import { DocumentFileActions } from "./-components/document/document-file-actions";
 import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
+import { DocxZoomMenuRow } from "./-components/document/docx-zoom-menu-row";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -954,12 +950,7 @@ function RouteComponentInner({
                 {/* The zoom is the route's, so it stays in this subtree and
                     is published into the hosted editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <DocxEditorMenuRow
-                    icon={<ZoomInIcon />}
-                    label={t("folio.adjustZoom")}
-                  >
-                    <DocumentZoomControls />
-                  </DocxEditorMenuRow>
+                  <DocxZoomMenuRow />
                 </DocxEditorActionBar>
               </VersionDropZone>
             );

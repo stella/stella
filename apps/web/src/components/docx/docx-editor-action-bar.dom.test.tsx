@@ -8,8 +8,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { DocxEditorMenuRow } = await import("./docx-editor-action-bar");
 const { EvidenceReferencesButton } = await import("./evidence-references");
+const { DocxZoomMenuRow } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/document/docx-zoom-menu-row");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const englishMessages = await loadLocaleMessages("en");
 
@@ -25,9 +26,7 @@ afterAll(async () => {
 test("the app's controls carry their names for the editor's menu", () => {
   render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-      <DocxEditorMenuRow icon={null} label="Adjust zoom">
-        <button aria-label={englishMessages.folio.adjustZoom} type="button" />
-      </DocxEditorMenuRow>
+      <DocxZoomMenuRow />
       <EvidenceReferencesButton
         canInsert
         hasReferences={false}
@@ -36,6 +35,8 @@ test("the app's controls carry their names for the editor's menu", () => {
     </IntlProvider>,
   );
   const row = screen.getByRole("group", { name: "Adjust zoom" });
+  // The zoom itself stands in the named line.
+  expect(row.querySelectorAll("button").length).toBeGreaterThan(1);
   const evidence = screen.getByRole("button", {
     name: "Insert evidence reference",
   });
