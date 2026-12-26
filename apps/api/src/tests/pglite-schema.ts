@@ -3355,7 +3355,7 @@ export const installPgliteCorpusProjectionIntentRetention = async (
 
 const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261226115806_case_law_reread_runs",
+  "20261226150816_case_law_reread_runs",
   "migration.sql",
 );
 
