@@ -19,11 +19,22 @@ export class DesktopRebuildPathsError extends Error {
   }
 }
 
+const readOwner = (rootDir: string): string => {
+  try {
+    return readFileSync(
+      path.join(rootDir, DESKTOP_REBUILD_PATHS_OWNER),
+      "utf-8",
+    );
+  } catch (error) {
+    throw new DesktopRebuildPathsError(
+      `cannot read ${DESKTOP_REBUILD_PATHS_OWNER}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+};
+
 /** The paths whose change makes a release build the desktop. */
 export const readDesktopRebuildPaths = (rootDir: string): readonly string[] => {
-  const block = REBUILD_PATHS_BLOCK.exec(
-    readFileSync(path.join(rootDir, DESKTOP_REBUILD_PATHS_OWNER), "utf-8"),
-  )?.at(1);
+  const block = REBUILD_PATHS_BLOCK.exec(readOwner(rootDir))?.at(1);
   const paths = (block ?? "")
     .split("\n")
     .flatMap((line) => QUOTED_PATH.exec(line)?.at(1) ?? []);

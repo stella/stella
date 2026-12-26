@@ -335,7 +335,14 @@ describe("the committed desktop support floor", () => {
     });
   });
 
-  test("cannot decide without the desktop rebuild paths", () => {
+  test.each([
+    {
+      message: "declares no rebuild_paths",
+      name: "names no paths",
+      script: "#!/usr/bin/env bash\n",
+    },
+    { message: "cannot read", name: "is missing", script: null },
+  ])("cannot decide when the rebuild script $name", ({ message, script }) => {
     const checkout = mkdtempSync(path.join(tmpdir(), "stella-support-floor-"));
     try {
       for (const file of [
@@ -349,10 +356,12 @@ describe("the committed desktop support floor", () => {
         mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true });
         copyFileSync(path.join(ROOT, file), path.join(checkout, file));
       }
-      writeFileSync(
-        path.join(checkout, "scripts/detect-desktop-release-changes.sh"),
-        "#!/usr/bin/env bash\n",
-      );
+      if (script !== null) {
+        writeFileSync(
+          path.join(checkout, "scripts/detect-desktop-release-changes.sh"),
+          script,
+        );
+      }
       const gate = Bun.spawnSync(
         [
           process.execPath,
@@ -360,7 +369,7 @@ describe("the committed desktop support floor", () => {
         ],
         { stderr: "pipe", stdout: "ignore" },
       );
-      expect(gate.stderr.toString()).toContain("declares no rebuild_paths");
+      expect(gate.stderr.toString()).toContain(message);
       expect(gate.exitCode).toBe(2);
     } finally {
       rmSync(checkout, { force: true, recursive: true });
