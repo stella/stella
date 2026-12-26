@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Public case-law reread run creation and prior-snapshot clearing have no tenant audit scope; erasure and withdrawal callers audit the removal."
+}

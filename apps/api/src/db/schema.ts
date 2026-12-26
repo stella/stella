@@ -9,6 +9,7 @@ export * from "./schema/backfill-state";
 export * from "./schema/case-law-replay";
 export * from "./schema/case-law-bulk-load";
 export * from "./schema/case-law-dropped-copies";
+export * from "./schema/case-law-reread";
 export * from "./schema/case-law-visibility-revision";
 export * from "./schema/eu-completion";
 export * from "./schema/system-audit";

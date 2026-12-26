@@ -3,6 +3,15 @@ import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { readableAuthorNames } from "@stll/api-contract/library-contributors";
+import type {
+  LibraryImportGroupProposal,
+  LibraryImportPlan,
+  LibraryImportPlannedPart,
+  LibraryImportSuggestedTarget,
+  LibraryImportWarning as LibraryImportPartWarning,
+  LibraryMetadataConfidence as MetadataConfidence,
+  LibraryMetadataSource as MetadataSource,
+} from "@stll/api-contract/library-import-plan";
 import { compareCodeUnit } from "@stll/collation";
 import { maxOf } from "@stll/collections";
 import { locateEuInstrumentReferences } from "@stll/legal-atlas/eu-provision-citations";
@@ -21,17 +30,6 @@ import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
 import type { MarkdownBook } from "@/api/lib/library/markdown-book";
 import { OPENING_TEXT_MAX_CHARS } from "@/api/lib/library/opening-text-length";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
-
-type MetadataSource =
-  | "docx_properties"
-  | "epub_opf"
-  | "pdf_info"
-  | "front_matter"
-  | "title_page"
-  | "citation_scan"
-  | "filename";
-
-type MetadataConfidence = "high" | "medium" | "low";
 
 type DerivedField<T> = {
   value: T;
@@ -64,69 +62,7 @@ export type DerivedLibraryFileMetadata = {
   commonStem: string;
 };
 
-type LibraryImportGroupingMode =
-  "one_book" | "separate_books" | "attach_existing_edition";
-
-type LibraryImportPartWarning =
-  | { kind: "duplicate_number"; number: number; message: string }
-  | { kind: "duplicate_file"; existingWorkTitle: string; message: string }
-  | { kind: "missing_number"; number: number; message: string };
-
-type LibraryImportPlannedPart = {
-  fileIndex: number;
-  logicalPartId: string;
-  ordinal: number;
-  filename: string;
-  partLabel: string;
-  volumeLabel: string | null;
-  sequenceNumber: number | null;
-  warnings: LibraryImportPartWarning[];
-};
-
-export type LibraryImportSuggestedTarget =
-  | { kind: "new_work" }
-  | {
-      kind: "new_edition";
-      workId: string;
-      workTitle: string;
-      reason: string;
-      confidence: MetadataConfidence;
-    }
-  | {
-      kind: "append_parts";
-      workId: string;
-      workTitle: string;
-      editionId: string;
-      editionLabel: string | null;
-      reason: string;
-      confidence: MetadataConfidence;
-    };
-
-type LibraryImportGroupProposal = {
-  groupId: string;
-  suggestedTitle: string;
-  titleSource: MetadataSource;
-  authors: string[];
-  /** Null when no file states one. */
-  editionLabel: string | null;
-  publicationYear: number | null;
-  publisher: string | null;
-  isbn: string | null;
-  language: string | null;
-  jurisdiction: string | null;
-  primaryActEli: string | null;
-  /** The day of the law the book says it describes. */
-  editorialCutoffDate: string | null;
-  suggestedTarget: LibraryImportSuggestedTarget;
-  parts: LibraryImportPlannedPart[];
-  warnings: LibraryImportPartWarning[];
-};
-
-export type LibraryImportPlan = {
-  recommendedMode: LibraryImportGroupingMode;
-  totalFiles: number;
-  groups: LibraryImportGroupProposal[];
-};
+type LibraryImportGroupingMode = LibraryImportPlan["recommendedMode"];
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
