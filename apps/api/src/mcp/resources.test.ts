@@ -74,6 +74,7 @@ const expectedUploadAppMeta = (): Record<string, unknown> => {
     ui: {
       csp: { connectDomains: [storageEndpoint.origin], resourceDomains: [] },
       prefersBorder: true,
+      availableDisplayModes: ["inline", "fullscreen"],
     },
   };
 };
@@ -696,6 +697,7 @@ describe("MCP resources", () => {
         ui: {
           csp: { connectDomains: [], resourceDomains: [] },
           prefersBorder: true,
+          availableDisplayModes: ["inline", "fullscreen"],
         },
       });
       expect(

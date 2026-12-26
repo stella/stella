@@ -3,7 +3,7 @@
 export const devices = Object.freeze({
   "Desktop Chrome": Object.freeze({
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.8195.19 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.8219.4 Safari/537.36",
     viewport: Object.freeze({ width: 1280, height: 720 } as const),
     deviceScaleFactor: 1,
     isMobile: false,
@@ -13,7 +13,7 @@ export const devices = Object.freeze({
   } as const),
   "Desktop Firefox": Object.freeze({
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0.1) Gecko/20100101 Firefox/162.0.1",
     viewport: Object.freeze({ width: 1280, height: 720 } as const),
     deviceScaleFactor: 1,
     isMobile: false,

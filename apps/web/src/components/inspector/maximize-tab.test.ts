@@ -1,13 +1,14 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { useNavigate } from "@tanstack/react-router";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { ChatTab } from "@/components/inspector/inspector-store-types";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { chatThreadOptions, nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { useThreadActiveSkillStore } from "@/features/chat/thread-active-skill-store";
-import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { readDraftMatters, useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 
 const navigate: ReturnType<typeof useNavigate> = async () => undefined;
 
@@ -56,6 +57,9 @@ const unsentThread = (): ChatThreadFetched => ({
 beforeEach(() => {
   useThreadActiveSkillStore.setState({ skills: {} });
 });
+afterEach(() => {
+  useChatDraftStore.setState({ draftMattersByThreadKey: {} });
+});
 
 describe("move a chat tab to the main view", () => {
   test("keeps the tab's skill for the thread it opens", () => {
@@ -101,6 +105,26 @@ describe("move a chat tab to the main view", () => {
       "m1",
     ]);
   });
+
+  test.each([
+    { waiting: "a refused message with other matters", held: ["m1"] },
+    { waiting: "nothing", held: null },
+  ])(
+    "the tab's matters stay with an unsent chat when $waiting waits",
+    ({ held }) => {
+      const threadKey = getChatThreadKey({
+        scope: "global",
+        threadId: chatTab().id,
+      });
+      const store = useChatDraftStore.getState();
+      if (held !== null) {
+        store.holdDraftMatters(threadKey, held);
+      }
+      moveToMain(chatTab({ contextMatterIds: ["m2"] }));
+
+      expect(readDraftMatters(threadKey)).toEqual(["m2"]);
+    },
+  );
 
   // The inspector tab still observes the thread when the move runs, and
   // the server knows nothing of an unsent chat's picked matters.
