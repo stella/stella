@@ -122,22 +122,8 @@ export const allocateMatterReference = async ({
       .orderBy(documentReferenceCounters.reference)
       .limit(MATTER_REFERENCE_BATCH_SIZE)
       .for("update");
-    // db-await-in-loop: Resolve all visible collisions in the current bounded page in one query.
-    const occupied = await tx
-      .select({ reference: workspaces.reference })
-      .from(workspaces)
-      .where(
-        and(
-          eq(workspaces.organizationId, organizationId),
-          inArray(
-            workspaces.reference,
-            batch.map((candidate) => candidate.reference),
-          ),
-        ),
-      );
-    const unavailable = new Set(
-      [...ledger, ...occupied].map(({ reference }) => reference),
-    );
+    const unavailable = new Set(ledger.map(({ reference }) => reference));
+    let checkedVisible = false;
     // The visible list is only an optimization. The organization-wide unique
     // constraint also covers concurrent inserts and matters outside this scope.
     for (const candidate of batch) {
@@ -164,6 +150,27 @@ export const allocateMatterReference = async ({
         )
       ) {
         abortTransaction(insert.error);
+      }
+      // Only a collision warrants reading visible references. Skip all other
+      // occupied candidates in this page without paying for a read on every creation.
+      if (!checkedVisible) {
+        checkedVisible = true;
+        // db-await-in-loop: Resolve all visible collisions in the current bounded page in one query.
+        const occupied = await tx
+          .select({ reference: workspaces.reference })
+          .from(workspaces)
+          .where(
+            and(
+              eq(workspaces.organizationId, organizationId),
+              inArray(
+                workspaces.reference,
+                batch.map((item) => item.reference),
+              ),
+            ),
+          );
+        for (const row of occupied) {
+          unavailable.add(row.reference);
+        }
       }
     }
     if (selected !== undefined) {
