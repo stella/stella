@@ -323,6 +323,7 @@ const mentionOnDocument = async (entityId: SafeId<"entity">) => {
             entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
             entityId,
             workspaceId: ids.wsA2,
+            commentId: null,
           },
         ],
         testTransaction(raw),

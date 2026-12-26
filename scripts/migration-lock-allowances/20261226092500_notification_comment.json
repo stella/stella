@@ -1,0 +1,4 @@
+{
+  "add-column": "A nullable column without a default changes only the catalog of the notifications table and rewrites no row. The migration has a one-second lock timeout and a five-second statement timeout.",
+  "add-foreign-key": "The NOT VALID foreign key checks new writes only and scans no stored notification. It takes a SHARE ROW EXCLUSIVE lock on comments and notifications, held until the short catalog-only migration commits; the one-second lock timeout bounds the wait to acquire it."
+}

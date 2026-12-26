@@ -6,12 +6,14 @@ import {
 } from "@stll/api-contract/notifications";
 import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
 
+import { comments } from "./comments";
 import {
   jsonb,
   notificationPolicies,
   organization,
   pUuid,
   safeOrganizationId,
+  safeUuid,
   safeWorkspaceId,
   sql,
   timestamptz,
@@ -72,6 +74,13 @@ export const notifications = p.pgTable(
     metadata: jsonb().$type<NotificationMetadataValue>().notNull(),
     entityType: p.text("entity_type", { enum: NOTIFICATION_ENTITY_TYPES }),
     entityId: p.text("entity_id"),
+    /**
+     * The comment it tells of, wherever that comment sits; deleted with it.
+     * NULL when it is about no comment, or was filed before this was recorded.
+     */
+    commentId: safeUuid<"comment">("comment_id").references(() => comments.id, {
+      onDelete: "cascade",
+    }),
     idempotencyKey: p.text("idempotency_key").notNull(),
     /**
      * Whether the row shows in its recipient's inbox. False when they turned
@@ -97,6 +106,11 @@ export const notifications = p.pgTable(
       .index("notifications_user_org_unread_idx")
       .on(table.userId, table.organizationId)
       .where(sql`${table.readAt} IS NULL`),
+    // Finds what goes when a comment is deleted.
+    p
+      .index("notifications_comment_idx")
+      .on(table.commentId)
+      .where(sql`${table.commentId} IS NOT NULL`),
     p.check(
       "notifications_kind_check",
       sql`${table.kind} in (${sql.join(NOTIFICATION_KIND_SQL_VALUES, sql`, `)})`,

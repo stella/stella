@@ -2269,6 +2269,11 @@ const SEEDS = {
     "notifications_kind_check",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
   ),
+  notifications_comment_id_comments_id_fkey: noRowSeed(
+    "notifications",
+    "notifications_comment_id_comments_id_fkey",
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+  ),
   notifications_entity_type_check: noRowSeed(
     "notifications",
     "notifications_entity_type_check",
