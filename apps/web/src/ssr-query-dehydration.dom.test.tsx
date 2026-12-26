@@ -1,5 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { AnyRoute } from "@tanstack/react-router";
+import { panic } from "better-result";
+import { plugin } from "bun";
 import { afterAll, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -153,10 +155,8 @@ test("a read the server gave up on does not reach the browser as an untyped erro
 });
 
 test("router hydration keeps the server catalogue until client presentation applies the account and legacy cleanup", async () => {
-  const {
-    loadClientDocumentPresentation,
-    restoreHydratedDocumentPresentation,
-  } = await import("@/i18n/document-presentation");
+  const { loadClientDocumentPresentation } =
+    await import("@/i18n/document-presentation");
   const { selectLoadedLang, selectRenderedMessages, useI18nStore } =
     await import("@/i18n/i18n-store");
   const { seedLegacyBrowserStorage } =
@@ -187,17 +187,27 @@ test("router hydration keeps the server catalogue until client presentation appl
     return root.addChildren([index]);
   };
   const hydrationLocale = "en";
+  const painted = {
+    ...defaultPresentationPrefs,
+    theme: "dark" as const,
+    audienceHint: "member" as const,
+  };
   const server = createRouter({
     routeTree: createPresentationTree(),
     history: createMemoryHistory({ initialEntries: ["/"] }),
     isServer: true,
     dehydrate: async () => ({
       locale: hydrationLocale,
-      prefs: defaultPresentationPrefs,
+      prefs: painted,
     }),
   });
-  attachRouterServerSsrUtils({ router: server, manifest: undefined });
   const queryClient = createAppQueryClient();
+  setupRouterSsrQueryIntegration({
+    router: server,
+    queryClient,
+    wrapQueryClient: false,
+  });
+  attachRouterServerSsrUtils({ router: server, manifest: undefined });
   try {
     await server.load();
     await server.serverSsr?.dehydrate({
@@ -233,13 +243,27 @@ test("router hydration keeps the server catalogue until client presentation appl
       legacyKey,
       JSON.stringify({ state: { lang: "cs" } }),
     );
+    plugin({
+      name: "vite-worker-url",
+      setup(build) {
+        build.onLoad({ filter: /\?worker&url$/u }, () => ({
+          contents: 'export default "/worker.js";',
+          loader: "js",
+        }));
+      },
+    });
+    const { getRouter } = await import("./router");
+    const app = getRouter();
     const client = createRouter({
       routeTree: createPresentationTree(),
       history: createMemoryHistory({ initialEntries: ["/"] }),
       isServer: false,
-      hydrate: restoreHydratedDocumentPresentation,
+      hydrate:
+        app.options.hydrate ??
+        panic("The application must hydrate its server snapshot"),
     });
     await hydrate(client);
+    expect(app.options.context.presentationPrefs).toEqual(painted);
     const { initializeBrowserPresentationPrefs } =
       await import("@/lib/account/presentation-prefs/provider");
     const { createTestPresentationPrefsSync } =

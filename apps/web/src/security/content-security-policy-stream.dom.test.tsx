@@ -82,6 +82,17 @@ Object.assign(import.meta.env, {
 // Remove them before creating the router so the real render runs as SSR.
 const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
 GlobalRegistrator.register();
+const {
+  PRESENTATION_PREFS_COOKIE,
+  defaultPresentationPrefs,
+  serializePresentationPrefs,
+} = await import("../lib/account/presentation-prefs/preferences");
+const memberPrefs = serializePresentationPrefs({
+  ...defaultPresentationPrefs,
+  visitorLocale: "cs",
+  theme: "dark",
+  audienceHint: "member",
+});
 const { getRouter } = await import("../router");
 const { hashKey } = await import("@tanstack/react-query");
 const { sessionOptions } = await import("../lib/auth-query-options");
@@ -371,7 +382,11 @@ for (const [pathname, shared] of [
     const request = new Request(`https://stella.test${pathname}`, {
       headers: {
         accept: "text/html",
-        ...(shared ? {} : { cookie: "session=fixture" }),
+        ...(shared
+          ? {}
+          : {
+              cookie: `session=fixture; ${PRESENTATION_PREFS_COOKIE}=${encodeURIComponent(memberPrefs)}`,
+            }),
       },
     });
     const errors: unknown[] = [];
@@ -430,9 +445,12 @@ for (const [pathname, shared] of [
     expect(errors).toEqual([]);
     if (shared) {
       expect(sessionReads).toEqual([]);
+      expect(html).toMatch(/<html[^>]+lang="[^"]+"/u);
+      expect(html).toMatch(/<html[^>]+data-theme="[^"]+"/u);
+    } else {
+      expect(html).toMatch(/<html[^>]+lang="cs"/u);
+      expect(html).toMatch(/<html[^>]+data-theme="dark"/u);
     }
-    expect(html).toMatch(/<html[^>]+lang="[^"]+"/u);
-    expect(html).toMatch(/<html[^>]+data-theme="[^"]+"/u);
     expect(html).not.toContain("tsr-scroll-restoration");
     expect(html).toContain("/prepaint-init.js");
     expect(html).toContain("$_TSR.router=");

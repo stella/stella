@@ -1056,38 +1056,6 @@ describe("public law sitemap", () => {
     expect(staticXml).not.toContain("/law");
   });
 
-  // Restoring the snapshot is run in ssr-query-dehydration.dom.test.tsx, and
-  // the account's presentation after it in
-  // client-document-presentation-boot.dom.test.tsx, each with a router of its
-  // own.
-  test("the app's own router and root use the presentation the server painted", async () => {
-    const [source, root] = await Promise.all([
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the app's own router hydrating a member page in the theme and language the server painted
-      readSource("apps/web/src/router.tsx"),
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the app's own router hydrating a member page in the theme and language the server painted
-      readSource("apps/web/src/routes/__root.tsx"),
-    ]);
-
-    expect(source).toContain(
-      "documentPresentationSnapshot(readRequestPresentationPrefs())",
-    );
-    expect(source).toContain(
-      "await restoreHydratedDocumentPresentation(snapshot);",
-    );
-    expect(source).toContain(
-      "router.options.context.presentationPrefs = snapshot.prefs;",
-    );
-    const rootComponent = root.slice(
-      root.indexOf("function RootComponent"),
-      root.indexOf("function RootDocument"),
-    );
-    const rootDocument = root.slice(root.indexOf("function RootDocument"));
-    expect(rootComponent).toContain(
-      "<ClientDocumentPresentationBoot queryClient={queryClient} />",
-    );
-    expect(rootDocument).not.toContain("ClientDocumentPresentationBoot");
-  });
-
   test("case-law AI mode requires an explicit authenticated availability gate", () => {
     // Bound to the component's own props rather than to its source text: a
     // renamed member, a boolean flag in place of the union, or the gate moved
