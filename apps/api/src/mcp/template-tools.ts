@@ -415,13 +415,13 @@ const previewTemplateConditionsArgsSchema = nullAsAbsent(
 const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Ask what current values decide without filling. Returns every AI " +
-    'condition with `path`, `label`, and either `state: "decided"`, its ' +
-    "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
+    "Ask what current values decide without filling. Returns each AI " +
+    'condition\'s `path`, `label` and either `state: "decided"`, ' +
+    "`value`, `decidedBy` (`user`, `decision_model`, `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
-    "(`failed`, `refusal`, or `at_generation`: the fill decides it). The " +
-    "decision model uses the generative model when it cannot settle a " +
-    "question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
+    "(`failed`, `refusal`, `at_generation`: the fill decides). The " +
+    "generative model answers what the decision model cannot. " +
+    "Consumes AI usage. Booleans in `values` win. Writes nothing.",
   inputSchema: previewTemplateConditionsArgsSchema,
   annotations: {
     title: "Preview template conditions",
