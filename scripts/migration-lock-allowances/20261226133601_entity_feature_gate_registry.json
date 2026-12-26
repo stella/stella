@@ -1,4 +1,4 @@
 {
   "add-constraint": "Both feature gate CHECKs are already on the notification_mutes table created empty by the previous migration, so the guarded statements add nothing. Acquisition is bounded by 2s lock_timeout.",
-  "create-trigger": "The gate triggers on the new notification_mutes table and the statement-level gate propagation triggers are catalog-only creations that read no rows; SHARE ROW EXCLUSIVE is held only for the statement, under 2s lock_timeout."
+  "create-trigger": "The two gate triggers on the new, empty notification_mutes table are catalog-only creations that read no rows; SHARE ROW EXCLUSIVE is held only for the statement, under 2s lock_timeout."
 }
