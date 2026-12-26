@@ -169,6 +169,11 @@ type UpdateContactVars = {
   read: ContactDetail;
 } & ContactUpdate;
 
+type SendContactUpdateVars = Pick<
+  UpdateContactVars,
+  "organizationId" | "contactId"
+> & { body: ContactUpdate & { expectedUpdatedAt: string } };
+
 const CONTACT_UPDATE_KEY = [...contactsKeys.all, "update"] as const;
 
 // A detail row may remount before the POST or its authoritative detail
@@ -222,6 +227,34 @@ export const useUpdateContact = ({
     queryClient,
     scope: { type: "organization" },
     mutationFn: async ({
+      organizationId,
+      contactId,
+      body,
+    }: SendContactUpdateVars) => {
+      const saved = await invokeCapability("contacts.update", async (request) =>
+        unwrapApiResponse(
+          await api.contacts({ contactId }).post(body, request),
+        ),
+      );
+      // A contact nobody has open is not read again, and the next save
+      // still needs the version this one left.
+      queryClient.setQueryData(
+        contactOptions(organizationId, contactId).queryKey,
+        (held) =>
+          held?.updatedAt === body.expectedUpdatedAt
+            ? { ...held, updatedAt: saved.updatedAt }
+            : held,
+      );
+      return saved;
+    },
+  });
+
+  return useMutation({
+    mutationKey: CONTACT_UPDATE_KEY,
+    // One save of a contact at a time, so each is sent against the version the
+    // one before it left.
+    scope: { id: `contact-update:${scopedContactId}` },
+    mutationFn: async ({
       contactId,
       organizationId,
       read,
@@ -234,33 +267,10 @@ export const useUpdateContact = ({
         newest: queryClient.getQueryData(options.queryKey) ?? read,
         readAgain: async () =>
           await queryClient.query({ ...options, staleTime: 0 }),
-        send: async (body) => {
-          const saved = await invokeCapability(
-            "contacts.update",
-            async (request) =>
-              unwrapApiResponse(
-                await api.contacts({ contactId }).post(body, request),
-              ),
-          );
-          // A contact nobody has open is not read again, and the next save
-          // still needs the version this one left.
-          queryClient.setQueryData(options.queryKey, (held) =>
-            held?.updatedAt === body.expectedUpdatedAt
-              ? { ...held, updatedAt: saved.updatedAt }
-              : held,
-          );
-          return saved;
-        },
+        send: async (body) =>
+          await updateContact({ organizationId, contactId, body }),
       });
     },
-  });
-
-  return useMutation({
-    mutationKey: CONTACT_UPDATE_KEY,
-    // One save of a contact at a time, so each is sent against the version the
-    // one before it left.
-    scope: { id: `contact-update:${scopedContactId}` },
-    mutationFn: updateContact,
     onSuccess: async (_data, vars) => {
       // Mutation callbacks outlive page observers. Use the submitted scope even
       // when the route has moved to another contact or organization meanwhile.
