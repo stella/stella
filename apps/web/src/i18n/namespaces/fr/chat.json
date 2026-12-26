@@ -53,7 +53,8 @@
     "rewriting": "Reformulation du texte…"
   },
   "aiDisclosure": {
-    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi."
+    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi.",
+    "title": "Rédigé par l’IA"
   },
   "capabilityActions": {
     "aiMissing": "L’IA n’est pas configurée.",
@@ -398,6 +399,8 @@
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationMicrophoneEnded": "Le micro s’est arrêté. Ce qui a été enregistré jusqu’ici est en cours de transcription.",
+    "dictationMicrophoneMuted": "Le micro est coupé. Réactivez-le pour continuer à dicter.",
     "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
@@ -456,8 +459,7 @@
         "powerpoint": "Présentation",
         "text": "Fichier texte",
         "word": "Document Word"
-      },
-      "showLess": "Afficher moins"
+      }
     },
     "generatedView": "Vue générée",
     "generatedViewDrill": "Recherche les décisions avec le filtre de juridiction {court} pour l’année {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
       "backgroundTasks": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
       "heldByMember": "File d’attente en pause.",
       "heldComputerAway": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+      "heldComputerAwayExpired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
       "heldSendRefused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
       "heldTurnFailed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
       "heldTurnInterrupted": "File d’attente en pause : la dernière réponse a été interrompue. Reprenez pour envoyer le message suivant.",
       "heldUsageLimit": "File d’attente en pause : votre limite d’utilisation est atteinte. Reprenez une fois qu’elle sera réinitialisée.",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "pause": "Mettre la file en pause",
       "replaceDescription": "Cette conversation attend votre réponse. Envoyer ce message maintenant annule la question ou l’approbation qu’elle attend.",
       "replaceTitle": "Envoyer ce message maintenant ?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Utilisez vos propres clés d’API de recherche web pour que l’IA puisse, dans les conversations, chercher sur le web et lire des pages avec votre propre compte fournisseur. Sans elles, elle utilise les clés partagées de la plateforme lorsqu’elles sont disponibles. La lecture de pages fonctionne sans clé ; ajoutez-en une pour relever les limites de débit.",
-      "fetchTitle": "Clé du lecteur de pages (Jina)",
-      "platformFallback": "La clé partagée de la plateforme est utilisée. Ajoutez la vôtre pour utiliser votre propre compte et quota auprès du fournisseur.",
-      "searchTitle": "Clé du fournisseur de recherche (Tavily)",
-      "title": "Clés de recherche web"
+      "fetchDescription": "Lit des pages web pour les conversations. Fonctionne sans clé ; la vôtre relève les limites.",
+      "searchDescription": "Recherche sur le web pour les conversations."
     }
   }
 }

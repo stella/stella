@@ -252,6 +252,7 @@
     "showVersionList": "Show version history",
     "uploadDate": "Upload date",
     "uploadNewVersion": "Upload new version",
+    "uploadedAs": "Uploaded as {name}",
     "uploadedBy": "Uploaded by",
     "versionHistory": "Version history",
     "viewVersionHistory": "Show details & history",
@@ -343,7 +344,6 @@
         "assignedOnly": "Only the people assigned to this matter can open it."
       },
       "description": "Everyone who can open this matter will be able to read the files here, even people SharePoint does not let open them.",
-      "more": "and {count, plural, one {# other person} other {# other people}}",
       "readers": "Besides you:",
       "title": "Who will be able to read these files?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Reviewer"
     },
     "assignees": "Collaborators",
+    "commentDeleteFailed": "The comment was not deleted. Try again.",
+    "commentSaveFailed": "The comment was not saved. Your text is still here. Try again.",
+    "commentsLoadFailed": "Comments didn't load.",
     "completeWork": "Complete work",
     "deadlines": "Deadlines",
     "delegationReason": "Reason for change",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Hard deadline overdue",
     "linkEntity": "Link item",
     "linkedEntities": "Linked items",
+    "markDone": "Mark as done",
     "myTasksTitle": "My tasks",
     "myWorkTitle": "My work",
     "newDeadline": "New deadline",
@@ -569,6 +573,7 @@
     "noActivity": "No activity yet",
     "noAssignees": "No collaborators",
     "noLinks": "No linked items",
+    "noPersonByName": "No one by that name",
     "noSubtasks": "No subtasks",
     "noTasksAssigned": "No tasks assigned to you",
     "noWorkInQueue": "No work in this queue",
@@ -577,6 +582,7 @@
     "overdue": "Overdue",
     "overdueDueDate": "<status>Overdue</status> · {date}",
     "owner": "Handled by",
+    "peopleLoadFailed": "The list of people didn't load.",
     "priority": "Priority",
     "priorityValues": {
       "high": "High",
@@ -688,7 +694,9 @@
       "operation": "Operation",
       "rootFolder": "(Root folder)",
       "sourceChanged": "The item changed while it was being moved. Try again.",
+      "sourceFolderHoldsListItems": "This folder contains items that belong to a list. Take them out of the folder, then move it again.",
       "sourceInUse": "The item is currently in use. Finish processing, editing, collaboration, or signing, then try again.",
+      "sourceListItem": "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
       "sourceReferenced": "This item is linked to time entries or expenses and cannot be moved.",
       "sourceVersionLimit": "This item has too many versions or field values to move.",
       "targetFolder": "Target folder (optional)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, one {# file} other {# files}}",
       "matchingFileCount": "{count, plural, one {# matching file} other {# matching files}}",
       "moveToRoot": "Drop here to move to root level",
-      "newSubfolder": "New subfolder",
-      "noFilesYet": "No files yet"
+      "newSubfolder": "New subfolder"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Organize files",
       "actionSelected": "Organize selected ({count, number})",
-      "aiUnavailable": "AI suggestions could not be generated. Check AI configuration and try again.",
       "apply": "Apply changes",
       "applying": "Reorganizing files…",
       "collapseFolder": "Collapse folder",
@@ -1101,6 +1107,7 @@
         "title": "What do you want to keep track of?"
       }
     },
+    "matterActions": "Matter actions",
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Adding the member…",
       "alreadyOnMatter": "Already on this matter",
       "noMembersFound": "No members found",
+      "noOneLeftToAdd": "There is no one else in your organization to add.",
       "removeMemberConfirm": "Remove this member from the matter?",
       "selectMemberToAdd": "Select a member to add."
     },
@@ -1176,9 +1184,7 @@
           "team": "Matter team"
         },
         "list": {
-          "actor": "Actor",
-          "dateTime": "Date and time",
-          "provenance": "Origin"
+          "actor": "Actor"
         },
         "loading": "Loading…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Ask about this matter",
       "matterDetails": "Matter details",
       "membersCount": "{count, plural, one {# member} other {# members}}",
-      "nextDeadline": "Next deadline",
+      "noRecentDocuments": "No document has changed lately",
       "noUpcomingTasks": "No upcoming tasks",
-      "openTasks": "Open agenda",
       "recentActivity": "Recent activity",
+      "runningWorkflows": "{count, plural, one {# workflow running} other {# workflows running}}",
       "timeAndTeam": "Time & Team",
       "timeThisWeek": "Time this week",
-      "totalDocuments": "Total documents",
       "totalItems": "Items",
       "totalThisWeek": "Total this week",
       "upcomingTasks": "Upcoming agenda"

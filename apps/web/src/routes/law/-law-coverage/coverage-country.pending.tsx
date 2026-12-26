@@ -1,6 +1,7 @@
 import type { ComponentProps, PropsWithChildren, ReactNode, Ref } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
@@ -126,13 +127,6 @@ export const SourcesTableHeadFace = ({
   </TableHeader>
 );
 
-/** The completeness column's label, with or without its explanation. */
-export const CompletenessLabel = ({ children }: PropsWithChildren) => (
-  <span className="font-medium underline decoration-dotted underline-offset-4">
-    {children}
-  </span>
-);
-
 const PENDING_SOURCE_ROWS = 4;
 
 export const CoverageCountryPending = () => (
@@ -142,9 +136,9 @@ export const CoverageCountryPending = () => (
         <ButtonFace size="icon" variant="ghost">
           <ChevronRightIcon aria-hidden="true" className="rotate-90" />
         </ButtonFace>
-        <h2 className="text-base font-semibold">
+        <Heading level={2} variant="section">
           <FaceLabelPending className="w-24" />
-        </h2>
+        </Heading>
         <Skeleton className="h-5 w-20 rounded-full" />
       </>
     }
@@ -162,18 +156,10 @@ export const CoverageCountryPending = () => (
             />
           ),
           completeness: (
-            <ButtonFace
-              className="min-h-11 max-w-full"
-              size="inline"
-              variant="muted"
-            >
-              <CompletenessLabel>
-                <PendingText
-                  barClassName="w-20"
-                  id="caseLaw.coverage.completeness"
-                />
-              </CompletenessLabel>
-            </ButtonFace>
+            <PendingText
+              barClassName="w-20"
+              id="caseLaw.coverage.completeness"
+            />
           ),
         }}
       />

@@ -1,0 +1,18 @@
+{
+  "id": "e2e-nonempty-list",
+  "rules": ["e2e-proven-presence/no-empty-list-pass"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "e2e-proven-presence/no-empty-list-pass",
+    "apps/web/e2e/core"
+  ]
+}

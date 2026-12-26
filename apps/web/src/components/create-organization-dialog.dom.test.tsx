@@ -11,11 +11,14 @@ import {
   ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE,
   ORGANIZATION_NAME_MAX_LENGTH,
 } from "@stll/api-contract/organization-create";
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import type { TranslationKey } from "@/i18n/types";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
@@ -50,6 +53,8 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { organizationListOptions } = await import("@/lib/organization/queries");
+const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const { registerOpenWork } = await import("@/hooks/open-work");
 
 type CreatedOrganization =
   WebApiRoutes["organizations"]["post"]["response"][200];
@@ -79,6 +84,8 @@ const CREATED_ORGANIZATION = {
 const originalFetch = globalThis.fetch;
 const requests: { path: string; body: unknown; capability: string | null }[] =
   [];
+/** The documents the page asked for. */
+const opened: string[] = [];
 const clients: InstanceType<typeof QueryClient>[] = [];
 const creationKeys: (string | null)[] = [];
 // A receipt represents a committed server creation, even when its response is lost.
@@ -197,6 +204,8 @@ afterEach(async () => {
     client.clear();
   }
   clients.length = 0;
+  opened.length = 0;
+  setPageHost(null);
   requests.length = 0;
   creationKeys.length = 0;
   serverReceipts.clear();
@@ -262,6 +271,15 @@ const renderCreationSurface = async ({
       logo: null,
     },
   ]);
+  setPageHost(
+    testPageHost({
+      openDocument: async (href) => {
+        await Promise.resolve();
+        opened.push(href);
+      },
+    }),
+  );
+  claimPage({ userId: USER_ID, organizationId: ORIGINAL_ORGANIZATION_ID });
   const root = createRootRoute();
   const settings = createRoute({
     getParentRoute: () => root,
@@ -365,6 +383,11 @@ const switchOrganization = async (button: HTMLElement) => {
   });
 };
 
+/** The organization's page is a new document; this one stays as it was. */
+const expectNewDocument = async () => {
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+};
+
 const expectCreated = async (messages: typeof en | typeof ar) => {
   const dialog = screen.getByRole("dialog", {
     name: messages.organization.newOrganization,
@@ -454,7 +477,7 @@ test.each(
     expect(switchRequests()).toHaveLength(0);
     expect(router.state.location.pathname).toBe("/settings");
     await switchOrganization(switchButton);
-    expect(await screen.findByText(messages.common.done)).toBeTruthy();
+    await expectNewDocument();
     expect(requests).toEqual([
       {
         path: "/v1/organizations",
@@ -528,10 +551,34 @@ test("a refused explicit switch can be retried without creating again", async ()
       name: messages.organization.switchOrganization,
     }),
   );
-  expect(await screen.findByText(messages.common.done)).toBeTruthy();
+  await expectNewDocument();
   expect(creationKeys).toHaveLength(1);
   expect(serverReceipts.size).toBe(1);
   expect(switchRequests()).toHaveLength(2);
+});
+
+test("staying with other open work leaves the created organization for a later switch", async () => {
+  let choice: "stay" | "leave" = "stay";
+  const close = registerOpenWork({
+    asks: "itself",
+    isUnsaved: () => true,
+    ask: async () => await Promise.resolve(choice),
+  });
+  const { messages, openDialog } = await renderCreationSurface();
+  await openDialog();
+  fillName(messages);
+  createOrganization(messages);
+  await switchOrganization(await expectCreated(messages));
+  const switchAgain = await expectCreated(messages);
+  expect(switchRequests()).toHaveLength(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  choice = "leave";
+  await switchOrganization(switchAgain);
+  await expectNewDocument();
+  expect(creationKeys).toHaveLength(1);
+  expect(switchRequests()).toHaveLength(1);
+  close();
 });
 
 test("the real sidebar organization switcher opens the creation dialog", async () => {
@@ -567,7 +614,7 @@ test("pending creation and pending switching ignore every dismissal gesture", as
     switching.resolve(switchedResponse());
     await drainReactScheduler();
   });
-  expect(await screen.findByText(messages.common.done)).toBeTruthy();
+  await expectNewDocument();
   expect(serverReceipts.size).toBe(1);
 });
 
@@ -622,7 +669,7 @@ test("a committed creation with a lost response survives sidebar remount and rep
       name: reopened.messages.organization.switchOrganization,
     }),
   );
-  expect(await screen.findByText(reopened.messages.common.done)).toBeTruthy();
+  await expectNewDocument();
 });
 
 test("a creation that completes after leaving the route waits for an explicit switch after reopening", async () => {
@@ -657,7 +704,7 @@ test("a creation that completes after leaving the route waits for an explicit sw
   expect(serverReceipts.size).toBe(1);
   expect(switchRequests()).toHaveLength(0);
   await switchOrganization(switchButton);
-  expect(await screen.findByText(messages.common.done)).toBeTruthy();
+  await expectNewDocument();
   expect(switchRequests()).toHaveLength(1);
 });
 
@@ -713,9 +760,9 @@ test.each(Object.entries(UNKNOWN_CREATION_OUTCOMES))(
     const input = screen.getByRole("textbox", {
       name: messages.common.organizationName,
     });
-    expect(
-      input.hasAttribute("disabled") || input.hasAttribute("readonly"),
-    ).toBe(true);
+    expect(isDisabledControl(input) || input.hasAttribute("readonly")).toBe(
+      true,
+    );
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect(creationKeys).toHaveLength(1);
     expect(serverReceipts.size).toBe(1);
@@ -803,7 +850,7 @@ test.each(
     let input = screen.getByRole("textbox", {
       name: original.messages.common.organizationName,
     });
-    expect(input.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(input)).toBe(false);
     expect(input.hasAttribute("readonly")).toBe(false);
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect(creationKeys).toHaveLength(1);
@@ -826,7 +873,7 @@ test.each(
     input = screen.getByRole("textbox", {
       name: reopened.messages.common.organizationName,
     });
-    expect(input.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(input)).toBe(false);
     expect(input.hasAttribute("readonly")).toBe(false);
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -890,9 +937,7 @@ test("starting over after an unknown outcome requires confirmation and preserves
   let input = screen.getByRole("textbox", {
     name: messages.common.organizationName,
   });
-  expect(input.hasAttribute("disabled") || input.hasAttribute("readonly")).toBe(
-    true,
-  );
+  expect(isDisabledControl(input) || input.hasAttribute("readonly")).toBe(true);
   expect(input.getAttribute("value")).toBe(exactDraft);
 
   createOrganization(messages);
@@ -933,7 +978,7 @@ test("starting over after an unknown outcome requires confirmation and preserves
   input = screen.getByRole("textbox", {
     name: messages.common.organizationName,
   });
-  expect(input.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(input)).toBe(false);
   expect(input.hasAttribute("readonly")).toBe(false);
   expect(input.getAttribute("value")).toBe(exactDraft);
   createOutcome = "created";

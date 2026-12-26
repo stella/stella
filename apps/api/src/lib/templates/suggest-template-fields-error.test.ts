@@ -51,6 +51,7 @@ describe("suggestTemplateFields", () => {
     const rejection: unknown = await Promise.allSettled([
       suggestTemplateFields({
         completion: cloudOnlyCompletionDeps(),
+        deadlineMs: 45_000,
         documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
         orgAIConfig: null,
         managedAIResidency: "eu" as const,
@@ -88,6 +89,7 @@ describe("suggestTemplateFieldsOrEmpty", () => {
 
     const suggestions = await suggestTemplateFieldsOrEmpty({
       completion: cloudOnlyCompletionDeps(),
+      deadlineMs: 45_000,
       documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
       orgAIConfig: null,
       managedAIResidency: "eu" as const,

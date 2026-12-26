@@ -134,6 +134,7 @@
       "aiOutputModerated": "Le fournisseur d’IA a modéré la réponse. Reformulez la demande ou choisissez un autre modèle.",
       "aiPromptBlocked": "Le fournisseur d’IA a bloqué cette demande. Reformulez-la ou choisissez un autre modèle.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -246,6 +247,13 @@
         "withdrawn": "Plus nécessaire : l’agent a continué sans cette étape."
       },
       "sessionNotResumed": "L’agent de code de votre ordinateur n’a pas pu reprendre là où il s’était arrêté : il a donc poursuivi à partir des messages de cette conversation.",
+      "stateLimitUntil": "Limite atteinte jusqu’à {time}",
+      "stateNeedsLogin": "Connexion requise",
+      "stateNotInstalled": "Non installé",
+      "stateOffline": "Ordinateur hors ligne",
+      "stateOrganizationOff": "Désactivé par votre organisation",
+      "stateUnavailable": "Indisponible pour le moment",
+      "stateUnsupported": "Cette version n’est pas prise en charge",
       "status": {
         "failed": "Échec",
         "interrupted": "Arrêté",
@@ -309,6 +317,7 @@
       "edit": "Modifier",
       "held": {
         "computer-away": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+        "computer_away_expired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
         "member": "File d’attente en pause.",
         "send-refused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
         "turn-failed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
@@ -319,6 +328,7 @@
       "moveUp": "Monter",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "notice": "En file d’attente : envoi à la fin de la réponse en cours",
       "pause": "Mettre la file en pause",
       "prompt": "Envoyer quand l’agent aura terminé",
@@ -345,6 +355,14 @@
       "finished": "Terminé",
       "needsYou": "En attente de votre réponse",
       "openHint": "Ouvre la conversation"
+    },
+    "runOn": {
+      "checkFailed": "Impossible de vérifier votre ordinateur",
+      "chipLabel": "Exécution : {place}",
+      "cloud": "Cloud",
+      "localPlace": "Votre ordinateur, {harness}",
+      "startedInCloud": "Cette nouvelle conversation a démarré dans le cloud, car {harness} n’est pas disponible sur votre ordinateur ({state})",
+      "startedInCloudCheckFailed": "Cette nouvelle conversation a démarré dans le cloud, car votre ordinateur n’a pas pu être vérifié"
     },
     "runsLoadFailed": "Impossible de vérifier quelles conversations attendent votre réponse.",
     "scanDocument": "Numériser un document",
@@ -377,7 +395,6 @@
       "coworkPlaceholder": "Saisissez votre message ici",
       "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
-      "formerMember": "Ancien membre",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveFailed": "Impossible de quitter la conversation. Réessayez.",
@@ -468,6 +485,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",
@@ -577,7 +595,9 @@
     "uploadFailed": "Échec du traitement du fichier"
   },
   "common": {
-    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu."
+    "formerMember": "Ancien membre",
+    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu.",
+    "save": "Enregistrer"
   },
   "devicePrivacy": {
     "appLock": "Verrouiller par biométrie ou code",
@@ -1045,6 +1065,10 @@
           "description": "Quand votre organisation publie une annonce.",
           "title": "Annonces"
         },
+        "comment": {
+          "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
+          "title": "Commentaires sur les tâches"
+        },
         "flowRunAwaitingApproval": {
           "description": "Quand un workflow attend votre approbation.",
           "title": "Approbations"
@@ -1154,7 +1178,6 @@
     "pdfFailed": "Le PDF n’a pas pu être créé. Réessayez.",
     "removePage": "Retirer la page {number}",
     "rotatePage": "Faire pivoter la page {number}",
-    "save": "Enregistrer",
     "saveTitle": "Enregistrer dans un dossier",
     "share": "Partager",
     "shareFailed": "Le PDF n’a pas pu être partagé. Réessayez.",
@@ -1319,6 +1342,21 @@
     "assignFailed": "La tâche n’a pas pu être attribuée. Réessayez.",
     "assignedTo": "Attribuée à",
     "cancel": "Annuler",
+    "comments": {
+      "add": "Ajouter un commentaire…",
+      "cannotBeUndone": "Cette action est irréversible.",
+      "comment": "Commenter",
+      "delete": "Supprimer le commentaire",
+      "deleteFailed": "Le commentaire n’a pas été supprimé. Réessayez.",
+      "deleteTitle": "Supprimer ce commentaire ?",
+      "edit": "Modifier le commentaire",
+      "edited": "Modifié",
+      "loadFailed": "Les commentaires n’ont pas été chargés.",
+      "noPerson": "Personne de ce nom",
+      "peopleFailed": "La liste des personnes n’a pas été chargée.",
+      "saveFailed": "Le commentaire n’a pas été enregistré. Votre texte est toujours là. Réessayez.",
+      "title": "Commentaires"
+    },
     "delete": "Supprimer la tâche",
     "deleteMessage": "Voulez-vous vraiment supprimer « {name} » ? Cette action est irréversible.",
     "deleteTitle": "Supprimer la tâche ?",
@@ -1406,7 +1444,6 @@
     "matterTitle": "Dossier",
     "newTimer": "Nouveau minuteur",
     "retry": "Réessayer",
-    "save": "Enregistrer",
     "start": "Démarrer",
     "startFailed": "Le minuteur n’a pas pu être démarré. Réessayez.",
     "startTimer": "Démarrer un minuteur",

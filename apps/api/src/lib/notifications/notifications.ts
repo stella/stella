@@ -61,11 +61,17 @@ type TotalEntityRefMap<
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
-  // document; each opens on its own surface.
+  // document, one on a task at the task; each opens on its own surface.
   [NOTIFICATION_KIND.MENTION]: {
     entityType:
       | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
-      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY;
+      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+      | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+    entityId: SafeId<"entity">;
+    workspaceId: SafeId<"workspace">;
+  };
+  [NOTIFICATION_KIND.COMMENT]: {
+    entityType: "task";
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
   };
@@ -334,13 +340,21 @@ export const createNotificationsInTransaction = async (
 export const fanOutNotifications = async (
   rows: readonly NewNotification[],
   database: NotificationFanOutDb,
+  pingRecipients: (
+    pings: readonly NotificationPing[],
+  ) => void = pingNotificationRecipients,
 ): Promise<void> => {
-  pingNotificationRecipients(
-    await insertNotifications(
-      rows,
-      async (insert) => await database.transaction(insert),
-    ),
-  );
+  // Each batch commits alone, and a retry returns only the rows it adds. So
+  // each batch is pinged before the next is filed: were a later one to fail,
+  // nobody already filed would be left without their alert.
+  for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
+    pingRecipients(
+      await insertNotifications(
+        batch,
+        async (insert) => await database.transaction(insert),
+      ),
+    );
+  }
 };
 
 /**

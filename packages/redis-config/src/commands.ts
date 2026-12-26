@@ -31,6 +31,9 @@ export type ValkeyCommandArgs = {
   HSET: Keyed;
   PEXPIRE: Keyed;
   PTTL: Keyed;
+  SCARD: Keyed;
+  SISMEMBER: Keyed;
+  SMEMBERS: Keyed;
   ZADD: Keyed;
   ZCARD: Keyed;
   ZRANGE: Keyed;
@@ -42,7 +45,6 @@ export type ValkeyCommandArgs = {
   EVALSHA: string[];
   INFO: string[];
   PING: string[];
-  SCAN: string[];
   TIME: string[];
 };
 
@@ -73,6 +75,9 @@ export const VALKEY_COMMANDS: readonly string[] = Object.keys({
   HSET: true,
   PEXPIRE: true,
   PTTL: true,
+  SCARD: true,
+  SISMEMBER: true,
+  SMEMBERS: true,
   ZADD: true,
   ZCARD: true,
   ZRANGE: true,
@@ -82,7 +87,6 @@ export const VALKEY_COMMANDS: readonly string[] = Object.keys({
   EVALSHA: true,
   INFO: true,
   PING: true,
-  SCAN: true,
   TIME: true,
 } satisfies Record<ValkeyCommand, true>);
 

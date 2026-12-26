@@ -87,14 +87,15 @@ export const UTC_MEDIUM_DATE_FORMAT = {
   timeZone: "UTC",
 } as const satisfies Intl.DateTimeFormatOptions;
 
+/** The long date of a date-only value; see `UTC_CALENDAR_DATE_FORMAT`. */
+export const UTC_LONG_DATE_FORMAT = {
+  dateStyle: "long",
+  timeZone: "UTC",
+} as const satisfies Intl.DateTimeFormatOptions;
+
 /** "Monday" — a weekday named in running text. */
 export const WEEKDAY_NAME_FORMAT = {
   weekday: "long",
-} as const satisfies Intl.DateTimeFormatOptions;
-
-/** "M" — a weekday heading a column that fits one glyph. */
-export const WEEKDAY_INITIAL_FORMAT = {
-  weekday: "narrow",
 } as const satisfies Intl.DateTimeFormatOptions;
 
 const relativeTimeFormatters = new BoundedLruCache<

@@ -89,30 +89,20 @@
     "closeNotification": "Sulge teavitus",
     "closeTabNote": "Võite selle vahekaardi sulgeda.",
     "colorPicker": {
-      "area": "Küllastus ja heledus",
-      "areaValue": "Küllastus {saturation}%, heledus {brightness}%",
       "colors": {
         "amber": "Merevaigukollane",
-        "black": "Must",
         "blue": "Sinine",
-        "cyan": "Tsüaan",
-        "emerald": "Smaragdroheline",
         "fuchsia": "Fuksia",
         "gray": "Hall",
         "green": "Roheline",
         "indigo": "Indigo",
-        "lime": "Laimiroheline",
         "orange": "Oranž",
         "purple": "Lilla",
         "red": "Punane",
-        "sky": "Taevasinine",
         "teal": "Sinakasroheline",
         "violet": "Violetne",
-        "white": "Valge",
         "yellow": "Kollane"
       },
-      "customHex": "Kohandatud värv hex-koodina",
-      "hue": "Värvitoon",
       "noColor": "Värv puudub"
     },
     "columns": "Veerud",
@@ -381,8 +371,11 @@
     "legislation": "Õigusaktid",
     "letterhead": {
       "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
+      "name": "Kirjaplank",
       "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
+      "removeFailed": "Kirjaplanki ei saanud eemaldada",
       "replace": "Asenda DOCX-fail",
+      "saveFailed": "Kirjaplanki ei saanud salvestada",
       "template": "Lisa kirjaplank, kui mallil pole päiseid ega jaluseid",
       "title": "Organisatsiooni kirjaplank",
       "use": "Kasuta organisatsiooni kirjaplanki"
@@ -438,6 +431,7 @@
     "organization": "Organisatsioon",
     "organizationName": "Organisatsiooni nimi",
     "organizations": "Organisatsioonid",
+    "otherPeople": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
     "outOfDate": "Aegunud",
     "outlineCollapse": "Ahenda {entry}",
     "outlineExpand": "Laienda {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Seotud klausel sisaldab vigaseid direktiive. Enne malli täitmist parandage klausel.",
       "clauseDirectivesInvalidDetails": "Klausel {clauseName} väljas {slotName} sisaldab vigaseid direktiive. Avage klausliredaktor, parandage nimetatud lõigud ja täitke mall uuesti.",
       "clauseDirectivesOverrideInvalidDetails": "Klausli {clauseName} asendustekst väljas {slotName} sisaldab vigaseid direktiive. Parandage selle täitmise asendustekst ja proovige uuesti.",
+      "commentMentionNoAccess": "Üks mainitud inimestest ei saa seda toimikut avada. Eemaldage tema nimi või andke talle juurdepääs ja proovige uuesti.",
       "correspondenceSourceChanged": "See kirjavahetus on vahepeal muutunud. Laadige leht uuesti ja proovige uuesti.",
       "deeplKeyRejected": "Salvestatud DeepL-i võti lükati tagasi. Asendage see organisatsiooni seadetes.",
       "deeplQuotaExceeded": "Selle organisatsiooni DeepL-i tähemärgikvoot on ammendatud.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "SEC-i kontaktandmed",
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
+      "actingClause": "Esindusõigus",
+      "courtFile": "Toimiku number",
+      "dissolved": "Lõpetatud",
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
+      "entered": "Registrisse kantud",
+      "established": "Asutatud",
+      "hideAddressParts": "Peida aadressi osad",
       "informationalExtract": "Register avaldab selle väljavõtte üksnes teavitamise eesmärgil; see ei ole ametlik dokument.",
+      "legalForm": "Õiguslik vorm",
       "licenceNumber": "Litsentsi number",
+      "nothingListed": "Kanded puuduvad: {registers}",
+      "openInRegister": "Ava registris",
+      "register": "Register",
+      "shareCapital": "Osakapital",
+      "showAddressParts": "Näita aadressi osi",
+      "statutoryBodies": "Juhtorganid",
       "tradeLicence": "Tegevusluba",
-      "tradeLicencesAbsent": "ARESi andmetes pole ühtegi tegevusluba.",
+      "tradeLicences": "Tegevusload",
       "tradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad."
     },
     "registryKrsHint": "KRS otsib registrinumbri, mitte ettevõtte nime järgi. Sisestage 10-kohaline KRS-number koos algusnullidega (nt 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
+    "noOrganization": {
+      "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
+      "title": "Sellel lehel ei saa te enam salvestada"
+    },
+    "otherOrganization": {
+      "continueIn": "Jätka organisatsioonis {organization}",
+      "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
+      "switchBack": "Vaheta tagasi",
+      "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
+      "title": "Selles brauseris on nüüd avatud teine organisatsioon",
+      "unsaved": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles.",
+      "unsavedUntilSwitchBack": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles. Selle salvestamiseks vahetage tagasi organisatsioonile {organization} ja salvestage uuesti."
+    },
     "rateLimitExceeded": "Liiga palju katseid. Palun proovige hiljem uuesti.",
     "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",
     "signIn": "Logi sisse",
@@ -1034,7 +1055,8 @@
       "setUp": "Seadista kaheastmeline autentimine",
       "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
       "setupRequiredTitle": "Nõutav on kaheastmeline autentimine"
-    }
+    },
+    "unfinishedWork": "Salvestamine või üleslaadimine sellel lehel ei jõudnud lõpule. Kui lahkute kohe, võib salvestamata töö kaotsi minna."
   },
   "success": {
     "aiConfigDeleted": "AI seadistus eemaldatud",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Sisestage kehtiv e-posti aadress.",
-    "organizationNameRequired": "Organisatsiooni nimi on kohustuslik",
-    "slugFormat": "Slug tohib sisaldada ainult väiketähti, numbreid ja sidekriipse"
+    "organizationNameRequired": "Organisatsiooni nimi on kohustuslik"
   }
 }

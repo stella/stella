@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { cents } from "@stll/money";
+import { cents } from "@stll/money/cents";
 
 import { apiDateTimeSchema } from "./api-date";
 import { INVOICE_LANGUAGES } from "./billing";

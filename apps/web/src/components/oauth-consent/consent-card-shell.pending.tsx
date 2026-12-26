@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { PlugIcon } from "@stll/ui/icons";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { cn } from "@stll/ui/utils";
@@ -40,9 +41,9 @@ export const ConsentCardShell = ({
             {details}
           </div>
           <div className="flex min-w-0 flex-col gap-2">
-            <h1 className="text-xl leading-tight font-semibold text-balance sm:text-2xl">
+            <Heading level={1} variant="title">
               {title}
-            </h1>
+            </Heading>
             {verification}
           </div>
         </header>

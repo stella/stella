@@ -53,7 +53,8 @@
     "rewriting": "Reformulando o texto…"
   },
   "aiDisclosure": {
-    "caseLaw": "Os resumos, notas e análises de decisões judiciais feitos por IA são gerados pelo stella, não são endossados pelos tribunais e não representam a fundamentação dos próprios tribunais; são ferramentas de apoio para profissionais do direito, e o texto da decisão continua sendo a fonte oficial."
+    "caseLaw": "Os resumos, notas e análises de decisões judiciais feitos por IA são gerados pelo stella, não são endossados pelos tribunais e não representam a fundamentação dos próprios tribunais; são ferramentas de apoio para profissionais do direito, e o texto da decisão continua sendo a fonte oficial.",
+    "title": "Escrito por IA"
   },
   "capabilityActions": {
     "aiMissing": "A IA não está configurada.",
@@ -398,6 +399,8 @@
     "dictationDenied": "O ditado precisa do microfone. Permita para este site no seu navegador.",
     "dictationFailed": "Não foi possível transcrever a gravação. Tente de novo.",
     "dictationFinish": "Concluir ditado",
+    "dictationMicrophoneEnded": "O microfone parou de funcionar. O que foi gravado até agora está sendo transcrito.",
+    "dictationMicrophoneMuted": "O microfone está mudo. Ative-o para continuar ditando.",
     "dictationNoMicrophone": "Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.",
     "dictationSilent": "Nenhuma fala foi ouvida.",
     "dictationTranscribing": "Transcrevendo…",
@@ -456,8 +459,7 @@
         "powerpoint": "Apresentação",
         "text": "Arquivo de texto",
         "word": "Documento do Word"
-      },
-      "showLess": "Mostrar menos"
+      }
     },
     "generatedView": "Visualização gerada",
     "generatedViewDrill": "Busque decisões com o filtro de tribunal {court} e o ano {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Não se sabe quais arquivos são afetados nem o que mais é permitido.",
       "backgroundTasks": "{count, plural, one {# tarefa em segundo plano em execução} other {# tarefas em segundo plano em execução} many {# tarefas em segundo plano em execução}}",
       "desktopSettingsSteps": "No stella desktop do seu computador, abra Configurações › Geral › Assinaturas de IA.",
+      "errorAccessEnded": "Seu acesso a um caso deste chat ou aos agentes no seu computador terminou, então o agente parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Abra este chat para editar uma mensagem na fila.",
       "heldByMember": "Fila pausada.",
       "heldComputerAway": "Aguardando seu computador: as mensagens na fila são enviadas assim que ele se conectar.",
+      "heldComputerAwayExpired": "Não enviado: seu computador não se conectou em 3 dias. Retome a fila para tentar novamente.",
       "heldSendRefused": "Fila pausada: não foi possível enviar a primeira mensagem. Edite ou remova-a e depois retome.",
       "heldTurnFailed": "Fila pausada: a última resposta falhou. Retome para enviar a próxima mensagem.",
       "heldTurnInterrupted": "Fila pausada: a última resposta foi interrompida. Retome para enviar a próxima mensagem.",
       "heldUsageLimit": "Fila pausada: você atingiu seu limite de uso. Retome quando ele for redefinido.",
       "noLongerQueued": "Essa mensagem não está mais na fila.",
       "notSent": "Não foi possível enviar",
+      "notSentComputerAway": "Não enviado: seu computador não se conectou em 3 dias. Escolha “Enviar agora” para tentar novamente.",
       "pause": "Pausar fila",
       "replaceDescription": "Este chat está aguardando sua resposta. Enviar esta mensagem agora cancela a pergunta ou aprovação que ele aguarda.",
       "replaceTitle": "Enviar esta mensagem agora?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Comparando versões",
       "configure_template_fields": "Configurar campos do modelo",
       "connect_connector": "Solicitando a conexão de um conector",
+      "copy_documents_to_folder": "Copiando arquivos originais",
       "counterparty_check": "Verificando a contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Criando documento",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Use suas próprias chaves de API de pesquisa na web para que o chat possa pesquisar na web e ler páginas com sua própria conta do provedor. Sem elas, o chat usa as chaves compartilhadas da plataforma quando disponíveis. A leitura de páginas funciona sem chave; adicione uma para aumentar os limites de uso.",
-      "fetchTitle": "Chave do leitor de páginas (Jina)",
-      "platformFallback": "A chave compartilhada da plataforma está em uso. Adicione a sua para usar sua própria conta e cota do provedor.",
-      "searchTitle": "Chave do provedor de pesquisa (Tavily)",
-      "title": "Chaves de pesquisa na web"
+      "fetchDescription": "Lê páginas da web para o chat. Funciona sem chave; a sua aumenta os limites.",
+      "searchDescription": "Pesquisa na web para o chat."
     }
   }
 }

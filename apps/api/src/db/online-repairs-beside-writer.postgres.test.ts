@@ -128,7 +128,9 @@ const SHAREPOINT_CREATE_ATTEMPT_INSERT = `INSERT INTO sharepoint_push_attempts (
 /** An uploaded certified email; its source entity is the fixture entity. */
 const CORRESPONDENCE_PEC = `INSERT INTO correspondence (id, organization_id, workspace_id, direction, channel, source, source_entity_id, original_signature, certified_email_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'in', 'pec', 'upload', '${ENTITY_ID}', '{"status":"unverified"}', '{"system":"pec"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A chat turn its owner handed over, waiting for another task to adopt it. */
-const HANDED_OVER_CHAT_TURN = `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, lease_expires_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'handed-over', '${ENTITY_ID}', now() + interval '90 seconds')`;
+const HANDED_OVER_CHAT_TURN = `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, ordinal, status, assistant_message_id, lease_expires_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 1, 'handed-over', '${ENTITY_ID}', now() + interval '90 seconds')`;
+/** A queued message that waited an hour for its sender's computer. */
+const WAITED_QUEUED_MESSAGE = `INSERT INTO chat_queued_messages (id, organization_id, user_id, thread_id, position, request, computer_wait_started_at, computer_wait_ended_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', 1, '{}', now() - interval '1 hour', now())`;
 const EXTERNAL_REF_COLUMNS =
   "external_source, external_id, external_change_key, imported_at";
 const EXTERNAL_REF_VALUES = "'fixture', 'external-1', 'change-1', now()";
@@ -1484,6 +1486,29 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "templates" },
   },
+  // A comment on a list item a writer holds: the moved row leaves its table,
+  // so the writer contends for the item both tables reference.
+  "list-comments-into-comments": {
+    kind: "row-work",
+    ...repairedWhen(
+      "list-comments-into-comments",
+      "SELECT EXISTS (SELECT 1 FROM comments WHERE entity_id = $1::uuid AND body = 'Checked') AND NOT EXISTS (SELECT 1 FROM legal_list_item_comments WHERE item_entity_id = $1::uuid) AS repaired",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        FIXTURE_WORKSPACE,
+      ]);
+      await withFixtureEntity(client);
+      await exec(client, [
+        `INSERT INTO legal_lists (id, workspace_id, name, created_by) VALUES ('${ID_2}', '${WORKSPACE_ID}', 'List', 'user')`,
+        `INSERT INTO legal_list_items (entity_id, workspace_id, list_id, position, added_by) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', '${ID_2}', 'a', 'user')`,
+        `INSERT INTO legal_list_item_comments (id, workspace_id, list_id, item_entity_id, body, author_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ENTITY_ID}', 'Checked', 'user')`,
+      ]);
+    },
+    writerLock: { id: ENTITY_ID, table: "entities" },
+  },
   // A usage row recorded before uses counted all time, its recount waiting
   // for the window to move: the carry marks it due while a writer holds it.
   "library-usage-all-time-uncounted": {
@@ -1636,6 +1661,11 @@ const SEEDS = {
     "organization_settings",
     "organization_settings_sharepoint_access_policy_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  owed_work_kind_check: noRowSeed(
+    "owed_work",
+    "owed_work_kind_check",
+    `INSERT INTO owed_work (kind, source_id, organization_id, payload, run_at) VALUES ('task_comment_mention', '${ID}', 'org', '{}', now())`,
   ),
   desktop_runner_runs_lost_reason_check: noRowSeed(
     "desktop_runner_runs",
@@ -2068,7 +2098,7 @@ const SEEDS = {
   case_law_replay_blocked_reason_check: noRowSeed(
     "case_law_replay_blocked",
     "case_law_replay_blocked_reason_check",
-    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'unresolved-overlap', 'overlap')`,
+    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'unsettled-document', 'unsettled')`,
     {
       parents: async (client) => {
         await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
@@ -2741,7 +2771,12 @@ const SEEDS = {
   chat_turns_interaction_values_check: noRowSeed(
     "chat_turns",
     "chat_turns_interaction_values_check",
-    `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
+    `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, ordinal, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 1, 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
+  ),
+  chat_queued_messages_computer_wait_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_computer_wait_check",
+    WAITED_QUEUED_MESSAGE,
   ),
   chat_limit_reminders_on_reset_check: noRowSeed(
     "chat_limit_reminders",

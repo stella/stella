@@ -7,10 +7,12 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/statutes" });
 
@@ -66,7 +68,9 @@ const CODEX_READY = {
 } as const satisfies ChatLocalRunReadiness;
 let availabilityReads = 0;
 let isAvailabilityReadable = true;
-let readinessGate: Promise<void> | undefined;
+/** Where the server starts a chat that stores no place. */
+let newChatStart: ChatRunTarget = CHAT_CLOUD_RUN_TARGET;
+let startGate: Promise<void> | undefined;
 const submittedTurns: unknown[] = [];
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -82,7 +86,6 @@ globalThis.fetch = Object.assign(
         : Response.json({ message: "Not served" }, { status: 503 });
     }
     if (url.pathname.endsWith("/chat/local-runners")) {
-      await readinessGate;
       return Response.json(CODEX_READY);
     }
     if (url.pathname.endsWith("/chat") && request.method === "POST") {
@@ -94,7 +97,31 @@ globalThis.fetch = Object.assign(
     }
     // A reader opening its chat for the first time has no thread yet.
     if (/\/chat\/threads\/[^/]+\/messages$/u.test(url.pathname)) {
-      return Response.json({ message: "Not found" }, { status: 404 });
+      await startGate;
+      return Response.json({
+        access: { type: "owner", sharing: "private" },
+        authorship: { type: "owner" },
+        activeSkill: null,
+        activeTurnId: null,
+        activeTurnSteering: "not_steerable",
+        attachedFiles: { fileCount: 0, files: [] },
+        context: EMPTY_CHAT_CONTEXT,
+        contextMatterIds: [],
+        forkProvenance: { type: "none" },
+        lastActivityAt: null,
+        messages: [],
+        model: null,
+        olderCursor: null,
+        reasoningEffort: null,
+        runTarget: newChatStart,
+        runTargetSource: "available",
+        lastRunOn: null,
+        threadExists: false,
+        threadRevision: null,
+        usedAnonymization: false,
+        webSearchAvailable: false,
+        webSearchEnabled: false,
+      });
     }
     if (/\/chat\/threads\/[^/]+\/queue$/u.test(url.pathname)) {
       return Response.json({ hold: null, items: [] });
@@ -133,8 +160,6 @@ const { activeLegalDocumentRef } =
   await import("@/components/ai-suggestions/active-legal-document");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
-const { rememberRunTarget } =
-  await import("@/features/chat/run-on-preference-store");
 const { LegalReaderAIChat } = await import("./legal-reader-ai-chat");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const { askAboutDecisionPassage } =
@@ -150,7 +175,7 @@ afterEach(() => {
   cleanup();
   submittedTurns.length = 0;
   isAvailabilityReadable = true;
-  rememberRunTarget(ORGANIZATION_ID, CHAT_CLOUD_RUN_TARGET);
+  newChatStart = CHAT_CLOUD_RUN_TARGET;
   useLegalDocumentChatThreads.setState({ threadIdByDocumentKey: {} });
 });
 
@@ -296,11 +321,14 @@ test.each([
 ] as const)(
   "a $activeLegal.type reader posts its first turn to the ready computer with the open legal text",
   async ({ activeLegal, prompt, context }) => {
-    rememberRunTarget(ORGANIZATION_ID, LOCAL_TARGET);
+    newChatStart = LOCAL_TARGET;
     const readiness = Promise.withResolvers<undefined>();
-    readinessGate = readiness.promise;
+    startGate = readiness.promise;
     const queryClient = await mountReader(activeLegal);
     try {
+      // No box to write in before the chat's place is read.
+      expect(screen.queryByRole("textbox")).toBeNull();
+      readiness.resolve(undefined);
       const composer = await screen.findByRole("textbox");
       if (!("editor" in composer) || !(composer.editor instanceof Editor)) {
         panic("Expected the reader overlay's mounted TipTap composer");
@@ -309,12 +337,6 @@ test.each([
       await act(async () => {
         editor.commands.insertContent(prompt);
       });
-      expect(
-        screen
-          .getByRole("button", { name: messages.chat.sendPrompt })
-          .getAttribute("aria-disabled"),
-      ).toBe("true");
-      readiness.resolve(undefined);
       expect(
         await screen.findByRole("button", {
           name: "Runs on: Your computer, Codex",
@@ -330,7 +352,7 @@ test.each([
         forwardedProps: { ...context, runTarget: LOCAL_TARGET },
       });
     } finally {
-      readinessGate = undefined;
+      startGate = undefined;
       readiness.resolve(undefined);
       queryClient.clear();
     }
@@ -360,12 +382,11 @@ const FIRST_QUESTION = "Explain section 2235.";
 const NEXT_QUESTION = "Explain section 2236.";
 
 test("a question asked before the chat's place is known goes there once", async () => {
-  rememberRunTarget(ORGANIZATION_ID, LOCAL_TARGET);
+  newChatStart = LOCAL_TARGET;
   const readiness = Promise.withResolvers<undefined>();
-  readinessGate = readiness.promise;
+  startGate = readiness.promise;
   const queryClient = await mountReader(CIVIL_CODE);
   try {
-    await screen.findByRole("textbox");
     const asked = await askInItsChat(FIRST_QUESTION);
     expect(asked.status()).toBe("queued");
     expect(submittedTurns).toEqual([]);
@@ -385,7 +406,7 @@ test("a question asked before the chat's place is known goes there once", async 
     await waitFor(() => expect(submittedTurns).toHaveLength(2));
     expect(JSON.stringify(submittedTurns.at(1))).toContain(NEXT_QUESTION);
   } finally {
-    readinessGate = undefined;
+    startGate = undefined;
     readiness.resolve(undefined);
     queryClient.clear();
   }

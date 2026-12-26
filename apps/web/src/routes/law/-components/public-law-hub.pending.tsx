@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
 /**
  * The shell every public law hub page shares, and its loading pieces. The hub
@@ -36,9 +37,9 @@ export const PublicLawHubLayout = ({
  */
 const PublicLawHubHeaderPending = () => (
   <header className="flex flex-col gap-1">
-    <h1 className="text-lg font-semibold">
+    <Heading level={1} variant="title">
       <FaceLabelPending className="w-56 max-w-full" />
-    </h1>
+    </Heading>
     <div className="text-muted-foreground text-sm">
       <FaceLabelPending className="w-80 max-w-full" />
     </div>
@@ -68,7 +69,7 @@ const PublicLawHubSectionPending = () => (
  * the scroll area's root and viewport boxes.
  */
 export const PublicLawHubPending = () => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <div className="flex min-h-0 flex-1 flex-col">
     {/* `ScrollArea`'s root and viewport boxes, without the scrolling. */}
     <div className="flex size-full min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-[inherit]">
@@ -77,5 +78,5 @@ export const PublicLawHubPending = () => (
         </PublicLawHubLayout>
       </div>
     </div>
-  </main>
+  </div>
 );

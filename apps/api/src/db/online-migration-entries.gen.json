@@ -130,6 +130,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -142,6 +147,11 @@
   {
     "id": "constraints-client-invoice-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-comments-owed-work",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -569,6 +579,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-proposals-law-signal-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_proposals_law_signal_uidx",
+        "tableName": "agent_skill_proposals",
+        "isUnique": true,
+        "definitionBody": "ON public.agent_skill_proposals USING btree (organization_id, law_signal_id) WHERE ((law_signal_id IS NOT NULL) AND (created_at >= to_timestamp((1799020800)::double precision)))"
       }
     ]
   },
@@ -3133,6 +3156,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-chat-run-text-boundaries",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3170,6 +3198,11 @@
   {
     "id": "repairs-client-invoice-tenant-key",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-comments-owed-work",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -3440,6 +3473,11 @@
   {
     "id": "repairs-list-claim-qualifiers-constraint-validation",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-comment-move",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

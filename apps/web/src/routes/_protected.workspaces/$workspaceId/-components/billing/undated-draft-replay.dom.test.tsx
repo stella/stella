@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -212,8 +213,10 @@ const openForm = async (
       </IntlProvider>
     </QueryClientProvider>,
   );
-  const press = async (label: string) =>
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+  const press = async (label: string) => {
+    const button = await screen.findByRole("button", { name: label });
+    await act(async () => fireEvent.click(button));
+  };
   await press(openLabel);
   const formGone = async () =>
     await waitFor(() =>
@@ -240,15 +243,19 @@ const openForm = async (
       await press(openLabel);
     },
     leaveOut: async (line: string) => {
-      fireEvent.mouseDown(
-        screen.getByRole("combobox", { name: new RegExp(line, "u") }),
-        { button: 0 },
+      await act(async () =>
+        fireEvent.mouseDown(
+          screen.getByRole("combobox", { name: new RegExp(line, "u") }),
+          { button: 0 },
+        ),
       );
       const option = await screen.findByRole("option", {
         name: messages.billing.invoices.credit.none,
       });
-      fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
-      fireEvent.click(option);
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+        fireEvent.click(option);
+      });
       await waitFor(() =>
         expect(screen.queryAllByRole("option").length).toBe(0),
       );
@@ -356,7 +363,7 @@ test.each([
 
     await act(async () => answer.reject(new TypeError("The answer was lost")));
     await waitFor(async () =>
-      expect((await form.sendButton()).hasAttribute("disabled")).toBe(false),
+      expect(isDisabledControl(await form.sendButton())).toBe(false),
     );
     await form.send();
     await waitFor(() =>

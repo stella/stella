@@ -53,7 +53,8 @@
     "rewriting": "Teksti sõnastatakse ümber…"
   },
   "aiDisclosure": {
-    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst."
+    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst.",
+    "title": "AI kirjutatud"
   },
   "capabilityActions": {
     "aiMissing": "Tehisintellekt pole seadistatud.",
@@ -398,6 +399,8 @@
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationMicrophoneEnded": "Mikrofon lakkas töötamast. Seni salvestatut transkribeeritakse.",
+    "dictationMicrophoneMuted": "Mikrofon on vaigistatud. Dikteerimise jätkamiseks lülita see sisse.",
     "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
@@ -456,8 +459,7 @@
         "powerpoint": "Esitlus",
         "text": "Tekstifail",
         "word": "Wordi dokument"
-      },
-      "showLess": "Näita vähem"
+      }
     },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
       "heldByMember": "Järjekord on peatatud.",
       "heldComputerAway": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+      "heldComputerAwayExpired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks jätkake järjekorda.",
       "heldSendRefused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
       "heldTurnFailed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",
       "heldTurnInterrupted": "Järjekord on peatatud: viimane vastus katkes. Järgmise sõnumi saatmiseks jätkake.",
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Versioonide võrdlemine",
       "configure_template_fields": "Seadista malli väljad",
       "connect_connector": "Konnektori ühendamise palve",
+      "copy_documents_to_folder": "Originaalfailide kopeerimine",
       "counterparty_check": "Vastaspoole kontrollimine",
       "create-document": "Dokumendi ettevalmistamine",
       "create_matter_document": "Dokumendi loomine",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Kasutage oma veebiotsingu API-võtmeid, et vestlus saaks teie teenusepakkuja kontoga veebist otsida ja lehti lugeda. Ilma nendeta kasutab vestlus võimaluse korral platvormi jagatud võtmeid. Lehtede lugemine töötab ka ilma võtmeta; päringupiirangute tõstmiseks lisage võti.",
-      "fetchTitle": "Lehelugeja võti (Jina)",
-      "platformFallback": "Kasutusel on platvormi jagatud võti. Oma teenusepakkuja konto ja kvoodi kasutamiseks lisage isiklik võti.",
-      "searchTitle": "Otsingupakkuja võti (Tavily)",
-      "title": "Veebiotsingu võtmed"
+      "fetchDescription": "Loeb vestluse jaoks veebilehti. Töötab ka võtmeta; oma võti tõstab piirmäärasid.",
+      "searchDescription": "Otsib vestluse jaoks veebist."
     }
   }
 }

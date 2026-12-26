@@ -10,6 +10,8 @@ import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
@@ -20,7 +22,6 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TableBody, TableCell, TableHead, TableRow } from "@stll/ui/table";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -46,7 +47,6 @@ import {
   UTC_CALENDAR_DATE_FORMAT,
 } from "@/lib/relative-time";
 import {
-  CompletenessLabel,
   COUNTRY_NAVIGATION_HEIGHT,
   CountryCard,
   CoverageTable,
@@ -542,11 +542,11 @@ const CountrySection = ({
               className={cn(expanded && "rotate-90")}
             />
           </Button>
-          <h2 className="text-base font-semibold" id={headingId}>
+          <Heading level={2} variant="section" id={headingId}>
             <CountryLink country={country}>
               {jurisdictionName(country.country)}
             </CountryLink>
-          </h2>
+          </Heading>
           <ReviewStatusBadge
             tone={CASE_LAW_COVERAGE_AVAILABILITY_TONES[country.availability]}
           >
@@ -655,24 +655,12 @@ const SourcesTableHead = () => {
         decisions: t("common.decisions"),
         newLastWeek: t("caseLaw.corpusStatus.newLast7Days"),
         completeness: (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  className="min-h-11 max-w-full"
-                  size="inline"
-                  variant="muted"
-                />
-              }
-            >
-              <CompletenessLabel>
-                {t("caseLaw.coverage.completeness")}
-              </CompletenessLabel>
-            </TooltipTrigger>
-            <TooltipPopup>
-              {t("caseLaw.coverage.completenessHelp")}
-            </TooltipPopup>
-          </Tooltip>
+          <DottedDetail
+            detail={t("caseLaw.coverage.completenessHelp")}
+            title={t("caseLaw.coverage.completeness")}
+          >
+            {t("caseLaw.coverage.completeness")}
+          </DottedDetail>
         ),
       }}
     />

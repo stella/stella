@@ -8,6 +8,7 @@ import { createTestClock } from "@stll/test-kit";
 import {
   auditLogs,
   documentProcessingRuns as runs,
+  entities,
   entityVersions,
   fields,
 } from "@/api/db/schema";
@@ -16,6 +17,7 @@ import restore from "@/api/handlers/entities/versions/restore";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/document-processing-enqueue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
@@ -77,7 +79,12 @@ testPostgresWriteWorkflow(
             sha256Hex: "c".repeat(64),
           },
         };
+        const name = "Signed.docx";
         await scopedDb(async (tx) => {
+          await tx
+            .update(entities)
+            .set({ name })
+            .where(eq(entities.id, entityId));
           await tx.insert(entityVersions).values({
             ...withdrawn,
             workspaceId,
@@ -115,7 +122,12 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           queue,
           "enqueueDocumentProcessingRun",
-        ).mockResolvedValue(undefined);
+        ).mockImplementation(
+          committedEnqueue(
+            "enqueueDocumentProcessingRun",
+            async () => await Promise.resolve(),
+          ),
+        );
         try {
           await verify({
             read: async () => ({
@@ -153,7 +165,13 @@ testPostgresWriteWorkflow(
             }),
             before: initial,
             refused: input(withdrawn.id),
-            refusal: { code: 404, response: { message: "Version not found" } },
+            refusal: {
+              code: 404,
+              response: {
+                code: "source_version_not_found",
+                message: "Version not found",
+              },
+            },
             retry: input(source.id),
             seededIds: [...initial.versions].map((row) => row.id),
             createdResponse: {
@@ -171,7 +189,15 @@ testPostgresWriteWorkflow(
                 ...initial.fields,
                 ...[...initial.fields]
                   .filter((row) => row.entityVersionId === source.id)
-                  .map((row) => ({ ...row, entityVersionId: id })),
+                  .map((row) => ({
+                    ...row,
+                    entityVersionId: id,
+                    // The restored file keeps the document's name.
+                    content:
+                      row === file
+                        ? { ...file.content, fileName: name }
+                        : row.content,
+                  })),
               ]),
               events: [
                 { action: AUDIT_ACTION.UPDATE, resourceId: entityId, userId },
@@ -219,7 +245,10 @@ testPostgresWriteWorkflow(
           );
           ok(restored);
           notStrictEqual(restored.id, fieldId);
-          deepStrictEqual(restored.content, file.content);
+          deepStrictEqual(restored.content, {
+            ...file.content,
+            fileName: name,
+          });
           const jobs = await scopedDb(
             async (tx) =>
               await tx

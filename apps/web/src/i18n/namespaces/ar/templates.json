@@ -529,15 +529,12 @@
       "description": "اختر الأنماط والأوراق الرسمية والنص المبدئي للمستندات الجديدة.",
       "designName": "اسم التصميم",
       "duplicate": "هذا الاسم مستخدم بالفعل. اختر اسماً آخر.",
-      "empty": "احفظ تركيبة عند إنشاء مستند جديد.",
       "example": "إظهار نص تجريبي في المعاينة فقط",
       "heading": "عنوان القسم",
       "inUse": "أزل التصميم المحفوظ الذي يستخدم هذا العنصر أولاً.",
-      "letterhead": "الورق الرسمي",
       "letterheadName": "اسم الورق الرسمي",
       "letterheads": "الأوراق الرسمية",
       "library": "تصميم المستند",
-      "manageDefault": "إدارة الورق الرسمي للمؤسسة",
       "missing": "لم يعد أحد الأنماط أو الأوراق الرسمية متاحاً. اختر خياراً آخر.",
       "none": "دون ورق رسمي",
       "organizationDefault": "استخدام كافتراضي للمستندات الجديدة في هذه المؤسسة",
@@ -563,7 +560,6 @@
     "description": "تنسيق مستندات قابل لإعادة الاستخدام للقوالب والمستندات الجديدة",
     "editor": {
       "bodyText": "النص الأساسي",
-      "createFromStella": "إنشاء نسخة من نمط stella",
       "createTitle": "إنشاء مجموعة أنماط",
       "description": "عدّل نظام تنسيق المستند وراجع النتيجة قبل الحفظ.",
       "double": "مزدوج",
@@ -720,8 +716,6 @@
     "conditionsTitle": "الشروط",
     "configureFields": "تهيئة الحقول",
     "confirmDelete": "سيؤدي هذا إلى حذف القالب نهائياً.",
-    "copyCompanySpecification": "نسخ بيانات الشركة",
-    "copyRegistryResult": "نسخ نتيجة السجل",
     "correctFormErrors": "صحّح الحقول المميّزة أولًا.",
     "createDocument": "إنشاء مستند",
     "createDocumentAnyway": "الإنشاء على أي حال",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "اكتب وسمًا واضغط Enter",
     "tags": "وسوم",
     "templateDeleted": "تم حذف القالب",
+    "templateLoadFailed": "تعذّر فتح القالب.",
     "templateName": "اسم القالب",
     "templateNamePlaceholder": "مثال: عقد العمل",
     "templateRenamed": "تمت إعادة تسمية القالب",
@@ -1037,13 +1032,10 @@
       "title": "فشلت الترجمة"
     },
     "settings": {
-      "apiKeyLabel": "مفتاح API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "المفتاح المخزَّن",
-      "description": "هيّئ مفتاح API الخاص بـ DeepL لتمكين ترجمة المستندات. المفاتيح المجانية ومفاتيح Pro كلاهما مدعوم.",
+      "description": "تترجم المستندات. تعمل مفاتيح Free وPro على حد سواء.",
       "tierFree": "مجاني",
-      "tierPro": "Pro",
-      "title": "ترجمة DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "تم الحفظ باسم «{fileName}»",

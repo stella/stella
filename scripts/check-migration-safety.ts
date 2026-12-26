@@ -135,9 +135,6 @@ const MIN_ACKNOWLEDGEMENT_REASON_LENGTH = 12;
 const DEFAULT_MIGRATIONS_DIR = "apps/api/drizzle";
 const PENDING_CONTRACT_MIGRATIONS_DIR =
   "apps/api/src/lib/db/pending-contract-migrations";
-const PENDING_CONTRACT_SQL_FILES = new Set(
-  PENDING_CONTRACT_MIGRATIONS.map(({ name }) => `${name}.sql`),
-);
 // Migrations applied before the current rule set. Shared with squawk via
 // scripts/check-migrations.sh. Entries are immutable migrations, so the list
 // only shrinks (scripts/check-migration-baseline.ts); a listed file that no
@@ -2160,12 +2157,19 @@ const matchedRelation = (pattern: RegExp, statement: Statement) => {
   return relation === undefined ? undefined : normalizeSqlRelation(relation);
 };
 
-const uniquenessContractRuleAppliesToFile = (file: string): boolean => {
+type PendingContractNames = readonly { name: string }[];
+
+const uniquenessContractRuleAppliesToFile = (
+  file: string,
+  pendingContracts: PendingContractNames,
+): boolean => {
   const normalized = file.replaceAll("\\", "/");
   if (
     (normalized.startsWith(`${PENDING_CONTRACT_MIGRATIONS_DIR}/`) ||
       normalized.includes(`/${PENDING_CONTRACT_MIGRATIONS_DIR}/`)) &&
-    PENDING_CONTRACT_SQL_FILES.has(path.posix.basename(normalized))
+    pendingContracts.some(
+      ({ name }) => `${name}.sql` === path.posix.basename(normalized),
+    )
   ) {
     return false;
   }
@@ -2187,8 +2191,9 @@ const uniquenessContractRuleAppliesToFile = (file: string): boolean => {
 const existingTableUniquenessStatements = (
   file: string,
   statements: Statement[],
+  pendingContracts: PendingContractNames,
 ): Set<Statement> => {
-  if (!uniquenessContractRuleAppliesToFile(file)) {
+  if (!uniquenessContractRuleAppliesToFile(file, pendingContracts)) {
     return new Set();
   }
 
@@ -2213,12 +2218,14 @@ const existingTableUniquenessStatements = (
 const checkSource = (
   { file, source }: MigrationIndexSource,
   indexFindings: Finding[],
+  pendingContracts: PendingContractNames,
 ): FileCheckResult => {
   const lines = source.split("\n");
   const statements = parseMigrationStatements(source);
   const existingTableUniqueness = existingTableUniquenessStatements(
     file,
     statements,
+    pendingContracts,
   );
 
   const invariantFindings = indexFindings.filter(
@@ -2423,6 +2430,7 @@ const normalizeInputFiles = (args: string[]): string[] => {
  */
 export const checkMigrationSources = (
   selectedSources: readonly MigrationIndexSource[],
+  pendingContracts: PendingContractNames = PENDING_CONTRACT_MIGRATIONS,
 ): (FileCheckResult & { file: string })[] => {
   // The corpus is needed only for ownership resolution. A raw keyword check
   // may over-select literals, but never skips an executable REINDEX.
@@ -2458,7 +2466,7 @@ export const checkMigrationSources = (
   );
   return selectedSources.map((migration) => ({
     file: migration.file,
-    ...checkSource(migration, indexFindings),
+    ...checkSource(migration, indexFindings, pendingContracts),
   }));
 };
 

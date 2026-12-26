@@ -13,6 +13,7 @@ export const TAGGED_FAILURE_REASON = {
   DoctorError: "tagged_failure",
   DatabasePasswordError: "pg_auth_failed",
   DatabaseSecretError: "tagged_failure",
+  WaitingStartAbandonedError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",
   AnalysisInputVersionChangedError: "conflict",
@@ -307,6 +308,7 @@ export const TAGGED_FAILURE_REASON = {
   EuCompletionStop: "tagged_failure",
   ExecutorSavepointError: "tagged_failure",
   ExportCorpusSliceArgumentsError: "tagged_failure",
+  ExtractionStartRefusedError: "access_denied",
   ExtractionWorkerError: "tagged_failure",
   FactExtractionReconcileError: "tagged_failure",
   FeedbackIntakeRedisReplyError: "tagged_failure",
@@ -670,7 +672,6 @@ export const TAGGED_FAILURE_REASON = {
   StoredDerivationRefusedError: "tagged_failure",
   StoredRawBudgetError: "tagged_failure",
   StoredRawReadError: "tagged_failure",
-  StragglerCatchUpError: "tagged_failure",
   StreamDeadlineError: "tagged_failure",
   StructuredOutputBudgetError: "tagged_failure",
   StyleSetPackageCleanupRequeueError: "tagged_failure",
@@ -805,6 +806,10 @@ export const TAGGED_FAILURE_REASON = {
   ErasedCopyStillNamedError: "tagged_failure",
   CorpusS3WriteOverdueError: "tagged_failure",
   PriorSaveContendedError: "tagged_failure",
+  OwedWorkAbandonedError: "tagged_failure",
+  OwedWorkUnreadableError: "tagged_failure",
+  TokenRevocationError: "upstream_unavailable",
+  UploadFlowsStartError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

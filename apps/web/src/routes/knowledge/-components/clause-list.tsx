@@ -5,18 +5,19 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DownloadIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
-import { InputGroup, InputGroupInput } from "@stll/ui/input-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { collectionEmptyReason } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
+import { COLLECTION_SEARCH_FIELD_CLASS } from "@/components/collection-toolbar.pending";
 import { EmptyScreen } from "@/components/empty-screen";
 import { ClausesPreview } from "@/components/empty-screen-scenes";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -152,7 +153,7 @@ export const ClauseList = ({
             <Button
               aria-label={t("common.import")}
               onClick={() => setImportOpen(true)}
-              size="sm"
+              size="xs"
               title={t("common.import")}
               variant="outline"
             >
@@ -165,7 +166,7 @@ export const ClauseList = ({
               render={
                 <Button
                   aria-label={t("clauses.export")}
-                  size="sm"
+                  size="xs"
                   title={t("clauses.export")}
                   variant="outline"
                 >
@@ -197,7 +198,7 @@ export const ClauseList = ({
             <Button
               aria-label={t("clauses.createClause")}
               onClick={onNewClause}
-              size="sm"
+              size="xs"
               title={t("clauses.createClause")}
             >
               <PlusIcon />
@@ -222,18 +223,16 @@ export const ClauseList = ({
       }
       search={
         noClausesYet ? null : (
-          <InputGroup className="min-h-11 sm:min-h-0">
-            <InputGroupInput
-              aria-label={t("clauses.searchPlaceholder")}
-              className="max-sm:h-11 max-sm:leading-11"
-              onChange={(event) => search.onType(event.target.value)}
-              placeholder={t("clauses.searchPlaceholder")}
-              ref={searchFieldRef}
-              size="sm"
-              type="search"
-              value={search.typed}
-            />
-          </InputGroup>
+          <SearchField
+            aria-label={t("clauses.searchPlaceholder")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+            onValueChange={search.onType}
+            placeholder={t("clauses.searchPlaceholder")}
+            ref={searchFieldRef}
+            size="sm"
+            value={search.typed}
+          />
         )
       }
       sidebar={

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
 import type { SetupAction } from "@stll/ui/setup-screen";
 
 import type { Permission } from "../shared/permissions";
@@ -91,7 +92,9 @@ export const ActivitySetupFlow = ({
   if (snapshot === null) {
     return (
       <>
-        <h1 className="text-3xl font-light tracking-tight">{label}</h1>
+        <Heading level={1} variant="display">
+          {label}
+        </Heading>
         {controls.unread ? (
           <div className="mt-4">
             <Unread onReload={controls.reload} />

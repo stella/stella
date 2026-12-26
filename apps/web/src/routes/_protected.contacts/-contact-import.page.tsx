@@ -20,10 +20,11 @@ import {
   type ContactType,
 } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
+import { Button, buttonVariants } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -74,6 +75,7 @@ import {
 import type { ImportReview } from "@/routes/_protected.contacts/-import-review";
 
 import {
+  ChooseFileContent,
   ContactImportShell,
   ImportSteps,
   UploadDropSurface,
@@ -487,6 +489,11 @@ const UploadStep = ({
         {/* The drop surface: it fills the step and lights up while a file is
             dragged over the screen. */}
         <UploadDropSurface
+          action={
+            <span className={cn(buttonVariants({ size: "sm" }))}>
+              <ChooseFileContent />
+            </span>
+          }
           className={cn(
             isDropTarget &&
               "bg-primary/5 outline-primary/40 outline-2 -outline-offset-8 outline-dashed",
@@ -541,13 +548,9 @@ const MappingStep = ({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-lg font-semibold outline-none"
-          ref={stepHeadingRef}
-          tabIndex={-1}
-        >
+        <Heading level={2} variant="section" ref={stepHeadingRef} tabIndex={-1}>
           {t("contacts.importStudio.stepMap")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("contacts.importStudio.mapDescription")}
         </p>
@@ -738,13 +741,9 @@ const ReviewStep = ({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-lg font-semibold outline-none"
-          ref={stepHeadingRef}
-          tabIndex={-1}
-        >
+        <Heading level={2} variant="section" ref={stepHeadingRef} tabIndex={-1}>
           {t("knowledge.playbooks.review.run")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("contacts.importStudio.reviewDescription")}
         </p>

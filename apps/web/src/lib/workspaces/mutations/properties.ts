@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -40,35 +41,41 @@ export const useCreateProperty = ({ workspaceId }: { workspaceId: string }) => {
 
   return useIdempotentMutation({
     idempotencyScope: workspaceId,
-    mutationFn: async ({
-      name,
-      contentType,
-      toolType,
-      prompt,
-      dependencies,
-      options,
-      fallback,
-    }: CreatePropertyVars) => {
+    mutationFn: async (
+      {
+        name,
+        contentType,
+        toolType,
+        prompt,
+        dependencies,
+        options,
+        fallback,
+      }: CreatePropertyVars,
+      request,
+    ) => {
       const response = await api
         .properties({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .put({
-          name,
-          contentType,
-          ...(toolType ? { toolType } : {}),
-          ...(prompt === undefined ? {} : { prompt }),
-          ...(dependencies && dependencies.length > 0
-            ? {
-                dependencies: dependencies.map((dep) => ({
-                  dependsOnPropertyId: toSafeId<"property">(
-                    dep.dependsOnPropertyId,
-                  ),
-                  condition: dep.condition,
-                })),
-              }
-            : {}),
-          ...(options && options.length > 0 ? { options } : {}),
-          ...(fallback !== undefined ? { fallback } : {}),
-        });
+        .put(
+          {
+            name,
+            contentType,
+            ...(toolType ? { toolType } : {}),
+            ...(prompt === undefined ? {} : { prompt }),
+            ...(dependencies && dependencies.length > 0
+              ? {
+                  dependencies: dependencies.map((dep) => ({
+                    dependsOnPropertyId: toSafeId<"property">(
+                      dep.dependsOnPropertyId,
+                    ),
+                    condition: dep.condition,
+                  })),
+                }
+              : {}),
+            ...(options && options.length > 0 ? { options } : {}),
+            ...(fallback !== undefined ? { fallback } : {}),
+          },
+          request,
+        );
 
       return unwrapApiResponse(response);
     },
@@ -257,6 +264,7 @@ export const suggestPropertyPrompt = async ({
 
 export const useSuggestPrompt = () => {
   const analytics = useAnalytics();
+  const t = useTranslations();
 
   return useResourceMutation({
     resource: {
@@ -270,7 +278,7 @@ export const useSuggestPrompt = () => {
         fingerprintKey: "useSuggestPrompt:failure",
         scope: { type: "handler", handlerId: "useSuggestPrompt:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, t("workspaces.properties.autoPromptFailed"));
     },
   });
 };

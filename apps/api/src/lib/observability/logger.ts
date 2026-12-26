@@ -62,6 +62,8 @@ type RequestLogOptions = {
   failure?: RequestLogFailure | undefined;
   message: "request.completed" | "request.failed";
   method: string;
+  /** Set for a browser's write that does not name its page's member. */
+  pageMember?: "unnamed" | undefined;
   requestId?: string | undefined;
   route?: string | undefined;
   severity: "ERROR" | "INFO" | "WARN";
@@ -349,6 +351,7 @@ const emitRequest = ({
   failure,
   message,
   method,
+  pageMember,
   requestId,
   route,
   severity,
@@ -380,6 +383,7 @@ const emitRequest = ({
       ...(clientAddressSource === undefined
         ? {}
         : { "client.address_source": clientAddressSource }),
+      ...(pageMember === undefined ? {} : { "page.member": pageMember }),
       ...(failure === undefined
         ? {}
         : {

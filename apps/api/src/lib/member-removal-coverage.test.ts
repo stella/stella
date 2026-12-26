@@ -6,12 +6,53 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import * as agentSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
+import type { OwedWorkKind } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { OwedWorkPayload } from "@/api/lib/idempotency/owed-work";
 import { RETAINED_USER_ATTRIBUTION_COLUMNS } from "@/api/tests/helpers/user-attribution-retention";
 
 import {
   ORGANIZATION_MEMBER_CLEANUP_COLUMNS,
   WORKSPACE_MEMBER_CLEANUP_COLUMNS,
 } from "./member-assignment-offboarding";
+
+type MemberIdField =
+  `${string}${"user" | "User" | "member" | "Member"}Id${"" | "s"}`;
+
+/** The paths of a stored document that hold a user id, by brand or by name. */
+type MemberIdPath<T> = {
+  [F in keyof T & string]: F extends MemberIdField
+    ? F
+    : NonNullable<T[F]> extends SafeId<"user"> | readonly SafeId<"user">[]
+      ? F
+      : NonNullable<T[F]> extends string | number | boolean
+        ? never
+        : NonNullable<T[F]> extends readonly (infer Item)[]
+          ? Item extends string | number | boolean
+            ? never
+            : `${F}.${MemberIdPath<Item>}`
+          : `${F}.${MemberIdPath<NonNullable<T[F]>>}`;
+}[keyof T & string];
+
+type OwedWorkMemberId = {
+  [K in OwedWorkKind]: `${K}.${MemberIdPath<OwedWorkPayload<K>>}`;
+}[OwedWorkKind];
+
+/**
+ * What a removal means for each member id owed work holds. Bound to the
+ * payload schemas: a kind that names another member does not compile until it
+ * is decided here.
+ */
+const OWED_WORK_MEMBER_IDS = {
+  "version_diff.userId":
+    "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
+  "task_comment_mention.userIds":
+    "Whom a comment names; read again against the membership and the matter before anyone is told.",
+  "mcp_token_revocation.userId":
+    "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
+  "task_assigned.actorUserId":
+    "Who assigned a task; the work ends without a notification once they left the organization.",
+} as const satisfies Record<OwedWorkMemberId, string>;
 
 /**
  * A column names a member when it references the user or member table, when
@@ -45,6 +86,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   // Sequenced batches and id leases name their actor, which carries a user id.
   "folio_collab_room_records.record",
   "legal_list_generation_candidates.suggested_assignee_user_ids",
+  "owed_work.payload",
   "saved_searches.criteria",
   "signal_events.payload",
   "signals.evidence",
@@ -60,6 +102,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
+  // A place, model and effort; whose choice it is is a column of its own.
+  "chat_run_on_user_choices.last_run_on",
   // Ref bindings name contacts, documents, matters, properties and sources.
   "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
@@ -320,6 +364,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
 
 /** Member references both removal paths keep, and why. */
 const RETAINED_MEMBER_COLUMNS = {
+  "owed_work.payload": Object.values(OWED_WORK_MEMBER_IDS).join(" "),
   "outbound_actions.user_id":
     "Pending actions are removed; claimed and terminal delivery history remains attributable, with current membership and thread access gating reads.",
   "oauth_grant_revocations.user_id":
@@ -566,6 +611,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_generation_runs.requested_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "comment_mentions.user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "comments.author_id":
+    "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_comments.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_reviews.reviewer_id":
@@ -630,6 +679,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "sharepoint_sync_conflicts.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "sharepoint_write_runs.requested_by":
+    "Names whose connection performs the write; the run holds that member's current organization and matter access before it starts, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":
@@ -644,6 +695,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_run_on_user_choices.user_id":
+    "The person's own preference; current organization membership gates access.",
   "citation_style_user_choices.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":
@@ -688,6 +741,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Membership composite FK cascades on exact member deletion.",
   "user_files.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
+  "waiting_extraction_starts.requested_by":
+    "Start waiting for a run; the requester's membership and permission are checked again before it starts, and a refused one is deleted.",
   "work_obligation_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "workspace_view_templates.user_id":

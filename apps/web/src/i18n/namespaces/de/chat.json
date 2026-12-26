@@ -53,7 +53,8 @@
     "rewriting": "Text wird überarbeitet…"
   },
   "aiDisclosure": {
-    "caseLaw": "KI-Zusammenfassungen, -Notizen und -Analysen von Gerichtsentscheidungen erstellt stella; sie sind von den Gerichten nicht gebilligt und geben nicht deren eigene Erwägungen wieder. Sie dienen juristischen Fachleuten als Hilfsmittel; maßgeblich bleibt der Text der Entscheidung."
+    "caseLaw": "KI-Zusammenfassungen, -Notizen und -Analysen von Gerichtsentscheidungen erstellt stella; sie sind von den Gerichten nicht gebilligt und geben nicht deren eigene Erwägungen wieder. Sie dienen juristischen Fachleuten als Hilfsmittel; maßgeblich bleibt der Text der Entscheidung.",
+    "title": "Von KI verfasst"
   },
   "capabilityActions": {
     "aiMissing": "KI ist nicht eingerichtet.",
@@ -398,6 +399,8 @@
     "dictationDenied": "Zum Diktieren braucht stella das Mikrofon. Erlauben Sie es für diese Website in Ihrem Browser.",
     "dictationFailed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
     "dictationFinish": "Diktat beenden",
+    "dictationMicrophoneEnded": "Das Mikrofon ist ausgefallen. Die bisherige Aufnahme wird transkribiert.",
+    "dictationMicrophoneMuted": "Das Mikrofon ist stummgeschaltet. Heben Sie die Stummschaltung auf, um weiter zu diktieren.",
     "dictationNoMicrophone": "Es wurde kein Mikrofon gefunden. Schließen Sie ein Mikrofon an und versuchen Sie es erneut.",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
@@ -456,8 +459,7 @@
         "powerpoint": "Präsentation",
         "text": "Textdatei",
         "word": "Word-Dokument"
-      },
-      "showLess": "Weniger anzeigen"
+      }
     },
     "generatedView": "Generierte Ansicht",
     "generatedViewDrill": "Suche Entscheidungen mit dem Gerichtsfilter {court} und dem Jahr {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
+      "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf Agenten auf Ihrem Computer ist beendet, daher wurde der Agent angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Öffnen Sie diesen Chat, um eine Nachricht in der Warteschlange zu bearbeiten.",
       "heldByMember": "Warteschlange pausiert.",
       "heldComputerAway": "Warten auf Ihren Computer: Nachrichten in der Warteschlange werden gesendet, sobald er verbunden ist.",
+      "heldComputerAwayExpired": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Setzen Sie die Warteschlange fort, um es erneut zu versuchen.",
       "heldSendRefused": "Warteschlange pausiert: Die erste Nachricht konnte nicht gesendet werden. Bearbeiten oder entfernen Sie sie und setzen Sie dann fort.",
       "heldTurnFailed": "Warteschlange pausiert: Die letzte Antwort ist fehlgeschlagen. Setzen Sie fort, um die nächste Nachricht zu senden.",
       "heldTurnInterrupted": "Warteschlange pausiert: Die letzte Antwort wurde abgebrochen. Setzen Sie fort, um die nächste Nachricht zu senden.",
       "heldUsageLimit": "Warteschlange pausiert: Ihr Nutzungslimit ist erreicht. Setzen Sie fort, sobald es zurückgesetzt ist.",
       "noLongerQueued": "Diese Nachricht ist nicht mehr in der Warteschlange.",
       "notSent": "Konnte nicht gesendet werden",
+      "notSentComputerAway": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Wählen Sie „Jetzt senden“, um es erneut zu versuchen.",
       "pause": "Warteschlange pausieren",
       "replaceDescription": "Dieser Chat wartet auf Ihre Antwort. Wenn Sie diese Nachricht jetzt senden, wird die Frage oder Freigabe, auf die er wartet, abgebrochen.",
       "replaceTitle": "Diese Nachricht jetzt senden?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Versionen vergleichen",
       "configure_template_fields": "Vorlagenfelder konfigurieren",
       "connect_connector": "Bitte um Verbindung eines Connectors",
+      "copy_documents_to_folder": "Originaldateien kopieren",
       "counterparty_check": "Gegenpartei prüfen",
       "create-document": "Dokument vorbereiten",
       "create_matter_document": "Dokument erstellen",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Verwenden Sie eigene API-Schlüssel für die Websuche, damit der Chat über Ihr eigenes Anbieterkonto im Web suchen und Seiten lesen kann. Ohne sie nutzt der Chat die gemeinsamen Schlüssel der Plattform, sofern verfügbar. Das Lesen von Seiten funktioniert ohne Schlüssel; mit einem Schlüssel steigen die Ratenlimits.",
-      "fetchTitle": "Schlüssel für den Seitenleser (Jina)",
-      "platformFallback": "Der gemeinsam genutzte Schlüssel der Plattform wird verwendet. Fügen Sie einen eigenen hinzu, um Ihr eigenes Anbieterkonto und Kontingent zu nutzen.",
-      "searchTitle": "Schlüssel des Suchanbieters (Tavily)",
-      "title": "Schlüssel für die Websuche"
+      "fetchDescription": "Liest Webseiten für den Chat. Funktioniert ohne Schlüssel; ein eigener erhöht die Limits.",
+      "searchDescription": "Sucht für den Chat im Web."
     }
   }
 }

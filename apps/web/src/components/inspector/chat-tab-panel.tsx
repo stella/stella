@@ -23,7 +23,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
@@ -153,6 +152,7 @@ import {
   useSuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -317,7 +317,7 @@ const LoadedChatTabPanel = ({
     threadRef,
     stored: { type: "items", items: data },
     queryKey: threadQueryOptions.queryKey,
-    opensNewChats: true,
+    holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);
@@ -332,6 +332,9 @@ const LoadedChatTabPanel = ({
   const {
     activitySession,
     error,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
+    isEmptyChat,
     messages,
     refreshAnswers,
     loadOlder,
@@ -390,6 +393,7 @@ const LoadedChatTabPanel = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId: tabWorkspaceId,
   });
@@ -411,12 +415,11 @@ const LoadedChatTabPanel = ({
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
       try {
-        if (!(await sendGate.ensureAvailable())) {
-          return CHAT_SEND_KEPT;
-        }
-        // A model or Run on choice may still be landing; the send waits so
-        // it never runs on the previous one. A failure was already toasted.
-        if (Result.isError(await composerModels.awaitPendingSelection())) {
+        // A model or Run on choice may still be landing; the gate waits so
+        // the send never runs on the previous one. A failure was already
+        // toasted.
+        const runTarget = await sendGate.ensureAvailable();
+        if (runTarget === null) {
           return CHAT_SEND_KEPT;
         }
 
@@ -427,7 +430,9 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination);
+        return await sendMessage(message.value, destination, {
+          body: { runTarget },
+        });
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -461,7 +466,7 @@ const LoadedChatTabPanel = ({
   });
   useDockedComposerFocus({
     controller: editorController,
-    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    conversation: hasSentOrQueuedMessages || isGenerating ? "started" : "empty",
     tabId: tab.id,
   });
   const handleContinuePausedTurn = useLatestCallback(async () => {
@@ -493,14 +498,13 @@ const LoadedChatTabPanel = ({
   const renameThread = useRenameChatThread(threadRef);
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
-  const hasThreadMessages = messages.length > 0;
   // The tab store keeps a document's chat across reloads only once its
   // conversation exists on the server.
   useExternalSyncEffect(() => {
-    if (hasThreadMessages && tab.started !== true) {
+    if (hasSentOrQueuedMessages && tab.started !== true) {
       markChatStarted(tab.id);
     }
-  }, [hasThreadMessages, markChatStarted, tab.id, tab.started]);
+  }, [hasSentOrQueuedMessages, markChatStarted, tab.id, tab.started]);
   // The optimistic label write needs its own rollback: the mutation's
   // onError restores the query caches but cannot reach this local tabs
   // store, and a failed PATCH must not leave the tab showing a title the
@@ -517,7 +521,7 @@ const LoadedChatTabPanel = ({
   const labelRename = useInlineRename({
     initial: tab.label,
     onCommit: (value) => {
-      if (hasThreadMessages) {
+      if (hasSentOrQueuedMessages) {
         renameThreadWithLabel(value);
         return;
       }
@@ -592,7 +596,7 @@ const LoadedChatTabPanel = ({
     // Same disabled-wand states re-checked for the `/rename-chat` path: an
     // anonymized thread refuses suggestions (server-enforced 403), so open
     // the plain editor instead of firing a doomed request.
-    if (data.usedAnonymization || !hasThreadMessages) {
+    if (data.usedAnonymization || !hasSentMessages) {
       return;
     }
     detached(
@@ -660,7 +664,7 @@ const LoadedChatTabPanel = ({
         },
         "rename-chat": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (!hasSentOrQueuedMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -675,7 +679,7 @@ const LoadedChatTabPanel = ({
         },
         "make-skill": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (!hasSentMessages) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -700,10 +704,8 @@ const LoadedChatTabPanel = ({
       }
       // `/new` with a message starts a new thread's turn.
       composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
-      if (!(await sendGate.ensureAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      const runTarget = await sendGate.ensureAvailable();
+      if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const newThreadId = createChatThreadId();
@@ -719,14 +721,14 @@ const LoadedChatTabPanel = ({
         activeOrganizationId,
         context: {
           ...chatThreadContext,
-          // The new thread starts where this chat's turns run, as the chat
-          // page's `/new` does.
-          getRunTarget: composerModels.getRunTarget,
           getSendMode: () => getChatSendMode(newThreadRef),
         },
         files,
         html: newThreadMessage,
         queryClient,
+        // The new thread starts where this chat's turns run, as the chat
+        // page's `/new` does.
+        runTarget,
         threadRef: newThreadRef,
       });
       if (handoff.isErr()) {
@@ -789,7 +791,7 @@ const LoadedChatTabPanel = ({
             },
             action: (
               <ChatTitleSuggestButton
-                hasMessages={hasThreadMessages}
+                hasSentMessages={hasSentMessages}
                 isPending={isSuggestingTitle}
                 onTrigger={() => {
                   detached(
@@ -809,7 +811,7 @@ const LoadedChatTabPanel = ({
               className="gap-3"
               {...DOCKED_COMPOSER_CLEARANCE}
             >
-              {messages.length === 0 && !isGenerating && !error ? (
+              {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
                   onSelectPrompt={handleSelectPrompt}
@@ -832,7 +834,8 @@ const LoadedChatTabPanel = ({
                             CHAT_MEMBER_SEND_ACTION.send,
                           );
                           composerModels.openDesktopForSend(destination.intent);
-                          if (!(await sendGate.ensureAvailable())) {
+                          const runTarget = await sendGate.ensureAvailable();
+                          if (runTarget === null) {
                             return CHAT_SEND_KEPT;
                           }
                           const message = await buildChatRequestMessage(draft);
@@ -843,7 +846,9 @@ const LoadedChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value, destination);
+                          return await sendMessage(message.value, destination, {
+                            body: { runTarget },
+                          });
                         }),
                         "chat-tab-panel.submit",
                       );
@@ -918,11 +923,11 @@ const LoadedChatTabPanel = ({
               stop();
             }}
             stopping={stopPending}
-            onNewThread={messages.length > 0 ? startNewThread : null}
+            onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
             onSubmit={handleComposerSubmit}
             pendingCount={0}
             queueWhileGenerating
-            reservedCommands={{ hasPersistedThread: hasThreadMessages }}
+            reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
             models={composerModels.models}
             skillChat={{
               contextMatterIds: tab.contextMatterIds,
@@ -946,7 +951,7 @@ const LoadedChatTabPanel = ({
                     onChange={(next) => setChatContext(tab.id, next)}
                   />
                 }
-                onNewThread={messages.length > 0 ? startNewThread : null}
+                onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
                 status="ready"
                 threadRef={threadRef}
               />

@@ -31,6 +31,7 @@ import {
   FieldLabel,
 } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { MailIcon, SendIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
@@ -74,11 +75,11 @@ type InvoiceSend = InvoiceSends["items"][number];
 type LinkStatus = InvoiceSend["linkStatus"];
 
 const LINK_STATUS_STYLES = {
-  active: "bg-[var(--option-emerald-bg)] text-[var(--option-emerald-fg)]",
+  active: "bg-success/12 text-success-foreground",
   expired: "bg-muted text-muted-foreground",
   pending: "bg-muted text-muted-foreground",
   revoked: "bg-muted text-muted-foreground",
-  failed: "bg-[var(--option-red-bg)] text-[var(--option-red-fg)]",
+  failed: "bg-destructive/12 text-destructive-foreground",
 } as const satisfies Record<LinkStatus, string>;
 
 type InvoiceRef = { workspaceId: string; invoiceId: string };
@@ -174,8 +175,11 @@ export const SendInvoiceForm = ({
           body,
           operation,
           request,
-          send: async (invoiceSend) =>
-            await createSend({ ...invoiceSend, requestId }),
+          send: async (invoiceSend, { headers }) =>
+            await createSend({
+              ...invoiceSend,
+              requestId: headers["Idempotency-Key"],
+            }),
         }),
       catch: (cause: unknown): unknown => cause,
     });
@@ -431,7 +435,9 @@ export const InvoiceSendsSection = ({
     <section className="rounded-lg border">
       <div className="flex items-center gap-2 border-b px-4 py-3">
         <MailIcon className="text-muted-foreground size-4" />
-        <h3 className="text-sm font-medium">{t("historyTitle")}</h3>
+        <Heading level={3} variant="label">
+          {t("historyTitle")}
+        </Heading>
       </div>
       <InvoiceSendsBody
         sendControl={sendControl}
@@ -534,7 +540,7 @@ const InvoiceSendSummary = ({ send }: { send: InvoiceSend }) => {
         </span>
       </div>
       {send.failedRecipients.length > 0 && send.linkStatus !== "failed" ? (
-        <p className="text-xs text-[var(--option-red-fg)]" dir="ltr">
+        <p className="text-destructive-foreground text-xs" dir="ltr">
           {t("notDelivered", {
             addresses: send.failedRecipients.join(", "),
           })}

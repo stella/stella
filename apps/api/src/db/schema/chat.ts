@@ -349,7 +349,8 @@ export const chatThreads = p.pgTable(
     /**
      * The permission level of the thread's turns on stella's own models
      * (`ChatCloudRunTarget.approvals`): what chat may do in the member's
-     * browser without asking. Null is the default level, Ask.
+     * browser without asking. Null, with no local target, is a thread whose
+     * member chose no place: its turns run on stella's models at Ask.
      */
     chatCloudApprovals: p.text("chat_cloud_approvals", {
       enum: DESKTOP_RUNNER_APPROVAL_MODES,
@@ -887,11 +888,14 @@ export const chatTurns = p.pgTable(
      * as the row is inserted (`assign_chat_turn_ordinal`), under the thread's
      * lock. Application code never supplies one
      * (`no-chat-turn-ordinal-write`); a row copied with its number, as a
-     * restore does, keeps it. Null only on a turn stored before the column,
-     * until the `chat-turn-ordinals` repair numbers it. Read turn order
-     * through `lib/chat/turn-order.ts`.
+     * restore does, keeps it. Read turn order through
+     * `lib/chat/turn-order.ts`.
      */
-    ordinal: p.integer("ordinal"),
+    ordinal: p
+      .integer("ordinal")
+      .notNull()
+      // The insert trigger assigns it; an insert leaves the column out.
+      .$defaultFn(() => sql`DEFAULT`),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -962,8 +966,8 @@ export const chatTurns = p.pgTable(
       sql`${table.settledAt} IS NULL OR ${table.settledAt} >= ${table.createdAt}`,
     ),
     p.index("chat_turns_thread_id_idx").on(table.threadId),
-    // A thread's turns by position, newest first on a backward scan with
-    // unnumbered turns last. Built online (indexes-chat-turns-thread-ordinal-uidx).
+    // A thread's turns by position, newest first on a backward scan.
+    // Built online (indexes-chat-turns-thread-ordinal-uidx).
     p
       .uniqueIndex("chat_turns_thread_ordinal_uidx")
       .on(table.threadId, table.ordinal.asc().nullsFirst()),
@@ -1077,6 +1081,18 @@ export const chatQueuedMessages = p.pgTable(
      * revision; refused, the mark is cleared. Null when no steer is open.
      */
     steeredRevision: p.integer("steered_revision"),
+    /**
+     * When its wait for the sender's computer began, moved forward by the
+     * time an interruption took. Null until it waits for one, and again after
+     * the member's Resume or Send now.
+     */
+    computerWaitStartedAt: timestamptz("computer_wait_started_at"),
+    /**
+     * When that wait stopped without the message being sent; null while it
+     * goes on. One that had lasted `CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS` by then
+     * has expired.
+     */
+    computerWaitEndedAt: timestamptz("computer_wait_ended_at"),
     /** When a queue sweep last tried this thread's queue; the next sweep tries the oldest first. */
     sweptAt: timestamptz("swept_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -1095,6 +1111,10 @@ export const chatQueuedMessages = p.pgTable(
       .onDelete("restrict"),
     p.check("chat_queued_messages_position_check", sql`${table.position} >= 1`),
     p.check("chat_queued_messages_revision_check", sql`${table.revision} >= 0`),
+    p.check(
+      "chat_queued_messages_computer_wait_check",
+      sql`${table.computerWaitEndedAt} IS NULL OR (${table.computerWaitStartedAt} IS NOT NULL AND ${table.computerWaitEndedAt} >= ${table.computerWaitStartedAt})`,
+    ),
     p
       .index("chat_queued_messages_org_user_thread_position_idx")
       .on(table.organizationId, table.userId, table.threadId, table.position),

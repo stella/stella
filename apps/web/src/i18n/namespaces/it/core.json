@@ -89,30 +89,20 @@
     "closeNotification": "Chiudi notifica",
     "closeTabNote": "Puoi chiudere questa scheda.",
     "colorPicker": {
-      "area": "Saturazione e luminosità",
-      "areaValue": "Saturazione {saturation}%, luminosità {brightness}%",
       "colors": {
         "amber": "Ambra",
-        "black": "Nero",
         "blue": "Blu",
-        "cyan": "Ciano",
-        "emerald": "Smeraldo",
         "fuchsia": "Fucsia",
         "gray": "Grigio",
         "green": "Verde",
         "indigo": "Indaco",
-        "lime": "Verde lime",
         "orange": "Arancione",
         "purple": "Porpora",
         "red": "Rosso",
-        "sky": "Azzurro",
         "teal": "Verde acqua",
         "violet": "Viola",
-        "white": "Bianco",
         "yellow": "Giallo"
       },
-      "customHex": "Colore esadecimale personalizzato",
-      "hue": "Tonalità",
       "noColor": "Nessun colore"
     },
     "columns": "Colonne",
@@ -381,8 +371,11 @@
     "legislation": "Normativa",
     "letterhead": {
       "description": "Scegli un file DOCX con intestazioni o piè di pagina, inclusi quelli della prima pagina. I documenti esistenti non cambieranno.",
+      "name": "Carta intestata",
       "remove": "Rimuovere la carta intestata per i nuovi documenti e modelli?",
+      "removeFailed": "Impossibile rimuovere la carta intestata",
       "replace": "Sostituisci DOCX",
+      "saveFailed": "Impossibile salvare la carta intestata",
       "template": "Aggiungi la carta intestata se il modello non ha intestazioni né piè di pagina",
       "title": "Carta intestata dell’organizzazione",
       "use": "Usa la carta intestata dell’organizzazione"
@@ -438,6 +431,7 @@
     "organization": "Organizzazione",
     "organizationName": "Nome dell’organizzazione",
     "organizations": "Organizzazioni",
+    "otherPeople": "e {count, plural, one {# altra persona} many {# altre persone} other {# altre persone}}",
     "outOfDate": "Non aggiornata",
     "outlineCollapse": "Comprimi {entry}",
     "outlineExpand": "Espandi {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Una clausola collegata contiene direttive non valide. Correggi la clausola prima di compilare il modello.",
       "clauseDirectivesInvalidDetails": "La clausola {clauseName} nello slot {slotName} contiene direttive non valide. Apri l’editor delle clausole, correggi i paragrafi indicati e compila di nuovo il modello.",
       "clauseDirectivesOverrideInvalidDetails": "La sovrascrittura della clausola {clauseName} nello slot {slotName} contiene direttive non valide. Correggi la sovrascrittura di questa compilazione prima di compilare di nuovo.",
+      "commentMentionNoAccess": "Una delle persone menzionate non può aprire questa pratica. Rimuovi il suo nome o concedile l’accesso, poi riprova.",
       "correspondenceSourceChanged": "Questa corrispondenza è cambiata nel frattempo. Ricarica la pagina e riprova.",
       "deeplKeyRejected": "La chiave DeepL salvata è stata rifiutata. Sostituiscila nelle impostazioni dell’organizzazione.",
       "deeplQuotaExceeded": "La quota di caratteri DeepL di questa organizzazione è esaurita.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "Identificazione del contatto SEC",
     "registryCredentialUserAgentHint": "Inserisci il nome di un’organizzazione e un’email di contatto. I dati vengono salvati in modo sicuro per tutti nella tua organizzazione.",
     "registryDetails": {
+      "actingClause": "Poteri di rappresentanza",
+      "courtFile": "Numero di fascicolo",
+      "dissolved": "Scioglimento",
       "enrichmentUnavailable": "I dati del registro delle imprese non sono momentaneamente disponibili",
+      "entered": "Iscrizione",
+      "established": "Costituzione",
+      "hideAddressParts": "Nascondi le parti dell’indirizzo",
       "informationalExtract": "Il registro pubblica questi dati come estratto informativo, non come documento ufficiale.",
+      "legalForm": "Forma giuridica",
       "licenceNumber": "Numero di licenza",
+      "nothingListed": "Nessuna voce: {registers}",
+      "openInRegister": "Apri nel registro",
+      "register": "Registro",
+      "shareCapital": "Capitale sociale",
+      "showAddressParts": "Mostra le parti dell’indirizzo",
+      "statutoryBodies": "Organi amministrativi",
       "tradeLicence": "Licenza commerciale",
-      "tradeLicencesAbsent": "In ARES non risulta alcuna licenza commerciale.",
+      "tradeLicences": "Licenze commerciali",
       "tradeRegisterUnavailable": "I dati del registro delle licenze commerciali non sono momentaneamente disponibili."
     },
     "registryKrsHint": "KRS effettua la ricerca per numero di registrazione, non per ragione sociale. Inserisci un numero KRS di 10 cifre, compresi gli zeri iniziali (ad esempio 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Sessione scaduta",
     "expiredDescription": "Accedi da una nuova scheda. Ciò che hai digitato resta in questa pagina.",
+    "noOrganization": {
+      "description": "Il tuo testo è ancora qui. Se ti serve, copialo prima di continuare.",
+      "title": "Non puoi più salvare in questa pagina"
+    },
+    "otherOrganization": {
+      "continueIn": "Continua in {organization}",
+      "stillShown": "Questa pagina mostra ancora l’organizzazione {organization}. Ciò che hai digitato resta qui. Per continuare a lavorarci, torna a quell’organizzazione.",
+      "switchBack": "Torna all’organizzazione",
+      "switchBackFailed": "Impossibile tornare all’organizzazione",
+      "title": "Ora in questo browser è aperta un’altra organizzazione",
+      "unsaved": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina.",
+      "unsavedUntilSwitchBack": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina. Per salvarlo, torna all’organizzazione {organization} e salva di nuovo."
+    },
     "rateLimitExceeded": "Troppi tentativi. Riprova più tardi.",
     "reauthenticationRequired": "Accedi di nuovo per continuare con questa azione.",
     "signIn": "Accedi",
@@ -1034,7 +1055,8 @@
       "setUp": "Configura l’autenticazione a due fattori",
       "setupRequiredDescription": "Questa organizzazione richiede l’autenticazione a due fattori. Configura un’app di autenticazione per continuare. Le tue altre organizzazioni non sono interessate.",
       "setupRequiredTitle": "Autenticazione a due fattori obbligatoria"
-    }
+    },
+    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato."
   },
   "success": {
     "aiConfigDeleted": "Configurazione AI rimossa",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Inserisci un indirizzo email valido.",
-    "organizationNameRequired": "Il nome dell’organizzazione è obbligatorio",
-    "slugFormat": "Lo slug deve contenere solo lettere minuscole, numeri e trattini"
+    "organizationNameRequired": "Il nome dell’organizzazione è obbligatorio"
   }
 }

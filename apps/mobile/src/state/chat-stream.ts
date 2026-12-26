@@ -45,6 +45,8 @@ import {
   chatLocalRunSteerOutcomeSchema,
   type ChatLocalRunSteerRequest,
   type ChatLocalRunSteerSource,
+  type ChatRunPlace,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING_EVENT,
@@ -591,6 +593,8 @@ export const chatSendBody = ({
   matterId,
   messageId,
   runId,
+  runTarget,
+  shownPlace,
   text,
   threadId,
 }: {
@@ -601,11 +605,17 @@ export const chatSendBody = ({
   readonly matterId: string | undefined;
   readonly messageId: string;
   readonly runId: string;
+  /** Where the turn runs; unnamed, where the thread does. */
+  readonly runTarget?: ChatRunTarget | undefined;
+  /** Where the member was shown that the thread runs. */
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly text: string;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(runTarget === undefined ? {} : { runTarget }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: userMessage({ files, messageId, text }),
   };
   return {
@@ -668,22 +678,28 @@ const turnScope = ({
 
 /**
  * A message the server keeps queued until the thread is free: what a send
- * forwards, without its thread and run, under the same message id.
+ * forwards, without its thread and run, under the same message id. It names
+ * the place it was shown (`queuedShownPlace`): the thread may run elsewhere by
+ * then.
  */
 export const queuedChatSend = ({
   anonymized,
   files = [],
   matterId,
   messageId,
+  shownPlace,
   text,
 }: {
   readonly anonymized: boolean;
   readonly files?: readonly ReadyFile[];
   readonly matterId: string | undefined;
   readonly messageId: string;
+  /** Undefined only where the message may name none. */
+  readonly shownPlace: ChatRunPlace | undefined;
   readonly text: string;
 }) => ({
   ...sendScope({ anonymized, matterId }),
+  ...(shownPlace === undefined ? {} : { shownPlace }),
   message: userMessage({ files, messageId, text }),
 });
 
@@ -744,16 +760,19 @@ export const chatRegenerateBody = ({
   matterId,
   retry: { messageId, parts },
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
   readonly matterId: string | undefined;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -781,6 +800,7 @@ export const chatEditBody = ({
   messageId,
   parts,
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
@@ -788,10 +808,12 @@ export const chatEditBody = ({
   readonly messageId: string;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
     truncateAfterMessageId: messageId,
@@ -844,7 +866,10 @@ export type StreamFetch = (
 }>;
 
 /** A stream ended: its last event id, so a dropped connection can pick up after it. */
-export type StreamEnd = { readonly lastEventId: string | undefined };
+export type StreamEnd = {
+  readonly lastEventId: string | undefined;
+  readonly queued?: boolean;
+};
 
 /**
  * A stream broke: why, and the last event id read before it did. The
@@ -1042,6 +1067,13 @@ const undeliveredOf = (
   return end.type === "failed" ? end.delivery : null;
 };
 
+/** How an ended request went: 202 queues the message and streams nothing. */
+const streamEndOf = (
+  lastEventId: string | undefined,
+  status: number,
+): StreamEnd =>
+  status === 202 ? { lastEventId, queued: true } : { lastEventId };
+
 /**
  * Opens one SSE request and hands each answer event to `onEvent` as it
  * arrives. The turn id the server names in its response reaches `onTurn`
@@ -1193,7 +1225,7 @@ const readChatStream = async ({
           onTurn?.(turnId);
         }
         clearTimeout(attempt.deadline);
-        if (!response.ok || response.body === null) {
+        if (!response.ok || response.status === 202 || response.body === null) {
           return { status: response.status, code, refusal };
         }
         const reader = response.body.getReader();
@@ -1252,7 +1284,7 @@ const readChatStream = async ({
         }),
       );
     }
-    return Result.ok({ lastEventId: lastId });
+    return Result.ok(streamEndOf(lastId, status));
   });
   const undelivered = undeliveredOf(answer, command);
   return ended.mapError((error) => ({
@@ -1272,7 +1304,7 @@ const scopeQuery = (matterId: string | undefined) =>
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
-  "messageId" | "runId"
+  "messageId" | "runId" | "runTarget" | "shownPlace"
 >;
 
 /**
@@ -1297,8 +1329,9 @@ export const sayMessage = async (
 
 /**
  * Sends one message, with any files attached to it, and streams the answer to
- * it. A lost response is sent again under the id of the message's command, and
- * a replay of an earlier attempt names that attempt's turn.
+ * it. A lost response is sent again under the id of the message's command,
+ * wherever that try would run, and a replay of an earlier attempt names that
+ * attempt's turn.
  */
 export const sendChatMessage = async ({
   commands,
@@ -1306,8 +1339,11 @@ export const sendChatMessage = async ({
   newMessageId,
   onEvent,
   onMessageId,
+  onQueued,
   onTurn,
   runId,
+  runTarget,
+  shownPlace,
   signal,
   source,
   wait,
@@ -1320,8 +1356,11 @@ export const sendChatMessage = async ({
   readonly onEvent: (event: ChatEvent) => void;
   /** The id the message goes out under, before it does. */
   readonly onMessageId: (messageId: string) => void;
+  readonly onQueued?: () => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
+  readonly runTarget?: ChatRunTarget | undefined;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly wait?: HedgeWait | undefined;
@@ -1332,8 +1371,10 @@ export const sendChatMessage = async ({
   }
   const { id: messageId } = command.value;
   onMessageId(messageId);
-  return await readChatStream({
-    body: JSON.stringify(chatSendBody({ ...said, messageId, runId })),
+  const ended = await readChatStream({
+    body: JSON.stringify(
+      chatSendBody({ ...said, messageId, runId, runTarget, shownPlace }),
+    ),
     command: command.value,
     fetch,
     method: "POST",
@@ -1344,6 +1385,10 @@ export const sendChatMessage = async ({
     source,
     wait,
   });
+  if (Result.isOk(ended) && ended.value.queued) {
+    onQueued?.();
+  }
+  return ended;
 };
 
 /**
@@ -1406,6 +1451,7 @@ export const regenerateChatTurn = async ({
   onTurn,
   retry,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1417,13 +1463,21 @@ export const regenerateChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
   await readChatStream({
     body: JSON.stringify(
-      chatRegenerateBody({ anonymized, matterId, retry, runId, threadId }),
+      chatRegenerateBody({
+        anonymized,
+        matterId,
+        retry,
+        runId,
+        shownPlace,
+        threadId,
+      }),
     ),
     fetch,
     method: "POST",
@@ -1444,6 +1498,7 @@ export const editChatTurn = async ({
   onTurn,
   parts,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1456,6 +1511,7 @@ export const editChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1468,6 +1524,7 @@ export const editChatTurn = async ({
         messageId,
         parts,
         runId,
+        shownPlace,
         threadId,
       }),
     ),

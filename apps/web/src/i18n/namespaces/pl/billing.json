@@ -661,6 +661,8 @@
     "writeOff": "Umorz"
   },
   "contacts": {
+    "addDetails": "Dodaj dane",
+    "addNote": "Dodaj notatkę",
     "alsoPartyIn": "Występuje również jako strona w {count, plural, one {# innej sprawie} few {# innych sprawach} many {# innych sprawach} other {# innych sprawach}}",
     "attorneys": {
       "none": "Nieprzypisany",
@@ -671,10 +673,12 @@
     "billing": {
       "addBankAccount": "Dodaj konto bankowe",
       "noBillingData": "Brak danych rozliczeniowych.",
+      "ratePerHour": "{amount} za godzinę",
       "removeBankAccount": "Usuń konto bankowe",
       "selectCurrencyForRate": "Wybierz walutę, aby ustawić stawkę godzinową.",
       "title": "Dane rozliczeniowe"
     },
+    "changedMeanwhile": "Te dane zmieniły się podczas edycji, dlatego Twoja wersja nie została zapisana. Sprawdź, co strona pokazuje teraz, i spróbuj ponownie.",
     "columns": {
       "phone": "Telefon"
     },
@@ -686,13 +690,10 @@
       "addresses": "Adresy",
       "alreadyExists": "Ta metoda kontaktu już istnieje.",
       "dataBoxPlaceholder": "ID skrzynki danych",
-      "dataBoxes": "Skrzynki danych",
       "emailPlaceholder": "imie@example.com",
-      "emails": "Adresy e-mail",
       "invalidDataBox": "ID skrzynki danych musi mieć 7 liter lub cyfr.",
       "invalidEmail": "Podaj prawidłowy adres e-mail.",
       "phonePlaceholder": "+48…",
-      "phones": "Telefony",
       "title": "Komunikacja"
     },
     "create": {
@@ -705,13 +706,13 @@
       "displayNameOrganizationHint": "Opcjonalne zastąpienie; w przeciwnym razie tworzone z nazwy organizacji.",
       "displayNamePersonHint": "Opcjonalne zastąpienie; w przeciwnym razie tworzone z imienia i nazwiska.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Wpisz 8-cyfrowe IČO."
+      "invalidIco": "Wpisz 8-cyfrowe IČO.",
+      "personNameRequired": "Podaj imię lub nazwisko."
     },
     "createOrganization": "Utwórz \"{name}\" jako organizację",
     "createPerson": "Utwórz \"{name}\" jako osobę",
     "customFields": {
       "addField": "Dodaj pole",
-      "empty": "Brak pól niestandardowych.",
       "label": "Nazwa pola",
       "labelPlaceholder": "Nazwa pola",
       "labelRequired": "Nazwa pola jest wymagana.",
@@ -801,7 +802,6 @@
         "semicolon": "Rozdzielane średnikami",
         "tab": "Rozdzielane tabulatorami"
       },
-      "description": "Dopasuj kolumny do pól stella, sprawdź każdy wiersz, a następnie zaimportuj wszystkie prawidłowe kontakty.",
       "dropFile": "Przeciągnij tutaj plik z kontaktami",
       "fields": {
         "address_line_1": "Adres (wiersz 1)",
@@ -873,10 +873,9 @@
     },
     "invalidDateOfBirth": "Wprowadź prawidłową datę urodzenia.",
     "invalidNationalityCodes": "Wprowadź prawidłowe kody narodowości.",
-    "mattersAsClient": "Sprawy jako klient",
     "newContact": "Nowy klient",
+    "noActiveMatters": "Brak aktywnych spraw",
     "noContactsFound": "Nie znaleziono klientów",
-    "noMattersAsClient": "Ten kontakt nie jest klientem w żadnej sprawie.",
     "personalDetails": "Dane osobowe",
     "phoneTypes": {
       "fax": "Faks",

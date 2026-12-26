@@ -111,12 +111,14 @@
         "contracts/**/*.ts",
         "src/**/*.type-test.ts",
         "src/scripts/*.ts",
+        "src/dev/register-local-microsoft.ts",
         "src/dev/register-mock-ai.ts",
         "src/lib/__fixtures__/*.ts",
         "src/handlers/case-law/seed-court-weights.ts",
         "src/handlers/case-law/ingestion/adapters/health-check.ts",
         "src/tests/case-law/update-adapter-fixtures.ts",
         "src/tests/load/*.ts",
+        "src/tests/local-stack-fetch.ts",
         "src/tests/sharepoint/push-settlement-model.ts",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
@@ -290,7 +292,9 @@
       // The Postgres lifecycle owner is invoked by scripts/configure-test-postgres.sh.
       "entry": [
         // Test fixture processes are spawned by path from the tests.
-        "src/test-fixtures/*.ts"
+        "src/test-fixtures/*.ts",
+        // Named by path in the Bun config the fault runner writes.
+        "src/mutation/load-mutant.ts"
       ]
     },
     // The three `exports` entry points are derived from package.json, so

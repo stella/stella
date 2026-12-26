@@ -44,11 +44,11 @@ import {
   SidebarMenuItem,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { PALETTES, THEMES, useTheme } from "@/components/theme-provider";
+import { THEMES, useTheme } from "@/components/theme-provider";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
-import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { setLang } from "@/i18n/client-document-locale";
 import {
@@ -57,12 +57,12 @@ import {
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
+import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
-import { toAuthClientError } from "@/lib/errors/auth";
+import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getDisplayName } from "@/lib/get-display-name";
 import { roleTranslationKeys } from "@/lib/organization/consts";
@@ -105,7 +105,7 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const signOut = useSignOut();
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
-  const { theme, setTheme, palette, setPalette } = useTheme();
+  const { theme, setTheme } = useTheme();
   const lang = useI18nStore(selectLang);
   const roleQuery = useChromeQuery(roleOptions);
   const roleView = queryView(roleQuery);
@@ -244,21 +244,6 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
                   ))}
                 </MenuRadioGroup>
               </MenuGroup>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>{t("appearance.palette")}</MenuGroupLabel>
-                <MenuRadioGroup value={palette}>
-                  {PALETTES.map((p) => (
-                    <MenuRadioItem
-                      key={p}
-                      onClick={() => setPalette(p)}
-                      value={p}
-                    >
-                      {t(`appearance.${p}`)}
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-              </MenuGroup>
             </MenuSubPopup>
           </MenuSub>
           <MenuSub>
@@ -344,9 +329,7 @@ const OrganizationMenuSection = ({
   userId,
 }: OrganizationMenuSectionProps) => {
   const t = useTranslations();
-  const navigate = useNavigate();
   const analytics = useAnalytics();
-  const invalidateSession = useInvalidateSession();
   const organizationsQuery = useChromeQuery(organizationListOptions(userId));
   const organizationsView = queryView(organizationsQuery);
   useQueryViewError(organizationsView, "OrganizationMenuSection:query");
@@ -355,18 +338,16 @@ const OrganizationMenuSection = ({
 
   const { isPending: isSwitchPending, mutate: switchOrganization } =
     useMutation({
-      mutationFn: async (organizationId: string) => {
-        const { error } = await authClient.organization.setActive({
-          organizationId,
-        });
-
-        if (error) {
-          throw toAuthClientError(error);
-        }
-
-        await invalidateSession.mutateAsync();
-        await navigate({ to: "/", replace: true });
-      },
+      mutationFn: async (organizationId: string) =>
+        await settleBeforeSessionChange(async (left) =>
+          readQueryResult(
+            await openOrganization({
+              left,
+              organizationId,
+              href: () => MEMBER_HOME,
+            }),
+          ),
+        ),
       onError: (error) => {
         notifyUserError(error, t("errors.actionFailed"));
         analytics.captureError(error, {

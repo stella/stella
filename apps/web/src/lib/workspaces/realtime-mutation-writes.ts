@@ -356,6 +356,27 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  createTaskComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/:taskId/comments",
+    },
+  ],
+  updateTaskComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
+    },
+  ],
+  deleteTaskComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
+    },
+  ],
   transferEntities: [
     {
       type: "handler-route",
@@ -817,6 +838,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/organization-settings/auto-connect/issuers/:issuerId",
+    },
+  ],
+  updateLawSuggestions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/law-suggestions",
     },
   ],
   updateVerificationDecisionModel: [

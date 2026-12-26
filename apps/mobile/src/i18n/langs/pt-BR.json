@@ -134,6 +134,7 @@
       "aiOutputModerated": "O provedor de IA moderou a resposta. Reformule a solicitação ou escolha outro modelo.",
       "aiPromptBlocked": "O provedor de IA bloqueou esta solicitação. Reformule-a ou escolha outro modelo.",
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
+      "errorAccessEnded": "Seu acesso a um caso deste chat ou aos agentes no seu computador terminou, então o agente parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
@@ -246,6 +247,13 @@
         "withdrawn": "Não é mais necessário: o agente continuou sem esta etapa."
       },
       "sessionNotResumed": "O agente de programação do seu computador não conseguiu retomar de onde parou, então continuou a partir das mensagens deste chat.",
+      "stateLimitUntil": "Limite atingido até {time}",
+      "stateNeedsLogin": "É preciso entrar",
+      "stateNotInstalled": "Não instalado",
+      "stateOffline": "Computador offline",
+      "stateOrganizationOff": "Desativado pela sua organização",
+      "stateUnavailable": "Indisponível no momento",
+      "stateUnsupported": "Esta versão não é compatível",
       "status": {
         "failed": "Falhou",
         "interrupted": "Interrompido",
@@ -309,6 +317,7 @@
       "edit": "Editar",
       "held": {
         "computer-away": "Aguardando seu computador: as mensagens na fila são enviadas assim que ele se conectar.",
+        "computer_away_expired": "Não enviado: seu computador não se conectou em 3 dias. Retome a fila para tentar novamente.",
         "member": "Fila pausada.",
         "send-refused": "Fila pausada: não foi possível enviar a primeira mensagem. Edite ou remova-a e depois retome.",
         "turn-failed": "Fila pausada: a última resposta falhou. Retome para enviar a próxima mensagem.",
@@ -319,6 +328,7 @@
       "moveUp": "Mover para cima",
       "noLongerQueued": "Essa mensagem não está mais na fila.",
       "notSent": "Não foi possível enviar",
+      "notSentComputerAway": "Não enviado: seu computador não se conectou em 3 dias. Escolha “Enviar agora” para tentar novamente.",
       "notice": "Na fila: será enviada quando a resposta atual terminar",
       "pause": "Pausar fila",
       "prompt": "Enviar quando o agente terminar",
@@ -345,6 +355,14 @@
       "finished": "Concluído",
       "needsYou": "Aguardando você",
       "openHint": "Abre a conversa"
+    },
+    "runOn": {
+      "checkFailed": "Não foi possível verificar seu computador",
+      "chipLabel": "Executa em: {place}",
+      "cloud": "Nuvem",
+      "localPlace": "Seu computador, {harness}",
+      "startedInCloud": "Este novo chat começou na nuvem porque o {harness} não está disponível no seu computador ({state})",
+      "startedInCloudCheckFailed": "Este novo chat começou na nuvem porque não foi possível verificar seu computador"
     },
     "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
     "scanDocument": "Digitalizar um documento",
@@ -377,7 +395,6 @@
       "coworkPlaceholder": "Digite sua mensagem aqui",
       "description": "Escolha o que cada pessoa pode fazer: ver o chat ou colaborar nele e enviar mensagens em nome próprio. Só você pode alterar as configurações dele ou compartilhá-lo com outras pessoas.",
       "everyoneInMatter": "Todas as pessoas deste caso",
-      "formerMember": "Ex-membro",
       "leave": "Sair",
       "leaveDescription": "Você deixará de ver este chat, a menos que ele seja compartilhado com você de novo.",
       "leaveFailed": "Não foi possível sair do chat. Tente novamente.",
@@ -468,6 +485,7 @@
       "compare_versions": "Comparando versões",
       "configure_template_fields": "Configurar campos do modelo",
       "connect_connector": "Solicitando a conexão de um conector",
+      "copy_documents_to_folder": "Copiando arquivos originais",
       "counterparty_check": "Verificando a contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Criando documento",
@@ -577,7 +595,9 @@
     "uploadFailed": "Falha ao processar o arquivo"
   },
   "common": {
-    "previewTruncated": "O texto completo não está disponível nesta prévia."
+    "formerMember": "Ex-membro",
+    "previewTruncated": "O texto completo não está disponível nesta prévia.",
+    "save": "Salvar"
   },
   "devicePrivacy": {
     "appLock": "Bloquear com biometria ou senha",
@@ -1045,6 +1065,10 @@
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
         },
+        "comment": {
+          "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
+          "title": "Comentários em tarefas"
+        },
         "flowRunAwaitingApproval": {
           "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
           "title": "Aprovações"
@@ -1154,7 +1178,6 @@
     "pdfFailed": "Não foi possível criar o PDF. Tente novamente.",
     "removePage": "Remover a página {number}",
     "rotatePage": "Girar a página {number}",
-    "save": "Salvar",
     "saveTitle": "Salvar em um caso",
     "share": "Compartilhar",
     "shareFailed": "Não foi possível compartilhar o PDF. Tente novamente.",
@@ -1319,6 +1342,21 @@
     "assignFailed": "Não foi possível atribuir a tarefa. Tente novamente.",
     "assignedTo": "Atribuída a",
     "cancel": "Cancelar",
+    "comments": {
+      "add": "Adicione um comentário…",
+      "cannotBeUndone": "Esta ação não pode ser desfeita.",
+      "comment": "Comentário",
+      "delete": "Excluir comentário",
+      "deleteFailed": "O comentário não foi excluído. Tente novamente.",
+      "deleteTitle": "Excluir este comentário?",
+      "edit": "Editar comentário",
+      "edited": "Editado",
+      "loadFailed": "Os comentários não foram carregados.",
+      "noPerson": "Ninguém com esse nome",
+      "peopleFailed": "A lista de pessoas não foi carregada.",
+      "saveFailed": "O comentário não foi salvo. Seu texto continua aqui. Tente novamente.",
+      "title": "Comentários"
+    },
     "delete": "Excluir tarefa",
     "deleteMessage": "Tem certeza de que deseja excluir “{name}”? Esta ação não pode ser desfeita.",
     "deleteTitle": "Excluir a tarefa?",
@@ -1406,7 +1444,6 @@
     "matterTitle": "Caso",
     "newTimer": "Novo cronômetro",
     "retry": "Tentar novamente",
-    "save": "Salvar",
     "start": "Iniciar",
     "startFailed": "Não foi possível iniciar o cronômetro. Tente novamente.",
     "startTimer": "Iniciar um cronômetro",

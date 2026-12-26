@@ -29,6 +29,7 @@ import type { BlockGestureKind } from "@/features/knowledge/views/templates/dire
 
 import {
   applyStudioChange,
+  caretOutsideMarkers,
   type StudioChange,
   studioDirectives,
 } from "./template-studio-edits";
@@ -52,6 +53,10 @@ import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { templateDocxBufferOptions } from "@/lib/knowledge/queries";
+import {
+  TemplateDocumentPending,
+  TemplateReadFailed,
+} from "@/routes/knowledge/-components/template-studio-frame";
 import { useTemplateFieldSuggestions } from "@/routes/knowledge/-components/use-template-field-suggestions";
 import "@/routes/knowledge/-components/template-studio-inspector";
 import { forceReflow } from "@/lib/utils";
@@ -409,6 +414,8 @@ const TemplateStudioSurface = ({
     data: loadedBuffer,
     isLoading,
     isError,
+    isFetching,
+    refetch,
   } = useQuery({
     ...templateDocxBufferOptions(activeOrganizationId, templateId, source),
     enabled: docBuffer === null,
@@ -1668,14 +1675,12 @@ const TemplateStudioSurface = ({
       const view = editorViewRef.current;
       const { selected } = studio.getState();
       if (view && selected) {
-        // A caret anywhere inside (or at the edge of) the marker would make
-        // syncSelection re-derive the same face; park it just past the range.
-        const pos = Math.min(selected.to + 1, view.state.doc.content.size);
-        view.dispatch(
-          view.state.tr.setSelection(
-            TextSelection.near(view.state.doc.resolve(pos), 1),
-          ),
-        );
+        // A caret in or at the edge of any marker would make syncSelection
+        // open that marker's face instead of the list.
+        const caret = caretOutsideMarkers(view.state, selected);
+        if (caret !== null) {
+          view.dispatch(view.state.tr.setSelection(caret));
+        }
       }
       setSelected(null);
     },
@@ -1733,19 +1738,16 @@ const TemplateStudioSurface = ({
 
   if (isError) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <p className="text-muted-foreground text-sm">
-          {t("templates.previewFailed")}
-        </p>
-      </div>
+      <TemplateReadFailed
+        onRetry={() => {
+          detached(refetch(), "template-studio.reread-document");
+        }}
+        retrying={isFetching}
+      />
     );
   }
   if (isLoading || !docBuffer) {
-    return (
-      <div className="flex h-full items-center justify-center p-8">
-        <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-      </div>
-    );
+    return <TemplateDocumentPending />;
   }
 
   return (

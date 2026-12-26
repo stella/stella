@@ -244,6 +244,7 @@ const COMMAND_LITERAL_PATTERN = /"([a-z_]+)"/gu;
 const registeredCommands = async (): Promise<ReadonlySet<string>> =>
   new Set(
     [
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
       ...(await readSource("src-tauri/src/command_manifest.rs")).matchAll(
         COMMAND_REGISTRATION_PATTERN,
       ),
@@ -395,6 +396,7 @@ describe("window Tauri capabilities", () => {
   test.each(Object.entries(WINDOW_MODULES))(
     "%s grants every command its shell and branch invoke",
     async (capabilityPath, modules) => {
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- shows that the shells listed here are the ones every window loads
       const entrySource = await readSource(ENTRY_MODULE);
       for (const shellSource of SHELL_INVOKE_SOURCES) {
         expect(entrySource).toContain(`from "${shellSource.entryImport}"`);

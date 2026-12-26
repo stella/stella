@@ -39,6 +39,7 @@ import {
   mockBlindTestPoints,
   mockBlindTestTurn,
 } from "@/api/dev/mock-ai-skill-blind-tests";
+import { mockSkillFileMove } from "@/api/dev/mock-ai-skill-files";
 import {
   mockAiStreamKindChunks,
   mockAiStreamKindOf,
@@ -214,6 +215,198 @@ async function* consultPartialFailureChunks({
 }
 
 const EMPTY_COMPLETION_DELAY_MS = 1500;
+const MODEL_UNAVAILABLE = "Selected model is temporarily unavailable.";
+const CITE_PASSAGE_FLUSH_CHUNKS = 30;
+const SIMPLE_DOCX_PASSAGE = "Stella E2E test document.";
+const INVENTED_PASSAGE = "The lessee pays a penalty of two monthly rents.";
+
+type JourneyChunksOptions = {
+  latestUserText: string;
+  systemText: string;
+  signal: AbortSignal | undefined;
+  messageId: string;
+  model: string;
+  runId: string;
+  threadId: string;
+  timestamp: number;
+};
+
+async function* journeyReplyChunks({
+  latestUserText,
+  systemText,
+  signal,
+  messageId,
+  model,
+  runId,
+  threadId,
+  timestamp,
+}: JourneyChunksOptions): AsyncGenerator<AdapterYieldChunk, boolean> {
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.emptyCompletion)) {
+    // Real providers return an empty completion only after a round-trip;
+    // holding the run open briefly lets the destination surface mount and
+    // render the streaming state before the terminal event arrives, which
+    // is the window the incident's render loop lived in.
+    await Bun.sleep(EMPTY_COMPLETION_DELAY_MS);
+    yield {
+      type: EventType.RUN_FINISHED,
+      runId,
+      threadId,
+      model,
+      timestamp,
+      finishReason: "stop",
+      usage: mockUsage,
+    } satisfies AdapterYieldChunk;
+    return true;
+  }
+
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.modelUnavailable)) {
+    yield {
+      type: EventType.RUN_ERROR,
+      runId,
+      threadId,
+      model,
+      timestamp,
+      message: MODEL_UNAVAILABLE,
+      error: { message: MODEL_UNAVAILABLE },
+    } satisfies AdapterYieldChunk;
+    return true;
+  }
+
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.citeDocumentPassage)) {
+    const entityRef =
+      /(?:#stella-entity-ref=|SERVER-VERIFIED MENTIONS[^:]*:\s*)(ent_\d+)/u.exec(
+        latestUserText,
+      )?.[1];
+    yield {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId,
+      role: "assistant",
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+    if (entityRef === undefined) {
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: "Missing document reference in request.",
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.TEXT_MESSAGE_END,
+        messageId,
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.RUN_FINISHED,
+        runId,
+        threadId,
+        model,
+        timestamp,
+        finishReason: "stop",
+        usage: mockUsage,
+      } satisfies AdapterYieldChunk;
+      return true;
+    }
+    const citedAnswer = `The attached agreement states the key provision in [the governing passage](#stella-entity-ref=${entityRef} "${SIMPLE_DOCX_PASSAGE}") and a penalty in [a passage it does not hold](#stella-entity-ref=${entityRef} "${INVENTED_PASSAGE}").`;
+    // Flush the full cited answer in one SDK batch, then park on the run's
+    // abort signal so a reload always rejoins a live turn until Stop settles it.
+    for (let index = 0; index < CITE_PASSAGE_FLUSH_CHUNKS; index += 1) {
+      signal?.throwIfAborted();
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: citedAnswer.slice(
+          Math.floor((index * citedAnswer.length) / CITE_PASSAGE_FLUSH_CHUNKS),
+          Math.floor(
+            ((index + 1) * citedAnswer.length) / CITE_PASSAGE_FLUSH_CHUNKS,
+          ),
+        ),
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+    }
+    if (signal !== undefined) {
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      signal.throwIfAborted();
+    }
+    yield {
+      type: EventType.TEXT_MESSAGE_END,
+      messageId,
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+    yield {
+      type: EventType.RUN_FINISHED,
+      runId,
+      threadId,
+      model,
+      timestamp,
+      finishReason: "stop",
+      usage: mockUsage,
+    } satisfies AdapterYieldChunk;
+    return true;
+  }
+
+  let fixedReply: string | null;
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.checkMemory)) {
+    fixedReply = systemText.includes("MEMORY-PREF-OSCOLA-STYLE")
+      ? "Memory active: MEMORY-PREF-OSCOLA-STYLE."
+      : "No matching memory active.";
+  } else if (latestUserText.includes(MOCK_CHAT_PROMPT.checkAnonymizedRequest)) {
+    fixedReply = latestUserText.includes("Kestrel Holdings")
+      ? "LEAKED_PROTECTED_NAME"
+      : "Anonymized request verified with no protected name.";
+  } else if (latestUserText.includes(MOCK_CHAT_PROMPT.verifySkillVersion)) {
+    fixedReply = systemText.includes("VERIFY-PROPOSED-RULE-V2")
+      ? "Applied the published rule: VERIFY-PROPOSED-RULE-V2."
+      : "Published rule was not found in the active skill instructions.";
+  } else {
+    fixedReply = mockSkillFileMove(latestUserText);
+  }
+
+  if (fixedReply === null) {
+    return false;
+  }
+
+  yield {
+    type: EventType.TEXT_MESSAGE_START,
+    messageId,
+    role: "assistant",
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.TEXT_MESSAGE_CONTENT,
+    messageId,
+    delta: fixedReply,
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.TEXT_MESSAGE_END,
+    messageId,
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.RUN_FINISHED,
+    runId,
+    threadId,
+    model,
+    timestamp,
+    finishReason: "stop",
+    usage: mockUsage,
+  } satisfies AdapterYieldChunk;
+  return true;
+}
 
 // The mock pauses on the same private request card used in a normal turn.
 const E2E_REQUEST_SECRET_MARKER =
@@ -898,21 +1091,18 @@ async function* mockTextChatStream(
     return;
   }
 
-  if (latestUserText.includes(MOCK_CHAT_PROMPT.emptyCompletion)) {
-    // Real providers return an empty completion only after a round-trip;
-    // holding the run open briefly lets the destination surface mount and
-    // render the streaming state before the terminal event arrives, which
-    // is the window the incident's render loop lived in.
-    await Bun.sleep(EMPTY_COMPLETION_DELAY_MS);
-    yield {
-      type: EventType.RUN_FINISHED,
+  if (
+    yield* journeyReplyChunks({
+      latestUserText,
+      systemText: extractSystemText(options.systemPrompts),
+      signal: mockAiCancellationSignal(options),
+      messageId,
+      model,
       runId: resolvedRunId,
       threadId: resolvedThreadId,
-      model,
       timestamp,
-      finishReason: "stop",
-      usage: mockUsage,
-    } satisfies AdapterYieldChunk;
+    })
+  ) {
     return;
   }
 

@@ -1,8 +1,6 @@
 import { useState } from "react";
 import type { ReactElement, ReactNode, SyntheticEvent } from "react";
 
-import { useTranslations } from "use-intl";
-
 import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
 import { ColorPicker, ColorPickerContent } from "@stll/ui/color-picker";
@@ -16,7 +14,6 @@ import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { matterRouteView } from "@/lib/workspaces/archived-matters.logic";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 
@@ -40,13 +37,11 @@ type MatterColorPickerContentProps = {
 const MatterColorPickerContent = ({
   matter,
 }: MatterColorPickerContentProps) => {
-  const { labels, presets, selectColor } = useMatterColorPicker(matter);
+  const { presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPickerContent
       columns={9}
-      defaultExpanded={false}
-      labels={labels}
       onSelect={selectColor}
       presets={presets}
       value={getMatterPickerColor(matter.id, matter.color)}
@@ -96,12 +91,10 @@ const WritableMatterColorPicker = ({
   label,
   matter,
 }: MatterColorPickerProps) => {
-  const { labels, presets, selectColor } = useMatterColorPicker(matter);
+  const { presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPicker
-      defaultExpanded={false}
-      labels={labels}
       onSelect={selectColor}
       presets={presets}
       trigger={
@@ -215,25 +208,16 @@ const WritableMatterColorContextPicker = ({
 };
 
 const useMatterColorPicker = (matter: MatterColorIdentity) => {
-  const t = useTranslations();
-  const { labels, presets } = useColorPickerText();
+  const { presets } = useColorPickerText();
   const updateWorkspace = useUpdateWorkspace();
 
   return {
-    labels,
     presets,
     selectColor: (color: string) => {
-      updateWorkspace.mutate(
-        {
-          workspaceId: matter.id,
-          update: { type: "color", value: toStoredMatterColor(color) },
-        },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
+      updateWorkspace.mutate({
+        workspaceId: matter.id,
+        update: { type: "color", value: toStoredMatterColor(color) },
+      });
     },
   };
 };

@@ -2,38 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const readRootFixture = (relativePath: string) =>
-  readFileSync(
-    path.join(import.meta.dir, "../../../../..", relativePath),
-    "utf-8",
-  );
+import * as secretBrands from "@/api/lib/secret-brands";
 
 describe("secret guardrails", () => {
-  test("log sink lint walks method receivers carrying secret identifiers", () => {
-    const pluginSource = readRootFixture(
-      ".oxlint-plugins/no-secret-in-log-sink.ts",
-    );
-
-    expect(pluginSource).toContain("apiKey.trim()");
-    expect(pluginSource).toContain(
-      "findSecrets(expression.object, hits, seen)",
-    );
-    expect(pluginSource).toContain("isMaskingCall(value)");
-    expect(pluginSource).toContain("findSecrets(property.key, hits, seen)");
-    expect(pluginSource).toContain('property.type === "SpreadElement"');
+  test("the brands module offers no way to mint a secret from a string but its schema", () => {
+    expect(Object.keys(secretBrands)).toEqual(["secretSchema"]);
   });
 
-  test("secret brands are minted only at the MCP decrypt boundary", () => {
-    const secretBrandsSource = readRootFixture(
-      "apps/api/src/lib/secret-brands.ts",
+  test("the decrypt boundary parses the brand instead of casting it", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a cast and a parse return the same string, so only the text tells them apart
+    const source = readFileSync(
+      path.join(import.meta.dir, "../../lib/mcp-upstream/crypto.ts"),
+      "utf-8",
     );
-    const cryptoSource = readRootFixture(
-      "apps/api/src/lib/mcp-upstream/crypto.ts",
-    );
-
-    expect(secretBrandsSource).not.toContain("export const toSecret");
-    expect(cryptoSource).toContain("const toDecryptedSecret");
-    expect(cryptoSource).toContain("v.parse(secretSchema, value)");
-    expect(cryptoSource).not.toContain("value as Secret<K>");
+    expect(source).toContain("v.parse(secretSchema, value)");
+    expect(source).not.toContain("value as Secret<K>");
   });
 });

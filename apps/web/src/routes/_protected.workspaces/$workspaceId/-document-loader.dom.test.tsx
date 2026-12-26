@@ -10,18 +10,23 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const { QueryClient } = await import("@tanstack/react-query");
-const { documentReviewPartiesOptions, documentReviewRunsOptions } =
+const { QueryClient, partialMatchKey } = await import("@tanstack/react-query");
+const { documentReviewCachedPartiesOptions, documentReviewRunsOptions } =
   await import("@/components/ai-suggestions/document-review-queries");
 const { forgetDocxDocuments, writeDocxDocument } =
   await import("@/components/docx/docx-document-cache");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { fileOptions } = await import("@/lib/files/queries");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { timeEntriesKeys } =
+  await import("@/lib/workspaces/queries/time-entries");
+const { viewsOptions } = await import("@/lib/workspaces/queries/views");
 const { overviewOptions } = await import("@/lib/workspaces/queries");
 const { entityVersionsOptions } =
   await import("@/lib/workspaces/queries/entity-versions");
 const { Route: documentRoute } = await import("./$viewId.document");
+const { Route: viewRoute } = await import("./$viewId.route");
 const { Route: workspaceRoute } = await import("./route");
 
 const invokeRouteHook = (
@@ -85,7 +90,7 @@ for (const pane of [undefined, "margin", "review"]) {
         mcpConnectorsOptions(organizationId).queryKey,
       );
       for (const key of [
-        documentReviewPartiesOptions(target, "cached").queryKey,
+        documentReviewCachedPartiesOptions(target).queryKey,
         documentReviewRunsOptions(target).queryKey,
       ]) {
         if (pane === undefined) {
@@ -184,13 +189,19 @@ test("DOCX reopen seeds cached bytes and timestamp onto native-display prefetch"
 for (const documentOpen of [true, false]) {
   test(`workspace overview warmup with document open = ${String(documentOpen)}`, async () => {
     const queryClient = new QueryClient();
+    const viewParams = {
+      workspaceId,
+      viewId: "00000000-0000-4000-8000-000000000002",
+    };
+    const views = viewsOptions(workspaceId).queryKey;
     const query = spyOn(queryClient, "query").mockResolvedValue({
       status: "active",
+      features: { timeBilling: true },
     });
     try {
       const documentMatch = {
         routeId: "/_protected/workspaces/$workspaceId/$viewId/document",
-        params,
+        params: viewParams,
         search: { entity: target.entityId, field: target.fileFieldId },
       };
       const layout = invokeRouteHook(workspaceRoute.options.beforeLoad, {
@@ -198,12 +209,29 @@ for (const documentOpen of [true, false]) {
       });
       const layoutContext =
         typeof layout === "object" && layout !== null ? layout : {};
-      await invokeRouteHook(workspaceRoute.options.loader, {
+      const args = {
         context: { queryClient, user, ...layoutContext },
-        params,
-      });
+        params: viewParams,
+      };
+      await invokeRouteHook(workspaceRoute.options.loader, args);
+      query.mockResolvedValueOnce([
+        { id: viewParams.viewId, layout: { type: "overview" } },
+      ]);
+      if (!documentOpen) {
+        query.mockResolvedValueOnce("owner");
+      }
+      await invokeRouteHook(viewRoute.options.loader, args);
       const keys = query.mock.calls.map(([options]) => options.queryKey);
       const key = overviewOptions({ workspaceId, organizationId }).queryKey;
+      expect(keys).toContainEqual(views);
+      expect(
+        keys.some((read) => partialMatchKey(read, roleOptions.queryKey)),
+      ).toBe(!documentOpen);
+      expect(
+        keys.some((read) =>
+          partialMatchKey(read, timeEntriesKeys.all(workspaceId)),
+        ),
+      ).toBe(!documentOpen);
       if (documentOpen) {
         expect(keys).not.toContainEqual(key);
       } else {

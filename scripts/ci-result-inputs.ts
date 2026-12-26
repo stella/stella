@@ -1,11 +1,11 @@
 import { panic } from "better-result";
+import { readFileSync } from "node:fs";
 
 // ci-result reads job results and plan outputs from files a short step writes
-// before the outcome step (see .github/workflows/ci.yml). An environment value
-// above Linux's 128 KiB limit stops a step before it starts, and a script that
-// embeds an expression is evaluated as one expression, which GitHub caps at
-// 21,000 characters; the outcome script is longer, so it embeds none. Tests
-// render the inputs step the way GitHub does and run it before the outcome.
+// before the outcome step (see .github/workflows/ci.yml): an environment value
+// above Linux's 128 KiB limit stops a step before it starts. The outcome step
+// runs a script file, where no expression is evaluated. Tests render the inputs
+// step the way GitHub does and run it before the outcome script.
 
 // Built, not written literally: a `${...}` in a plain string reads as a
 // broken template literal to the linter.
@@ -37,6 +37,18 @@ export const RESULT_INPUTS_RUN = [
   "",
 ].join("\n");
 
+/** The script that decides ci-result's verdict. */
+export const OUTCOME_SCRIPT = "scripts/ci/evaluate-outcome.sh";
+
+/** How ci.yml runs it: from the checkout of the workflow revision. */
+export const OUTCOME_RUN = `bash "$GITHUB_WORKSPACE/.workflow-tooling/${OUTCOME_SCRIPT}"`;
+
+/** The commands the outcome step runs, once it is seen to run that script. */
+export const readOutcomeScript = (run: string | undefined): string =>
+  run?.trim() === OUTCOME_RUN
+    ? readFileSync(new URL(`../${OUTCOME_SCRIPT}`, import.meta.url), "utf-8")
+    : panic(`Evaluate CI outcome must run ${OUTCOME_SCRIPT}`);
+
 /** The inputs step then the outcome script, as GitHub runs them for these job results and plan outputs. */
 export const renderResultInputs = (
   run: string,
@@ -55,5 +67,6 @@ export const renderResultInputs = (
     NEEDS_EXPRESSION,
     () => inputs.needs,
   ).replace(PLAN_EXPRESSION, () => inputs.plan);
-  return `RUNNER_TEMP=$(mktemp -d)\n${inputsStep}${run}`;
+  // The script sets its own exit trap, so it runs in a subshell and the folder is removed after it.
+  return `RUNNER_TEMP=$(mktemp -d)\ntrap 'rm -rf "$RUNNER_TEMP"' EXIT\n(\n${inputsStep}${run}\n)`;
 };

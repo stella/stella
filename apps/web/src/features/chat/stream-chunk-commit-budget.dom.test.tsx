@@ -518,8 +518,8 @@ const COMPOSER_CONTEXT = {
   threadRef: COMPOSER_THREAD_REF,
 };
 const RESERVED_COMMANDS = {
-  empty: { hasPersistedThread: false },
-  persisted: { hasPersistedThread: true },
+  empty: { hasSentMessages: false, hasSentOrQueuedMessages: false },
+  persisted: { hasSentMessages: true, hasSentOrQueuedMessages: true },
 } as const;
 
 // Include the real composer only in this render budget. The shared thread

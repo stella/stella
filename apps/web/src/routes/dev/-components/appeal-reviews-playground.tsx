@@ -2,6 +2,7 @@ import type {
   DecisionReviewLink,
   DecisionReviews,
 } from "@stll/api-contract/case-law-reviews";
+import { Heading } from "@stll/ui/heading";
 
 import { DecisionAppealReviews } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 
@@ -77,7 +78,9 @@ export const AppealReviewsPlayground = () => (
         data-playground-state={state}
         key={state}
       >
-        <h2 className="text-muted-foreground text-xs">{state}</h2>
+        <Heading level={2} tone="muted" variant="note">
+          {state}
+        </Heading>
         <DecisionAppealReviews country="CZE" reviews={reviews} />
       </div>
     ))}

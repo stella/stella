@@ -11,6 +11,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -38,8 +39,11 @@ import {
   GUIDE_DRAWER_OPEN_SOURCES,
   useGuideDrawerStore,
 } from "@/features/guides/guide-drawer-store";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
 import { useBrowserRegion } from "@/hooks/use-browser-region";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -168,7 +172,7 @@ export const OnboardingWizard = () => {
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const executeSetup = useCallback(
-    async (finalData: WizardData) => {
+    async (left: SettledWork, finalData: WizardData) => {
       setIsCreating(true);
 
       const createResult = await Result.tryPromise({
@@ -204,10 +208,9 @@ export const OnboardingWizard = () => {
       }
       const orgData = createResult.value;
 
-      const { error: setActiveError } = await authClient.organization.setActive(
-        {
-          organizationId: orgData.organizationId,
-        },
+      const { error: setActiveError } = await changeActiveOrganization(
+        left,
+        orgData.organizationId,
       );
 
       if (setActiveError) {
@@ -287,6 +290,7 @@ export const OnboardingWizard = () => {
             mutationFn: async (chosen: ProviderCredentialDraft) =>
               unwrapApiResponse(
                 await api["organization-settings"]["ai-config"].post({
+                  revision: ABSENT_AI_CONFIG_REVISION,
                   providers: serializeProviderDrafts([chosen]),
                   overrideModels: null,
                 }),
@@ -505,7 +509,11 @@ export const OnboardingWizard = () => {
               const finalData = { ...data, practiceJurisdictions, emails };
               setData(finalData);
               detached(
-                creationFlight.run(async () => await executeSetup(finalData)),
+                creationFlight.run(async () => {
+                  await settleBeforeSessionChange(
+                    async (left) => await executeSetup(left, finalData),
+                  );
+                }),
                 "onboarding-wizard.execute-setup",
               );
             }}

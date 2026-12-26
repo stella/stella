@@ -11,10 +11,12 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import { useFactDateText } from "@/features/avt/fact-date";
 import { FactSource } from "@/features/avt/fact-source";
 import { TIER_LABEL_KEYS } from "@/features/avt/graph/graph-canvas";
@@ -33,7 +35,7 @@ import { StateSwatch } from "@/features/avt/state-chip";
 import { STATE_META } from "@/features/avt/types";
 import { detached } from "@/lib/detached";
 
-/** Claims a row names before folding the rest behind "N more". */
+/** Claims a row names before folding the rest. */
 const CLAIMS_SHOWN = 3;
 
 type ChronologyProps = {
@@ -99,12 +101,15 @@ export const Chronology = ({ workspaceId, listId }: ChronologyProps) => {
           />
         ) : (
           <section aria-labelledby="avt-chronology-undated" key="undated">
-            <h3
-              className="text-muted-foreground mb-1 text-xs font-medium"
+            <Heading
+              className="mb-1"
+              level={3}
+              tone="muted"
+              variant="note"
               id="avt-chronology-undated"
             >
               {t("avt.chronology.undated")}
-            </h3>
+            </Heading>
             <ol className="divide-border flex flex-col divide-y">
               {group.rows.map((row) => (
                 <ChronologyItem
@@ -152,12 +157,15 @@ const DatedRows = ({
     <>
       {years.map(({ year, rows: yearRows }) => (
         <section aria-labelledby={`avt-chronology-${year}`} key={year}>
-          <h3
-            className="text-muted-foreground mb-1 text-xs font-medium tabular-nums"
+          <Heading
+            className="mb-1"
+            level={3}
+            tone="muted"
+            variant="note"
             id={`avt-chronology-${year}`}
           >
             {year}
-          </h3>
+          </Heading>
           <ol className="divide-border flex flex-col divide-y">
             {yearRows.map((row) => (
               <ChronologyItem
@@ -185,13 +193,11 @@ const ChronologyItem = ({
 }) => {
   const t = useTranslations();
   const dateText = useFactDateText();
-  const [expanded, setExpanded] = React.useState(false);
   const { fact, sources, claims } = row;
   const date =
     fact.occurredOn === null || fact.occurredOnPrecision === null
       ? null
       : dateText(fact.occurredOn, fact.occurredOnPrecision);
-  const shownClaims = expanded ? claims : claims.slice(0, CLAIMS_SHOWN);
   const notes = [
     fact.tier === "document" ? null : t(TIER_LABEL_KEYS[fact.tier]),
     fact.held ? t("avt.graph.held") : null,
@@ -237,43 +243,30 @@ const ChronologyItem = ({
             aria-label={t("avt.chronology.claims", { count: claims.length })}
             className="flex flex-wrap gap-1.5"
           >
-            {shownClaims.map((claim) => (
-              <li className="max-w-full min-w-0" key={claim.id}>
-                <Button
-                  className="block max-w-md min-w-0"
-                  onClick={() => onOpenClaim(claim)}
-                  variant="plain"
-                >
-                  <span className="bg-card hover:bg-muted/60 flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <StateSwatch state={claim.state} />
-                    <span className="shrink-0 font-medium">
-                      {t(STATE_META[claim.state].chipKey)}
+            <CappedItems items={claims} limit={CLAIMS_SHOWN} placement="inline">
+              {(claim) => (
+                <li className="max-w-full min-w-0" key={claim.id}>
+                  <Button
+                    className="block max-w-md min-w-0"
+                    onClick={() => onOpenClaim(claim)}
+                    variant="plain"
+                  >
+                    <span className="bg-card hover:bg-muted/60 flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                      <StateSwatch state={claim.state} />
+                      <span className="shrink-0 font-medium">
+                        {t(STATE_META[claim.state].chipKey)}
+                      </span>
+                      <TruncatedText
+                        className="text-muted-foreground"
+                        render={<BidiText as="span" />}
+                      >
+                        {claim.text}
+                      </TruncatedText>
                     </span>
-                    <TruncatedText
-                      className="text-muted-foreground"
-                      render={<BidiText as="span" />}
-                    >
-                      {claim.text}
-                    </TruncatedText>
-                  </span>
-                </Button>
-              </li>
-            ))}
-            {claims.length > CLAIMS_SHOWN && (
-              <li>
-                <Button
-                  onClick={() => setExpanded(!expanded)}
-                  size="inline"
-                  variant="muted"
-                >
-                  {expanded
-                    ? t("common.showLess")
-                    : t("avt.chronology.moreClaims", {
-                        count: claims.length - CLAIMS_SHOWN,
-                      })}
-                </Button>
-              </li>
-            )}
+                  </Button>
+                </li>
+              )}
+            </CappedItems>
           </ul>
         )}
       </div>

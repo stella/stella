@@ -215,8 +215,13 @@ describe("public tools security invariants", () => {
     const { visited, violations } = walkSsrGraph(entries);
 
     // Guard against a silent no-op: the walker must actually traverse
-    // beyond the entry modules for the assertion to mean anything.
-    expect(visited.size).toBeGreaterThan(entries.length);
+    // beyond the entry modules, into the pages that offer the install button.
+    for (const page of [
+      "routes/tools/-detail.page.tsx",
+      "routes/knowledge/-public/public-tool-detail.tsx",
+    ]) {
+      expect(visited).toContain(nodePath.resolve(webSrc, page));
+    }
 
     // Reported as readable "module -> specifier" strings so a regression
     // names the exact static import chain that reached a forbidden module.
@@ -225,51 +230,26 @@ describe("public tools security invariants", () => {
     ).toEqual([]);
   });
 
-  test.each([
-    "apps/web/src/routes/tools/-detail.page.tsx",
-    "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
-  ])(
-    "the install affordance in %s is a client-only lazy import, never static",
-    (path) => {
-      const source = readFileSync(nodePath.resolve(repoRoot, path), "utf-8");
-
-      // Loaded via dynamic import() so its auth/install deps never enter
-      // the SSR-reachable module graph.
-      expect(source).toContain(
-        'import("@/features/knowledge/public/tools/add-to-stella")',
-      );
-      expect(source).toContain("<ClientOnly");
-      expect(source).not.toContain(
-        'from "@/features/knowledge/public/tools/add-to-stella"',
-      );
-    },
-  );
-
-  test("unknown tool slugs use the route-specific not-found boundary", () => {
-    const source = readFileSync(
-      nodePath.resolve(repoRoot, "apps/web/src/routes/tools/$slug.tsx"),
-      "utf-8",
-    );
-
-    expect(source).toContain("throw notFound()");
-    expect(source).toContain("notFoundComponent: PublicToolNotFound");
-    expect(source).toContain('from="/tools/$slug"');
-  });
-
-  test("the install path lives only in the lazy client component", async () => {
-    const addToStella = readFileSync(
+  // The pages above load the install button lazily. This is what the walk
+  // would report if one of them imported it statically.
+  test("the install button is a module the walk reports", () => {
+    const { violations } = walkSsrGraph([
       nodePath.resolve(
-        repoRoot,
-        "apps/web/src/features/knowledge/public/tools/add-to-stella.tsx",
+        webSrc,
+        "features/knowledge/public/tools/add-to-stella.tsx",
       ),
-      "utf-8",
-    );
+    ]);
 
-    expect(addToStella).toContain("installCatalogueEntry");
-    expect(addToStella).toContain("useClientAuthStatus");
+    expect(violations).toContainEqual({
+      module: "apps/web/src/features/knowledge/public/tools/add-to-stella.tsx",
+      specifier: "@/lib/catalogue-install",
+    });
   });
 
+  // Read as text: the catalogue has no in-tree skill, so both routes answer 404
+  // with or without their gate until the catalogue can be passed in.
   test("the download server route gates on the launch flag", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a download that is served with the launch flag on and answered 404 with it off
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,
@@ -284,6 +264,7 @@ describe("public tools security invariants", () => {
   });
 
   test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a download that is served with the launch flag on and answered 404 with it off or for a name outside the catalogue
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

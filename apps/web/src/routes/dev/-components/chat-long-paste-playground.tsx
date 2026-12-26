@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { createChatComposerDocument } from "@/components/chat-editor-markdown.logic";
@@ -51,7 +52,10 @@ const DraftComposer = ({ threadRef }: { threadRef: ChatThreadRef }) => {
       models={null}
       // The playground sends nowhere, so the draft stays for the next look.
       onSubmit={() => CHAT_SEND_KEPT}
-      reservedCommands={{ hasPersistedThread: false }}
+      reservedCommands={{
+        hasSentMessages: false,
+        hasSentOrQueuedMessages: false,
+      }}
       sendGate={OPEN_CHAT_SEND_GATE}
       variant="large"
     />
@@ -76,9 +80,9 @@ const SentMessage = ({ state }: { state: "collapsed" | "expanded" }) => {
       data-playground-section={`chat-long-paste:sent-${state}`}
       ref={state === "expanded" ? openSentPreview : undefined}
     >
-      <h2 className="text-muted-foreground mb-2 text-xs">
+      <Heading className="mb-2" level={2} tone="muted" variant="note">
         Sent: {state} paste
-      </h2>
+      </Heading>
       <ChatApprovalContext
         value={createPlaygroundChatApproval("visual-long-paste")}
       >
@@ -145,15 +149,15 @@ export const ChatLongPastePlayground = () => {
         data-playground-section="chat-long-paste"
       >
         <section data-playground-section="chat-long-paste:draft-collapsed">
-          <h2 className="text-muted-foreground mb-2 text-xs">
+          <Heading className="mb-2" level={2} tone="muted" variant="note">
             Draft: collapsed paste
-          </h2>
+          </Heading>
           <DraftComposer threadRef={DRAFT_THREADS.collapsed} />
         </section>
         <section data-playground-section="chat-long-paste:draft-expanded">
-          <h2 className="text-muted-foreground mb-2 text-xs">
+          <Heading className="mb-2" level={2} tone="muted" variant="note">
             Draft: text restored to composer
-          </h2>
+          </Heading>
           <DraftComposer threadRef={DRAFT_THREADS.expanded} />
         </section>
         <SentMessage state="collapsed" />

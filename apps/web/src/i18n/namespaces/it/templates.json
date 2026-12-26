@@ -529,15 +529,12 @@
       "description": "Scegli stili, carte intestate e testo iniziale per i nuovi documenti.",
       "designName": "Nome del layout",
       "duplicate": "Questo nome è già in uso. Scegli un altro nome.",
-      "empty": "Salva una combinazione quando crei un nuovo documento.",
       "example": "Mostra il testo di esempio solo nell’anteprima",
       "heading": "Titolo di sezione",
       "inUse": "Rimuovi prima il layout salvato che utilizza questo elemento.",
-      "letterhead": "Carta intestata",
       "letterheadName": "Nome carta intestata",
       "letterheads": "Carte intestate",
       "library": "Layout documento",
-      "manageDefault": "Gestisci la carta intestata dell’organizzazione",
       "missing": "Uno stile o una carta intestata non è più disponibile. Scegli un’altra opzione.",
       "none": "Nessuna carta intestata",
       "organizationDefault": "Usa come predefinito per i nuovi documenti dell’organizzazione",
@@ -563,7 +560,6 @@
     "description": "Formattazione riutilizzabile per modelli e nuovi documenti",
     "editor": {
       "bodyText": "Corpo del testo",
-      "createFromStella": "Variante di stella Style",
       "createTitle": "Crea set di stili",
       "description": "Modifica il sistema del documento e controlla il risultato prima di salvare.",
       "double": "Doppia",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Condizioni",
     "configureFields": "Configura i campi",
     "confirmDelete": "Il modello verrà eliminato definitivamente.",
-    "copyCompanySpecification": "Copia i dati identificativi dell’impresa",
-    "copyRegistryResult": "Copia il risultato del registro",
     "correctFormErrors": "Correggi prima i campi evidenziati.",
     "createDocument": "Crea documento",
     "createDocumentAnyway": "Crea comunque",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Digita un’etichetta e premi Invio",
     "tags": "Etichette",
     "templateDeleted": "Modello eliminato",
+    "templateLoadFailed": "Impossibile aprire il modello.",
     "templateName": "Nome del modello",
     "templateNamePlaceholder": "es. Contratto di lavoro",
     "templateRenamed": "Modello rinominato",
@@ -1037,13 +1032,10 @@
       "title": "Traduzione non riuscita"
     },
     "settings": {
-      "apiKeyLabel": "Chiave API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Chiave salvata",
-      "description": "Configura una chiave API DeepL per abilitare la traduzione dei documenti. Sono supportate sia le chiavi Free sia le chiavi Pro.",
+      "description": "Traduce i documenti. Funzionano sia le chiavi Free sia Pro.",
       "tierFree": "Gratuito",
-      "tierPro": "Pro",
-      "title": "Traduzione DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvato come «{fileName}»",

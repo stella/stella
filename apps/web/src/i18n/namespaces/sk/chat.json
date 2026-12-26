@@ -53,7 +53,8 @@
     "rewriting": "Text sa preformulúva…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI zhrnutia, poznámky a analýzy súdnych rozhodnutí vytvára stella. Súdy ich neschvaľujú a nejde o vlastné úvahy súdov; slúžia ako pomôcka pre právnikov a rozhodujúcim zdrojom zostáva text rozhodnutia."
+    "caseLaw": "AI zhrnutia, poznámky a analýzy súdnych rozhodnutí vytvára stella. Súdy ich neschvaľujú a nejde o vlastné úvahy súdov; slúžia ako pomôcka pre právnikov a rozhodujúcim zdrojom zostáva text rozhodnutia.",
+    "title": "Vytvorila AI"
   },
   "capabilityActions": {
     "aiMissing": "AI nie je nakonfigurovaná.",
@@ -398,6 +399,8 @@
     "dictationDenied": "Diktovanie potrebuje mikrofón. Povoľte ho pre túto stránku v prehliadači.",
     "dictationFailed": "Nahrávku sa nepodarilo prepísať. Skúste to znova.",
     "dictationFinish": "Dokončiť diktovanie",
+    "dictationMicrophoneEnded": "Mikrofón prestal fungovať. Doterajšia nahrávka sa prepisuje.",
+    "dictationMicrophoneMuted": "Mikrofón je stlmený. Zapnite ho, aby ste mohli ďalej diktovať.",
     "dictationNoMicrophone": "Nenašiel sa žiadny mikrofón. Pripojte mikrofón a skúste to znova.",
     "dictationSilent": "Nezachytila sa žiadna reč.",
     "dictationTranscribing": "Prepisujem…",
@@ -456,8 +459,7 @@
         "powerpoint": "Prezentácia",
         "text": "Textový súbor",
         "word": "Dokument Word"
-      },
-      "showLess": "Zobraziť menej"
+      }
     },
     "generatedView": "Vygenerovaný prehľad",
     "generatedViewDrill": "Vyhľadaj rozhodnutia s filtrom súdu {court} a rokom {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Nie je známe, ktorých súborov sa akcia dotkne ani čo ďalšie povolí.",
       "backgroundTasks": "{count, plural, one {Na pozadí beží # úloha} few {Na pozadí bežia # úlohy} many {Na pozadí beží # úlohy} other {Na pozadí beží # úloh}}",
       "desktopSettingsSteps": "V aplikácii stella desktop vo svojom počítači otvorte Nastavenia › Všeobecné › Predplatné AI.",
+      "errorAccessEnded": "Váš prístup k spisu v tomto chate alebo k agentom na vašom počítači sa skončil, takže agent skončil. Ak ho stále potrebujete, obráťte sa na správcu.",
       "errorActionsUnchecked": "Programovací agent vo vašom počítači nemohol niektoré svoje kroky skontrolovať, takže neprebehli. Vyberte inú možnosť v ponuke Oprávnenia, aby sa vás na ne opýtal, a pošlite to znova.",
       "errorFailed": "Agent vo vašom počítači túto odpoveď ukončil bez uvedenia dôvodu. Skúste to znova.",
       "errorFolderUnavailable": "Priečinok prepojený s týmto chatom nie je vo vašom počítači dostupný. Skontrolujte ho v aplikácii stella desktop a potom to odošlite znova.",
@@ -787,16 +790,18 @@
       "editNeedsComposer": "Správu vo fronte upravíte, keď otvoríte tento chat.",
       "heldByMember": "Front je pozastavený.",
       "heldComputerAway": "Čaká sa na váš počítač: správy vo fronte sa odošlú, keď sa pripojí.",
+      "heldComputerAwayExpired": "Neodoslané: váš počítač sa do 3 dní nepripojil. Ak chcete správy odoslať, zvoľte Pokračovať v odosielaní.",
       "heldSendRefused": "Front je pozastavený: prvú správu sa nepodarilo odoslať. Upravte ju alebo ju odstráňte a potom pokračujte.",
       "heldTurnFailed": "Front je pozastavený: posledná odpoveď zlyhala. Pokračovaním odošlete ďalšiu správu.",
       "heldTurnInterrupted": "Front je pozastavený: posledná odpoveď bola prerušená. Pokračovaním odošlete ďalšiu správu.",
       "heldUsageLimit": "Front je pozastavený: dosiahli ste limit využitia. Pokračujte, keď sa obnoví.",
       "noLongerQueued": "Táto správa už vo fronte nie je.",
       "notSent": "Nepodarilo sa odoslať",
+      "notSentComputerAway": "Neodoslané: váš počítač sa do 3 dní nepripojil. Ak chcete správu odoslať, zvoľte Odoslať hneď.",
       "pause": "Pozastaviť front",
       "replaceDescription": "Chat čaká na vašu odpoveď. Odoslaním tejto správy teraz zrušíte otázku alebo schválenie, na ktoré čaká.",
       "replaceTitle": "Odoslať túto správu hneď?",
-      "resume": "Obnoviť front",
+      "resume": "Pokračovať v odosielaní",
       "waitForEdit": "Najprv odošlite alebo zrušte otvorenú úpravu; správa zostane v poli na písanie."
     },
     "queuePrompt": "Odoslať, keď agent skončí",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Porovnávanie verzií",
       "configure_template_fields": "Nastaviť polia vzoru",
       "connect_connector": "Žiadosť o pripojenie konektora",
+      "copy_documents_to_folder": "Kopírovanie pôvodných súborov",
       "counterparty_check": "Preverovanie protistrany",
       "create-document": "Príprava dokumentu",
       "create_matter_document": "Vytváranie dokumentu",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Použite vlastné API kľúče na webové vyhľadávanie, aby chat mohol vyhľadávať na webe a čítať stránky cez váš účet u poskytovateľa. Bez nich chat používa zdieľané kľúče platformy, ak sú k dispozícii. Čítanie stránok funguje aj bez kľúča; pridaním kľúča zvýšite limity požiadaviek.",
-      "fetchTitle": "Kľúč na čítanie stránok (Jina)",
-      "platformFallback": "Používa sa zdieľaný kľúč platformy. Ak chcete používať vlastný účet a kvótu u poskytovateľa, pridajte svoj kľúč.",
-      "searchTitle": "Kľúč poskytovateľa vyhľadávania (Tavily)",
-      "title": "Kľúče na vyhľadávanie na webe"
+      "fetchDescription": "Číta pre chat webové stránky. Funguje aj bez kľúča; vlastný kľúč zvyšuje limity.",
+      "searchDescription": "Vyhľadáva pre chat na webe."
     }
   }
 }

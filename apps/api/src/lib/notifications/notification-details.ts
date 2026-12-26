@@ -160,10 +160,32 @@ const detailPlan = async (
               source,
               NOTIFICATION_ENTITY_TYPE.DOCUMENT,
               entityName,
+            )) ??
+            (await pointedName(
+              tx,
+              source,
+              NOTIFICATION_ENTITY_TYPE.TASK,
+              entityName,
             )),
         ],
         [
           NOTIFICATION_DETAIL_FIELD.MENTIONED_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.COMMENT:
+      return [
+        [
+          NOTIFICATION_DETAIL_FIELD.TASK,
+          await pointedName(
+            tx,
+            source,
+            NOTIFICATION_ENTITY_TYPE.TASK,
+            entityName,
+          ),
+        ],
+        [
+          NOTIFICATION_DETAIL_FIELD.COMMENT_BY,
           metadataText(metadata, "actorName"),
         ],
       ];

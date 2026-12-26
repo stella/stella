@@ -4,6 +4,10 @@ import { panic, Result } from "better-result";
 import { fileURLToPath } from "node:url";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { sleep } from "@stll/concurrency/sleep";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { runInRequest } from "@stll/start-runtime/test-request";
@@ -125,7 +129,11 @@ type AssistantMessageActionGate = (state: {
 type WebChatThreadQuery = { queryKey: readonly unknown[] };
 
 /** A read of the stored thread (`ChatThreadFetched`), as the query holds it. */
-type WebChatThreadRead = { readonly messages: readonly UIMessage[] };
+type WebChatThreadRead = {
+  readonly messages: readonly UIMessage[];
+  /** Where the thread's turns run; none for stella at the default level. */
+  readonly runTarget?: ChatRunTarget | undefined;
+};
 
 type WebQueryClient = {
   clear: () => void;
@@ -145,6 +153,7 @@ type WebChatModules = {
   answerAskUserAgain: (args: {
     chat: WebChatRuntime;
     output: unknown;
+    runTarget: ChatRunTarget;
     sendMode: ChatSendMode | undefined;
     toolCallId: string;
   }) => Promise<AnsweredAgain>;
@@ -195,7 +204,7 @@ type WebChatModules = {
       read: () => undefined;
       subscribe: (listener: () => void) => () => void;
     };
-    context: WebChatContext | undefined;
+    context: WebChatSurface;
     initialMessages: UIMessage[];
     key: { scope: "global"; threadId: string };
     onError: (error: Error) => void;
@@ -474,13 +483,18 @@ export type WebChatClient = {
  *  active (`chat-query-contract.ts`). */
 export type WebChatContext = {
   getActiveSkill: () => { skillId?: string; skillName: string } | undefined;
+  /** The place and level the composer has picked; its default without one. */
+  getRunTarget?: () => ChatRunTarget;
 };
 
-/** The thread page's context (`ChatThreadOptionsContext`): a thread that
- *  does not exist yet opens empty. */
-type WebChatThreadContext = Partial<WebChatContext> & {
-  allowMissingThread: true;
+/** What every surface that sends gives its runtime (`ChatSurfaceContext`):
+ *  where its next turn runs. */
+type WebChatSurface = Partial<WebChatContext> & {
+  getRunTarget: () => ChatRunTarget;
 };
+
+/** The thread page's context: a thread that does not exist yet opens empty. */
+type WebChatThreadContext = WebChatSurface & { allowMissingThread: true };
 
 /** Each tab is its own page, with its own runtime registry entries: the
  *  registry is keyed by organization, so each tab names its own. */
@@ -561,8 +575,11 @@ export const createWebChatClient = async ({
   const releaseInFlightSubscription = subscribeInFlight(notify);
   openedTabs += 1;
   const activeOrganizationId = `web-tab-${String(openedTabs)}`;
+  let readRunTarget = (): ChatRunTarget | undefined => undefined;
   const threadContext: WebChatThreadContext = {
     allowMissingThread: true,
+    // The page's Run on shows where the thread it read runs.
+    getRunTarget: () => readRunTarget() ?? CHAT_CLOUD_RUN_TARGET,
     ...context,
   };
   const key = { scope: "global", threadId } as const;
@@ -573,6 +590,7 @@ export const createWebChatClient = async ({
     key,
   });
   const observer = web.createQueryObserver(queryClient, threadQuery);
+  readRunTarget = () => observer.getCurrentResult().data?.runTarget;
   /** The runtime the page renders, once its thread has loaded. */
   let shown: WebChatRuntime | undefined;
   let releaseRuntime = (): void => undefined;
@@ -800,6 +818,7 @@ export const createWebChatClient = async ({
       await act(async () => {
         answered = await web.answerAskUserAgain({
           chat: runtime(),
+          runTarget: threadContext.getRunTarget(),
           output,
           sendMode: undefined,
           toolCallId,
@@ -886,6 +905,7 @@ export const createWebChatClient = async ({
         async () =>
           await web.answerAskUserAgain({
             chat: runtime(),
+            runTarget: threadContext.getRunTarget(),
             output,
             sendMode: undefined,
             toolCallId,

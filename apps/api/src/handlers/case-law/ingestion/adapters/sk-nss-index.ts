@@ -21,6 +21,10 @@ import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerpr
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { readStoredRawReparseResult } from "@stll/case-law-ingestion-core/stored-raw-reparse-boundary";
 import {
+  courtPdfOutcome,
+  unsettledCourtPdf,
+} from "@stll/case-law-parsers/court-pdf-text";
+import {
   NO_SK_OMITTED_LINES,
   type SkOmittedLines,
 } from "@stll/case-law-parsers/sk-courts";
@@ -63,7 +67,7 @@ import {
 const DOCUMENT_PDF_PART = "document-pdf";
 
 /** Version of the decision built from an index record and its PDF. */
-export const SK_NSS_INDEX_PARSER_VERSION = 3;
+export const SK_NSS_INDEX_PARSER_VERSION = 4;
 
 /**
  * Fields that carry the court's keywords and sentences. They stay out of the
@@ -152,6 +156,8 @@ const assembleDecision = (
 type ParsedDocument =
   | ({ status: "parsed" } & ReadDocument)
   | { status: "no-text" }
+  /** The PDF's pages do not settle its text; a person has to look. */
+  | { status: "unsettled"; detail: string }
   | { status: "rejected"; detail: string };
 
 const parseDocument = async (
@@ -159,19 +165,31 @@ const parseDocument = async (
   pdfBytes: Uint8Array,
 ): Promise<ParsedDocument> => {
   let omittedLines = NO_SK_OMITTED_LINES;
-  const parsed = await parsePendingDocument(
-    {
-      caseNumber: facts.docket,
-      ecli: facts.ecli,
-      court: COURT,
-      decisionDate: facts.decisionDate,
-      decisionType: facts.form,
-    },
-    pdfBytes,
-    (omitted) => {
-      omittedLines = omitted;
-    },
+  const read = await courtPdfOutcome(
+    async () =>
+      await parsePendingDocument(
+        {
+          caseNumber: facts.docket,
+          ecli: facts.ecli,
+          court: COURT,
+          decisionDate: facts.decisionDate,
+          decisionType: facts.form,
+        },
+        pdfBytes,
+        (omitted) => {
+          omittedLines = omitted;
+        },
+      ),
   );
+  const unsettled = Result.isError(read)
+    ? unsettledCourtPdf(read.error)
+    : undefined;
+  if (unsettled !== undefined) {
+    return { status: "unsettled", detail: unsettled };
+  }
+  // A file that does not open says nothing about the record: the load fails
+  // it and asks for it again.
+  const parsed = read.unwrap("The court PDF could not be opened.");
   if (Result.isError(parsed)) {
     return {
       status: "rejected",
@@ -240,6 +258,7 @@ export const buildSkNssIndexDecision = async (
           message: "The PDF holds no readable text",
         }),
       );
+    case "unsettled":
     case "rejected":
       return Result.err(
         new SkNssIndexIncompleteError({
@@ -317,6 +336,11 @@ const reparseDecision = async (
       return rejected(
         STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
         "The stored PDF parsed without document layout",
+      );
+    case "unsettled":
+      return rejected(
+        STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+        parsed.detail,
       );
     case "rejected":
       return rejected(STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT, parsed.detail);

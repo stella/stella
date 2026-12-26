@@ -72,7 +72,7 @@ import {
   isPressOutsideDockedChat,
 } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
-import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
+import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -415,7 +415,7 @@ export const ChatThreadCard = ({
         aria-label={t("chat.aiThread")}
         className={cn(
           "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
-          FLOATING_GLASS_CLASS,
+          FLOATING_SURFACE_CLASS,
           "before:bg-foreground/[0.06] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
@@ -1133,17 +1133,17 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
             </>
           )}
           {suggestion.status === "stale" && (
-            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("common.stale")}
             </span>
           )}
           {suggestion.status === "accepted" && (
-            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.accepted")}
             </span>
           )}
           {suggestion.status === "rejected" && (
-            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.rejected")}
             </span>
           )}

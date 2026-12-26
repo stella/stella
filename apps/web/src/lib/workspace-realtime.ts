@@ -291,6 +291,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // overview included, refresh.
     changedEntity: "entityId",
   },
+  // A comment's readers refresh with its task's.
+  createTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  updateTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  deleteTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   transferEntities: {
     resources: [RESOURCE_TYPE.ENTITY],
   },
@@ -575,6 +588,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   removeOrganizationAutoConnectIssuer: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  updateLawSuggestions: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   updateVerificationDecisionModel: {
@@ -1491,6 +1507,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: [],
   [RESOURCE_TYPE.CLAUSE_VERSION]: [],
   [RESOURCE_TYPE.CONTACT]: [RESOURCE_QUERY_SCOPE.CONTACTS],
+  [RESOURCE_TYPE.CORRESPONDENCE]: [RESOURCE_QUERY_SCOPE.CORRESPONDENCE],
   [RESOURCE_TYPE.DOCUMENT_TYPE]: [],
   [RESOURCE_TYPE.ENTITY]: [
     RESOURCE_QUERY_SCOPE.ENTITIES,
@@ -1516,6 +1533,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   // Only registered readers (the run, its review history, the graph) hold a
   // verification as reviewers see it; nothing else is refreshed.
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: [],
+  // Only the open file's or claim's registered reader holds its marks.
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: [],
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: [],
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: [],
   [RESOURCE_TYPE.MCP_CONNECTOR]: [
@@ -2084,14 +2103,6 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-      return getResourceQueryScopeKeys(
-        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
-        workspaceId,
-      ).map((queryKey) => ({
-        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-        queryKey,
-      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2152,7 +2163,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
     case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:

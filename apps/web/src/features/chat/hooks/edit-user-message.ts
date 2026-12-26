@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { partsUntilAnswered } from "@stll/api-contract/chat-answer-again";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { isSharedChatRefusalCode } from "@stll/api-contract/chat-thread-seat";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
@@ -207,6 +208,7 @@ export const planTruncatedReplay = (
 export const replayFromTruncation = async <TReplayed>({
   chat,
   replay,
+  runTarget,
   sendMode,
   target,
 }: {
@@ -216,6 +218,8 @@ export const replayFromTruncation = async <TReplayed>({
     /** The page's messages before the replay rewound them. */
     rewoundFrom: PersistedChatMessage[],
   ) => Promise<TReplayed>;
+  /** Where the replay runs, as its member was shown when they asked for it. */
+  runTarget: ChatRunTarget;
   sendMode: ChatSendMode | undefined;
   target: TruncatedReplayTarget;
 }): Promise<TReplayed | null> => {
@@ -238,7 +242,7 @@ export const replayFromTruncation = async <TReplayed>({
     snapshotChatRequestOptions({
       docxEditRepresentation: undefined,
       editApplyMode: undefined,
-      options: { body: plan.body },
+      options: { body: { ...plan.body, runTarget } },
       sendMode,
     }),
     rewoundFrom,
@@ -254,19 +258,26 @@ type AnswerAskUserAgainResult = {
 /**
  * Answer an answered ask-user card again: the page rewinds to the card, and
  * the new answer drives the next turn. When the server did not take it, the
- * page shows the thread as the server stores it.
+ * page shows the thread as the server stores it. One held for its place
+ * leaves the page as it is.
  */
 export const answerAskUserAgain = async ({
   chat,
   output,
+  runTarget,
   sendMode,
   toolCallId,
 }: {
   chat: ChatRuntime;
   output: AskUserOutput;
+  runTarget: ChatRunTarget;
   sendMode: ChatSendMode | undefined;
   toolCallId: string;
 }): Promise<AnswerAskUserAgainResult> => {
+  const hold = chat.answerAgainHold(runTarget);
+  if (hold !== null) {
+    return { delivery: "not_sent", error: hold };
+  }
   const answered = await replayFromTruncation({
     chat,
     replay: async (options, rewoundFrom): Promise<AnswerAskUserAgainResult> => {
@@ -283,6 +294,7 @@ export const answerAskUserAgain = async ({
       await showStoredChatThread(chat, rewoundFrom);
       return { delivery, error };
     },
+    runTarget,
     sendMode,
     target: {
       messageId: toSafeId<"chatMessage">(createUuid()),

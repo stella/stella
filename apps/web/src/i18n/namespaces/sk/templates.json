@@ -529,15 +529,12 @@
       "description": "Vyberte štýly, hlavičkové papiere a úvodný text pre nové dokumenty.",
       "designName": "Názov návrhu",
       "duplicate": "Tento názov sa už používa. Vyberte iný názov.",
-      "empty": "Kombináciu uložte pri vytváraní nového dokumentu.",
       "example": "Ukážkový text zobraziť len v náhľade",
       "heading": "Nadpis oddielu",
       "inUse": "Najprv odstráňte uložený návrh, ktorý používa túto položku.",
-      "letterhead": "Hlavičkový papier",
       "letterheadName": "Názov hlavičkového papiera",
       "letterheads": "Hlavičkové papiere",
       "library": "Návrh dokumentu",
-      "manageDefault": "Spravovať hlavičkový papier organizácie",
       "missing": "Štýl alebo hlavičkový papier už nie je dostupný. Vyberte inú možnosť.",
       "none": "Bez hlavičkového papiera",
       "organizationDefault": "Použiť ako predvolený pre nové dokumenty v organizácii",
@@ -563,7 +560,6 @@
     "description": "Opakovane použiteľné formátovanie dokumentov pre vzory a nové dokumenty",
     "editor": {
       "bodyText": "Základný text",
-      "createFromStella": "Vytvoriť variant zo štýlu stella Style",
       "createTitle": "Vytvoriť sadu štýlov",
       "description": "Upravte systém formátovania dokumentu a pred uložením skontrolujte výsledok.",
       "double": "Dvojité",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Podmienky",
     "configureFields": "Nastaviť polia",
     "confirmDelete": "Vzor bude trvalo vymazaný.",
-    "copyCompanySpecification": "Kopírovať špecifikáciu spoločnosti",
-    "copyRegistryResult": "Kopírovať výsledok z registra",
     "correctFormErrors": "Najprv opravte označené polia.",
     "createDocument": "Vytvoriť dokument",
     "createDocumentAnyway": "Aj tak vytvoriť",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Napíšte štítok a stlačte Enter",
     "tags": "Štítky",
     "templateDeleted": "Vzor vymazaný",
+    "templateLoadFailed": "Vzor sa nepodarilo otvoriť.",
     "templateName": "Názov vzoru",
     "templateNamePlaceholder": "napr. Pracovná zmluva",
     "templateRenamed": "Vzor premenovaný",
@@ -1037,13 +1032,10 @@
       "title": "Preklad zlyhal"
     },
     "settings": {
-      "apiKeyLabel": "API kľúč",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Uložený kľúč",
-      "description": "Nastavte API kľúč DeepL pre povolenie prekladu dokumentov. Podporované sú kľúče Free aj Pro.",
+      "description": "Prekladá dokumenty. Fungujú kľúče Free aj Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Preklad DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Uložené ako „{fileName}“",

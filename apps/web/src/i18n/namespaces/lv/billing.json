@@ -661,6 +661,8 @@
     "writeOff": "Norakstīt"
   },
   "contacts": {
+    "addDetails": "Pievienot datus",
+    "addNote": "Pievienot piezīmi",
     "alsoPartyIn": "Ir arī puse {count, plural, zero {# citās lietās} one {# citā lietā} other {# citās lietās}}",
     "attorneys": {
       "none": "Nav piešķirts",
@@ -671,10 +673,12 @@
     "billing": {
       "addBankAccount": "Pievienot bankas kontu",
       "noBillingData": "Nav norēķinu datu.",
+      "ratePerHour": "{amount} stundā",
       "removeBankAccount": "Noņemt bankas kontu",
       "selectCurrencyForRate": "Lai iestatītu stundas likmi, izvēlieties valūtu.",
       "title": "Norēķinu dati"
     },
+    "changedMeanwhile": "Šie dati mainījās rediģēšanas laikā, tāpēc jūsu versija netika saglabāta. Pārbaudiet, ko lapa rāda tagad, un mēģiniet vēlreiz.",
     "columns": {
       "phone": "Tālrunis"
     },
@@ -686,13 +690,10 @@
       "addresses": "Adreses",
       "alreadyExists": "Šī kontaktinformācija jau pastāv.",
       "dataBoxPlaceholder": "Datu pastkastes ID",
-      "dataBoxes": "Datu pastkastes",
       "emailPlaceholder": "vards@example.com",
-      "emails": "E-pasti",
       "invalidDataBox": "Datu pastkastes ID jābūt 7 burtiem vai cipariem.",
       "invalidEmail": "Ievadiet derīgu e-pasta adresi.",
       "phonePlaceholder": "+371…",
-      "phones": "Tālruņi",
       "title": "Saziņa"
     },
     "create": {
@@ -705,13 +706,13 @@
       "displayNameOrganizationHint": "Neobligāta pārrakstīšana; citādi tiek izveidots no organizācijas nosaukuma.",
       "displayNamePersonHint": "Neobligāta pārrakstīšana; citādi tiek izveidots no vārda un uzvārda.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Ievadiet 8 ciparu IČO."
+      "invalidIco": "Ievadiet 8 ciparu IČO.",
+      "personNameRequired": "Ievadiet vārdu vai uzvārdu."
     },
     "createOrganization": "Izveidot \"{name}\" kā organizāciju",
     "createPerson": "Izveidot \"{name}\" kā personu",
     "customFields": {
       "addField": "Pievienot lauku",
-      "empty": "Vēl nav pielāgotu lauku.",
       "label": "Lauka nosaukums",
       "labelPlaceholder": "Lauka nosaukums",
       "labelRequired": "Lauka nosaukums ir obligāts.",
@@ -801,7 +802,6 @@
         "semicolon": "Atdalīts ar semikoliem",
         "tab": "Atdalīts ar tabulācijām"
       },
-      "description": "Sasaistiet kolonnas ar stella laukiem, pārskatiet katru rindu un pēc tam importējiet visas derīgās kontaktpersonas.",
       "dropFile": "Ievelciet kontaktpersonu failu šeit",
       "fields": {
         "address_line_1": "Adreses 1. rinda",
@@ -873,10 +873,9 @@
     },
     "invalidDateOfBirth": "Ievadiet derīgu dzimšanas datumu.",
     "invalidNationalityCodes": "Ievadiet derīgus valstspiederības kodus.",
-    "mattersAsClient": "Lietas kā klients",
     "newContact": "Jauns klients",
+    "noActiveMatters": "Nav aktīvu lietu",
     "noContactsFound": "Klienti nav atrasti",
-    "noMattersAsClient": "Šis kontakts nav klients nevienā lietā.",
     "personalDetails": "Personas dati",
     "phoneTypes": {
       "fax": "Fakss",

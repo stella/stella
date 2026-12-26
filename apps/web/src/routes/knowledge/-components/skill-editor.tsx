@@ -127,7 +127,6 @@ import {
 } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
@@ -494,12 +493,14 @@ const SkillTextGuard = ({
         ({ failure }) => failure !== "conflict",
       );
     },
+    onSessionChange: { type: "covered" },
     surface: "skill-editor",
   });
   useUnsavedWork({
     guard: "decide-navigation",
     isDirty: work.isDirty,
     leavesWork: ({ current, next }) => current.pathname !== next.pathname,
+    onSessionChange: { type: "save", save: work.settle },
     shouldBlockNavigation: async () => {
       if (await work.settle()) {
         return false;
@@ -1050,8 +1051,7 @@ export function SkillEditor({
     },
   });
 
-  const createResource = useIdempotentMutation({
-    idempotencyScope: safeSkillId,
+  const createResource = useMutation({
     mutationFn: async (payload: { path: string; content: string }) =>
       write(async (expectedCopyVersion) => {
         const response = await api

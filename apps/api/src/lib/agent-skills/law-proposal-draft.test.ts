@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
+import { answeredInCloud } from "@/api/tests/helpers/law-suggestions";
 
 import {
+  countRequests,
   draftSkillLawProposal,
   type GenerateLawRevision,
 } from "./law-proposal-draft";
@@ -24,12 +29,13 @@ const input = {
     inForce: "2099-01-01",
     transitional: null,
   },
+  startCall: async () => await Promise.resolve(true),
 };
 
 const answer =
   (object: unknown): GenerateLawRevision =>
   async () =>
-    await Promise.resolve(object);
+    await Promise.resolve(answeredInCloud(object));
 
 describe("proposals prompted by a change in the law", () => {
   test("only cited lines reach generation and change, once per line, in document order", async () => {
@@ -69,10 +75,9 @@ describe("proposals prompted by a change in the law", () => {
             lines: [citation, original],
           }),
         );
-        return await Promise.resolve({
-          replacements: [revised, revised],
-          summary,
-        });
+        return await Promise.resolve(
+          answeredInCloud({ replacements: [revised, revised], summary }),
+        );
       },
     );
     expect(result.unwrap("valid proposal")).toEqual({
@@ -81,7 +86,7 @@ describe("proposals prompted by a change in the law", () => {
         .with(5, revised)
         .join("\r\n"),
       summary,
-      execution: null,
+      execution: answeredInCloud(null).execution,
     });
   });
 
@@ -98,7 +103,9 @@ describe("proposals prompted by a change in the law", () => {
     let calls = 0;
     const generate = async () => {
       calls += 1;
-      return await Promise.resolve({ replacements: [revised], summary });
+      return await Promise.resolve(
+        answeredInCloud({ replacements: [revised], summary }),
+      );
     };
     for (const passage of [
       "L2:1",
@@ -154,6 +161,58 @@ describe("proposals prompted by a change in the law", () => {
     expect(overflow).toMatchObject({ error: { reason: "invalid_output" } });
   });
 
+  test("a draft that may not start a call sends nothing and keeps its try", async () => {
+    let sent = 0;
+    const held = await draftSkillLawProposal(
+      { ...input, startCall: async () => await Promise.resolve(false) },
+      async ({ beforeEachDispatch }) => {
+        await runDispatchCheck(beforeEachDispatch);
+        sent += 1;
+        return answeredInCloud({ replacements: [revised], summary });
+      },
+    );
+    expect(held).toMatchObject({ error: { reason: "held" } });
+    expect(sent).toBe(0);
+  });
+
+  test("a repair the switch, the key or the day no longer allows is not sent", async () => {
+    let left = 1;
+    let sent = 0;
+    const stopped = await draftSkillLawProposal(
+      {
+        ...input,
+        startCall: async () => {
+          left -= 1;
+          return await Promise.resolve(left >= 0);
+        },
+      },
+      async ({ beforeEachDispatch }) => {
+        for (;;) {
+          // db-await-in-loop: a request and its repairs leave one by one
+          await runDispatchCheck(beforeEachDispatch);
+          sent += 1;
+        }
+      },
+    );
+    // One request left, so the try is spent.
+    expect(stopped).toMatchObject({ error: { reason: "generation_failed" } });
+    expect(sent).toBe(1);
+  });
+
+  test("every model request counts, the first one included", async () => {
+    let left = 2;
+    const { check, sent } = countRequests(async () => {
+      left -= 1;
+      return await Promise.resolve(left >= 0);
+    });
+    await runDispatchCheck(check);
+    await runDispatchCheck(check);
+    expect(await rejectionOf(runDispatchCheck(check))).toMatchObject({
+      message: "The caller refused a model request before it was sent",
+    });
+    expect(sent()).toBe(2);
+  });
+
   test("unchanged, failed and cancelled runs produce separate outcomes", async () => {
     const unchanged = await draftSkillLawProposal(
       input,
@@ -171,7 +230,9 @@ describe("proposals prompted by a change in the law", () => {
       { ...input, signal: controller.signal },
       async () => {
         controller.abort();
-        return await Promise.resolve({ replacements: [revised], summary });
+        return await Promise.resolve(
+          answeredInCloud({ replacements: [revised], summary }),
+        );
       },
     );
     expect(cancelled).toMatchObject({ error: { reason: "cancelled" } });

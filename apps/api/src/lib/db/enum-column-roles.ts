@@ -619,6 +619,12 @@ export const ENUM_COLUMN_ROLES = {
   legal_list_generation_sources: {
     entity_feature_gate: ATTRIBUTE,
   },
+  comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   legal_list_item_comments: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -776,6 +782,9 @@ export const ENUM_COLUMN_ROLES = {
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
   },
+  owed_work: {
+    kind: ATTRIBUTE,
+  },
   pdf_hidden_text_checks: {
     entity_feature_gate: ATTRIBUTE,
     not_checked_reason: ATTRIBUTE,
@@ -869,6 +878,11 @@ export const ENUM_COLUMN_ROLES = {
     reason: ATTRIBUTE,
     resolution: ATTRIBUTE,
   },
+  sharepoint_write_runs: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },
@@ -952,6 +966,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   user_professional_use_acceptances: {
     source: ATTRIBUTE,
+  },
+  waiting_extraction_starts: {
+    service_tier: ATTRIBUTE,
   },
   work_obligation_events: {
     entity_feature_gate: ATTRIBUTE,

@@ -134,6 +134,7 @@
       "aiOutputModerated": "Poskytovatel AI výstup zablokoval. Přeformulujte požadavek nebo zvolte jiný model.",
       "aiPromptBlocked": "Poskytovatel AI tento požadavek zablokoval. Přeformulujte ho nebo zvolte jiný model.",
       "aiUnknown": "Požadavek AI se nezdařil. Zkuste to znovu.",
+      "errorAccessEnded": "Váš přístup ke spisu v tomto chatu nebo k agentům na vašem počítači skončil, takže agent skončil. Pokud ho stále potřebujete, obraťte se na správce.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
       "errorFailed": "Agent ve vašem počítači tuto odpověď ukončil bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji v aplikaci stella desktop a pak to odešlete znovu.",
@@ -246,6 +247,13 @@
         "withdrawn": "Už není potřeba: agent pokračoval bez tohoto kroku."
       },
       "sessionNotResumed": "Programovací agent ve vašem počítači nemohl navázat tam, kde skončil, a tak pokračoval podle zpráv v tomto chatu.",
+      "stateLimitUntil": "Limit vyčerpán do {time}",
+      "stateNeedsLogin": "Vyžaduje přihlášení",
+      "stateNotInstalled": "Není nainstalováno",
+      "stateOffline": "Počítač je offline",
+      "stateOrganizationOff": "Vypnuto vaší organizací",
+      "stateUnavailable": "Momentálně nedostupné",
+      "stateUnsupported": "Tato verze není podporována",
       "status": {
         "failed": "Selhalo",
         "interrupted": "Zastaveno",
@@ -309,6 +317,7 @@
       "edit": "Upravit",
       "held": {
         "computer-away": "Čeká se na váš počítač: zprávy ve frontě se odešlou, jakmile se připojí.",
+        "computer_away_expired": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávy odeslat, zvolte Pokračovat v odesílání.",
         "member": "Fronta je pozastavená.",
         "send-refused": "Fronta je pozastavená: první zprávu se nepodařilo odeslat. Upravte ji nebo odeberte a pak pokračujte.",
         "turn-failed": "Fronta je pozastavená: poslední odpověď selhala. Pokračováním odešlete další zprávu.",
@@ -319,13 +328,14 @@
       "moveUp": "Posunout nahoru",
       "noLongerQueued": "Tato zpráva už ve frontě není.",
       "notSent": "Nepodařilo se odeslat",
+      "notSentComputerAway": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávu odeslat, zvolte Odeslat hned.",
       "notice": "Zařazeno: odešle se po dokončení aktuální odpovědi",
       "pause": "Pozastavit frontu",
       "prompt": "Odeslat, až agent skončí",
       "remove": "Zrušit zařazenou zprávu",
       "replaceDescription": "Chat čeká na vaši odpověď. Odesláním této zprávy teď zrušíte otázku nebo schválení, na které čeká.",
       "replaceTitle": "Odeslat tuto zprávu hned?",
-      "resume": "Obnovit frontu",
+      "resume": "Pokračovat v odesílání",
       "sendNow": "Odeslat hned"
     },
     "reasoning": "Uvažování",
@@ -345,6 +355,14 @@
       "finished": "Dokončeno",
       "needsYou": "Čeká na vás",
       "openHint": "Otevře konverzaci"
+    },
+    "runOn": {
+      "checkFailed": "Počítač se nepodařilo zkontrolovat",
+      "chipLabel": "Kde běží: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Váš počítač, {harness}",
+      "startedInCloud": "Nový chat se spustil v cloudu, protože {harness} na vašem počítači není k dispozici ({state})",
+      "startedInCloudCheckFailed": "Nový chat se spustil v cloudu, protože se nepodařilo zkontrolovat váš počítač"
     },
     "runsLoadFailed": "Nepodařilo se zjistit, které konverzace na vás čekají.",
     "scanDocument": "Naskenovat dokument",
@@ -377,7 +395,6 @@
       "coworkPlaceholder": "Napište sem zprávu",
       "description": "Vyberte, co může každý dělat: číst chat, nebo v něm spolupracovat a psát zprávy pod svým jménem. Měnit jeho nastavení a sdílet ho dál můžete jen vy.",
       "everyoneInMatter": "Všichni v tomto spisu",
-      "formerMember": "Bývalý člen",
       "leave": "Opustit",
       "leaveDescription": "Tento chat už neuvidíte, dokud vám ho někdo znovu nenasdílí.",
       "leaveFailed": "Chat se nepodařilo opustit. Zkuste to znovu.",
@@ -468,6 +485,7 @@
       "compare_versions": "Porovnávání verzí",
       "configure_template_fields": "Nastavit pole vzoru",
       "connect_connector": "Žádost o připojení konektoru",
+      "copy_documents_to_folder": "Kopírování původních souborů",
       "counterparty_check": "Prověřování protistrany",
       "create-document": "Příprava dokumentu",
       "create_matter_document": "Vytváření dokumentu",
@@ -577,7 +595,9 @@
     "uploadFailed": "Zpracování souboru selhalo"
   },
   "common": {
-    "previewTruncated": "Úplný text není v tomto náhledu dostupný."
+    "formerMember": "Bývalý člen",
+    "previewTruncated": "Úplný text není v tomto náhledu dostupný.",
+    "save": "Uložit"
   },
   "devicePrivacy": {
     "appLock": "Zamykat biometrií nebo kódem",
@@ -1045,6 +1065,10 @@
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
         },
+        "comment": {
+          "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
+          "title": "Komentáře k úkolům"
+        },
         "flowRunAwaitingApproval": {
           "description": "Když workflow čeká na vaše schválení.",
           "title": "Schvalování"
@@ -1154,7 +1178,6 @@
     "pdfFailed": "PDF se nepodařilo vytvořit. Zkuste to znovu.",
     "removePage": "Odebrat stranu {number}",
     "rotatePage": "Otočit stranu {number}",
-    "save": "Uložit",
     "saveTitle": "Uložit do spisu",
     "share": "Sdílet",
     "shareFailed": "PDF se nepodařilo sdílet. Zkuste to znovu.",
@@ -1319,6 +1342,21 @@
     "assignFailed": "Úkol se nepodařilo přidělit. Zkuste to znovu.",
     "assignedTo": "Řešitel",
     "cancel": "Zrušit",
+    "comments": {
+      "add": "Přidat komentář…",
+      "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
+      "comment": "Komentář",
+      "delete": "Smazat komentář",
+      "deleteFailed": "Komentář se nesmazal. Zkuste to znovu.",
+      "deleteTitle": "Smazat tento komentář?",
+      "edit": "Upravit komentář",
+      "edited": "Upraveno",
+      "loadFailed": "Komentáře se nenačetly.",
+      "noPerson": "Nikdo takového jména",
+      "peopleFailed": "Seznam lidí se nenačetl.",
+      "saveFailed": "Komentář se neuložil. Text tu zůstal, zkuste to znovu.",
+      "title": "Komentáře"
+    },
     "delete": "Smazat úkol",
     "deleteMessage": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deleteTitle": "Smazat úkol?",
@@ -1406,7 +1444,6 @@
     "matterTitle": "Spis",
     "newTimer": "Nový časovač",
     "retry": "Zkusit znovu",
-    "save": "Uložit",
     "start": "Spustit",
     "startFailed": "Časovač se nepodařilo spustit. Zkuste to znovu.",
     "startTimer": "Spustit časovač",

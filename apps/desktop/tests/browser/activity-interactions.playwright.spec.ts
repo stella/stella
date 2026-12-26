@@ -698,7 +698,7 @@ const installNativeBoundary = async ({
               id: "matter-1",
               name: "Example matter",
               reference: "M-001",
-              color: "--option-emerald",
+              color: "--option-teal",
             },
           ] satisfies DesktopMatter[],
         time_entry_candidates: async () => {
@@ -714,7 +714,7 @@ const installNativeBoundary = async ({
               {
                 id: "matter-1",
                 name: "Example matter",
-                color: "--option-emerald",
+                color: "--option-teal",
               },
               {
                 id: "matter-2",
@@ -3042,7 +3042,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
             ? element.style.borderInlineStartColor
             : null,
         ),
-      ).toBe("var(--option-emerald)");
+      ).toBe("var(--option-teal)");
     }
     const proposed = preview.locator("[data-activity-preview-matter]");
     if (motion === "reduce") {
@@ -3250,7 +3250,7 @@ test("suggestions render as dashed blocks and the day is triaged from the keyboa
   const card = suggestionCard(page, "Third matter");
   await expect(
     card.getByRole("button", { name: acceptName(enMessages) }),
-  ).toContainText(/↩|Enter/u);
+  ).toContainText(/↵|Enter/u);
   await expect(
     card.getByRole("button", { name: rejectName(enMessages) }),
   ).toContainText(/⌫|Backspace/u);
@@ -4274,13 +4274,16 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
   ).toBeVisible();
-  // What a draft sends shows on focus, as a tooltip.
+  // What a draft sends opens from the keyboard, and Escape puts it away.
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
-    .focus();
-  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    .press("Enter");
+  const sent = page.locator("[data-slot=dotted-detail-card]");
+  await expect(sent).toContainText(
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
+  await page.keyboard.press("Escape");
+  await expect(sent).toBeHidden();
   await page
     .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();

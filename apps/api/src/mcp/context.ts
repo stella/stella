@@ -66,11 +66,11 @@ import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/wor
 import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/workspace-members-read";
 import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type {
-  loadManagedAIResidency,
   loadOrgAIConfig,
   OrgAIConfigReader,
   OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import type { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anonymization-allowlist";
 import type { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -168,6 +168,7 @@ import {
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import type { withTimeout } from "@/api/lib/with-timeout";
 import type { startWorkflow } from "@/api/lib/workflow-queue";
+import type { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import type { materializePlaybookRun } from "@/api/lib/workflow/materialize-playbook-run";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import type {
@@ -228,9 +229,8 @@ export type McpRequestContext = {
     loadOrgSettingsForAuth?: (
       reader: OrgAIConfigReader,
     ) => Promise<OrgSettingsForAuth>;
-    loadManagedAIResidency?: (
-      organizationId: SafeId<"organization">,
-    ) => ReturnType<typeof loadManagedAIResidency>;
+    /** Replaces the AI action owner's collaborators. */
+    completionDeps?: (safeDb: SafeDb) => MemberCallsDeps;
     /** Replaces the scoped AI-config read, transaction included. */
     loadOrgAIConfig?: (
       reader: OrgAIConfigReader,
@@ -242,6 +242,7 @@ export type McpRequestContext = {
     /** Replaces the shipped skill catalog, for a skill shape no shipped skill has yet. */
     listShippedSkillMetadata?: typeof listSkillMetadata;
     materializePlaybookRun?: typeof materializePlaybookRun;
+    authorizeExtractionStart?: typeof authorizeExtractionStart;
     startWorkflow?: typeof startWorkflow;
     enqueueDocumentReviewRun?: typeof enqueueDocumentReviewRun;
     admitDocumentReview?: ModelActionAdmitter;

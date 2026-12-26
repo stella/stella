@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -24,9 +25,9 @@ export const ExpensesShell = ({
 }) => (
   <div className="flex h-full flex-col">
     <header className="flex items-center justify-between border-b px-4 py-3">
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="common.expenses" />
-      </h1>
+      </Heading>
       {navigator}
     </header>
     <ScrollArea className="flex-1">

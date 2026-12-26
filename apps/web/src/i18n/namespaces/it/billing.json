@@ -661,6 +661,8 @@
     "writeOff": "Storna"
   },
   "contacts": {
+    "addDetails": "Aggiungi dati",
+    "addNote": "Aggiungi una nota",
     "alsoPartyIn": "Compare come parte anche in {count, plural, one {# altra pratica} many {# altre pratiche} other {# altre pratiche}}",
     "attorneys": {
       "none": "Non assegnato",
@@ -671,10 +673,12 @@
     "billing": {
       "addBankAccount": "Aggiungi conto bancario",
       "noBillingData": "Nessun dato di fatturazione impostato.",
+      "ratePerHour": "{amount} all’ora",
       "removeBankAccount": "Rimuovi conto bancario",
       "selectCurrencyForRate": "Seleziona una valuta per impostare una tariffa oraria.",
       "title": "Dati di fatturazione"
     },
+    "changedMeanwhile": "Il dato è cambiato durante la modifica, quindi la tua versione non è stata salvata. Controlla cosa mostra ora la pagina e riprova.",
     "columns": {
       "phone": "Telefono"
     },
@@ -686,13 +690,10 @@
       "addresses": "Indirizzi",
       "alreadyExists": "Questo metodo di contatto esiste già.",
       "dataBoxPlaceholder": "ID casella dati",
-      "dataBoxes": "Caselle dati",
       "emailPlaceholder": "nome@esempio.com",
-      "emails": "Email",
       "invalidDataBox": "L’ID della casella dati deve contenere 7 lettere o cifre.",
       "invalidEmail": "Inserisci un indirizzo email valido.",
       "phonePlaceholder": "+420…",
-      "phones": "Telefoni",
       "title": "Comunicazione"
     },
     "create": {
@@ -705,13 +706,13 @@
       "displayNameOrganizationHint": "Facoltativo; in mancanza viene generato dal nome dell’organizzazione.",
       "displayNamePersonHint": "Facoltativo; in mancanza viene generato dal nome e dal cognome.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Inserisci un IČO di 8 cifre."
+      "invalidIco": "Inserisci un IČO di 8 cifre.",
+      "personNameRequired": "Inserisci un nome o un cognome."
     },
     "createOrganization": "Crea «{name}» come organizzazione",
     "createPerson": "Crea «{name}» come persona",
     "customFields": {
       "addField": "Aggiungi campo",
-      "empty": "Ancora nessun campo personalizzato.",
       "label": "Nome del campo",
       "labelPlaceholder": "Nome del campo",
       "labelRequired": "Il nome del campo è obbligatorio.",
@@ -801,7 +802,6 @@
         "semicolon": "Separato da punto e virgola",
         "tab": "Separato da tabulazioni"
       },
-      "description": "Associa le colonne ai campi di stella, controlla ogni riga e poi importa tutti i contatti validi.",
       "dropFile": "Trascina qui il file dei contatti",
       "fields": {
         "address_line_1": "Indirizzo riga 1",
@@ -873,10 +873,9 @@
     },
     "invalidDateOfBirth": "Inserisci una data di nascita valida.",
     "invalidNationalityCodes": "Inserisci codici di nazionalità validi.",
-    "mattersAsClient": "Pratiche come cliente",
     "newContact": "Nuovo contatto",
+    "noActiveMatters": "Nessuna pratica attiva",
     "noContactsFound": "Nessun contatto trovato",
-    "noMattersAsClient": "Questo contatto non è cliente in nessuna pratica.",
     "personalDetails": "Dati personali",
     "phoneTypes": {
       "fax": "Fax",

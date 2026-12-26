@@ -40,8 +40,6 @@ import type { Position } from "@/lib/knowledge/playbook-types";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
-const RUN_CREATE_TIMEOUT_MS = 30_000;
-
 /** The create endpoint answers this when the document already has a run in
  *  flight. A second run would spend twice and race the first to the same
  *  findings, so the client attaches to the active one instead. */
@@ -100,6 +98,8 @@ export type ReviewProposal = {
 export type DocumentReviewSession = {
   status: ReviewStatus;
   setup: ReviewSetup | null;
+  /** How the setup was started, so a retry starts it the same way. */
+  startMode: ReviewStartMode;
   error: string | null;
   /** The durable run this facet tracks, or `null` while none has started. */
   runId: string | null;
@@ -123,6 +123,8 @@ export type DocumentReviewSession = {
    * restated. `null` while no confirmation is pending.
    */
   sizeConfirmation: RunSizeConfirmation | null;
+  /** The run last asked for, so a retry repeats exactly that request. */
+  requestedRun: StartRunArgs | null;
 };
 
 type ReviewRequestError = Parameters<typeof toAPIError>[0];
@@ -230,6 +232,7 @@ type Actions = {
 const blankSession = (): DocumentReviewSession => ({
   status: "idle",
   setup: null,
+  startMode: REVIEW_START_MODE.immediate,
   error: null,
   runId: null,
   restore: "allowed",
@@ -239,6 +242,7 @@ const blankSession = (): DocumentReviewSession => ({
   skipped: [],
   proposal: null,
   sizeConfirmation: null,
+  requestedRun: null,
 });
 
 /** What the proposal read and left off the checklist. A session with no
@@ -280,25 +284,22 @@ const requestRun = async ({
   // Both channels are read here rather than handed on as one response: the
   // caller decides between attaching to an already active run and surfacing
   // the failure, and neither decision may depend on an unexamined `.data`.
-  const { data, error } = await workspaceApi["document-reviews"].runs.post(
-    {
-      target: {
-        entityId: toSafeId<"entity">(entityId),
-        fileFieldId: toSafeId<"field">(fileFieldId),
-      },
-      playbookId:
-        playbookId === null ? null : toSafeId<"playbookDefinition">(playbookId),
-      // The whole confirmed list, disabled entries included: the run pins it
-      // as its snapshot, and "Save as playbook" keeps exactly what was
-      // confirmed. Grading skips the disabled ones server-side.
-      positions: [...positions],
-      references: referenceRefs(references),
-      perspective,
-      skipped: [...skipped],
-      ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
+  const { data, error } = await workspaceApi["document-reviews"].runs.post({
+    target: {
+      entityId: toSafeId<"entity">(entityId),
+      fileFieldId: toSafeId<"field">(fileFieldId),
     },
-    { fetch: { signal: AbortSignal.timeout(RUN_CREATE_TIMEOUT_MS) } },
-  );
+    playbookId:
+      playbookId === null ? null : toSafeId<"playbookDefinition">(playbookId),
+    // The whole confirmed list, disabled entries included: the run pins it
+    // as its snapshot, and "Save as playbook" keeps exactly what was
+    // confirmed. Grading skips the disabled ones server-side.
+    positions: [...positions],
+    references: referenceRefs(references),
+    perspective,
+    skipped: [...skipped],
+    ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
+  });
   return { data, error };
 };
 
@@ -381,6 +382,7 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
             ...blankSession(),
             status: "proposing-positions",
             setup,
+            startMode,
             requestId,
             positions: seededPositions,
             proposal: {
@@ -617,18 +619,19 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
       });
     },
 
-    startRun: async ({
-      workspaceId,
-      entityId,
-      fileFieldId,
-      playbookId,
-      references,
-      perspective,
-      positions,
-      skipped,
-      unexpectedErrorMessage,
-      confirmedUnits,
-    }) => {
+    startRun: async (requestedRun) => {
+      const {
+        workspaceId,
+        entityId,
+        fileFieldId,
+        playbookId,
+        references,
+        perspective,
+        positions,
+        skipped,
+        unexpectedErrorMessage,
+        confirmedUnits,
+      } = requestedRun;
       const key = reviewSessionKey(entityId, fileFieldId);
       const requestId = createUuid();
       set((state) => {
@@ -645,6 +648,7 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
               requestId,
               positions: [...positions],
               sizeConfirmation: null,
+              requestedRun,
             },
           },
         };

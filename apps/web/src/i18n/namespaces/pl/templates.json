@@ -529,15 +529,12 @@
       "description": "Wybierz style, papiery firmowe i tekst początkowy dla nowych dokumentów.",
       "designName": "Nazwa układu",
       "duplicate": "Ta nazwa jest już używana. Wybierz inną nazwę.",
-      "empty": "Zapisz zestaw podczas tworzenia nowego dokumentu.",
       "example": "Pokaż tekst przykładowy tylko w podglądzie",
       "heading": "Nagłówek sekcji",
       "inUse": "Najpierw usuń zapisany układ korzystający z tego elementu.",
-      "letterhead": "Papier firmowy",
       "letterheadName": "Nazwa papieru firmowego",
       "letterheads": "Papiery firmowe",
       "library": "Układ dokumentu",
-      "manageDefault": "Zarządzaj papierem firmowym organizacji",
       "missing": "Styl lub papier firmowy nie jest już dostępny. Wybierz inną opcję.",
       "none": "Bez papieru firmowego",
       "organizationDefault": "Użyj jako domyślnego dla nowych dokumentów w tej organizacji",
@@ -563,7 +560,6 @@
     "description": "Formatowanie dokumentów wielokrotnego użytku dla szablonów i nowych dokumentów",
     "editor": {
       "bodyText": "Tekst podstawowy",
-      "createFromStella": "Utwórz wariant na podstawie stella Style",
       "createTitle": "Utwórz zestaw stylów",
       "description": "Dostosuj system formatowania dokumentu i sprawdź rezultat przed zapisaniem.",
       "double": "Podwójna",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Warunki",
     "configureFields": "Skonfiguruj pola",
     "confirmDelete": "Szablon zostanie trwale usunięty.",
-    "copyCompanySpecification": "Kopiuj oznaczenie spółki",
-    "copyRegistryResult": "Kopiuj wynik z rejestru",
     "correctFormErrors": "Najpierw popraw oznaczone pola.",
     "createDocument": "Utwórz dokument",
     "createDocumentAnyway": "Utwórz mimo to",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Wpisz tag i naciśnij Enter",
     "tags": "Tagi",
     "templateDeleted": "Szablon usunięty",
+    "templateLoadFailed": "Nie udało się otworzyć szablonu.",
     "templateName": "Nazwa szablonu",
     "templateNamePlaceholder": "np. Umowa o pracę",
     "templateRenamed": "Nazwa szablonu zmieniona",
@@ -1037,13 +1032,10 @@
       "title": "Tłumaczenie nie powiodło się"
     },
     "settings": {
-      "apiKeyLabel": "Klucz API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Zapisany klucz",
-      "description": "Skonfiguruj klucz API DeepL, aby włączyć tłumaczenie dokumentów. Obsługiwane są klucze Free i Pro.",
+      "description": "Tłumaczy dokumenty. Działają klucze Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tłumaczenie DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Zapisano jako „{fileName}”",

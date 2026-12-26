@@ -112,13 +112,15 @@ pub enum Refused {
 pub enum FileChoice {
   Ready {
     /// Which choice this is: a start names it, so it never transcribes a
-    /// file chosen after the window last heard.
+    /// file chosen after the window last heard, and the window leaves out a
+    /// choice announced after a newer one.
     selection: u64,
     name: String,
     format: &'static str,
     duration_ms: Option<u64>,
   },
   Refused {
+    selection: u64,
     name: String,
     reason: Refused,
   },
@@ -537,6 +539,7 @@ fn inspect(path: &Path, selection: u64) -> (Option<Format>, FileChoice) {
     (
       None,
       FileChoice::Refused {
+        selection,
         name: name.clone(),
         reason,
       },
@@ -1464,7 +1467,7 @@ fn capture_live_mic(
   let recording_paused = &flags.paused;
   let abort = &flags.abort;
   let rate = recorder.rate.max(1);
-  let channels = recorder.channels.max(1);
+  let mut mixer = crate::dictation_audio::ChannelMixer::new(recorder.channels, rate);
   let mut segmenter = crate::dictation_pauses::Segmenter::new(rate);
   let mut total_frames: u64 = 0;
   let mut index: usize = 0;
@@ -1507,9 +1510,13 @@ fn capture_live_mic(
     && !recorder.has_ended()
   {
     std::thread::sleep(LIVE_POLL_INTERVAL);
+    if let Some(fallback) = recorder.take_fallback() {
+      dictation::report_missing_microphone(app, &fallback.missing, fallback.using);
+    }
     if recording_paused.load(Ordering::SeqCst) {
       let _ = recorder.take_level();
-      drop(recorder.take());
+      // The mix goes nowhere; the levels follow what is heard meanwhile.
+      drop(mixer.mix(&recorder.take()));
       drop(app.emit_to(
         TRANSCRIBE_WINDOW_LABEL,
         LIVE_LEVEL_EVENT,
@@ -1524,7 +1531,7 @@ fn capture_live_mic(
     if raw.is_empty() {
       continue;
     }
-    let mono = crate::dictation_audio::to_mono(&raw, channels);
+    let mono = mixer.mix(&raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
@@ -1548,6 +1555,7 @@ fn capture_live_mic(
     }
   }
 
+  let device = recorder.device_now();
   let (tail_raw, lost) = recorder.finish_capture();
   if abort.load(Ordering::SeqCst) || sender.is_closed() {
     if let Some(writer) = wav_writer {
@@ -1555,7 +1563,8 @@ fn capture_live_mic(
     }
     return;
   }
-  if lost {
+  let ending = LiveEnding::of(lost, total_frames > 0 || !tail_raw.is_empty());
+  if ending == LiveEnding::Unreadable {
     if let Some(writer) = wav_writer {
       writer.discard();
     }
@@ -1563,7 +1572,7 @@ fn capture_live_mic(
     return;
   }
   if !tail_raw.is_empty() && !recording_paused.load(Ordering::SeqCst) {
-    let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
+    let mono = mixer.mix(&tail_raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
@@ -1605,6 +1614,33 @@ fn capture_live_mic(
     .map(|path| TempLiveAudio(Some(path)));
   *saved_audio.lock().unwrap_or_else(PoisonError::into_inner) = finalized;
   drop(sender.blocking_send(Decoded::End { duration_ms }));
+  if ending == LiveEnding::CutShort {
+    crate::dictation_notice::on_failure(app, dictation::Failure::Microphone, device);
+  }
+}
+
+/// How a live recording ended.
+#[cfg(dictation)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LiveEnding {
+  /// The user stopped it, or it reached its length limit.
+  Complete,
+  /// The microphone went away midway: what it recorded is transcribed and
+  /// kept, and the user is told.
+  CutShort,
+  /// The microphone went away before it recorded anything.
+  Unreadable,
+}
+
+#[cfg(dictation)]
+impl LiveEnding {
+  const fn of(lost: bool, recorded: bool) -> Self {
+    match (lost, recorded) {
+      (false, _) => Self::Complete,
+      (true, true) => Self::CutShort,
+      (true, false) => Self::Unreadable,
+    }
+  }
 }
 
 async fn transcribe_stream(
@@ -2228,6 +2264,15 @@ pub fn transcribe_open(
 mod tests {
   use super::*;
 
+  #[cfg(dictation)]
+  #[test]
+  fn a_live_recording_keeps_what_its_microphone_recorded_before_it_went_away() {
+    assert_eq!(LiveEnding::of(true, true), LiveEnding::CutShort);
+    assert_eq!(LiveEnding::of(true, false), LiveEnding::Unreadable);
+    assert_eq!(LiveEnding::of(false, true), LiveEnding::Complete);
+    assert_eq!(LiveEnding::of(false, false), LiveEnding::Complete);
+  }
+
   #[test]
   fn suggested_file_names_never_name_another_folder() {
     assert_eq!(safe_file_name("Memo to file.txt"), "Memo to file.txt");
@@ -2438,14 +2483,29 @@ mod tests {
   }
 
   #[test]
+  fn a_refused_choice_keeps_its_number() {
+    let (format, choice) = inspect(Path::new("no-such-folder/Memo.m4a"), 7);
+    assert!(format.is_none());
+    assert_eq!(
+      choice,
+      FileChoice::Refused {
+        selection: 7,
+        name: "Memo.m4a".to_string(),
+        reason: Refused::Unreadable,
+      }
+    );
+  }
+
+  #[test]
   fn the_window_reads_choices_and_outcomes_by_name() {
     let refused = FileChoice::Refused {
+      selection: 3,
       name: "Memo.ds2".to_string(),
       reason: Refused::Dictaphone,
     };
     assert_eq!(
       serde_json::to_value(&refused).unwrap(),
-      serde_json::json!({ "status": "refused", "name": "Memo.ds2", "reason": "dictaphone" })
+      serde_json::json!({ "status": "refused", "selection": 3, "name": "Memo.ds2", "reason": "dictaphone" })
     );
     let ready = FileChoice::Ready {
       selection: 4,

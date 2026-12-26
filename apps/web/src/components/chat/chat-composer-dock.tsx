@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { ComposerStatusRow } from "@stll/ui/composer";
 import { NewChatIcon } from "@stll/ui/icons";
 import { Popover, PopoverPanel } from "@stll/ui/popover";
+import { cn } from "@stll/ui/utils";
 
 import { ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { AnonymizationPreviewCard } from "@/components/chat/anonymization-preview";
@@ -159,7 +160,10 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
   // the member's computer always has its own web search, so the switch would
   // say nothing true there.
   const runsOnComputer =
-    models !== null && chatRunOnTarget(models.runTarget).kind === "local";
+    models !== null && chatRunOnTarget(models.runTarget)?.kind === "local";
+  // Until the place is read the switch keeps its room without showing: a chat
+  // on the computer would take it away again.
+  const placeUnread = models?.runTarget.type === "unread";
   const showWebSearch =
     !runsOnComputer &&
     (renderState.status === "pending" ||
@@ -264,12 +268,14 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
           >
             {leadingContext}
             {showWebSearch && (
-              <ChatWebSearchToggle
-                disabled={disabled}
-                enabled={webSearchEnabled}
-                size="icon-xs"
-                threadRef={threadRef}
-              />
+              <span className={cn("inline-flex", placeUnread && "invisible")}>
+                <ChatWebSearchToggle
+                  disabled={disabled}
+                  enabled={webSearchEnabled}
+                  size="icon-xs"
+                  threadRef={threadRef}
+                />
+              </span>
             )}
             {/* Wrapper, not the toggle itself: the anchor is registered here so
               the guides slice stays out of the chat feature slice's imports. */}

@@ -24,9 +24,11 @@ export { default as constraints_certified_email_constraint } from "./online-migr
 export { default as constraints_chat_content_v3_constraints } from "./online-migration-entries/constraints-chat-content-v3-constraints";
 export { default as constraints_chat_limit_reminder_on_reset_constraints } from "./online-migration-entries/constraints-chat-limit-reminder-on-reset-constraints";
 export { default as constraints_chat_message_rewrites_kept_for } from "./online-migration-entries/constraints-chat-message-rewrites-kept-for";
+export { default as constraints_chat_queued_messages_computer_wait } from "./online-migration-entries/constraints-chat-queued-messages-computer-wait";
 export { default as constraints_chat_turns_handed_over_constraints } from "./online-migration-entries/constraints-chat-turns-handed-over-constraints";
 export { default as constraints_citation_polarity_evidence_constraints } from "./online-migration-entries/constraints-citation-polarity-evidence-constraints";
 export { default as constraints_client_invoice_constraints } from "./online-migration-entries/constraints-client-invoice-constraints";
+export { default as constraints_comments_owed_work } from "./online-migration-entries/constraints-comments-owed-work";
 export { default as constraints_contact_vat_id_constraints } from "./online-migration-entries/constraints-contact-vat-id-constraints";
 export { default as constraints_corpus_projection_append_request_cap_constraints } from "./online-migration-entries/constraints-corpus-projection-append-request-cap-constraints";
 export { default as constraints_corpus_projection_cleanup_stall_constraints } from "./online-migration-entries/constraints-corpus-projection-cleanup-stall-constraints";
@@ -105,6 +107,7 @@ export { default as constraints_user_locale_constraints } from "./online-migrati
 export { default as cutovers_case_law_decisions_updated_id_idx } from "./online-migration-entries/cutovers-case-law-decisions-updated-id-idx";
 export { default as indexes_account_audit_logs_user_event_idx } from "./online-migration-entries/indexes-account-audit-logs-user-event-idx";
 export { default as indexes_account_provider_account_id_uidx } from "./online-migration-entries/indexes-account-provider-account-id-uidx";
+export { default as indexes_agent_skill_proposals_law_signal_uidx } from "./online-migration-entries/indexes-agent-skill-proposals-law-signal-uidx";
 export { default as indexes_agent_skill_resources_original_s3_key_idx } from "./online-migration-entries/indexes-agent-skill-resources-original-s3-key-idx";
 export { default as indexes_agent_skill_resources_path_billing_trgm_idx } from "./online-migration-entries/indexes-agent-skill-resources-path-billing-trgm-idx";
 export { default as indexes_agent_skills_bound_client_idx } from "./online-migration-entries/indexes-agent-skills-bound-client-idx";
@@ -299,6 +302,7 @@ export { default as repairs_certified_email_constraint_validation } from "./onli
 export { default as repairs_chat_content_v3_repair } from "./online-migration-entries/repairs-chat-content-v3-repair";
 export { default as repairs_chat_limit_reminder_on_reset_constraint_validations } from "./online-migration-entries/repairs-chat-limit-reminder-on-reset-constraint-validations";
 export { default as repairs_chat_message_rewrites_kept_for } from "./online-migration-entries/repairs-chat-message-rewrites-kept-for";
+export { default as repairs_chat_queued_messages_computer_wait } from "./online-migration-entries/repairs-chat-queued-messages-computer-wait";
 export { default as repairs_chat_run_text_boundaries } from "./online-migration-entries/repairs-chat-run-text-boundaries";
 export { default as repairs_chat_turn_ordinal_backfill } from "./online-migration-entries/repairs-chat-turn-ordinal-backfill";
 export { default as repairs_chat_turns_handed_over_constraint_validations } from "./online-migration-entries/repairs-chat-turns-handed-over-constraint-validations";
@@ -307,6 +311,7 @@ export { default as repairs_citation_polarity_evidence } from "./online-migratio
 export { default as repairs_client_invoice_backfill } from "./online-migration-entries/repairs-client-invoice-backfill";
 export { default as repairs_client_invoice_constraint_validations } from "./online-migration-entries/repairs-client-invoice-constraint-validations";
 export { default as repairs_client_invoice_tenant_key } from "./online-migration-entries/repairs-client-invoice-tenant-key";
+export { default as repairs_comments_owed_work } from "./online-migration-entries/repairs-comments-owed-work";
 export { default as repairs_contact_vat_id_repair } from "./online-migration-entries/repairs-contact-vat-id-repair";
 export { default as repairs_corpus_projection_append_request_cap_constraint_validations } from "./online-migration-entries/repairs-corpus-projection-append-request-cap-constraint-validations";
 export { default as repairs_corpus_projection_applied_revision_settled } from "./online-migration-entries/repairs-corpus-projection-applied-revision-settled";
@@ -361,6 +366,7 @@ export { default as repairs_lifecycle_shape_constraint_validations } from "./onl
 export { default as repairs_list_claim_asserted_date_backfill } from "./online-migration-entries/repairs-list-claim-asserted-date-backfill";
 export { default as repairs_list_claim_asserted_on_constraint_validation } from "./online-migration-entries/repairs-list-claim-asserted-on-constraint-validation";
 export { default as repairs_list_claim_qualifiers_constraint_validation } from "./online-migration-entries/repairs-list-claim-qualifiers-constraint-validation";
+export { default as repairs_list_comment_move } from "./online-migration-entries/repairs-list-comment-move";
 export { default as repairs_list_generation_constraint_validations } from "./online-migration-entries/repairs-list-generation-constraint-validations";
 export { default as repairs_list_verification_constraint_validation } from "./online-migration-entries/repairs-list-verification-constraint-validation";
 export { default as repairs_list_verification_scope_constraint_validation } from "./online-migration-entries/repairs-list-verification-scope-constraint-validation";

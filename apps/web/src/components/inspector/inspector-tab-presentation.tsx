@@ -90,7 +90,7 @@ export const InspectorTabIcon = ({ tab }: { tab: InspectorTab }) => {
     const registration = getInspectorView(tab.viewType);
     if (registration === undefined) {
       return (
-        <span className="text-3xs leading-none font-semibold tracking-tight uppercase">
+        <span className="text-3xs leading-none font-semibold tracking-tight">
           {entityTabGlyph(tab.label)}
         </span>
       );
@@ -183,7 +183,7 @@ export const SuggestedReviveTabIcon = ({ tab }: { tab: InspectorTab }) => {
     return <FileTextIcon className="size-3.5" />;
   }
   return (
-    <span className="text-3xs leading-none font-semibold tracking-tight uppercase">
+    <span className="text-3xs leading-none font-semibold tracking-tight">
       {entityTabGlyph(tab.label)}
     </span>
   );

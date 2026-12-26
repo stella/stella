@@ -3,8 +3,13 @@ import { panic } from "better-result";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiWrite } from "../helpers/api";
-import { editContactRow } from "../helpers/contact-page";
-import { openGlobalSearch, searchTitles } from "../helpers/global-search";
+import { editContactRow, openDeleteContact } from "../helpers/contact-page";
+import {
+  globalSearchOptions,
+  openGlobalSearch,
+  searchTitles,
+} from "../helpers/global-search";
+import { matterAgenda, openMatterInfo } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
@@ -122,8 +127,6 @@ test(
       })
       .toEqual([...owned, shared.name].toSorted());
 
-    const options = (from: Page) =>
-      from.getByRole("dialog").getByRole("option");
     const searchOnScreen = async (from: Page, word: string) => {
       await from.goto("/workspaces", { waitUntil: "commit" });
       const input = await openGlobalSearch(from);
@@ -132,7 +135,7 @@ test(
     const expectFound = async (from: Page, names: readonly string[]) => {
       for (const name of names) {
         await expect(
-          options(from).filter({ hasText: name }).first(),
+          globalSearchOptions(from).filter({ hasText: name }).first(),
         ).toBeVisible(ready);
       }
     };
@@ -156,9 +159,9 @@ test(
         await searchOnScreen(theirs, OLD_WORD);
         await expectFound(theirs, [shared.name]);
         for (const name of hidden) {
-          await expect(options(theirs).filter({ hasText: name })).toHaveCount(
-            0,
-          );
+          await expect(
+            globalSearchOptions(theirs).filter({ hasText: name }),
+          ).toHaveCount(0);
         }
       };
       await expectOnlyShared(owned);
@@ -173,7 +176,7 @@ test(
       });
 
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page.getByRole("button", { name: "Matter info" }).click(ready);
+      await openMatterInfo(page, ready);
       const matterName = page.getByRole("textbox", {
         name: "Name",
         exact: true,
@@ -187,14 +190,7 @@ test(
       expect(matterRenamed.ok()).toBe(true);
 
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page
-        .locator("section")
-        .filter({
-          has: page.getByRole("heading", {
-            name: "Upcoming agenda",
-            exact: true,
-          }),
-        })
+      await matterAgenda(page)
         .getByRole("button", { name: TASK, exact: true })
         .click(ready);
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -238,7 +234,7 @@ test(
 
       // The matter goes with its task; its client is then on no matter.
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page.getByRole("button", { name: "Matter info" }).click(ready);
+      await openMatterInfo(page, ready);
       await page
         .getByRole("button", { name: "Delete matter", exact: true })
         .click(ready);
@@ -258,9 +254,7 @@ test(
         .toEqual([]);
 
       await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
-      await page
-        .getByRole("button", { name: "Delete contact", exact: true })
-        .click(ready);
+      await openDeleteContact(page);
       const deleteContact = page.getByRole("alertdialog", {
         name: "Delete contact",
       });
@@ -290,7 +284,9 @@ test(
       await searchOnScreen(page, OLD_WORD);
       await expectFound(page, [shared.name]);
       for (const name of [...owned, ...renamed]) {
-        await expect(options(page).filter({ hasText: name })).toHaveCount(0);
+        await expect(
+          globalSearchOptions(page).filter({ hasText: name }),
+        ).toHaveCount(0);
       }
       await expectOnlyShared([...owned, ...renamed]);
     } finally {

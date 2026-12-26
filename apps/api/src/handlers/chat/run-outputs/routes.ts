@@ -2,6 +2,7 @@ import fileLocalRunBrowserDownload from "@/api/handlers/chat/browser-downloads/l
 import { routes } from "@/api/http/route";
 
 import storeAwaitedStepContent from "./awaited-step-content";
+import readRunDocumentFile from "./document-file";
 import storeStepContent from "./step-content";
 import upload from "./upload";
 
@@ -13,6 +14,7 @@ export const chatRunOutputsRoute = routes(
   {
     "/:runId/outputs": { POST: upload },
     "/:runId/browser-downloads": { POST: fileLocalRunBrowserDownload },
+    "/:runId/documents/:documentId/file": { GET: readRunDocumentFile },
     "/:runId/steps/:stepKey/content": { PUT: storeStepContent },
   },
   { prefix: "/chat/local-runs" },

@@ -39,8 +39,10 @@ import {
   useOAuthAccountSwitch,
 } from "@/components/oauth-consent/oauth-account";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -178,8 +180,8 @@ const SignedInAccount = ({ disabled }: { disabled: boolean }) => {
   const { isPending, mutate } = useMutation({
     mutationFn: switchAccount,
     onSuccess: (outcome) => {
-      if (outcome.isErr()) {
-        notifyUserError(outcome.error, t("errors.actionFailed"));
+      if (outcome.type === "ran" && outcome.result.isErr()) {
+        notifyUserError(outcome.result.error, t("errors.actionFailed"));
       }
     },
   });
@@ -265,29 +267,28 @@ const OrganizationList = ({
   const queryClient = useQueryClient();
 
   const { isPending: isSelectPending, mutate: selectOrg } = useMutation({
-    mutationFn: async (organizationId: string) => {
-      const { error } = await authClient.organization.setActive({
-        organizationId,
-      });
+    mutationFn: async (organizationId: string) =>
+      await settleBeforeSessionChange(async (left) => {
+        const { error } = await changeActiveOrganization(left, organizationId);
 
-      if (error) {
-        const authError = toAuthClientError(error);
-        notifyUserError(authError, t("errors.actionFailed"));
-        return readQueryResult(Result.err(authError));
-      }
+        if (error) {
+          const authError = toAuthClientError(error);
+          notifyUserError(authError, t("errors.actionFailed"));
+          return readQueryResult(Result.err(authError));
+        }
 
-      const refreshed = await completeOrganizationFlow({
-        isOauthPostLogin,
-        navigate,
-        queryClient,
-        redirectTo,
-        status: "selected",
-      });
-      if (refreshed.isErr()) {
-        notifyUserError(refreshed.error, t("errors.actionFailed"));
-      }
-      return readQueryResult(refreshed);
-    },
+        const refreshed = await completeOrganizationFlow({
+          isOauthPostLogin,
+          navigate,
+          queryClient,
+          redirectTo,
+          status: "selected",
+        });
+        if (refreshed.isErr()) {
+          notifyUserError(refreshed.error, t("errors.actionFailed"));
+        }
+        return readQueryResult(refreshed);
+      }),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "OrganizationList:failure",
@@ -365,81 +366,81 @@ const CreateOrganizationForm = ({
   const form = useForm(
     schemaFormOptions({
       schema: getOrganizationSchema(),
-      defaultValues: { name: "", slug: "" },
+      defaultValues: { name: "" },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
-        const createResult = await Result.tryPromise({
-          try: async () =>
-            await invokeCapability("organizations.create", async (request) =>
-              unwrapApiResponse(
-                await api.organizations.post(
-                  {
-                    name: value.name,
-                    ...(value.slug === undefined ? {} : { slug: value.slug }),
-                  },
-                  {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": createIntent.prepare({
-                        body: value,
-                        operation: "organizations.create",
-                      }).headers["Idempotency-Key"],
-                      ...request.headers,
+        // Asked before anything is created: what is made here is opened at once.
+        await settleBeforeSessionChange(async (left) => {
+          const createResult = await Result.tryPromise({
+            try: async () =>
+              await invokeCapability("organizations.create", async (request) =>
+                unwrapApiResponse(
+                  await api.organizations.post(
+                    { name: value.name },
+                    {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key": createIntent.prepare({
+                          body: value,
+                          operation: "organizations.create",
+                        }).headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
                     },
-                  },
+                  ),
                 ),
               ),
-            ),
-          catch: (error) => error,
+            catch: (error) => error,
+          });
+
+          if (Result.isError(createResult)) {
+            analytics.captureError(createResult.error, {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-2",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-2",
+              },
+            });
+            notifyUserError(createResult.error, t("errors.actionFailed"));
+            return;
+          }
+          const data = createResult.value;
+
+          const { error: setActiveError } = await changeActiveOrganization(
+            left,
+            data.organizationId,
+          );
+
+          if (setActiveError) {
+            analytics.captureError(toAuthClientError(setActiveError), {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-3",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-3",
+              },
+            });
+            notifyAuthClientError(setActiveError, t("errors.actionFailed"));
+            return;
+          }
+
+          const completion = await completeOrganizationFlow({
+            isOauthPostLogin,
+            navigate,
+            queryClient,
+            redirectTo,
+            status: "created",
+          });
+          if (completion.isErr()) {
+            analytics.captureError(completion.error, {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-4",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-4",
+              },
+            });
+            notifyUserError(completion.error, t("errors.actionFailed"));
+          }
         });
-
-        if (Result.isError(createResult)) {
-          analytics.captureError(createResult.error, {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-2",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-2",
-            },
-          });
-          notifyUserError(createResult.error, t("errors.actionFailed"));
-          return;
-        }
-        const data = createResult.value;
-
-        const { error: setActiveError } =
-          await authClient.organization.setActive({
-            organizationId: data.organizationId,
-          });
-
-        if (setActiveError) {
-          analytics.captureError(toAuthClientError(setActiveError), {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-3",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-3",
-            },
-          });
-          notifyAuthClientError(setActiveError, t("errors.actionFailed"));
-          return;
-        }
-
-        const completion = await completeOrganizationFlow({
-          isOauthPostLogin,
-          navigate,
-          queryClient,
-          redirectTo,
-          status: "created",
-        });
-        if (completion.isErr()) {
-          analytics.captureError(completion.error, {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-4",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-4",
-            },
-          });
-          notifyUserError(completion.error, t("errors.actionFailed"));
-        }
       },
     }),
   );
@@ -474,20 +475,6 @@ const CreateOrganizationForm = ({
                   onChange={(event) => field.handleChange(event.target.value)}
                   placeholder={t("auth.organizationNamePlaceholder")}
                   required
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="slug">
-            {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("common.urlIdentifier")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
                   value={field.state.value}
                 />
                 <FieldError />

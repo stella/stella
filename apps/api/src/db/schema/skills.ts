@@ -3,6 +3,8 @@ import * as p from "drizzle-orm/pg-core";
 import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
+  organizationCheck,
+  stella,
 } from "@/api/db/rls";
 
 import {
@@ -362,6 +364,19 @@ export const agentSkillProposals = p.pgTable(
       .index("agent_skill_proposals_org_skill_idx")
       .on(table.organizationId, table.skillId),
     p.index("agent_skill_proposals_base_revision_idx").on(table.baseRevisionId),
+    // A signal leads to one proposal. The index starts at an instant,
+    // 2027-01-04T00:00:00Z, so that building it depends on no proposal stored
+    // before the rule; those keep their rows as they are, and the draft step
+    // looks for them itself. The instant can go once no signal has two
+    // proposals from before it: then an index without it replaces this one.
+    // Counted in epoch seconds, which Postgres prints the same in every
+    // session's time zone. Built by the online phase.
+    p
+      .uniqueIndex("agent_skill_proposals_law_signal_uidx")
+      .on(table.organizationId, table.lawSignalId)
+      .where(
+        sql`law_signal_id IS NOT NULL AND created_at >= to_timestamp(1799020800)`,
+      ),
     // Named explicitly: Drizzle's generated names exceed Postgres' 63-byte
     // identifier limit and would be truncated.
     p
@@ -591,6 +606,38 @@ export const agentSkillCitations = p.pgTable(
 );
 
 const skillLawJobOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_jobs'::regclass)`;
+
+const skillLawCallDayOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_call_days'::regclass)`;
+
+/** The latest UTC day an organization's law suggestions started model calls on, and how many. */
+export const agentSkillLawCallDays = p.pgTable(
+  "agent_skill_law_call_days",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    day: p.date("day").notNull(),
+    startedCalls: p.integer("started_calls").notNull(),
+  },
+  (t) => [
+    p.check(
+      "agent_skill_law_call_days_started_calls_check",
+      sql`${t.startedCalls} > 0`,
+    ),
+    p.pgPolicy("agent_skill_law_call_days_owner", {
+      for: "all",
+      to: "public",
+      using: skillLawCallDayOwner,
+      withCheck: skillLawCallDayOwner,
+    }),
+    // The settings say when the day is used up; only the worker counts.
+    p.pgPolicy("agent_skill_law_call_days_select", {
+      for: "select",
+      to: stella,
+      using: organizationCheck,
+    }),
+  ],
+);
 
 /** A signal waits for its draft, then only dated proposals need a wake-up. */
 export const agentSkillLawJobs = p.pgTable(

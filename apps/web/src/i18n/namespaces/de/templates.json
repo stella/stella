@@ -529,15 +529,12 @@
       "description": "Wählen Sie Stile, Briefpapiere und Starttext für neue Dokumente.",
       "designName": "Designname",
       "duplicate": "Dieser Name wird bereits verwendet. Wählen Sie einen anderen Namen.",
-      "empty": "Speichern Sie beim Erstellen eines neuen Dokuments eine Kombination.",
       "example": "Beispieltext nur in der Vorschau anzeigen",
       "heading": "Abschnittsüberschrift",
       "inUse": "Entfernen Sie zuerst das gespeicherte Design, das dieses Element verwendet.",
-      "letterhead": "Briefpapier",
       "letterheadName": "Name des Briefpapiers",
       "letterheads": "Briefpapiere",
       "library": "Dokumentdesign",
-      "manageDefault": "Briefpapier der Organisation verwalten",
       "missing": "Ein Stil oder Briefpapier ist nicht mehr verfügbar. Wählen Sie eine andere Option.",
       "none": "Kein Briefpapier",
       "organizationDefault": "Als Standard für neue Dokumente in dieser Organisation verwenden",
@@ -563,7 +560,6 @@
     "description": "Wiederverwendbare Dokumentformatierung für Vorlagen und neue Dokumente",
     "editor": {
       "bodyText": "Fließtext",
-      "createFromStella": "Variante aus stella Style erstellen",
       "createTitle": "Stilset erstellen",
       "description": "Passen Sie das Dokumentsystem an und prüfen Sie das Ergebnis vor dem Speichern.",
       "double": "Doppelt",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Bedingungen",
     "configureFields": "Felder konfigurieren",
     "confirmDelete": "Die Vorlage wird dauerhaft gelöscht.",
-    "copyCompanySpecification": "Gesellschaftsangaben kopieren",
-    "copyRegistryResult": "Registerergebnis kopieren",
     "correctFormErrors": "Korrigieren Sie zuerst die markierten Felder.",
     "createDocument": "Dokument erstellen",
     "createDocumentAnyway": "Trotzdem erstellen",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Schlagwort eingeben und Enter drücken",
     "tags": "Schlagwörter",
     "templateDeleted": "Vorlage gelöscht",
+    "templateLoadFailed": "Die Vorlage konnte nicht geöffnet werden.",
     "templateName": "Vorlagenname",
     "templateNamePlaceholder": "z. B. Arbeitsvertrag",
     "templateRenamed": "Vorlage umbenannt",
@@ -1037,13 +1032,10 @@
       "title": "Übersetzung fehlgeschlagen"
     },
     "settings": {
-      "apiKeyLabel": "API-Schlüssel",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Gespeicherter Schlüssel",
-      "description": "Konfigurieren Sie einen DeepL-API-Schlüssel, um die Dokumentübersetzung zu aktivieren. Free- und Pro-Schlüssel werden beide unterstützt.",
+      "description": "Übersetzt Dokumente. Free- und Pro-Schlüssel funktionieren beide.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-Übersetzung"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Gespeichert als „{fileName}“",

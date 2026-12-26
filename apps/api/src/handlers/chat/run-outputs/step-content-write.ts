@@ -30,6 +30,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { fileSchema } from "@/api/lib/custom-schema";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import type {
   StepContentSettlement,
   StepWriter,
@@ -245,9 +246,10 @@ const writeImage = async ({
       stored.isOk() && stored.value.type === "settled" && stored.value.adopted;
     if (!adopted) {
       // The step did not take the file (it settled meanwhile, its run filled,
-      // or the write failed), so nothing names it: remove it again.
+      // or the write failed), so it is removed again, unless a write whose
+      // answer was lost did store the step.
       const removed = await deleteUploadedChatFiles({
-        files: [uploaded],
+        files: [{ ...uploaded, storedFor: { type: "run-step" } }],
         recordAuditEvent,
         safeDb,
         threadId,
@@ -328,15 +330,9 @@ export const writeStepContent = async (options: WriteStepContentOptions) =>
     if (text === null) {
       return invalid("A step's text must be UTF-8");
     }
+    const masked = maskStepText({ text, totalBytes });
     const stored = yield* Result.await(
-      control.storeStepText({
-        writer,
-        stepKey,
-        kind,
-        totalBytes,
-        text,
-        storedBytes: bytes.byteLength,
-      }),
+      control.storeStepText({ writer, stepKey, kind, content: masked }),
     );
-    return answered(stored, bytes.byteLength);
+    return answered(stored, masked.storedBytes);
   });

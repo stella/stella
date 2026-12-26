@@ -8,7 +8,7 @@ import {
   agentSkillProposals,
   agentSkills,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import proposeFromComments from "@/api/handlers/skills/proposals/from-comments/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -20,10 +20,7 @@ import {
   latestTestSkillRevisionId,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
@@ -31,7 +28,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 testRlsWriteWorkflow(
   proposeFromComments,
-  "chosen notes become one proposal to review, stay open and leave the published skill as it is",
+  "chosen notes become one proposal to review, also when they are sent twice, stay open and leave the published skill as it is",
   async (verify, { ids, testDb }) => {
     const published = "Check the lease. Ask about rent.";
     const revised = "Check the lease the client signed. Ask about rent.";
@@ -100,7 +97,10 @@ testRlsWriteWorkflow(
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, [], organizationId, ids.userAdmin),
         ),
-        scopedDb: NO_DB,
+        scopedDb: createScopedDb(testDb, [], organizationId, ids.userAdmin),
+        request: new Request("https://example.test/v1/skills", {
+          method: "POST",
+        }),
         session: { activeOrganizationId: organizationId },
         user: { id: ids.userAdmin },
       });
@@ -159,7 +159,9 @@ testRlsWriteWorkflow(
           code: 404,
           response: { code: "not_found", message: "Comment not found" },
         },
-        retry: input(chosen),
+        retry: () => input(chosen),
+        replay: "stored-response",
+
         seededIds: [skillId, otherSkillId, chosen, left, elsewhere, revisionId],
         createdResponse: {
           idKey: "id",

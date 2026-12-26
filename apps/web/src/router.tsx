@@ -2,21 +2,35 @@ import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 
 import { installDocxDocumentCacheInvalidation } from "@/components/docx/docx-document-cache";
+import { followOpenedDocument } from "@/components/inspector/opened-document";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 import {
   DefaultErrorComponent,
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
   restoreHydratedDocumentPresentation,
 } from "@/i18n/document-presentation";
+import {
+  openDocument,
+  reloadDocument,
+  startDocument,
+} from "@/lib/account/document-load";
 import { installUserScopedStorage } from "@/lib/account/install-user-scoped-storage";
+import {
+  endPageHoldOnNavigation,
+  installPageDocument,
+} from "@/lib/account/page-document-install";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
-import { listenForSessionDocumentRestore } from "@/lib/account/session-document";
+import {
+  endSessionPage,
+  listenForSessionDocumentRestore,
+} from "@/lib/account/session-document";
 import { listenForSessionChange } from "@/lib/account/session-signal";
 import { createAnalyticsValue } from "@/lib/analytics/provider";
 import {
@@ -26,6 +40,7 @@ import {
 } from "@/lib/analytics/route-error-lifecycle";
 import { createRouteNavigationTiming } from "@/lib/analytics/route-navigation-timing";
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
+import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
 import { createAppQueryClient } from "@/lib/react-query";
@@ -49,18 +64,20 @@ export function getRouter() {
   const queryClient = createAppQueryClient();
   installDocxDocumentCacheInvalidation(queryClient);
   installTableStoreReconcile(queryClient);
+  const isAuthFlowPage = () => isAuthFlowPathname(window.location.pathname);
   installSessionCacheGuard(queryClient, {
-    isAuthFlowPage: () => isAuthFlowPathname(window.location.pathname),
-    reloadDocument: () => {
-      window.location.reload();
-    },
-    reloadDocumentAt: (href) => {
-      window.history.replaceState(window.history.state, "", href);
-      window.location.reload();
-    },
+    isAuthFlowPage,
+    reloadDocument,
+    reloadDocumentAt: startDocument,
   });
   if (typeof window !== "undefined") {
     installSessionExpiredNotice(queryClient);
+    installPageDocument(queryClient, {
+      authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
+      isTypedTextHeld,
+      openDocument,
+    });
+    installPageHeldNotice(queryClient);
     installUserScopedStorage(queryClient);
     installSessionChangeListener(queryClient, {
       listen: listenForSessionChange,
@@ -77,9 +94,8 @@ export function getRouter() {
           document.removeEventListener("visibilitychange", onChange);
         };
       },
-      reloadDocument: () => {
-        window.location.reload();
-      },
+      endPage: endSessionPage,
+      reloadDocument,
     });
   }
   let readCaughtRouteTemplate = () => "unknown";
@@ -131,6 +147,9 @@ export function getRouter() {
     defaultPendingMinMs: 300,
     ssr: getRequestSsrOptions(),
   });
+  if (typeof window !== "undefined") {
+    endPageHoldOnNavigation(router);
+  }
   const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);
   const routeNavigationTiming = import.meta.env.SSR
     ? undefined
@@ -146,6 +165,10 @@ export function getRouter() {
     routeNavigationTiming?.cancel();
     return resolveCaughtRouteTemplate(router.state.matches);
   };
+
+  if (typeof window !== "undefined") {
+    followOpenedDocument(router);
+  }
 
   let hasResolvedInitialRoute = false;
   if (routeNavigationTiming !== undefined) {

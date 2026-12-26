@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { entities, entityVersions } from "@/api/db/schema";
+import { entities, entityVersions, workspaceMembers } from "@/api/db/schema";
 import suggest from "@/api/handlers/entities/placements/suggest";
 import { createSafeId } from "@/api/lib/branded-types";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -48,6 +48,10 @@ testRlsWriteWorkflow(
       }
       return { entityId, originalName: name };
     };
+    // The stored membership is read again right before the model is asked.
+    await testDb
+      .insert(workspaceMembers)
+      .values({ workspaceId: ids.wsA1, userId: people.lawyer.userId });
     const empty = await add("folder", "Misc");
     const used = await add("folder", "Old leases");
     const lease = await add("document", "scan 1.pdf", used.entityId);
@@ -150,6 +154,7 @@ testRlsWriteWorkflow(
               entityId,
               basis: "name",
             })),
+            ranOn: { target: "cloud" },
           },
           after: { filed, asked: [[lease.entityId, notice.entityId]] },
         });

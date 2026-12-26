@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { DefaultPendingComponent } from "@/components/route-components";
+import {
+  DefaultPendingComponent,
+  PageNotFound,
+} from "@/components/route-components";
 import {
   APP_FRAME_SCOPE,
   MEMBER_PROVIDER_SCOPES,
@@ -22,4 +25,5 @@ export const Route = createFileRoute("/_protected")({
   loader: prefetchProtectedShell,
   // Static content only: AppFrameHost owns the first-load and mounted shell.
   pendingComponent: DefaultPendingComponent,
+  notFoundComponent: PageNotFound,
 });

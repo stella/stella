@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   ReviewOutOfDateNotice,
   type ReviewOutOfDateReason,
@@ -335,12 +336,14 @@ const SkillReviewDetails = ({
   });
   return (
     <section className="flex flex-col gap-3 rounded-lg border p-4">
-      <h2 className="text-sm font-medium">{t("common.details")}</h2>
+      <Heading level={2} variant="label">
+        {t("common.details")}
+      </Heading>
       {compared.map(({ baseline, field, text }) => (
         <div className="flex flex-col gap-1" key={field}>
-          <h3 className="text-muted-foreground text-xs">
+          <Heading level={3} tone="muted" variant="note">
             {t(SKILL_FIELD_LABEL[field])}
-          </h3>
+          </Heading>
           <TextDiff baseline={baseline} text={text} />
         </div>
       ))}

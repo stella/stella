@@ -24,7 +24,11 @@ export const reportedAvailability = (
 ): ComputerAIAvailability => {
   // The load is not read here: a busy computer frees itself, and an action
   // that meets one says so.
-  const side = chooseComputer({ runners, openCompletions: 0 });
+  const side = chooseComputer({
+    runners,
+    openCompletions: 0,
+    maxOpenCompletions: 1,
+  });
   if (side.type === "computer") {
     return { status: "ready" };
   }
@@ -46,24 +50,53 @@ export const reportedAvailability = (
   }
 };
 
+/** What these reads take from an action's own decision. */
+export type ReportedComputersDeps = {
+  readAccess: ActionPlaceDeps["readAccess"];
+  control: Pick<ActionPlaceDeps["control"], "readMemberRunners">;
+};
+
+type ReadReportedComputersOptions = {
+  deps: ReportedComputersDeps;
+  owner: RunOwner;
+  requestFacts: RequestComputerFacts;
+};
+
+/**
+ * What the member's computers report, or why they may not be asked: whether
+ * they may be used at all comes from what the request has read, and only then
+ * are their rows read.
+ */
+export const readReportedComputers = async ({
+  deps: { control, readAccess },
+  owner,
+  requestFacts,
+}: ReadReportedComputersOptions) => {
+  const known = await requestComputerAccess(requestFacts, owner);
+  const gap = accessGapOf(known ?? (await readAccess(owner)));
+  if (gap !== null) {
+    return { type: "barred", gap } as const;
+  }
+  const runners = await control.readMemberRunners({ owner });
+  return runners.isErr()
+    ? ({ type: "unreadable" } as const)
+    : ({ type: "reported", runners: runners.value } as const);
+};
+
 type ReadComputerAvailabilityOptions = {
   safeDb: SafeDb;
   owner: RunOwner;
   orgAIConfigStatus: OrgAIConfigStatus;
   requestFacts: RequestComputerFacts;
   /** What an action's own decision reads; the running service's by default. */
-  placeDeps?: (safeDb: SafeDb) => {
-    readAccess: ActionPlaceDeps["readAccess"];
-    control: Pick<ActionPlaceDeps["control"], "readMemberRunners">;
-  };
+  placeDeps?: (safeDb: SafeDb) => ReportedComputersDeps;
 };
 
 /**
  * What the member's computers can do with AI actions now. Every signed-in page
- * asks, so it reads no further than its answer needs: whether they may be used
- * at all comes from what the request has read, and only then are their rows
- * read. The two switches are therefore as old as the request; an action reads
- * them, and the computers' load, by itself when it starts.
+ * asks, so it reads no further than its answer needs (`readReportedComputers`).
+ * The two switches are therefore as old as the request; an action reads them,
+ * and the computers' load, by itself when it starts.
  */
 export const readComputerAvailability = async ({
   safeDb,
@@ -85,16 +118,25 @@ export const readComputerAvailability = async ({
           : "unreadable",
     };
   }
-  const { control, readAccess } = placeDeps(safeDb);
-  const known = await requestComputerAccess(requestFacts, owner);
-  const gap = accessGapOf(known ?? (await readAccess(owner)));
-  if (gap !== null) {
-    return {
-      status: gap.type === "policy_unreadable" ? "unreadable" : gap.type,
-    };
+  const computers = await readReportedComputers({
+    deps: placeDeps(safeDb),
+    owner,
+    requestFacts,
+  });
+  switch (computers.type) {
+    case "reported":
+      return reportedAvailability(computers.runners);
+    case "unreadable":
+      return { status: "unreadable" };
+    case "barred":
+      return {
+        status:
+          computers.gap.type === "policy_unreadable"
+            ? "unreadable"
+            : computers.gap.type,
+      };
+    default:
+      computers satisfies never;
+      return panic("Unknown read of a member's computers");
   }
-  const runners = await control.readMemberRunners({ owner });
-  return runners.isErr()
-    ? { status: "unreadable" }
-    : reportedAvailability(runners.value);
 };

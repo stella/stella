@@ -53,6 +53,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import { allOf, anyOf } from "@/api/db/predicates";
+import { stella } from "@/api/db/rls";
 import type {
   AgentSkillScope,
   caseLawCorpusUploadIntents,
@@ -156,6 +157,7 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
+import type { AggregateLockHolder } from "./aggregate-lock-definition";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
 import aggregateLocks from "./aggregate-lock-entries/registry.gen";
 
@@ -829,6 +831,8 @@ type HeldLock = {
   key: string;
   orderKey: string;
   mode: RowLockMode | `advisory ${AdvisoryLockMode}`;
+  /** Who can take the row; advisory keys are open to every role. */
+  holder?: AggregateLockHolder;
 };
 type OrderingReservation = Pick<HeldLock, "rank" | "key" | "orderKey">;
 /** Stands for matter keys a query chose, whose matters the caller never names. */
@@ -841,6 +845,8 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
+  /** The role the level switched to; the parent's while it switched to none. */
+  role: string | undefined;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -860,11 +866,38 @@ const lockHistory = (tx: object): LockHistory => {
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent: undefined,
     children: new Set(),
   };
   histories.set(tx, history);
   return history;
+};
+
+/**
+ * The setting that moves `tx` to `role`, for the statement that installs it
+ * with the settings of its scope. It records the role, so a row only the owner
+ * can lock is refused before PostgreSQL is asked. Like `SET LOCAL`, a switch
+ * outlives a released savepoint and ends with one rolled back.
+ */
+export const transactionRole = (tx: object, role: string): SQL => {
+  lockHistory(tx).role = role;
+  return role === stella.name
+    ? sql`set_config('role', '${sql.raw(stella.name)}', true)`
+    : sql`set_config('role', ${role}, true)`;
+};
+
+const runsOnApplicationRole = (history: LockHistory): boolean => {
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level.role !== undefined) {
+      return level.role === stella.name;
+    }
+  }
+  return false;
 };
 const assertIdleHistory = (history: LockHistory): void => {
   switch (history.status) {
@@ -952,6 +985,11 @@ const assertLockOrder = (
   lock: HeldLock,
   wait: "block" | "nowait",
 ): void => {
+  // PostgreSQL refuses the lock, or its policies leave the row out, which
+  // reads as "no such row".
+  if (lock.holder === "owner" && runsOnApplicationRole(history)) {
+    panic("Take a row only the owner can lock in an owner transaction");
+  }
   if (wait === "nowait") {
     return;
   }
@@ -1298,6 +1336,7 @@ export const withExecutorSavepoint = async <T>(
   // Effects requested inside wait for the enclosing COMMIT and drop when the
   // savepoint rolls back, as a driver savepoint's do.
   const effects = openTransactionCommitEffects({ independent: false });
+  const roleBefore = histories.get(tx)?.role;
   let released = false;
   const name = sql.identifier(
     `stella_scope_${Bun.randomUUIDv7().replaceAll("-", "")}`,
@@ -1320,6 +1359,11 @@ export const withExecutorSavepoint = async <T>(
           phase = "cleanup";
           if (outcome.isErr() || outcome.value.type === "rollback") {
             await tx.execute(sql`ROLLBACK TO SAVEPOINT ${name}`);
+            // The scope shares its handle, so its record goes back by hand.
+            const history = histories.get(tx);
+            if (history !== undefined) {
+              history.role = roleBefore;
+            }
           }
           await tx.execute(sql`RELEASE SAVEPOINT ${name}`);
           if (outcome.isErr()) {
@@ -1370,6 +1414,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent,
     children: new Set(),
   };
@@ -1389,6 +1434,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           aliases: history.aliases,
           matterKeys: history.matterKeys,
           chatRows: history.chatRows,
+          role: history.role,
         };
       } finally {
         history.status = "closed";
@@ -1408,6 +1454,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const threadId of committed.chatRows) {
       parent.chatRows.add(threadId);
+    }
+    if (committed.role !== undefined) {
+      parent.role = committed.role;
     }
     return committed.value;
   } finally {
@@ -1509,6 +1558,7 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "contact"
       | "organizationSettings"
       | "sharepointConnection"
+      | "mcpConnector"
       | "correspondence"
       | "desktopMembership"
       | "memory"
@@ -1584,6 +1634,13 @@ const auxiliaryRowResource = (
         "organization_id",
         options.id,
       );
+    case "mcpConnector":
+      return byIdWithin(
+        "mcp_connectors",
+        options.id.id,
+        "organization_id",
+        options.id.organizationId,
+      );
     case "sharepointConnection":
       return byIdWithin(
         "sharepoint_connections",
@@ -1656,6 +1713,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "contact":
     case "organizationSettings":
     case "sharepointConnection":
+    case "mcpConnector":
     case "correspondence":
     case "desktopMembership":
     case "memory":
@@ -1832,6 +1890,7 @@ const physicalRowLock = ({
     key,
     orderKey: JSON.stringify([aggregate, table, ...values]),
     mode,
+    holder: AGGREGATE_LOCKS[aggregate].holder,
   };
 };
 const rowLock = (options: RowIdentityOptions, mode: RowLockMode): HeldLock => {
@@ -5335,6 +5394,42 @@ export const lockMonitoredContacts = async ({
     .limit(contactIds.length)
     .for("no key update");
 
+const contactRowsSchema = v.array(v.object({ id: v.string() }));
+
+type ContactsForSearchLockOptions = {
+  /** Distinct, and bounded by the caller's batch. */
+  contactIds: readonly SafeId<"contact">[];
+  organizationId: SafeId<"organization">;
+  /** Runs inside `withOwnerOrganizationScope` with `organizationId`. */
+  tx: Pick<Transaction, "execute">;
+};
+
+/**
+ * Keep the contacts of a batch while their search documents are written, in
+ * the ID order a bulk deletion takes them. A deletion holds the contact before
+ * its cascade reaches those documents, so a writer that starts here meets it
+ * at the contact and never at a document. Answers the contacts that remain.
+ */
+export const lockContactsForSearchOnTx = async ({
+  contactIds,
+  organizationId,
+  tx,
+}: ContactsForSearchLockOptions): Promise<ReadonlySet<string>> => {
+  const rows = v.parse(
+    contactRowsSchema,
+    executedRows(
+      await tx.execute(sql`
+        SELECT id FROM ${contacts}
+        WHERE ${contacts.organizationId} = ${organizationId}
+          AND ${inArray(contacts.id, [...contactIds])}
+        ORDER BY ${contacts.id}
+        FOR KEY SHARE
+      `),
+    ),
+  );
+  return new Set(rows.map(({ id }) => id));
+};
+
 type MatterCreationClientLockOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -5495,6 +5590,29 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+/**
+ * Keep a chat while its search documents are written. A deletion holds the
+ * chat's row before its cascade reaches those documents, and an edit that
+ * removes messages holds it too, so a writer that starts here meets them at
+ * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
+ * chat through. False when the chat is gone.
+ */
+export const lockChatThreadForSearchOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
+  const rows = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .for("key share");
+  return rows.length === 1;
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */

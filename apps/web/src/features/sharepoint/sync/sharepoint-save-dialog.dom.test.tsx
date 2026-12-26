@@ -19,6 +19,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
@@ -30,6 +32,7 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SharepointSaveDialog } = await import("./sharepoint-save-dialog");
@@ -82,6 +85,8 @@ const READER = {
   image: null,
 };
 
+type WriteRunServer = ReturnType<typeof sharepointWriteRunServer>;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
@@ -90,6 +95,7 @@ const mount = ({
   grant = "readwrite",
   writeAllowed = true,
   refusal = null,
+  answer = null,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
   fileName?: string;
@@ -97,16 +103,26 @@ const mount = ({
   /** Whether the organization lets members save files. */
   writeAllowed?: boolean;
   refusal?: { status: number; code: string } | null;
+  /** The save's answer, when it is not the usual one. */
+  answer?: ((server: WriteRunServer) => Response) | null;
   /** Whether the organization asks who will read files from SharePoint. */
   accessPolicy?: SharepointAccessPolicy;
 }) => {
   const creates: { pathname: string; body: unknown }[] = [];
+  const keys: (string | null)[] = [];
   const connects: unknown[] = [];
   const openChanges: boolean[] = [];
+  const writeRuns = sharepointWriteRunServer();
+  let runReads = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        runReads += 1;
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection:
@@ -168,6 +184,7 @@ const mount = ({
       ) {
         const body: unknown = await request.json();
         creates.push({ pathname, body });
+        keys.push(request.headers.get("Idempotency-Key"));
         if (
           accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
           !(isRecord(body) && body["confirmAccessWarning"] === true)
@@ -180,13 +197,15 @@ const mount = ({
             { status: 409 },
           );
         }
-        if (refusal !== null) {
-          return Response.json(
-            { code: refusal.code, message: "Refused" },
-            { status: refusal.status },
-          );
+        if (answer !== null) {
+          return answer(writeRuns);
         }
-        return Response.json({
+        if (refusal !== null) {
+          return writeRuns.start({ status: "refused", error: refusal });
+        }
+        return writeRuns.start({
+          status: "completed",
+          outcome: "created",
           link: {
             entityId: ENTITY_ID,
             driveId: DRIVE.id,
@@ -212,7 +231,7 @@ const mount = ({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -244,7 +263,15 @@ const mount = ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { creates, connects, openChanges, queryClient };
+  return {
+    creates,
+    keys,
+    connects,
+    openChanges,
+    queryClient,
+    runReads: () => runReads,
+    unmount,
+  };
 };
 
 const save = messages.sharepoint.save;
@@ -312,6 +339,110 @@ test("saves the document as a new file in the chosen folder and links it", async
   await waitFor(() =>
     expect(server.queryClient.getQueryState(linkKey)?.isInvalidated).toBe(true),
   );
+});
+
+// Only a run that says the file was created is a save, and one that says
+// nothing is no failure either: the file may exist, so nothing offers to save
+// it again.
+test.each([
+  [
+    "a save that ended without an answer",
+    (server: WriteRunServer) => server.start({ status: "unknown" }),
+  ],
+  [
+    "a save that names another outcome",
+    (server: WriteRunServer) =>
+      server.start({ status: "completed", outcome: "in_sync", link: null }),
+  ],
+  ["an answer without a run", () => Response.json({ link: null })],
+])(
+  "%s is reported as not confirmed and closes the dialog",
+  async (_, answer) => {
+    const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+    try {
+      const server = mount({ answer });
+
+      await choosePleadings();
+      fireEvent.click(
+        await screen.findByRole("button", { name: messages.common.save }),
+      );
+
+      await waitFor(() => expect(server.openChanges).toEqual([false]));
+      expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+        {
+          type: "warning",
+          title: save.title,
+          description: messages.sharepoint.import.unconfirmed,
+        },
+      ]);
+      expect(server.creates).toHaveLength(1);
+    } finally {
+      toasts.mockRestore();
+    }
+  },
+);
+
+test("a save pressed again after a lost answer asks for the first run", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  let lost = true;
+  try {
+    const server = mount({
+      answer: (runs) => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return runs.start({
+          status: "completed",
+          outcome: "created",
+          link: null,
+        });
+      },
+    });
+
+    await choosePleadings();
+    const press = async () =>
+      fireEvent.click(
+        await screen.findByRole("button", { name: messages.common.save }),
+      );
+    await press();
+    await waitFor(() => expect(toasts).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+    expect(server.openChanges).toEqual([]);
+    await press();
+    await waitFor(() => expect(server.openChanges).toEqual([false]));
+
+    expect(server.keys).toEqual([
+      expect.any(String),
+      server.keys.at(0) ?? "no key",
+    ]);
+    expect(server.creates.at(1)).toEqual(server.creates.at(0));
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("leaving while a save goes on stops asking about it and reports nothing", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount({
+      answer: (runs) => runs.start({ status: "running" }),
+    });
+
+    await choosePleadings();
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.save }),
+    );
+    await waitFor(() => expect(server.runReads()).toBe(1));
+    server.unmount();
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+
+    expect(server.runReads()).toBe(1);
+    expect(server.openChanges).toEqual([]);
+    expect(toasts).not.toHaveBeenCalled();
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 test("a name the folder already holds stays on the field and keeps the dialog open", async () => {

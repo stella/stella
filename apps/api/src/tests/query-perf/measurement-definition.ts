@@ -44,7 +44,8 @@ export type ScheduledJobMeasurement = {
   }[];
   /**
    * A job that writes measures its own fixed batch, rolled back, at two
-   * independently seeded history sizes instead of running scenarios.
+   * independently seeded history sizes instead of running scenarios: one
+   * small and one large run, or such a pair for each situation it can meet.
    */
   measure?: typeof measureHostedErasureHistory;
   /**

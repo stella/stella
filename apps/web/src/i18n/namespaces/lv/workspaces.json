@@ -252,6 +252,7 @@
     "showVersionList": "Rādīt versiju vēsturi",
     "uploadDate": "Augšupielādes datums",
     "uploadNewVersion": "Augšupielādēt jaunu versiju",
+    "uploadedAs": "Augšupielādēts ar nosaukumu {name}",
     "uploadedBy": "Augšupielādēja",
     "versionHistory": "Versiju vēsture",
     "viewVersionHistory": "Rādīt informāciju un vēsturi",
@@ -343,7 +344,6 @@
         "assignedOnly": "To var atvērt tikai šai lietai piešķirtie cilvēki."
       },
       "description": "Visi, kas var atvērt šo lietu, varēs lasīt šeit esošos failus, arī tie, kuriem SharePoint neļauj tos atvērt.",
-      "more": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "readers": "Izņemot jūs:",
       "title": "Kas varēs lasīt šos failus?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Pārskatītājs"
     },
     "assignees": "Līdzstrādnieki",
+    "commentDeleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+    "commentSaveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+    "commentsLoadFailed": "Komentāri netika ielādēti.",
     "completeWork": "Pabeigt darbu",
     "deadlines": "Termiņi",
     "delegationReason": "Izmaiņu iemesls",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Saistošais termiņš nokavēts",
     "linkEntity": "Saistīt vienumu",
     "linkedEntities": "Saistītie vienumi",
+    "markDone": "Atzīmēt kā pabeigtu",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
     "newDeadline": "Jauns termiņš",
@@ -569,6 +573,7 @@
     "noActivity": "Aktivitāšu vēl nav",
     "noAssignees": "Nav līdzstrādnieku",
     "noLinks": "Nav saistīto vienumu",
+    "noPersonByName": "Neviena ar šādu vārdu",
     "noSubtasks": "Nav apakšuzdevumu",
     "noTasksAssigned": "Jums nav piešķirtu uzdevumu",
     "noWorkInQueue": "Šajā rindā nav darba",
@@ -577,6 +582,7 @@
     "overdue": "Nokavēts",
     "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
+    "peopleLoadFailed": "Personu saraksts netika ielādēts.",
     "priority": "Prioritāte",
     "priorityValues": {
       "high": "Augsta",
@@ -688,7 +694,9 @@
       "operation": "Darbība",
       "rootFolder": "(Saknes mape)",
       "sourceChanged": "Vienums pārvietošanas laikā tika mainīts. Mēģiniet vēlreiz.",
+      "sourceFolderHoldsListItems": "Šajā mapē ir vienumi, kas pieder sarakstam. Izņemiet tos no mapes un pārvietojiet to vēlreiz.",
       "sourceInUse": "Vienums pašlaik tiek izmantots. Pabeidziet apstrādi, rediģēšanu, sadarbību vai parakstīšanu un mēģiniet vēlreiz.",
+      "sourceListItem": "Šis vienums pieder sarakstam, un to nevar kopēt vai pārvietot. Izveidojiet to sarakstā, kurā tas ir vajadzīgs.",
       "sourceReferenced": "Šis vienums ir saistīts ar laika ierakstiem vai izdevumiem, un to nevar pārvietot.",
       "sourceVersionLimit": "Šim vienumam ir pārāk daudz versiju vai lauku vērtību, un to nevar pārvietot.",
       "targetFolder": "Mērķa mape (neobligāti)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, zero {# failu} one {# fails} other {# faili}}",
       "matchingFileCount": "{count, plural, zero {# atbilstošu failu} one {# atbilstošs fails} other {# atbilstoši faili}}",
       "moveToRoot": "Nometiet šeit, lai pārvietotu uz saknes līmeni",
-      "newSubfolder": "Jauna apakšmape",
-      "noFilesYet": "Failu pagaidām nav"
+      "newSubfolder": "Jauna apakšmape"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Sakārtot failus",
       "actionSelected": "Sakārtot atlasītos ({count, number})",
-      "aiUnavailable": "Neizdevās ģenerēt AI ieteikumus. Pārbaudiet AI konfigurāciju un mēģiniet vēlreiz.",
       "apply": "Lietot izmaiņas",
       "applying": "Failu sakārtošana…",
       "collapseFolder": "Sakļaut mapi",
@@ -1101,6 +1107,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Dalībnieks tiek pievienots…",
       "alreadyOnMatter": "Jau ir šajā lietā",
       "noMembersFound": "Dalībnieki nav atrasti",
+      "noOneLeftToAdd": "Jūsu organizācijā nav neviena cita, ko pievienot.",
       "removeMemberConfirm": "Vai noņemt šo dalībnieku no lietas?",
       "selectMemberToAdd": "Atlasiet pievienojamo dalībnieku."
     },
@@ -1176,9 +1184,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Veicējs",
-          "dateTime": "Datums un laiks",
-          "provenance": "Izcelsme"
+          "actor": "Veicējs"
         },
         "loading": "Ielādē…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Jautāt par lietu",
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
-      "nextDeadline": "Nākamais termiņš",
+      "noRecentDocuments": "Pēdējā laikā nav mainīts neviens dokuments",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
-      "openTasks": "Atvērta agenda",
       "recentActivity": "Pēdējā aktivitāte",
+      "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",
       "timeThisWeek": "Laiks šonedēļ",
-      "totalDocuments": "Dokumenti kopā",
       "totalItems": "Vienumi",
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"

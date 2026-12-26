@@ -529,15 +529,12 @@
       "description": "Zvolte styly, hlavičkové papíry a výchozí text pro nové dokumenty.",
       "designName": "Název návrhu",
       "duplicate": "Tento název se již používá. Zvolte jiný název.",
-      "empty": "Kombinaci uložte při vytváření nového dokumentu.",
       "example": "Ukázkový text zobrazit jen v náhledu",
       "heading": "Nadpis oddílu",
       "inUse": "Nejprve odstraňte uložený návrh, který tuto položku používá.",
-      "letterhead": "Hlavičkový papír",
       "letterheadName": "Název hlavičkového papíru",
       "letterheads": "Hlavičkové papíry",
       "library": "Návrh dokumentu",
-      "manageDefault": "Spravovat hlavičkový papír organizace",
       "missing": "Styl nebo hlavičkový papír již není dostupný. Zvolte jinou možnost.",
       "none": "Bez hlavičkového papíru",
       "organizationDefault": "Použít jako výchozí pro nové dokumenty v organizaci",
@@ -563,7 +560,6 @@
     "description": "Opakovaně použitelné formátování dokumentů pro vzory a nové dokumenty",
     "editor": {
       "bodyText": "Základní text",
-      "createFromStella": "Vytvořit variantu ze stylu stella Style",
       "createTitle": "Vytvořit sadu stylů",
       "description": "Upravte systém dokumentu a před uložením zkontrolujte výsledek.",
       "double": "Dvojité",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Podmínky",
     "configureFields": "Nastavit pole",
     "confirmDelete": "Tímto trvale smažete vzor.",
-    "copyCompanySpecification": "Kopírovat specifikaci společnosti",
-    "copyRegistryResult": "Kopírovat výsledek z rejstříku",
     "correctFormErrors": "Nejprve opravte označená pole.",
     "createDocument": "Vytvořit dokument",
     "createDocumentAnyway": "Přesto vytvořit",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Napište štítek a stiskněte Enter",
     "tags": "Štítky",
     "templateDeleted": "Vzor smazán",
+    "templateLoadFailed": "Vzor se nepodařilo otevřít.",
     "templateName": "Název vzoru",
     "templateNamePlaceholder": "např. Pracovní smlouva",
     "templateRenamed": "Vzor přejmenován",
@@ -1037,13 +1032,10 @@
       "title": "Překlad se nezdařil"
     },
     "settings": {
-      "apiKeyLabel": "API klíč",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Uložený klíč",
-      "description": "Nastavte API klíč DeepL pro povolení překladu dokumentů. Podporovány jsou klíče Free i Pro.",
+      "description": "Překládá dokumenty. Fungují klíče Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Překlad DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Uloženo jako „{fileName}“",

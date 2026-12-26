@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -150,6 +150,11 @@ jobs:
           path: apps/web/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload server logs
         if: failure()

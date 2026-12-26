@@ -18,8 +18,8 @@
  * largest position it holds when it has none yet, so a position a later edit
  * deletes is not given out again.
  *
- * Until a thread is numbered, `chat-turn-order.ts` reads its turns in the
- * same stored order, so nothing waits on this.
+ * `20261226044513_chat_turn_ordinals_contract` makes the column required, so
+ * a database that has applied it holds no turn for this to number.
  */
 
 import { panic } from "better-result";

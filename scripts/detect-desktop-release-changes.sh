@@ -98,7 +98,7 @@ echo "Current tag $current_tag is on channel '$current_channel'" >&2
 #                                            runtime workspace deps)
 #   - packages/agent-engine/, packages/browser-page/, packages/collections/,
 #     packages/errors/, packages/fetch/ and the api-contract
-#     modules listed below                   the bundled harness sidecar;
+#     and concurrency modules listed below   the bundled harness sidecar;
 #                                            build-sidecar.test.ts checks
 #                                            every workspace file the
 #                                            sidecar bundles is listed
@@ -133,6 +133,7 @@ rebuild_paths=(
   "packages/fetch/"
   "packages/portable-path/"
   "packages/sha256/"
+  "packages/skills/src/frontmatter-fence.ts"
   "packages/skills/src/frontmatter.ts"
   "packages/skills/src/network-hosts.ts"
   "packages/api-contract/src/agent-harness.ts"
@@ -168,11 +169,13 @@ rebuild_paths=(
   "packages/api-contract/src/document-version-upload.ts"
   "packages/api-contract/src/file-scan-warnings.ts"
   "packages/api-contract/src/limits.ts"
+  "packages/api-contract/src/local-run-documents.ts"
   "packages/api-contract/src/local-run-network.ts"
   "packages/api-contract/src/mcp-chat-tool-policy.gen.ts"
   "packages/api-contract/src/mcp-tool-names.gen.ts"
   "packages/api-contract/src/transcription.ts"
   "packages/api-contract/src/user-file-url.ts"
+  "packages/concurrency/src/ttl-flight-cache.ts"
   "scripts/rename-desktop-artifacts.sh"
   "scripts/build-updater-manifest.sh"
   "scripts/release-channel.sh"

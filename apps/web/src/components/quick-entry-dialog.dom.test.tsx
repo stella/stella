@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time" });
@@ -11,6 +12,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/time" });
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient } = await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const {
   openQuickEntryScope,
   seedTimeEntryForms,
@@ -80,15 +82,11 @@ test("quick entry opens and saves billable, and again for the next entry", async
         target: { value: "Draft notice" },
       });
     });
-    const saveAndNew = dialog.getByRole("button", {
-      name: messages.billing.quickEntry.saveAndNew,
-    });
-    await waitFor(() =>
-      expect(saveAndNew.getAttribute("aria-disabled")).toBeNull(),
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", {
+        name: messages.billing.quickEntry.saveAndNew,
+      }),
     );
-    await act(async () => {
-      fireEvent.click(saveAndNew);
-    });
     await waitFor(() => expect(writes).toHaveLength(saved));
     expect(writes.at(-1)).toMatchObject({
       method: "PUT",
@@ -97,6 +95,69 @@ test("quick entry opens and saves billable, and again for the next entry", async
     await waitFor(() =>
       expect(dialog.queryByDisplayValue("Draft notice") === null).toBe(true),
     );
+  }
+});
+
+test("a refused quick entry says why once and keeps the form", async () => {
+  serveTimeEntries({ entries: [] });
+  const answer = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (...args: Parameters<typeof fetch>) => {
+      const request = new Request(...args);
+      if (request.method !== "PUT") {
+        return await answer(...args);
+      }
+      refused.push(new URL(request.url).pathname);
+      return Response.json(
+        { code: "time_period_locked", message: "Period locked" },
+        { status: 409 },
+      );
+    },
+    { preconnect: answer.preconnect },
+  );
+  useQuickEntryStore.getState().openDialog(openQuickEntryScope);
+  render(
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
+      <QuickEntryDialog />
+    </TimeEntryFormsHost>,
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await pickMatter(dialog.getByLabelText(messages.common.matter));
+  await act(async () => {
+    fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+    fireEvent.change(dialog.getByLabelText(messages.common.description), {
+      target: { value: "Draft notice" },
+    });
+  });
+  const save = dialog.getByRole("button", {
+    name: messages.billing.quickEntry.saveAndNew,
+  });
+  await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
+  // The settings stand-in fails on purpose and has a notice of its own.
+  const noticesBefore = dialog.queryAllByRole("alert").length;
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() => expect(refused).toHaveLength(1));
+    await waitFor(() => expect(toasts).toHaveBeenCalled());
+    await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.periodLocked }],
+    ]);
+    expect(dialog.queryAllByRole("alert")).toHaveLength(noticesBefore);
+    expect(dialog.queryByDisplayValue("Draft notice")).toBeTruthy();
+  } finally {
+    toasts.mockRestore();
   }
 });
 
@@ -136,15 +197,11 @@ for (const [browser, profile] of [
           target: { value: "Draft notice" },
         });
       });
-      const save = dialog.getByRole("button", {
-        name: messages.billing.quickEntry.saveAndAddExpense,
-      });
-      await waitFor(() =>
-        expect(save.getAttribute("aria-disabled")).toBeNull(),
+      await pressWhenEnabled(() =>
+        dialog.getByRole("button", {
+          name: messages.billing.quickEntry.saveAndAddExpense,
+        }),
       );
-      await act(async () => {
-        fireEvent.click(save);
-      });
       await waitFor(() => expect(writes).toHaveLength(1));
       expect(writes.at(0)?.body).toMatchObject({
         dateWorked: todayIn(profile),

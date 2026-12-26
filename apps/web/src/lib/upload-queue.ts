@@ -1,12 +1,26 @@
+import {
+  ACTION_ADMISSION_REFUSALS,
+  isActionAdmissionCode,
+} from "@stll/api-contract/action-admission";
 import { sleep } from "@stll/concurrency/sleep";
 
 import { detached } from "@/lib/detached";
-import { APIError, isCancellation } from "@/lib/errors/api";
+import {
+  APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  isCancellation,
+} from "@/lib/errors/api";
 import { transformUnknownError } from "@/lib/errors/client";
 
-const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_REQUEST_TIMEOUT = 408;
 const HTTP_CONFLICT = 409;
+/** Another organization is open in the browser (`@stll/api-contract/page-member`). */
+const HTTP_PRECONDITION_FAILED = 412;
+/** The same upload can pass later, but not by being sent again at once. */
+const RETRYABLE_BY_HAND: ReadonlySet<number> = new Set([
+  HTTP_CONFLICT,
+  HTTP_PRECONDITION_FAILED,
+]);
 const HTTP_SERVER_ERROR_MIN = 500;
 const DEFAULT_RETRY_AFTER_S = 60;
 const MAX_RETRIES = 3;
@@ -327,7 +341,11 @@ export class UploadQueue<T> {
       }
 
       const isRetryable = uploadFailureDisposition(error) === "retryable";
-      if (isRetryable && status !== HTTP_CONFLICT && attempt < MAX_RETRIES) {
+      if (
+        isRetryable &&
+        !RETRYABLE_BY_HAND.has(status) &&
+        attempt < MAX_RETRIES
+      ) {
         const delay = RETRY_BACKOFF_MS[attempt] ?? 4000;
         this.retrying++;
 
@@ -458,10 +476,16 @@ export const uploadFailureDisposition = (
   if (APIError.is(error) && error.status === 0) {
     return "retryable";
   }
+  // An admission refusal says itself whether another attempt can pass.
+  if (APIError.is(error) && isActionAdmissionCode(error.code)) {
+    return ACTION_ADMISSION_REFUSALS[error.code].retryable
+      ? "retryable"
+      : "permanent";
+  }
   const status = uploadErrorStatus(error);
   if (status !== 0) {
     return status === HTTP_REQUEST_TIMEOUT ||
-      status === HTTP_CONFLICT ||
+      RETRYABLE_BY_HAND.has(status) ||
       status === HTTP_TOO_MANY_REQUESTS ||
       status >= HTTP_SERVER_ERROR_MIN
       ? "retryable"

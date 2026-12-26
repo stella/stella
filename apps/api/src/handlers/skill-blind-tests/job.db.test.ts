@@ -9,6 +9,7 @@ import { startBlindTestJob } from "@/api/handlers/skill-blind-tests/job";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/skill-blind-tests/run-queue";
 import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import {
   getRlsFixture,
@@ -48,13 +49,13 @@ const startWhileQueueFails = async (status: SkillBlindTestStatus) => {
     expiresAt: new Date("2099-01-01T00:00:00.000Z"),
   });
   const enqueue = spyOn(queue, "enqueueSkillBlindTest").mockImplementation(
-    async () => {
+    committedEnqueue("enqueueSkillBlindTest", async () => {
       await testDb
         .update(skillBlindTests)
         .set({ status, ...skillBlindTestStateFields(status) })
         .where(own);
       await Promise.reject(new DOMException("No answer", "TimeoutError"));
-    },
+    }),
   );
   try {
     const started = await startBlindTestJob(

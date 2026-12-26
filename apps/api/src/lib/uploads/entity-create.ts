@@ -75,8 +75,12 @@ import {
 import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { createFileKey } from "@/api/lib/files/utils";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import {
+  oweUploadFlows,
+  uploadFlowsWork,
+} from "@/api/lib/flows/upload-flows-work";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
@@ -88,11 +92,8 @@ import {
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
-import {
-  finalizeErr,
-  finalizeOk,
-  UploadFinalizeError,
-} from "@/api/lib/uploads/runtime";
+import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
+import type { UploadFinalizeError } from "@/api/lib/uploads/runtime";
 
 type ResolveFileNameProps = {
   tx: Transaction;
@@ -121,14 +122,14 @@ export const resolveEntityCreateFileName = async ({
   };
 };
 
-export type ValidateEntityCreateProps = {
+type ValidateEntityCreateProps = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   propertyId: SafeId<"property">;
   parentId: SafeId<"entity"> | null;
 };
 
-export type ValidateEntityCreateCapacityProps = {
+type ValidateEntityCreateCapacityProps = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   propertyId?: SafeId<"property"> | null;
@@ -467,7 +468,7 @@ export const checkEntityCreateCapacityForInsert = async ({
   return Result.ok(undefined);
 };
 
-export type FinalizeEntityCreateProps = {
+type FinalizeEntityCreateProps = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   organizationId: SafeId<"organization">;
@@ -668,6 +669,12 @@ export const finalizeEntityCreate = async function* ({
       // post-promote call below only accelerates the queue handoff.
       await requestNativeExtractionRun({ entityId, tx });
       await enqueueEntitySearchRepairs(tx, [entityId]);
+      await oweUploadFlows(tx, {
+        organizationId,
+        entityId,
+        workspaceId,
+        fileName: renamed.value,
+      });
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.CREATE,
@@ -739,6 +746,7 @@ export const finalizeEntityCreate = async function* ({
     const { finalized } = writeResult;
 
     afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () =>
           flushEntitySearchRepairs([entityId]).catch(
@@ -752,6 +760,7 @@ export const finalizeEntityCreate = async function* ({
       // Async kickoffs mirror the legacy handler. They run only after
       // both promotion and the DB transaction have succeeded, so
       // consumers never read a final key before it exists.
+      // recovered-by: documentProcessing.dispatchNativeExtraction
       detached(
         async () =>
           processExtraction(entityId).catch((error: unknown) => {
@@ -765,27 +774,11 @@ export const finalizeEntityCreate = async function* ({
           }),
         "entity-create.process-extraction",
       );
-      // File-upload flow trigger. Fire-and-forget on the USER upload path only;
+      // File-upload flow trigger, owed on the USER upload path only;
       // flow-created documents (create-document step) never reach this call site.
-      detached(
-        async () =>
-          maybeStartUploadTriggeredFlows({
-            entityId,
-            workspaceId,
-            organizationId,
-            fileName: finalized.fileName,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityCreate.startFlows", {
-                entityId,
-                workspaceId,
-              }),
-            );
-          }),
-        "entity-create.maybe-start-upload-triggered-flows",
-      );
+      startOwedWork(uploadFlowsWork, { sourceId: entityId });
       afterCommit(() => {
+        // recovered-by: files.repairDerivatives
         detached(
           async () =>
             enqueuePdfDerivativeOrMarkFailed({
@@ -810,6 +803,7 @@ export const finalizeEntityCreate = async function* ({
         );
       });
       afterCommit(() => {
+        // recovered-by: files.repairDerivatives
         detached(
           async () =>
             enqueueImageThumbnailOrMarkFailed({
@@ -840,6 +834,3 @@ export const finalizeEntityCreate = async function* ({
     await promoteResult.value.cleanup();
   }
 };
-
-/** Local re-export so the generic dispatcher can narrow on it. */
-export { UploadFinalizeError };

@@ -111,6 +111,7 @@ export type LinkedWriteRefusal =
         | "document-too-large"
         | "edit-session-open"
         | "entity-read-only"
+        | "unsaved-shared-edit"
         | "workspace-not-active";
       message: string;
     };

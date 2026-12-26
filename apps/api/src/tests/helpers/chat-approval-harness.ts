@@ -784,6 +784,12 @@ export const createApprovalHarness = ({
       return result;
     });
 
+  /** The stored answer of a response's turn. */
+  const answerIdOf = (
+    { turns }: ThreadInvariantSnapshot,
+    turnId: string | null,
+  ) => turns.find(({ id }) => id === turnId)?.assistantMessageId ?? null;
+
   /**
    * `chat.run.outlives-request`: reads of the request after its response,
    * and a turn cut short although its response was read to its end without a
@@ -839,6 +845,7 @@ export const createApprovalHarness = ({
     message,
     resume,
     runId,
+    runTarget,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -851,6 +858,8 @@ export const createApprovalHarness = ({
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
     runId: string;
+    /** Where the turn runs; where its thread runs when not named. */
+    runTarget?: ChatSendRequest["runTarget"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx => {
     const continuation =
@@ -860,6 +869,7 @@ export const createApprovalHarness = ({
     const forwardedProps = {
       activeFile,
       ...(consult === undefined ? {} : { consult }),
+      ...(runTarget === undefined ? {} : { runTarget }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
@@ -1195,6 +1205,10 @@ export const createApprovalHarness = ({
             stored: reload,
           }),
           ...findUnservedSnapshotMessages({
+            answerId: answerIdOf(
+              snapshot,
+              result.headers.get(CHAT_RESPONSE_HEADER.turnId),
+            ),
             chunks,
             served: await readAllMessages(threadId, page),
           }),
@@ -1428,6 +1442,7 @@ export const createApprovalHarness = ({
           stored: reload,
         }),
         ...findUnservedSnapshotMessages({
+          answerId: answerIdOf(snapshot, turnId),
           chunks,
           served: await readAllMessages(raw.threadId, page),
         }),

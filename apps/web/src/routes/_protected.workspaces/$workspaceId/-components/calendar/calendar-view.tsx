@@ -23,6 +23,7 @@ import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
+import { TASK_STATUS_DOT_COLORS } from "@/components/workspaces/tasks/task-detail-constants";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { getFirstWeekday, getWeekendDays } from "@/i18n/week";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -74,7 +75,6 @@ import {
   getWeekDays,
   isInternalDateProperty,
   isTaskDateProperty,
-  TASK_STATUS_DOT_COLORS,
 } from "./calendar-utils";
 import {
   getCalendarQueryRange,

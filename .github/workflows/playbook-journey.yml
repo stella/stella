@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -88,6 +88,11 @@ jobs:
             echo "Model: $JOURNEY_MODEL"
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload the journey report
         if: always()

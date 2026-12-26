@@ -101,20 +101,29 @@ const threadsOptions = groupedChatThreadsOptions({
 
 /** A client as the app builds it, with a page on screen and a record of the
  *  document loads it asks for. */
-const createClient = (page: string) => {
+const createClient = (
+  page: string,
+  { answer = "leave" }: { answer?: "leave" | "stay" } = {},
+) => {
   const queryClient = new QueryClient();
   const reloads: string[] = [];
+  /** The page each load names as the one to come back to. */
+  const shownPages: (string | undefined)[] = [];
   const location = { pathname: page };
   installSessionCacheGuard(queryClient, {
     isAuthFlowPage: () => isAuthFlowPathname(location.pathname),
     reloadDocument: () => {
       reloads.push(location.pathname);
     },
-    reloadDocumentAt: (href) => {
+    reloadDocumentAt: (href, { shown, onStay }) => {
       reloads.push(href);
+      shownPages.push(shown);
+      if (answer === "stay") {
+        onStay();
+      }
     },
   });
-  return { queryClient, reloads, location };
+  return { queryClient, reloads, shownPages, location };
 };
 
 /** What a sidebar shows first for the list (the cached pages, if any), then
@@ -162,8 +171,8 @@ const signInAs = async (
   await refreshAuthQueries(client.queryClient);
 };
 
-/** What the next navigation's root guard does: `"stay"`, the redirect it
- *  throws, or `"pending"` while the page reloads. */
+/** What the next navigation's root guard does: `"stay"`, or `"pending"` while
+ *  the page loads as a new document. */
 const nextNavigation = async (
   queryClient: QueryClient,
   location: { pathname: string; hash?: string },
@@ -173,7 +182,6 @@ const nextNavigation = async (
     queryClient,
     location: {
       pathname: location.pathname,
-      hash,
       publicHref: `${location.pathname}${hash === "" ? "" : `#${hash}`}`,
     },
   });
@@ -183,7 +191,7 @@ const nextNavigation = async (
       await guard;
       result = "stay";
     } catch (error: unknown) {
-      result = isRedirect(error) ? "redirect" : error;
+      result = error;
     }
   })();
   for (let i = 0; i < 4; i += 1) {
@@ -226,9 +234,11 @@ describe("sign-in and the client cache", () => {
         pathname: "/auth/organization",
       }),
     ).toBe("stay");
+    client.reloads.length = 0;
     expect(
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
-    ).toBe("redirect");
+    ).toBe("pending");
+    expect(client.reloads).toEqual(["/chat"]);
 
     // The next list read starts from nothing cached and asks the server.
     expect(await readThreads(client.queryClient)).toBe("null");
@@ -245,9 +255,36 @@ describe("sign-in and the client cache", () => {
 
     expect(client.reloads).toEqual(["/chat"]);
     expect(cachedKeys(client.queryClient)).toEqual(SESSION_ONLY);
+    client.reloads.length = 0;
     expect(
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
-    ).toBe("redirect");
+    ).toBe("pending");
+    expect(client.reloads).toEqual(["/chat"]);
+  });
+
+  test("whoever stays with unsaved work keeps the page they had, and only that one", async () => {
+    signedIn = "member-a";
+    const client = createClient("/chat", { answer: "stay" });
+    await refreshAuthQueries(client.queryClient);
+    expect(
+      await nextNavigation(client.queryClient, { pathname: "/chat" }),
+    ).toBe("stay");
+    await signInAs(client, "member-b");
+    client.reloads.length = 0;
+
+    const goOn = async () =>
+      await nextNavigation(client.queryClient, { pathname: "/workspaces" });
+    const kept = await goOn();
+    expect(isRedirect(kept) ? kept.options : kept).toMatchObject({
+      href: "/chat",
+      replace: true,
+    });
+    expect(
+      await nextNavigation(client.queryClient, { pathname: "/chat" }),
+    ).toBe("stay");
+    await goOn();
+    expect(client.reloads).toEqual(["/workspaces", "/workspaces"]);
+    expect(client.shownPages).toEqual(["/chat", "/chat"]);
   });
 
   test("a page named with a fragment reloads at that address", async () => {
@@ -645,16 +682,17 @@ describe("the app wires the guard in", () => {
     readFileSync(nodePath.resolve(import.meta.dir, "..", path), "utf-8");
 
   test("the router installs it on the client it creates", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- creating the router starts every listener of the app, so only this call is read; the guard itself runs above
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
-    expect(router).toContain("reloadDocumentAt: (href) => {");
-    expect(router).toContain("window.history.replaceState(");
+    expect(router).toContain("reloadDocumentAt: startDocument,");
   });
 
   test("the root route checks every navigation", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a navigation through the real root route; the guard itself runs above
     const root = webSource("routes/__root.tsx");
-    expect(root).toContain(
-      "await requireFreshDocument({ queryClient: context.queryClient, location });",
-    );
+    expect(root).toContain("await requireFreshDocument({");
+    // Warming a link never loads a document.
+    expect(root).toContain("if (!preload) {");
   });
 });

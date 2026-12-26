@@ -11,7 +11,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { releaseClientKeyedState } =
@@ -35,9 +35,12 @@ const fromLeftView = async (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
   });
-  const attempt = start(view.result.current);
+  const attempts: Reply[] = [];
+  act(() => {
+    attempts.push(start(view.result.current));
+  });
   view.unmount();
-  return await attempt;
+  return await (attempts.at(0) ?? panic("The submission did not start"));
 };
 
 const pay = (
@@ -219,4 +222,27 @@ test("a keyed dated submission keeps its id and its first day until its answer o
       },
     ),
   );
+});
+
+test("a file picked again after a lost reply repeats its submission", async () => {
+  const { result } = renderHook(() => useIdempotentSubmit());
+  const keys: string[] = [];
+  const upload = async (content: string, reply: () => Reply) =>
+    await result.current.run({
+      operation: "templates.create",
+      body: { name: "Lease", file: new File([content], "lease.docx") },
+      send: async (_body, { headers }) => {
+        keys.push(headers["Idempotency-Key"]);
+        return await reply();
+      },
+    });
+
+  await rejectionOf(upload("first", lost));
+  await upload("other", answered);
+  await upload("first", answered);
+  await upload("first", answered);
+
+  expect(keys.at(1)).not.toBe(keys.at(0));
+  expect(keys.at(2)).toBe(keys.at(0) ?? "");
+  expect(keys.at(3)).not.toBe(keys.at(0));
 });

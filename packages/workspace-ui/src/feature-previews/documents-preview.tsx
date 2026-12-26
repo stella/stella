@@ -1,3 +1,4 @@
+import { Heading } from "@stll/ui/heading";
 import { FileTextIcon } from "@stll/ui/icons";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 import {
@@ -69,9 +70,9 @@ export const DocumentsPreview = ({
           className="bg-card text-foreground text-2xs flex w-full max-w-md flex-col gap-2.5 rounded-t-sm border border-b-0 px-6 pt-6 font-serif leading-relaxed shadow-sm"
           dir="ltr"
         >
-          <h3 className="text-center text-xs font-semibold tracking-widest">
+          <Heading className="text-center" level={3} variant="note">
             {data.title}
-          </h3>
+          </Heading>
           <p className="font-semibold">{data.heading}</p>
           <p>
             {data.trackedChange.before}

@@ -1,0 +1,5 @@
+{
+  "create-policy": "The policies apply to the new empty chat_run_on_user_choices table in its creating transaction, under 1s lock and 5s statement timeouts.",
+  "create-table-references": "The empty table references organization and user by their primary keys. No child rows need validation and the parent locks are bounded by 1s lock and 5s statement timeouts.",
+  "row-level-security": "ENABLE and FORCE apply only to the new empty chat_run_on_user_choices table in its creating transaction, under a 1s lock timeout."
+}

@@ -130,6 +130,7 @@ describe("desktop runner fixtures", () => {
       runLimits: {
         maxMessagesPerRun: DESKTOP_RUNNER_LIMITS.maxMessagesPerRun,
         maxMessageBytesPerRun: DESKTOP_RUNNER_LIMITS.maxMessageBytesPerRun,
+        unacceptedRunMs: DESKTOP_RUNNER_LIMITS.unacceptedRunMs,
       },
       path: DESKTOP_RUNNER_PATH,
       desktopIdHeader: DESKTOP_RUNNER_DESKTOP_ID_HEADER,
@@ -395,6 +396,18 @@ describe("desktop runner fixtures", () => {
     const name = bounded.split("/").at(-1) ?? "";
     expect(Array.from(name)).toHaveLength(120);
     expect(name.endsWith(".pdf")).toBe(true);
+  });
+
+  test("a name either system could not create, or would change, is made safe", () => {
+    const fileId = "019a0000-0000-7000-8000-000000000001";
+    const named = (name: string) =>
+      desktopRunnerAttachmentPath(fileId, name).split("/").at(-1);
+    expect(
+      ["CON.docx", "lpt1", "com².pdf", "a\u0007b.pdf", "Lease. . "].map(named),
+    ).toEqual(["_CON.docx", "_lpt1", "_com².pdf", "a_b.pdf", "Lease. ._"]);
+    for (const kept of ["Console.docx", "契約書.pdf", "Auxilium č. 1.xlsx"]) {
+      expect(named(kept)).toBe(kept);
+    }
   });
 
   test("an attached file is only copied over https", () => {

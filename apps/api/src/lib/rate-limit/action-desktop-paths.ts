@@ -16,7 +16,7 @@ type DesktopPathNoneReason = (typeof DESKTOP_PATH_NONE_REASONS)[number];
  * How a connected desktop serves an action kind.
  *
  * - `completion`: one non-interactive turn, no tools, structured result.
- * - `agent`: a tool loop (chat, subagents, flows, tool-driven fills).
+ * - `agent`: a tool loop (chat, subagents, flows).
  * - `none`: the kind always runs in the cloud, for the stated reason.
  */
 export type DesktopPath =
@@ -56,7 +56,7 @@ export const ACTION_DESKTOP_PATHS = {
   "clauses.rewrite": COMPLETION,
   "templates.prefill": COMPLETION,
   "templates.suggest-fields": COMPLETION,
-  "templates.fill": AGENT,
+  "templates.fill": COMPLETION,
   "skills.rewrite-resource": COMPLETION,
   "skills.generate-draft": COMPLETION,
   "skills.draft-from-chat": COMPLETION,
@@ -100,8 +100,9 @@ export const ACTION_DESKTOP_PATHS = {
   "list-verification.recheck": COMPLETION,
   "list-fact-extraction.start": COMPLETION,
   "list-fact-extraction.background": COMPLETION,
-  "report-export.start": AGENT,
-  "report-export.background": AGENT,
+  "report-export.start": COMPLETION,
+  "report-export.background": COMPLETION,
+  "sharepoint-write.background": none("no_model"),
   "mcp.services/call": none("no_model"),
   "mcp.data/call": none("no_model"),
 } as const satisfies Record<ActionKind, DesktopPath>;

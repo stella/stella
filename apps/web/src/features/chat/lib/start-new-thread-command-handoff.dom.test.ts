@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { CHAT_SEND_MODE, type ChatSendMode } from "@stll/anonymize-chat";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -21,13 +22,13 @@ const { startNewThreadCommandHandoff } =
 
 const ORGANIZATION_ID = "00000000-0000-7000-8000-00000000ffff";
 
-const CODEX: ChatLocalRunTarget = {
+const CODEX = {
   kind: "local",
   harness: "codex",
   model: "gpt-5-codex",
   approvals: "ask",
   reasoningEffort: null,
-};
+} as const satisfies ChatLocalRunTarget;
 
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
@@ -48,6 +49,7 @@ const NEW_THREAD: ThreadResponse = {
   olderCursor: null,
   reasoningEffort: null,
   runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "available",
   threadExists: false,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,
@@ -56,7 +58,7 @@ const NEW_THREAD: ThreadResponse = {
 };
 
 /** The server: a thread nobody wrote to yet, and a send that answers once. */
-const serve = () => {
+const serve = (thread: ThreadResponse = NEW_THREAD) => {
   const sends: unknown[] = [];
   const unexpected: string[] = [];
   globalThis.fetch = Object.assign(
@@ -64,7 +66,7 @@ const serve = () => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
-        return Response.json(NEW_THREAD);
+        return Response.json(thread);
       }
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
@@ -126,7 +128,8 @@ afterAll(async () => {
 
 /** `/new <message>` from a composer whose turns run on `runTarget`. */
 const startNewThread = async (
-  getRunTarget: (() => ChatLocalRunTarget) | undefined,
+  runTarget: ChatLocalRunTarget | undefined,
+  sendMode: ChatSendMode = CHAT_SEND_MODE.rawOverride,
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -138,11 +141,12 @@ const startNewThread = async (
     context: {
       allowMissingThread: true,
       getContextMatterIds: () => [],
-      getRunTarget,
+      getSendMode: () => sendMode,
     },
     files: [],
     html: "<p>Run the tests</p>",
     queryClient,
+    runTarget,
     threadRef: { scope: "global", threadId },
   });
   return { result, threadId };
@@ -150,7 +154,7 @@ const startNewThread = async (
 
 test("a new thread started from a chat on the member's computer sends its first turn there", async () => {
   const server = serve();
-  const { result, threadId } = await startNewThread(() => CODEX);
+  const { result, threadId } = await startNewThread(CODEX);
 
   expect(result.isOk()).toBe(true);
   await waitFor(() => expect(server.sends).toHaveLength(1));
@@ -161,14 +165,25 @@ test("a new thread started from a chat on the member's computer sends its first 
   expect(server.unexpected).toEqual([]);
 });
 
-test("a new thread started from a chat on stella sends no run target", async () => {
-  const server = serve();
-  const { result } = await startNewThread(undefined);
+const ON_COMPUTER: ThreadResponse = {
+  ...NEW_THREAD,
+  runTarget: CODEX,
+  runTargetSource: "available",
+};
 
-  expect(result.isOk()).toBe(true);
-  await waitFor(() => expect(server.sends).toHaveLength(1));
-  expect(server.sends.at(0)).not.toMatchObject({
-    forwardedProps: { runTarget: expect.anything() },
-  });
-  expect(server.unexpected).toEqual([]);
+test("a question asked where there is no composer runs where the server starts the chat, and is sent once", async () => {
+  for (const [thread, sendMode, runTarget] of [
+    [ON_COMPUTER, CHAT_SEND_MODE.rawOverride, CODEX],
+    [NEW_THREAD, CHAT_SEND_MODE.rawOverride, NEW_THREAD.runTarget],
+    // Only stella's own models anonymize.
+    [ON_COMPUTER, CHAT_SEND_MODE.anonymized, NEW_THREAD.runTarget],
+  ] as const) {
+    const server = serve(thread);
+    const { result } = await startNewThread(undefined, sendMode);
+
+    expect(result.isOk()).toBe(true);
+    await waitFor(() => expect(server.sends).toHaveLength(1));
+    expect(server.sends.at(0)).toMatchObject({ forwardedProps: { runTarget } });
+    expect(server.unexpected).toEqual([]);
+  }
 });

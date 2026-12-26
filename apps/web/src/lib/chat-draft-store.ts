@@ -1,12 +1,22 @@
 import type { JSONContent } from "@tiptap/react";
 import { create } from "zustand";
 
+import type {
+  CHAT_RUN_TARGET_SOURCE,
+  ChatLastRunOn,
+  ChatRunTarget,
+  ChatRunTargetSource,
+} from "@stll/api-contract/chat-run-target";
+import { ownEntry } from "@stll/api-contract/own-key";
 import { Temporal } from "@stll/time";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
-import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+import {
+  chatDraftDocPlainText,
+  chatDraftTextContent,
+} from "@/components/chat/chat-draft-text";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
@@ -17,9 +27,43 @@ export type ChatDraftState = {
   updatedAt: number;
 };
 
+/** Where a chat that stores no place of its own runs, as its read says it. */
+export type ChatDraftPlace = {
+  runTarget: ChatRunTarget;
+  runTargetSource: Exclude<
+    ChatRunTargetSource,
+    typeof CHAT_RUN_TARGET_SOURCE.chat
+  >;
+  /** The last choice that start was decided on; `null` when the member
+   *  picked the place instead. */
+  lastRunOn: ChatLastRunOn | null;
+};
+
 type ChatDraftStore = {
+  /** The composer clears its draft before a send it may get back, so the
+   *  draft's matters stay; `dropDraftMatters` ends them. */
   clearDraft: (threadKey: string) => void;
   draftsByThreadKey: Record<string, ChatDraftState>;
+  /** The matters a new chat's first message was sent with, kept until the
+   *  server takes a message: no stored chat has them yet, and the chat's
+   *  picker shows them whatever becomes of the draft's text. */
+  draftMattersByThreadKey: Record<string, readonly string[]>;
+  /** Keeps the matters unless the draft already has some: a choice made
+   *  since stands. */
+  holdDraftMatters: (threadKey: string, matterIds: readonly string[]) => void;
+  /** The member's new choice, for a draft that has matters. */
+  changeDraftMatters: (threadKey: string, matterIds: readonly string[]) => void;
+  dropDraftMatters: (threadKey: string) => void;
+  /** Where a new chat's first message was sent to run, kept until the chat
+   *  stores a place of its own: a refused message goes there again, wherever
+   *  the server would start the chat by then. */
+  draftPlaceByThreadKey: Record<string, ChatDraftPlace>;
+  holdDraftPlace: (threadKey: string, place: ChatDraftPlace) => void;
+  dropDraftPlace: (threadKey: string) => void;
+  /** What the app put into a composer by itself. */
+  filledTextByThreadKey: Record<string, string>;
+  /** Writes a draft the person has not typed; it replaces what was unsent. */
+  fillDraft: (threadKey: string, doc: JSONContent) => void;
   getDraft: (threadKey: string) => ChatDraftState | null;
   /** Adds text as its own paragraph, or fills the draft when it is empty,
    *  so it never runs into words already there. */
@@ -198,8 +242,10 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     set((state) => {
       const { [threadKey]: _removed, ...draftsByThreadKey } =
         state.draftsByThreadKey;
+      const { [threadKey]: _filled, ...filledTextByThreadKey } =
+        state.filledTextByThreadKey;
 
-      return { draftsByThreadKey };
+      return { draftsByThreadKey, filledTextByThreadKey };
     }),
   appendParagraph: (threadKey, text) =>
     set((state) => {
@@ -218,6 +264,18 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
       };
     }),
   draftsByThreadKey: {},
+  filledTextByThreadKey: {},
+  fillDraft: (threadKey, doc) =>
+    set((state) => ({
+      draftsByThreadKey: {
+        ...state.draftsByThreadKey,
+        [threadKey]: createChatDraftState({ doc }),
+      },
+      filledTextByThreadKey: {
+        ...state.filledTextByThreadKey,
+        [threadKey]: chatDraftDocPlainText(doc),
+      },
+    })),
   getDraft: (threadKey) => get().draftsByThreadKey[threadKey] ?? null,
   insertInlineContent: (threadKey, content) =>
     set((state) => {
@@ -244,7 +302,71 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
         [threadKey]: draft,
       },
     })),
+  draftMattersByThreadKey: {},
+  holdDraftMatters: (threadKey, matterIds) =>
+    set((state) =>
+      ownEntry(state.draftMattersByThreadKey, threadKey) === undefined
+        ? {
+            draftMattersByThreadKey: {
+              ...state.draftMattersByThreadKey,
+              [threadKey]: matterIds,
+            },
+          }
+        : state,
+    ),
+  changeDraftMatters: (threadKey, matterIds) =>
+    set((state) =>
+      ownEntry(state.draftMattersByThreadKey, threadKey) === undefined
+        ? state
+        : {
+            draftMattersByThreadKey: {
+              ...state.draftMattersByThreadKey,
+              [threadKey]: matterIds,
+            },
+          },
+    ),
+  dropDraftMatters: (threadKey) =>
+    set((state) => {
+      if (ownEntry(state.draftMattersByThreadKey, threadKey) === undefined) {
+        return state;
+      }
+      const { [threadKey]: _dropped, ...draftMattersByThreadKey } =
+        state.draftMattersByThreadKey;
+      return { draftMattersByThreadKey };
+    }),
+  draftPlaceByThreadKey: {},
+  holdDraftPlace: (threadKey, place) =>
+    set((state) => ({
+      draftPlaceByThreadKey: {
+        ...state.draftPlaceByThreadKey,
+        [threadKey]: place,
+      },
+    })),
+  dropDraftPlace: (threadKey) =>
+    set((state) => {
+      if (ownEntry(state.draftPlaceByThreadKey, threadKey) === undefined) {
+        return state;
+      }
+      const { [threadKey]: _dropped, ...draftPlaceByThreadKey } =
+        state.draftPlaceByThreadKey;
+      return { draftPlaceByThreadKey };
+    }),
 }));
+
+export const readDraftMatters = (
+  threadKey: string,
+): readonly string[] | undefined =>
+  ownEntry(useChatDraftStore.getState().draftMattersByThreadKey, threadKey);
+
+export const useDraftMatters = (
+  threadKey: string,
+): readonly string[] | undefined =>
+  useChatDraftStore((state) =>
+    ownEntry(state.draftMattersByThreadKey, threadKey),
+  );
+
+export const readDraftPlace = (threadKey: string): ChatDraftPlace | undefined =>
+  ownEntry(useChatDraftStore.getState().draftPlaceByThreadKey, threadKey);
 
 export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
   if (doc.type !== "doc") {
@@ -279,3 +401,14 @@ export const useHasUnsentChatDraft = (): boolean =>
       (draft) => !isDraftEmpty(draft),
     ),
   );
+
+/** Whether any unsent draft holds words of the person's own: not only chips,
+ *  files or what the app filled in. */
+export const hasTypedChatDraft = (): boolean => {
+  const { draftsByThreadKey, filledTextByThreadKey } =
+    useChatDraftStore.getState();
+  return Object.entries(draftsByThreadKey).some(([threadKey, { doc }]) => {
+    const text = chatDraftDocPlainText(doc);
+    return text !== "" && text !== ownEntry(filledTextByThreadKey, threadKey);
+  });
+};

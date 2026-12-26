@@ -6,7 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
@@ -16,7 +16,12 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
-import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
+import {
+  contacts,
+  contactSearchDocuments,
+  workspaceContacts,
+  workspaces,
+} from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -66,8 +71,11 @@ type Counts = { reads: number; transactions: number; statements: number };
  * transaction it opens, and every statement inside one.
  */
 const countingDatabase = ({
+  beforeTransaction,
   failAt,
 }: {
+  /** Runs before each transaction opens, to land a write there. */
+  beforeTransaction?: () => Promise<void>;
   /** Throw before this statement (1-based) of this transaction (1-based). */
   failAt?: { transaction: number; statement: number };
 } = {}): {
@@ -100,6 +108,7 @@ const countingDatabase = ({
     },
     select: counted(db.select.bind(db)),
     transaction: async (run: (tx: unknown) => Promise<unknown>) => {
+      await beforeTransaction?.();
       counts.transactions += 1;
       const transaction = counts.transactions;
       const statements: SQL[] = [];
@@ -195,8 +204,8 @@ beforeEach(async () => {
 
 describe("batched supplemental rebuild", () => {
   // Per keyset page: one id read, one source read, four projection
-  // statements plus one organization lock and, for matters, one workspace
-  // lock. Final pages are partial, so there is no trailing empty page.
+  // statements plus one organization lock and one lock of the page's contacts
+  // or matters. Final pages are partial, so there is no trailing empty page.
   const expectedCounts = (pages: number): Counts => ({
     reads: 2 * pages,
     transactions: pages,
@@ -214,7 +223,7 @@ describe("batched supplemental rebuild", () => {
     const small = countingDatabase();
     await rebuildSupplementalSearchDocuments(orgId(1), small.database);
     expect(small.counts).toEqual(expectedCounts(1 + 1));
-    expect(small.parentLocks).toHaveLength(3);
+    expect(small.parentLocks).toHaveLength(4);
     expect(await projectionCount(1)).toEqual({ contacts: 3, matters: 2 });
 
     // Two hundred more sources cost three more batches, not two hundred
@@ -222,11 +231,29 @@ describe("batched supplemental rebuild", () => {
     const large = countingDatabase();
     await rebuildSupplementalSearchDocuments(orgId(2), large.database);
     expect(large.counts).toEqual(expectedCounts(3 + 2));
-    expect(large.parentLocks).toHaveLength(7);
+    expect(large.parentLocks).toHaveLength(10);
     expect(await projectionCount(2)).toEqual({
       contacts: 2 * BATCH + 50,
       matters: BATCH + 30,
     });
+  });
+
+  test("a contact deleted after the batch read it leaves the others written", async () => {
+    await seedOrganization(8);
+    await seedContacts(8, 3);
+    const { database } = countingDatabase({
+      beforeTransaction: async () => {
+        await db.delete(contacts).where(eq(contacts.id, contactId(8, 2)));
+      },
+    });
+
+    await rebuildSupplementalSearchDocuments(orgId(8), database);
+
+    const written = await db
+      .select({ id: contactSearchDocuments.contactId })
+      .from(contactSearchDocuments)
+      .orderBy(contactSearchDocuments.contactId);
+    expect(written).toEqual([{ id: contactId(8, 1) }, { id: contactId(8, 3) }]);
   });
 
   test("a contact's matter cascade rebuilds its matters by batch", async () => {

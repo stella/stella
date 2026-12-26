@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { maxOf } from "@stll/collections";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
@@ -108,9 +109,9 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
         <QueryViewFeedback view={monitorView} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-foreground text-sm font-semibold">
+            <Heading level={2} variant="label">
               {tMonitor("heading")}
-            </h2>
+            </Heading>
             {data && (
               <p className="text-muted-foreground text-xs">
                 {shortDateLabel(data.windowStart, locale)} –{" "}
@@ -156,7 +157,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
         {data && (
           <>
             <div className="rounded-lg border p-4">
-              <p className="text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase">
+              <p className="text-muted-foreground mb-3 text-xs font-semibold">
                 {tRoot("workspaces.views.layouts.overview")}
               </p>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -184,7 +185,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
             </div>
 
             <div className="rounded-lg border p-4">
-              <p className="text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase">
+              <p className="text-muted-foreground mb-3 text-xs font-semibold">
                 {tMonitor("engagement")}
               </p>
               {data.totalReads === 0 ? (
@@ -208,7 +209,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
 
             <div className="rounded-lg border p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                <p className="text-muted-foreground text-xs font-semibold">
                   {tMonitor("contextUsage")}
                 </p>
                 {data.errorReads > 0 && (

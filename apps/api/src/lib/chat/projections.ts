@@ -381,6 +381,7 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
  */
 export const READ_CONTACT_PROJECTION = v.strictObject({
   contactId: chatRef("contact"),
+  updatedAt: v.string(),
   /** Source system and id when the contact was imported; else null. */
   external: v.nullable(
     v.strictObject({ source: v.string(), id: passthroughId() }),
@@ -3291,6 +3292,7 @@ export const UPDATE_READER_ANNOTATION_PROJECTION = v.strictObject({
 /** save_contact: both branches return `{ contactId }`. */
 export const SAVE_CONTACT_PROJECTION = v.strictObject({
   contactId: chatRef("contact"),
+  updatedAt: v.string(),
 });
 
 /**

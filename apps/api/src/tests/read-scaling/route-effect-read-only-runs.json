@@ -19,6 +19,7 @@
   "GET /v1/notifications/events",
   "GET /v1/public/knowledge/playbook-starters",
   "GET /v1/public/knowledge/template-packs",
+  "GET /v1/sharepoint/write-runs/:workspaceId/:runId",
   "GET /v1/skill-blind-tests/:testId",
   "GET /v1/skill-blind-tests/skills/:skillId",
   "GET /v1/skill-builds/skills/:skillId/citation-check",

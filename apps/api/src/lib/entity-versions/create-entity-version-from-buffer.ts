@@ -26,8 +26,14 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DocumentSource } from "@/api/lib/document-source";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
-import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
+import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
+import {
+  findKeptVersion,
+  keepsCurrentBytes,
+  REPLACES_OUTSIDE_SHARED_EDITS,
+  writeFileVersion,
+} from "@/api/lib/entity-versions/write-file-version";
 import type {
   FileVersionWritePolicy,
   WriteFileVersionResult,
@@ -43,11 +49,12 @@ import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { putS3ObjectWithSignal } from "@/api/lib/s3";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
@@ -70,6 +77,7 @@ class EntityVersionTargetError extends TaggedError("EntityVersionTargetError")<{
     | "missing-file-field"
     | "source-version-not-found"
     | "target-file-not-found"
+    | "unsaved-shared-edit"
     | "workspace-not-active";
   message: string;
 }> {}
@@ -89,6 +97,8 @@ type CreateEntityVersionFromBufferInput = {
   /** From `detect-file-encryption.ts`, for these bytes. */
   encryption: FileEncryption;
   source: DocumentSource | null;
+  /** The stored file the bytes were copied from; recorded on the audit event. */
+  provenance?: FileProvenance | undefined;
   writePolicy: FileVersionWritePolicy;
   scanWarnings?: string[] | undefined;
   /** Required: a delayed member action rechecks its authority before any lock. */
@@ -105,6 +115,7 @@ type CreateEntityVersionFromBufferInput = {
 export type CreateEntityVersionFromBufferDependencies = {
   allocateFileObject: typeof allocateFileObject;
   createFileKey: typeof createFileKey;
+  readSavedFolioCollabRooms: typeof readSavedFolioCollabRooms;
   writeFileVersion: typeof writeFileVersion;
   processExtraction: typeof processExtraction;
   requestNativeExtractionRun: typeof requestNativeExtractionRun;
@@ -112,8 +123,8 @@ export type CreateEntityVersionFromBufferDependencies = {
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
-  computeVersionDiffStats: typeof computeVersionDiffStats;
-  createRootScopedDb: typeof createRootScopedDb;
+  oweWork: typeof oweWork;
+  startOwedWork: typeof startOwedWork;
   broadcast: Parameters<typeof broadcastWorkspaceResourceUpdated>[2];
 };
 
@@ -121,6 +132,7 @@ const CREATE_ENTITY_VERSION_FROM_BUFFER_DEPENDENCIES: CreateEntityVersionFromBuf
   {
     allocateFileObject,
     createFileKey,
+    readSavedFolioCollabRooms,
     writeFileVersion,
     processExtraction,
     requestNativeExtractionRun: async (options) =>
@@ -129,8 +141,8 @@ const CREATE_ENTITY_VERSION_FROM_BUFFER_DEPENDENCIES: CreateEntityVersionFromBuf
     flushEntitySearchRepairs,
     enqueuePdfDerivativeOrMarkFailed,
     enqueueImageThumbnailOrMarkFailed,
-    computeVersionDiffStats,
-    createRootScopedDb,
+    oweWork,
+    startOwedWork,
     broadcast: undefined,
   };
 
@@ -157,15 +169,34 @@ const ENTITY_VERSION_TARGET_MESSAGES = {
     "The document changed while edits were being applied; retry against the current version",
   "document-too-large": `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
   "edit-session-open":
-    "The document has an active edit session. Close it where it is open and retry, or review the change in the open editor.",
+    "The document has an active edit session. Save and close it where it is open, wait two minutes and retry, or review the change in the open editor.",
   "missing-file-field": "Entity has no file field",
   "source-version-not-found": "Source version not found",
   "target-file-not-found": "The document file changed while edits were applied",
+  "unsaved-shared-edit":
+    "The shared edit of this document has unsaved changes. Open it, save it as a version, wait two minutes and retry.",
   "workspace-not-active": "The document's matter is archived or unavailable",
 } satisfies Record<EntityVersionTargetErrorCode, string>;
 
+/** Why the document's shared edit refuses a version written outside it. */
+export const SHARED_EDIT_REFUSAL_MESSAGES = {
+  "edit-session-open": ENTITY_VERSION_TARGET_MESSAGES["edit-session-open"],
+  "unsaved-shared-edit": ENTITY_VERSION_TARGET_MESSAGES["unsaved-shared-edit"],
+} as const;
+
 const messageForStatus = (status: EntityVersionTargetErrorCode): string =>
   ENTITY_VERSION_TARGET_MESSAGES[status];
+
+/** The answer that names the version the document already has. */
+const keptVersion = (
+  entityId: SafeId<"entity">,
+  {
+    entityVersionId,
+    fieldId,
+    fileName,
+    versionNumber,
+  }: Extract<WriteFileVersionResult, { status: "replayed" }>,
+) => ({ entityId, entityVersionId, fieldId, fileName, versionNumber });
 
 /** Persist trusted server-generated bytes through the durable version boundary. */
 export const createEntityVersionFromBuffer = async ({
@@ -180,6 +211,7 @@ export const createEntityVersionFromBuffer = async ({
   mimeType,
   encryption,
   source,
+  provenance,
   writePolicy,
   scanWarnings,
   authority,
@@ -216,6 +248,37 @@ export const createEntityVersionFromBuffer = async ({
     fileId,
     mimeType,
   });
+
+  const kept = keepsCurrentBytes(writePolicy)
+    ? await safeDb(
+        async (tx) =>
+          await findKeptVersion({
+            authority,
+            entityId,
+            organizationId,
+            sha256Hex,
+            tx,
+            workspaceId,
+          }),
+      )
+    : Result.ok(null);
+  if (Result.isOk(kept) && kept.value !== null) {
+    return Result.ok(keptVersion(entityId, kept.value));
+  }
+
+  const readSavedRooms = async () =>
+    REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
+      ? await dependencies.readSavedFolioCollabRooms({
+          safeDb,
+          organizationId,
+          workspaceId,
+          entityId,
+        })
+      : Result.ok([]);
+  const savedRooms = Result.isError(kept) ? kept : await readSavedRooms();
+  if (Result.isError(savedRooms)) {
+    throw savedRooms.error;
+  }
 
   // Durably reserve this exact file id before publishing. A hard death after
   // the S3 write can therefore be distinguished from a committed version and
@@ -346,7 +409,9 @@ export const createEntityVersionFromBuffer = async ({
         sizeBytes: bytes.byteLength,
         sha256Hex,
         source,
+        provenance,
         writePolicy,
+        savedRooms: savedRooms.value,
         scanWarnings,
         afterWrite: async (result) => {
           const finalizedResult = {
@@ -355,7 +420,7 @@ export const createEntityVersionFromBuffer = async ({
             entityVersionId,
             versionNumber: result.versionNumber,
             fileId,
-            fileName,
+            fileName: result.fileName,
           };
           // audit: skip — intent bookkeeping is atomic with the audited entity
           // and version mutations performed by writeFileVersion.
@@ -392,6 +457,17 @@ export const createEntityVersionFromBuffer = async ({
           tx,
         });
         await dependencies.enqueueEntitySearchRepairs(tx, [entityId]);
+        await dependencies.oweWork(tx, {
+          kind: "version_diff",
+          sourceId: entityVersionId,
+          organizationId,
+          payload: {
+            entityId,
+            versionId: entityVersionId,
+            workspaceId,
+            userId,
+          },
+        });
       }
       // Set last, after every fallible write in this transaction: the flag
       // means a committed row may reference the object, so cleanup must be
@@ -427,13 +503,7 @@ export const createEntityVersionFromBuffer = async ({
         });
       }
       if (writeOutcome.status === "replayed") {
-        return Result.ok({
-          entityId,
-          entityVersionId: writeOutcome.entityVersionId,
-          fieldId: writeOutcome.fieldId,
-          fileName: writeOutcome.fileName,
-          versionNumber: writeOutcome.versionNumber,
-        });
+        return Result.ok(keptVersion(entityId, writeOutcome));
       }
       return Result.err(
         new EntityVersionTargetError({
@@ -447,6 +517,7 @@ export const createEntityVersionFromBuffer = async ({
     await stopIntentHeartbeat();
   }
 
+  // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
       dependencies
@@ -464,6 +535,7 @@ export const createEntityVersionFromBuffer = async ({
     "create-entity-version-from-buffer.process-extraction",
   );
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies
@@ -477,6 +549,7 @@ export const createEntityVersionFromBuffer = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -503,6 +576,7 @@ export const createEntityVersionFromBuffer = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -528,30 +602,7 @@ export const createEntityVersionFromBuffer = async ({
       "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  detached(
-    async () =>
-      dependencies
-        .computeVersionDiffStats({
-          versionId: entityVersionId,
-          entityId,
-          scopedDb: dependencies.createRootScopedDb({
-            organizationId,
-            userId,
-            workspaceIds: [workspaceId],
-          }),
-          workspaceId,
-          organizationId,
-        })
-        .catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityVersionBuffer.computeVersionDiff", {
-              versionId: entityVersionId,
-            }),
-          );
-        }),
-    "create-entity-version-from-buffer.compute-version-diff-stats",
-  );
+  dependencies.startOwedWork(versionDiffWork, { sourceId: entityVersionId });
   broadcastWorkspaceResourceUpdated(
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: entityId }),
@@ -562,7 +613,7 @@ export const createEntityVersionFromBuffer = async ({
     entityId,
     entityVersionId,
     fieldId,
-    fileName,
+    fileName: written.fileName,
     versionNumber: written.versionNumber,
   });
 };

@@ -529,15 +529,12 @@
       "description": "Izvēlieties jaunu dokumentu stilus, firmas veidlapas un sākuma tekstu.",
       "designName": "Izkārtojuma nosaukums",
       "duplicate": "Šis nosaukums jau tiek izmantots. Izvēlieties citu nosaukumu.",
-      "empty": "Saglabājiet kombināciju, veidojot jaunu dokumentu.",
       "example": "Rādīt paraugtekstu tikai priekšskatījumā",
       "heading": "Sadaļas virsraksts",
       "inUse": "Vispirms noņemiet saglabāto izkārtojumu, kurā izmantots šis vienums.",
-      "letterhead": "Firmas veidlapa",
       "letterheadName": "Firmas veidlapas nosaukums",
       "letterheads": "Firmas veidlapas",
       "library": "Dokumenta izkārtojums",
-      "manageDefault": "Pārvaldīt organizācijas firmas veidlapu",
       "missing": "Stils vai firmas veidlapa vairs nav pieejama. Izvēlieties citu opciju.",
       "none": "Bez firmas veidlapas",
       "organizationDefault": "Izmantot kā noklusējumu jauniem šīs organizācijas dokumentiem",
@@ -563,7 +560,6 @@
     "description": "Atkārtoti izmantojams dokumentu formatējums veidnēm un jauniem dokumentiem",
     "editor": {
       "bodyText": "Pamatteksts",
-      "createFromStella": "Izveidot variantu no stella Style",
       "createTitle": "Izveidot stilu kopu",
       "description": "Pielāgojiet dokumenta formatējuma sistēmu un pirms saglabāšanas pārskatiet rezultātu.",
       "double": "Dubulta",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Nosacījumi",
     "configureFields": "Konfigurēt laukus",
     "confirmDelete": "Veidne tiks neatgriezeniski dzēsta.",
-    "copyCompanySpecification": "Kopēt uzņēmuma rekvizītus",
-    "copyRegistryResult": "Kopēt reģistra rezultātu",
     "correctFormErrors": "Vispirms izlabojiet atzīmētos laukus.",
     "createDocument": "Izveidot dokumentu",
     "createDocumentAnyway": "Tomēr izveidot",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Ierakstiet birku un nospiediet Enter",
     "tags": "Birkas",
     "templateDeleted": "Veidne dzēsta",
+    "templateLoadFailed": "Neizdevās atvērt veidni.",
     "templateName": "Veidnes nosaukums",
     "templateNamePlaceholder": "piem., Darba līgums",
     "templateRenamed": "Veidne pārsaukta",
@@ -1037,13 +1032,10 @@
       "title": "Tulkošana neizdevās"
     },
     "settings": {
-      "apiKeyLabel": "API atslēga",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Saglabātā atslēga",
-      "description": "Konfigurējiet DeepL API atslēgu, lai iespējotu dokumentu tulkošanu. Tiek atbalstītas gan Free, gan Pro atslēgas.",
+      "description": "Tulko dokumentus. Der gan Free, gan Pro atslēgas.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL tulkošana"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Saglabāts kā „{fileName}”",

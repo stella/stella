@@ -75,6 +75,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -89,6 +90,7 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const dependencies = {
   broadcastSessionEvent: () => undefined,
+  endRunsWithoutAccessSoon: () => undefined,
   broadcastWorkspaceResourceSetUpdated: () => undefined,
   closeSessionConnections: () => undefined,
   revokeWorkspaceSseAccess: async () => {
@@ -593,6 +595,7 @@ if (!databaseUrl || !runPostgresTests) {
           const workspaceId = createSafeId<"workspace">();
           const taskId = createSafeId<"entity">();
           let contactId = createSafeId<"contact">();
+          const contactReadAt = new Date("2026-01-01T00:00:00Z");
           const contactWrite =
             kind === "contact-create" || kind === "contact-update";
           const recordAuditEvent = createBackgroundAuditRecorder({
@@ -672,6 +675,7 @@ if (!databaseUrl || !runPostgresTests) {
                   type: "person",
                   displayName: "Assignment contact",
                   responsibleAttorneyId: actorUserId,
+                  updatedAt: contactReadAt,
                 },
               ]);
             }
@@ -713,31 +717,35 @@ if (!databaseUrl || !runPostgresTests) {
                 );
               }
               if (kind === "add") {
-                return await Result.gen(() =>
-                  addAssigneeHandler({
-                    safeDb,
-                    workspaceId,
-                    actorUserId,
-                    recordAuditEvent,
-                    fileNotifications: () => {},
-                    body: { taskId, userId: leaverUserId },
-                  }),
+                return await withLostCommitEffects(
+                  async () =>
+                    await Result.gen(() =>
+                      addAssigneeHandler({
+                        safeDb,
+                        workspaceId,
+                        actorUserId,
+                        recordAuditEvent,
+                        body: { taskId, userId: leaverUserId },
+                      }),
+                    ),
                 );
               }
               if (kind === "move") {
-                return await Result.gen(() =>
-                  moveAssigneeHandler({
-                    safeDb,
-                    workspaceId,
-                    actorUserId,
-                    recordAuditEvent,
-                    fileNotifications: () => {},
-                    body: {
-                      taskId,
-                      fromUserId: actorUserId,
-                      toUserId: leaverUserId,
-                    },
-                  }),
+                return await withLostCommitEffects(
+                  async () =>
+                    await Result.gen(() =>
+                      moveAssigneeHandler({
+                        safeDb,
+                        workspaceId,
+                        actorUserId,
+                        recordAuditEvent,
+                        body: {
+                          taskId,
+                          fromUserId: actorUserId,
+                          toUserId: leaverUserId,
+                        },
+                      }),
+                    ),
                 );
               }
               if (kind === "contact-create") {
@@ -766,7 +774,10 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId,
                   contactId,
                   recordAuditEvent,
-                  body: { originatingAttorneyId: leaverUserId },
+                  body: {
+                    expectedUpdatedAt: contactReadAt.toISOString(),
+                    originatingAttorneyId: leaverUserId,
+                  },
                 }),
               );
             };

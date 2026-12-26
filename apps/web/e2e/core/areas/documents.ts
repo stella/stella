@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { ApiOk } from "../../helpers/route-mock";
 import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
@@ -26,8 +27,15 @@ const tags = {
   compareVersion: "@core-docx-compare",
   upload: "@core-file-drop",
   rename: "@core-file-rename",
+  organizeFiles: "@core-file-organize",
+  scanToText: "@core-scan-to-text",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
+  playbookLibrary: "@core-playbook-library",
+  clauseRestore: "@core-clause-restore",
+  clauseLibrary: "@core-clause-library",
+  templateNew: "@core-template-new",
+  houseTemplates: "@core-house-templates",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -54,8 +62,37 @@ export const documentsArea = {
       screens: ["/workspaces/$workspaceId/$viewId/document"],
       queues: ["document-translation-runs"],
     },
+    [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
+    [tags.scanToText]: { queues: ["document-processing"] },
+    [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
+    [tags.clauseRestore]: {
+      screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
+    [tags.houseTemplates]: {
+      screens: [
+        "/knowledge/templates/catalogue",
+        "/knowledge/templates/catalogue/$packId/$templateId",
+      ],
+    },
   },
   required: {
+    // The reply to the first start is lost on purpose; the repeated one counts.
+    [tags.playbookLibrary]: [
+      "start-playbook",
+      "playbooks",
+      "approve-playbook",
+      "change-playbook",
+      "restore-playbook",
+      "playbook",
+      "save-review-as-playbook",
+      "playbooks",
+      "run-applicable-playbooks",
+      "columns",
+      "table-rows",
+      "navigation",
+      "playbook",
+      "table-rows",
+    ],
     [tags.close]: published,
     [tags.fullscreen]: published,
     [tags.handoff]: published,
@@ -144,6 +181,32 @@ export const documentsArea = {
     ],
     [tags.upload]: ["upload", "tree", "entity", "download", "navigation"],
     [tags.rename]: ["rename-file", "navigation", "entity"],
+    // The first copy reply is lost on purpose; the repeated one counts.
+    [tags.organizeFiles]: [
+      "upload-folder",
+      "store-folder",
+      "tree",
+      "move-file",
+      "tree",
+      "copy-file",
+      "delete-file",
+      "tree",
+      "download",
+      "group-files",
+      "tree",
+      "navigation",
+      "tree",
+      "download",
+    ],
+    [tags.scanToText]: [
+      "read-scan",
+      "navigation",
+      "read-scan",
+      "search",
+      "navigation",
+      "versions",
+      "download",
+    ],
     // The signature itself comes from the computer, not from the page.
     [tags.signPdf]: [
       "mark-document",
@@ -165,8 +228,188 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first restore request is cut on purpose; the repeated one counts.
+    [tags.clauseRestore]: [
+      "restore-clause",
+      "clause",
+      "navigation",
+      "sync-outdated-clauses",
+      "navigation",
+      "template-clauses",
+      "download",
+    ],
+    [tags.clauseLibrary]: [
+      "create-clause-category",
+      "create-clause",
+      "clause",
+      "create-clause-variant",
+      "clause",
+      "navigation",
+      "delete-clause-category",
+      "navigation",
+      "clause-categories",
+      "clause",
+    ],
+    [tags.templateNew]: [
+      "create-blank-template",
+      "save-template",
+      "template",
+      "download",
+      "create-template-category",
+      "update-template",
+      "navigation",
+      "template-categories",
+      "templates",
+      "download",
+    ],
+    // The reply to the first copy from the catalogue is lost on purpose.
+    [tags.houseTemplates]: [
+      "create-edited-style-set",
+      "change-style-set",
+      "navigation",
+      "style-set-settings",
+      "create-styled-template",
+      "template",
+      "download",
+      "install-pack-template",
+      "navigation",
+      "templates",
+    ],
   },
   writes: {
+    // The form body names the document; the reply names the stored version.
+    "save-text": {
+      pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/upload-version$/u,
+      domain: "entities",
+      creates: {
+        target: "versionId",
+        id: responseId(
+          "versionId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/upload-version",
+            "post"
+          >,
+        ),
+      },
+    },
+    "start-playbook": {
+      pattern: /^POST \/v1\/playbooks\/from-starter$/u,
+      domain: "playbooks",
+      creates: {
+        target: "playbookId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/playbooks/from-starter", "post">,
+        ),
+      },
+    },
+    "approve-playbook": {
+      pattern: /^POST \/v1\/playbooks\/(?<playbookId>[^/]+)\/approve$/u,
+      domain: "playbooks",
+    },
+    "change-playbook": {
+      pattern: /^PUT \/v1\/playbooks\/(?<playbookId>[^/]+)$/u,
+      domain: "playbooks",
+    },
+    "restore-playbook": {
+      pattern:
+        /^POST \/v1\/playbooks\/(?<playbookId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "playbooks",
+    },
+    "save-review-as-playbook": {
+      pattern: /^POST \/v1\/playbooks\/from-run$/u,
+      domain: "playbooks",
+    },
+    "run-applicable-playbooks": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/playbooks\/auto-run$/u,
+      domain: "playbooks",
+    },
+    "create-edited-style-set": {
+      pattern: /^PUT \/v1\/style-sets\/editor$/u,
+      domain: "style-sets",
+      creates: {
+        target: "styleSetId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/style-sets/editor", "put">,
+        ),
+      },
+    },
+    "change-style-set": {
+      pattern: /^POST \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+      domain: "style-sets",
+    },
+    "create-styled-template": {
+      pattern: /^PUT \/v1\/templates\/style-set$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/templates/style-set", "put">,
+        ),
+      },
+    },
+    "install-pack-template": {
+      pattern: /^POST \/v1\/template-packs\/[^/]+\/install$/u,
+      domain: "template-packs",
+    },
+    "restore-clause": {
+      pattern:
+        /^POST \/v1\/clauses\/(?<clauseId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "clauses",
+    },
+    "sync-outdated-clauses": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
+      domain: "templates",
+    },
+    "create-clause": {
+      pattern: /^PUT \/v1\/clauses$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/clauses", "put">),
+      },
+    },
+    "create-clause-category": {
+      pattern: /^PUT \/v1\/clause-categories$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/clause-categories", "put">,
+        ),
+      },
+    },
+    "delete-clause-category": {
+      pattern: /^DELETE \/v1\/clause-categories\/(?<clauseCategoryId>[^/]+)$/u,
+      domain: "clauses",
+    },
+    "create-clause-variant": {
+      pattern: /^PUT \/v1\/clauses\/(?<clauseId>[^/]+)\/variants$/u,
+      domain: "clauses",
+    },
+    "create-blank-template": {
+      pattern: /^PUT \/v1\/templates\/blank$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/templates/blank", "put">),
+      },
+    },
+    "create-template-category": {
+      pattern: /^PUT \/v1\/template-categories$/u,
+      domain: "templates",
+      creates: {
+        target: "templateCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/template-categories", "put">,
+        ),
+      },
+    },
+    // Requests such as `templates/discover` have the same shape. An id starts
+    // with a digit, a fixed address never does.
+    "update-template": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>\d[^/]*)$/u,
+      domain: "templates",
+    },
     propose: {
       pattern:
         /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
@@ -187,10 +430,17 @@ export const documentsArea = {
         /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
       domain: "entities",
     },
-    // `evidence.ts` reads what was stored: a new version counts as
-    // `upload-version`.
+    "upload-folder": {
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/entity-create\/tree$/u,
+      domain: "uploads",
+    },
+    // `evidence.ts` reads what was stored: a document, a version, which counts
+    // as `upload-version`, or a folder's last file, which counts as
+    // `store-folder`.
     upload: {
-      pattern: /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u,
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/([^/]+)\/finalize$/u,
       domain: "uploads",
     },
     restore: {
@@ -221,6 +471,29 @@ export const documentsArea = {
       domain: "entities",
       body: v.object({ entityId: identifier }),
     },
+    "read-scan": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
+      domain: "entities",
+    },
+    "move-file": {
+      pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/move$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "copy-file": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/copy-to-workspace$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "group-files": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/folder-from-selection$/u,
+      domain: "entities",
+    },
+    // Counts a deletion of exactly one file: a request that names several
+    // proves nothing about the one the journey follows.
     "delete-file": {
       pattern: /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)$/u,
       domain: "entities",
@@ -237,6 +510,14 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    playbooks: { pattern: /^GET \/v1\/playbooks$/u },
+    playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
+    "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
+    templates: { pattern: /^GET \/v1\/templates$/u },
+    "style-set-settings": {
+      pattern: /^GET \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+    },
+    "template-categories": { pattern: /^GET \/v1\/template-categories$/u },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,

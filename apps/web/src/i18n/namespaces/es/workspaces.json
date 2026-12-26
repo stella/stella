@@ -252,6 +252,7 @@
     "showVersionList": "Mostrar historial de versiones",
     "uploadDate": "Fecha de subida",
     "uploadNewVersion": "Subir nueva versión",
+    "uploadedAs": "Subido como {name}",
     "uploadedBy": "Subido por",
     "versionHistory": "Historial de versiones",
     "viewVersionHistory": "Mostrar detalles e historial",
@@ -343,7 +344,6 @@
         "assignedOnly": "Solo las personas asignadas a este asunto pueden abrirlo."
       },
       "description": "Todas las personas que pueden abrir este asunto podrán leer aquí los archivos, incluso aquellas a las que SharePoint no permite abrirlos.",
-      "more": "y {count, plural, one {# persona más} many {# personas más} other {# personas más}}",
       "readers": "Además de ti:",
       "title": "¿Quién podrá leer estos archivos?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Revisor"
     },
     "assignees": "Colaboradores",
+    "commentDeleteFailed": "El comentario no se ha eliminado. Inténtelo de nuevo.",
+    "commentSaveFailed": "El comentario no se ha guardado. Su texto sigue aquí. Inténtelo de nuevo.",
+    "commentsLoadFailed": "No se han cargado los comentarios.",
     "completeWork": "Completar trabajo",
     "deadlines": "Plazos",
     "delegationReason": "Motivo del cambio",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Fecha límite firme vencida",
     "linkEntity": "Vincular elemento",
     "linkedEntities": "Elementos vinculados",
+    "markDone": "Marcar como hecha",
     "myTasksTitle": "Mis tareas",
     "myWorkTitle": "Mi trabajo",
     "newDeadline": "Nuevo plazo",
@@ -569,6 +573,7 @@
     "noActivity": "Aún no hay actividad",
     "noAssignees": "Sin colaboradores",
     "noLinks": "Sin elementos vinculados",
+    "noPersonByName": "Nadie con ese nombre",
     "noSubtasks": "Sin subtareas",
     "noTasksAssigned": "No tienes tareas asignadas",
     "noWorkInQueue": "No hay trabajo en esta cola",
@@ -577,6 +582,7 @@
     "overdue": "Vencida",
     "overdueDueDate": "<status>Plazo vencido</status> · {date}",
     "owner": "A cargo de",
+    "peopleLoadFailed": "No se ha cargado la lista de personas.",
     "priority": "Prioridad",
     "priorityValues": {
       "high": "Alta",
@@ -688,7 +694,9 @@
       "operation": "Operación",
       "rootFolder": "(Carpeta raíz)",
       "sourceChanged": "El elemento cambió mientras se movía. Inténtalo de nuevo.",
+      "sourceFolderHoldsListItems": "Esta carpeta contiene elementos que pertenecen a una lista. Sácalos de la carpeta y vuelve a moverla.",
       "sourceInUse": "El elemento está en uso. Finaliza el procesamiento, la edición, la colaboración o la firma e inténtalo de nuevo.",
+      "sourceListItem": "Este elemento pertenece a una lista y no se puede copiar ni mover. Créalo en la lista donde lo necesites.",
       "sourceReferenced": "Este elemento está vinculado a registros de tiempo o gastos y no se puede mover.",
       "sourceVersionLimit": "Este elemento tiene demasiadas versiones o valores de campos y no se puede mover.",
       "targetFolder": "Carpeta de destino (opcional)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, one {# archivo} other {# archivos} many {# archivos}}",
       "matchingFileCount": "{count, plural, one {# archivo coincidente} other {# archivos coincidentes} many {# archivos coincidentes}}",
       "moveToRoot": "Suelta aquí para mover al nivel raíz",
-      "newSubfolder": "Nueva subcarpeta",
-      "noFilesYet": "Aún no hay archivos"
+      "newSubfolder": "Nueva subcarpeta"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Organizar archivos",
       "actionSelected": "Organizar seleccionados ({count, number})",
-      "aiUnavailable": "No se pudieron generar las sugerencias de IA. Revise la configuración de IA e inténtelo de nuevo.",
       "apply": "Aplicar cambios",
       "applying": "Reorganizando archivos…",
       "collapseFolder": "Contraer carpeta",
@@ -1101,6 +1107,7 @@
         "title": "¿De qué quiere llevar un seguimiento?"
       }
     },
+    "matterActions": "Acciones del asunto",
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Añadiendo al miembro…",
       "alreadyOnMatter": "Ya está en este asunto",
       "noMembersFound": "No se encontraron miembros",
+      "noOneLeftToAdd": "No hay nadie más en tu organización a quien añadir.",
       "removeMemberConfirm": "¿Eliminar a este miembro del asunto?",
       "selectMemberToAdd": "Seleccione un miembro para añadirlo."
     },
@@ -1176,9 +1184,7 @@
           "team": "Equipo"
         },
         "list": {
-          "actor": "Responsable",
-          "dateTime": "Fecha y hora",
-          "provenance": "Origen"
+          "actor": "Responsable"
         },
         "loading": "Cargando…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Preguntar sobre el asunto",
       "matterDetails": "Detalles del asunto",
       "membersCount": "{count, plural, one {# miembro} other {# miembros} many {# miembros}}",
-      "nextDeadline": "Próximo plazo",
+      "noRecentDocuments": "Ningún documento ha cambiado últimamente",
       "noUpcomingTasks": "No hay tareas próximas",
-      "openTasks": "Agenda abierta",
       "recentActivity": "Actividad reciente",
+      "runningWorkflows": "{count, plural, one {# flujo de trabajo en curso} many {# flujos de trabajo en curso} other {# flujos de trabajo en curso}}",
       "timeAndTeam": "Tiempo & Equipo",
       "timeThisWeek": "Tiempo esta semana",
-      "totalDocuments": "Total de documentos",
       "totalItems": "Elementos",
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"

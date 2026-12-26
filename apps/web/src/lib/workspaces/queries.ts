@@ -194,11 +194,11 @@ const readWorkspaces = async (
 export type WorkspacesData = Awaited<ReturnType<typeof readWorkspaces>>;
 
 export const workspacesOptions = (activeOrganizationId: string) =>
-  queryOptions({
+  ({
     ...workspacesRouteOptions(activeOrganizationId),
     staleTime: 0,
     refetchOnMount: "always",
-  });
+  }) as const;
 
 export const workspacesRouteOptions = (
   activeOrganizationId: string,

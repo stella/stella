@@ -31,6 +31,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon as ChevronDown,
   ChevronRightIcon as ChevronRight,
@@ -944,9 +945,9 @@ export const AnonymizationFacet = ({
           />
         </>
       )}
-      <h3 className="text-foreground text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("inspector.anonymization.title")}
-      </h3>
+      </Heading>
       {activeFieldId !== null && (
         <div className="flex flex-col gap-1.5">
           <Button
@@ -1098,7 +1099,7 @@ export const AnonymizationFacet = ({
       })()}
 
       <div className="flex flex-col gap-1">
-        <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground text-xs font-medium">
           {noOpenDocument || !matchesReady
             ? t("inspector.anonymization.workspaceTermsHeading", {
                 count: String(entries.length),
@@ -1202,11 +1203,11 @@ export const AnonymizationFacet = ({
       </div>
       {organizationMatches.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <Heading level={4} tone="muted" variant="note">
             {t("inspector.anonymization.matchedOrganizationTermsHeading", {
               count: String(organizationMatches.length),
             })}
-          </h4>
+          </Heading>
           <ul className="flex flex-col gap-1">
             {organizationMatches.map(({ surface, label }) => (
               <li className="flex min-w-0 flex-col" key={surface}>
@@ -1223,7 +1224,7 @@ export const AnonymizationFacet = ({
       )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground text-xs font-medium">
             {t("inspector.anonymization.detectedHeading", {
               count: String(
                 detectedGroups.reduce((sum, [, rows]) => sum + rows.length, 0),

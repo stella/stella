@@ -171,7 +171,6 @@ import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refre
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
-import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
 
 export type VirtualAnchor = {
@@ -575,9 +574,6 @@ export const RowActions = ({
 
   const openVersionHistory = file
     ? () => {
-        useWorkspaceStore.getState().setPdfViewerState({
-          sidebar: "versions",
-        });
         detached(
           navigate({
             to: "/workspaces/$workspaceId/$viewId/document",
@@ -1037,7 +1033,13 @@ export const RowActions = ({
       stellaToast.update(toastId, {
         title: t("common.duplicated"),
         ...(failedCount > 0
-          ? { description: t("errors.actionFailed"), type: "warning" }
+          ? {
+              description: userErrorFromThrown(
+                firstFailure,
+                t("errors.actionFailed"),
+              ),
+              type: "warning",
+            }
           : { type: "success" }),
       });
 
@@ -1416,10 +1418,7 @@ export const SelectionChatButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <CapabilityAction
-      action={{ capability: "ai", actionKind: "chat.send" }}
-      surface="control"
-    >
+    <CapabilityAction action={{ capability: "chat" }} surface="control">
       {(capabilityProps) => (
         <Button
           size="sm"
@@ -1821,9 +1820,7 @@ export const RowFeatureMenuActions = ({
         </MenuItem>
       )}
       {onChatAbout !== undefined && (
-        <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
-        >
+        <CapabilityAction action={{ capability: "chat" }}>
           {(capabilityProps) => (
             <MenuItem onClick={onChatAbout} {...capabilityProps}>
               <MessageSquareIcon />
@@ -2093,9 +2090,6 @@ const CreateSubfolderMenuItem = ({
           });
           onSubfolderCreated(data.entityId, entity.entityId);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -2159,7 +2153,6 @@ const CreateFolderFromSelectionMenuItem = ({
         }),
     );
     if (Result.isError(created)) {
-      notifyUserError(created.error, t("errors.actionFailed"));
       return;
     }
     stellaToast.add({ title: t("success.folderCreated"), type: "success" });

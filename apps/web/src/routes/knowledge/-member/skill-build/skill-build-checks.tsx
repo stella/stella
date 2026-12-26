@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import type { SkillBuildCheck } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
   ListGroup,
@@ -29,6 +30,7 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
+import { CappedItems } from "@/components/capped-items";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import {
@@ -58,12 +60,12 @@ export const SkillBuildChecks = ({
   const summary = summarizeChecks(checks, locale);
   return (
     <>
-      <h2 className="text-foreground text-base font-semibold">
+      <Heading level={2} variant="section">
         {tNew("checksSummary", {
           checked: format.number(summary.checked),
           total: format.number(summary.total),
         })}
-      </h2>
+      </Heading>
       <div className="w-full overflow-hidden rounded-xl border">
         <Table>
           <TableHeader>
@@ -115,14 +117,10 @@ const CitationGroup = <Check,>({
   renderCheck,
   title,
 }: CitationGroupProps<Check>) => {
-  const t = useTranslations();
   const format = useFormatter();
-  const [showsAll, setShowsAll] = useState(false);
   if (checks.length === 0) {
     return null;
   }
-  const shown = showsAll ? checks : checks.slice(0, CITATIONS_SHOWN);
-  const hidden = checks.length - shown.length;
   return (
     <ListGroup className="w-full">
       <ListGroupHeader>
@@ -134,18 +132,9 @@ const CitationGroup = <Check,>({
         </ListGroupDescription>
       </ListGroupHeader>
       <List>
-        {shown.map(renderCheck)}
-        {hidden > 0 && (
-          <ListItem
-            render={
-              <Button onClick={() => setShowsAll(true)} variant="plain" />
-            }
-          >
-            <span className="text-muted-foreground text-sm">
-              {t("common.showMoreCount", { count: format.number(hidden) })}
-            </span>
-          </ListItem>
-        )}
+        <CappedItems items={checks} limit={CITATIONS_SHOWN} placement="list">
+          {renderCheck}
+        </CappedItems>
       </List>
     </ListGroup>
   );

@@ -10,6 +10,7 @@ import { useMatch } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { SafeId } from "@stll/api-contract/safe-id";
 import {
   searchHistoryEntryMatch,
@@ -24,14 +25,8 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { userStorageKey } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
-import { fetchSession } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
-import {
-  APIError,
-  shouldRetryAPIRequest,
-  unwrapApiResponse,
-} from "@/lib/errors/api";
-import { readQueryResult } from "@/lib/errors/query-result";
+import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { migrateLocalLawHistory } from "@/lib/law-search-history/law-search-history-import.logic";
 import {
@@ -42,6 +37,8 @@ import {
 } from "@/lib/law-search-history/law-search-history.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type HistoryInput = Parameters<(typeof api)["search-history"]["post"]>[0];
 type SearchRecordInput = Extract<HistoryInput, { kind: "search" }>;
@@ -70,27 +67,6 @@ type LawHistoryOwner = {
   readonly userId: string;
   readonly organizationId: string;
 };
-
-/** Every history write names the account and organization that initiated it. */
-const historyMutationRequest = (
-  scope: LawHistoryOwner,
-  signal?: AbortSignal,
-) => ({
-  query: {
-    expectedUserId: scope.userId,
-    expectedOrganizationId: scope.organizationId,
-  },
-  ...(signal === undefined ? {} : { fetch: { signal } }),
-});
-const historyScopeMatches = ({
-  actual,
-  expected,
-}: {
-  actual: LawHistoryOwner;
-  expected: LawHistoryOwner;
-}) =>
-  actual.userId === expected.userId &&
-  actual.organizationId === expected.organizationId;
 
 export const lawHistoryKeys = {
   owner: (scope: LawHistoryScope) => ["law-search-history", scope],
@@ -133,9 +109,7 @@ const importLocalLawHistory = async ({
     canRemove: () => !signal.aborted && isCurrentScope(),
     importEntries: async (entries) => {
       const clock = unwrapApiResponse(
-        await api["search-history"]["import-clock"].get(
-          historyMutationRequest(scope, signal),
-        ),
+        await api["search-history"]["import-clock"].get({ fetch: { signal } }),
       );
       unwrapApiResponse(
         await api["search-history"].import.post(
@@ -146,7 +120,7 @@ const importLocalLawHistory = async ({
               fractionalSecondDigits: 3,
             }),
           },
-          historyMutationRequest(scope, signal),
+          { fetch: { signal } },
         ),
       );
     },
@@ -165,32 +139,36 @@ const localLawHistoryImportOptions = (
   queryClient: QueryClient,
 ) => {
   const scope = resolveLawHistoryOwner(keyScope);
-  return queryOptions({
-    queryKey: lawHistoryKeys.import(scope ?? keyScope),
-    enabled: scope !== null,
-    retry: shouldRetryAPIRequest,
-    staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      if (scope === null) {
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: lawHistoryKeys.import(scope ?? keyScope),
+      enabled: scope !== null,
+      retry: shouldRetryAPIRequest,
+      staleTime: Infinity,
+      queryFn: async ({ signal }) => {
+        if (scope === null) {
+          return null;
+        }
+        await importLocalLawHistory({
+          scope: { userId: scope.userId, organizationId: scope.organizationId },
+          signal,
+          isCurrentScope: () => {
+            const current = queryClient.getQueryData(sessionOptions.queryKey);
+            return (
+              current?.user.id === scope.userId &&
+              current.session.activeOrganizationId === scope.organizationId
+            );
+          },
+        });
+        await queryClient.invalidateQueries({
+          queryKey: lawHistoryKeys.lists(scope),
+        });
         return null;
-      }
-      await importLocalLawHistory({
-        scope: { userId: scope.userId, organizationId: scope.organizationId },
-        signal,
-        isCurrentScope: () => {
-          const current = queryClient.getQueryData(sessionOptions.queryKey);
-          return (
-            current?.user.id === scope.userId &&
-            current.session.activeOrganizationId === scope.organizationId
-          );
-        },
-      });
-      await queryClient.invalidateQueries({
-        queryKey: lawHistoryKeys.lists(scope),
-      });
-      return null;
-    },
-  });
+      },
+    }),
+    // Hands the entries this browser kept to the account, once.
+    { type: "independent" },
+  );
 };
 
 type HistoryWrite = { scope: LawHistoryOwner } & (
@@ -288,24 +266,20 @@ const coordinateHistoryWrite = async ({
 };
 
 const sendHistoryWrite = async (write: HistoryWrite) => {
-  const request = historyMutationRequest(write.scope);
   switch (write.type) {
     case "record":
-      unwrapApiResponse(await api["search-history"].post(write.entry, request));
+      unwrapApiResponse(await api["search-history"].post(write.entry));
       return;
     case "remove":
       unwrapApiResponse(
-        await api["search-history"]({ entryId: write.entry.id }).delete(
-          {},
-          request,
-        ),
+        await api["search-history"]({ entryId: write.entry.id }).delete(),
       );
       return;
     case "clear":
       unwrapApiResponse(
         await api["search-history"].delete(
           {},
-          { ...request, query: { ...request.query, country: write.country } },
+          { query: { country: write.country } },
         ),
       );
       return;
@@ -335,7 +309,12 @@ const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
   );
   const importView = queryView(importQuery);
   useQueryViewError(importView, "useLawHistory:query-2");
-  const query = useQuery({
+  const query = useResourceQuery({
+    // The person's own list. The page keeps it current after each entry.
+    resourceReads: {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "user", userId: userId ?? "" },
+    },
     queryKey: lawHistoryKeys.list({
       scope: scope ?? keyScope,
       filter,
@@ -347,65 +326,17 @@ const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
       if (scope === null) {
         return [];
       }
-      const originatingScope = {
-        userId: scope.userId,
-        organizationId: scope.organizationId,
-      };
-      const readPage = async () =>
-        unwrapApiResponse(
-          await api["search-history"].get({
-            query: {
-              limit: LAW_HISTORY_DISPLAY_LIMIT,
-              ...(filter === "all" ? {} : { kind: filter }),
-              ...(country === undefined ? {} : { country }),
-            },
-            fetch: { signal },
-          }),
-        );
-      const page = await readPage();
-      if (
-        historyScopeMatches({ actual: page.scope, expected: originatingScope })
-      ) {
-        return page.items;
-      }
-
-      // Refresh the authoritative session once; foreign rows never enter this cache.
-      const authoritativeSession = await fetchSession({
-        bypassCookieCache: true,
-      });
-      signal.throwIfAborted();
-      queryClient.setQueryData(sessionOptions.queryKey, authoritativeSession);
-      if (
-        authoritativeSession?.user.id !== originatingScope.userId ||
-        authoritativeSession.session.activeOrganizationId !==
-          originatingScope.organizationId
-      ) {
-        return readQueryResult(
-          Result.err(
-            new APIError({
-              status: 409,
-              message: t("lawHome.recentLoadFailed"),
-            }),
-          ),
-        );
-      }
-      const refreshedPage = await readPage();
-      if (
-        !historyScopeMatches({
-          actual: refreshedPage.scope,
-          expected: originatingScope,
-        })
-      ) {
-        return readQueryResult(
-          Result.err(
-            new APIError({
-              status: 409,
-              message: t("lawHome.recentLoadFailed"),
-            }),
-          ),
-        );
-      }
-      return refreshedPage.items;
+      const { items } = unwrapApiResponse(
+        await api["search-history"].get({
+          query: {
+            limit: LAW_HISTORY_DISPLAY_LIMIT,
+            ...(filter === "all" ? {} : { kind: filter }),
+            ...(country === undefined ? {} : { country }),
+          },
+          fetch: { signal },
+        }),
+      );
+      return items;
     },
   });
   const view = queryView(query);

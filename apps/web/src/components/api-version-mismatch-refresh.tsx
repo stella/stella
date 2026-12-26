@@ -1,6 +1,7 @@
 import { createContext, use, useState } from "react";
 import type { PropsWithChildren } from "react";
 
+import { queryOptions } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
 import * as v from "valibot";
@@ -9,11 +10,12 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
-import { hasUnsavedWork } from "@/hooks/use-unsaved-work";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { queryView } from "@/lib/query-view.logic";
 import { compareSemver } from "@/lib/semver-compare";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   shouldRefreshAfterNavigation,
@@ -63,27 +65,35 @@ const useAvailableServerVersion = (): string | null => {
   // Selfhost has its own GitHub-release-driven update banner.
   const enabled = !env.VITE_SELFHOST;
   const installedVersion = __APP_VERSION__;
-  const versionQuery = useChromeQuery({
-    queryKey: ["api-version-check"],
-    enabled,
-    staleTime: FIVE_MIN_MS,
-    refetchInterval: FIVE_MIN_MS,
-    refetchIntervalInBackground: false,
-    retry: false,
-    queryFn: async ({ signal }): Promise<string | null> => {
-      const response = await fetchWithTimeout(browserApiRootUrl("/health"), {
-        cache: "no-store",
-        signal,
-        timeoutMs: 8000,
-      });
-      if (!response.ok) {
-        return null;
-      }
-      const json: unknown = await response.json();
-      const parsed = v.safeParse(healthSchema, json);
-      return parsed.success ? parsed.output.version : null;
-    },
-  });
+  const versionQuery = useChromeQuery(
+    resourceQueryOptions(
+      queryOptions({
+        queryKey: ["api-version-check"],
+        enabled,
+        staleTime: FIVE_MIN_MS,
+        refetchInterval: FIVE_MIN_MS,
+        refetchIntervalInBackground: false,
+        retry: false,
+        queryFn: async ({ signal }): Promise<string | null> => {
+          const response = await fetchWithTimeout(
+            browserApiRootUrl("/health"),
+            {
+              cache: "no-store",
+              signal,
+              timeoutMs: 8000,
+            },
+          );
+          if (!response.ok) {
+            return null;
+          }
+          const json: unknown = await response.json();
+          const parsed = v.safeParse(healthSchema, json);
+          return parsed.success ? parsed.output.version : null;
+        },
+      }),
+      { type: "independent" },
+    ),
+  );
 
   const versionView = queryView(versionQuery);
   // The health-version hint only schedules an opportunistic refresh; failures leave the app usable.

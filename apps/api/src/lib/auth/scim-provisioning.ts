@@ -27,6 +27,7 @@ import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-trans
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
@@ -288,22 +289,15 @@ export type CreateScimProvisioningPluginOptions = {
   credentialHashSecret: string;
 };
 
-type ScimPlugin = ReturnType<typeof scim>;
-type ScimSchema = NonNullable<ScimPlugin["schema"]>;
-type ManagedScimTable =
-  | "scimManagedConnection"
-  | "scimManagedCredential"
-  | "scimManagedConnectionEvent";
+/** Named so declaration emit never has to spell the package's plugin type. */
+export type ScimProvisioningPlugin = ReturnType<typeof scim>;
 
-/**
- * The plugin with its managed-connection tables always present. Named so
- * declaration emit never has to spell the package's unexported types.
- */
-export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
-  schema: Omit<ScimSchema, ManagedScimTable> & {
-    [Table in ManagedScimTable]-?: NonNullable<ScimSchema[Table]>;
-  };
-};
+/** The package's type leaves these out; its runtime adds them for managed connections. */
+const MANAGED_SCIM_TABLES = [
+  "scimManagedConnection",
+  "scimManagedCredential",
+  "scimManagedConnectionEvent",
+] as const;
 
 /**
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
@@ -428,6 +422,7 @@ export const createScimProvisioningPlugin = ({
     // has committed, as the organization plugin's `afterRemoveMember` does.
     await queueAfterTransactionHook(async () => {
       await revokeUserSseAccess(userId, organizationId);
+      endRunsWithoutAccessSoon({ organizationId, userId });
     });
   };
 
@@ -451,28 +446,10 @@ export const createScimProvisioningPlugin = ({
     },
   });
 
-  const {
-    scimManagedConnection: managedConnectionTable,
-    scimManagedCredential,
-    scimManagedConnectionEvent,
-    ...baseSchema
-  } = plugin.schema;
-  if (
-    !managedConnectionTable ||
-    !scimManagedCredential ||
-    !scimManagedConnectionEvent
-  ) {
+  if (!MANAGED_SCIM_TABLES.every((table) => table in plugin.schema)) {
     return panic(
       "Managed SCIM schema missing when managedConnections is configured",
     );
   }
-  return {
-    ...plugin,
-    schema: {
-      ...baseSchema,
-      scimManagedConnection: managedConnectionTable,
-      scimManagedCredential,
-      scimManagedConnectionEvent,
-    },
-  };
+  return plugin;
 };

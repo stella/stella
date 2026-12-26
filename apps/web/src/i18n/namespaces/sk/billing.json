@@ -661,6 +661,8 @@
     "writeOff": "Odpísať"
   },
   "contacts": {
+    "addDetails": "Pridať údaje",
+    "addNote": "Pridať poznámku",
     "alsoPartyIn": "Vystupuje tiež ako strana v {count, plural, one {# ďalšom spise} few {# ďalších spisoch} other {# ďalších spisoch} many {# ďalšieho spisu}}",
     "attorneys": {
       "none": "Nepriradený",
@@ -671,10 +673,12 @@
     "billing": {
       "addBankAccount": "Pridať bankový účet",
       "noBillingData": "Žiadne fakturačné údaje.",
+      "ratePerHour": "{amount} za hodinu",
       "removeBankAccount": "Odstrániť bankový účet",
       "selectCurrencyForRate": "Na nastavenie hodinovej sadzby vyberte menu.",
       "title": "Fakturačné údaje"
     },
+    "changedMeanwhile": "Údaj sa počas úprav zmenil, vaša verzia sa preto neuložila. Skontrolujte, čo stránka ukazuje teraz, a skúste to znova.",
     "columns": {
       "phone": "Telefón"
     },
@@ -686,13 +690,10 @@
       "addresses": "Adresy",
       "alreadyExists": "Tento kontaktný údaj už existuje.",
       "dataBoxPlaceholder": "ID dátovej schránky",
-      "dataBoxes": "Dátové schránky",
       "emailPlaceholder": "meno@example.com",
-      "emails": "E-maily",
       "invalidDataBox": "ID dátovej schránky musí mať 7 písmen alebo číslic.",
       "invalidEmail": "Zadajte platnú e-mailovú adresu.",
       "phonePlaceholder": "+421…",
-      "phones": "Telefóny",
       "title": "Komunikácia"
     },
     "create": {
@@ -705,13 +706,13 @@
       "displayNameOrganizationHint": "Voliteľné prepísanie; inak sa vytvorí z názvu organizácie.",
       "displayNamePersonHint": "Voliteľné prepísanie; inak sa vytvorí z mena a priezviska.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Zadajte 8-miestne IČO."
+      "invalidIco": "Zadajte 8-miestne IČO.",
+      "personNameRequired": "Zadajte meno alebo priezvisko."
     },
     "createOrganization": "Vytvoriť \"{name}\" ako organizáciu",
     "createPerson": "Vytvoriť \"{name}\" ako osobu",
     "customFields": {
       "addField": "Pridať pole",
-      "empty": "Zatiaľ žiadne vlastné polia.",
       "label": "Názov poľa",
       "labelPlaceholder": "Názov poľa",
       "labelRequired": "Názov poľa je povinný.",
@@ -801,7 +802,6 @@
         "semicolon": "Oddelené bodkočiarkami",
         "tab": "Oddelené tabulátormi"
       },
-      "description": "Priraďte stĺpce k poliam stella, skontrolujte každý riadok a potom importujte všetky platné kontakty.",
       "dropFile": "Presuňte sem súbor s kontaktmi",
       "fields": {
         "address_line_1": "Adresa, riadok 1",
@@ -873,10 +873,9 @@
     },
     "invalidDateOfBirth": "Zadajte platný dátum narodenia.",
     "invalidNationalityCodes": "Zadajte platné kódy štátnej príslušnosti.",
-    "mattersAsClient": "Spisy ako klient",
     "newContact": "Nový klient",
+    "noActiveMatters": "Žiadne aktívne spisy",
     "noContactsFound": "Žiadni klienti nenájdení",
-    "noMattersAsClient": "Tento kontakt nie je klientom žiadneho spisu.",
     "personalDetails": "Osobné údaje",
     "phoneTypes": {
       "fax": "Fax",

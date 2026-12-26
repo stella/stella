@@ -529,15 +529,12 @@
       "description": "Pasirinkite naujų dokumentų stilius, firminius blankus ir pradinį tekstą.",
       "designName": "Maketo pavadinimas",
       "duplicate": "Šis pavadinimas jau naudojamas. Pasirinkite kitą pavadinimą.",
-      "empty": "Išsaugokite derinį kurdami naują dokumentą.",
       "example": "Pavyzdinį tekstą rodyti tik peržiūroje",
       "heading": "Skyriaus antraštė",
       "inUse": "Pirmiausia pašalinkite išsaugotą maketą, kuriame naudojamas šis elementas.",
-      "letterhead": "Firminis blankas",
       "letterheadName": "Firminio blanko pavadinimas",
       "letterheads": "Firminiai blankai",
       "library": "Dokumento maketas",
-      "manageDefault": "Tvarkyti organizacijos firminį blanką",
       "missing": "Stilius arba firminis blankas nebepasiekiamas. Pasirinkite kitą parinktį.",
       "none": "Be firminio blanko",
       "organizationDefault": "Naudoti kaip numatytąjį naujiems šios organizacijos dokumentams",
@@ -563,7 +560,6 @@
     "description": "Pakartotinai naudojamas dokumentų formatavimas šablonams ir naujiems dokumentams",
     "editor": {
       "bodyText": "Pagrindinis tekstas",
-      "createFromStella": "Kurti variantą pagal „stella Style“",
       "createTitle": "Kurti stilių rinkinį",
       "description": "Keiskite dokumento formatavimo sistemą ir prieš išsaugodami peržiūrėkite rezultatą.",
       "double": "Dvigubas",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Sąlygos",
     "configureFields": "Konfigūruoti laukus",
     "confirmDelete": "Šablonas bus ištrintas negrįžtamai.",
-    "copyCompanySpecification": "Kopijuoti įmonės rekvizitus",
-    "copyRegistryResult": "Kopijuoti registro rezultatą",
     "correctFormErrors": "Pirmiausia ištaisykite pažymėtus laukus.",
     "createDocument": "Sukurti dokumentą",
     "createDocumentAnyway": "Vis tiek sukurti",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Įveskite žymą ir paspauskite Enter",
     "tags": "Žymos",
     "templateDeleted": "Šablonas ištrintas",
+    "templateLoadFailed": "Nepavyko atidaryti šablono.",
     "templateName": "Šablono pavadinimas",
     "templateNamePlaceholder": "pvz. Darbo sutartis",
     "templateRenamed": "Šablonas pervadintas",
@@ -1037,13 +1032,10 @@
       "title": "Vertimas nepavyko"
     },
     "settings": {
-      "apiKeyLabel": "API raktas",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Išsaugotas raktas",
-      "description": "Sukonfigūruokite DeepL API raktą, kad galėtumėte versti dokumentus. Palaikomi tiek Free, tiek Pro raktai.",
+      "description": "Verčia dokumentus. Tinka ir Free, ir Pro raktai.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL vertimas"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Išsaugota kaip „{fileName}“",

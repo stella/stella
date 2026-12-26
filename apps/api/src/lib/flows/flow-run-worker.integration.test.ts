@@ -15,12 +15,14 @@ import { Panic, panic, Result, UnhandledException } from "better-result";
  */
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
   mock,
   setDefaultTimeout,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
@@ -85,6 +87,7 @@ import type { FlowStep, FlowTrigger } from "@/api/lib/flows/flow-types";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { startFlowRun } from "@/api/lib/flows/start-flow-run";
 import type { NotificationPing } from "@/api/lib/notifications/notifications";
+import * as flushModule from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
@@ -120,6 +123,10 @@ const testState = createTestState({ file: import.meta.path, config: env });
 beforeEach(() => {
   enqueueFlowStepMock.mockClear();
   generateTanStackTextForTaskMock.mockClear();
+});
+
+afterEach(() => {
+  mock.restore();
 });
 
 setDefaultTimeout(60_000);
@@ -790,11 +797,17 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           userId,
           userEmail: `${userId}@example.com`,
         });
+        // The rename flushes the search on the process's own connection, after
+        // the call returned; the test database is not behind it.
+        spyOn(flushModule, "flushEntitySearchRepairs").mockImplementation(
+          flushSearchRepairs,
+        );
         const result = await handleMcpToolCall({
           toolName: "save_task",
           args: { task_id: taskEntityId, status, name: "Reviewed task" },
           context: mcpContext,
         });
+        expect(flushedEntityIds).toContainEqual([taskEntityId]);
         expect(result.isError).not.toBe(true);
         expect(result.structuredContent).toEqual({
           taskId: taskEntityId,
@@ -1785,6 +1798,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           recordAuditEvent: async () => undefined,
           dependencies: {
             broadcastSessionEvent: () => undefined,
+            endRunsWithoutAccessSoon: () => undefined,
             broadcastWorkspaceResourceSetUpdated: () => undefined,
             closeSessionConnections: () => undefined,
             revokeWorkspaceSseAccess: async () => undefined,

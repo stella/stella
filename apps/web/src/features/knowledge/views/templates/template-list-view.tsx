@@ -1,13 +1,23 @@
 import type { DragEvent, ReactElement, ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { XIcon } from "@stll/ui/icons";
+import { SearchField } from "@stll/ui/search-field";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionToolbarShell,
+} from "@/components/collection-toolbar.pending";
 import type {
   KnowledgeActions,
   KnowledgeSource,
@@ -16,8 +26,10 @@ import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-sta
 import {
   TEMPLATE_DENSITY_OPTIONS,
   TEMPLATE_LIST_LAYOUT,
-  TEMPLATE_TOOLBAR_CLASS,
+  TEMPLATE_TOOLBAR_SLOT,
+  TemplateListHeading,
   TemplateListPending,
+  TemplateRowsPending,
 } from "@/features/knowledge/views/templates/template-list-shape";
 import type { TemplateListLayout } from "@/features/knowledge/views/templates/template-list-shape";
 import type {
@@ -25,7 +37,6 @@ import type {
   TemplateDensity,
   TemplateTagFilter,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { useFormatter } from "@/i18n/formatting-context";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { optionalArray } from "@/lib/arrays";
@@ -52,7 +63,7 @@ type TemplateListViewProps = {
   mobileFilters?: ((filter: TemplateTagFilter) => ReactNode) | undefined;
   /** Controls at the end of the list header. */
   toolbar?: ReactNode;
-  /** A tab after the list title, e.g. to switch to another catalogue. */
+  /** A way to another catalogue, before the toolbar's actions. */
   catalogueTab?: ReactNode;
   /** A note above the rows. */
   teaser?: ReactNode;
@@ -77,16 +88,35 @@ const TemplateListView = ({
   children,
 }: TemplateListViewProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const lang = useI18nStore(selectLang);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const {
     prefs: { templateDensity: density },
     setPrefs,
   } = usePresentationPrefs();
-  const { templates, selectedCategoryId } = source;
-  const { dropFile } = actions;
+  const {
+    status,
+    templates,
+    selectedCategoryId,
+    hasNextPage,
+    isFetchingNextPage,
+    hasFailedRead,
+  } = source;
+  const { clearCategory, dropFile, loadMore, retry } = actions;
+  const searchQuery = toSearchQuery(query);
+  const narrowed = searchQuery !== "" || tagFilter !== null;
+
+  // The search and the tags are matched here, so a narrowed list needs every
+  // template: only then is "nothing matches" true.
+  useExternalSyncEffect(() => {
+    // A page that failed waits for the reader to ask for it again.
+    if (narrowed && hasNextPage && !isFetchingNextPage && !hasFailedRead) {
+      loadMore();
+    }
+  }, [narrowed, hasNextPage, isFetchingNextPage, hasFailedRead, loadMore]);
 
   const changeDensity = (next: TemplateDensity) => {
     setPrefs(() => ({ templateDensity: next }));
@@ -121,17 +151,29 @@ const TemplateListView = ({
     dropFile(file);
   };
 
-  if (templates.length === 0 && !selectedCategoryId) {
+  if (status === "ready" && templates.length === 0 && !selectedCategoryId) {
     return emptyState ?? null;
   }
 
+  // The chosen tag stays among the tags while its templates are away.
   const allTags = [
-    ...new Set(templates.flatMap((template) => optionalArray(template.tags))),
+    ...new Set([
+      ...(tagFilter === null ? [] : [tagFilter]),
+      ...templates.flatMap((template) => optionalArray(template.tags)),
+    ]),
   ].toSorted(compareByLocale(lang));
 
-  const visibleTemplates = tagFilter
-    ? templates.filter((template) => template.tags?.includes(tagFilter))
-    : templates;
+  const visibleTemplates = filterBySearchQuery({
+    items: tagFilter
+      ? templates.filter((template) => template.tags?.includes(tagFilter))
+      : templates,
+    query,
+    fields: ({ name, whenToUse, tags }) => [
+      name,
+      whenToUse ?? "",
+      ...optionalArray(tags),
+    ],
+  });
 
   const filter: TemplateTagFilter = {
     tags: allTags,
@@ -157,49 +199,79 @@ const TemplateListView = ({
       {sidebar && <div className="hidden md:contents">{sidebar(filter)}</div>}
 
       <div className="flex min-h-0 flex-1 flex-col md:border-s">
-        <div className={TEMPLATE_TOOLBAR_CLASS}>
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-foreground text-sm font-semibold">
-              {t("knowledge.sections.templates.title")}
-            </h2>
-            <span className="text-muted-foreground text-sm tabular-nums">
-              {format.number(visibleTemplates.length)}
-            </span>
-            {tagFilter && (
-              <span className="bg-muted text-foreground flex items-center gap-1 rounded-full py-0.5 ps-2 pe-1 text-xs font-medium">
-                {tagFilter}
+        <TemplateListHeading />
+        <CollectionToolbarShell
+          create={
+            <>
+              {catalogueTab}
+              {toolbar}
+            </>
+          }
+          search={
+            <SearchField
+              ref={searchFieldRef}
+              aria-label={t("templates.searchTemplates")}
+              clearLabel={t("common.clearSearch")}
+              groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+              onValueChange={setQuery}
+              placeholder={t("templates.searchTemplates")}
+              size="sm"
+              value={query}
+            />
+          }
+          slot={TEMPLATE_TOOLBAR_SLOT}
+          view={
+            <>
+              <DensityToggle density={density} onChange={changeDensity} />
+              {tagFilter && (
                 <Button
-                  aria-label={t("common.remove")}
-                  className="group/plain"
+                  aria-label={`${t("common.remove")}: ${tagFilter}`}
+                  className="max-md:hidden"
                   onClick={() => setTagFilter(null)}
-                  tooltip={t("common.remove")}
-                  variant="plain"
+                  size="xs"
+                  variant="muted"
                 >
-                  <span className="text-muted-foreground group-hover/plain:text-foreground flex rounded-full p-0.5">
-                    <XIcon className="size-3" />
-                  </span>
+                  <TruncatedText className="max-w-40" dir="auto">
+                    {tagFilter}
+                  </TruncatedText>
+                  <XIcon />
                 </Button>
-              </span>
-            )}
-            {catalogueTab}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <DensityToggle density={density} onChange={changeDensity} />
-            {toolbar}
-          </div>
-        </div>
+              )}
+            </>
+          }
+        />
 
         {mobileFilters?.(filter)}
 
-        <div className="flex-1 overflow-y-auto">
+        <div
+          aria-busy={status === "loading"}
+          className="flex-1 overflow-y-auto"
+        >
           {teaser}
-          {visibleTemplates.length === 0 && (
-            <div className="flex items-center justify-center p-8">
-              <p className="text-muted-foreground text-sm">
-                {t("templates.noTemplates")}
-              </p>
-            </div>
+          {status === "loading" && (
+            <TemplateRowsPending density={density} hasCategory />
           )}
+          {status === "ready" &&
+            visibleTemplates.length === 0 &&
+            !hasNextPage && (
+              <CollectionEmpty
+                elsewhere={null}
+                filters={{
+                  active: tagFilter !== null || selectedCategoryId !== null,
+                  onClear: () => {
+                    setTagFilter(null);
+                    clearCategory?.();
+                  },
+                }}
+                layout="page"
+                noRecords={t("templates.noTemplates")}
+                search={{
+                  field: searchFieldRef,
+                  onClear: () => setQuery(""),
+                  query: searchQuery,
+                }}
+              />
+            )}
 
           <ul className="divide-y">
             {visibleTemplates.map((template) =>
@@ -207,13 +279,30 @@ const TemplateListView = ({
             )}
           </ul>
 
-          {source.hasNextPage && (
+          {(status === "error" || hasFailedRead) && (
+            <div className="flex flex-wrap items-center gap-2 border-t px-2 py-3 md:px-4">
+              <p className="text-muted-foreground text-sm" role="status">
+                {t("templates.loadFailed")}
+              </p>
+              {retry && (
+                <Button
+                  loading={isFetchingNextPage}
+                  onClick={retry}
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("common.retry")}
+                </Button>
+              )}
+            </div>
+          )}
+          {hasNextPage && !hasFailedRead && (
             <div className="border-t p-1">
               <Button
                 className="w-full"
-                disabled={source.isFetchingNextPage}
+                disabled={isFetchingNextPage}
                 disabledReason={t("common.loading")}
-                onClick={actions.loadMore}
+                onClick={loadMore}
                 size="sm"
                 variant="muted"
               >
@@ -277,12 +366,19 @@ const TemplateListSkeleton = ({
 
 /**
  * The template library as one view: a skeleton while the source loads, a
- * message when it fails, then the list.
+ * message when it fails, then the list. Once the list has shown it stays, its
+ * search, tag and category with it, and only its rows load or fail.
  */
 export const TemplateLibraryView = (props: TemplateListViewProps) => {
   const t = useTranslations();
+  const { status } = props.source;
+  const [hadShown, setHadShown] = useState(false);
+  const hasShown = hadShown || status === "ready";
+  if (hadShown !== hasShown) {
+    setHadShown(hasShown);
+  }
 
-  if (props.source.status === "loading") {
+  if (status === "loading" && !hasShown) {
     return (
       <TemplateListSkeleton
         // The library's toolbar is its create action, there when the member
@@ -296,7 +392,7 @@ export const TemplateLibraryView = (props: TemplateListViewProps) => {
       />
     );
   }
-  if (props.source.status === "error") {
+  if (status === "error" && !hasShown) {
     return (
       <KnowledgeStatusMessage>
         {t("templates.loadFailed")}

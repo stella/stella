@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { MEMBER_AI_REFUSAL_CODE } from "@stll/api-contract/refusal-constants";
 
 import { normalizeProviderRegion } from "@/api/lib/ai-config";
 import type {
@@ -37,13 +38,21 @@ export type OpenAICompatibleModelsResponse =
   | { status: "validated"; models: readonly OpenAICompatibleModel[] }
   | { status: "needs-validation"; models: readonly OpenAICompatibleModel[] };
 
-/** The masked key, absent for a provider configured without one. */
+/**
+ * The masked key and the id that tells whether it is still the same one,
+ * absent for a provider configured without a key.
+ */
 export const providerKeyResponse = (
   providerConfig: OrgAIProviderConfig,
-): { apiKeyMasked?: string } =>
+): { apiKeyMasked?: string; apiKeyId?: string } =>
   providerConfig.apiKey === undefined
     ? {}
-    : { apiKeyMasked: maskApiKey(providerConfig.apiKey) };
+    : {
+        apiKeyMasked: maskApiKey(providerConfig.apiKey),
+        ...(providerConfig.apiKeyId === undefined
+          ? {}
+          : { apiKeyId: providerConfig.apiKeyId }),
+      };
 
 /** A validated deployment as settings shows it. */
 type AzureFoundryDeploymentResponse = Pick<
@@ -82,7 +91,8 @@ const azureFoundryDeploymentsResponse = (
     : { status: "needs-validation" };
 };
 
-export const AI_CONFIG_UNREADABLE_ERROR_CODE = "ai_config_stored_unreadable";
+export const AI_CONFIG_UNREADABLE_ERROR_CODE =
+  MEMBER_AI_REFUSAL_CODE.settingsUnreadable;
 
 /**
  * The org has a stored AI config that cannot be decrypted. Every caller must
@@ -108,7 +118,7 @@ export const ownAIKeyRequiredError = () =>
   });
 
 export const AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE =
-  "ai_member_assignment_required";
+  MEMBER_AI_REFUSAL_CODE.seatRequired;
 
 export const memberAssignmentRequiredError = () =>
   new HandlerError({
@@ -230,6 +240,7 @@ export const decisionModelResponse = (
       return {
         provider: decision.provider,
         apiKeyMasked: maskApiKey(decision.apiKey),
+        apiKeyId: decision.apiKeyId,
         modelId: decision.modelId,
       };
     case "openai":
@@ -239,6 +250,7 @@ export const decisionModelResponse = (
           decision.apiKey === undefined
             ? undefined
             : maskApiKey(decision.apiKey),
+        apiKeyId: decision.apiKeyId,
         region: decision.region,
         modelId: decision.modelId,
       };

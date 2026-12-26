@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 import { useTranslations } from "use-intl";
 
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
@@ -16,7 +14,6 @@ import { punctuateCitation } from "@stll/citations/quoted-copy";
 import type { SelectionCitation } from "@stll/citations/quoted-copy";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { Temporal } from "@stll/time";
-import { Label } from "@stll/ui/label";
 import {
   Select,
   SelectItem,
@@ -87,7 +84,28 @@ const StyleExample = ({ style }: { style: CitationStyleName }) => (
   </bdi>
 );
 
+/** An invented source in the style in use, for under its select. */
+export const CitationStyleExample = ({
+  id,
+  style,
+}: {
+  id: string;
+  style: CitationStyleName;
+}) => {
+  const t = useTranslations();
+  return (
+    <p className="text-muted-foreground text-xs text-pretty" id={id}>
+      {t("settings.organization.citationStyle.example")}{" "}
+      <StyleExample style={style} />
+    </p>
+  );
+};
+
 type CitationStyleSelectProps = {
+  /** The `CitationStyleExample` that describes the select. */
+  exampleId: string;
+  /** The element that names the select. */
+  labelledBy: string;
   /** The style in use: the chosen one, else that of the jurisdiction. */
   style: CitationStyleName;
   choices: readonly OrganizationStyleChoice[];
@@ -100,65 +118,54 @@ type CitationStyleSelectProps = {
   disabledReason: string;
 };
 
-/** The organization's citation style, and an invented source cited in it. */
+/** The organization's citation style; each choice shows a source cited in it. */
 export const CitationStyleSelect = ({
   choices,
   disabled,
   disabledReason,
+  exampleId,
+  labelledBy,
   onChange,
   style,
 }: CitationStyleSelectProps) => {
   const t = useTranslations();
-  const id = useId();
-  const exampleId = useId();
   const items = choices.map(({ style: value }) => ({
     value,
     label: t(CITATION_STYLE_NAMES[value]),
   }));
   return (
-    <>
-      <Label className="sr-only" htmlFor={id}>
-        {t("settings.organization.citationStyle.title")}
-      </Label>
-      <Select
-        disabled={disabled}
-        items={items}
-        onValueChange={(value) => {
-          const next = choices.find((choice) => choice.style === value);
-          if (next !== undefined && next.style !== style) {
-            onChange(next.stored);
-          }
-        }}
-        value={style}
+    <Select
+      disabled={disabled}
+      items={items}
+      onValueChange={(value) => {
+        const next = choices.find((choice) => choice.style === value);
+        if (next !== undefined && next.style !== style) {
+          onChange(next.stored);
+        }
+      }}
+      value={style}
+    >
+      <SelectTrigger
+        aria-describedby={exampleId}
+        aria-labelledby={labelledBy}
+        className="w-full"
+        title={disabled ? disabledReason : undefined}
       >
-        <SelectTrigger
-          aria-describedby={exampleId}
-          className="w-full"
-          id={id}
-          title={disabled ? disabledReason : undefined}
-        >
-          {/* The name alone: the example of the style in use stands below. */}
-          <SelectValue>{t(CITATION_STYLE_NAMES[style])}</SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          {items.map(({ label, value }) => (
-            <SelectItem key={value} label={label} value={value}>
-              <span className="flex min-w-0 flex-col py-0.5">
-                <span>{label}</span>
-                <span className="text-muted-foreground text-xs text-pretty">
-                  <StyleExample style={value} />
-                </span>
+        {/* The name alone: the example of the style in use stands below. */}
+        <SelectValue>{t(CITATION_STYLE_NAMES[style])}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {items.map(({ label, value }) => (
+          <SelectItem key={value} label={label} value={value}>
+            <span className="flex min-w-0 flex-col py-0.5">
+              <span>{label}</span>
+              <span className="text-muted-foreground text-xs text-pretty">
+                <StyleExample style={value} />
               </span>
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
-      <p className="text-muted-foreground text-sm text-pretty" id={exampleId}>
-        {t("settings.organization.citationStyle.example")}{" "}
-        <span className="text-foreground">
-          <StyleExample style={style} />
-        </span>
-      </p>
-    </>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
   );
 };

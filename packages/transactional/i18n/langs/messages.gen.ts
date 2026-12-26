@@ -53,6 +53,7 @@ type Messages = {
     "announcement": "Announcement";
     "assignedBy": "Assigned by";
     "chat": "Chat";
+    "commentBy": "Comment by";
     "item": "Item";
     "matter": "Matter";
     "mentionedBy": "Mentioned by";
@@ -95,6 +96,7 @@ type Messages = {
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
+    "comment": "There is a new comment on a task";
     "flowRunAwaitingApproval": "A workflow is waiting for your approval";
     "flowRunCompleted": "A workflow finished";
     "flowRunFailed": "A workflow failed";

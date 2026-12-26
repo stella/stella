@@ -109,7 +109,8 @@ const { createPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync");
 const { assignUserStorage, releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { professionalUseKey } =
+  await import("@/lib/account/auth-query-keys.logic");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -272,7 +273,7 @@ const answerMemberSession = async (
   organizationId = SCOPE.organizationId,
 ) => {
   await act(async () => {
-    client.setQueryData(professionalUseOptions(SCOPE.userId).queryKey, {
+    client.setQueryData(professionalUseKey(SCOPE.userId), {
       status: "accepted",
       statementVersion: "2026-10",
       termsVersion: "2026-10",

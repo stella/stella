@@ -81,7 +81,7 @@ import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import {
-  CHAT_PINNED_TO_CLOUD,
+  pinnedToCloud,
   useChatKeyPrompt,
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
@@ -131,6 +131,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
+import {
+  templateStudioChatContext,
+  templateStudioThreadContext,
+} from "@/routes/knowledge/-components/template-studio-chat-context";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
 import {
@@ -245,6 +249,8 @@ const ResolvedTemplateStudioChat = (props: TemplateStudioChatProps) => {
   );
   const [pendingPresetSend, setPendingPresetSend] =
     useState<ScopedPresetSend | null>(null);
+  // Asked here, not in the keyed chat: a new chat is still the same page.
+  useChatKeyPrompt(useChatSendGate(pinnedToCloud()));
 
   // "New chat" rotates the server-side mapping to a fresh thread and
   // swaps the cached id; the key change remounts the inner surface
@@ -738,36 +744,22 @@ const TemplateStudioChatInner = ({
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
 
-  // No `handleActiveDocxEditToolCall` in the context: the transport
-  // never invokes it (the approve path below client-executes the tool),
-  // and `getActiveTemplate` already keys the cache as "active-template".
-  //
-  // `getEditApplyMode` is pinned to a literal "manual" -- never the
-  // user's composer-wide edit-mode preference -- because Template Studio
-  // has no entity-backed active file for the automatic `suggest_changes`
-  // apply to write a version against; `getChatTools` only keeps the
-  // client-executed queue variant (which this surface's suggestion stepper
-  // depends on) registered when `editApplyMode !== "auto"`. There is no
-  // edit-mode selector rendered on
-  // this surface (see `ChatComposerDock` below, no `endExtras`), so this
-  // is the only place that value is ever decided here.
-  const chatThreadContext = {
-    allowMissingThread: true,
-    getUserContext,
+  const threadContext = templateStudioThreadContext({
+    getActiveTemplate,
     getSendMode,
-    getActiveTemplate: () => getActiveTemplate(),
-    getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
-  };
+    getUserContext,
+  });
   const { data } = useSuspenseQuery(
     chatThreadOptions({
       activeOrganizationId,
       key: threadRef,
-      context: chatThreadContext,
+      context: threadContext,
     }),
   );
+  const getThreadRunTarget = useLatestCallback(() => data.runTarget);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
-    context: chatThreadContext,
+    context: templateStudioChatContext({ threadContext, getThreadRunTarget }),
     data,
     key: threadRef,
   });
@@ -779,11 +771,12 @@ const TemplateStudioChatInner = ({
     turnRef.current = turn;
   }, [chat]);
   // Its turns drive the template open in this page.
-  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
+  const sendGate = useChatSendGate(pinnedToCloud(data.runTarget));
 
   const {
     activitySession,
     error,
+    hasSentOrQueuedMessages,
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
@@ -833,9 +826,9 @@ const TemplateStudioChatInner = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
-  useChatKeyPrompt(sendGate);
 
   // Dispatch a scoped preset send queued by the rotate flow: this
   // instance mounts already bound to the fresh thread, so the send
@@ -1277,8 +1270,7 @@ const TemplateStudioChatInner = ({
   // ---- render -------------------------------------------------------------------
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasMessages = messages.length > 0;
-  const hasThreadContent = hasMessages || error !== undefined;
+  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   const lastMessageId = messages.at(-1)?.id ?? null;
   // Auto-open the thread panel as soon as the first message lands so users see
   // streaming without having to click the chevron. Adjust-state-during-render on
@@ -1581,7 +1573,7 @@ const TemplateStudioChatInner = ({
               mode: "edit",
             },
           ]}
-          onNewThread={hasMessages ? startNewThread : null}
+          onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
           queueWhileGenerating
           sendDisabledReason={editorReady ? undefined : "editor-loading"}
           skillChat={{
@@ -1597,12 +1589,12 @@ const TemplateStudioChatInner = ({
           }}
           skillsOrganizationId={activeOrganizationId}
           status={isGenerating ? "generating" : "idle"}
-          threadHasMessages={hasMessages}
+          threadHasMessages={hasSentOrQueuedMessages}
           dock={
             <ChatComposerDock
               data={data}
               models={null}
-              onNewThread={hasMessages ? startNewThread : null}
+              onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
               status="ready"
               threadRef={threadRef}
             />

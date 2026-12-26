@@ -4,22 +4,25 @@ import { eq, sql } from "drizzle-orm";
 import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import {
+  CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
+  chatRunPlaceOf,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import {
-  CHAT_RUN_MODE,
-  type ChatRunMode,
-} from "@stll/api-contract/chat-turn-request";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
@@ -28,14 +31,17 @@ import {
   type DesktopRunnerHarnessReport,
   type DesktopRunnerLinkedFolder,
 } from "@stll/api-contract/desktop-runner";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
+import { DAY_IN_MS } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import {
   chatMessages,
+  chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
   chatThreadShares,
@@ -44,7 +50,11 @@ import {
   organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -55,22 +65,33 @@ import {
   type ChatQueueDrainDependencies,
   createChatQueueDrainer,
 } from "@/api/handlers/chat/queue/chat-queue-drain";
-import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
+import {
+  enqueueChatMessageOnTx,
+  moveQueuedChatMessageOnTx,
+} from "@/api/handlers/chat/queue/chat-queue-store";
+import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import { status } from "@/api/http/status";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { answerChatQueueDoorbell } from "@/api/lib/chat/chat-queue-doorbell";
-import { storedChatRunTarget } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  storedChatRunTarget,
+} from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import {
   lockChatThreadForTurnOnTx,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  admitMemberMessageOnTx,
   holdChatQueueOnTx,
+  readActiveChatTurnStatusOnTx,
   releaseChatQueueOnTx,
+  releaseQueueForMessageOnTx,
   removeQueuedChatMessageOnTx,
+  resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -78,10 +99,12 @@ import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import {
   claimRunnerSession,
+  type MemberRunner,
   recordHarnessStatus,
   releaseRunnerSession,
 } from "@/api/lib/desktop-runner/store";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -92,9 +115,10 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
  * The queue sends a message as the member who queued it. One queued without
- * a target (the phone queues none) runs where its thread runs: on the
- * thread's computer, waiting for it while it is away, never on stella's own
- * models by default.
+ * a target (the phone names only the place it showed) runs where its thread
+ * runs, with the thread's settings of now: on the thread's computer, waiting
+ * for it while it is away, never on stella's own models by default. Once the
+ * thread moved, it runs in the place its member was shown, at Ask at most.
  */
 
 // The sender reads the queue and proves the member through the root pool, so
@@ -186,16 +210,14 @@ const enqueue = async (
     userId,
   }: { threadId: SafeId<"chatThread">; userId: SafeId<"user"> },
   runTarget: ChatRunTarget | undefined,
-  consult?: ChatConsultRequest,
-  runMode?: ChatRunMode,
+  said: Pick<QueuedChatSend, "consult" | "runMode" | "shownPlace"> = {},
 ) => {
   const id = createSafeId<"chatMessage">();
   const send: QueuedChatSend = {
     sendMode: CHAT_SEND_MODE.rawOverride,
     message: { id, role: "user", parts: [{ type: "text", content: "next" }] },
     ...(runTarget === undefined ? {} : { runTarget }),
-    ...(consult === undefined ? {} : { consult }),
-    ...(runMode === undefined ? {} : { runMode }),
+    ...said,
   };
   const queued = await db.transaction(
     async (tx) =>
@@ -210,6 +232,30 @@ const enqueue = async (
   );
   expect(queued.type).toBe("queued");
   return id;
+};
+
+/** Queues a message as the phone does: it names the place its thread showed. */
+const enqueueShown = async (
+  fixture: Parameters<typeof enqueue>[0],
+  shown: ChatRunTarget,
+) => await enqueue(fixture, undefined, { shownPlace: chatRunPlaceOf(shown) });
+
+const moveThread = async (
+  threadId: SafeId<"chatThread">,
+  target: ChatRunTarget,
+) => {
+  await db
+    .update(chatThreads)
+    .set(storedChatRunTarget(target))
+    .where(eq(chatThreads.id, threadId));
+};
+
+const storedTargetOf = async (threadId: SafeId<"chatThread">) => {
+  const stored = await db.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  return stored === undefined ? null : chatRunTargetOf(stored);
 };
 
 const ROUTED: LocalRunRoute = {
@@ -227,21 +273,43 @@ const ROUTED: LocalRunRoute = {
 };
 const NO_COMPUTER: LocalRunRoute = { type: "no_computer" };
 
+const readNoRunners: ChatQueueDrainDependencies["readMemberRunners"] =
+  async () => await Promise.resolve(Result.ok([]));
+
+/** A computer that reports `harnesses`. */
+const reporting = (
+  ...harnesses: DesktopRunnerHarnessReport[]
+): MemberRunner => ({
+  desktopId: Bun.randomUUIDv7(),
+  appVersion: "1.0.0",
+  connected: true,
+  lastSeenAt: new Date(clock.now()),
+  harnesses,
+  linkedFolders: [],
+  approvedFolderIds: [],
+});
+
 /**
- * A drainer whose send records the target the member named and where the server
- * placed the turn, and starts it, and whose member's computers answer `route`.
+ * A drainer whose send records the target its request names and where the server
+ * placed the turn, and starts it, and whose member's computers answer `route`
+ * and report `runners`.
  */
-const drainerWith = (route: LocalRunRoute) => {
+const drainerWith = (
+  route: LocalRunRoute,
+  runners: readonly MemberRunner[] = [],
+) => {
   const sent: { named: unknown; placed: unknown }[] = [];
   const routed: ChatLocalRunTarget[] = [];
   const dependencies: ChatQueueDrainDependencies = {
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
-        body: { forwardedProps: { runTarget?: unknown } };
+        body: { forwardedProps: { runTarget?: unknown; shownPlace?: unknown } };
         session: {
           serverStartedTurn?: { placement: { runTarget: unknown } };
         };
       }) => {
+        // The send route refuses a shown place its chat has left.
+        expect(context.body.forwardedProps.shownPlace).toBeUndefined();
         sent.push({
           named: context.body.forwardedProps.runTarget,
           placed: context.session.serverStartedTurn?.placement.runTarget,
@@ -253,6 +321,7 @@ const drainerWith = (route: LocalRunRoute) => {
       routed.push(target);
       return await Promise.resolve(Result.ok(route));
     },
+    readMemberRunners: async () => await Promise.resolve(Result.ok(runners)),
     signal: new AbortController().signal,
   };
   return { drainer: createChatQueueDrainer(dependencies), routed, sent };
@@ -265,6 +334,161 @@ const holdOf = async (threadId: SafeId<"chatThread">) =>
       .from(chatQueueHolds)
       .where(eq(chatQueueHolds.threadId, threadId))
   ).at(0)?.reason;
+
+const holdRowOf = async (threadId: SafeId<"chatThread">) =>
+  (
+    await db
+      .select({
+        reason: chatQueueHolds.reason,
+        refusalCode: chatQueueHolds.refusalCode,
+        queuedMessageId: chatQueueHolds.queuedMessageId,
+      })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+  ).at(0);
+
+/** The hold of a queue whose first message waited out its time. */
+const expiredHoldOf = (queuedMessageId: SafeId<"chatMessage">) => ({
+  reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+  refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+  queuedMessageId,
+});
+
+/** Move everything the thread's queue stored `days` into the past. */
+const daysPass = async (threadId: SafeId<"chatThread">, days: number) => {
+  const by = sql`make_interval(secs => ${(days * DAY_IN_MS) / 1000})`;
+  await db
+    .update(chatQueuedMessages)
+    .set({
+      createdAt: sql`${chatQueuedMessages.createdAt} - ${by}`,
+      computerWaitStartedAt: sql`${chatQueuedMessages.computerWaitStartedAt} - ${by}`,
+      computerWaitEndedAt: sql`${chatQueuedMessages.computerWaitEndedAt} - ${by}`,
+    })
+    .where(eq(chatQueuedMessages.threadId, threadId));
+  await db
+    .update(chatQueueHolds)
+    .set({ createdAt: sql`${chatQueueHolds.createdAt} - ${by}` })
+    .where(eq(chatQueueHolds.threadId, threadId));
+};
+
+const WAIT_DAYS = CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS / DAY_IN_MS;
+
+/** Every queued message of the thread, first to last, and its wait's state. */
+const waitsOf = async (threadId: SafeId<"chatThread">) =>
+  await db
+    .select({
+      id: chatQueuedMessages.id,
+      open: sql<boolean>`${chatQueuedMessages.computerWaitStartedAt} IS NOT NULL AND ${chatQueuedMessages.computerWaitEndedAt} IS NULL`,
+    })
+    .from(chatQueuedMessages)
+    .where(eq(chatQueuedMessages.threadId, threadId))
+    .orderBy(chatQueuedMessages.position);
+
+/** The member's Resume, or Send now of one message. */
+const memberSends = async (
+  { threadId, userId }: Pick<Fixture, "threadId" | "userId">,
+  messageId?: SafeId<"chatMessage">,
+) => {
+  await withAggregateTransaction(db, async (tx) => {
+    await lockChatThreadForTurnOnTx({ threadId, tx });
+    if (messageId === undefined) {
+      expect(await resumeChatQueueOnTx({ threadId, tx, userId })).toBe(
+        "resumed",
+      );
+      return;
+    }
+    await releaseQueueForMessageOnTx({ messageId, threadId, tx });
+  });
+};
+
+type Fixture = Awaited<ReturnType<typeof seedThread>>;
+
+/** The ways a message joins the queue: sent while no computer can take it,
+ *  or queued by the member. */
+const JOINING_ROUTES = ["sent", "queued"] as const;
+
+/** What a send says of where it goes. */
+type SaidPlace = Pick<QueuedChatSend, "runTarget" | "shownPlace">;
+const NAMES_CODEX: SaidPlace = { runTarget: CODEX };
+
+const storeSend = async (
+  { organizationId, threadId, userId }: Fixture,
+  route: (typeof JOINING_ROUTES)[number],
+  id = createSafeId<"chatMessage">(),
+  said: SaidPlace = NAMES_CODEX,
+) => ({
+  id,
+  stored: await storeQueuedSend({
+    ...(route === "sent"
+      ? {
+          heldSend: {
+            place: chatRunPlaceOf(CODEX),
+            threadSettings: {
+              adoption: null,
+              matters: { type: "created" },
+              runTarget: { requested: said.runTarget, resumed: false },
+            },
+          },
+        }
+      : {}),
+    organizationId,
+    recordAuditEvent: async () => undefined,
+    safeDb: createSafeDb(markRlsDatabase(db), [], organizationId, userId),
+    send: {
+      sendMode: CHAT_SEND_MODE.rawOverride,
+      ...said,
+      message: {
+        id,
+        role: "user",
+        parts: [{ type: "text", content: "Run later" }],
+      },
+    },
+    threadId,
+    uploadedFiles: [],
+    userId,
+    workspaceId: null,
+  }),
+});
+
+/** What a send does with a message while no computer can take it. */
+const holdSend = async (fixture: Fixture, id?: SafeId<"chatMessage">) =>
+  await storeSend(fixture, "sent", id);
+
+/** Start a turn for a message the member sent, as its acceptance does. */
+const startTurn = async ({ organizationId, threadId, userId }: Fixture) =>
+  await withAggregateTransaction(db, async (tx) => {
+    await lockChatThreadForTurnOnTx({ threadId, tx });
+    if ((await readActiveChatTurnStatusOnTx({ threadId, tx })) !== undefined) {
+      return "turn-running" as const;
+    }
+    const messageId = createSafeId<"chatMessage">();
+    const admission = await admitMemberMessageOnTx({ messageId, threadId, tx });
+    if (admission !== "admitted") {
+      return admission;
+    }
+    await tx.insert(chatMessages).values({
+      content: toPersistedChatMessageContentV3({
+        data: [{ content: "now", type: "text" }],
+      }),
+      id: messageId,
+      role: "user",
+      threadId,
+      userId,
+      workspaceId: null,
+    });
+    await tx.insert(chatTurns).values({
+      executionId: Bun.randomUUIDv7(),
+      id: createSafeId<"chatTurn">(),
+      leaseExpiresAt: sql`now() + interval '1 minute'`,
+      organizationId,
+      status: "running",
+      threadId,
+      userId,
+      userMessageId: messageId,
+      workspaceId: null,
+    });
+    return admission;
+  });
 
 const READY_CODEX: DesktopRunnerHarnessReport = {
   id: "codex",
@@ -308,20 +532,38 @@ const dbTime = async (offsetMs = 0): Promise<Date> => {
  * `takeQueuedChatMessageOnTx` acceptance, so concurrent drains serialize on
  * the thread lock and deliver each queued message at most once.
  */
-const realDrainer = (now: () => Date) => {
+const realDrainer = (
+  now: () => Date,
+  {
+    refuse = () => undefined,
+    sent = [],
+  }: {
+    refuse?: () => unknown;
+    /** Where sends are recorded; drainers that share it share its order. */
+    sent?: SafeId<"chatMessage">[];
+  } = {},
+) => {
   const control = createDesktopRunnerControl({
     db,
     doorbell: createLocalDoorbell(),
     now,
     requestFolderDiff: async () => await Promise.resolve(null),
   });
-  const sent: SafeId<"chatMessage">[] = [];
   const sentSenders: SafeId<"user">[] = [];
+  const sentCommandIds: (string | undefined)[] = [];
   let routeCalls = 0;
+  const contexts: { attachments: unknown; contextMatterIds: unknown }[] = [];
   const dependencies: ChatQueueDrainDependencies = {
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
-        body: { threadId: SafeId<"chatThread"> };
+        body: {
+          threadId: SafeId<"chatThread">;
+          forwardedProps: {
+            contextMatterIds?: unknown;
+            message: { parts: unknown };
+          };
+        };
+        headers?: Record<string, string | undefined>;
         user: { id: SafeId<"user"> };
         session: {
           serverStartedTurn?: {
@@ -334,6 +576,10 @@ const realDrainer = (now: () => Date) => {
         const queued = context.session.serverStartedTurn;
         if (queued?.type !== "queue") {
           return new Response(null);
+        }
+        const refused = refuse();
+        if (refused !== undefined) {
+          return refused;
         }
         const taken = await withAggregateTransaction(db, async (tx) => {
           if (
@@ -355,7 +601,12 @@ const realDrainer = (now: () => Date) => {
           return status(409, { code: CHAT_QUEUE_ERROR_CODE.notDue });
         }
         sent.push(queued.queuedMessageId);
+        contexts.push({
+          attachments: context.body.forwardedProps.message.parts,
+          contextMatterIds: context.body.forwardedProps.contextMatterIds,
+        });
         sentSenders.push(context.user.id);
+        sentCommandIds.push(context.headers?.[CHAT_COMMAND_ID_HEADER]);
         return new Response(null);
       },
     ),
@@ -363,12 +614,16 @@ const realDrainer = (now: () => Date) => {
       routeCalls += 1;
       return await routeLocalRun({ control, owner, target });
     },
+    readMemberRunners: async (owner) =>
+      await control.readMemberRunners({ owner }),
     signal: new AbortController().signal,
   };
   return {
+    contexts,
     drainer: createChatQueueDrainer(dependencies),
     routeCalls: () => routeCalls,
     sent,
+    sentCommandIds,
     sentSenders,
   };
 };
@@ -524,6 +779,7 @@ if (!databaseUrl || !enabled) {
             routed.push(target);
             return await Promise.resolve(Result.ok(ROUTED));
           },
+          readMemberRunners: readNoRunners,
           signal: new AbortController().signal,
         });
 
@@ -539,6 +795,176 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    test.each<{ runsOn: ChatRunTarget; lowered: ChatRunTarget }>([
+      { runsOn: { ...CODEX, approvals: "full_auto" }, lowered: CODEX },
+      {
+        runsOn: chatCloudRunTarget("full_auto"),
+        lowered: chatCloudRunTarget("ask"),
+      },
+    ])(
+      "a message shown its thread's place runs at the level the thread was lowered to meanwhile ($runsOn.kind)",
+      async ({ lowered, runsOn }) => {
+        const fixture = await seedThread(runsOn);
+        try {
+          await enqueueShown(fixture, runsOn);
+          await moveThread(fixture.threadId, lowered);
+          const { drainer, sent } = drainerWith(ROUTED);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([{ named: undefined, placed: lowered }]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(lowered);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test("a message shown its thread's place runs within the limit the organization lowered meanwhile", async () => {
+      const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const fixture = await seedThread(picked);
+      try {
+        await enqueueShown(fixture, picked);
+        await db
+          .update(organizationSettings)
+          .set({ localRunMaxApprovalMode: "ask" })
+          .where(
+            eq(organizationSettings.organizationId, fixture.organizationId),
+          );
+        const { drainer, sent } = drainerWith(ROUTED);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+        expect(await storedTargetOf(fixture.threadId)).toEqual(picked);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test.each<{
+      shown: ChatRunTarget;
+      movedTo: ChatRunTarget;
+      placed: ChatRunTarget;
+    }>([
+      {
+        shown: { ...CODEX, approvals: "full_auto" },
+        movedTo: chatCloudRunTarget("full_auto"),
+        placed: CODEX,
+      },
+      {
+        shown: chatCloudRunTarget("full_auto"),
+        movedTo: { ...CODEX, approvals: "full_auto" },
+        placed: chatCloudRunTarget("ask"),
+      },
+      {
+        shown: CHAT_CLOUD_RUN_TARGET,
+        movedTo: { ...CODEX, approvals: "plan" },
+        placed: chatCloudRunTarget("plan"),
+      },
+    ])(
+      "a message runs where it was shown ($shown.kind) at $placed.approvals once its thread moved, which keeps its own",
+      async ({ movedTo, placed, shown }) => {
+        const fixture = await seedThread(shown);
+        try {
+          await enqueueShown(fixture, shown);
+          await moveThread(fixture.threadId, movedTo);
+          const { drainer, routed, sent } = drainerWith(ROUTED, [
+            reporting(READY_CODEX),
+          ]);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(routed).toEqual(placed.kind === "local" ? [placed] : []);
+          expect(sent).toEqual([{ named: undefined, placed }]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(movedTo);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test.each<{
+      name: string;
+      movedTo: ChatRunTarget;
+      reported: DesktopRunnerHarnessReport;
+      agents: "on" | "off";
+      refusalCode: string;
+    }>([
+      {
+        name: "is signed out",
+        movedTo: CHAT_CLOUD_RUN_TARGET,
+        reported: { id: "codex", state: "needs_login", version: "0.50.0" },
+        agents: "on",
+        refusalCode: AI_FAILURE_CODES.local_runner_needs_login,
+      },
+      {
+        name: "runs at no level the chat allows",
+        movedTo: chatCloudRunTarget("plan"),
+        reported: READY_CODEX,
+        agents: "on",
+        refusalCode: AI_FAILURE_CODES.local_runner_approvals_unavailable,
+      },
+      {
+        name: "is turned off",
+        movedTo: chatCloudRunTarget("plan"),
+        reported: READY_CODEX,
+        agents: "off",
+        refusalCode: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+      },
+    ])(
+      "a message shown an agent that $name is held with that reason, not as computer-away",
+      async ({ agents, movedTo, refusalCode, reported }) => {
+        const fixture = await seedThread(CODEX, "full_auto", agents);
+        try {
+          await enqueueShown(fixture, CODEX);
+          await moveThread(fixture.threadId, movedTo);
+          const { drainer, sent } = drainerWith(ROUTED, [reporting(reported)]);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([]);
+          expect(
+            await db
+              .select({
+                reason: chatQueueHolds.reason,
+                refusalCode: chatQueueHolds.refusalCode,
+              })
+              .from(chatQueueHolds)
+              .where(eq(chatQueueHolds.threadId, fixture.threadId)),
+          ).toEqual([
+            { reason: CHAT_QUEUE_HOLD_REASON.sendRefused, refusalCode },
+          ]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(movedTo);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test("a message shown an agent no computer reports waits for one, off its thread's place", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueueShown(fixture, CODEX);
+        await moveThread(fixture.threadId, CHAT_CLOUD_RUN_TARGET);
+        const away = drainerWith(NO_COMPUTER);
+
+        await away.drainer.drain(fixture.threadId);
+
+        expect(away.sent).toEqual([]);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        const back = drainerWith(ROUTED, [reporting(READY_CODEX)]);
+        await back.drainer.drain(fixture.threadId);
+        expect(back.sent).toEqual([{ named: undefined, placed: CODEX }]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
     test("a message queued for stella runs there on a thread that runs on a computer", async () => {
       const fixture = await seedThread(CODEX);
       try {
@@ -549,7 +975,7 @@ if (!databaseUrl || !enabled) {
 
         expect(routed).toEqual([]);
         expect(sent).toEqual([
-          { named: CHAT_CLOUD_RUN_TARGET, placed: CHAT_CLOUD_RUN_TARGET },
+          { named: undefined, placed: CHAT_CLOUD_RUN_TARGET },
         ]);
       } finally {
         await fixture.cleanUp();
@@ -560,14 +986,16 @@ if (!databaseUrl || !enabled) {
       const fixture = await seedThread({ ...CODEX, approvals: "full_auto" });
       try {
         await enqueue(fixture, undefined, {
-          workers: [
-            {
-              kind: "local",
-              harness: "claude-code",
-              modelId: "claude-sonnet-4-6",
-            },
-            { kind: "local", harness: CODEX.harness, modelId: CODEX.model },
-          ],
+          consult: {
+            workers: [
+              {
+                kind: "local",
+                harness: "claude-code",
+                modelId: "claude-sonnet-4-6",
+              },
+              { kind: "local", harness: CODEX.harness, modelId: CODEX.model },
+            ],
+          },
         });
         const { drainer, routed, sent } = drainerWith(NO_COMPUTER);
 
@@ -934,6 +1362,7 @@ if (!databaseUrl || !enabled) {
           );
         }),
         routeLocalRun: async () => await Promise.resolve(Result.ok(ROUTED)),
+        readMemberRunners: readNoRunners,
         signal: new AbortController().signal,
       });
       const stopBell = answerChatQueueDoorbell((threadId) => {
@@ -1011,6 +1440,7 @@ if (!databaseUrl || !enabled) {
           },
         ),
         routeLocalRun: async () => await Promise.resolve(Result.ok(ROUTED)),
+        readMemberRunners: readNoRunners,
         signal: new AbortController().signal,
       });
       const stopBell = answerChatQueueDoorbell((threadId) => {
@@ -1033,12 +1463,9 @@ if (!databaseUrl || !enabled) {
     test("named local runTarget with runMode agent stays local and waits, while runMode agent with no runTarget runs on stella", async () => {
       const fixture = await seedThread(CODEX);
       try {
-        const namedLocalId = await enqueue(
-          fixture,
-          CODEX,
-          undefined,
-          CHAT_RUN_MODE.agent,
-        );
+        const namedLocalId = await enqueue(fixture, CODEX, {
+          runMode: CHAT_RUN_MODE.agent,
+        });
         await withAggregateTransaction(
           db,
           async (tx) =>
@@ -1065,7 +1492,7 @@ if (!databaseUrl || !enabled) {
             tx,
           });
         });
-        await enqueue(fixture, undefined, undefined, CHAT_RUN_MODE.agent);
+        await enqueue(fixture, undefined, { runMode: CHAT_RUN_MODE.agent });
         await withAggregateTransaction(
           db,
           async (tx) =>
@@ -1535,6 +1962,605 @@ if (!databaseUrl || !enabled) {
         ),
         { numRuns: 25 },
       );
+    });
+
+    test("a message waits three days in all, across a send that failed and a computer that left again", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const id = await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const answers: unknown[] = [];
+        const { drainer, sent } = realDrainer(() => now, {
+          refuse: () => answers.shift(),
+        });
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, WAIT_DAYS + 1);
+        await drainer.sweepComputerAway();
+        expect(await holdRowOf(fixture.threadId)).toEqual(expiredHoldOf(id));
+
+        // The member resumes on day 4 and waits another day.
+        await memberSends(fixture);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+        await daysPass(fixture.threadId, 1);
+
+        // The computer connects, the send meets an outage, the computer leaves.
+        const runner = await connectRunner({
+          ...fixture,
+          harnesses: [READY_CODEX],
+          now,
+        });
+        answers.push(status(503, { code: "service_unavailable" }));
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+        await releaseRunnerSession(db, runner);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        await daysPass(fixture.threadId, WAIT_DAYS - 1.1);
+        await drainer.sweepComputerAway();
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+        await daysPass(fixture.threadId, 0.2);
+        await drainer.sweepComputerAway();
+        expect(await holdRowOf(fixture.threadId)).toEqual(expiredHoldOf(id));
+        expect(sent).toEqual([]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test.each<{
+      name: string;
+      said: SaidPlace;
+      movedTo: ChatRunTarget | null;
+    }>([
+      {
+        name: "names its place",
+        said: { runTarget: CODEX, shownPlace: chatRunPlaceOf(CODEX) },
+        movedTo: null,
+      },
+      {
+        name: "was shown its place",
+        said: { shownPlace: chatRunPlaceOf(CODEX) },
+        movedTo: null,
+      },
+      {
+        name: "was shown its place, which its chat left meanwhile",
+        said: { shownPlace: chatRunPlaceOf(CODEX) },
+        movedTo: CHAT_CLOUD_RUN_TARGET,
+      },
+    ])(
+      "a new chat's first message that $name goes only on a click once it waited more than three days",
+      async ({ movedTo, said }) => {
+        const fixture = await seedThread(CODEX);
+        try {
+          const { id, stored } = await storeSend(
+            fixture,
+            "sent",
+            undefined,
+            said,
+          );
+          expect(stored.isOk()).toBe(true);
+          expect(await holdOf(fixture.threadId)).toBe(
+            CHAT_QUEUE_HOLD_REASON.computerAway,
+          );
+          if (movedTo !== null) {
+            await moveThread(fixture.threadId, movedTo);
+          }
+          await daysPass(fixture.threadId, WAIT_DAYS + 0.1);
+          const now = await dbTime();
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          const { drainer, routeCalls, sent } = realDrainer(() => now);
+
+          await drainer.drain(fixture.threadId);
+          await drainer.sweepComputerAway();
+          expect(sent).toEqual([]);
+          expect(await holdRowOf(fixture.threadId)).toEqual(expiredHoldOf(id));
+
+          await memberSends(fixture, id);
+          await drainer.drain(fixture.threadId);
+          expect(sent).toEqual([id]);
+          // It went to the computer, wherever its chat runs by now.
+          expect(routeCalls()).toBe(1);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test("Send now on an expired message waits another three days while the computer is away", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const id = await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const { drainer } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, WAIT_DAYS + 1);
+        await drainer.sweepComputerAway();
+
+        await memberSends(fixture, id);
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, WAIT_DAYS - 0.1);
+        await drainer.sweepComputerAway();
+
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a pause and a resume after day 3 start the three days again", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const { drainer } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, 2);
+        await withAggregateTransaction(db, async (tx) => {
+          await holdChatQueueOnTx({
+            hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await daysPass(fixture.threadId, 2);
+        await memberSends(fixture);
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, WAIT_DAYS - 0.1);
+        await drainer.sweepComputerAway();
+
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("days behind a pause are no wait for the computer", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, undefined);
+        await withAggregateTransaction(db, async (tx) => {
+          await holdChatQueueOnTx({
+            hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await daysPass(fixture.threadId, WAIT_DAYS + 2);
+        await withAggregateTransaction(db, async (tx) => {
+          await releaseChatQueueOnTx({ threadId: fixture.threadId, tx });
+        });
+        const now = await dbTime();
+        const { drainer } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await drainer.sweepComputerAway();
+
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("an expired message stays when the one moved ahead of it is sent, and when a message the member sent releases the hold", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const expired = await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const { drainer, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await daysPass(fixture.threadId, WAIT_DAYS + 1);
+        await drainer.sweepComputerAway();
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+
+        const other = await enqueue(fixture, undefined);
+        await withAggregateTransaction(db, async (tx) => {
+          await lockChatThreadForTurnOnTx({ threadId: fixture.threadId, tx });
+          await moveQueuedChatMessageOnTx({
+            beforeId: expired,
+            id: other,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await drainer.drain(fixture.threadId);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toEqual([other]);
+        expect(await holdRowOf(fixture.threadId)).toEqual(
+          expiredHoldOf(expired),
+        );
+
+        await withAggregateTransaction(db, async (tx) => {
+          await lockChatThreadForTurnOnTx({ threadId: fixture.threadId, tx });
+          await admitMemberMessageOnTx({
+            messageId: createSafeId<"chatMessage">(),
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+        await drainer.sweep();
+        expect(sent).toEqual([other]);
+        expect(await holdRowOf(fixture.threadId)).toEqual(
+          expiredHoldOf(expired),
+        );
+
+        // Only the member's click lets it go.
+        await memberSends(fixture);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toEqual([other, expired]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test.each(JOINING_ROUTES)(
+      "messages %s behind an expired one go out in order without it",
+      async (route) => {
+        const fixture = await seedThread(CODEX);
+        try {
+          const expired = await enqueue(fixture, undefined);
+          const now = await dbTime();
+          const { drainer, sent } = realDrainer(() => now);
+          await drainer.drain(fixture.threadId);
+          await daysPass(fixture.threadId, 2);
+          const waiting = await enqueue(fixture, undefined);
+          await daysPass(fixture.threadId, WAIT_DAYS - 1);
+          await drainer.sweepComputerAway();
+          expect(await holdOf(fixture.threadId)).toBe(
+            CHAT_QUEUE_HOLD_REASON.computerAway,
+          );
+          const last = await storeSend(fixture, route);
+          expect(last.stored.isOk()).toBe(true);
+
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          expect(await readComputerAwayThreadsOfSender(fixture)).toEqual([
+            fixture.threadId,
+          ]);
+          await drainer.drain(fixture.threadId);
+          await drainer.drain(fixture.threadId);
+          await drainer.drain(fixture.threadId);
+          expect(sent).toEqual([waiting, last.id]);
+          expect(await holdRowOf(fixture.threadId)).toEqual(
+            expiredHoldOf(expired),
+          );
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test.each(JOINING_ROUTES)(
+      "a message %s while an expired one is being held goes out, whichever commits first",
+      async (route) => {
+        for (let round = 0; round < 5; round += 1) {
+          const fixture = await seedThread(CODEX);
+          try {
+            const expired = await enqueue(fixture, undefined);
+            const now = await dbTime();
+            const { drainer, sent } = realDrainer(() => now);
+            await drainer.drain(fixture.threadId);
+            await daysPass(fixture.threadId, WAIT_DAYS + 1);
+
+            const [joined] = await Promise.all([
+              storeSend(fixture, route),
+              drainer.drain(fixture.threadId),
+            ]);
+            expect(joined.stored.isOk()).toBe(true);
+            await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+            await drainer.drain(fixture.threadId);
+            await drainer.drain(fixture.threadId);
+
+            expect(sent).toEqual([joined.id]);
+            expect(await holdRowOf(fixture.threadId)).toEqual(
+              expiredHoldOf(expired),
+            );
+          } finally {
+            await fixture.cleanUp();
+          }
+        }
+      },
+    );
+
+    test("a resume while the expired message is being held lets it go, whichever commits first", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const fixture = await seedThread(CODEX);
+        try {
+          const expired = await enqueue(fixture, undefined);
+          const now = await dbTime();
+          const { drainer, sent } = realDrainer(() => now);
+          await drainer.drain(fixture.threadId);
+          await daysPass(fixture.threadId, WAIT_DAYS + 1);
+
+          await Promise.all([
+            memberSends(fixture),
+            drainer.drain(fixture.threadId),
+          ]);
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([expired]);
+        } finally {
+          await fixture.cleanUp();
+        }
+      }
+    });
+
+    test("the holds and pauses an older server writes are taken, and their wait counts from the hold", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const id = await enqueue(fixture, undefined);
+        const { organizationId, threadId, userId } = fixture;
+        await db.execute(sql`
+          INSERT INTO chat_queue_holds (thread_id, organization_id, user_id, reason)
+          VALUES (${threadId}, ${organizationId}, ${userId}, 'computer-away')
+        `);
+        await daysPass(threadId, 2);
+        const now = await dbTime();
+        const { drainer } = realDrainer(() => now);
+        await drainer.sweepComputerAway();
+        expect(await waitsOf(threadId)).toEqual([{ id, open: true }]);
+
+        // Its Pause turns the hold over and knows nothing of the wait.
+        await db.execute(sql`
+          UPDATE chat_queue_holds SET reason = 'member', created_at = now()
+          WHERE thread_id = ${threadId}
+        `);
+        expect(await holdOf(threadId)).toBe(CHAT_QUEUE_HOLD_REASON.member);
+        // Its Resume removes the hold: when that wait stopped is unknown, so
+        // the next one counts from its own hold.
+        await db.execute(
+          sql`DELETE FROM chat_queue_holds WHERE thread_id = ${threadId}`,
+        );
+        await drainer.drain(threadId);
+        await daysPass(threadId, WAIT_DAYS - 0.1);
+        await drainer.sweepComputerAway();
+        expect(await holdOf(threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+        await daysPass(threadId, 0.2);
+        await drainer.sweepComputerAway();
+        expect(await holdRowOf(threadId)).toEqual(expiredHoldOf(id));
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a send held while its computer connects goes out once, whichever commits first", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const fixture = await seedThread(CODEX);
+        const now = await dbTime();
+        const first = realDrainer(() => now);
+        const second = realDrainer(() => now);
+        const drains: Promise<void>[] = [];
+        const stopBell = answerChatQueueDoorbell((threadId) => {
+          drains.push(first.drainer.drain(threadId));
+        });
+        try {
+          const [held] = await Promise.all([
+            holdSend(fixture),
+            (async () => {
+              await connectRunner({
+                ...fixture,
+                harnesses: [READY_CODEX],
+                now,
+              });
+              await second.drainer.drain(fixture.threadId);
+            })(),
+          ]);
+          expect(held.stored.isOk()).toBe(true);
+          await Promise.all(drains);
+          expect([...first.sent, ...second.sent]).toEqual([held.id]);
+          expect(await waitsOf(fixture.threadId)).toEqual([]);
+          expect(await holdOf(fixture.threadId)).toBeUndefined();
+        } finally {
+          stopBell();
+          await Promise.all(drains);
+          await fixture.cleanUp();
+        }
+      }
+    });
+
+    test("sends held from two tabs at once wait in one queue under one hold, and one message sent twice waits once", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const sameId = createSafeId<"chatMessage">();
+        const held = await Promise.all([
+          holdSend(fixture),
+          holdSend(fixture),
+          holdSend(fixture, sameId),
+          holdSend(fixture, sameId),
+        ]);
+        expect(held.every(({ stored }) => stored.isOk())).toBe(true);
+        const waits = await waitsOf(fixture.threadId);
+        expect(waits.map(({ id }) => id).toSorted()).toEqual(
+          [...new Set(held.map(({ id }) => id))].toSorted(),
+        );
+        expect(waits.every(({ open }) => open)).toBe(true);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+        const now = await dbTime();
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        const sent: SafeId<"chatMessage">[] = [];
+        const first = realDrainer(() => now, { sent });
+        const second = realDrainer(() => now, { sent });
+        for (const _message of waits) {
+          await Promise.all([
+            first.drainer.drain(fixture.threadId),
+            second.drainer.drain(fixture.threadId),
+          ]);
+        }
+        expect(sent).toEqual(waits.map(({ id }) => id));
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message sent while an interrupted turn holds the queue goes out with it, in order, once the computer connects", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const waiting = await enqueue(fixture, undefined);
+        await db.insert(chatQueueHolds).values({
+          threadId: fixture.threadId,
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+          reason: CHAT_QUEUE_HOLD_REASON.turnInterrupted,
+        });
+        const held = await holdSend(fixture);
+        expect(held.stored.isOk()).toBe(true);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        const now = await dbTime();
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        const { drainer, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toEqual([waiting, held.id]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a send held while a turn starts is refused behind it or waits without a running wait", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const fixture = await seedThread(CODEX);
+        try {
+          const [held, turn] = await Promise.all([
+            holdSend(fixture),
+            startTurn(fixture),
+          ]);
+          expect(turn).toBe("admitted");
+          expect(await waitsOf(fixture.threadId)).toEqual(
+            held.stored.isOk() ? [{ id: held.id, open: false }] : [],
+          );
+          if (held.stored.isErr()) {
+            expect(held.stored.error).toMatchObject({
+              code: CHAT_SEND_QUEUES_INSTEAD_CODE.turnRunning,
+            });
+          }
+          expect(await holdOf(fixture.threadId)).toBeUndefined();
+          const now = await dbTime();
+          const { drainer, sent } = realDrainer(() => now);
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          await drainer.drain(fixture.threadId);
+          expect(sent).toEqual([]);
+        } finally {
+          await fixture.cleanUp();
+        }
+      }
+    });
+
+    test("a message that waited is sent with its files and matters", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const id = createSafeId<"chatMessage">();
+        const parts = [
+          { type: "text" as const, content: "Compare the attached lease" },
+          createChatAttachmentPart({
+            filename: "lease.pdf",
+            mimeType: PDF_MIME_TYPE,
+            url: toUserFileUrl(createSafeId<"userFile">()),
+          }),
+        ];
+        const contextMatterIds = [createSafeId<"workspace">()];
+        await db.transaction(
+          async (tx) =>
+            await enqueueChatMessageOnTx({
+              id,
+              send: {
+                sendMode: CHAT_SEND_MODE.rawOverride,
+                runTarget: CODEX,
+                contextMatterIds,
+                message: { id, role: "user", parts },
+              },
+              senderUserId: fixture.userId,
+              threadId: fixture.threadId,
+              tx,
+              uploadedFileIds: [],
+            }),
+        );
+        const now = await dbTime();
+        const { contexts, drainer, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([id]);
+        expect(contexts).toEqual([{ attachments: parts, contextMatterIds }]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("organization desktop AI actions off holds send-refused without routing", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await db
+          .update(organizationSettings)
+          .set({ desktopAIActions: "off" })
+          .where(
+            eq(organizationSettings.organizationId, fixture.organizationId),
+          );
+        const headId = await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const { drainer, routeCalls, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toHaveLength(0);
+        expect(routeCalls()).toBe(0);
+        const hold = (
+          await db
+            .select({
+              reason: chatQueueHolds.reason,
+              refusalCode: chatQueueHolds.refusalCode,
+              queuedMessageId: chatQueueHolds.queuedMessageId,
+            })
+            .from(chatQueueHolds)
+            .where(eq(chatQueueHolds.threadId, fixture.threadId))
+        ).at(0);
+        expect(hold).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+          refusalCode: "local_run_organization_off",
+          queuedMessageId: headId,
+        });
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("drain passes queued message id as command id header and a second drain sends nothing again", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const now = await dbTime();
+        const headId = await enqueue(fixture, undefined);
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        const { drainer, sent, sentCommandIds } = realDrainer(() => now);
+        await Promise.all([
+          drainer.drain(fixture.threadId),
+          drainer.drain(fixture.threadId),
+        ]);
+        expect(sent).toEqual([headId]);
+        expect(sentCommandIds).toEqual([headId]);
+      } finally {
+        await fixture.cleanUp();
+      }
     });
   });
 }

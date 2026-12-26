@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 
@@ -11,11 +12,11 @@ export const ReportExportRecoveryShell = ({
 }: {
   children: ReactNode;
 }) => (
-  <main className="flex h-full flex-col">
+  <div className="flex h-full flex-col">
     <header className="border-b px-4 py-3">
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="workspaces.views.reportExport.title" />
-      </h1>
+      </Heading>
     </header>
     <ScrollArea axis="vertical" className="flex-1">
       <div className="p-6">
@@ -27,13 +28,13 @@ export const ReportExportRecoveryShell = ({
         </section>
       </div>
     </ScrollArea>
-  </main>
+  </div>
 );
 
 export const ReportExportRecoveryPending = framePendingView(() => (
   <ReportExportRecoveryShell>
-    <h2 className="font-medium">
+    <Heading level={2} variant="label">
       <Skeleton className="h-[1lh] w-32" />
-    </h2>
+    </Heading>
   </ReportExportRecoveryShell>
 ));

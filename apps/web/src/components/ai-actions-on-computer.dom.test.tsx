@@ -76,13 +76,25 @@ const { useCaseLawRefine } =
   await import("@/features/case-law/use-case-law-refine");
 const { TitlePageProposal } =
   await import("@/features/library/components/title-page-proposal");
+const { ExistingFileOrganizerDialog } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog");
+const { ProcuracaoDropZone } =
+  await import("@/routes/_protected.contacts/-procuracao-extraction");
 const { useTemplateFieldSuggestions } =
   await import("@/routes/knowledge/-components/use-template-field-suggestions");
 const { SkillFileComposer } =
   await import("./ai-suggestions/skill-file-composer");
+const { TemplatePrefillPanel } =
+  await import("./templates/template-prefill-panel");
 const { useSkillBodyReview } =
   await import("./inspector/skill-history/use-skill-body-review");
+const { useSelectionCopyControl } = await import("./copy-control");
 const { PublicLawRefine } = await import("./public-law-search");
+const { SelectionChatButton } = await import("./workspaces/row-actions");
+const { CHAT_SELECTION_ACTION } =
+  await import("@/components/chat/chat-selection-branch.logic");
+const { ChatSelectionActions } =
+  await import("@/features/chat/answer-edit/chat-selection-actions");
 const { AIAvailabilityProvider, useAIKeyGate } =
   await import("./require-ai-key");
 
@@ -213,6 +225,8 @@ type Control = {
   render: () => ReactNode;
   /** What a member reads on the control. */
   button: string;
+  /** Opens the panel the control is in, by the button named here. */
+  panel?: string;
   /** Fills in what the control needs before it can be pressed. */
   prepare?: () => void;
   /** The server's action the press starts, and what it answers. */
@@ -300,6 +314,54 @@ const CONTROLS: readonly Control[] = [
     answer: { suggestions: [] },
     withoutAI: "hidden",
   },
+  {
+    kind: "templates.prefill",
+    render: () => (
+      <TemplatePrefillPanel
+        onApply={() => 0}
+        templateId="019a0000-0000-7000-8000-000000000105"
+      />
+    ),
+    panel: messages.templates.prefillTitle,
+    button: messages.templates.prefillRun,
+    prepare: () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages.templates.prefillPasteText,
+        }),
+      );
+      fireEvent.change(
+        screen.getByRole("textbox", { name: messages.chat.pastedText.title }),
+        { target: { value: "Fictional Law Office" } },
+      );
+    },
+    path: "/prefill",
+    answer: { fields: [] },
+    withoutAI: "hidden",
+  },
+  {
+    kind: "entities.suggest-placements",
+    render: () => (
+      <ExistingFileOrganizerDialog
+        existingFolders={[]}
+        files={[
+          {
+            entityId: "019a0000-0000-7000-8000-000000000106",
+            originalName: "scan 1.pdf",
+            parentId: null,
+            mimeType: "application/pdf",
+          },
+        ]}
+        onOpenChange={() => undefined}
+        open
+        workspaceId="019a0000-0000-7000-8000-000000000107"
+      />
+    ),
+    button: messages.workspaces.importOrganizer.generateAi,
+    path: "/organize-suggestions",
+    answer: { suggestions: [], deleteFolders: [], coverage: [] },
+    withoutAI: "hidden",
+  },
 ];
 
 const GATE = "gate";
@@ -380,6 +442,11 @@ test.each(CONTROLS)(
       providerConfiguration: "permission_required",
     });
     await mount(control, "member");
+    if (control.panel !== undefined) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: control.panel }),
+      );
+    }
     const button = await screen.findByRole("button", { name: control.button });
     control.prepare?.();
     fireEvent.click(button);
@@ -399,9 +466,11 @@ test.each(CONTROLS)(
     try {
       await mount(control, "member");
       if (control.withoutAI === "hidden") {
-        expect(screen.queryByRole("button", { name: control.button })).toBe(
-          null,
-        );
+        expect(
+          screen.queryByRole("button", {
+            name: control.panel ?? control.button,
+          }),
+        ).toBe(null);
       } else {
         const button = await screen.findByRole("button", {
           name: control.button,
@@ -435,3 +504,111 @@ test.each(CONTROLS.filter(({ withoutAI }) => withoutAI === "says_why"))(
     expect(actionWrites(control)).toHaveLength(0);
   },
 );
+
+const PassageActions = ({ onOpen }: { onOpen: () => void }) => (
+  <ChatSelectionActions
+    actions={[
+      CHAT_SELECTION_ACTION.askInNewChat,
+      CHAT_SELECTION_ACTION.quoteInReply,
+    ]}
+    askInNewChat={onOpen}
+    copy={useSelectionCopyControl({
+      ownsSelection: () => false,
+      rootRef: { current: null },
+    })}
+    copyText=""
+    quoteInReply={onOpen}
+  />
+);
+
+/** Controls that only open a chat; the chat says where its turns run. */
+const CHAT_OPENERS: readonly {
+  button: string;
+  render: (open: () => void) => ReactNode;
+}[] = [
+  {
+    button: messages.common.ask,
+    render: (open) => <SelectionChatButton onChatAbout={open} />,
+  },
+  ...[
+    messages.chat.selection.askInNewChat,
+    messages.chat.selection.quoteInReply,
+  ].map((button) => ({
+    button,
+    render: (open: () => void) => <PassageActions onOpen={open} />,
+  })),
+];
+
+const COMPUTERS = [
+  { status: "ready", offered: true },
+  { status: "offline", offered: true },
+  { status: "none", offered: false },
+] as const;
+
+test.each(
+  CHAT_OPENERS.flatMap((opener) =>
+    COMPUTERS.map((computer) => ({
+      ...opener,
+      ...computer,
+    })),
+  ),
+)(
+  "$button is offered as a chat is, with the member's computer $status",
+  async ({ button, offered, render: renderOpener, status }) => {
+    availability = aiUnavailableResponse({
+      computer: { status },
+      providerConfiguration: "permission_required",
+    });
+    let opened = 0;
+    await mount(
+      {
+        kind: "chat.send",
+        render: (): ReactNode =>
+          renderOpener(() => {
+            opened += 1;
+          }),
+        button,
+        path: "",
+        answer: null,
+        withoutAI: "hidden",
+      },
+      "member",
+    );
+    const control = screen.queryByRole("button", { name: button });
+    expect(control !== null).toBe(offered);
+    if (control !== null) {
+      fireEvent.click(control);
+    }
+    expect(opened).toBe(offered ? 1 : 0);
+  },
+);
+
+test("a power of attorney can be dropped where the member's computer reads it, and nowhere to start while nothing can", async () => {
+  const control = {
+    kind: "contacts.extract-power-of-attorney",
+    render: () => (
+      <ProcuracaoDropZone isExtracting={false} onFile={() => undefined} />
+    ),
+    button: messages.contacts.extractProcuracao.dropZone,
+    path: "/contacts/extract-from-procuracao",
+    answer: null,
+    withoutAI: "hidden",
+  } as const satisfies Control;
+  const dropZone = () =>
+    screen.queryByRole("button", {
+      name: (name) => name.startsWith(control.button),
+    });
+  availability = aiUnavailableResponse({
+    computer: { status: "ready" },
+    providerConfiguration: "permission_required",
+  });
+  await mount(control, "member");
+  await waitFor(() => expect(dropZone()).not.toBeNull());
+
+  await act(async () => cleanup());
+  availability = aiUnavailableResponse({
+    providerConfiguration: "permission_required",
+  });
+  await mount(control, "member");
+  expect(dropZone()).toBeNull();
+});

@@ -53,7 +53,8 @@
     "rewriting": "Riscrittura del testo in corso…"
   },
   "aiDisclosure": {
-    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento."
+    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento.",
+    "title": "Scritto dall’AI"
   },
   "capabilityActions": {
     "aiMissing": "L’AI non è configurata.",
@@ -398,6 +399,8 @@
     "dictationDenied": "La dettatura richiede il microfono. Consentilo per questo sito nel browser.",
     "dictationFailed": "Non è stato possibile trascrivere la registrazione. Riprova.",
     "dictationFinish": "Dettatura terminata",
+    "dictationMicrophoneEnded": "Il microfono ha smesso di funzionare. La registrazione fatta finora è in fase di trascrizione.",
+    "dictationMicrophoneMuted": "Il microfono è disattivato. Riattivalo per continuare a dettare.",
     "dictationNoMicrophone": "Nessun microfono trovato. Collega un microfono e riprova.",
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTranscribing": "Trascrizione in corso…",
@@ -456,8 +459,7 @@
         "powerpoint": "Presentazione",
         "text": "File di testo",
         "word": "Documento Word"
-      },
-      "showLess": "Mostra meno"
+      }
     },
     "generatedView": "Vista generata",
     "generatedViewDrill": "Cerca decisioni con il filtro autorità giudiziaria {court} e anno {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Non si sa quali file siano interessati né cos’altro venga consentito.",
       "backgroundTasks": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
+      "errorAccessEnded": "Il tuo accesso a una pratica di questa chat o agli agenti sul tuo computer è terminato, quindi l’agente si è fermato. Rivolgiti a un amministratore se ti serve ancora.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
       "errorFailed": "L’agente sul tuo computer ha terminato questo turno senza indicarne il motivo. Riprova.",
       "errorFolderUnavailable": "La cartella collegata a questa chat non è disponibile sul tuo computer. Controllala in stella desktop, poi invia di nuovo.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Apri questa chat per modificare un messaggio in coda.",
       "heldByMember": "Coda in pausa.",
       "heldComputerAway": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+      "heldComputerAwayExpired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
       "heldSendRefused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
       "heldTurnFailed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
       "heldTurnInterrupted": "Coda in pausa: l’ultima risposta è stata interrotta. Riprendi per inviare il messaggio successivo.",
       "heldUsageLimit": "Coda in pausa: hai raggiunto il limite di utilizzo. Riprendi dopo il ripristino.",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "pause": "Metti in pausa la coda",
       "replaceDescription": "Questa chat è in attesa di una tua risposta. Inviare ora questo messaggio annulla la domanda o l’approvazione in attesa.",
       "replaceTitle": "Inviare ora questo messaggio?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Confronto delle versioni",
       "configure_template_fields": "Configura i campi del modello",
       "connect_connector": "Richiesta di connessione di un connettore",
+      "copy_documents_to_folder": "Copia dei file originali",
       "counterparty_check": "Verifica della controparte",
       "create-document": "Preparazione del documento",
       "create_matter_document": "Creazione del documento",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Usa le tue chiavi API di ricerca web perché la chat possa cercare sul web e leggere le pagine con il tuo account provider. Senza di esse, la chat usa le chiavi condivise della piattaforma, se disponibili. La lettura delle pagine funziona anche senza chiave; aggiungerne una alza i limiti di richieste.",
-      "fetchTitle": "Chiave per la lettura delle pagine (Jina)",
-      "platformFallback": "È in uso la chiave condivisa della piattaforma. Aggiungi la tua per usare il tuo account provider e la tua quota.",
-      "searchTitle": "Chiave del provider di ricerca (Tavily)",
-      "title": "Chiavi per la ricerca web"
+      "fetchDescription": "Legge pagine web per la chat. Funziona senza chiave; la tua aumenta i limiti.",
+      "searchDescription": "Cerca sul web per la chat."
     }
   }
 }

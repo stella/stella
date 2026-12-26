@@ -133,6 +133,7 @@ import {
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,
   replayFailure,
+  replayFailurePgLogFields,
 } from "./replay-failure";
 import {
   advanceStoredSharedTextRuleMetadata,
@@ -804,6 +805,14 @@ const readReplaySchedulingState = async ({
     };
   });
 
+const logSourceProbeFailure = (
+  fields: { adapterKey: ReplaySourceKey } & ReturnType<
+    typeof replayFailurePgLogFields
+  >,
+) => {
+  logger.warn("case_law_replay.source_probe_failed", fields);
+};
+
 const chooseSource = async (
   context: ReplayStoreContext,
 ): Promise<BackgroundReplaySource | null> => {
@@ -962,7 +971,10 @@ const chooseSource = async (
       return candidate;
     });
     if (result.isErr()) {
-      logger.warn("case_law_replay.source_probe_failed", { adapterKey });
+      logSourceProbeFailure({
+        adapterKey,
+        ...replayFailurePgLogFields(result.error),
+      });
       continue;
     }
     const selected = result.value;

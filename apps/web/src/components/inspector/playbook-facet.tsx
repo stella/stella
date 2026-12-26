@@ -2,68 +2,61 @@ import { useRef, useState } from "react";
 /** Composable document review: playbook, reference documents, or both. */
 import type { ComponentType, ReactNode, RefObject } from "react";
 
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
 import {
-  DOCUMENT_REVIEW_LIMITS,
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   REVIEW_FLAGS,
 } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { CONTROL_SIZE } from "@stll/ui/control-size";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect, useNow } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatest, useNow } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
+  ArrowLeftIcon,
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ClipboardCheckIcon,
   EyeIcon,
-  FlagIcon,
   HideIcon,
-  InfoIcon,
   MessageSquareIcon,
+  MoreHorizontalIcon,
   PanelLeftIcon,
   PanelRightIcon,
-  PlusIcon,
   RotateCcwIcon,
-  ScanSearchIcon,
-  SearchIcon,
   StickyNoteIcon,
   XIcon,
 } from "@stll/ui/icons";
-import { Input } from "@stll/ui/input";
 import {
-  InspectorHeader,
-  InspectorHeaderText,
-  InspectorTitle,
-} from "@stll/ui/inspector";
-import { Label } from "@stll/ui/label";
+  List,
+  ListGroup,
+  ListGroupHeader,
+  ListGroupTitle,
+  ListItem,
+  ListItemContent,
+  ListItemStatus,
+  ListItemTitle,
+} from "@stll/ui/list";
+import type { StatusTone } from "@stll/ui/list";
+import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { Loader, LoaderState } from "@stll/ui/loader";
-import { Menu, MenuPopup, MenuTrigger } from "@stll/ui/menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
-import { TextSeparator } from "@stll/ui/separator";
-import { Skeleton } from "@stll/ui/skeleton";
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
+import { Popover, PopoverPopup } from "@stll/ui/popover";
+import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -75,17 +68,9 @@ import {
   activeDocxKey,
   useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
-import {
-  customPerspectiveInput,
-  emptyReviewSetup,
-  isReviewSetupRunnable,
-  isSamePerspective,
-  NEUTRAL_PERSPECTIVE,
-  REVIEW_START_MODE,
-} from "@/components/ai-suggestions/document-review-basis.logic";
+import { REVIEW_START_MODE } from "@/components/ai-suggestions/document-review-basis.logic";
 import type {
   ReferenceFile,
-  ReviewParty,
   ReviewPerspective,
   ReviewSetup,
   ReviewSkippedTerm,
@@ -98,10 +83,8 @@ import {
 } from "@/components/ai-suggestions/document-review-passage-texts";
 import {
   decideReviewFinding,
-  documentReviewPartiesDetectOptions,
   documentReviewRunOptions,
   documentReviewRunsOptions,
-  documentReviewSourcesOptions,
   REVIEW_DECISION,
   saveRunAsPlaybook,
 } from "@/components/ai-suggestions/document-review-queries";
@@ -170,8 +153,8 @@ import {
   PositionHeader,
 } from "@/components/ai-suggestions/review-position-header";
 import {
-  PositionQuickRow,
   type ReferenceNameLookup,
+  ReferencePassageList,
 } from "@/components/ai-suggestions/review-position-row";
 import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
 import {
@@ -193,13 +176,11 @@ import { useFolioDocumentBlocks } from "@/components/ai-suggestions/use-folio-do
 import { useReviewActions } from "@/components/ai-suggestions/use-review-actions";
 import type { ReviewActions } from "@/components/ai-suggestions/use-review-actions";
 import { useReviewChangeSummary } from "@/components/ai-suggestions/use-review-change-summary";
-import { useReviewStartMode } from "@/components/ai-suggestions/use-review-start-mode";
 import {
   composerMarkdown,
   composerText,
 } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
-import { DocumentIcon } from "@/components/document-icon";
 import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import { reportCounterpartyNote } from "@/components/inspector/counterparty-note.logic";
 import type { CounterpartyNoteOutcome } from "@/components/inspector/counterparty-note.logic";
@@ -213,25 +194,37 @@ import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { counterpartyNoteInput } from "@/components/inspector/inspector-text-input.logic";
-import { filterPlaybooksByName } from "@/components/inspector/playbook-facet.logic";
 import {
   buildReviewResultItems,
   buildRunHistoryBasisSentence,
-  buildRunSummarySentence,
   decisionLabel,
   firstSentence,
+  groupByWeight,
+  groupUnflagged,
   isReviewDeviation,
   isUndecidedDeviation,
+  nextOpenFinding,
   sortReviewResultItems,
+  summarizeReviewVerdict,
   SUMMARY_SEPARATOR,
   tallyReviewFlags,
 } from "@/components/inspector/playbook-review-results.logic";
 import type {
   ReviewFlagTally,
   ReviewResultItem,
+  ReviewVerdictSummary,
+  ReviewWeight,
 } from "@/components/inspector/playbook-review-results.logic";
+import {
+  PointRow,
+  ReviewChecklistSkeleton,
+  ReviewHead,
+  ReviewPage,
+  ReviewStart,
+  ReviewSteps,
+  SettledReviewBasis,
+} from "@/components/inspector/review-checklist";
 import { ReviewExportMenu } from "@/components/inspector/review-export-menu";
-import { PlaybookStatusBadge } from "@/components/playbook-status-badge";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   REVIEW_FLAG_PRESENTATION,
@@ -239,8 +232,6 @@ import {
   ReviewFlagMenuItems,
   useReviewFlagLabel,
 } from "@/components/review-flags";
-import { SearchDialog } from "@/components/search-dialog";
-import { Switch } from "@/components/switch";
 import Tooltip from "@/components/tooltip";
 import { RunSizeConfirmDialog } from "@/components/usage/run-size-confirm-dialog";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
@@ -248,9 +239,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { keysOf } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -278,65 +267,19 @@ import { resolveWorkspaceViewParams } from "@/lib/workspaces/view-params.logic";
 
 import { PlaybookQuerySection } from "./playbook-query-section";
 
-/**
- * The wait for a run whose findings have not arrived yet. Its shape is the
- * results view's, row for row — the summary sentence, the queue row, the two
- * filter tabs, the clause band, then the cards — so nothing jumps when the run
- * lands. `cardCount` is what the history row said the run was planned against,
- * which is why the column does not resize under the reader.
- */
-const ReviewResultsSkeleton = ({ cardCount }: { cardCount: number }) => {
-  const t = useTranslations();
-  return (
-    <div
-      aria-busy="true"
-      aria-label={t("common.loading")}
-      className="bg-background flex h-full flex-col"
-      role="group"
-    >
-      <header className="space-y-2 border-b px-3 py-2.5">
-        <div className="min-w-0 space-y-1.5">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3 w-3/4" />
-          <Skeleton className="h-3 w-40" />
-        </div>
-        {/* The document's queue row: pending count, hide-accepted, accept-all. */}
-        <div className="flex items-center gap-1">
-          <Skeleton className="me-auto h-3 w-20" />
-          <Skeleton className="size-6 rounded-md" />
-          <Skeleton className="h-6 w-24 rounded-md" />
-        </div>
-      </header>
-      <div className="flex-1 overflow-hidden px-2 py-2">
-        <div className="mb-2 flex items-center justify-between gap-2 px-1">
-          <Skeleton className="h-3 w-16" />
-          <div className="bg-muted flex gap-0.5 rounded-lg p-0.5">
-            <Skeleton className="h-8 w-20 rounded-md" />
-            <Skeleton className="h-8 w-20 rounded-md" />
-          </div>
-        </div>
-        <ul className="space-y-1.5">
-          {Array.from({ length: cardCount }, (_unused, index) => (
-            <li className="bg-card rounded-lg border" key={index}>
-              <span className="flex min-h-11 w-full items-center gap-2 px-3 py-2.5">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="ms-auto h-3 w-16 shrink-0" />
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-};
-
 type PlaybookFacetProps = {
   entityId: string;
   fileFieldId: string;
   workspaceId: string;
 };
 
-export const PlaybookFacet = ({
+export const PlaybookFacet = (props: PlaybookFacetProps) => (
+  <ReviewSteps>
+    <PlaybookReview {...props} />
+  </ReviewSteps>
+);
+
+const PlaybookReview = ({
   entityId,
   fileFieldId,
   workspaceId,
@@ -362,13 +305,8 @@ export const PlaybookFacet = ({
         state.byKey[activeDocxKey(entityId, fileFieldId)]?.registration,
     ),
   );
-  // Whether this document's review stops to have its checklist confirmed, and
-  // the side it is judged for: both remembered per document, so a re-run of
-  // the same contract does not ask the same two questions again.
-  const { mode: startMode, setMode: setStartMode } = useReviewStartMode(
-    entityId,
-    fileFieldId,
-  );
+  // The side it is judged for is remembered per document, so a re-run of the
+  // same contract does not ask the same question again.
   const rememberedPerspective = usePlaybookReviewStore(
     (state) =>
       state.perspectiveByDocument[reviewSessionKey(entityId, fileFieldId)],
@@ -485,9 +423,11 @@ export const PlaybookFacet = ({
     );
   };
 
-  // The document's remembered start mode is what a review runs with, whether
-  // it was launched from the picker or retried after a failure.
-  const runReview = async (setup: ReviewSetup, seededPositions: Position[]) => {
+  const runReview = async (
+    setup: ReviewSetup,
+    seededPositions: Position[],
+    startMode: ReviewStartMode = REVIEW_START_MODE.immediate,
+  ) => {
     reportStartFailure(
       await startReview({
         workspaceId,
@@ -506,22 +446,21 @@ export const PlaybookFacet = ({
   // Retrying a failed run starts a new one from the same pinned basis and the
   // same confirmed positions: the run row is immutable, so a retry is a new run
   // rather than a resumed one.
-  const retryRun = async (basis: RestoredReviewBasis) => {
-    reportStartFailure(
-      await startRun({
-        workspaceId,
-        entityId,
-        fileFieldId,
-        playbookId: basis.playbookId,
-        references: basis.references,
-        perspective: basis.perspective,
-        positions: basis.positions,
-        skipped: basis.skipped,
-        unexpectedErrorMessage: t("common.unexpectedError"),
-      }),
-      "PlaybookFacet:retry-review",
-    );
+  const repeatRun = async (args: Parameters<typeof startRun>[0]) => {
+    reportStartFailure(await startRun(args), "PlaybookFacet:retry-review");
   };
+  const retryRun = async (basis: RestoredReviewBasis) =>
+    await repeatRun({
+      workspaceId,
+      entityId,
+      fileFieldId,
+      playbookId: basis.playbookId,
+      references: basis.references,
+      perspective: basis.perspective,
+      positions: basis.positions,
+      skipped: basis.skipped,
+      unexpectedErrorMessage: t("common.unexpectedError"),
+    });
 
   /**
    * Jump to a clause of the reviewed document.
@@ -753,6 +692,17 @@ export const PlaybookFacet = ({
     />
   );
 
+  const sessionSetup = session?.setup ?? null;
+  const sessionBasis = sessionSetup !== null && (
+    <SettledReviewBasis
+      perspective={sessionSetup.perspective}
+      standards={[
+        pendingPlaybookName,
+        ...sessionSetup.references.map(({ name }) => name),
+      ]}
+    />
+  );
+
   if (
     session?.status === "starting" ||
     session?.status === "proposing-positions"
@@ -762,6 +712,7 @@ export const PlaybookFacet = ({
     if (session.proposal !== null) {
       return (
         <ProposalStreamView
+          basis={sessionBasis}
           proposal={session.proposal}
           referenceNames={referenceNameLookup(session.setup)}
         />
@@ -773,6 +724,7 @@ export const PlaybookFacet = ({
   if (session?.status === "editing-positions") {
     return (
       <PositionConfirmStep
+        basis={sessionBasis}
         error={session.error}
         onBack={() => resetSession(entityId, fileFieldId)}
         onChange={(positions) => setPositions(entityId, fileFieldId, positions)}
@@ -805,12 +757,21 @@ export const PlaybookFacet = ({
         message={session.error ?? t("common.unexpectedError")}
         onChangeBasis={() => resetSession(entityId, fileFieldId)}
         onRetry={() => {
-          if (session.setup !== null) {
+          if (session.requestedRun !== null) {
             detached(
-              runReview(session.setup, session.positions),
-              "playbook-facet.run-review",
+              repeatRun(session.requestedRun),
+              "playbook-facet.retry-review",
             );
+            return;
           }
+          if (session.setup === null) {
+            resetSession(entityId, fileFieldId);
+            return;
+          }
+          detached(
+            runReview(session.setup, session.positions, session.startMode),
+            "playbook-facet.run-review",
+          );
         }}
       />
     );
@@ -828,7 +789,7 @@ export const PlaybookFacet = ({
   let historyFeedback: ReactNode = null;
   switch (historyPresentation.type) {
     case "pending":
-      return <ReviewLauncherSkeleton />;
+      return <ReviewChecklistSkeleton rows={6} />;
     case "error":
       return (
         <ErrorState
@@ -890,8 +851,8 @@ export const PlaybookFacet = ({
         <PlaybookQuerySection
           view={versions}
           pending={
-            <ReviewResultsSkeleton
-              cardCount={reviewSkeletonCardCount({ runs, runId: shownRunId })}
+            <ReviewChecklistSkeleton
+              rows={reviewSkeletonCardCount({ runs, runId: shownRunId })}
             />
           }
           empty={null}
@@ -941,12 +902,12 @@ export const PlaybookFacet = ({
       {sizeConfirmDialog}
       {historyFeedback}
       <QueryViewFeedback view={playbooksView} />
-      <Launcher
+      <ReviewStart
         chatSection={chatSectionWith(queueControls)}
-        history={
-          runs.length === 0
-            ? null
-            : {
+        historySection={
+          runs.length === 0 ? null : (
+            <ReviewHistorySection
+              history={{
                 mode: "tracked",
                 onBackToLatest: () => viewTrackedRun(entityId, fileFieldId),
                 onSelect: (runId) =>
@@ -954,23 +915,24 @@ export const PlaybookFacet = ({
                 runs,
                 // Nothing is on screen from the history yet; a row opens one.
                 shownRunId: null,
-              }
+              }}
+            />
+          )
         }
         onPerspectiveChange={(perspective) =>
           setPerspective(entityId, fileFieldId, perspective)
         }
-        onStartModeChange={setStartMode}
-        perspective={rememberedPerspective ?? NEUTRAL_PERSPECTIVE}
-        playbooks={playbooks}
-        startMode={startMode}
-        target={{ entityId, fileFieldId }}
-        workspaceId={workspaceId}
-        onReview={(setup, seededPositions) => {
+        onReview={(setup, seededPositions, mode) => {
+          setPerspective(entityId, fileFieldId, setup.perspective);
           detached(
-            runReview(setup, seededPositions),
+            runReview(setup, seededPositions, mode),
             "playbook-facet.run-review",
           );
         }}
+        perspective={rememberedPerspective ?? null}
+        playbooks={playbooks}
+        target={{ entityId, fileFieldId }}
+        workspaceId={workspaceId}
       />
     </>
   );
@@ -981,7 +943,6 @@ export const PlaybookFacet = ({
 const EMPTY_SUGGESTIONS: readonly ReviewSuggestion[] = [];
 const EMPTY_RUNS: readonly DocumentReviewRunSummary[] = [];
 /** A successful detection with no sides still offers the neutral perspective. */
-const EMPTY_PARTIES: readonly ReviewParty[] = [];
 /** A finding graded against an authored standard has no reference document
  *  behind it to quote, so the groups are absent rather than empty. */
 const EMPTY_REFERENCE_CITATIONS: NonNullable<
@@ -1136,7 +1097,7 @@ const usePlaybookPickerItems = (organizationId: string) => {
  *  list; empty while the session has picked none. */
 const pendingPlaybookNameFor = (
   session: DocumentReviewSession | undefined,
-  playbooks: readonly LauncherPlaybook[],
+  playbooks: readonly PlaybookListItem[],
 ): string => {
   const pendingPlaybookId = session?.setup?.playbookId ?? null;
   if (pendingPlaybookId === null) {
@@ -1382,8 +1343,8 @@ const ReviewRunPanel = ({
   // read error only surfaces while there is nothing to show.
   if (runDetail === undefined || restored === null) {
     return runError === null ? (
-      <ReviewResultsSkeleton
-        cardCount={reviewSkeletonCardCount({ runs: history.runs, runId })}
+      <ReviewChecklistSkeleton
+        rows={reviewSkeletonCardCount({ runs: history.runs, runId })}
       />
     ) : (
       <ErrorState
@@ -1396,24 +1357,17 @@ const ReviewRunPanel = ({
     );
   }
 
-  // Writing the note into the draft is the reviewer's answer to the finding,
-  // so a write that lands also records the decision; nothing is recorded for
-  // one that did not.
-  const addCounterpartyNoteAndAccept = async (
+  const decideFinding = async (
     findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ): Promise<boolean> => {
-    const added = await onAddCounterpartyNote(blockId, note);
-    if (added) {
-      decide.mutate({
-        workspaceId,
-        findingId,
-        decision: REVIEW_DECISION.ACCEPTED,
-      });
-    }
-    return added;
-  };
+    decision: DocumentReviewDecision,
+  ): Promise<boolean> =>
+    Result.isOk(
+      // The mutation reports its own failure.
+      await Result.tryPromise(
+        async () =>
+          await decide.mutateAsync({ workspaceId, findingId, decision }),
+      ),
+    );
 
   const { run } = runDetail;
   const view = reviewRunView(run.status);
@@ -1423,22 +1377,9 @@ const ReviewRunPanel = ({
     (version) => version.id === run.entityVersionId,
   );
 
-  // The worker commits its findings batch by batch, so a run that has answered
-  // some of its positions has something to read: the cards appear as they
-  // land, under a progress line that turns into the run's summary sentence
-  // when the last batch arrives. Only a run with nothing committed yet has
-  // nothing to show but the wait.
+  // The worker commits its findings batch by batch: each answer lands in the
+  // row of the point it is about, so the list on screen never changes shape.
   const executing = view === "progress";
-  if (executing && restored.findings.length === 0) {
-    return (
-      <ReviewProgressState
-        completed={run.completed}
-        skipped={restored.basis.skipped}
-        startedAt={run.startedAt}
-        total={run.total}
-      />
-    );
-  }
 
   if (view === "failed") {
     return (
@@ -1461,7 +1402,6 @@ const ReviewRunPanel = ({
       chatSection={chatSection}
       entityId={entityId}
       queueControls={queueControls}
-      decisionCounts={run.decisionCounts}
       decisionPending={decide.isPending}
       continueDraft={continueDraft}
       editorAvailable={editorAvailable}
@@ -1471,10 +1411,8 @@ const ReviewRunPanel = ({
       history={history}
       negotiationBySourceId={negotiationLookup(playbookDetail)}
       onAcceptSuggestion={onAcceptSuggestion}
-      onAddCounterpartyNote={addCounterpartyNoteAndAccept}
-      onDecide={(findingId, decision) => {
-        decide.mutate({ workspaceId, findingId, decision });
-      }}
+      onAddCounterpartyNote={onAddCounterpartyNote}
+      onDecide={decideFinding}
       // A flag is not a disposition, so the current decision rides along
       // unchanged; the endpoint treats restating it as the no-op it is.
       onSetFlags={(findingId, decision, flags) => {
@@ -1521,7 +1459,6 @@ const ReviewRunPanel = ({
       targetFileFieldId={targetFileFieldId}
       targetName={reviewedVersion?.file?.fileName ?? ""}
       withheldSources={run.withheldSources}
-      targetVersionNumber={reviewedVersion?.versionNumber ?? null}
       workspaceId={workspaceId}
     />
   );
@@ -1531,12 +1468,9 @@ const ReviewRunPanel = ({
 
 /** Above this many playbooks the picker grows a filter box; below it, the
  *  whole list fits the panel and a filter would only add a control. */
-const PLAYBOOK_FILTER_THRESHOLD = 6;
 /** How many of the matter's own documents the picker offers as one-click
  *  references before the reviewer has typed anything. */
-const REFERENCE_SUGGESTION_LIMIT = 3;
 
-const SECTION_LABEL_CLASS = REVIEW_SECTION_LABEL_CLASS;
 const CHAT_DRAFT_PASSAGES_PER_DOCUMENT = 2;
 
 // The bold token is the builder's own; the words around it are the reviewer's
@@ -1618,434 +1552,6 @@ const buildFindingChatDraft = ({
   return composerMarkdown(parts.join("\n\n"));
 };
 
-type LauncherPlaybook = Pick<PlaybookListItem, "id" | "name" | "status">;
-
-type LauncherProps = {
-  playbooks: readonly LauncherPlaybook[];
-  /** The document's chat-proposed changes. A document nobody has run a review
-   *  over can still carry them, and the launcher is where they list. */
-  chatSection: ReactNode;
-  target: { entityId: string; fileFieldId: string };
-  workspaceId: string;
-  /** Runs this document has already had, when it has any: choosing a new basis
-   *  must not be the gesture that hides the reviews already taken. */
-  history: ReviewRunHistoryView | null;
-  /** The side the run is judged for, chosen before anything is proposed. */
-  perspective: ReviewPerspective;
-  onPerspectiveChange: (perspective: ReviewPerspective) => void;
-  startMode: ReviewStartMode;
-  onStartModeChange: (mode: ReviewStartMode) => void;
-  onReview: (setup: ReviewSetup, seededPositions: Position[]) => void;
-};
-
-type ResolveReviewStartDisabledReasonOptions = {
-  setupRunnable: boolean;
-  playbookReady: boolean;
-  playbookLoading: boolean;
-  t: (
-    key:
-      | "inspector.review.selectReviewBasis"
-      | "knowledge.playbooks.loading"
-      | "knowledge.playbooks.loadFailed"
-      | "inspector.review.selectReviewPositionOrReference",
-  ) => string;
-};
-
-const resolveReviewStartDisabledReason = ({
-  setupRunnable,
-  playbookReady,
-  playbookLoading,
-  t,
-}: ResolveReviewStartDisabledReasonOptions) => {
-  if (!setupRunnable) {
-    return t("inspector.review.selectReviewBasis");
-  }
-  if (!playbookReady) {
-    return playbookLoading
-      ? t("knowledge.playbooks.loading")
-      : t("knowledge.playbooks.loadFailed");
-  }
-  return t("inspector.review.selectReviewPositionOrReference");
-};
-
-const Launcher = ({
-  playbooks,
-  chatSection,
-  target,
-  workspaceId,
-  history,
-  perspective,
-  onPerspectiveChange,
-  startMode,
-  onStartModeChange,
-  onReview,
-}: LauncherProps) => {
-  const t = useTranslations();
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(
-    null,
-  );
-  const [references, setReferences] = useState<ReferenceFile[]>([]);
-  // The document's own sides, read before a reference is even chosen: the
-  // question "whose side are we on" is about the contract on screen, and
-  // asking it after the proposal has been paid for is asking it too late.
-  const queryClient = useQueryClient();
-  const partiesQuery = useQuery({
-    ...documentReviewPartiesDetectOptions(
-      { workspaceId, ...target },
-      queryClient,
-    ),
-    select: (answer) => (answer.type === "cached" ? answer.parties : []),
-  });
-  const parties = queryView(partiesQuery);
-  const setup: ReviewSetup = {
-    ...emptyReviewSetup(),
-    playbookId: selectedPlaybookId,
-    perspective,
-    references,
-  };
-  const user = useAuthenticatedUser();
-  const selectedPlaybookQuery = useQuery({
-    ...playbookDetailOptions(
-      user.activeOrganizationId,
-      selectedPlaybookId ?? "",
-    ),
-    enabled: selectedPlaybookId !== null,
-  });
-  const selectedPlaybookView = queryView(selectedPlaybookQuery);
-  useQueryViewError(selectedPlaybookView, "Launcher:query");
-  const selectedPlaybook =
-    selectedPlaybookView.type === "items"
-      ? selectedPlaybookView.items
-      : undefined;
-  // No playbook selected, or its detail is still loading: seed nothing. The
-  // `playbookReady` flag below is what holds the review back meanwhile.
-  const seededPositions: Position[] =
-    selectedPlaybook === undefined
-      ? []
-      : selectedPlaybook.positions.items.filter((position) => position.enabled);
-  const playbookReady =
-    selectedPlaybookId === null || selectedPlaybook !== undefined;
-  const selectedPlaybookName =
-    playbooks.find((playbook) => playbook.id === selectedPlaybookId)?.name ??
-    "";
-  // A playbook with nothing enabled has no positions to send, and the create
-  // endpoint requires at least one; without references there is nothing to
-  // propose either, so the start is held rather than refused server-side.
-  const canStart =
-    isReviewSetupRunnable(setup) &&
-    playbookReady &&
-    (references.length > 0 || seededPositions.length > 0);
-  const reviewStartDisabledReason = resolveReviewStartDisabledReason({
-    setupRunnable: isReviewSetupRunnable(setup),
-    playbookReady,
-    playbookLoading: selectedPlaybookView.type === "pending",
-    t,
-  });
-
-  return (
-    <div className="bg-background flex h-full flex-col">
-      <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {selectedPlaybookId !== null && (
-          <QueryViewFeedback view={selectedPlaybookView} />
-        )}
-        <PlaybookQuerySection
-          view={parties}
-          pending={<PerspectivePickerSkeleton />}
-          empty={
-            <PerspectivePicker
-              onSelect={onPerspectiveChange}
-              parties={EMPTY_PARTIES}
-              value={perspective}
-            />
-          }
-        >
-          {(items) => (
-            <PerspectivePicker
-              onSelect={onPerspectiveChange}
-              parties={items}
-              value={perspective}
-            />
-          )}
-        </PlaybookQuerySection>
-        <PlaybookPicker
-          onSelect={setSelectedPlaybookId}
-          playbooks={playbooks}
-          selectedId={selectedPlaybookId}
-        />
-        {/* The divider is the whole instruction: either source alone starts a
-            review, both together combine them. */}
-        <TextSeparator>{t("inspector.review.basisDivider")}</TextSeparator>
-        <ReferenceFilePicker
-          onChange={setReferences}
-          references={references}
-          target={target}
-          workspaceId={workspaceId}
-        />
-        {/* Nothing has been reviewed against a standard yet, but the chat may
-            already have proposed changes; they are what the panel shows until
-            a run gives it more. */}
-        {chatSection}
-      </div>
-      {history !== null && <ReviewHistorySection history={history} />}
-      {/* Pinned right above the action it describes, outside the scroll. */}
-      <div className="shrink-0 space-y-2 px-4 pb-2">
-        <StartModeToggle mode={startMode} onChange={onStartModeChange} />
-        <LaunchBasisSummary
-          playbookName={selectedPlaybookName}
-          referenceCount={references.length}
-        />
-      </div>
-      <footer
-        className={cn(
-          "flex shrink-0 items-center gap-2 border-t px-3",
-          TOOLBAR_ROW_HEIGHT,
-        )}
-      >
-        <Button
-          className="flex-1"
-          disabled={!canStart}
-          disabledReason={reviewStartDisabledReason}
-          onClick={() => {
-            if (canStart) {
-              onReview(setup, seededPositions);
-            }
-          }}
-          size="sm"
-        >
-          <ScanSearchIcon className="me-1 size-3.5" />
-          {t("inspector.review.run")}
-        </Button>
-      </footer>
-    </div>
-  );
-};
-
-/**
- * Whether the run waits for the checklist to be confirmed.
- *
- * Off by default and stated as the exception it is: a reviewer who wants the
- * findings does not want a form between them and the run, and the one who does
- * want to read the checklist first says so once per document.
- */
-const StartModeToggle = ({
-  mode,
-  onChange,
-}: {
-  mode: ReviewStartMode;
-  onChange: (mode: ReviewStartMode) => void;
-}) => {
-  const t = useTranslations();
-  return (
-    <Label className="flex min-h-11 cursor-pointer">
-      <Switch
-        checked={mode === REVIEW_START_MODE.confirmFirst}
-        className="shrink-0"
-        onCheckedChange={(checked) =>
-          onChange(
-            checked
-              ? REVIEW_START_MODE.confirmFirst
-              : REVIEW_START_MODE.immediate,
-          )
-        }
-      />
-      <span className="text-muted-foreground text-xs font-normal">
-        {t("inspector.review.reviewPositionsFirst")}
-      </span>
-    </Label>
-  );
-};
-
-/**
- * The picker measures its own pane, not the viewport: the inspector is
- * dragged narrower and wider independently of the window. Chips need room
- * for every party label at once; below the `@sm` container width they wrap
- * into a stack of rows, so a narrow pane gets the same choice as one select.
- */
-const PERSPECTIVE_SECTION_CLASS = "@container space-y-2";
-const PERSPECTIVE_CHIP_ROW_CLASS = "hidden flex-wrap gap-1 @sm:flex";
-const PERSPECTIVE_SELECT_CLASS = "@sm:hidden";
-
-/** The picker's own shape while the document's sides are being read: the
- *  section label and one row of chips (one select in a narrow pane), so
- *  nothing moves when they land. */
-const PerspectivePickerSkeleton = () => {
-  const t = useTranslations();
-  return (
-    <section
-      aria-busy="true"
-      aria-label={t("inspector.review.perspective.title")}
-      className={PERSPECTIVE_SECTION_CLASS}
-    >
-      <h3 className={SECTION_LABEL_CLASS}>
-        {t("inspector.review.perspective.title")}
-      </h3>
-      <div className={PERSPECTIVE_CHIP_ROW_CLASS}>
-        <Skeleton className="h-8 w-24 rounded-full" />
-        <Skeleton className="h-8 w-28 rounded-full" />
-        <Skeleton className="h-8 w-20 rounded-full" />
-      </div>
-      <Skeleton className={cn(PERSPECTIVE_SELECT_CLASS, "h-8 rounded-lg")} />
-    </section>
-  );
-};
-
-const partyLabel = (party: ReviewParty): string =>
-  party.name === null ? party.role : `${party.role} (${party.name})`;
-
-const PERSPECTIVE_OTHER_KEY = "other";
-
-const PerspectiveChip = ({
-  checked,
-  label,
-  onPick,
-}: {
-  checked: boolean;
-  label: string;
-  onPick: () => void;
-}) => (
-  <Button
-    aria-checked={checked}
-    onClick={onPick}
-    role="radio"
-    selected={checked}
-    size="chip"
-    variant="outline"
-  >
-    {label}
-  </Button>
-);
-
-type PerspectivePickerProps = {
-  /** The target's parties as the proposal read them. */
-  parties: readonly ReviewParty[];
-  value: ReviewPerspective;
-  onSelect: (perspective: ReviewPerspective) => void;
-};
-
-/**
- * Whose side the comparison judges, picked from the target's own parties. A
- * difference between two drafts has no direction on its own, so without this
- * the results can only say "different"; with it they can say "worse for the
- * Purchaser", which is what gets acted on. A role the proposal missed can be
- * typed in.
- */
-const PerspectivePicker = ({
-  parties,
-  value,
-  onSelect,
-}: PerspectivePickerProps) => {
-  const t = useTranslations();
-  const listed =
-    value.type === "party" &&
-    parties.some((party) =>
-      isSamePerspective({ type: "party", ...party }, value),
-    );
-  const [other, setOther] = useState(value.type === "party" && !listed);
-  const [otherRole, setOtherRole] = useState(
-    value.type === "party" && !listed ? value.role : "",
-  );
-  const options: {
-    key: string;
-    label: string;
-    perspective: ReviewPerspective;
-  }[] = [
-    {
-      key: "neutral",
-      label: t("inspector.review.perspective.neutral"),
-      perspective: NEUTRAL_PERSPECTIVE,
-    },
-    ...parties.map((party, index) => ({
-      key: `party-${index}`,
-      label: partyLabel(party),
-      perspective: { type: "party" as const, ...party },
-    })),
-  ];
-  // Null when nothing matches: the chips then show no choice and the select
-  // shows its placeholder, rather than either claiming a side it was not given.
-  const selectedKey = other
-    ? PERSPECTIVE_OTHER_KEY
-    : (options.find((option) => isSamePerspective(option.perspective, value))
-        ?.key ?? null);
-  const pick = (key: string) => {
-    if (key === PERSPECTIVE_OTHER_KEY) {
-      setOther(true);
-      onSelect(customPerspectiveInput(otherRole).perspective);
-      return;
-    }
-    const option = options.find((candidate) => candidate.key === key);
-    if (option === undefined) {
-      return;
-    }
-    setOther(false);
-    setOtherRole("");
-    onSelect(option.perspective);
-  };
-  const title = t("inspector.review.perspective.title");
-  const otherLabel = t("inspector.review.perspective.other");
-  return (
-    <section className={PERSPECTIVE_SECTION_CLASS}>
-      <h3 className={SECTION_LABEL_CLASS}>{title}</h3>
-      <div
-        aria-label={title}
-        className={PERSPECTIVE_CHIP_ROW_CLASS}
-        role="radiogroup"
-      >
-        {options.map((option) => (
-          <PerspectiveChip
-            checked={selectedKey === option.key}
-            key={option.key}
-            label={option.label}
-            onPick={() => pick(option.key)}
-          />
-        ))}
-        <PerspectiveChip
-          checked={selectedKey === PERSPECTIVE_OTHER_KEY}
-          label={otherLabel}
-          onPick={() => pick(PERSPECTIVE_OTHER_KEY)}
-        />
-      </div>
-      <Select
-        onValueChange={(key) => {
-          if (key !== null) {
-            pick(key);
-          }
-        }}
-        value={selectedKey}
-      >
-        <SelectTrigger
-          aria-label={title}
-          className={PERSPECTIVE_SELECT_CLASS}
-          size={CONTROL_SIZE.sm}
-        >
-          <SelectValue placeholder={title} />
-        </SelectTrigger>
-        <SelectPopup>
-          {options.map((option) => (
-            <SelectItem key={option.key} value={option.key}>
-              {option.label}
-            </SelectItem>
-          ))}
-          <SelectItem value={PERSPECTIVE_OTHER_KEY}>{otherLabel}</SelectItem>
-        </SelectPopup>
-      </Select>
-      {other && (
-        <Input
-          aria-label={t("inspector.review.perspective.otherPlaceholder")}
-          autoFocus
-          className="h-8 text-xs"
-          onChange={(event) => {
-            const input = customPerspectiveInput(event.target.value);
-            setOtherRole(input.rawRole);
-            onSelect(input.perspective);
-          }}
-          placeholder={t("inspector.review.perspective.otherPlaceholder")}
-          value={otherRole}
-        />
-      )}
-    </section>
-  );
-};
-
 /**
  * Words for the reasons the engine decides itself, which reach the client as
  * codes rather than as English prose. Total over those codes, so one added on
@@ -2082,10 +1588,8 @@ const NotComparedDisclosure = ({
     reason.kind === "other"
       ? reason.text
       : t(SKIP_REASON_LABEL_KEYS[reason.kind]);
-  // Inline in the counts line; the list, when opened, takes the row below.
   return (
     <>
-      <span aria-hidden="true">{SUMMARY_SEPARATOR.trim()}</span>
       <Button
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
@@ -2107,340 +1611,30 @@ const NotComparedDisclosure = ({
   );
 };
 
-/** One line saying what the review will be measured against, so the reviewer
- *  reads the basis back before starting. Nothing chosen yet renders nothing:
- *  the disabled button already says the review cannot start. */
-const LaunchBasisSummary = ({
-  playbookName,
-  referenceCount,
-}: {
-  playbookName: string;
-  referenceCount: number;
-}) => {
-  const t = useTranslations();
-  if (playbookName.length > 0 && referenceCount > 0) {
-    return (
-      <TruncatedText className="text-muted-foreground text-xs" render={<p />}>
-        {t("inspector.review.basisCombined", {
-          name: playbookName,
-          count: referenceCount,
-        })}
-      </TruncatedText>
-    );
-  }
-  if (playbookName.length > 0) {
-    return (
-      <TruncatedText className="text-muted-foreground text-xs" render={<p />}>
-        {t("inspector.review.basisPlaybook", { name: playbookName })}
-      </TruncatedText>
-    );
-  }
-  if (referenceCount > 0) {
-    return (
-      <TruncatedText className="text-muted-foreground text-xs" render={<p />}>
-        {t("inspector.review.basisReferences", { count: referenceCount })}
-      </TruncatedText>
-    );
-  }
-  return null;
-};
-
-type PlaybookPickerProps = {
-  playbooks: readonly LauncherPlaybook[];
-  selectedId: string | null;
-  onSelect: (playbookId: string | null) => void;
-};
-
-/**
- * The organization's playbooks as a single-select list: the reviewer sees what
- * exists (with its approval status) instead of opening a menu to find out, and
- * clicking the chosen row again clears it, which is what makes the playbook
- * optional without a "none" entry.
- */
-const PlaybookPicker = ({
-  playbooks,
-  selectedId,
-  onSelect,
-}: PlaybookPickerProps) => {
-  const t = useTranslations();
-  const [filter, setFilter] = useState("");
-  const visiblePlaybooks = filterPlaybooksByName(playbooks, filter);
-
-  return (
-    <section className="space-y-2">
-      <h3 className={SECTION_LABEL_CLASS}>
-        {t("inspector.review.playbookSection")}
-      </h3>
-      {playbooks.length === 0 ? (
-        <div className="bg-muted/50 flex min-h-11 items-center justify-between gap-2 rounded-lg ps-3 pe-1">
-          <p className="text-muted-foreground text-xs">
-            {t("knowledge.playbooks.empty")}
-          </p>
-          <Button
-            render={<Link to="/knowledge/playbooks" />}
-            size="xs"
-            variant="ghost"
-          >
-            <PlusIcon className="me-1 size-3.5" />
-            {t("knowledge.playbooks.createPlaybook")}
-          </Button>
-        </div>
-      ) : (
-        <>
-          {playbooks.length > PLAYBOOK_FILTER_THRESHOLD && (
-            <Input
-              aria-label={t("inspector.review.searchPlaybooks")}
-              className="min-h-11"
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder={t("inspector.review.searchPlaybooks")}
-              value={filter}
-            />
-          )}
-          <ul
-            aria-label={t("inspector.review.playbookSection")}
-            className="space-y-0.5"
-            role="radiogroup"
-          >
-            {visiblePlaybooks.map((playbook) => {
-              const checked = playbook.id === selectedId;
-              return (
-                <li key={playbook.id}>
-                  <Button
-                    aria-checked={checked}
-                    className="min-h-11"
-                    onClick={() => onSelect(checked ? null : playbook.id)}
-                    role="radio"
-                    selected={checked}
-                    size="row"
-                    variant="ghost"
-                  >
-                    <ClipboardCheckIcon className="text-muted-foreground size-3.5 shrink-0" />
-                    {/* Menu rows name their item in regular weight. */}
-                    <TruncatedText
-                      className="flex-1 font-normal"
-                      render={<BidiText />}
-                    >
-                      {playbook.name}
-                    </TruncatedText>
-                    <PlaybookStatusBadge status={playbook.status} />
-                    <CheckIcon
-                      aria-hidden="true"
-                      className={cn(
-                        "size-3.5 shrink-0 transition-opacity duration-150",
-                        checked ? "opacity-100" : "opacity-0",
-                      )}
-                    />
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-          {visiblePlaybooks.length === 0 && (
-            <p className="text-muted-foreground px-2.5 text-xs">
-              {t("inspector.review.noPlaybooksMatch")}
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  );
-};
-
-type ReferenceFilePickerProps = {
-  workspaceId: string;
-  target: { entityId: string; fileFieldId: string };
-  references: readonly ReferenceFile[];
-  onChange: (references: ReferenceFile[]) => void;
-};
-
-const ReferenceFilePicker = ({
-  workspaceId,
-  target,
-  references,
-  onChange,
-}: ReferenceFilePickerProps) => {
-  const t = useTranslations();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  // The matter's own DOCX documents, offered as one-click references so the
-  // common case (compare with the signed version sitting next to the draft)
-  // needs no search at all. Anything else goes through the full search.
-  const sourcePagesQuery = useInfiniteQuery(
-    documentReviewSourcesOptions({ workspaceId, q: "" }),
-  );
-  const sourcePagesView = queryView(sourcePagesQuery);
-  useQueryViewError(sourcePagesView, "ReferenceFilePicker:query");
-  const sourcePages =
-    sourcePagesView.type === "items" ? sourcePagesView.items : undefined;
-  const sources =
-    sourcePages === undefined
-      ? []
-      : sourcePages.pages.flatMap((page) => page.items);
-  const selectedIds = new Set(
-    references.map((reference) => reference.fileFieldId),
-  );
-  const atLimit = references.length >= DOCUMENT_REVIEW_LIMITS.referencesMax;
-  const suggestedSources = atLimit
-    ? []
-    : sources
-        .filter(
-          (source) =>
-            source.fileFieldId !== target.fileFieldId &&
-            !selectedIds.has(source.fileFieldId),
-        )
-        .slice(0, REFERENCE_SUGGESTION_LIMIT);
-
-  const selectReference = (reference: ReferenceFile) => {
-    if (atLimit || selectedIds.has(reference.fileFieldId)) {
-      return;
-    }
-    if (reference.fileFieldId === target.fileFieldId) {
-      notifyUserProblem("expected", t("inspector.review.targetAsReference"));
-      return;
-    }
-    onChange([...references, reference]);
-  };
-
-  return (
-    <section className="space-y-2">
-      <QueryViewFeedback view={sourcePagesView} />
-      <div className="flex items-center justify-between gap-2">
-        <h3 className={SECTION_LABEL_CLASS}>
-          {t("inspector.review.referencesSection")}
-        </h3>
-        <span className="text-muted-foreground text-2xs tabular-nums">
-          {t("inspector.review.referencesCount", {
-            count: references.length,
-            max: DOCUMENT_REVIEW_LIMITS.referencesMax,
-          })}
-        </span>
-      </div>
-      {references.length > 0 && (
-        <ul className="space-y-1">
-          {references.map((reference) => (
-            <li
-              className="bg-muted/50 flex min-h-11 items-center gap-2 rounded-lg ps-2.5 pe-1"
-              key={reference.fileFieldId}
-            >
-              <DocumentIcon
-                className="size-3.5 shrink-0"
-                mimeType={DOCX_MIME_TYPE}
-              />
-              <TruncatedText className="flex-1 text-xs" render={<BidiText />}>
-                {reference.name}
-              </TruncatedText>
-              {reference.workspaceId !== workspaceId &&
-                reference.workspaceName !== null && (
-                  <TruncatedText
-                    className="text-muted-foreground text-2xs max-w-28 shrink-0"
-                    render={<BidiText />}
-                  >
-                    {reference.workspaceName}
-                  </TruncatedText>
-                )}
-              <Button
-                aria-label={t("inspector.review.removeReference", {
-                  name: reference.name,
-                })}
-                className="shrink-0"
-                onClick={() =>
-                  onChange(
-                    references.filter(
-                      (item) => item.fileFieldId !== reference.fileFieldId,
-                    ),
-                  )
-                }
-                size="icon-sm"
-                variant="ghost"
-              >
-                <XIcon className="size-3.5" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* The full search (content, previews, every matter) is the picker;
-          a document from another matter is the usual case, not the edge. */}
-      <Button
-        className="group flex w-full"
-        disabled={atLimit}
-        disabledReason={t("inspector.review.referenceLimitReached")}
-        onClick={() => setPickerOpen(true)}
-        variant="plain"
-      >
-        <span className="hover:bg-muted/50 text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed px-2.5 text-xs group-disabled:opacity-60">
-          <SearchIcon className="size-3.5 shrink-0" />
-          {atLimit
-            ? t("inspector.review.referenceLimitReached")
-            : t("inspector.review.referencePlaceholder")}
-        </span>
-      </Button>
-      <SearchDialog
-        initialQuery=""
-        mode={{
-          type: "pick",
-          mimeTypes: [DOCX_MIME_TYPE],
-          excludeEntityIds: [
-            target.entityId,
-            ...references.map((reference) => reference.entityId),
-          ],
-          onPick: (document) => {
-            selectReference({ ...document, fileName: document.name });
-          },
-        }}
-        onOpenChange={setPickerOpen}
-        open={pickerOpen}
-      />
-      {suggestedSources.length > 0 && (
-        <div className="space-y-0.5">
-          <p className="text-muted-foreground text-2xs px-2.5">
-            {t("inspector.review.fromThisMatter")}
-          </p>
-          <ul className="space-y-0.5">
-            {suggestedSources.map((source) => (
-              <li key={source.fileFieldId}>
-                <Button
-                  aria-label={t("inspector.review.addReference", {
-                    name: source.name,
-                  })}
-                  className="group flex w-full"
-                  onClick={() =>
-                    selectReference({
-                      ...source,
-                      workspaceId,
-                      workspaceName: null,
-                    })
-                  }
-                  variant="plain"
-                >
-                  <span className="hover:bg-muted/50 flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5">
-                    <DocumentIcon
-                      className="size-3.5 shrink-0"
-                      mimeType={DOCX_MIME_TYPE}
-                    />
-                    <TruncatedText
-                      className="flex-1 text-xs"
-                      render={<BidiText />}
-                    >
-                      {source.name}
-                    </TruncatedText>
-                    <PlusIcon className="text-muted-foreground size-3.5 shrink-0 opacity-60 transition-opacity duration-150 group-hover:opacity-100" />
-                  </span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
-  );
-};
-
 // -- Confirm step --
 
-const POSITION_STAGGER_MS = 40;
-const POSITION_STAGGER_CAP = 8;
+/** Where a point came from, when a document rather than a playbook states it. */
+const PointSource = ({
+  position,
+  passageTexts,
+  referenceNames,
+}: {
+  position: Position;
+  passageTexts: ReferencePassageTexts;
+  referenceNames: ReferenceNameLookup;
+}) =>
+  position.mode === "graded" && position.standard.source === "reference" ? (
+    <div className="pt-1.5">
+      <ReferencePassageList
+        passages={position.standard.passages}
+        referenceNames={referenceNames}
+        texts={passageTexts}
+      />
+    </div>
+  ) : null;
 
 type PositionConfirmStepProps = {
+  basis: ReactNode;
   positions: readonly Position[];
   referenceNames: ReferenceNameLookup;
   skipped: readonly ReviewSkippedTerm[];
@@ -2459,6 +1653,7 @@ type PositionConfirmStepProps = {
  */
 const PositionConfirmStep = ({
   positions,
+  basis,
   referenceNames,
   skipped,
   error,
@@ -2484,62 +1679,9 @@ const PositionConfirmStep = ({
   };
 
   return (
-    <div className="bg-background flex h-full flex-col">
-      <InspectorHeader className="px-4">
-        <InspectorHeaderText>
-          <InspectorTitle>{t("inspector.review.topicsTitle")}</InspectorTitle>
-        </InspectorHeaderText>
-        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-          {t("inspector.review.referencesCount", {
-            count: enabledCount,
-            max: positions.length,
-          })}
-        </span>
-      </InspectorHeader>
-      <div className="flex-1 overflow-y-auto px-2 py-2">
-        {error && (
-          <p className="text-destructive mx-1 mb-2 rounded-md border px-3 py-2 text-xs">
-            {error}
-          </p>
-        )}
-        <div className="mx-1 mb-3">
-          <NotComparedDisclosure skipped={skipped} />
-        </div>
-        <ul className="space-y-1.5">
-          {positions.map((position, index) => (
-            <li
-              className="animate-rise"
-              key={position.sourceId}
-              style={{
-                animationDelay: `${String(
-                  Math.min(index, POSITION_STAGGER_CAP) * POSITION_STAGGER_MS,
-                )}ms`,
-              }}
-            >
-              <PositionQuickRow
-                onChange={(next) => updateAt(index, next)}
-                onRemove={() =>
-                  onChange(positions.filter((_, at) => at !== index))
-                }
-                passageTexts={passageTexts}
-                position={position}
-                referenceNames={referenceNames}
-              />
-            </li>
-          ))}
-        </ul>
-      </div>
-      <footer
-        className={cn(
-          "flex shrink-0 items-center gap-2 border-t px-3",
-          TOOLBAR_ROW_HEIGHT,
-        )}
-      >
-        <Button className="flex-1" onClick={onBack} size="sm" variant="outline">
-          {t("common.back")}
-        </Button>
+    <ReviewPage
+      main={
         <Button
-          className="flex-1"
           disabled={!canConfirm}
           disabledReason={
             enabledCount === 0
@@ -2549,13 +1691,63 @@ const PositionConfirmStep = ({
           onClick={onConfirm}
           size="sm"
         >
-          <ScanSearchIcon className="me-1 size-3.5" />
-          {t("inspector.review.run")}
+          {t("inspector.review.start.check")}
         </Button>
-      </footer>
-    </div>
+      }
+      others={
+        <Button onClick={onBack} size="sm" variant="ghost">
+          {t("common.back")}
+        </Button>
+      }
+    >
+      <ReviewHead
+        basis={basis}
+        title={t("inspector.review.start.points", { count: enabledCount })}
+      />
+      {error !== null && (
+        <p className="text-destructive px-1 pb-4 text-sm" role="alert">
+          {error}
+        </p>
+      )}
+      <List>
+        {positions.map((position, index) => (
+          <PointRow
+            key={position.sourceId}
+            leftOut={!position.enabled}
+            onSeverityChange={(severity) => {
+              if (position.mode === "graded") {
+                updateAt(index, { ...position, severity });
+              }
+            }}
+            onToggle={() =>
+              updateAt(index, { ...position, enabled: !position.enabled })
+            }
+            point={position}
+          >
+            <PointSource
+              passageTexts={passageTexts}
+              position={position}
+              referenceNames={referenceNames}
+            />
+          </PointRow>
+        ))}
+      </List>
+      <SkippedSubjects skipped={skipped} />
+    </ReviewPage>
   );
 };
+
+/** What the documents say that could not become a point, and why. */
+const SkippedSubjects = ({
+  skipped,
+}: {
+  skipped: readonly ReviewSkippedTerm[];
+}) =>
+  skipped.length === 0 ? null : (
+    <div className="text-muted-foreground flex flex-wrap items-center gap-x-1 px-1 pt-4 text-sm">
+      <NotComparedDisclosure skipped={skipped} />
+    </div>
+  );
 
 /**
  * The checklist as it is written.
@@ -2569,8 +1761,10 @@ const PositionConfirmStep = ({
  */
 const ProposalStreamView = ({
   proposal,
+  basis,
   referenceNames,
 }: {
+  basis: ReactNode;
   proposal: ReviewProposal;
   referenceNames: ReferenceNameLookup;
 }) => {
@@ -2582,58 +1776,40 @@ const ProposalStreamView = ({
   );
   const streaming = proposal.status === "streaming";
   return (
-    <div className="bg-background flex h-full flex-col">
-      <div className="flex min-h-11 shrink-0 items-center gap-2 border-b px-4">
-        <TruncatedText className="text-muted-foreground text-xs tabular-nums">
-          {streaming
-            ? t("inspector.review.proposing", {
+    <ReviewPage
+      place={
+        <span className="text-muted-foreground flex items-center gap-2 text-sm tabular-nums">
+          <Loader label={t("inspector.review.reviewing")} size="sm" />
+          {t("inspector.review.start.found", {
+            count: proposal.positions.length,
+          })}
+        </span>
+      }
+    >
+      <ReviewHead
+        basis={basis}
+        title={
+          streaming
+            ? t("inspector.review.start.reading")
+            : t("inspector.review.start.points", {
                 count: proposal.positions.length,
               })
-            : t("knowledge.playbooks.starters.positionCount", {
-                count: proposal.positions.length,
-              })}
-        </TruncatedText>
-        {!streaming && proposal.skipped.length > 0 && (
-          <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-            {SUMMARY_SEPARATOR}
-            {t("inspector.review.notComparedCount", {
-              count: proposal.skipped.length,
-            })}
-          </span>
-        )}
-        {streaming && (
-          <Loader
-            className="ms-auto"
-            label={t("inspector.review.reviewing")}
-            size="sm"
-          />
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto px-2 py-2">
-        <ul className="space-y-1.5">
-          {proposal.positions.map((position, index) => (
-            <li
-              className="animate-rise"
-              key={position.sourceId}
-              style={{
-                animationDelay: `${String(
-                  Math.min(index, POSITION_STAGGER_CAP) * POSITION_STAGGER_MS,
-                )}ms`,
-              }}
-            >
-              <PositionQuickRow
-                passageTexts={passageTexts}
-                position={position}
-                referenceNames={referenceNames}
-              />
-            </li>
-          ))}
-        </ul>
-        <div className="mx-1">
-          <NotComparedDisclosure skipped={proposal.skipped} />
-        </div>
-      </div>
-    </div>
+        }
+      />
+      <List>
+        {proposal.positions.map((position) => (
+          <PointRow key={position.sourceId} point={position}>
+            <PointSource
+              passageTexts={passageTexts}
+              position={position}
+              referenceNames={referenceNames}
+            />
+          </PointRow>
+        ))}
+        {streaming && <ListItemSkeleton index={0} />}
+      </List>
+      <SkippedSubjects skipped={proposal.skipped} />
+    </ReviewPage>
   );
 };
 
@@ -2665,83 +1841,6 @@ const formatElapsedMinutesSeconds = (ms: number): string => {
 // position and counts them on the row, so the bar tracks a real fraction of
 // the work rather than a timer pretending to be one. The elapsed clock is a
 // second, independent read of the same "still working" fact.
-type ReviewProgressStateProps = {
-  completed: number;
-  total: number;
-  /** What the proposal behind this run left uncompared, so the count a
-   *  reviewer read while confirming survives the run starting. */
-  skipped: readonly ReviewSkippedTerm[];
-  /** When the worker claimed the run, or `null` while it still sits queued. */
-  startedAt: string | null;
-};
-
-/**
- * How long the worker has been on this run, ticking once a second, or `null`
- * while it still sits queued. The wall clock is the shared `useNow` clock;
- * the elapsed time is derived from it.
- */
-const useElapsedClock = (startedAt: string | null): number | null => {
-  const now = useNow(1000);
-  return startedAt === null
-    ? null
-    : Math.max(0, now - new Date(startedAt).getTime());
-};
-
-const ReviewProgressState = ({
-  completed,
-  total,
-  skipped,
-  startedAt,
-}: ReviewProgressStateProps) => {
-  const t = useTranslations();
-  const elapsedMs = useElapsedClock(startedAt);
-
-  // The counted positions and the clock, and nothing else. The pin's name for
-  // a list confirmed for this run alone is engine wording in one language, and
-  // it says nothing the count does not.
-  const detail = [
-    t("inspector.review.progressPositions", { completed, total }),
-    elapsedMs === null ? null : formatElapsedMinutesSeconds(elapsedMs),
-  ]
-    .filter((part): part is string => part !== null)
-    .join(SUMMARY_SEPARATOR);
-
-  return (
-    <div className="bg-background flex h-full flex-col">
-      <LoaderState
-        className="flex-1"
-        detail={detail}
-        hint={t("inspector.review.reviewingHint")}
-        label={t("inspector.review.reviewing")}
-      />
-      {skipped.length > 0 && (
-        <div className="flex shrink-0 justify-center px-6 pb-4">
-          <NotComparedDisclosure skipped={skipped} />
-        </div>
-      )}
-    </div>
-  );
-};
-
-// The facet is asking the server what this document's latest run is; the
-// answer decides between a restored review and the launcher, so the skeleton
-// is the launcher's own shape: a section label and two option groups.
-const ReviewLauncherSkeleton = () => {
-  const t = useTranslations();
-  return (
-    <div
-      aria-busy="true"
-      aria-label={t("common.loading")}
-      className="bg-background flex h-full flex-col gap-3 p-4"
-      role="group"
-    >
-      <Skeleton className="h-4 w-1/3" />
-      <Skeleton className="h-20 w-full rounded-lg" />
-      <Skeleton className="h-20 w-full rounded-lg" />
-    </div>
-  );
-};
-
 // -- Error --
 
 const ReviewHistoryRetry = ({ onRetry }: { onRetry: () => void }) => {
@@ -2837,7 +1936,6 @@ type ResultsViewProps = {
   /** Accept-all / hide-accepted / pending count over the whole queue. */
   queueControls: ReactNode;
   findings: readonly RestoredReviewFinding[];
-  decisionCounts: Parameters<typeof reviewDecisionProgress>[0];
   decisionPending: boolean;
   freshness: ReviewRunFreshness;
   tableRunNotice: TableRunNotice;
@@ -2854,7 +1952,6 @@ type ResultsViewProps = {
   negotiationBySourceId: ReadonlyMap<string, Negotiation>;
   targetFileFieldId: string;
   targetName: string;
-  targetVersionNumber: number | null;
   runId: string;
   workspaceId: string;
   continueDraft: ReviewActions["continueDraft"];
@@ -2866,15 +1963,12 @@ type ResultsViewProps = {
   suggestions: readonly ReviewSuggestion[];
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
+  /** Whether the answer was saved; a refusal is reported by its owner. */
   onDecide: (
     findingId: DocumentReviewFindingRow["id"],
     decision: DocumentReviewDecision,
-  ) => void;
+  ) => Promise<boolean>;
   onSetFlags: SetReviewFindingFlags;
   onOpenReferenceCitation: (referenceFieldId: string, blockId: string) => void;
   onReviewAgain: () => void;
@@ -2900,7 +1994,6 @@ const ResultsView = ({
   chatSection,
   queueControls,
   findings,
-  decisionCounts,
   decisionPending,
   freshness,
   tableRunNotice,
@@ -2913,7 +2006,6 @@ const ResultsView = ({
   negotiationBySourceId,
   targetFileFieldId,
   targetName,
-  targetVersionNumber,
   runId,
   workspaceId,
   continueDraft,
@@ -2933,13 +2025,10 @@ const ResultsView = ({
 }: ResultsViewProps) => {
   const t = useTranslations();
   const { findingLabel } = useReviewLabels();
-  const runBasisLabels = useRunBasisLabels();
   const results = buildReviewResultItems({
     positions: basis.positions,
     findings,
   });
-  const decisions = reviewDecisionProgress(decisionCounts);
-  const flaggedCount = results.filter(isReviewDeviation).length;
   const marginMode = paneSwap?.pane === DOCUMENT_PANE.margin;
   // The document's own block order, for the clause map and the sidenotes.
   // Nothing to place while the run answered nothing, so nothing is read.
@@ -2963,6 +2052,91 @@ const ResultsView = ({
     paneSwap?.onToggle(DOCUMENT_PANE.document);
   };
 
+  const exportMenu = (trigger: "labelled" | "glyph") => (
+    <ReviewExportMenu
+      // The counterparty file is the document, so it is addressed by the
+      // field it lives on: nothing the run knows is in scope.
+      counterparty={
+        targetName.length === 0
+          ? null
+          : { fileFieldId: targetFileFieldId, fileName: targetName }
+      }
+      runId={runId}
+      trigger={trigger}
+      workspaceId={workspaceId}
+    />
+  );
+
+  const basisLines = (
+    <SettledReviewBasis
+      perspective={basis.perspective}
+      standards={[
+        basis.provenance === "ephemeral" ? "" : basis.playbookName,
+        ...basis.references.map(({ name }) => name),
+      ]}
+    />
+  );
+  // Everything that is not the next step waits behind one menu.
+  const tools = (
+    <>
+      {/* The page's main button is the export once nothing waits for an
+          answer; the margin has no main button. */}
+      {runProgress === null &&
+        (marginMode ||
+          (!readOnly && summarizeReviewVerdict(results).open > 0)) &&
+        exportMenu("glyph")}
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              size="icon-sm"
+              variant="ghost"
+            />
+          }
+        >
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end" className="min-w-56">
+          <MenuItem onClick={onReviewAgain}>
+            <RotateCcwIcon />
+            {t("inspector.review.reviewAgain")}
+          </MenuItem>
+          {/* Only a run whose positions were never saved has a playbook to
+              make; one that ran against a definition already has one. */}
+          {basis.provenance === "ephemeral" && (
+            <MenuItem
+              disabled={saveAsPlaybookPending}
+              onClick={onSaveAsPlaybook}
+            >
+              <ClipboardCheckIcon />
+              {t("inspector.review.saveAsPlaybook")}
+            </MenuItem>
+          )}
+          {paneSwap !== null && (
+            <>
+              <MenuSeparator />
+              {PANE_ORDER.filter((pane) => pane !== paneSwap.pane).map(
+                (pane) => {
+                  const { icon: Icon, labelKey } = PANE_PRESENTATION[pane];
+                  return (
+                    <MenuItem
+                      key={pane}
+                      onClick={() => paneSwap.onToggle(pane)}
+                    >
+                      <Icon />
+                      {t(labelKey)}
+                    </MenuItem>
+                  );
+                },
+              )}
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+
   const resultsBody = (() => {
     if (marginMode) {
       const { anchored, unanchored } = buildMarginNotes({
@@ -2981,163 +2155,77 @@ const ResultsView = ({
         />
       );
     }
-    return (
-      <div className="flex-1 overflow-y-auto px-2 py-2">
-        <ReviewFreshnessNotice
-          freshness={freshness}
-          onReviewAgain={onReviewAgain}
-        />
-        {results.length > 0 ? (
-          <ReviewResultList
-            // A run owns its findings, so the list's opened cards and its
-            // filter start from the run being read, not from the one before.
-            key={runId}
-            decisionPending={decisionPending}
-            continueDraft={continueDraft}
-            editorAvailable={editorAvailable}
-            entityId={entityId}
-            focusItemId={focusedFindingId}
-            items={results}
-            negotiationBySourceId={negotiationBySourceId}
-            onAcceptSuggestion={onAcceptSuggestion}
-            onAddCounterpartyNote={onAddCounterpartyNote}
-            onDecide={onDecide}
-            onSetFlags={onSetFlags}
-            onOpenReferenceCitation={onOpenReferenceCitation}
-            onRejectSuggestion={onRejectSuggestion}
-            onScrollToBlock={onScrollToBlock}
-            perspective={basis.perspective}
-            readOnly={readOnly}
-            references={basis.references}
-            suggestions={suggestions}
-            targetFileFieldId={targetFileFieldId}
-          />
-        ) : (
-          <NoReviewIssues />
-        )}
+    const notice = (
+      <ReviewFreshnessNotice
+        freshness={freshness}
+        onReviewAgain={onReviewAgain}
+      />
+    );
+    const trailing = (
+      <div className="space-y-5 pt-5">
+        {queueControls}
         {chatSection}
+        <NotComparedDisclosure skipped={basis.skipped} />
+        <ReviewHistorySection history={history} />
       </div>
+    );
+    if (results.length === 0 && runProgress === null) {
+      return (
+        <ReviewPage main={exportMenu("labelled")} others={tools}>
+          {notice}
+          <ReviewHead
+            basis={basisLines}
+            title={t("knowledge.playbooks.review.noFindings")}
+          />
+          {trailing}
+        </ReviewPage>
+      );
+    }
+    return (
+      <ReviewResultList
+        // A run owns its findings, so the list's opened cards and its
+        // filter start from the run being read, not from the one before.
+        key={runId}
+        basis={basisLines}
+        decisionPending={decisionPending}
+        continueDraft={continueDraft}
+        editorAvailable={editorAvailable}
+        entityId={entityId}
+        focusItemId={focusedFindingId}
+        onLeaveFocus={() => setFocusedFindingId(null)}
+        items={results}
+        progress={runProgress}
+        positions={basis.positions}
+        notice={notice}
+        tools={tools}
+        trailing={trailing}
+        exportMenu={exportMenu("labelled")}
+        negotiationBySourceId={negotiationBySourceId}
+        onAcceptSuggestion={onAcceptSuggestion}
+        onAddCounterpartyNote={onAddCounterpartyNote}
+        onDecide={onDecide}
+        onSetFlags={onSetFlags}
+        onOpenReferenceCitation={onOpenReferenceCitation}
+        onRejectSuggestion={onRejectSuggestion}
+        onScrollToBlock={onScrollToBlock}
+        hasPlaybook={basis.playbookId !== null}
+        perspective={basis.perspective}
+        readOnly={readOnly}
+        references={basis.references}
+        suggestions={suggestions}
+        targetFileFieldId={targetFileFieldId}
+      />
     );
   })();
 
-  const [basisOpen, setBasisOpen] = useState(false);
-  const basisSentence = buildRunSummarySentence({
-    targetName,
-    targetVersionNumber,
-    references: basis.references,
-    playbookName: basis.playbookName,
-    playbookProposed: basis.provenance === "ephemeral",
-    ...runBasisLabels(
-      basis.perspective.type === "party" ? basis.perspective.role : null,
-    ),
-  });
-
   return (
     <div className="bg-background flex h-full flex-col">
-      <header className="space-y-1.5 border-b px-3 py-2">
-        {/* Two lines, whatever the pane width: how far the run got, and one
-            row of controls. What exactly was compared is a click away on the
-            counts line. The tab above already carries the name; the heading
-            stays for the outline and screen readers only. */}
-        <h2 className="sr-only">{t("inspector.review.title")}</h2>
-        {/* One line: while the worker runs it counts the positions it has
-            answered, then it becomes the run's own summary, and what the run
-            never measured sits beside it, because a checklist that silently
-            omits half the document reads as if the other half were compliant. */}
-        {/* One row: run-level controls as glyphs on the left, the counts in
-            the middle giving way first, the document's own queue on the
-            right. Only what a click opens (the basis sentence, the list of
-            what was not compared) drops beneath it. */}
-        <div className="flex flex-wrap items-center gap-1">
+      {marginMode && (
+        <header className="flex items-center justify-between border-b px-3 py-2">
           <PaneSwapToggle swap={paneSwap} />
-          {/* Only a run whose positions were never saved has a playbook to
-              make; one that ran against a definition already has one. */}
-          {basis.provenance === "ephemeral" && (
-            <Tooltip
-              content={t("inspector.review.saveAsPlaybook")}
-              render={
-                <Button
-                  aria-busy={saveAsPlaybookPending}
-                  aria-label={t("inspector.review.saveAsPlaybook")}
-                  onClick={() => {
-                    // Busy, not disabled: a disabled trigger loses its
-                    // tooltip, and a second click while saving is a no-op.
-                    if (!saveAsPlaybookPending) {
-                      onSaveAsPlaybook();
-                    }
-                  }}
-                  size="icon-xs"
-                  variant="ghost"
-                />
-              }
-            >
-              <ClipboardCheckIcon className="size-3.5" />
-            </Tooltip>
-          )}
-          <ReviewExportMenu
-            // The counterparty file is the document, so it is addressed by the
-            // field it lives on: nothing the run knows is in scope.
-            counterparty={
-              targetName.length === 0
-                ? null
-                : { fileFieldId: targetFileFieldId, fileName: targetName }
-            }
-            runId={runId}
-            trigger="glyph"
-            workspaceId={workspaceId}
-          />
-          <Tooltip
-            content={t("inspector.review.reviewAgain")}
-            render={
-              <Button
-                aria-label={t("inspector.review.reviewAgain")}
-                onClick={onReviewAgain}
-                size="icon-xs"
-                variant="ghost"
-              />
-            }
-          >
-            <RotateCcwIcon className="size-3.5" />
-          </Tooltip>
-          {/* The counts give way first: while the worker runs they count
-              the positions it has answered, then they become the run's own
-              summary, with what the run never measured beside them, because
-              a checklist that silently omits half the document reads as if
-              the other half were compliant. */}
-          <div className="text-muted-foreground ms-1 flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-xs tabular-nums">
-            <RunHeaderStatusLine
-              decided={decisions.decided}
-              flagged={flaggedCount}
-              progress={runProgress}
-              total={results.length}
-            />
-            <NotComparedDisclosure skipped={basis.skipped} />
-          </div>
-          <Tooltip
-            content={t("inspector.review.basisToggle")}
-            render={
-              <Button
-                aria-expanded={basisOpen}
-                aria-label={t("inspector.review.basisToggle")}
-                onClick={() => setBasisOpen((current) => !current)}
-                size="icon-xs"
-                variant="ghost"
-              />
-            }
-          >
-            <InfoIcon className="size-3.5" />
-          </Tooltip>
-          <div className="ms-auto">{queueControls}</div>
-          {basisOpen && (
-            <p className="text-muted-foreground basis-full text-xs leading-6">
-              <BidiText as="span">{basisSentence}</BidiText>
-            </p>
-          )}
-        </div>
-      </header>
-
-      <ReviewHistorySection history={history} />
-
+          <div className="flex items-center gap-1.5">{tools}</div>
+        </header>
+      )}
       <DocumentCutNotice documentName={targetName} sources={withheldSources} />
 
       <TableRunNoticeSection
@@ -3153,6 +2241,11 @@ const ResultsView = ({
       )}
 
       {resultsBody}
+      {marginMode && (
+        <div className="shrink-0 px-3 pb-3">
+          <ReviewHistorySection history={history} />
+        </div>
+      )}
     </div>
   );
 };
@@ -3373,43 +2466,120 @@ const ReviewHistoryRow = ({
   );
 };
 
-type RunHeaderStatusLineProps = {
-  progress: ReviewRunProgress | null;
-  flagged: number;
-  total: number;
-  decided: number;
+/**
+ * How long the worker has been on this run, ticking once a second, or `null`
+ * while it still sits queued. The wall clock is the shared `useNow` clock;
+ * the elapsed time is derived from it.
+ */
+const useElapsedClock = (startedAt: string | null): number | null => {
+  const now = useNow(1000);
+  return startedAt === null
+    ? null
+    : Math.max(0, now - new Date(startedAt).getTime());
 };
 
-/** The header's third line. One element in both states, so the cards below it
- *  do not move when the run finishes. */
-const RunHeaderStatusLine = ({
-  progress,
-  flagged,
+type ReviewVerdictPageProps = {
+  verdict: ReviewVerdictSummary;
+  total: number;
+  /** Points answered "needs a change". */
+  toChange: number;
+  progress: ReviewRunProgress | null;
+  basis: ReactNode;
+  readOnly: boolean;
+  /** What a reviewer takes away once nothing is left to answer. */
+  exportMenu: ReactNode;
+  tools: ReactNode;
+  onStart: () => void;
+  children: ReactNode;
+};
+
+/**
+ * What the check came to, in the place its question stood, and the button that
+ * walks through the points.
+ */
+const ReviewVerdictPage = ({
+  verdict,
   total,
-  decided,
-}: RunHeaderStatusLineProps) => {
+  toChange,
+  progress,
+  basis,
+  readOnly,
+  exportMenu,
+  tools,
+  onStart,
+  children,
+}: ReviewVerdictPageProps) => {
   const t = useTranslations();
   const elapsedMs = useElapsedClock(progress?.startedAt ?? null);
+  const { answered, flagged, open } = verdict;
   if (progress !== null) {
-    const positions = t("inspector.review.progressPositions", {
-      completed: progress.completed,
-      total: progress.total,
-    });
     return (
-      <span>
-        {elapsedMs === null
-          ? positions
-          : `${positions}${SUMMARY_SEPARATOR}${formatElapsedMinutesSeconds(elapsedMs)}`}
-      </span>
+      <ReviewPage
+        place={
+          <span className="text-muted-foreground flex items-center gap-2 text-sm tabular-nums">
+            <Loader label={t("inspector.review.reviewing")} size="sm" />
+            {t("inspector.review.start.progress", {
+              completed: progress.completed,
+              total: progress.total,
+            })}
+            {elapsedMs !== null &&
+              `${SUMMARY_SEPARATOR}${formatElapsedMinutesSeconds(elapsedMs)}`}
+          </span>
+        }
+      >
+        <ReviewHead
+          basis={basis}
+          title={t("inspector.review.start.checking", {
+            count: progress.total,
+          })}
+        />
+        {children}
+      </ReviewPage>
     );
   }
-  if (total === 0) {
-    return null;
-  }
+  const title = (() => {
+    if (flagged === 0) {
+      return verdict.unjudged > 0
+        ? t("inspector.review.start.notChecked", {
+            count: verdict.unjudged,
+            total,
+          })
+        : t("inspector.review.start.match", { count: total });
+    }
+    if (open > 0) {
+      return t("inspector.review.start.differ", { count: flagged, total });
+    }
+    return toChange > 0
+      ? t("inspector.review.start.marked", { count: toChange })
+      : t("inspector.review.start.acceptedAll", { count: flagged });
+  })();
   return (
-    <span>
-      {`${t("inspector.review.flaggedPositions", { flagged, total })}${SUMMARY_SEPARATOR}${t("inspector.review.decidedCount", { count: decided })}`}
-    </span>
+    <ReviewPage
+      main={
+        open > 0 && !readOnly ? (
+          <Button onClick={onStart} size="sm">
+            {answered === 0
+              ? t("inspector.review.start.first")
+              : t("inspector.review.start.next")}
+          </Button>
+        ) : (
+          exportMenu
+        )
+      }
+      others={tools}
+      place={
+        open > 0 &&
+        answered > 0 &&
+        !readOnly && (
+          <span className="text-muted-foreground min-w-0 text-sm tabular-nums">
+            {t("inspector.review.start.answered", { answered, flagged })}
+          </span>
+        )
+      }
+    >
+      <ReviewHead basis={basis} title={title} />
+      {children}
+    </ReviewPage>
   );
 };
 
@@ -3660,24 +2830,39 @@ const TableRunNoticeSection = ({
   );
 };
 
-const NoReviewIssues = () => {
-  const t = useTranslations();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 py-8 text-center">
-      <CheckIcon className="text-success mb-1 size-5" />
-      <p className="text-foreground text-sm font-medium">
-        {t("knowledge.playbooks.review.noFindings")}
-      </p>
-    </div>
-  );
-};
+const REVIEW_WEIGHT_LABEL_KEYS = {
+  serious: "inspector.review.weight.serious",
+  smaller: "inspector.review.weight.smaller",
+  unflagged: "inspector.review.weight.unflagged",
+} as const satisfies Record<ReviewWeight, TranslationKey>;
+
+const REVIEW_WEIGHT_TONES = {
+  serious: "destructive",
+  smaller: "warning",
+  unflagged: "neutral",
+} as const satisfies Record<ReviewWeight, StatusTone>;
 
 type ReviewResultListProps = {
+  /** Whether the run was measured against a playbook, or documents alone. */
+  hasPlaybook: boolean;
   entityId: string;
   items: readonly ReviewResultItem[];
+  /** Every point of the run, answered or not. */
+  positions: readonly PinnedPosition[];
+  /** Set while the worker is still answering, so there is no verdict yet. */
+  progress: ReviewRunProgress | null;
+  basis: ReactNode;
+  tools: ReactNode;
+  exportMenu: ReactNode;
+  /** What this review has fallen behind, above its points. */
+  notice: ReactNode;
+  /** What else the document holds, below them. */
+  trailing: ReactNode;
   /** A finding another surface asked the list to open — a clause-map segment,
    *  a sidenote. `null` when nobody asked. */
   focusItemId: DocumentReviewFindingRow["id"] | null;
+  /** The reader went back to the list from the point opened from outside. */
+  onLeaveFocus: () => void;
   references: readonly ReferenceFile[];
   perspective: ReviewPerspective;
   targetFileFieldId: string;
@@ -3689,24 +2874,144 @@ type ReviewResultListProps = {
   suggestions: readonly ReviewSuggestion[];
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
+  /** Whether the answer was saved; a refusal is reported by its owner. */
   onDecide: (
     findingId: DocumentReviewFindingRow["id"],
     decision: DocumentReviewDecision,
-  ) => void;
+  ) => Promise<boolean>;
   onSetFlags: SetReviewFindingFlags;
   onOpenReferenceCitation: (referenceFieldId: string, blockId: string) => void;
-  onScrollToBlock: (blockId: string) => void;
+  onScrollToBlock: (blockId: string, text?: string) => void;
+};
+
+type ReadPointOptions = Pick<
+  ReviewResultListProps,
+  | "editorAvailable"
+  | "entityId"
+  | "focusItemId"
+  | "onAddCounterpartyNote"
+  | "onDecide"
+  | "onLeaveFocus"
+  | "onScrollToBlock"
+> & {
+  /** The points in the order they are read. */
+  orderedItems: readonly ReviewResultItem[];
+};
+
+/** Which point is being read, and where an answer to it leads. */
+const useReadPoint = ({
+  editorAvailable,
+  entityId,
+  focusItemId,
+  onAddCounterpartyNote,
+  onDecide,
+  onLeaveFocus,
+  onScrollToBlock,
+  orderedItems,
+}: ReadPointOptions) => {
+  const [readingId, setReadingId] = useState<string | null>(focusItemId);
+  const reading = orderedItems.find((item) => item.id === readingId);
+  // Opening a point is looking at its clause: the contract goes there, and a
+  // staged change is focused so its redline paints in place.
+  const readFinding = (item: ReviewResultItem) => {
+    setReadingId(item.id);
+    if (item.suggestionId !== null) {
+      useReviewStore.getState().setFocusedId(entityId, item.suggestionId);
+    }
+    const citation = item.finding.citations.at(0);
+    if (editorAvailable && citation !== undefined) {
+      onScrollToBlock(citation.blockId, citation.text);
+    }
+  };
+  // Whatever opened the point lets go of it, or it would open again.
+  const closePoint = () => {
+    setReadingId(null);
+    useReviewStore.getState().setFocusedId(entityId, null);
+    onLeaveFocus();
+  };
+  // An answer leads on to the next open point; the last one leads back to the
+  // verdict. Reopening one stays where it is.
+  const shownId = useLatest(readingId);
+  const answerFinding = async (
+    item: ReviewResultItem,
+    decision: DocumentReviewDecision,
+  ) => {
+    const saved = await onDecide(item.id, decision);
+    // A refused answer keeps its point, and so does a reader who has moved on.
+    if (
+      !saved ||
+      decision === REVIEW_DECISION.OPEN ||
+      shownId.current !== item.id
+    ) {
+      return;
+    }
+    const next = nextOpenFinding(orderedItems, item.id);
+    if (next === null) {
+      closePoint();
+    } else {
+      readFinding(next);
+    }
+  };
+
+  // A point named from outside (a sidenote, the floating bar) opens in the
+  // commit the request arrives in; only a new name opens.
+  const [answeredFocusId, setAnsweredFocusId] = useState(focusItemId);
+  if (focusItemId !== answeredFocusId) {
+    setAnsweredFocusId(focusItemId);
+    if (focusItemId !== null) {
+      setReadingId(focusItemId);
+    }
+  }
+  const focusedSuggestionId = useReviewStore((state) =>
+    getReviewFocusedId(state, entityId),
+  );
+  const focusedItemId =
+    focusedSuggestionId === null
+      ? null
+      : (orderedItems.find((item) => item.suggestionId === focusedSuggestionId)
+          ?.id ?? null);
+  const [openedFocusedItemId, setOpenedFocusedItemId] = useState<string | null>(
+    null,
+  );
+  if (focusedItemId !== openedFocusedItemId) {
+    setOpenedFocusedItemId(focusedItemId);
+    if (focusedItemId !== null) {
+      setReadingId(focusedItemId);
+    }
+  }
+  // Writing the note into the draft is the reviewer's answer to the finding,
+  // so only a note that landed answers it.
+  const answerWithNote = async (
+    item: ReviewResultItem,
+    blockId: string,
+    note: string,
+  ): Promise<boolean> => {
+    const added = await onAddCounterpartyNote(blockId, note);
+    if (added) {
+      detached(
+        answerFinding(item, REVIEW_DECISION.ACCEPTED),
+        "playbook-facet.answer-with-note",
+      );
+    }
+    return added;
+  };
+  return { answerFinding, answerWithNote, closePoint, readFinding, reading };
 };
 
 const ReviewResultList = ({
+  hasPlaybook,
   entityId,
   items,
+  positions,
+  progress,
+  basis,
+  tools,
+  exportMenu,
+  notice,
+  trailing,
   focusItemId,
+  onLeaveFocus,
   references,
   perspective,
   targetFileFieldId,
@@ -3732,239 +3037,238 @@ const ReviewResultList = ({
   // Severity first, then the order the positions were confirmed in; nothing
   // about the verdict moves a row, so a position keeps its place across runs.
   const orderedItems = sortReviewResultItems(items);
-  const deviations = orderedItems.filter(isUndecidedDeviation);
-  // A list mounted with a finding already named (a sidenote click swapped the
-  // pane) opens on that finding, in whichever tab shows it.
-  const focusedOnMount =
-    focusItemId !== null && orderedItems.some((item) => item.id === focusItemId)
-      ? focusItemId
-      : null;
-  const tabs = {
-    coverage: {
-      items: orderedItems,
-      label: t("inspector.review.filterCoverage"),
-    },
-    deviations: {
-      items: deviations,
-      label: t("inspector.review.filterDeviations"),
-    },
-  };
-  const [filter, setFilter] = useState<keyof typeof tabs>(() => {
-    if (focusedOnMount !== null) {
-      return deviations.some((item) => item.id === focusedOnMount)
-        ? "deviations"
-        : "coverage";
-    }
-    return deviations.length > 0 ? "deviations" : "coverage";
-  });
-  // Narrows whichever list the tabs chose to one flag. Off by default: the
-  // chips exist to find flagged work again, not to hide anything on arrival.
-  const [flagFilter, setFlagFilter] = useState<ReviewFlag | null>(null);
-  // Cards open and close on their own: opening one never closes another, so
-  // nothing below the pointer moves except the card that was clicked.
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => {
-    const first =
-      focusedOnMount ?? deviations.at(0)?.id ?? orderedItems.at(0)?.id ?? null;
-    return new Set(first === null ? [] : [first]);
-  });
-  const openCard = (id: string) =>
-    setExpandedIds((current) =>
-      current.has(id) ? current : new Set([...current, id]),
-    );
-  const toggleCard = (id: string) =>
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
+  const toSettle = orderedItems.filter(isUndecidedDeviation);
+  const { answerFinding, answerWithNote, closePoint, readFinding, reading } =
+    useReadPoint({
+      editorAvailable,
+      entityId,
+      focusItemId,
+      onAddCounterpartyNote,
+      onDecide,
+      onLeaveFocus,
+      onScrollToBlock,
+      orderedItems,
     });
-
-  // A finding named from outside opens whatever filter shows it. Adjusted
-  // during render (React's own pattern) rather than in an effect, so the card
-  // is already open in the commit the request arrives in.
-  const [answeredFocusId, setAnsweredFocusId] = useState(focusItemId);
-  if (focusItemId !== answeredFocusId) {
-    setAnsweredFocusId(focusItemId);
-    if (focusItemId !== null) {
-      openCard(focusItemId);
-      setFlagFilter(null);
-      if (!deviations.some((item) => item.id === focusItemId)) {
-        setFilter("coverage");
-      }
-    }
-  }
-
-  // Counted over the whole run rather than the chosen tab, so a chip's number
-  // means "flagged in this review" and does not move when the tab does.
+  // Off by default: the chips find flagged work again, they hide nothing on
+  // arrival, and they show only once something is flagged.
+  const [flagFilter, setFlagFilter] = useState<ReviewFlag | null>(null);
   const flagCounts = tallyReviewFlags(orderedItems);
-  const tabItems = tabs[filter].items;
-  const visibleItems =
-    flagFilter === null
-      ? tabItems
-      : tabItems.filter((item) => item.flags.includes(flagFilter));
+  const activeFlag =
+    flagFilter !== null && flagCounts[flagFilter] > 0 ? flagFilter : null;
+  const [matchesOpen, setMatchesOpen] = useState(false);
 
-  // Bring the opened card into view. The detail panel carries the id and only
-  // exists once expanded, which the commit above has already done.
-  useExternalSyncEffect(() => {
-    if (focusItemId === null) {
-      return;
-    }
-    document
-      .querySelector(`#${CSS.escape(`review-result-${focusItemId}`)}`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [focusItemId]);
-
-  // The floating bar and the chat list read the same focused suggestion; a
-  // finding whose fix was staged as that suggestion opens and scrolls into
-  // view here too, so the two lists can never point at different changes.
-  const focusedSuggestionId = useReviewStore((state) =>
-    getReviewFocusedId(state, entityId),
-  );
-  const listRef = useRef<HTMLUListElement>(null);
-  // Keyed on ids, not on the derived list: the list is a new array every
-  // render, and keying on it re-opened the focused card on the very render
-  // that collapsed it. Focus moving is the only thing that opens, adjusted
-  // during render so the card is open in the commit the focus arrives in.
-  const focusedItemId =
-    focusedSuggestionId === null
-      ? null
-      : (orderedItems.find((item) => item.suggestionId === focusedSuggestionId)
-          ?.id ?? null);
-  const [openedFocusedItemId, setOpenedFocusedItemId] = useState<string | null>(
-    null,
-  );
-  if (focusedItemId !== openedFocusedItemId) {
-    setOpenedFocusedItemId(focusedItemId);
-    if (focusedItemId !== null) {
-      openCard(focusedItemId);
-    }
-  }
-  useExternalSyncEffect(() => {
-    if (focusedSuggestionId === null) {
-      return;
-    }
-    listRef.current
-      ?.querySelector(
-        `[data-suggestion-id="${CSS.escape(focusedSuggestionId)}"]`,
-      )
-      ?.scrollIntoView({ block: "nearest" });
-  }, [focusedSuggestionId, focusedItemId]);
-
-  const suggestionById = new Map<string, (typeof suggestions)[number]>();
-  for (const candidate of suggestions) {
-    if (!suggestionById.has(candidate.id)) {
-      suggestionById.set(candidate.id, candidate);
-    }
-  }
-
-  return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-2 px-1">
-        <h3 className={REVIEW_SECTION_LABEL_CLASS}>
-          {t("inspector.review.results")}
-        </h3>
-        <div className="bg-muted flex rounded-lg p-0.5">
-          {keysOf(tabs).map((key) => (
-            <FilterTab
-              key={key}
-              active={filter === key}
-              count={tabs[key].items.length}
-              label={tabs[key].label}
-              onSelect={() => setFilter(key)}
-            />
-          ))}
-        </div>
-      </div>
-      <ReviewFlagFilterChips
-        counts={flagCounts}
-        onSelect={setFlagFilter}
-        selected={flagFilter}
+  if (reading !== undefined) {
+    // The points read in order are the ones that needed an answer; a matching
+    // point opened from the list is read among all of them.
+    const flagged = orderedItems.filter(isReviewDeviation);
+    const sequence = flagged.includes(reading) ? flagged : orderedItems;
+    const at = sequence.indexOf(reading);
+    const addNoteToReading = async (blockId: string, note: string) =>
+      await answerWithNote(reading, blockId, note);
+    return (
+      <ReviewFindingPage
+        at={at}
+        continueDraft={continueDraft}
+        decisionPending={decisionPending}
+        editorAvailable={editorAvailable}
+        item={reading}
+        negotiation={negotiationBySourceId.get(reading.positionId)}
+        onAcceptSuggestion={onAcceptSuggestion}
+        onAddCounterpartyNote={addNoteToReading}
+        onBack={closePoint}
+        onDecide={(decision) =>
+          detached(
+            answerFinding(reading, decision),
+            "playbook-facet.answer-finding",
+          )
+        }
+        onMove={(step) => {
+          const target = sequence.at(at + step);
+          if (target !== undefined) {
+            readFinding(target);
+          }
+        }}
+        onOpenReferenceCitation={onOpenReferenceCitation}
+        onRejectSuggestion={onRejectSuggestion}
+        onScrollToBlock={onScrollToBlock}
+        onSetFlags={onSetFlags}
+        hasPlaybook={hasPlaybook}
+        passageTexts={passageTexts}
+        perspective={perspective}
+        readOnly={readOnly}
+        references={references}
+        suggestion={suggestions.find(({ id }) => id === reading.suggestionId)}
+        targetFileFieldId={targetFileFieldId}
+        total={sequence.length}
       />
-      <ul className="space-y-1.5" ref={listRef}>
-        {visibleItems.map((item) => (
-          <ReviewResultCard
-            continueDraft={continueDraft}
-            editorAvailable={editorAvailable}
-            decisionPending={decisionPending}
-            expanded={expandedIds.has(item.id)}
-            item={item}
-            key={item.id}
-            negotiation={negotiationBySourceId.get(item.positionId)}
-            onAcceptSuggestion={onAcceptSuggestion}
-            onAddCounterpartyNote={onAddCounterpartyNote}
-            onDecide={onDecide}
-            onSetFlags={onSetFlags}
-            onOpenReferenceCitation={onOpenReferenceCitation}
-            onRejectSuggestion={onRejectSuggestion}
-            onScrollToBlock={onScrollToBlock}
-            // Opening a card is looking at its change: the document focuses
-            // the same suggestion, which is what paints its redline in place.
-            onToggle={() => {
-              const opening = !expandedIds.has(item.id);
-              toggleCard(item.id);
-              if (opening && item.suggestionId !== null) {
-                useReviewStore
-                  .getState()
-                  .setFocusedId(entityId, item.suggestionId);
-              }
-            }}
-            passageTexts={passageTexts}
-            perspective={perspective}
-            readOnly={readOnly}
-            references={references}
-            suggestion={
-              item.suggestionId === null
-                ? undefined
-                : suggestionById.get(item.suggestionId)
-            }
-            targetFileFieldId={targetFileFieldId}
-          />
-        ))}
-      </ul>
-      {visibleItems.length === 0 && (
-        <div className="flex flex-col items-center justify-center gap-1 px-6 py-8 text-center">
-          <CheckIcon className="text-success mb-1 size-5" />
-          <p className="text-foreground text-sm font-medium">
-            {/* An empty "Deviations" list means one of two different things:
-                the run flagged nothing, or a reviewer has answered everything
-                it flagged. */}
-            {items.some(isReviewDeviation)
-              ? t("inspector.review.allDecided")
-              : t("inspector.review.noMaterialDifferences")}
-          </p>
-        </div>
-      )}
-    </section>
-  );
-};
+    );
+  }
 
-const FilterTab = ({
-  active,
-  count,
-  label,
-  onSelect,
-}: {
-  active: boolean;
-  count: number;
-  label: string;
-  onSelect: () => void;
-}) => {
-  const format = useFormatter();
+  const row = (item: ReviewResultItem) => (
+    <ReviewResultRow
+      item={item}
+      key={item.id}
+      marked={progress !== null}
+      onOpen={() => readFinding(item)}
+      settled={!settled && item.decision !== REVIEW_DECISION.OPEN}
+      suggestion={suggestions.find(({ id }) => id === item.suggestionId)}
+    />
+  );
+  const byPosition = new Map(items.map((item) => [item.positionId, item]));
+  const verdict = summarizeReviewVerdict(items);
+  const settled =
+    progress === null && verdict.flagged > 0 && verdict.open === 0;
+  // Once every point has an answer, what is left to do leads and the rest
+  // folds away: the page then reads as the list to send.
+  const toChange = orderedItems.filter(
+    (item) =>
+      isReviewDeviation(item) && item.decision === REVIEW_DECISION.ACCEPTED,
+  );
+  const groups = groupByWeight(
+    activeFlag === null
+      ? orderedItems
+      : orderedItems.filter(({ flags }) => flags.includes(activeFlag)),
+  );
+  // A point the check could not judge is not one the document meets, so it is
+  // named on its own and never folded away with the ones that match.
+  const unflagged = groups
+    .filter(({ weight }) => weight === "unflagged")
+    .flatMap(({ items: unflaggedItems }) => unflaggedItems);
+  const { matching, other, unjudged } = groupUnflagged(unflagged);
+  const accepted = settled
+    ? groups
+        .filter(({ weight }) => weight !== "unflagged")
+        .flatMap(({ items: flagged }) =>
+          flagged.filter((item) => !toChange.includes(item)),
+        )
+    : [];
+  const flaggedGroups = groups
+    .filter(({ weight }) => weight !== "unflagged")
+    .map(({ weight, items: flagged }) => ({
+      weight,
+      items: settled
+        ? flagged.filter((item) => toChange.includes(item))
+        : flagged,
+    }))
+    .filter(({ items: shown }) => shown.length > 0);
   return (
-    // A segment of the track: the active one is raised on the background.
-    <Button
-      aria-pressed={active}
-      className="min-h-11"
-      onClick={onSelect}
-      selected={active}
-      size="sm"
-      variant="muted"
+    <ReviewVerdictPage
+      basis={basis}
+      exportMenu={exportMenu}
+      onStart={() => {
+        const first = toSettle.at(0);
+        if (first !== undefined) {
+          readFinding(first);
+        }
+      }}
+      progress={progress}
+      readOnly={readOnly}
+      toChange={toChange.length}
+      total={items.length}
+      tools={tools}
+      verdict={verdict}
     >
-      <span className="tabular-nums">
-        {label} {format.number(count)}
-      </span>
-    </Button>
+      {notice}
+      <section aria-label={t("inspector.review.results")}>
+        {progress === null ? (
+          <div className="space-y-5">
+            <ReviewFlagFilterChips
+              counts={flagCounts}
+              onSelect={setFlagFilter}
+              selected={activeFlag}
+            />
+            {flaggedGroups.map((group) => (
+              <ListGroup key={group.weight}>
+                <ListGroupHeader>
+                  <ListGroupTitle>
+                    <span className="flex items-center gap-2">
+                      <ListItemStatus tone={REVIEW_WEIGHT_TONES[group.weight]}>
+                        {null}
+                      </ListItemStatus>
+                      {t(REVIEW_WEIGHT_LABEL_KEYS[group.weight])}
+                    </span>
+                  </ListGroupTitle>
+                </ListGroupHeader>
+                <List>{group.items.map(row)}</List>
+              </ListGroup>
+            ))}
+            {accepted.length > 0 && (
+              <ListGroup>
+                <ListGroupHeader>
+                  <ListGroupTitle>
+                    {t("inspector.review.start.accepted")}
+                  </ListGroupTitle>
+                </ListGroupHeader>
+                <List>{accepted.map(row)}</List>
+              </ListGroup>
+            )}
+            {unjudged.length > 0 && (
+              <ListGroup>
+                <ListGroupHeader>
+                  <ListGroupTitle>
+                    {t("inspector.review.start.unjudged")}
+                  </ListGroupTitle>
+                </ListGroupHeader>
+                <List>{unjudged.map(row)}</List>
+              </ListGroup>
+            )}
+            {other.length > 0 && (
+              <ListGroup>
+                <ListGroupHeader>
+                  <ListGroupTitle>
+                    {t("inspector.review.start.otherPoints")}
+                  </ListGroupTitle>
+                </ListGroupHeader>
+                <List>{other.map(row)}</List>
+              </ListGroup>
+            )}
+            {matching.length > 0 && (
+              <ListGroup>
+                <Button
+                  aria-expanded={matchesOpen}
+                  className="self-start"
+                  onClick={() => setMatchesOpen(!matchesOpen)}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <DirectionalIcon
+                    className={cn(matchesOpen && "rotate-90")}
+                    flip={!matchesOpen}
+                    icon={ChevronRightIcon}
+                  />
+                  {t("inspector.review.start.match", {
+                    count: matching.length,
+                  })}
+                </Button>
+                {matchesOpen && <List>{matching.map(row)}</List>}
+              </ListGroup>
+            )}
+          </div>
+        ) : (
+          <List>
+            {positions
+              .filter((position) => position.enabled)
+              .map((position) => {
+                const item = byPosition.get(position.sourceId);
+                return item === undefined ? (
+                  <ListItem className="items-start" key={position.sourceId}>
+                    <span aria-hidden="true" className={RESULT_MARK_CLASS} />
+                    <ListItemContent className="opacity-60">
+                      <ListItemTitle>{position.issue}</ListItemTitle>
+                      <span className="text-muted-foreground text-sm leading-5">
+                        {t("inspector.review.start.waiting")}
+                      </span>
+                    </ListItemContent>
+                  </ListItem>
+                ) : (
+                  row(item)
+                );
+              })}
+          </List>
+        )}
+      </section>
+      {trailing}
+    </ReviewVerdictPage>
   );
 };
 
@@ -4019,7 +3323,89 @@ const ReviewFlagFilterChips = ({
   );
 };
 
-type ReviewResultCardProps = {
+/** One point in the list: what it is about and what the contract says. */
+/** The column a mark stands in, kept by rows still waiting for theirs. */
+const RESULT_MARK_CLASS = "flex h-5 w-3 shrink-0 items-center";
+
+const resultTone = (item: ReviewResultItem) => {
+  if (!isReviewDeviation(item)) {
+    return item.finding.verdict === null ? "neutral" : "success";
+  }
+  return isDealBreakingSeverity(item.finding.severity)
+    ? "destructive"
+    : "warning";
+};
+
+const ReviewResultRow = ({
+  item,
+  marked,
+  settled,
+  suggestion,
+  onOpen,
+}: {
+  item: ReviewResultItem;
+  /** Only where the list holds different results; a group's heading carries
+   *  the mark for all its rows. */
+  marked: boolean;
+  suggestion: ReviewSuggestion | undefined;
+  /** Answered while others still wait: it steps back. */
+  settled: boolean;
+  onOpen: () => void;
+}) => {
+  const t = useTranslations();
+  const caption = findingCaption(
+    item.finding,
+    t("inspector.review.insufficientEvidence"),
+  );
+  const answer = (() => {
+    const draftHolder =
+      suggestion === undefined ? null : acceptedInDraftOf(suggestion);
+    if (draftHolder !== null) {
+      return t(ACCEPTED_IN_DRAFT_KEYS[draftHolder]);
+    }
+    return settled && item.decision !== REVIEW_DECISION.OPEN
+      ? t(decisionLabel(item.decision))
+      : null;
+  })();
+  return (
+    <ListItem
+      className="items-start"
+      render={<Button onClick={onOpen} variant="plain" />}
+    >
+      {marked && (
+        <span aria-hidden="true" className={RESULT_MARK_CLASS}>
+          <ListItemStatus tone={resultTone(item)}>{null}</ListItemStatus>
+        </span>
+      )}
+      <ListItemContent className={cn(settled && "opacity-60")}>
+        <ListItemTitle>{item.title}</ListItemTitle>
+        {caption !== null && (
+          <TruncatedText
+            className="text-muted-foreground text-sm leading-5"
+            hint={false}
+            lines={2}
+            render={<BidiText as="span" />}
+          >
+            {firstSentence(caption)}
+          </TruncatedText>
+        )}
+      </ListItemContent>
+      <ReviewFlagGlyphs
+        className="flex h-5 shrink-0 items-center gap-1"
+        flags={item.flags}
+      />
+      {answer !== null && (
+        <span className="text-muted-foreground max-w-32 text-end text-xs leading-5 text-balance">
+          {answer}
+        </span>
+      )}
+    </ListItem>
+  );
+};
+
+type ReviewFindingPageProps = {
+  /** Whether the run was measured against a playbook, or documents alone. */
+  hasPlaybook: boolean;
   item: ReviewResultItem;
   references: readonly ReferenceFile[];
   perspective: ReviewPerspective;
@@ -4029,21 +3415,17 @@ type ReviewResultCardProps = {
   negotiation: Negotiation | undefined;
   continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
-  expanded: boolean;
+  /** Where this point stands among the ones being read. */
+  at: number;
+  total: number;
   suggestion: ReviewSuggestion | undefined;
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
-  onDecide: (
-    findingId: DocumentReviewFindingRow["id"],
-    decision: DocumentReviewDecision,
-  ) => void;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
+  onDecide: (decision: DocumentReviewDecision) => void;
   onSetFlags: SetReviewFindingFlags;
-  onToggle: () => void;
+  onBack: () => void;
+  onMove: (step: 1 | -1) => void;
   onOpenReferenceCitation: (referenceFieldId: string, blockId: string) => void;
   onScrollToBlock: (blockId: string, text?: string) => void;
   /** The words behind every reference quote on the list this card sits in. */
@@ -4067,7 +3449,8 @@ const singleReferenceFieldId = (finding: ReviewFinding): string | null => {
  * words, because a reviewer opening this for the first time has no legend for
  * a glyph — so nothing here is a chip stack.
  */
-const ReviewResultCard = ({
+const ReviewFindingPage = ({
+  hasPlaybook,
   item,
   references,
   perspective,
@@ -4077,7 +3460,8 @@ const ReviewResultCard = ({
   negotiation,
   continueDraft,
   editorAvailable,
-  expanded,
+  at,
+  total,
   suggestion,
   onAcceptSuggestion,
   onAddCounterpartyNote,
@@ -4086,15 +3470,18 @@ const ReviewResultCard = ({
   onOpenReferenceCitation,
   onRejectSuggestion,
   onScrollToBlock,
-  onToggle,
+  onBack,
+  onMove,
   passageTexts,
-}: ReviewResultCardProps) => {
+}: ReviewFindingPageProps) => {
   const t = useTranslations();
-  const { findingHeaderLabel, impactLabel } = useReviewLabels();
+  const { impactLabel } = useReviewLabels();
   const detailId = `review-result-${item.id}`;
   const { finding } = item;
-  const judgment = findingHeaderLabel(finding, perspective);
   const standardPassages = standardPassagesFor(item, passageTexts.textById);
+  // Without a playbook every standard came from a document.
+  const quotesReference =
+    !hasPlaybook || findingReferencePassages(finding).length > 0;
   // The standard quotes a document this reader cannot open: say so, rather
   // than let the column read as a standard that quoted nothing.
   const standardEmptyLabel =
@@ -4122,7 +3509,7 @@ const ReviewResultCard = ({
   // block to comment on, and the popover is not offered for one.
   const addCounterpartyNote = async (note: string): Promise<boolean> =>
     targetBlockId !== null &&
-    (await onAddCounterpartyNote(item.id, targetBlockId, note));
+    (await onAddCounterpartyNote(targetBlockId, note));
   const singleReferenceId = singleReferenceFieldId(finding);
   const singleReferenceName =
     singleReferenceId === null
@@ -4135,97 +3522,111 @@ const ReviewResultCard = ({
     singleReferenceName === undefined || references.length < 2
       ? undefined
       : t("inspector.review.standardColumnFrom", { name: singleReferenceName });
-  const decisionText = (() => {
-    const draftHolder =
-      suggestion === undefined ? null : acceptedInDraftOf(suggestion);
-    if (draftHolder !== null) {
-      return t(ACCEPTED_IN_DRAFT_KEYS[draftHolder]);
-    }
-    return item.decision === REVIEW_DECISION.OPEN
-      ? null
-      : t(decisionLabel(item.decision));
-  })();
-
   return (
-    <li
-      className={cn(
-        // No overflow clipping on the card: the header below is sticky within
-        // it, and a clipping ancestor would pin the header to the card's own
-        // box instead of the scrolling panel.
-        "bg-card rounded-lg border",
-        // A decided card recedes while it is collapsed; opening it puts the
-        // finding back at full strength so the reviewer can read what they
-        // decided about.
-        decisionText !== null && !expanded && "opacity-60",
-      )}
-      data-suggestion-id={suggestion?.id}
+    <ReviewPage
+      main={
+        <ReviewCardActions
+          continueDraft={continueDraft}
+          decisionPending={decisionPending}
+          editorAvailable={editorAvailable}
+          item={item}
+          readOnly={readOnly}
+          onAcceptSuggestion={onAcceptSuggestion}
+          onAddCounterpartyNote={addCounterpartyNote}
+          onAskInChat={() =>
+            useInspectorCommandStore.getState().requestFileChatDraft({
+              fileFieldId: targetFileFieldId,
+              handoff: {
+                type: "prose",
+                delivery: FILE_CHAT_DRAFT_DELIVERY.draft,
+                markdown: buildFindingChatDraft({
+                  item,
+                  passageTextById: passageTexts.textById,
+                  references,
+                  impactLabel: isDirectedImpact(finding.impact)
+                    ? impactLabel(finding.impact, perspective)
+                    : null,
+                  labels: {
+                    finding: t("inspector.review.chatDraft.finding"),
+                    impact: t("inspector.review.chatDraft.impact"),
+                    issue: t("inspector.review.chatDraft.issue"),
+                    question: t("inspector.review.chatDraft.question"),
+                    rationale: t("inspector.review.chatDraft.rationale"),
+                    recommendation: t("inspector.review.recommendation"),
+                    reference: t("inspector.review.referenceDocument"),
+                    target: t("inspector.review.targetDocument"),
+                  },
+                }),
+              },
+            })
+          }
+          onDecide={onDecide}
+          onSetFlags={(flags) => onSetFlags(item.id, item.decision, flags)}
+          onRejectSuggestion={onRejectSuggestion}
+          suggestion={suggestion}
+          noteAvailable={!readOnly && editorAvailable && targetBlockId !== null}
+        />
+      }
+      contentKey={item.id}
+      place={
+        <div className="-ms-2 flex shrink-0 items-center">
+          <Button
+            aria-label={t("common.previous")}
+            disabled={at === 0}
+            disabledReason={t("inspector.review.start.firstPoint")}
+            onClick={() => onMove(-1)}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <DirectionalIcon icon={ChevronLeftIcon} />
+          </Button>
+          <span className="text-muted-foreground text-sm whitespace-nowrap tabular-nums">
+            {t("inspector.review.start.place", { at: at + 1, total })}
+          </span>
+          <Button
+            aria-label={t("common.next")}
+            disabled={at === total - 1}
+            disabledReason={t("inspector.review.start.lastPoint")}
+            onClick={() => onMove(1)}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <DirectionalIcon icon={ChevronRightIcon} />
+          </Button>
+        </div>
+      }
     >
-      {/* The topic stays in view while a long card scrolls under it, and
-          stops with the card, so the reader never loses which finding the
-          passages belong to. */}
-      <div
-        className={cn(
-          // The header's hover fill sits on this wrapper, which the plain
-          // button fills edge to edge.
-          "hover:bg-muted/70 rounded-t-lg",
-          // Negative offset by the list's own padding, so the stuck header
-          // sits flush with the panel edge instead of a padding-high gap.
-          // The card colour keeps the passages from showing through it.
-          expanded && "bg-card sticky -top-2 z-10 shadow-xs",
-        )}
-      >
-        <Button
-          aria-controls={detailId}
-          aria-expanded={expanded}
-          className="block w-full"
-          onClick={onToggle}
-          variant="plain"
-        >
-          <PositionHeader
-            actions={
-              <DirectionalIcon
-                className={cn(
-                  "text-muted-foreground size-4 shrink-0 transition-transform",
-                  expanded && "rotate-90",
-                )}
-                flip={!expanded}
-                icon={ChevronRightIcon}
-              />
-            }
-            label={
-              <>
-                <ReviewFlagGlyphs
-                  className="flex shrink-0 items-center gap-1"
-                  flags={item.flags}
-                />
-                {decisionText !== null && (
-                  <span className={POSITION_HEADER_META_CLASS}>
-                    {decisionText}
-                  </span>
-                )}
-                <span className={cn(POSITION_HEADER_META_CLASS, "text-end")}>
-                  {judgment}
-                </span>
-              </>
-            }
-            title={
-              <BidiText as="span" className="text-foreground font-medium">
-                {item.title}
-              </BidiText>
-            }
-          />
-        </Button>
-      </div>
-      {expanded && (
-        <div className="space-y-2 border-t px-3 py-3" id={detailId}>
-          {/* One sentence first: what the finding is. The comparison below
-              is the evidence for it, and the reasoning behind both is a
-              click away and not in the way of the next finding. */}
-          {caption !== null && (
-            <p className="text-foreground text-sm leading-6 text-pretty">
-              <BidiText as="span">{firstSentence(caption)}</BidiText>
-            </p>
-          )}
+      <article id={detailId}>
+        <div className="space-y-5 px-1">
+          <div className="space-y-3">
+            {/* The title leads, with only the way back beside it; the bar
+                below moves from point to point. */}
+            <div className="flex items-start gap-1.5">
+              {/* As tall as the title's first line, and a pixel lower: its
+                  letters stand a little below the line's middle. */}
+              <span className="-ms-2 flex h-8 shrink-0 items-center pt-px">
+                <Button
+                  aria-label={t("inspector.review.start.allPoints")}
+                  onClick={onBack}
+                  size="icon-sm"
+                  tooltip={t("inspector.review.start.allPoints")}
+                  variant="ghost"
+                >
+                  <DirectionalIcon className="size-5" icon={ArrowLeftIcon} />
+                </Button>
+              </span>
+              <div className="min-w-0 flex-1">
+                <Heading level={2} tabIndex={-1} variant="title">
+                  <BidiText as="span">{item.title}</BidiText>
+                </Heading>
+              </div>
+            </div>
+            {caption !== null && (
+              <p className="text-foreground text-base leading-6 text-pretty">
+                <BidiText as="span">{firstSentence(caption)}</BidiText>
+              </p>
+            )}
+          </div>
           <ReviewDeltaView
             delta={finding.delta}
             onShowInDocument={editorAvailable ? scrollToCitedBlock : undefined}
@@ -4244,7 +3645,11 @@ const ReviewResultCard = ({
             }
             standard={{
               emptyLabel: standardEmptyLabel,
-              label: t("inspector.review.standardColumn"),
+              label: t(
+                quotesReference
+                  ? "inspector.review.referenceDocument"
+                  : "inspector.review.standardColumn",
+              ),
               passages: standardPassages,
             }}
             standardLabel={standardLabel}
@@ -4267,51 +3672,18 @@ const ReviewResultCard = ({
             negotiation={negotiation}
             purpose={positionPurpose(item.position)}
           />
-          <ReviewCardActions
-            decisionPending={decisionPending}
-            continueDraft={continueDraft}
-            editorAvailable={editorAvailable}
-            item={item}
-            readOnly={readOnly}
-            onAcceptSuggestion={onAcceptSuggestion}
-            onAddCounterpartyNote={addCounterpartyNote}
-            onAskInChat={() =>
-              useInspectorCommandStore.getState().requestFileChatDraft({
-                fileFieldId: targetFileFieldId,
-                handoff: {
-                  type: "prose",
-                  delivery: FILE_CHAT_DRAFT_DELIVERY.draft,
-                  markdown: buildFindingChatDraft({
-                    item,
-                    passageTextById: passageTexts.textById,
-                    references,
-                    impactLabel: isDirectedImpact(finding.impact)
-                      ? impactLabel(finding.impact, perspective)
-                      : null,
-                    labels: {
-                      finding: t("inspector.review.chatDraft.finding"),
-                      impact: t("inspector.review.chatDraft.impact"),
-                      issue: t("inspector.review.chatDraft.issue"),
-                      question: t("inspector.review.chatDraft.question"),
-                      rationale: t("inspector.review.chatDraft.rationale"),
-                      recommendation: t("inspector.review.recommendation"),
-                      reference: t("inspector.review.referenceDocument"),
-                      target: t("inspector.review.targetDocument"),
-                    },
-                  }),
-                },
-              })
-            }
-            onDecide={(decision) => onDecide(item.id, decision)}
-            onSetFlags={(flags) => onSetFlags(item.id, item.decision, flags)}
-            onRejectSuggestion={onRejectSuggestion}
-            onScrollToBlock={scrollToCitedBlock}
-            suggestion={suggestion}
-            targetBlockId={targetBlockId}
-          />
+          {suggestion !== undefined && (
+            <ProposedChange
+              editorAvailable={editorAvailable}
+              onScrollToBlock={scrollToCitedBlock}
+              readOnly={readOnly}
+              suggestion={suggestion}
+              targetBlockId={targetBlockId}
+            />
+          )}
         </div>
-      )}
-    </li>
+      </article>
+    </ReviewPage>
   );
 };
 
@@ -4461,14 +3833,14 @@ type ReviewCardActionsProps = {
   continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   readOnly: boolean;
-  targetBlockId: string | null;
+  /** Whether there is a clause in an open document to write a note on. */
+  noteAvailable: boolean;
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
   onAddCounterpartyNote: (note: string) => Promise<boolean>;
   onAskInChat: () => void;
   onDecide: (decision: DocumentReviewDecision) => void;
   onSetFlags: (flags: readonly ReviewFlag[]) => void;
-  onScrollToBlock: (blockId: string) => void;
 };
 
 /**
@@ -4486,164 +3858,175 @@ const ReviewCardActions = ({
   continueDraft,
   editorAvailable,
   readOnly,
-  targetBlockId,
+  noteAvailable,
   onAcceptSuggestion,
   onAddCounterpartyNote,
   onAskInChat,
   onDecide,
   onSetFlags,
   onRejectSuggestion,
-  onScrollToBlock,
 }: ReviewCardActionsProps) => {
   const t = useTranslations();
 
   return (
     <section
       aria-label={t("inspector.review.decision")}
-      className="space-y-2 border-t pt-3"
+      className="flex items-center gap-1.5"
     >
-      {/* The change the buttons below act on, shown where the decision is
-          taken. The same preview the chat's cards render; without it the card
-          asked for a verdict on wording it never showed. */}
-      {suggestion !== undefined && (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className={REVIEW_SECTION_LABEL_CLASS}>
-              {t("inspector.review.proposedChange")}
-            </span>
-            {targetBlockId !== null && (
-              <Button
-                disabled={!editorAvailable}
-                disabledReason={t("inspector.review.noEditor")}
-                onClick={() => onScrollToBlock(targetBlockId)}
-                size="xs"
-                variant="muted"
-              >
-                {t("inspector.review.showInDocument")}
-              </Button>
-            )}
-          </div>
-          <ReviewRedlines
-            suggestion={suggestion}
-            rejected={suggestion.status === "rejected"}
-          />
-        </div>
+      <FindingMoreMenu
+        // A note being written belongs to its own point.
+        key={item.id}
+        flags={item.flags}
+        noteAvailable={noteAvailable}
+        onAddCounterpartyNote={onAddCounterpartyNote}
+        onAskInChat={onAskInChat}
+        onSetFlags={readOnly ? null : onSetFlags}
+      />
+      {readOnly ? (
+        <span className="text-muted-foreground text-xs">
+          {t("inspector.review.readOnlyRun")}
+        </span>
+      ) : (
+        <FindingResolution
+          decisionPending={decisionPending}
+          continueDraft={continueDraft}
+          editorAvailable={editorAvailable}
+          item={item}
+          onAcceptSuggestion={onAcceptSuggestion}
+          onDecide={onDecide}
+          onRejectSuggestion={onRejectSuggestion}
+          suggestion={suggestion}
+        />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {readOnly ? (
-          <span className="text-muted-foreground text-xs">
-            {t("inspector.review.readOnlyRun")}
-          </span>
-        ) : (
-          <FindingResolution
-            decisionPending={decisionPending}
-            continueDraft={continueDraft}
-            editorAvailable={editorAvailable}
-            item={item}
-            onAcceptSuggestion={onAcceptSuggestion}
-            onDecide={onDecide}
-            onRejectSuggestion={onRejectSuggestion}
-            suggestion={suggestion}
-          />
-        )}
-        {suggestion === undefined && targetBlockId !== null && (
+    </section>
+  );
+};
+
+/** The change the answers act on, with the wording it is about. */
+const ProposedChange = ({
+  editorAvailable,
+  readOnly,
+  suggestion,
+  targetBlockId,
+  onScrollToBlock,
+}: {
+  editorAvailable: boolean;
+  readOnly: boolean;
+  suggestion: ReviewSuggestion;
+  targetBlockId: string | null;
+  onScrollToBlock: (blockId: string) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className={REVIEW_SECTION_LABEL_CLASS}>
+          {t("inspector.review.proposedChange")}
+        </span>
+        {targetBlockId !== null && (
           <Button
-            className="text-muted-foreground hover:text-foreground h-7 px-2"
             disabled={!editorAvailable}
             disabledReason={t("inspector.review.noEditor")}
             onClick={() => onScrollToBlock(targetBlockId)}
-            size="sm"
-            variant="ghost"
+            size="xs"
+            variant="muted"
           >
             {t("inspector.review.showInDocument")}
           </Button>
         )}
       </div>
-      {/* What a reviewer does besides deciding: a note into the draft, a flag
-          for later, a question. Quieter and on its own row, so the decision
-          row reads as one. */}
-      <div className="flex flex-wrap items-center gap-1">
-        {targetBlockId !== null && (
-          <CounterpartyNotePopover
-            disabled={!editorAvailable}
-            onSubmit={onAddCounterpartyNote}
-          />
-        )}
-        {!readOnly && (
-          <FindingFlagMenu flags={item.flags} onSetFlags={onSetFlags} />
-        )}
-        <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
-          surface="control"
-        >
-          {(capabilityProps) => (
-            <Button
-              className="text-muted-foreground hover:text-foreground ms-auto h-7 px-2"
-              onClick={onAskInChat}
-              size="sm"
-              variant="ghost"
-              {...capabilityProps}
-            >
-              <MessageSquareIcon className="me-1 size-3.5" />
-              {t("common.askInChat")}
-            </Button>
-          )}
-        </CapabilityAction>
-      </div>
-    </section>
+      <ReviewRedlines
+        suggestion={suggestion}
+        rejected={suggestion.status === "rejected"}
+      />
+      {!readOnly && suggestion.status === "pending" && (
+        <p className="text-muted-foreground text-xs leading-5">
+          {t("inspector.review.acceptEffect")}
+        </p>
+      )}
+    </div>
   );
 };
 
 /**
- * The reviewer flags on this finding, set through the same rows the files
- * table's cell menu offers — one vocabulary, one control.
+ * Everything a reviewer can do besides answering: ask about the finding, write
+ * to the counterparty, flag it for later.
  *
  * A flag is orthogonal to the decision: it survives accepting, dismissing and
  * reopening, and it carries onto the next run's finding when that run repeats
  * this one.
  */
-const FindingFlagMenu = ({
+const FindingMoreMenu = ({
   flags,
+  noteAvailable,
+  onAddCounterpartyNote,
+  onAskInChat,
   onSetFlags,
 }: {
   flags: readonly ReviewFlag[];
-  onSetFlags: (flags: readonly ReviewFlag[]) => void;
+  noteAvailable: boolean;
+  onAddCounterpartyNote: (note: string) => Promise<boolean>;
+  onAskInChat: () => void;
+  /** `null` on a run that is only a record. */
+  onSetFlags: ((flags: readonly ReviewFlag[]) => void) | null;
 }) => {
   const t = useTranslations();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            className="text-muted-foreground hover:text-foreground h-7 px-2"
-            size="sm"
-            variant="ghost"
-          />
-        }
-      >
-        {flags.length > 0 ? (
-          <ReviewFlagGlyphs
-            className="me-1 flex items-center gap-1"
-            flags={flags}
-          />
-        ) : (
-          <FlagIcon className="me-1 size-3.5" />
-        )}
-        {t("inspector.review.flag")}
-      </MenuTrigger>
-      <MenuPopup className="min-w-44">
-        <ReviewFlagMenuItems
-          active={flags}
-          onToggle={(flag) =>
-            onSetFlags(
-              flags.includes(flag)
-                ? flags.filter((current) => current !== flag)
-                : [...flags, flag],
-            )
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              ref={triggerRef}
+              size="icon-sm"
+              variant="ghost"
+            />
           }
-        />
-      </MenuPopup>
-    </Menu>
+        >
+          <MoreHorizontalIcon className="size-4" />
+        </MenuTrigger>
+        <MenuPopup align="end" className="min-w-56">
+          <CapabilityAction action={{ capability: "cloudChat" }} surface="menu">
+            {(capabilityProps) => (
+              <MenuItem onClick={onAskInChat} {...capabilityProps}>
+                <MessageSquareIcon className="size-3.5" />
+                {t("common.askInChat")}
+              </MenuItem>
+            )}
+          </CapabilityAction>
+          {noteAvailable && (
+            <MenuItem onClick={() => setNoteOpen(true)}>
+              <StickyNoteIcon className="size-3.5" />
+              {t("inspector.review.addNote")}
+            </MenuItem>
+          )}
+          {onSetFlags !== null && (
+            <>
+              <MenuSeparator />
+              <ReviewFlagMenuItems
+                active={flags}
+                onToggle={(flag) =>
+                  onSetFlags(
+                    flags.includes(flag)
+                      ? flags.filter((current) => current !== flag)
+                      : [...flags, flag],
+                  )
+                }
+              />
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      <CounterpartyNotePopover
+        anchor={triggerRef}
+        onOpenChange={setNoteOpen}
+        onSubmit={onAddCounterpartyNote}
+        open={noteOpen}
+      />
+    </>
   );
 };
 
@@ -4736,22 +4119,20 @@ const FindingDecisionButtons = ({
         className="h-7 px-2.5"
         disabled={pending}
         disabledReason={t("docxReview.applyingReviewDecision")}
-        onClick={() => onDecide(REVIEW_DECISION.ACCEPTED)}
+        onClick={() => onDecide(REVIEW_DECISION.DISMISSED)}
         size="sm"
+        variant="outline"
       >
-        <CheckIcon className="me-1 size-3.5" />
-        {t("inspector.review.acceptFinding")}
+        {t("inspector.review.dismissFinding")}
       </Button>
       <Button
         className="h-7 px-2.5"
         disabled={pending}
         disabledReason={t("docxReview.applyingReviewDecision")}
-        onClick={() => onDecide(REVIEW_DECISION.DISMISSED)}
+        onClick={() => onDecide(REVIEW_DECISION.ACCEPTED)}
         size="sm"
-        variant="ghost"
       >
-        <XIcon className="me-1 size-3.5" />
-        {t("inspector.review.dismissFinding")}
+        {t("inspector.review.acceptFinding")}
       </Button>
     </>
   );
@@ -4801,6 +4182,17 @@ const SuggestionButtons = ({
         <>
           <Button
             className="h-7 px-2.5"
+            disabled={suggestion.status === "applying"}
+            disabledReason={t("docxReview.applyingReviewDecision")}
+            onClick={onReject}
+            size="sm"
+            variant="outline"
+          >
+            <XIcon className="me-1 size-3.5" />
+            {t("knowledge.playbooks.review.reject")}
+          </Button>
+          <Button
+            className="h-7 px-2.5"
             disabled={!editorAvailable || suggestion.status === "applying"}
             disabledReason={
               suggestion.status === "applying"
@@ -4816,17 +4208,6 @@ const SuggestionButtons = ({
             <CheckIcon className="me-1 size-3.5" />
             {t("inspector.review.acceptChange")}
           </Button>
-          <Button
-            className="h-7 px-2.5"
-            disabled={suggestion.status === "applying"}
-            disabledReason={t("docxReview.applyingReviewDecision")}
-            onClick={onReject}
-            size="sm"
-            variant="outline"
-          >
-            <XIcon className="me-1 size-3.5" />
-            {t("knowledge.playbooks.review.reject")}
-          </Button>
         </>
       );
     default:
@@ -4841,34 +4222,24 @@ const SuggestionButtons = ({
  * rationale. Everything the review knows stays in Stella.
  */
 const CounterpartyNotePopover = ({
-  disabled,
+  anchor,
+  open,
+  onOpenChange,
   onSubmit,
 }: {
-  disabled: boolean;
+  anchor: RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onSubmit: (note: string) => Promise<boolean>;
 }) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const trimmed = counterpartyNoteInput.read(note);
 
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger
-        disabled={disabled}
-        render={
-          <Button
-            className="text-muted-foreground hover:text-foreground h-7 px-2"
-            size="sm"
-            variant="ghost"
-          />
-        }
-      >
-        <MessageSquareIcon className="me-1 size-3.5" />
-        {t("inspector.review.addNote")}
-      </PopoverTrigger>
-      <PopoverPopup align="start" className="w-72" padding="md">
+    <Popover onOpenChange={onOpenChange} open={open}>
+      <PopoverPopup align="end" anchor={anchor} className="w-72" padding="md">
         <div className="space-y-2">
           <Textarea
             aria-label={t("inspector.review.addNote")}
@@ -4899,7 +4270,7 @@ const CounterpartyNotePopover = ({
                   // the popover once it is in the document, never before.
                   if (added) {
                     setNote("");
-                    setOpen(false);
+                    onOpenChange(false);
                   }
                 })(),
                 "playbook-facet.add-counterparty-note",
@@ -5240,14 +4611,14 @@ const ChatSuggestionsSection = ({
   return (
     <section className="mt-4">
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
-        <h3
-          className={cn(REVIEW_SECTION_LABEL_CLASS, "flex items-center gap-2")}
-        >
-          <span>{t("inspector.review.fromChat")}</span>
-          <span className="text-foreground-ghost tabular-nums">
+        <div className="flex items-center gap-2">
+          <Heading level={3} tone="muted" variant="note">
+            {t("inspector.review.fromChat")}
+          </Heading>
+          <span className="text-foreground-ghost text-xs tabular-nums">
             {format.number(visible.length)}
           </span>
-        </h3>
+        </div>
         {controls}
       </div>
       <ul className="space-y-1.5" ref={listRef}>

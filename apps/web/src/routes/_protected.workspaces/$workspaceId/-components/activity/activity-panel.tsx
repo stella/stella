@@ -5,7 +5,7 @@ import {
   useDeferredValue,
   useState,
 } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
@@ -28,16 +28,15 @@ import {
 } from "@stll/ui/combobox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   ChevronDownIcon,
-  Clock3Icon,
   DownloadIcon,
   LandmarkIcon,
   LanguagesIcon,
   ListChecksIcon,
   ListFilterIcon,
-  ListIcon,
   MailIcon,
   UsersIcon,
   WorkflowIcon,
@@ -53,11 +52,6 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
-import {
-  fadeScrollEdges,
-  SCROLL_EDGE_FADE_CLASS,
-} from "@stll/ui/scroll-edge-fade";
-import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import {
   Select,
   SelectItem,
@@ -76,15 +70,6 @@ import {
   SheetTitle,
 } from "@stll/ui/sheet";
 import { Skeleton } from "@stll/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@stll/ui/table";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -105,7 +90,6 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
 import {
-  formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
@@ -129,7 +113,6 @@ import type { ActivityGroup } from "./activity-panel.logic";
 import {
   activityDayKey,
   CHANGED_FIELD_LABEL_KEYS,
-  expandActivityGroupsForList,
   groupActivityItems,
   resolveSelectedActivityGroup,
   resolveVisibleActivityTriggerType,
@@ -139,7 +122,6 @@ import {
   toMatterActivityDateRange,
   toSingleActivityGroup,
 } from "./activity-panel.logic";
-import { HorizontalTodayMarker } from "./activity-today-marker";
 
 type ActivityPanelProps = { workspaceId: string };
 
@@ -147,7 +129,6 @@ type ActivityPanelProps = { workspaceId: string };
 export const ActivityWorkspaceContext = createContext<string | null>(null);
 
 type ActivityDay = [ActivityGroup, ...ActivityGroup[]];
-type ActivityViewMode = "timeline" | "list";
 
 const groupActivityDays = (groups: ActivityGroup[]): ActivityDay[] => {
   const result = new Map<string, ActivityDay>();
@@ -199,15 +180,16 @@ const advancedFilterCount = (filters: MatterActivityFilters) =>
     filters.toExclusive !== null,
   ].filter(Boolean).length;
 
+/** As tall with its controls as without them, so nothing below moves. */
+const ACTIVITY_HEADING_ROW_CLASS =
+  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1";
+
 const ActivityHeading = () => {
   const t = useTranslations();
   return (
-    <h2
-      className="text-muted-foreground text-sm font-medium"
-      id="matter-activity-heading"
-    >
+    <Heading level={2} variant="label" id="matter-activity-heading">
       {t("workspaces.overview.activity.title")}
-    </h2>
+    </Heading>
   );
 };
 
@@ -216,7 +198,7 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => (
     <Suspense
       fallback={
         <>
-          <div className="mb-3">
+          <div className={ACTIVITY_HEADING_ROW_CLASS}>
             <ActivityHeading />
           </div>
           <ActivityTimelineSkeleton />
@@ -234,34 +216,14 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
     DEFAULT_MATTER_ACTIVITY_FILTERS,
   );
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ActivityViewMode>("timeline");
   const deferredFilters = useDeferredValue(filters);
   const { from: fromDate, to: toDate } =
     toMatterActivityDatePickerValues(filters);
   const isFilterPending = filters !== deferredFilters;
-  const viewOptions = [
-    {
-      icon: Clock3Icon,
-      label: t("workspaces.overview.activity.views.timeline"),
-      value: "timeline",
-    },
-    {
-      icon: ListIcon,
-      label: t("workspaces.overview.activity.views.list"),
-      value: "list",
-    },
-  ] as const;
-
   const heading = (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className={ACTIVITY_HEADING_ROW_CLASS}>
       <ActivityHeading />
       <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <SegmentedIconToggle
-          onChange={setViewMode}
-          options={viewOptions}
-          size="touch"
-          value={viewMode}
-        />
         <ActivityAdvancedFilters
           filters={filters}
           fromDate={fromDate}
@@ -295,7 +257,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
             className="h-7 gap-1.5 [@media(any-pointer:coarse)]:h-11"
             render={<Button size="sm" variant="ghost" />}
           >
-            <ListFilterIcon className="size-3.5" />
             {t(categoryLabelKeys[filters.category])}
             <ChevronDownIcon className="size-3" />
           </MenuTrigger>
@@ -329,7 +290,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
       isFilterPending={isFilterPending}
       onSelectedGroupChange={setSelectedGroupId}
       selectedGroupId={selectedGroupId}
-      viewMode={viewMode}
       workspaceId={workspaceId}
     />
   );
@@ -653,7 +613,6 @@ const ActivityTimeline = ({
   isFilterPending,
   onSelectedGroupChange,
   selectedGroupId,
-  viewMode,
   workspaceId,
 }: {
   filters: MatterActivityFilters;
@@ -661,7 +620,6 @@ const ActivityTimeline = ({
   isFilterPending: boolean;
   onSelectedGroupChange: (groupId: string | null) => void;
   selectedGroupId: string | null;
-  viewMode: ActivityViewMode;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -683,10 +641,14 @@ const ActivityTimeline = ({
   ) {
     return (
       <>
-        <ActivityHeading />
-        <p className="text-muted-foreground mt-2 text-sm">
-          {t("workspaces.overview.activity.empty")}
-        </p>
+        <div className={ACTIVITY_HEADING_ROW_CLASS}>
+          <ActivityHeading />
+        </div>
+        <div className={ACTIVITY_SURFACE_CLASS}>
+          <p className="text-muted-foreground px-4 py-4 text-sm">
+            {t("workspaces.overview.activity.empty")}
+          </p>
+        </div>
       </>
     );
   }
@@ -749,10 +711,24 @@ const ActivityTimeline = ({
         {t("common.noResults")}
       </p>
     );
-  } else if (viewMode === "list") {
+  } else {
     activityContent = (
-      <>
-        <ActivityList groups={groups} onSelectGroup={onSelectGroup} />
+      <div>
+        {days.map((dayGroups) => (
+          <div
+            className="[&:first-child>time]:border-t-0"
+            key={activityDayKey(dayGroups[0].items[0].activityAt)}
+          >
+            <TimelineDateMarker activityAt={dayGroups[0].items[0].activityAt} />
+            {dayGroups.map((group) => (
+              <ActivityRunRow
+                group={group}
+                key={group.id}
+                onSelectGroup={onSelectGroup}
+              />
+            ))}
+          </div>
+        ))}
         {query.hasNextPage && (
           <ActivityLoadSentinel
             hasError={query.isFetchNextPageError}
@@ -760,43 +736,7 @@ const ActivityTimeline = ({
             onLoadEarlier={loadEarlier}
           />
         )}
-      </>
-    );
-  } else {
-    activityContent = (
-      <>
-        <HorizontalTimeline
-          days={days}
-          hasNextPage={query.hasNextPage}
-          hasNextPageError={query.isFetchNextPageError}
-          isFetchingNextPage={query.isFetchingNextPage}
-          onLoadEarlier={loadEarlier}
-          onSelectGroup={onSelectGroup}
-        />
-        <div className="md:hidden">
-          {days.map((dayGroups) => (
-            <div key={activityDayKey(dayGroups[0].items[0].activityAt)}>
-              <TimelineDateMarker
-                activityAt={dayGroups[0].items[0].activityAt}
-              />
-              {dayGroups.map((group) => (
-                <ActivityRunRow
-                  group={group}
-                  key={group.id}
-                  onSelectGroup={onSelectGroup}
-                />
-              ))}
-            </div>
-          ))}
-          {query.hasNextPage && (
-            <ActivityLoadSentinel
-              hasError={query.isFetchNextPageError}
-              isFetching={query.isFetchingNextPage}
-              onLoadEarlier={loadEarlier}
-            />
-          )}
-        </div>
-      </>
+      </div>
     );
   }
 
@@ -806,14 +746,13 @@ const ActivityTimeline = ({
       <div
         aria-busy={isFilterPending}
         className={cn(
+          ACTIVITY_SURFACE_CLASS,
           isFilterPending
             ? "opacity-60 transition-opacity duration-150"
             : "opacity-100 transition-opacity duration-150",
         )}
       >
-        <div className="bg-background ring-foreground/5 overflow-hidden rounded-xl shadow-sm ring-1">
-          {activityContent}
-        </div>
+        {activityContent}
       </div>
       <ActivityDetailsSheet
         group={selectedGroup}
@@ -830,7 +769,6 @@ const ActivityTimeline = ({
 
 type ActivityLoadSentinelProps = {
   hasError: boolean;
-  horizontal?: boolean;
   isFetching: boolean;
   onLoadEarlier: () => void;
 };
@@ -838,31 +776,25 @@ type ActivityLoadSentinelProps = {
 type ObserveActivityIntersectionOptions = {
   node: HTMLSpanElement;
   onIntersect: () => void;
-  root: Element | null;
 };
 
 const observeActivityIntersection = ({
   node,
   onIntersect,
-  root,
 }: ObserveActivityIntersectionOptions) => {
-  const observer = new IntersectionObserver(
-    (entries) => {
-      if (!entries.at(-1)?.isIntersecting) {
-        return;
-      }
-      observer.disconnect();
-      onIntersect();
-    },
-    { root },
-  );
+  const observer = new IntersectionObserver((entries) => {
+    if (!entries.at(-1)?.isIntersecting) {
+      return;
+    }
+    observer.disconnect();
+    onIntersect();
+  });
   observer.observe(node);
   return () => observer.disconnect();
 };
 
 const ActivityLoadSentinel = ({
   hasError,
-  horizontal = false,
   isFetching,
   onLoadEarlier,
 }: ActivityLoadSentinelProps) => {
@@ -872,23 +804,16 @@ const ActivityLoadSentinel = ({
     if (!node || hasError || isFetching) {
       return undefined;
     }
-    const root = horizontal ? node.closest("[data-activity-scroll]") : null;
-    if (horizontal && !root) {
-      return undefined;
-    }
     return observeActivityIntersection({
       node,
       onIntersect: loadEarlier,
-      root,
     });
   };
 
   if (hasError) {
     return (
       <Button
-        className={cn(
-          horizontal ? "mx-4 min-h-11 shrink-0 self-end" : "m-2 min-h-11",
-        )}
+        className="m-2 min-h-11"
         disabled={isFetching}
         disabledReason={t("workspaces.overview.activity.loading")}
         onClick={loadEarlier}
@@ -903,263 +828,33 @@ const ActivityLoadSentinel = ({
   }
 
   return (
-    <span
-      aria-hidden="true"
-      className={cn(horizontal ? "h-px w-px shrink-0" : "block h-px w-px")}
-      ref={sentinelRef}
-    />
+    <span aria-hidden="true" className="block h-px w-px" ref={sentinelRef} />
   );
 };
 
+/** The surface the days stand on, as the page's lists have it. */
+const ACTIVITY_SURFACE_CLASS =
+  "bg-background ring-border overflow-hidden rounded-xl shadow-xs/5 ring-1";
+
+/** A row: when, then what happened. */
+const ACTIVITY_ROW_CLASS = "grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 px-4";
+
 const ACTIVITY_SKELETON_WIDTHS = ["w-24", "w-32", "w-28", "w-36"] as const;
 
-const revealCurrentActivity = (node: HTMLSpanElement | null) => {
-  if (!node) {
-    return;
-  }
-  const scrollArea = node.closest<HTMLElement>("[data-activity-scroll]");
-  if (!scrollArea) {
-    return;
-  }
-  const prefersReducedMotion = globalThis.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  ).matches;
-  const behavior =
-    scrollArea.dataset["activityPositioned"] && !prefersReducedMotion
-      ? "smooth"
-      : "instant";
-  scrollArea.dataset["activityPositioned"] = "true";
-  node.scrollIntoView({ behavior, block: "nearest", inline: "end" });
-};
-
 const ActivityTimelineSkeleton = () => (
-  <div
-    aria-hidden="true"
-    className="bg-background ring-foreground/5 overflow-hidden rounded-xl shadow-sm ring-1"
-  >
-    <div className="hidden overflow-hidden md:block">
-      <div className="flex min-w-max px-5 pt-4 pb-5">
-        {ACTIVITY_SKELETON_WIDTHS.map((width, index) => (
-          <div className="w-64 shrink-0" key={width}>
-            {index === 0 ? (
-              <Skeleton className="h-3 w-24" />
-            ) : (
-              <div className="h-3" />
-            )}
-            <Skeleton className="mt-2 h-2 w-12" />
-            <div className="relative mt-3 h-3">
-              <span className="bg-border absolute start-0 end-0 top-1/2 h-px" />
-              <span className="bg-foreground-disabled absolute start-0 top-0 h-3 w-px" />
-            </div>
-            <div className="mt-3 pe-8">
-              <Skeleton className={cn("h-3", width)} />
-              <Skeleton className="mt-3 h-3 w-40" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-    <div className="py-2 md:hidden">
+  <div aria-hidden="true" className={ACTIVITY_SURFACE_CLASS}>
+    <div className="py-2">
       {ACTIVITY_SKELETON_WIDTHS.slice(0, 3).map((width) => (
-        <div
-          className="grid min-h-16 grid-cols-[5.5rem_1.5rem_minmax(0,1fr)]"
-          key={width}
-        >
-          <Skeleton className="ms-auto me-1 mt-3 h-2 w-12" />
-          <span className="relative flex justify-center">
-            <span className="bg-border absolute inset-y-0 start-1/2 w-px" />
-          </span>
-          <div className="py-3 ps-3 pe-4">
-            <Skeleton className={cn("h-3", width)} />
-            <Skeleton className="mt-3 h-3 w-40" />
+        <div className={cn(ACTIVITY_ROW_CLASS, "min-h-14 py-2.5")} key={width}>
+          <Skeleton className="mt-1 h-2 w-12" />
+          <div>
+            <Skeleton className="h-3 w-40" />
+            <Skeleton className={cn("mt-3 h-3", width)} />
           </div>
         </div>
       ))}
     </div>
   </div>
-);
-
-const HorizontalTimeline = ({
-  days,
-  hasNextPageError,
-  hasNextPage,
-  isFetchingNextPage,
-  onLoadEarlier,
-  onSelectGroup,
-}: {
-  days: ActivityDay[];
-  hasNextPageError: boolean;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  onLoadEarlier: () => void;
-  onSelectGroup: (group: ActivityGroup) => void;
-}) => (
-  <div
-    className={cn(
-      "hidden overflow-x-auto overscroll-x-contain [--fade-size:2.5rem] md:block",
-      SCROLL_EDGE_FADE_CLASS,
-    )}
-    data-activity-scroll=""
-    ref={fadeScrollEdges}
-  >
-    <div className="flex min-w-max snap-x snap-proximity flex-row-reverse px-5 pt-4 pb-5">
-      <HorizontalTodayMarker />
-      <span
-        aria-hidden="true"
-        className="size-px shrink-0"
-        key={days.at(0)?.at(0)?.id}
-        ref={revealCurrentActivity}
-      />
-      {days.flatMap((dayGroups) =>
-        dayGroups.map((group, index) => (
-          <HorizontalActivityMilestone
-            dateAt={
-              index === dayGroups.length - 1
-                ? group.items[0].activityAt
-                : undefined
-            }
-            group={group}
-            key={group.id}
-            onSelectGroup={onSelectGroup}
-          />
-        )),
-      )}
-      {hasNextPage && (
-        <ActivityLoadSentinel
-          hasError={hasNextPageError}
-          horizontal
-          isFetching={isFetchingNextPage}
-          onLoadEarlier={onLoadEarlier}
-        />
-      )}
-    </div>
-  </div>
-);
-
-const HorizontalActivityMilestone = ({
-  dateAt,
-  group,
-  onSelectGroup,
-}: {
-  dateAt: string | undefined;
-  group: ActivityGroup;
-  onSelectGroup: (group: ActivityGroup) => void;
-}) => {
-  const t = useTranslations();
-  const { items } = group;
-  const first = items[0];
-
-  if (group.type !== "automation_run") {
-    return (
-      <HorizontalMilestoneFrame activityAt={first.activityAt} dateAt={dateAt}>
-        <Button
-          className="-ms-2 block w-[calc(100%+0.5rem)]"
-          onClick={() => onSelectGroup(group)}
-          variant="plain"
-        >
-          <span className="hover:bg-muted/40 flex min-h-11 w-full items-start rounded-md px-2 py-1">
-            <ActivityTriplet detail="provenance" group={group} />
-          </span>
-        </Button>
-      </HorizontalMilestoneFrame>
-    );
-  }
-
-  const marker =
-    first.performer.type === "agent" ? (
-      <AiActionIcon className="size-4" />
-    ) : (
-      <WorkflowIcon className="size-4" />
-    );
-  const showProvenance =
-    resolveVisibleActivityTriggerType(first.trigger.type) !== null;
-  return (
-    <HorizontalMilestoneFrame activityAt={first.activityAt} dateAt={dateAt}>
-      <div className="flex min-h-5 items-center gap-1.5 text-sm leading-5 font-medium">
-        <span className="text-muted-foreground">{marker}</span>
-        <BidiText as="span">
-          {first.performer.name ??
-            t("workspaces.overview.activity.automatedService")}
-        </BidiText>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-muted-foreground text-xs font-normal">
-          <RunCount count={items.length} />
-        </span>
-      </div>
-      {showProvenance && (
-        <p className="text-muted-foreground mt-0.5 text-xs leading-4">
-          <TriggerDetail item={first} />
-        </p>
-      )}
-      <div className="mt-3 space-y-1">
-        {items.map((item) => (
-          <HorizontalRunActivityItem
-            item={item}
-            key={item.id}
-            onSelectGroup={onSelectGroup}
-          />
-        ))}
-      </div>
-    </HorizontalMilestoneFrame>
-  );
-};
-
-const HorizontalMilestoneFrame = ({
-  activityAt,
-  children,
-  dateAt,
-}: {
-  activityAt: string;
-  children: ReactNode;
-  dateAt: string | undefined;
-}) => {
-  const format = useFormatter();
-  const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
-  return (
-    <article className="animate-in fade-in-0 slide-in-from-right-1 rtl:slide-in-from-left-1 w-64 shrink-0 snap-start duration-300 motion-reduce:animate-none">
-      <div className="text-muted-foreground h-5 pe-8 text-xs leading-5 font-medium tabular-nums">
-        {dateAt
-          ? format.dateTime(Temporal.Instant.from(dateAt).epochMilliseconds, {
-              dateStyle: "long",
-            })
-          : null}
-      </div>
-      <Tooltip
-        content={format.dateTime(timestamp, FULL_DATE_LONG_TIME_FORMAT)}
-        render={
-          <time
-            className="text-muted-foreground mt-1 block h-4 pe-8 text-xs tabular-nums"
-            dateTime={activityAt}
-          >
-            {format.dateTime(timestamp, { timeStyle: "short" })}
-          </time>
-        }
-      />
-      <div aria-hidden="true" className="relative mt-2 h-3">
-        <span className="bg-border absolute start-0 end-0 top-1/2 h-px" />
-        <span className="bg-muted-foreground absolute start-0 top-0 h-3 w-px" />
-      </div>
-      <div className="mt-3 min-w-0 pe-8">{children}</div>
-    </article>
-  );
-};
-
-const HorizontalRunActivityItem = ({
-  item,
-  onSelectGroup,
-}: {
-  item: MatterActivityItem;
-  onSelectGroup: (group: ActivityGroup) => void;
-}) => (
-  <Button
-    className="-ms-2 block w-[calc(100%+0.5rem)]"
-    onClick={() => onSelectGroup(toSingleActivityGroup(item))}
-    variant="plain"
-  >
-    <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
-      <ActivityTriplet group={toSingleActivityGroup(item)} />
-    </span>
-  </Button>
 );
 
 const ActivityRunRow = ({
@@ -1186,9 +881,10 @@ const ActivityRunRow = ({
     );
 
   return (
-    <TimelineEntry activityAt={first.activityAt} marker={marker}>
-      <div className="min-w-0 py-2.5 ps-3 pe-4">
-        <div className="flex min-h-6 items-center gap-1.5 text-sm font-medium">
+    <TimelineEntry activityAt={first.activityAt}>
+      <div className="min-w-0 py-2.5">
+        <div className="flex min-h-5 items-center gap-1.5 text-sm font-medium">
+          <span className="text-muted-foreground">{marker}</span>
           <BidiText as="span">
             {first.performer.name ??
               t("workspaces.overview.activity.automatedService")}
@@ -1203,7 +899,7 @@ const ActivityRunRow = ({
             <TriggerDetail item={first} />
           </p>
         )}
-        <div className="mt-2.5 space-y-0.5 ps-3">
+        <div className="mt-1 ps-5">
           {items.map((item) => (
             <RunActivityItem
               item={item}
@@ -1221,61 +917,37 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const format = useFormatter();
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
-    <div className="grid min-h-11 grid-cols-[5.5rem_1.5rem_minmax(0,1fr)]">
-      <span aria-hidden="true" />
-      <span className="relative flex items-center justify-center">
-        <span
-          aria-hidden="true"
-          className="bg-border absolute inset-y-0 start-1/2 w-px"
-        />
-        <span
-          aria-hidden="true"
-          className="bg-muted-foreground relative z-10 h-px w-3"
-        />
-      </span>
-      <time
-        className="text-muted-foreground flex items-center ps-3 pe-4 text-xs font-medium tabular-nums"
-        dateTime={activityAt}
-      >
-        {format.dateTime(timestamp, { dateStyle: "long" })}
-      </time>
-    </div>
+    <time
+      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
+      dateTime={activityAt}
+    >
+      {format.dateTime(timestamp, { dateStyle: "long" })}
+    </time>
   );
 };
 
 const TimelineEntry = ({
   activityAt,
   children,
-  marker,
 }: {
   activityAt: string;
   children: ReactNode;
-  marker: ReactElement;
 }) => {
   const format = useFormatter();
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
-    <div className="group grid grid-cols-[5.5rem_1.5rem_minmax(0,1fr)]">
+    <div className={ACTIVITY_ROW_CLASS}>
       <Tooltip
         content={format.dateTime(timestamp, FULL_DATE_LONG_TIME_FORMAT)}
         render={
           <time
-            className="text-muted-foreground flex items-start justify-end pe-1 pt-3 text-xs tabular-nums"
+            className="text-muted-foreground pt-3 text-xs tabular-nums"
             dateTime={activityAt}
           >
             {format.dateTime(timestamp, { timeStyle: "short" })}
           </time>
         }
       />
-      <span className="relative flex justify-center">
-        <span
-          aria-hidden="true"
-          className="bg-border timeline-marker-cutout absolute inset-y-0 start-1/2 w-px"
-        />
-        <span className="text-muted-foreground group-hover:text-foreground mt-2.5 flex size-7 items-center justify-center rounded-full">
-          {marker}
-        </span>
-      </span>
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -1312,140 +984,19 @@ const ActivityItemRow = ({
   onSelectGroup: (group: ActivityGroup) => void;
 }) => {
   const item = group.items[0];
-  const icon = activityGroupTargetIcon(group);
 
   return (
-    <TimelineEntry activityAt={item.activityAt} marker={icon}>
+    <TimelineEntry activityAt={item.activityAt}>
       <Button
         className="block w-full"
         onClick={() => onSelectGroup(group)}
         variant="plain"
       >
-        <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md py-2 ps-3 pe-4">
+        <span className="hover:bg-muted/40 -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
           <ActivityTriplet detail="provenance" group={group} />
         </span>
       </Button>
     </TimelineEntry>
-  );
-};
-
-const ActivityList = ({
-  groups,
-  onSelectGroup,
-}: {
-  groups: ActivityGroup[];
-  onSelectGroup: (group: ActivityGroup) => void;
-}) => {
-  const format = useFormatter();
-  const t = useTranslations();
-  const listGroups = expandActivityGroupsForList(groups);
-  return (
-    <div className="overflow-x-auto">
-      <Table inset="card" scroll="parent">
-        <TableCaption className="sr-only">
-          {t("workspaces.overview.activity.title")}
-        </TableCaption>
-        <TableHeader className="sr-only md:not-sr-only">
-          <TableRow>
-            <TableHead className="w-40" scope="col">
-              {t("workspaces.overview.activity.list.dateTime")}
-            </TableHead>
-            <TableHead className="w-48" scope="col">
-              {t("workspaces.overview.activity.list.actor")}
-            </TableHead>
-            <TableHead scope="col">
-              {t("common.itemTypeValues.event")}
-            </TableHead>
-            <TableHead className="w-56" scope="col">
-              {t("workspaces.overview.activity.list.provenance")}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody className="block md:table-row-group">
-          {listGroups.map((group) => {
-            const item = group.items[0];
-            const showProvenance =
-              resolveVisibleActivityTriggerType(item.trigger.type) !== null;
-            return (
-              <TableRow
-                className="group grid grid-cols-2 md:table-row"
-                key={group.id}
-              >
-                {/* Below md the row is a two-column card: the date and the
-                    performer open it and the provenance closes it, so their
-                    padding differs by breakpoint and lives inside the cell. */}
-                <TableCell className="md:table-cell" flush>
-                  <div className="px-4 pt-3 md:py-2.5">
-                    <time
-                      className="text-muted-foreground text-xs tabular-nums"
-                      dateTime={item.activityAt}
-                    >
-                      <Tooltip
-                        content={formatFullTimestamp(item.activityAt)}
-                        render={<span />}
-                      >
-                        {format.dateTime(
-                          Temporal.Instant.from(item.activityAt)
-                            .epochMilliseconds,
-                          MEDIUM_DATE_SHORT_TIME_FORMAT,
-                        )}
-                      </Tooltip>
-                    </time>
-                  </div>
-                </TableCell>
-                <TableCell
-                  align="end"
-                  className="min-w-0 whitespace-normal md:table-cell"
-                  flush
-                >
-                  <div className="px-4 pt-3 md:py-2.5 md:text-start">
-                    <Performer item={item} />
-                  </div>
-                </TableCell>
-                <TableCell
-                  className="col-span-2 min-w-0 whitespace-normal md:table-cell"
-                  flush
-                >
-                  <Button
-                    className="block w-full"
-                    focusRing="inside"
-                    onClick={() => onSelectGroup(group)}
-                    variant="plain"
-                  >
-                    <span className="hover:bg-muted/40 in-focus-visible:bg-muted/40 block min-h-14 w-full px-4 py-2.5 text-sm leading-5">
-                      <span className="block">
-                        <ActivityAction group={group} />
-                      </span>
-                      <span className="mt-1 grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-1.5 font-medium">
-                        <span className="flex size-5 items-center justify-center">
-                          {activityGroupTargetIcon(group)}
-                        </span>
-                        <BidiText as="span">
-                          <ActivityGroupTargetName group={group} />
-                        </BidiText>
-                        <ActivityTargetThumbnail
-                          className="col-start-2 mt-1.5 size-10"
-                          group={group}
-                        />
-                      </span>
-                    </span>
-                  </Button>
-                </TableCell>
-                <TableCell
-                  className="col-span-2 min-w-0 whitespace-normal md:table-cell"
-                  flush
-                  tone="muted"
-                >
-                  <div className="px-4 pb-3 text-xs leading-4 md:py-2.5">
-                    {showProvenance ? <TriggerDetail item={item} /> : null}
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
   );
 };
 
@@ -1676,43 +1227,6 @@ const ApprovalName = ({
   }
 };
 
-const Performer = ({ item }: { item: MatterActivityItem }) => {
-  const t = useTranslations();
-  if (item.performer.type === "user") {
-    return (
-      <BidiText as="span" className="inline-flex">
-        <PersonMentionLabel
-          avatarClassName="size-5 text-[8px]"
-          className="inline-flex"
-          mention={{
-            deletedAt: item.performer.deletedAt,
-            image: item.performer.image,
-            name:
-              item.performer.name ??
-              t("workspaces.overview.activity.deletedUser"),
-          }}
-        />
-      </BidiText>
-    );
-  }
-  return (
-    <BidiText
-      as="span"
-      className="inline-flex items-center gap-1.5 font-medium"
-    >
-      <span className="flex size-5 items-center justify-center">
-        {item.performer.type === "agent" ? (
-          <AiActionIcon className="size-3.5" />
-        ) : (
-          <WorkflowIcon className="size-3.5" />
-        )}
-      </span>
-      {item.performer.name ??
-        t("workspaces.overview.activity.automatedService")}
-    </BidiText>
-  );
-};
-
 type ActivityTripletProps = {
   detail?: "provenance";
   group: ActivityGroup;
@@ -1729,26 +1243,23 @@ const ActivityTriplet = ({ detail, group }: ActivityTripletProps) => {
     detail === "provenance" &&
     resolveVisibleActivityTriggerType(item.trigger.type) !== null;
   return (
-    <span className="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-1.5 text-sm leading-5 wrap-anywhere">
-      <PerformerCells item={item} />
-      <span className="col-start-2 mt-1">
+    <span className="flex min-w-0 flex-col gap-1 text-sm leading-5 wrap-anywhere">
+      <span className="flex flex-wrap items-center gap-x-1.5">
         <ActivityAction group={group} />
-      </span>
-      <span className="mt-1 flex size-5 items-center justify-center">
-        {activityGroupTargetIcon(group)}
-      </span>
-      <BidiText as="span" className="mt-1 font-medium">
-        <ActivityGroupTargetName group={group} />
-      </BidiText>
-      <ActivityTargetThumbnail
-        className="col-start-2 mt-2 size-16"
-        group={group}
-      />
-      {showProvenance && (
-        <span className="text-muted-foreground col-start-2 mt-0.5 text-xs leading-4">
-          <TriggerDetail item={item} />
+        <span className="flex min-w-0 items-center gap-x-1.5 font-medium">
+          <span className="flex size-4 shrink-0 items-center justify-center">
+            {activityGroupTargetIcon(group)}
+          </span>
+          <BidiText as="span">
+            <ActivityGroupTargetName group={group} />
+          </BidiText>
         </span>
-      )}
+      </span>
+      <ActivityTargetThumbnail className="size-16" group={group} />
+      <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
+        <PerformerCells item={item} />
+        {showProvenance && <TriggerDetail item={item} />}
+      </span>
     </span>
   );
 };
@@ -1762,8 +1273,7 @@ const PerformerCells = ({ item }: { item: MatterActivityItem }) => {
   if (item.performer.type === "user") {
     return (
       <PersonMentionLabel
-        avatarClassName="size-5 text-2xs"
-        className="contents"
+        avatarClassName="size-4 text-[7px]"
         mention={{
           deletedAt: item.performer.deletedAt,
           image: item.performer.image,
@@ -1776,14 +1286,14 @@ const PerformerCells = ({ item }: { item: MatterActivityItem }) => {
   }
   return (
     <>
-      <span className="flex size-5 items-center justify-center">
+      <span className="flex size-4 items-center justify-center">
         {item.performer.type === "agent" ? (
           <AiActionIcon className="size-3.5" />
         ) : (
           <WorkflowIcon className="size-3.5" />
         )}
       </span>
-      <BidiText as="span" className="min-h-5 font-medium">
+      <BidiText as="span">
         {item.performer.name ??
           t("workspaces.overview.activity.automatedService")}
       </BidiText>

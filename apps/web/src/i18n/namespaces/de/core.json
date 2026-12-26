@@ -89,30 +89,20 @@
     "closeNotification": "Benachrichtigung schließen",
     "closeTabNote": "Sie können diesen Tab schließen.",
     "colorPicker": {
-      "area": "Sättigung und Helligkeit",
-      "areaValue": "Sättigung {saturation} %, Helligkeit {brightness} %",
       "colors": {
         "amber": "Bernstein",
-        "black": "Schwarz",
         "blue": "Blau",
-        "cyan": "Cyan",
-        "emerald": "Smaragd",
         "fuchsia": "Fuchsia",
         "gray": "Grau",
         "green": "Grün",
         "indigo": "Indigo",
-        "lime": "Limette",
         "orange": "Orange",
         "purple": "Lila",
         "red": "Rot",
-        "sky": "Himmelblau",
         "teal": "Petrol",
         "violet": "Violett",
-        "white": "Weiß",
         "yellow": "Gelb"
       },
-      "customHex": "Eigene Farbe als Hex-Wert",
-      "hue": "Farbton",
       "noColor": "Keine Farbe"
     },
     "columns": "Spalten",
@@ -381,8 +371,11 @@
     "legislation": "Gesetzgebung",
     "letterhead": {
       "description": "Wählen Sie eine DOCX-Datei mit Kopf- oder Fußzeilen, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
+      "name": "Briefpapier",
       "remove": "Briefpapier für zukünftige Dokumente und Vorlagen entfernen?",
+      "removeFailed": "Das Briefpapier konnte nicht entfernt werden",
       "replace": "DOCX ersetzen",
+      "saveFailed": "Das Briefpapier konnte nicht gespeichert werden",
       "template": "Briefpapier hinzufügen, wenn die Vorlage keine Kopf- oder Fußzeilen hat",
       "title": "Briefpapier der Organisation",
       "use": "Briefpapier der Organisation verwenden"
@@ -438,6 +431,7 @@
     "organization": "Organisation",
     "organizationName": "Organisationsname",
     "organizations": "Organisationen",
+    "otherPeople": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
     "outOfDate": "Veraltet",
     "outlineCollapse": "{entry} einklappen",
     "outlineExpand": "{entry} ausklappen",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Eine verknüpfte Klausel enthält ungültige Anweisungen. Korrigieren Sie die Klausel, bevor Sie die Vorlage ausfüllen.",
       "clauseDirectivesInvalidDetails": "Die Klausel {clauseName} im Platzhalter {slotName} enthält ungültige Direktiven. Öffnen Sie den Klauseleditor, korrigieren Sie die angegebenen Absätze und füllen Sie die Vorlage erneut aus.",
       "clauseDirectivesOverrideInvalidDetails": "Die Überschreibung für Klausel {clauseName} im Platzhalter {slotName} enthält ungültige Anweisungen. Korrigieren Sie die Überschreibung für diesen Ausfüllvorgang und versuchen Sie es erneut.",
+      "commentMentionNoAccess": "Eine der erwähnten Personen kann diese Akte nicht öffnen. Entfernen Sie den Namen oder geben Sie ihr Zugriff und versuchen Sie es erneut.",
       "correspondenceSourceChanged": "Diese Korrespondenz hat sich inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
       "deeplKeyRejected": "Der gespeicherte DeepL-Schlüssel wurde abgelehnt. Ersetzen Sie ihn in den Organisationseinstellungen.",
       "deeplQuotaExceeded": "Das DeepL-Zeichenkontingent dieser Organisation ist aufgebraucht.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "Kontaktangaben für die SEC",
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
+      "actingClause": "Vertretungsregelung",
+      "courtFile": "Aktenzeichen",
+      "dissolved": "Aufgelöst",
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
+      "entered": "Eingetragen",
+      "established": "Gegründet",
+      "hideAddressParts": "Adressbestandteile ausblenden",
       "informationalExtract": "Das Register veröffentlicht diesen Auszug nur zur Information; er ist kein amtlicher Nachweis.",
+      "legalForm": "Rechtsform",
       "licenceNumber": "Lizenznummer",
+      "nothingListed": "Kein Eintrag: {registers}",
+      "openInRegister": "Im Register öffnen",
+      "register": "Register",
+      "shareCapital": "Stamm- oder Grundkapital",
+      "showAddressParts": "Adressbestandteile anzeigen",
+      "statutoryBodies": "Vertretungsorgane",
       "tradeLicence": "Gewerbeberechtigung",
-      "tradeLicencesAbsent": "In ARES sind keine Gewerbeberechtigungen eingetragen.",
+      "tradeLicences": "Gewerbeberechtigungen",
       "tradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar."
     },
     "registryKrsHint": "KRS sucht nach der Registernummer, nicht nach dem Firmennamen. Geben Sie eine zehnstellige KRS-Nummer einschließlich führender Nullen ein (z. B. 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "noOrganization": {
+      "description": "Ihr Text ist noch da. Wenn Sie ihn brauchen, kopieren Sie ihn, bevor Sie fortfahren.",
+      "title": "Auf dieser Seite können Sie nicht mehr speichern"
+    },
+    "otherOrganization": {
+      "continueIn": "In der Organisation {organization} fortfahren",
+      "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
+      "switchBack": "Zurückwechseln",
+      "switchBackFailed": "Das Zurückwechseln ist fehlgeschlagen",
+      "title": "In diesem Browser ist jetzt eine andere Organisation geöffnet",
+      "unsaved": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+      "unsavedUntilSwitchBack": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten. Um sie zu speichern, wechseln Sie zurück zur Organisation {organization} und speichern Sie erneut."
+    },
     "rateLimitExceeded": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",
@@ -1034,7 +1055,8 @@
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",
       "setupRequiredDescription": "Diese Organisation verlangt Zwei-Faktor-Authentifizierung. Richten Sie eine Authenticator-App ein, um fortzufahren. Ihre anderen Organisationen sind nicht betroffen.",
       "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich"
-    }
+    },
+    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen."
   },
   "success": {
     "aiConfigDeleted": "KI-Konfiguration entfernt",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
-    "organizationNameRequired": "Organisationsname ist erforderlich",
-    "slugFormat": "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"
+    "organizationNameRequired": "Organisationsname ist erforderlich"
   }
 }

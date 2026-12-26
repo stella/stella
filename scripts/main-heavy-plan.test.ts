@@ -11,7 +11,7 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 import eventPolicies from "../.github/ci-event-policy.json" with { type: "json" };
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { ciExpressionContext, modelledEvent } from "./ci-expression-context";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 import serviceImages from "./ci-service-images.json" with { type: "json" };
 import {
   contextFromNested,
@@ -708,7 +708,7 @@ const evaluate = ({
     panic(`Missing scoped job: ${jobName}`);
   }
   job.result = result;
-  const script = renderResultInputs(outcome.run ?? "exit 2", {
+  const script = renderResultInputs(readOutcomeScript(outcome.run), {
     needs: JSON.stringify(needs),
     plan: JSON.stringify({ ...heavyPlan, [scope]: String(isPlanned) }),
   });

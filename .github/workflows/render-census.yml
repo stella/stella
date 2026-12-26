@@ -101,7 +101,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 2
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -125,6 +125,7 @@ jobs:
         run: bun scripts/ci-generated-sources.ts prepare
 
       - name: Start dev-runtime infrastructure and mock API
+        id: stack
         timeout-minutes: 6
         uses: ./.github/actions/setup-e2e-stack
 
@@ -186,6 +187,11 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
             env STELLA_AGENT_CAPTURE_LOG=.stella-dev/captures.jsonl \
             bun apps/web/e2e/agent/drive.ts census --flows "$CENSUS_FLOWS"
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Write census job summary
         if: always()

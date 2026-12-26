@@ -12,6 +12,7 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import type { ParagraphRange } from "@stll/legal-ast/paragraph-range";
 
+import type { Transaction } from "@/api/db/types";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   ACCOUNT_ACCESS,
@@ -42,6 +43,11 @@ import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragra
 import { failUnqueuedVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
 import {
   ModelRunCapError,
@@ -63,6 +69,9 @@ const bodySchema = v.object({
   confirmedUnits: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
 });
 
+/** Long enough for the largest document a matter may hold to download. */
+const SCOPE_READ_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -78,6 +87,7 @@ const config = {
     "at a time.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SCOPE_READ_TIMEOUT_MS),
   access: "write",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   contentDelivery: {
@@ -138,9 +148,6 @@ const requireVerifiableFile = (content: {
   );
 };
 
-/** Long enough for the largest document a matter may hold to download. */
-const SCOPE_READ_TIMEOUT_MS = 60_000;
-
 const paragraphList = (numbers: readonly number[]): string =>
   numbers.map(String).join(" and ");
 
@@ -188,6 +195,7 @@ const scopeRefusalError = (
 };
 
 type ResolveRunScopeArgs = {
+  signal: AbortSignal;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   file: {
@@ -215,6 +223,7 @@ const resolveRunScope = async ({
   workspaceId,
   file,
   paragraphs,
+  signal,
 }: ResolveRunScopeArgs): Promise<
   Result<RunScope, HandlerError<422> | HandlerError<502>>
 > => {
@@ -235,7 +244,7 @@ const resolveRunScope = async ({
           pdfFileId: file.pdfFileId,
           sizeBytes: file.sizeBytes,
         },
-        signal: AbortSignal.timeout(SCOPE_READ_TIMEOUT_MS),
+        signal,
         admissionWaitMs: LIMITS.documentBytesAdmissionWaitMs,
       }),
     catch: (cause) =>
@@ -291,18 +300,57 @@ const resolveRunScope = async ({
   });
 };
 
+type VerificationTargetIds = {
+  entityId: SafeId<"entity">;
+  fileFieldId: SafeId<"field">;
+  listId: SafeId<"legalList">;
+  workspaceId: SafeId<"workspace">;
+};
+
+const readVerificationTarget = async (
+  tx: Transaction,
+  { entityId, fileFieldId, listId, workspaceId }: VerificationTargetIds,
+) => {
+  const entity = await tx.query.entities.findFirst({
+    where: { id: { eq: entityId }, workspaceId: { eq: workspaceId } },
+    columns: { id: true, name: true },
+    with: {
+      currentVersion: {
+        columns: { id: true },
+        with: {
+          fields: {
+            where: { id: { eq: fileFieldId } },
+            columns: { id: true, content: true },
+            limit: 1,
+          },
+        },
+      },
+    },
+  });
+  const list = await tx.query.legalLists.findFirst({
+    where: { id: { eq: listId }, workspaceId: { eq: workspaceId } },
+    columns: { id: true },
+  });
+  return { entity, list };
+};
+
 const createVerification = createSafeHandler(
   config,
   async function* ({
     body,
     modelAdmission,
     recordAuditEvent,
+    request,
     safeDb,
     session,
     user,
     workspaceId,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: SCOPE_READ_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
     const accessError = orgAIConfigStatusError(orgAIConfigStatus);
     if (accessError) {
@@ -311,29 +359,15 @@ const createVerification = createSafeHandler(
     const organizationId = session.activeOrganizationId;
     const { listId, entityId, fileFieldId } = body;
     const target = yield* Result.await(
-      safeDb(async (tx) => {
-        const entity = await tx.query.entities.findFirst({
-          where: { id: { eq: entityId }, workspaceId: { eq: workspaceId } },
-          columns: { id: true, name: true },
-          with: {
-            currentVersion: {
-              columns: { id: true },
-              with: {
-                fields: {
-                  where: { id: { eq: fileFieldId } },
-                  columns: { id: true, content: true },
-                  limit: 1,
-                },
-              },
-            },
-          },
-        });
-        const list = await tx.query.legalLists.findFirst({
-          where: { id: { eq: listId }, workspaceId: { eq: workspaceId } },
-          columns: { id: true },
-        });
-        return { entity, list };
-      }),
+      safeDb(
+        async (tx) =>
+          await readVerificationTarget(tx, {
+            entityId,
+            fileFieldId,
+            listId,
+            workspaceId,
+          }),
+      ),
     );
     const version = target.entity?.currentVersion;
     const field = version?.fields.at(0);
@@ -370,14 +404,15 @@ const createVerification = createSafeHandler(
         }),
       );
     }
-    const runScope = yield* Result.await(
-      resolveRunScope({
+    const runScope = yield* (
+      await resolveRunScope({
         organizationId,
         workspaceId,
         file,
         paragraphs: body.paragraphs,
-      }),
-    );
+        signal: budget.signal,
+      })
+    ).mapError(budget.explain);
     const model = getTanStackTextModelInfoForTask(
       VERIFICATION_MODEL_TASK,
       orgAIConfig,
@@ -387,111 +422,118 @@ const createVerification = createSafeHandler(
         modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
       },
     );
-    const authorization = yield* Result.await(
-      authorizeHandlerRunSize({
-        metering: {
-          actionType: "doc_review",
-          modelTask: VERIFICATION_MODEL_TASK,
-        },
-        estimatedUnits: estimateVerificationUnits(
-          model.modelId,
-          runScope.inputBytes,
-        ),
-        confirmedUnits: body.confirmedUnits,
-        organizationId,
-        orgAIConfig,
-        workspaceId,
-        userId: user.id,
-        safeDb,
-        recordAuditEvent,
-        listId,
-        entityId,
-        fileFieldId,
-        version,
-        file,
-        evidence: evidence.evidence,
-        scope: runScope.scope,
-      }),
-    );
-    return await authorization.execute(
-      async ({ proof }) =>
+    return await budget.store(
+      async () =>
         await Result.gen(async function* () {
-          const checked = proof.input.value;
-          const runId = createSafeId<"legalListVerificationRun">();
-          const inserted = await startVerificationRun({
-            safeDb: checked.safeDb,
-            run: {
-              id: runId,
-              organizationId: checked.organizationId,
-              workspaceId: checked.workspaceId,
-              entityId: checked.entityId,
-              fileFieldId: checked.fileFieldId,
-              entityVersionId: checked.version.id,
-              contentSha256: checked.file.sha256Hex,
-              evidence: checked.evidence,
-              scope: checked.scope,
-              requestedBy: checked.userId,
-            },
-            recordAuditEvent: async (tx) =>
-              await checked.recordAuditEvent(tx, {
-                action: AUDIT_ACTION.EXECUTE,
-                resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
-                resourceId: runId,
-                metadata: {
-                  listId: checked.listId,
-                  entityId: checked.entityId,
-                  fileFieldId: checked.fileFieldId,
-                  factCount: checked.evidence.facts.length,
-                  scope: scopeAuditLabel(checked.scope),
-                },
-              }),
-          });
-          const created = yield* inserted.mapError((error) =>
-            ModelRunCapError.is(error) ? modelRunCapRefusal(error) : error,
-          );
-          if (!created) {
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                message: "This document is already being verified.",
-              }),
-            );
-          }
-
-          const enqueued = await Result.tryPromise({
-            try: async () =>
-              await enqueueListVerificationRun({
-                runId,
-                workspaceId: checked.workspaceId,
-                organizationId: checked.organizationId,
-                userId: checked.userId,
-              }),
-            catch: (cause) => cause,
-          });
-          if (Result.isError(enqueued)) {
-            // A never-enqueued run must not hold the document's active slot.
-            const failed = yield* Result.await(
-              checked.safeDb(
-                async (tx) =>
-                  await failUnqueuedVerificationRun(tx, {
-                    id: runId,
-                    workspaceId: checked.workspaceId,
-                    organizationId: checked.organizationId,
-                  }),
+          const authorization = yield* Result.await(
+            authorizeHandlerRunSize({
+              metering: {
+                actionType: "doc_review",
+                modelTask: VERIFICATION_MODEL_TASK,
+              },
+              estimatedUnits: estimateVerificationUnits(
+                model.modelId,
+                runScope.inputBytes,
               ),
-            );
-            if (failed) {
-              return Result.err(
-                new HandlerError({
-                  status: 500,
-                  message: "The verification could not be started.",
-                  cause: enqueued.error,
-                }),
-              );
-            }
-          }
+              confirmedUnits: body.confirmedUnits,
+              organizationId,
+              orgAIConfig,
+              workspaceId,
+              userId: user.id,
+              safeDb,
+              recordAuditEvent,
+              listId,
+              entityId,
+              fileFieldId,
+              version,
+              file,
+              evidence: evidence.evidence,
+              scope: runScope.scope,
+            }),
+          );
+          return await authorization.execute(
+            async ({ proof }) =>
+              await Result.gen(async function* () {
+                const checked = proof.input.value;
+                const runId = createSafeId<"legalListVerificationRun">();
+                const inserted = await startVerificationRun({
+                  safeDb: checked.safeDb,
+                  run: {
+                    id: runId,
+                    organizationId: checked.organizationId,
+                    workspaceId: checked.workspaceId,
+                    entityId: checked.entityId,
+                    fileFieldId: checked.fileFieldId,
+                    entityVersionId: checked.version.id,
+                    contentSha256: checked.file.sha256Hex,
+                    evidence: checked.evidence,
+                    scope: checked.scope,
+                    requestedBy: checked.userId,
+                  },
+                  recordAuditEvent: async (tx) =>
+                    await checked.recordAuditEvent(tx, {
+                      action: AUDIT_ACTION.EXECUTE,
+                      resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+                      resourceId: runId,
+                      metadata: {
+                        listId: checked.listId,
+                        entityId: checked.entityId,
+                        fileFieldId: checked.fileFieldId,
+                        factCount: checked.evidence.facts.length,
+                        scope: scopeAuditLabel(checked.scope),
+                      },
+                    }),
+                });
+                const created = yield* inserted.mapError((error) =>
+                  ModelRunCapError.is(error)
+                    ? modelRunCapRefusal(error)
+                    : error,
+                );
+                if (!created) {
+                  return Result.err(
+                    new HandlerError({
+                      status: 409,
+                      message: "This document is already being verified.",
+                    }),
+                  );
+                }
 
-          return Result.ok({ runId, status: "queued" as const });
+                const enqueued = await Result.tryPromise({
+                  try: async () =>
+                    await enqueueListVerificationRun({
+                      runId,
+                      workspaceId: checked.workspaceId,
+                      organizationId: checked.organizationId,
+                      userId: checked.userId,
+                    }),
+                  catch: (cause) => cause,
+                });
+                if (Result.isError(enqueued)) {
+                  // A never-enqueued run must not hold the document's active slot.
+                  const failed = yield* Result.await(
+                    checked.safeDb(
+                      async (tx) =>
+                        await failUnqueuedVerificationRun(tx, {
+                          id: runId,
+                          workspaceId: checked.workspaceId,
+                          organizationId: checked.organizationId,
+                        }),
+                    ),
+                  );
+                  if (failed) {
+                    return Result.err(
+                      new HandlerError({
+                        status: 500,
+                        message: "The verification could not be started.",
+                        cause: enqueued.error,
+                      }),
+                    );
+                  }
+                }
+
+                return Result.ok({ runId, status: "queued" as const });
+              }),
+          );
         }),
     );
   },

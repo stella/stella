@@ -54,7 +54,7 @@ export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
   anchorId: string;
 };
 
-const SUPPLEMENT_PIECE_IDS = {
+export const SUPPLEMENT_PIECE_IDS = {
   legalSentence: "supplement-legal-sentence",
   abstract: "supplement-abstract",
   summary: "supplement-summary",

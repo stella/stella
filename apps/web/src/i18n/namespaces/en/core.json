@@ -89,30 +89,20 @@
     "closeNotification": "Close notification",
     "closeTabNote": "You can close this tab.",
     "colorPicker": {
-      "area": "Saturation and brightness",
-      "areaValue": "Saturation {saturation}%, brightness {brightness}%",
       "colors": {
         "amber": "Amber",
-        "black": "Black",
         "blue": "Blue",
-        "cyan": "Cyan",
-        "emerald": "Emerald",
         "fuchsia": "Fuchsia",
         "gray": "Gray",
         "green": "Green",
         "indigo": "Indigo",
-        "lime": "Lime",
         "orange": "Orange",
         "purple": "Purple",
         "red": "Red",
-        "sky": "Sky blue",
         "teal": "Teal",
         "violet": "Violet",
-        "white": "White",
         "yellow": "Yellow"
       },
-      "customHex": "Custom hex color",
-      "hue": "Hue",
       "noColor": "No color"
     },
     "columns": "Columns",
@@ -381,8 +371,11 @@
     "legislation": "Legislation",
     "letterhead": {
       "description": "Choose a DOCX file with headers or footers, including any for the first page. Existing documents stay unchanged.",
+      "name": "Letterhead",
       "remove": "Remove the letterhead for future documents and templates?",
+      "removeFailed": "The letterhead could not be removed",
       "replace": "Replace DOCX",
+      "saveFailed": "The letterhead could not be saved",
       "template": "Add letterhead if the template has no headers or footers",
       "title": "Organization letterhead",
       "use": "Use organization letterhead"
@@ -438,6 +431,7 @@
     "organization": "Organization",
     "organizationName": "Organization name",
     "organizations": "Organizations",
+    "otherPeople": "and {count, plural, one {# other person} other {# other people}}",
     "outOfDate": "Out of date",
     "outlineCollapse": "Collapse {entry}",
     "outlineExpand": "Expand {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "A linked clause has invalid directives. Correct the clause before filling the template.",
       "clauseDirectivesInvalidDetails": "Clause {clauseName} in slot {slotName} has invalid directives. Open the clause editor, correct the named paragraphs, and fill the template again.",
       "clauseDirectivesOverrideInvalidDetails": "The override for clause {clauseName} in slot {slotName} has invalid directives. Correct this fill’s override before filling again.",
+      "commentMentionNoAccess": "Someone you named cannot open this matter. Remove their name or give them access, then try again.",
       "correspondenceSourceChanged": "This correspondence changed in the meantime. Reload the page and try again.",
       "deeplKeyRejected": "The stored DeepL key was rejected. Replace it in organization settings.",
       "deeplQuotaExceeded": "The DeepL character quota for this organization has been used up.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "SEC contact identification",
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
+      "actingClause": "Who may act for it",
+      "courtFile": "File number",
+      "dissolved": "Dissolved",
       "enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
+      "entered": "Entered in the register",
+      "established": "Established",
+      "hideAddressParts": "Hide address parts",
       "informationalExtract": "The register publishes this as an informational extract, not an official record.",
+      "legalForm": "Legal form",
       "licenceNumber": "Licence number",
+      "nothingListed": "Nothing listed: {registers}",
+      "openInRegister": "Open in register",
+      "register": "Register",
+      "shareCapital": "Share capital",
+      "showAddressParts": "Show address parts",
+      "statutoryBodies": "Statutory bodies",
       "tradeLicence": "Trade licence",
-      "tradeLicencesAbsent": "No trade licences are listed in ARES.",
+      "tradeLicences": "Trade licences",
       "tradeRegisterUnavailable": "Trade register details are temporarily unavailable."
     },
     "registryKrsHint": "KRS searches by registration number, not company name. Enter a 10-digit KRS number, including leading zeros (e.g. 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "noOrganization": {
+      "description": "Your text is still here. If you need it, copy it before you continue.",
+      "title": "You can no longer save on this page"
+    },
+    "otherOrganization": {
+      "continueIn": "Continue in {organization}",
+      "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
+      "switchBack": "Switch back",
+      "switchBackFailed": "Could not switch back",
+      "title": "Another organization is now open in this browser",
+      "unsaved": "Your change was not saved. What you typed stays on this page.",
+      "unsavedUntilSwitchBack": "Your change was not saved. What you typed stays on this page. To save it, switch back to {organization} and save again."
+    },
     "rateLimitExceeded": "Too many attempts. Please try again later.",
     "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",
@@ -1034,7 +1055,8 @@
       "setUp": "Set up two-factor authentication",
       "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
       "setupRequiredTitle": "Two-factor authentication required"
-    }
+    },
+    "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work."
   },
   "success": {
     "aiConfigDeleted": "AI configuration removed",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Enter a valid email address.",
-    "organizationNameRequired": "Organization name is required",
-    "slugFormat": "Slug must be lowercase letters, numbers, and hyphens"
+    "organizationNameRequired": "Organization name is required"
   }
 }

@@ -1,0 +1,3 @@
+{
+  "add-column": "The nullable, default-free error_code column is a catalog-only addition without rewriting existing report_exports rows; the lock is awaited up to 1s and the statement runs up to 5s."
+}

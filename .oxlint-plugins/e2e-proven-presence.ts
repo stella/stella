@@ -11,6 +11,19 @@
  * assertion inside `if (await locator.isVisible())` is skipped whenever the
  * element is late or gone. Choosing the next click that way stays allowed; the
  * assertion belongs after the branch.
+ *
+ * `no-unnamed-refusal`: `expect(response.ok()).toBe(false)` and a status of at
+ * least 400 also hold for a failing server or a malformed request. A journey
+ * names the refusal it expects through `expectRefused`.
+ *
+ * `no-empty-list-pass`: `[].every(…)` is true and `[].some(…)` is false, so a
+ * check for either also holds when the list came back empty.
+ *
+ * `no-one-shot-read`: `expect(await locator.count()).toBe(2)` reads the page
+ * once, at whatever moment the machine reaches it. `expect(locator)` asks again
+ * until the state is there. Inside `expect.poll` or `toPass` the read repeats
+ * and stays allowed. A read that must not wait, such as "one shell at every
+ * moment", is kept in a constant whose name says what was sampled.
  */
 import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
@@ -81,12 +94,12 @@ const isCommitNavigation = (statement: AstNode) => {
   );
 };
 
-/** `expect(…).toBeHidden()`, `.toHaveCount(0)` or a negated presence check. */
-const isAbsenceCheck = (call: AstNode) => {
+/** The parts of `expect(…).matcher(…)` and `expect(…).not.matcher(…)`. */
+const readExpectation = (call: AstNode) => {
   const matcher = calledMember(call);
   const name = matcher && getPropertyName(matcher.property);
   if (!matcher || !name) {
-    return false;
+    return null;
   }
   const receiver = unwrapExpression(matcher.object);
   const negated =
@@ -97,17 +110,81 @@ const isAbsenceCheck = (call: AstNode) => {
     subject?.type !== "CallExpression" ||
     !isIdentifier(subject.callee, "expect")
   ) {
+    return null;
+  }
+  const expected = unwrapExpression(callArguments(call).at(0));
+  return {
+    name,
+    negated,
+    actual: unwrapExpression(callArguments(subject).at(0)),
+    expected: expected?.type === "Literal" ? expected.value : undefined,
+  };
+};
+
+/** `expect(…).toBeHidden()`, `.toHaveCount(0)` or a negated presence check. */
+const isAbsenceCheck = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
     return false;
   }
+  const { name, negated, expected } = expectation;
   if (negated) {
     return PRESENCE.has(name);
   }
-  if (name === "toBeHidden") {
-    return true;
+  return name === "toBeHidden" || (name === "toHaveCount" && expected === 0);
+};
+
+const EQUALITY: ReadonlySet<string> = new Set([
+  "toBe",
+  "toEqual",
+  "toStrictEqual",
+]);
+
+/** A check that any failed answer passes, whatever made it fail. */
+const isUnnamedRefusal = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
+    return false;
   }
-  const count = unwrapExpression(callArguments(call).at(0));
+  const { name, negated, actual, expected } = expectation;
+  if (!negated && name === "toBeGreaterThanOrEqual") {
+    return expected === 400;
+  }
+  if (!negated && name === "toBeGreaterThan") {
+    return expected === 399;
+  }
+  const refused = EQUALITY.has(name)
+    ? expected === negated
+    : name === (negated ? "toBeTruthy" : "toBeFalsy");
+  const member =
+    actual?.type === "CallExpression" ? calledMember(actual) : null;
   return (
-    name === "toHaveCount" && count?.type === "Literal" && count.value === 0
+    refused && member !== null && getPropertyName(member.property) === "ok"
+  );
+};
+
+/** `every` expected true or `some` expected false: an empty list passes. */
+const passesOnEmptyList = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
+    return false;
+  }
+  const { name, negated, actual, expected } = expectation;
+  const member =
+    actual?.type === "CallExpression" ? calledMember(actual) : null;
+  const question = member && getPropertyName(member.property);
+  if (question !== "every" && question !== "some") {
+    return false;
+  }
+  const answerOfEmpty = question === "every";
+  if (EQUALITY.has(name)) {
+    return (
+      typeof expected === "boolean" && (expected !== negated) === answerOfEmpty
+    );
+  }
+  const truthy = name === "toBeTruthy";
+  return (
+    (truthy || name === "toBeFalsy") && (truthy !== negated) === answerOfEmpty
   );
 };
 
@@ -142,13 +219,82 @@ const assertionsIn = (branch: unknown) =>
       node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
 
+/** The waiting matcher for each question a locator answers at once. */
+const WAITING_MATCHERS: ReadonlyMap<string, string> = new Map([
+  ["allInnerTexts", "toHaveText([...])"],
+  ["allTextContents", "toHaveText([...])"],
+  ["count", "toHaveCount(n)"],
+  ["getAttribute", "toHaveAttribute(name, value)"],
+  ["innerText", "toHaveText(text)"],
+  ["inputValue", "toHaveValue(value)"],
+  ["isChecked", "toBeChecked()"],
+  ["isDisabled", "toBeDisabled()"],
+  ["isEnabled", "toBeEnabled()"],
+  ["isHidden", "toBeHidden()"],
+  ["isVisible", "toBeVisible()"],
+  ["textContent", "toContainText(text)"],
+]);
+
+/** The locator question `expect(await locator.question())` asks, if any. */
+const oneShotQuestion = (node: AstNode): string | null => {
+  if (!isIdentifier(node.callee, "expect")) {
+    return null;
+  }
+  const subject = unwrapExpression(callArguments(node).at(0));
+  const call =
+    subject?.type === "AwaitExpression"
+      ? unwrapExpression(subject.argument)
+      : null;
+  const member = call?.type === "CallExpression" ? calledMember(call) : null;
+  const question = member && getPropertyName(member.property);
+  return typeof question === "string" && WAITING_MATCHERS.has(question)
+    ? question
+    : null;
+};
+
+/** Whether a callback of `expect(…).toPass()` or `expect.poll(…)` holds it. */
+const isAskedAgain = (node: AstNode): boolean => {
+  let inner = node;
+  let outer: unknown = node.parent;
+  while (isAstNode(outer)) {
+    if (
+      outer.type === "CallExpression" &&
+      callArguments(outer).at(0) === inner &&
+      inner.type.endsWith("FunctionExpression")
+    ) {
+      const member = calledMember(outer);
+      if (
+        isIdentifier(outer.callee, "expect") ||
+        (member !== null &&
+          isIdentifier(member.object, "expect") &&
+          getPropertyName(member.property) === "poll")
+      ) {
+        return true;
+      }
+    }
+    inner = outer;
+    outer = outer.parent;
+  }
+  return false;
+};
+
+type Guard =
+  | "e2e-named-refusal"
+  | "e2e-nonempty-list"
+  | "e2e-one-shot-read"
+  | "e2e-proven-presence";
+
 /** The rules judge what a change touched until their rollout ends. */
-const enforced = (context: Context, { range: [start, end] }: Ranged) => {
+const enforced = (
+  context: Context,
+  { range: [start, end] }: Ranged,
+  guard: Guard = "e2e-proven-presence",
+) => {
   const file = filenameForContext(context);
   const lineAt = (index: number) =>
     context.sourceCode.getLocFromIndex(index).line;
   for (let line = lineAt(start); line <= lineAt(end); line += 1) {
-    if (guardEnforcesLine({ guard: "e2e-proven-presence", file, line })) {
+    if (guardEnforcesLine({ guard, file, line })) {
       return true;
     }
   }
@@ -212,6 +358,81 @@ export default {
               [node.test, ...assertions].some((part) => enforced(context, part))
             ) {
               context.report({ node: node.test, messageId: "alwaysAssert" });
+            }
+          },
+        };
+      },
+    },
+    "no-unnamed-refusal": {
+      meta: {
+        type: "problem",
+        messages: {
+          nameIt:
+            "A failing server or a malformed request passes this too. Name the refusal with expectRefused from apps/web/e2e/helpers/refusal.ts: the call, its answer, and the status 401, 403 or 404.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            if (
+              isAstNode(node) &&
+              isUnnamedRefusal(node) &&
+              enforced(context, node, "e2e-named-refusal")
+            ) {
+              context.report({ node, messageId: "nameIt" });
+            }
+          },
+        };
+      },
+    },
+    "no-one-shot-read": {
+      meta: {
+        type: "problem",
+        messages: {
+          askAgain:
+            "{{question}}() reads the page once, so this passes or fails by how fast the machine is. Use await expect(locator).{{matcher}}, which waits. If one moment is meant, keep the value in a constant that names it.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            const question = isAstNode(node) ? oneShotQuestion(node) : null;
+            if (
+              question !== null &&
+              isAstNode(node) &&
+              !isAskedAgain(node) &&
+              enforced(context, node, "e2e-one-shot-read")
+            ) {
+              context.report({
+                node,
+                messageId: "askAgain",
+                data: {
+                  question,
+                  matcher: WAITING_MATCHERS.get(question) ?? "",
+                },
+              });
+            }
+          },
+        };
+      },
+    },
+    "no-empty-list-pass": {
+      meta: {
+        type: "problem",
+        messages: {
+          compareList:
+            "An empty list passes this too. Compare the list itself (expect(items.map(…)).toEqual([…])), or assert its length first and then each value.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            if (
+              isAstNode(node) &&
+              passesOnEmptyList(node) &&
+              enforced(context, node, "e2e-nonempty-list")
+            ) {
+              context.report({ node, messageId: "compareList" });
             }
           },
         };

@@ -8,6 +8,7 @@ import type {
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   BookTextIcon,
   CalendarIcon,
@@ -121,9 +122,9 @@ export const LibraryWorkInspector = ({
                   </Badge>
                 ) : null}
               </div>
-              <h2 className="pt-0.5 text-sm leading-snug font-semibold">
+              <Heading className="mt-0.5" level={2} variant="label">
                 {work.title}
-              </h2>
+              </Heading>
               {work.authors.length > 0 ? (
                 <p className="text-muted-foreground text-xs">
                   {work.authors.join(", ")}

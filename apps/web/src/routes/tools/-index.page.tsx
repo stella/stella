@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, SlidersHorizontalIcon, XIcon } from "@stll/ui/icons";
 import {
   InputGroup,
@@ -376,9 +377,9 @@ function FacetChips({
 }) {
   return (
     <section aria-label={label}>
-      <h2 className="text-muted-foreground mb-2 text-xs font-medium tracking-wider uppercase">
+      <Heading className="mb-2" level={2} tone="muted" variant="note">
         {label}
-      </h2>
+      </Heading>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <ToggleChip

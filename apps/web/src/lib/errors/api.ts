@@ -25,7 +25,7 @@ import {
   type ChatThreadShareRefusalCode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
-import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
+import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box-codes";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   API_VALIDATION_ERROR_CODE,
@@ -64,6 +64,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -78,8 +79,12 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
+import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
 import {
   SELLER_LOGO_INVALID_CODE,
   SELLER_LOGO_REFUSAL_CODE,
@@ -206,7 +211,7 @@ export const isCancellation = (error: unknown): boolean => {
 
 const MAX_API_RETRY_COUNT = 3;
 const CLIENT_ERROR_STATUS = 400;
-const TOO_MANY_REQUESTS_STATUS = 429;
+export const HTTP_TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR_STATUS = 500;
 
 const isClientErrorStatus = (status: number): boolean =>
@@ -234,7 +239,7 @@ export const shouldRetryAPIRequest = (
       return (
         ApiProtocolFailure.is(error.cause) &&
         error.cause.method === "GET" &&
-        (error.cause.httpStatus === TOO_MANY_REQUESTS_STATUS ||
+        (error.cause.httpStatus === HTTP_TOO_MANY_REQUESTS ||
           error.cause.httpStatus >= SERVER_ERROR_STATUS)
       );
     }
@@ -248,7 +253,7 @@ export const shouldRetryAPIRequest = (
   return (
     failureCount < MAX_API_RETRY_COUNT &&
     (!APIError.is(error) ||
-      error.status === TOO_MANY_REQUESTS_STATUS ||
+      error.status === HTTP_TOO_MANY_REQUESTS ||
       error.status >= 500)
   );
 };
@@ -450,6 +455,7 @@ const CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS = {
     "chat.localRun.refusalPermissionAboveLimit",
   [CHAT_LOCAL_RUN_REFUSAL.organizationOff]:
     "chat.localRun.refusalOrganizationOff",
+  [CHAT_LOCAL_RUN_REFUSAL.computerBusy]: "chat.consult.error.desktopBusy",
   [CHAT_LOCAL_RUN_REFUSAL.conflictingRunMode]:
     "chat.localRun.refusalConflictingRunMode",
   [CHAT_LOCAL_RUN_REFUSAL.folderUnavailable]:
@@ -576,6 +582,7 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.nameTaken]: "errors.apiCodes.sharepointNameTaken",
   [SHAREPOINT_REFUSAL_CODE.destinationDenied]:
     "errors.apiCodes.sharepointDestinationDenied",
+  [SHAREPOINT_REFUSAL_CODE.writeRunNotFound]: "errors.api.notFound",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**
@@ -612,6 +619,7 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
     "errors.apiCodes.ssoMembersNotSignedIn",
   [SSO_SETTINGS_REFUSAL_CODE.providerNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.providerAlreadyExists]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.domainNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.domainAlreadyExists]:
     "errors.apiCodes.ssoDomainAlreadyExists",
@@ -671,6 +679,12 @@ const CODE_ERROR_KEYS = {
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
   ...CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS,
+  [MEMBER_AI_REFUSAL_CODE.seatRequired]: "ai.keyRequired.seatRequired",
+  [MEMBER_AI_REFUSAL_CODE.settingsUnreadable]:
+    "ai.keyRequired.configUnreadable",
+  [MEMBER_ACCESS_LOST_CODE.matter]: "errors.apiCodes.accessDenied",
+  [MEMBER_ACCESS_LOST_CODE.role]: "errors.apiCodes.forbidden",
+  [REQUEST_OUT_OF_TIME_CODE]: "transportErrors.timeout",
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
   ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
@@ -679,6 +693,7 @@ const CODE_ERROR_KEYS = {
   ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
+  [PAGE_MEMBER_CHANGED_CODE]: "admin.leaveRefusedOrganizationChanged",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -720,6 +735,7 @@ const CODE_ERROR_KEYS = {
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
+  comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:
@@ -741,6 +757,9 @@ const CODE_ERROR_KEYS = {
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
+  entity_transfer_folder_holds_list_items:
+    "workspaces.copyToMatter.sourceFolderHoldsListItems",
+  entity_transfer_list_item: "workspaces.copyToMatter.sourceListItem",
   [PREVIEW_UNAVAILABLE_ERROR_CODE]: "search.previewUnavailable",
   [API_FILE_SECURITY_REJECTED_ERROR_CODE]:
     "errors.apiCodes.fileSecurityRejected",
@@ -801,7 +820,8 @@ const CODE_ERROR_KEYS = {
     "settings.organization.knowhowGroupNameTaken",
   [ORGANIZATION_GROUP_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
   [SAVED_SEARCH_NOT_FOUND_ERROR_CODE]: STATUS_ERROR_KEYS.notFound,
-} as const satisfies Record<string, TranslationKey>;
+} as const satisfies Record<string, TranslationKey> &
+  Record<ReportExportErrorCode, TranslationKey>;
 
 const USAGE_REJECTION_REASON_KEYS = {
   entitlement_inactive: CODE_ERROR_KEYS.usage_limit_exceeded,
@@ -912,6 +932,10 @@ const isAuthRefusal = ({ code, status }: AuthRefusalCandidate): boolean =>
 /** The session behind this request is gone; signing in again answers it. */
 export const isSessionRefusal = (candidate: AuthRefusalCandidate): boolean =>
   candidate.status === 401 && isAuthRefusal(candidate);
+
+/** The page shows another member than the browser's session has open. */
+export const isPageRefusal = ({ code }: Pick<APIError, "code">): boolean =>
+  code === PAGE_MEMBER_CHANGED_CODE;
 
 /**
  * Codes the auth server sets when it turns down a code the person typed. Each

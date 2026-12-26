@@ -89,30 +89,20 @@
     "closeNotification": "Zavřít oznámení",
     "closeTabNote": "Tuto kartu můžete zavřít.",
     "colorPicker": {
-      "area": "Sytost a jas",
-      "areaValue": "Sytost {saturation} %, jas {brightness} %",
       "colors": {
         "amber": "Jantarová",
-        "black": "Černá",
         "blue": "Modrá",
-        "cyan": "Azurová",
-        "emerald": "Smaragdová",
         "fuchsia": "Fuchsiová",
         "gray": "Šedá",
         "green": "Zelená",
         "indigo": "Indigová",
-        "lime": "Limetková",
         "orange": "Oranžová",
         "purple": "Purpurová",
         "red": "Červená",
-        "sky": "Nebesky modrá",
         "teal": "Modrozelená",
         "violet": "Fialová",
-        "white": "Bílá",
         "yellow": "Žlutá"
       },
-      "customHex": "Vlastní barva v hex kódu",
-      "hue": "Odstín",
       "noColor": "Bez barvy"
     },
     "columns": "Sloupce",
@@ -381,8 +371,11 @@
     "legislation": "Legislativa",
     "letterhead": {
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
+      "name": "Hlavičkový papír",
       "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
+      "removeFailed": "Hlavičkový papír se nepodařilo odebrat",
       "replace": "Nahradit DOCX",
+      "saveFailed": "Hlavičkový papír se nepodařilo uložit",
       "template": "Přidat hlavičkový papír, pokud vzor nemá záhlaví ani zápatí",
       "title": "Hlavičkový papír organizace",
       "use": "Použít hlavičkový papír organizace"
@@ -438,6 +431,7 @@
     "organization": "Organizace",
     "organizationName": "Název organizace",
     "organizations": "Organizace",
+    "otherPeople": "a {count, plural, one {# další osoba} few {# další osoby} many {# další osoby} other {# dalších osob}}",
     "outOfDate": "Neaktuální",
     "outlineCollapse": "Sbalit oddíl {entry}",
     "outlineExpand": "Rozbalit oddíl {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Propojené ustanovení obsahuje neplatné direktivy. Před vyplněním vzoru ustanovení opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Otevřete editor ustanovení, opravte uvedené odstavce a znovu vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Přepsané ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Před dalším vyplněním opravte přepsané znění v tomto vyplnění.",
+      "commentMentionNoAccess": "Někdo z označených lidí nemůže otevřít tento spis. Odeberte jeho jméno, nebo mu dejte přístup, a zkuste to znovu.",
       "correspondenceSourceChanged": "Tato korespondence se mezitím změnila. Načtěte stránku znovu a akci zopakujte.",
       "deeplKeyRejected": "Uložený klíč DeepL byl odmítnut. Nahraďte ho v nastavení organizace.",
       "deeplQuotaExceeded": "Limit znaků DeepL pro tuto organizaci byl vyčerpán.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "Kontaktní údaje pro SEC",
     "registryCredentialUserAgentHint": "Zadejte název organizace a kontaktní e-mail. Údaje se bezpečně uloží pro všechny kolegy v organizaci.",
     "registryDetails": {
+      "actingClause": "Způsob jednání",
+      "courtFile": "Spisová značka",
+      "dissolved": "Datum zániku",
       "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné",
+      "entered": "Datum zápisu",
+      "established": "Datum vzniku",
+      "hideAddressParts": "Skrýt části adresy",
       "informationalExtract": "Rejstřík tento výpis zveřejňuje pouze jako informativní, nejde o úřední záznam.",
+      "legalForm": "Právní forma",
       "licenceNumber": "Číslo licence",
+      "nothingListed": "Bez záznamu: {registers}",
+      "openInRegister": "Otevřít v rejstříku",
+      "register": "Zdrojový rejstřík",
+      "shareCapital": "Základní kapitál",
+      "showAddressParts": "Zobrazit části adresy",
+      "statutoryBodies": "Statutární orgány",
       "tradeLicence": "Živnost",
-      "tradeLicencesAbsent": "ARES neuvádí žádné živnosti.",
+      "tradeLicences": "Živnosti",
       "tradeRegisterUnavailable": "Údaje ze živnostenského rejstříku jsou dočasně nedostupné."
     },
     "registryKrsHint": "KRS vyhledává podle registračního čísla, ne podle názvu společnosti. Zadejte desetimístné číslo KRS včetně úvodních nul (např. 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
+    "noOrganization": {
+      "description": "Váš text tu zůstal. Pokud ho potřebujete, zkopírujte si ho, než budete pokračovat.",
+      "title": "Na této stránce už nejde nic uložit"
+    },
+    "otherOrganization": {
+      "continueIn": "Pokračovat v organizaci {organization}",
+      "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
+      "switchBack": "Přepnout zpět",
+      "switchBackFailed": "Přepnutí zpět se nepodařilo",
+      "title": "V tomto prohlížeči je teď otevřená jiná organizace",
+      "unsaved": "Změna se neuložila. Co jste napsali, zůstává na této stránce.",
+      "unsavedUntilSwitchBack": "Změna se neuložila. Co jste napsali, zůstává na této stránce. Pokud to chcete uložit, přepněte zpět na organizaci {organization} a uložte to znovu."
+    },
     "rateLimitExceeded": "Příliš mnoho pokusů. Zkuste to prosím později.",
     "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
     "signIn": "Přihlásit se",
@@ -1034,7 +1055,8 @@
       "setUp": "Nastavit dvoufaktorové ověřování",
       "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
       "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování"
-    }
+    },
+    "unfinishedWork": "Ukládání nebo nahrávání na této stránce se nedokončilo. Když teď odejdete, můžete přijít o neuloženou práci."
   },
   "success": {
     "aiConfigDeleted": "Nastavení AI odebráno",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Zadejte platnou e-mailovou adresu.",
-    "organizationNameRequired": "Název organizace je povinný",
-    "slugFormat": "Slug smí obsahovat pouze malá písmena, čísla a pomlčky"
+    "organizationNameRequired": "Název organizace je povinný"
   }
 }

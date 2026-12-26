@@ -25,7 +25,9 @@ import {
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { cellsOfEveryType } from "@/api/tests/helpers/document-cells";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
@@ -129,12 +131,11 @@ const readWorkspaceContactsHandlerMock = mock();
 const readWorkspaceMembersHandlerMock = mock();
 const describeStoredTemplateMock = mock();
 const templateDecideConditionsLogicMock = mock();
-const loadOrgAIConfigMock = mock(
-  async () => await Promise.resolve(Result.ok(null)),
-);
+const loadOrgSettingsMock = mock(createTestOrgAISettingsGetter());
 
 const { finalizeToolEgress } = await import("@/api/mcp/egress");
-const { serializeToolResult } = await import("@/api/mcp/tool-utils");
+const { serializeToolResult, wordToolResponse } =
+  await import("@/api/mcp/tool-utils");
 const finalizeMcpEgress = async (
   options: Omit<Parameters<typeof finalizeToolEgress>[0], "outputSchema">,
 ) =>
@@ -333,8 +334,8 @@ const buildContext = ({
       readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
       describeStoredTemplate: describeStoredTemplateMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       // The corpus gate has its own tests; here the document is reachable.
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
@@ -365,7 +366,12 @@ const parseResultText = (result: CallToolResult): string => {
 const finalize = async (
   context: AuthorizedMcpRequestContext,
   response: McpToolResponse,
-) => await finalizeMcpEgress({ context, mode: "anonymized", response });
+) =>
+  await finalizeMcpEgress({
+    context,
+    mode: "anonymized",
+    response: wordToolResponse(response, {}),
+  });
 
 const expectNoSeedLeak = (
   result: CallToolResult,
@@ -410,7 +416,7 @@ const expectSeedsQueuedForAnonymization = (seeds: readonly string[]): void => {
 
 beforeEach(() => {
   anonymizeTextFieldsMock.mockClear();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
   anonymizeTextFieldsMock.mockClear();
   searchProviderSearchMock.mockReset();
   searchProviderSearchMock.mockResolvedValue({
@@ -424,7 +430,7 @@ beforeEach(() => {
   readWorkspaceMembersHandlerMock.mockReset();
   describeStoredTemplateMock.mockReset();
   templateDecideConditionsLogicMock.mockReset();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
 });
 
 afterAll(() => {
@@ -972,6 +978,7 @@ describe("MCP anonymization canary corpus", () => {
           findFirst: async () => ({
             id: "00000000-0000-4000-8000-0000000c0001",
             type: "person",
+            updatedAt: new Date("2026-01-01T00:00:00.000Z"),
             displayName: displayNameSeed,
             dateOfBirthYear: 1984,
             dateOfBirthMonth: 3,

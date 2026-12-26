@@ -24,6 +24,7 @@ apps/api/src/lib/db/operator-registrations/read.ts
 apps/api/src/lib/deepl/client.ts
 apps/api/src/lib/deepl/deepl.ts
 apps/api/src/lib/deepl/errors.ts
+apps/api/src/lib/desktop-runner/access-ended.ts
 apps/api/src/lib/desktop-runner/app-calls.ts
 apps/api/src/lib/desktop-runner/attachment-links.ts
 apps/api/src/lib/desktop-runner/chunk.ts
@@ -33,7 +34,10 @@ apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
 apps/api/src/lib/desktop-runner/run-access.ts
+apps/api/src/lib/desktop-runner/run-matters.ts
+apps/api/src/lib/desktop-runner/run-output-mask.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
+apps/api/src/lib/desktop-runner/runner-bells.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts
 apps/api/src/lib/desktop-runner/session.ts
@@ -61,9 +65,16 @@ apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
+apps/api/src/lib/entities/comments/audience.ts
+apps/api/src/lib/entities/comments/mention-work.ts
+apps/api/src/lib/entities/comments/mentions.ts
+apps/api/src/lib/entities/comments/people.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
+apps/api/src/lib/extraction-runs/phase.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts
+apps/api/src/lib/extraction-runs/scope.ts
 apps/api/src/lib/extraction-runs/store.ts
+apps/api/src/lib/extraction-runs/waiting-starts.ts
 apps/api/src/lib/fields/cell-override.ts
 apps/api/src/lib/fields/write-field.ts
 apps/api/src/lib/github/github-write.ts
@@ -80,6 +91,7 @@ apps/api/src/lib/json-schema/valibot-to-json-schema.ts
 apps/api/src/lib/kill-switches/admission.ts
 apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
+apps/api/src/lib/lists/comment-mention-work.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
 apps/api/src/lib/lists/lock-list-capacity.ts
@@ -88,7 +100,9 @@ apps/api/src/lib/lists/source-kind.ts
 apps/api/src/lib/lists/source-locator.ts
 apps/api/src/lib/lists/write-item-details.ts
 apps/api/src/lib/load/document-bytes-admission.ts
+apps/api/src/lib/load/request-budget.ts
 apps/api/src/lib/load/request-latency-budget.ts
+apps/api/src/lib/load/request-time-limits.ts
 apps/api/src/lib/load/work-admission-test-state.ts
 apps/api/src/lib/load/work-admission.ts
 apps/api/src/lib/load/work-budget.ts
@@ -114,6 +128,7 @@ apps/api/src/lib/signals/emit.ts
 apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
+apps/api/src/lib/signals/replay-authorization.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
 apps/api/src/lib/skill-blind-tests/answer-model.ts
@@ -154,6 +169,7 @@ apps/api/src/lib/uploads/staged-object-deletion.ts
 apps/api/src/lib/usage/model-run-caps/caps.ts
 apps/api/src/lib/usage/model-run-caps/config.ts
 apps/api/src/lib/user-files/types.ts
+apps/api/src/lib/workspaces/author-identities.ts
 apps/api/src/lib/workspaces/authorized-workspace-ids.ts
 apps/api/src/lib/workspaces/create-workspace-row.ts
 apps/api/src/lib/workspaces/creation-capacity.ts
@@ -215,6 +231,7 @@ packages/mojibake/src/undeclared-charset.ts
 packages/money/src/cents.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
+packages/money/src/minor-unit-amount.ts
 packages/parameter-store/src/read-parameter.ts
 packages/pdf-engine/image-header.ts
 packages/pdf-engine/image-pdf.ts

@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -31,7 +32,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 const { QueryClient, QueryClientProvider, notifyManager } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -77,6 +78,7 @@ afterEach(async () => {
     for (const response of aiResponses.splice(0)) {
       response.resolve(
         Response.json({
+          revision: ABSENT_AI_CONFIG_REVISION,
           configured: false,
           defaultModels: {
             chat: null,
@@ -89,6 +91,11 @@ afterEach(async () => {
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig),
       );
     }
@@ -352,13 +359,10 @@ test("a billing knowledge edit retains its source and original write target thro
     expectedCopyVersion: initial.copyVersion,
   };
   await waitFor(() => expect(writes).toEqual([expected]));
-  for (const action of [
-    button(messages.common.cancel),
-    button(messages.common.close),
-  ]) {
-    expect(action.closest("fieldset[disabled][inert]") !== null).toBe(true);
-    fireEvent.click(action);
-  }
+  // The one way out of the editor is shut while its text is being saved.
+  const leave = button(messages.common.cancel);
+  expect(leave.closest("fieldset[disabled][inert]") !== null).toBe(true);
+  fireEvent.click(leave);
   expect(edit(1).getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(edit(1));
   save.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
@@ -500,6 +504,13 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
   fireEvent.click(publish);
   expect(published).toEqual([]);
   fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
+  // Changed text is only given up when asked; until then the offer waits.
+  const question = within(await view.findByRole("alertdialog"));
+  expect(view.container.querySelector(".md-editor") === editor).toBe(true);
+  expect(publish.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(
+    question.getByRole("button", { name: messages.common.confirm }),
+  );
   await waitFor(() =>
     expect(publish.getAttribute("aria-disabled")).not.toBe("true"),
   );

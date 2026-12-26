@@ -18,6 +18,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -43,6 +44,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type AiDecidedConditionsProps = {
   /** Server-side fill only: the endpoint reads the stored template. */
@@ -124,9 +126,9 @@ export const AiDecidedConditions = ({
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-foreground text-sm font-semibold">
+      <Heading level={3} variant="label">
         {t("templates.aiDecidedConditions")}
-      </h3>
+      </Heading>
       {data?.preview?.state === "incomplete" && (
         <p className="text-warning-foreground text-xs" role="status">
           {t("templates.conditionPreviewIncomplete")}
@@ -279,16 +281,19 @@ const decideConditionsOptions = ({
   key,
   context,
 }: DecideConditionsOptionsInput) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.decideConditions(
-      key.organizationId,
-      key.templateId,
-      key.valuesHash,
-    ),
-    queryFn: requestConditionDecisions(key, context.values),
-    // A decision over a given set of values does not change on its own, and
-    // the model call is not cheap: never re-ask for a form state already
-    // answered.
-    staleTime: STALE_TIME.FIVE.MINUTES,
-    retry: false,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.decideConditions(
+        key.organizationId,
+        key.templateId,
+        key.valuesHash,
+      ),
+      queryFn: requestConditionDecisions(key, context.values),
+      // A decision over a given set of values does not change on its own, and
+      // the model call is not cheap: never re-ask for a form state already
+      // answered.
+      staleTime: STALE_TIME.FIVE.MINUTES,
+      retry: false,
+    }),
+    { type: "no-live-refresh" },
+  );

@@ -252,6 +252,7 @@
     "showVersionList": "Näita versiooniajalugu",
     "uploadDate": "Üleslaadimise kuupäev",
     "uploadNewVersion": "Laadi üles uus versioon",
+    "uploadedAs": "Üles laaditud nimega {name}",
     "uploadedBy": "Üles laadinud",
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
@@ -343,7 +344,6 @@
         "assignedOnly": "Seda saavad avada ainult sellesse toimikusse määratud inimesed."
       },
       "description": "Kõik, kes saavad seda toimikut avada, saavad siinseid faile lugeda, ka need, kellel SharePoint ei luba neid avada.",
-      "more": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
       "readers": "Peale teie:",
       "title": "Kes saavad neid faile lugeda?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Ülevaataja"
     },
     "assignees": "Kaasosalised",
+    "commentDeleteFailed": "Kommentaari ei kustutatud. Proovige uuesti.",
+    "commentSaveFailed": "Kommentaari ei salvestatud. Teie tekst on alles. Proovige uuesti.",
+    "commentsLoadFailed": "Kommentaare ei laaditud.",
     "completeWork": "Lõpeta töö",
     "deadlines": "Tähtajad",
     "delegationReason": "Muudatuse põhjus",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Siduv tähtaeg on möödunud",
     "linkEntity": "Seo üksus",
     "linkedEntities": "Seotud üksused",
+    "markDone": "Märgi valmis",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
     "newDeadline": "Uus tähtaeg",
@@ -569,6 +573,7 @@
     "noActivity": "Tegevusi veel pole",
     "noAssignees": "Kaasosalisi pole",
     "noLinks": "Seotud üksusi pole",
+    "noPersonByName": "Sellise nimega inimest ei ole",
     "noSubtasks": "Alamülesanded puuduvad",
     "noTasksAssigned": "Teile pole ülesandeid määratud",
     "noWorkInQueue": "Selles järjekorras pole tööd",
@@ -577,6 +582,7 @@
     "overdue": "Tähtaeg ületatud",
     "overdueDueDate": "<status>Tähtaeg ületatud</status> · {date}",
     "owner": "Tegeleb",
+    "peopleLoadFailed": "Inimeste loendit ei laaditud.",
     "priority": "Prioriteet",
     "priorityValues": {
       "high": "Kõrge",
@@ -688,7 +694,9 @@
       "operation": "Toiming",
       "rootFolder": "(Juurkaust)",
       "sourceChanged": "Üksust muudeti teisaldamise ajal. Proovige uuesti.",
+      "sourceFolderHoldsListItems": "Selles kaustas on loendisse kuuluvaid üksusi. Võtke need kaustast välja ja teisaldage kaust uuesti.",
       "sourceInUse": "Üksus on praegu kasutusel. Lõpetage töötlemine, muutmine, koostöö või allkirjastamine ja proovige uuesti.",
+      "sourceListItem": "See üksus kuulub loendisse ning seda ei saa kopeerida ega teisaldada. Looge see loendis, kus seda vajate.",
       "sourceReferenced": "See üksus on seotud ajakirjete või kuludega ning seda ei saa teisaldada.",
       "sourceVersionLimit": "Sellel üksusel on teisaldamiseks liiga palju versioone või väljaväärtusi.",
       "targetFolder": "Sihtkaust (valikuline)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, one {# fail} other {# faili}}",
       "matchingFileCount": "{count, plural, one {# vastav fail} other {# vastavat faili}}",
       "moveToRoot": "Lohistage siia, et liigutada juuretasemele",
-      "newSubfolder": "Uus alamkaust",
-      "noFilesYet": "Faile pole veel"
+      "newSubfolder": "Uus alamkaust"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Korralda failid",
       "actionSelected": "Korralda valitud ({count, number})",
-      "aiUnavailable": "AI soovitusi ei õnnestunud luua. Kontrollige AI seadeid ja proovige uuesti.",
       "apply": "Rakenda muudatused",
       "applying": "Failide korraldamine…",
       "collapseFolder": "Ahenda kaust",
@@ -1101,6 +1107,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Liiget lisatakse…",
       "alreadyOnMatter": "Juba selles toimikus",
       "noMembersFound": "Liikmeid ei leitud",
+      "noOneLeftToAdd": "Organisatsioonis pole kedagi teist, keda lisada.",
       "removeMemberConfirm": "Kas eemaldada see liige toimikust?",
       "selectMemberToAdd": "Valige lisatav liige."
     },
@@ -1176,9 +1184,7 @@
           "team": "Meeskond"
         },
         "list": {
-          "actor": "Täitja",
-          "dateTime": "Kuupäev ja kellaaeg",
-          "provenance": "Päritolu"
+          "actor": "Täitja"
         },
         "loading": "Laadimine…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Küsi toimiku kohta",
       "matterDetails": "Toimiku detailid",
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
-      "nextDeadline": "Järgmine tähtaeg",
+      "noRecentDocuments": "Ühtegi dokumenti pole hiljuti muudetud",
       "noUpcomingTasks": "Tulevasi ülesandeid pole",
-      "openTasks": "Avatud agenda",
       "recentActivity": "Viimane tegevus",
+      "runningWorkflows": "{count, plural, one {# käimasolev töövoog} other {# käimasolevat töövoogu}}",
       "timeAndTeam": "Aeg ja meeskond",
       "timeThisWeek": "Aeg sel nädalal",
-      "totalDocuments": "Dokumente kokku",
       "totalItems": "Elemendid",
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"

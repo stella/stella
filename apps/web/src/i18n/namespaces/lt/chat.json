@@ -53,7 +53,8 @@
     "rewriting": "Tekstas performuluojamas…"
   },
   "aiDisclosure": {
-    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas."
+    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas.",
+    "title": "Parašė DI"
   },
   "capabilityActions": {
     "aiMissing": "DI nesukonfigūruotas.",
@@ -398,6 +399,8 @@
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationMicrophoneEnded": "Mikrofonas nustojo veikti. Tai, kas jau įrašyta, transkribuojama.",
+    "dictationMicrophoneMuted": "Mikrofonas nutildytas. Įjunkite jį, kad galėtumėte diktuoti toliau.",
     "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
@@ -456,8 +459,7 @@
         "powerpoint": "Pateiktis",
         "text": "Tekstinis failas",
         "word": "Word dokumentas"
-      },
-      "showLess": "Rodyti mažiau"
+      }
     },
     "generatedView": "Sugeneruotas vaizdas",
     "generatedViewDrill": "Ieškok sprendimų pagal teismo filtrą {court} ir metus {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Nežinoma, kuriuos failus tai paliečia ir ką dar leidžia.",
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
+      "errorAccessEnded": "Jūsų prieiga prie šio pokalbio bylos arba prie agentų jūsų kompiuteryje baigėsi, todėl agentas sustojo. Jei jos vis dar reikia, kreipkitės į administratorių.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
       "errorFailed": "Jūsų kompiuterio agentas užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Atidarykite šį pokalbį, kad redaguotumėte eilėje esančią žinutę.",
       "heldByMember": "Eilė pristabdyta.",
       "heldComputerAway": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+      "heldComputerAwayExpired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
       "heldSendRefused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
       "heldTurnFailed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",
       "heldTurnInterrupted": "Eilė pristabdyta: paskutinis atsakymas buvo nutrauktas. Tęskite, kad išsiųstumėte kitą žinutę.",
       "heldUsageLimit": "Eilė pristabdyta: pasiekėte naudojimo limitą. Tęskite, kai jis atsinaujins.",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "pause": "Pristabdyti eilę",
       "replaceDescription": "Šis pokalbis laukia jūsų atsakymo. Išsiuntus šią žinutę dabar, klausimas ar patvirtinimas, kurio jis laukia, bus atšauktas.",
       "replaceTitle": "Išsiųsti šią žinutę dabar?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Lyginamos versijos",
       "configure_template_fields": "Konfigūruoti šablono laukus",
       "connect_connector": "Prašoma prijungti jungtį",
+      "copy_documents_to_folder": "Kopijuojami originalūs failai",
       "counterparty_check": "Tikrinama priešinga šalis",
       "create-document": "Ruošiamas dokumentas",
       "create_matter_document": "Kuriamas dokumentas",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Naudokite savo žiniatinklio paieškos API raktus, kad pokalbis galėtų ieškoti žiniatinklyje ir skaityti puslapius naudodamas jūsų teikėjo paskyrą. Be jų pokalbis naudoja bendrus platformos raktus, kai jų yra. Puslapių skaitymas veikia ir be rakto; pridėkite raktą, kad padidintumėte užklausų ribas.",
-      "fetchTitle": "Puslapių skaitytuvo raktas (Jina)",
-      "platformFallback": "Naudojamas bendras platformos raktas. Pridėkite savo raktą, kad naudotumėte savo teikėjo paskyrą ir kvotą.",
-      "searchTitle": "Paieškos teikėjo raktas (Tavily)",
-      "title": "Žiniatinklio paieškos raktai"
+      "fetchDescription": "Pokalbiui skaito tinklalapius. Veikia ir be rakto; savas raktas padidina ribas.",
+      "searchDescription": "Pokalbiui ieško žiniatinklyje."
     }
   }
 }

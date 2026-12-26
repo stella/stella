@@ -18,7 +18,7 @@ import {
   CODE_QUALITY_CANCEL_JOBS,
 } from "./ci-cancellation-contract";
 import { ciExpressionContext, modelledEvent } from "./ci-expression-context";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 import {
   contextFromNested,
   contextWithPlanOutputs,
@@ -1124,11 +1124,11 @@ type EvaluateOptions = {
   /** Release typechecks are planned only when VERSION changes. */
   releaseTypecheck?: boolean;
 };
-const evaluate = ({
+const outcomeCommand = ({
   queueDepth,
   job,
   result,
-  script = outcome.run,
+  script = readOutcomeScript(outcome.run),
   releaseTypecheck = job === "release-typecheck",
 }: EvaluateOptions) => {
   const dependencies = Object.fromEntries(
@@ -1160,7 +1160,8 @@ const evaluate = ({
       release_typecheck_required: releaseTypecheck ? "true" : "false",
     }),
   });
-  return Bun.spawnSync(["bash", "-e", "-c", rendered], {
+  return {
+    cmd: ["bash", "-e", "-c", rendered],
     cwd: root,
     env: {
       ...process.env,
@@ -1183,27 +1184,52 @@ const evaluate = ({
       PR_DEPTH_ONLY: "false",
       PR_DEPTH_SOURCE_RUN_ID: "",
     },
-  }).exitCode;
+  };
+};
+const evaluate = (options: EvaluateOptions) =>
+  Bun.spawnSync(outcomeCommand(options)).exitCode;
+/** The same verdicts in the order of `options`, a few scripts at a time. */
+const evaluateAll = async (options: readonly EvaluateOptions[]) => {
+  const verdicts: number[] = [];
+  const pending = options.entries();
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (const [index, option] of pending) {
+        verdicts[index] = await Bun.spawn({
+          ...outcomeCommand(option),
+          stdout: "ignore",
+          stderr: "ignore",
+        }).exited;
+      }
+    }),
+  );
+  return verdicts;
 };
 
-test("both queue depths require every planned admitted check to succeed", () => {
+test("both queue depths require every planned admitted check to succeed", async () => {
   expect(outcome.env?.["QUEUE_DEPTH"]).toBe(
     `\${{ needs.ci-plan.outputs.queue_depth || 'full' }}`,
   );
   expect(outcome.env?.["THIN_JOBS"]).toBe(
     `\${{ needs.ci-plan.outputs.thin_jobs || '[]' }}`,
   );
-  for (const queueDepth of ["thin", "full"]) {
-    expect(evaluate({ queueDepth }), queueDepth).toBe(0);
-    for (const job of admitted) {
-      for (const result of ["failure", "cancelled", "timed_out", "skipped"]) {
-        expect(
-          evaluate({ queueDepth, job, result }),
-          `${queueDepth}/${job}/${result}`,
-        ).toBe(1);
-      }
-    }
-  }
+  const depths = ["thin", "full"];
+  expect(
+    await evaluateAll(depths.map((queueDepth) => ({ queueDepth }))),
+  ).toEqual(depths.map(() => 0));
+  const broken = depths.flatMap((queueDepth) =>
+    admitted.flatMap((job) =>
+      ["failure", "cancelled", "timed_out", "skipped"].map((result) => ({
+        queueDepth,
+        job,
+        result,
+      })),
+    ),
+  );
+  expect(broken.length).toBeGreaterThan(0);
+  const verdicts = await evaluateAll(broken);
+  expect(verdicts).toHaveLength(broken.length);
+  expect(broken.filter((_, index) => verdicts[index] !== 1)).toEqual([]);
 }, 30_000);
 
 test("an unplanned release typecheck may be skipped at either queue depth", () => {

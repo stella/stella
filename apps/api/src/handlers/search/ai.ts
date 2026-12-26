@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { chatSendModeSchema } from "@stll/anonymize-chat";
 import {
   ENTITY_KINDS,
   RESOURCE_TYPE,
@@ -9,6 +10,7 @@ import {
   toChatResourceHref,
 } from "@stll/api-contract";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -48,6 +50,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -250,6 +253,8 @@ export const searchSummaryChatBodySchema = v.object({
   updatedFrom: summarizeSearchBodySchema.entries.updatedFrom,
   updatedTo: summarizeSearchBodySchema.entries.updatedTo,
   limit: summarizeSearchBodySchema.entries.limit,
+  /** How the member's chats send by default, which this one then does. */
+  sendMode: chatSendModeSchema,
 });
 
 type RefineSearchBody = v.InferOutput<typeof refineSearchBodySchema>;
@@ -778,6 +783,7 @@ export const createSearchSummaryChatThread = async ({
   grantedScopes,
   body,
   organizationId,
+  runTarget,
   safeDb,
   scopedDb,
   search = searchGlobalHits,
@@ -786,6 +792,8 @@ export const createSearchSummaryChatThread = async ({
   recordAuditEvent,
 }: SearchSummaryChatContext & {
   body: SearchSummaryChatBody;
+  /** Where the chat starts: it holds messages at once, so it keeps this. */
+  runTarget: ChatRunTarget;
   search?: typeof searchGlobalHits;
   flushSearchRepairs?: typeof flushChatThreadSearchRepairs;
 }) => {
@@ -865,6 +873,7 @@ export const createSearchSummaryChatThread = async ({
       // moment the user loses access to any contributing matter.
       workspaceId: null,
       dataWorkspaceIds,
+      ...storedChatRunTarget(runTarget),
       createdAt: now,
       updatedAt: now,
     });
@@ -923,6 +932,9 @@ export const createSearchSummaryChatThread = async ({
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
         resourceId: threadId,
         workspaceId: null,
+        changes: {
+          created: { old: null, new: storedChatRunTarget(runTarget) },
+        },
         metadata: {
           source: "search-summary",
           dataWorkspaceIds,

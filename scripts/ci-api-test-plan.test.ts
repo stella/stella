@@ -87,6 +87,10 @@ test("dispatches and unreadable scopes retain every API shard without invoking t
       "api-6",
       "api-7",
       "api-8",
+      "api-9",
+      "api-10",
+      "api-11",
+      "api-12",
       "rest",
       "web",
     ]);

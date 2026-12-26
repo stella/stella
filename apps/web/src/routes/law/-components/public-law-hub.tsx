@@ -3,6 +3,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import type { CaseLawBrowseTarget } from "@/features/case-law/browse-path";
@@ -19,9 +20,9 @@ import { createCaseLawBrowsePath } from "@/features/case-law/browse-path";
  * view (`PublicLawHubPending`) draws the same boxes without the scrolling.
  */
 export const PublicLawHubScroll = ({ children }: PropsWithChildren) => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <div className="flex min-h-0 flex-1 flex-col">
     <ScrollArea className="min-h-0 flex-1">{children}</ScrollArea>
-  </main>
+  </div>
 );
 
 /** A hub's heading and its one sentence. */
@@ -33,7 +34,9 @@ export const PublicLawHubHeader = ({
   title: string;
 }) => (
   <header className="flex flex-col gap-1">
-    <h1 className="text-lg font-semibold wrap-break-word">{title}</h1>
+    <Heading className="wrap-break-word" level={1} variant="title">
+      {title}
+    </Heading>
     <p className="text-muted-foreground text-sm">{description}</p>
   </header>
 );
@@ -46,9 +49,9 @@ export const PublicLawHubSection = ({
   heading,
 }: PropsWithChildren<{ heading: string }>) => (
   <section className="flex flex-col gap-2">
-    <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+    <Heading level={2} tone="muted" variant="note">
       {heading}
-    </h2>
+    </Heading>
     <ul className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
       {children}
     </ul>

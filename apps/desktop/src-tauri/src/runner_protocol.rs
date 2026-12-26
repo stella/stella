@@ -18,6 +18,9 @@ pub(crate) const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_MESSAGES_PER_RUN: u32 = 20_000;
 /// UTF-8 bytes of sequenced messages one run may store.
 pub(crate) const MAX_MESSAGE_BYTES_PER_RUN: u64 = 64 * 1024 * 1024;
+/// How long a run may wait for its computer to connect before the API gives
+/// it up as not reached.
+pub(crate) const UNACCEPTED_RUN: Duration = Duration::from_millis(120_000);
 /// Where the runner socket lives under the API base URL.
 pub(crate) const PATH: &str = "/v1/desktop/runner";
 /// Names the installation the socket belongs to.
@@ -1191,6 +1194,10 @@ mod tests {
     assert_eq!(
       limits["maxMessageBytesPerRun"].as_u64(),
       Some(MAX_MESSAGE_BYTES_PER_RUN)
+    );
+    assert_eq!(
+      limits["unacceptedRunMs"].as_u64(),
+      u64::try_from(UNACCEPTED_RUN.as_millis()).ok()
     );
     let answers = &fixtures["vocabulary"]["answerLimits"];
     for (name, rust) in [

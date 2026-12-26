@@ -53,7 +53,8 @@
     "rewriting": "Teksts tiek pārformulēts…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts."
+    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts.",
+    "title": "AI rakstīts teksts"
   },
   "capabilityActions": {
     "aiMissing": "AI nav konfigurēts.",
@@ -398,6 +399,8 @@
     "dictationDenied": "Diktēšanai vajag mikrofonu. Atļaujiet to šai vietnei savā pārlūkprogrammā.",
     "dictationFailed": "Ierakstu neizdevās transkribēt. Mēģiniet vēlreiz.",
     "dictationFinish": "Pabeigt diktēšanu",
+    "dictationMicrophoneEnded": "Mikrofons pārstāja darboties. Līdz šim ierakstītais tiek transkribēts.",
+    "dictationMicrophoneMuted": "Mikrofons ir izslēgts. Ieslēdziet to, lai turpinātu diktēt.",
     "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
@@ -456,8 +459,7 @@
         "powerpoint": "Prezentācija",
         "text": "Teksta fails",
         "word": "Word dokuments"
-      },
-      "showLess": "Rādīt mazāk"
+      }
     },
     "generatedView": "Ģenerēts skats",
     "generatedViewDrill": "Meklē nolēmumus ar tiesas filtru {court} un gadu {year}.",
@@ -546,6 +548,7 @@
       "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
+      "errorAccessEnded": "Jūsu piekļuve lietai šajā tērzēšanā vai aģentiem jūsu datorā beidzās, tāpēc aģents apstājās. Ja tā joprojām ir vajadzīga, vērsieties pie administratora.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
       "errorFailed": "Jūsu datora aģents pabeidza šo atbildi, nenorādot iemeslu. Mēģiniet vēlreiz.",
       "errorFolderUnavailable": "Ar šo tērzēšanu saistītā mape jūsu datorā nav pieejama. Pārbaudiet to stella desktop un pēc tam nosūtiet vēlreiz.",
@@ -787,12 +790,14 @@
       "editNeedsComposer": "Atveriet šo tērzēšanu, lai rediģētu rindā esošu ziņu.",
       "heldByMember": "Rinda apturēta.",
       "heldComputerAway": "Gaida jūsu datoru: rindā esošās ziņas tiks nosūtītas, tiklīdz tas pieslēgsies.",
+      "heldComputerAwayExpired": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Turpiniet rindu, lai mēģinātu vēlreiz.",
       "heldSendRefused": "Rinda apturēta: pirmo ziņu neizdevās nosūtīt. Rediģējiet vai noņemiet to un pēc tam turpiniet.",
       "heldTurnFailed": "Rinda apturēta: pēdējā atbilde neizdevās. Turpiniet, lai nosūtītu nākamo ziņu.",
       "heldTurnInterrupted": "Rinda apturēta: pēdējā atbilde tika pārtraukta. Turpiniet, lai nosūtītu nākamo ziņu.",
       "heldUsageLimit": "Rinda apturēta: sasniegts lietojuma limits. Turpiniet, kad tas tiks atjaunots.",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "pause": "Apturēt rindu",
       "replaceDescription": "Šī tērzēšana gaida jūsu atbildi. Nosūtot šo ziņu tagad, tiks atcelts jautājums vai apstiprinājums, ko tā gaida.",
       "replaceTitle": "Vai nosūtīt šo ziņu tagad?",
@@ -1100,6 +1105,7 @@
       "compare_versions": "Versiju salīdzināšana",
       "configure_template_fields": "Konfigurēt veidnes laukus",
       "connect_connector": "Lūdz pievienot savienotāju",
+      "copy_documents_to_folder": "Oriģinālo failu kopēšana",
       "counterparty_check": "Pretpuses pārbaude",
       "create-document": "Dokumenta sagatavošana",
       "create_matter_document": "Dokumenta izveide",
@@ -1395,10 +1401,8 @@
   "webSearch": {
     "settings": {
       "description": "Izmantojiet savas tīmekļa meklēšanas API atslēgas, lai tērzēšana varētu meklēt tīmeklī un lasīt lapas ar jūsu pakalpojumu sniedzēja kontu. Bez tām tērzēšana izmanto platformas koplietotās atslēgas, ja tās ir pieejamas. Lapu lasīšana darbojas arī bez atslēgas; pievienojiet atslēgu, lai paaugstinātu pieprasījumu limitus.",
-      "fetchTitle": "Lapu lasītāja atslēga (Jina)",
-      "platformFallback": "Tiek izmantota platformas koplietotā atslēga. Pievienojiet savu atslēgu, lai izmantotu savu pakalpojumu sniedzēja kontu un kvotu.",
-      "searchTitle": "Meklēšanas pakalpojumu sniedzēja atslēga (Tavily)",
-      "title": "Meklēšanas tīmeklī atslēgas"
+      "fetchDescription": "Lasa tīmekļa lapas tērzēšanas vajadzībām. Darbojas arī bez atslēgas; sava atslēga paaugstina limitus.",
+      "searchDescription": "Meklē tīmeklī tērzēšanas vajadzībām."
     }
   }
 }

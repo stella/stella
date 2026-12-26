@@ -1,11 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ReaderAnnotationsKey = {
   activeOrganizationId: string;
@@ -58,25 +60,42 @@ export const readerAnnotationKeys = {
  * different notes in each organization the reader belongs to.
  */
 export const readerAnnotationsOptions = (key: ReaderAnnotationsKey) =>
-  queryOptions({
-    queryKey: readerAnnotationKeys.forTarget(key),
-    queryFn: async ({ signal }) => {
-      const annotations = await collectAnnotationPages(async (cursor) => {
-        const response = await api.reader.annotations.get({
-          query: {
-            limit: ANNOTATIONS_PAGE_SIZE,
-            targetId: key.targetId,
-            targetType: key.targetType,
-            ...(cursor === undefined ? {} : { cursor }),
-          },
-          fetch: { signal },
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: readerAnnotationKeys.forTarget(key),
+      queryFn: async ({ signal }) => {
+        const annotations = await collectAnnotationPages(async (cursor) => {
+          const response = await api.reader.annotations.get({
+            query: {
+              limit: ANNOTATIONS_PAGE_SIZE,
+              targetId: key.targetId,
+              targetType: key.targetType,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+            fetch: { signal },
+          });
+          return unwrapApiResponse(response);
         });
-        return unwrapApiResponse(response);
-      });
-      return annotations;
+        return annotations;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      // A mark lies on the text of its document and names its author, who is
+      // listed while a member.
+      resources: [
+        RESOURCE_TYPE.CASE_LAW_DECISION,
+        RESOURCE_TYPE.LEGISLATION_DOCUMENT,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
+      scope: {
+        type: "organization",
+        organizationId: key.activeOrganizationId,
+        userId: key.userId,
+      },
     },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 export type ReaderAnnotation = Awaited<
   ReturnType<

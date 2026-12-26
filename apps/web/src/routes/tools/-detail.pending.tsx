@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { InlineSkeleton, Skeleton } from "@stll/ui/skeleton";
 
 import { PendingText } from "@/components/pending-text";
@@ -30,15 +31,15 @@ export function PublicToolDetailShell({
   title,
 }: PublicToolDetailShellProps) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
         <div className="flex items-start gap-3">
           {headerIcon}
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold" dir="auto">
+              <Heading level={1} variant="title" dir="auto">
                 {title}
-              </h1>
+              </Heading>
               {firstPartyMark}
             </div>
             <p className="text-muted-foreground text-sm">{author}</p>
@@ -59,7 +60,7 @@ export function PublicToolDetailShell({
 
         <div className="border-border mt-2 border-t pt-4">{children}</div>
       </div>
-    </main>
+    </div>
   );
 }
 

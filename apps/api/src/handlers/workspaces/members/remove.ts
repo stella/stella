@@ -33,6 +33,7 @@ import {
 } from "@/api/lib/custom-schema";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -74,6 +75,7 @@ export type RemoveWorkspaceMemberDependencies = {
   broadcastSessionEvent: typeof broadcastSessionEvent;
   broadcastWorkspaceResourceSetUpdated: typeof broadcastWorkspaceResourceSetUpdated;
   closeSessionConnections: typeof closeSessionConnections;
+  endRunsWithoutAccessSoon: typeof endRunsWithoutAccessSoon;
   revokeWorkspaceSseAccess: typeof revokeWorkspaceSseAccess;
 };
 
@@ -81,6 +83,7 @@ const defaultRemoveWorkspaceMemberDependencies = {
   broadcastSessionEvent,
   broadcastWorkspaceResourceSetUpdated,
   closeSessionConnections,
+  endRunsWithoutAccessSoon,
   revokeWorkspaceSseAccess,
 } satisfies RemoveWorkspaceMemberDependencies;
 
@@ -384,7 +387,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         return memberNotFound;
       }
 
-      await tx
+      const unassignedCorrespondence = await tx
         .update(correspondence)
         .set({ assigneeId: null, updatedAt: new Date() })
         .where(
@@ -392,7 +395,8 @@ export const removeWorkspaceMemberHandler = async function* ({
             eq(correspondence.workspaceId, workspaceId),
             eq(correspondence.assigneeId, userId),
           ),
-        );
+        )
+        .returning({ id: correspondence.id });
 
       const nextOwnerUserId = reassignTo ?? null;
       const nextWorkStatus = reassignTo
@@ -479,11 +483,17 @@ export const removeWorkspaceMemberHandler = async function* ({
 
       return Result.ok({
         id: deleted.id,
+        organizationId: authority.organizationId,
         closedSessionIds: closedSessions.map((session) => session.id),
+        unassignedCorrespondenceCount: unassignedCorrespondence.length,
       });
     }),
   );
 
+  dependencies.endRunsWithoutAccessSoon({
+    organizationId: txResult.organizationId,
+    userId,
+  });
   await dependencies.revokeWorkspaceSseAccess(workspaceId, userId);
 
   for (const sessionId of txResult.closedSessionIds) {
@@ -498,6 +508,13 @@ export const removeWorkspaceMemberHandler = async function* ({
     dependencies.broadcastWorkspaceResourceSetUpdated(
       workspaceId,
       RESOURCE_TYPE.ENTITY,
+    );
+  }
+
+  if (txResult.unassignedCorrespondenceCount > 0) {
+    dependencies.broadcastWorkspaceResourceSetUpdated(
+      workspaceId,
+      RESOURCE_TYPE.CORRESPONDENCE,
     );
   }
 

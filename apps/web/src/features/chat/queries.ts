@@ -16,9 +16,13 @@ import {
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
+  CHAT_PLACE_CHOICE,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatContextUsage,
   chatContextUsageSchema,
+  type ChatLastRunOn,
   type ChatRunTarget,
+  type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -28,7 +32,6 @@ import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_TARGET,
-  CHAT_THREAD_SHARING,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
@@ -36,6 +39,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -56,6 +60,7 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   chatKeys,
   getChatRuntimeContextKind,
+  OWN_THREAD_ACCESS,
   parseChatThreadQueryKey,
 } from "./chat-query-contract";
 import type {
@@ -185,16 +190,6 @@ const EMPTY_ATTACHED_FILES: ChatThreadAttachedFiles = {
   files: [],
 };
 
-/**
- * The caller's own thread where the read says nothing of its shares: a draft
- * not saved yet (shared with nobody), or a file thread seeded from its
- * document, whose surface shows no sharing.
- */
-const OWN_THREAD_ACCESS: ChatThreadAccess = {
-  type: CHAT_THREAD_ACCESS_TYPE.owner,
-  sharing: CHAT_THREAD_SHARING.private,
-};
-
 /** A page that names no one: its owner alone wrote it. */
 const OWNER_AUTHORSHIP: ChatThreadAuthorship = { type: "owner" };
 
@@ -230,6 +225,10 @@ type ThreadFetch = {
   reasoningEffort: ReasoningEffort | null;
   /** Where the thread's turns run; absent where only the cloud is offered. */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ChatRunTargetSource | undefined;
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ChatLastRunOn | null | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
   context: ValidatedChatContext | null;
@@ -288,15 +287,14 @@ export const fetchChatMessage = async ({
   };
 };
 
-const fetchThreadMessages = async (
+type ReadThreadMessagesOptions = {
+  allowMissingThread?: boolean | undefined;
+  signal: AbortSignal;
+};
+
+const readThreadMessages = async (
   key: ChatThreadKey,
-  {
-    allowMissingThread = false,
-    signal,
-  }: {
-    allowMissingThread?: boolean | undefined;
-    signal: AbortSignal;
-  },
+  { allowMissingThread = false, signal }: ReadThreadMessagesOptions,
 ): Promise<ThreadFetch> => {
   const response = await api.chat
     .threads({ threadId: key.threadId })
@@ -306,6 +304,7 @@ const fetchThreadMessages = async (
         ...(key.scope === "workspace"
           ? { workspaceId: toSafeId<"workspace">(key.workspaceId) }
           : {}),
+        placeChoice: CHAT_PLACE_CHOICE.offered,
       },
       fetch: { signal },
     });
@@ -355,8 +354,36 @@ const fetchThreadMessages = async (
     model: data.model,
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
+    runTargetSource: data.runTargetSource,
+    lastRunOn: data.lastRunOn,
     context: readChatContext(data.context),
   };
+};
+
+type FetchThreadMessagesOptions = ReadThreadMessagesOptions & {
+  /** Whose last Run on choice a chat without one of its own starts from. */
+  activeOrganizationId: string;
+};
+
+const fetchThreadMessages = async (
+  key: ChatThreadKey,
+  { activeOrganizationId, ...options }: FetchThreadMessagesOptions,
+): Promise<ThreadFetch> => {
+  const settleLastRunOn = options.allowMissingThread
+    ? unsettledLastRunOn(activeOrganizationId)
+    : null;
+  const thread = await readThreadMessages(key, options);
+  // Only a chat the server starts depends on the member's last choice; one
+  // with a place of its own never waits for it.
+  if (
+    settleLastRunOn === null ||
+    thread.runTargetSource === undefined ||
+    thread.runTargetSource === CHAT_RUN_TARGET_SOURCE.chat
+  ) {
+    return thread;
+  }
+  await settleLastRunOn();
+  return await readThreadMessages(key, options);
 };
 
 type OlderMessagesFetch = {
@@ -696,6 +723,10 @@ export type ChatThreadFetched = {
    * PATCH /chat/threads/:id/model.
    */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ThreadFetch["runTargetSource"];
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ThreadFetch["lastRunOn"];
   /**
    * Model-context estimate for the next send, driving the composer
    * meter. Null for a missing or empty thread (nothing to meter yet).
@@ -957,12 +988,22 @@ export const templateChatThreadOptions = ({
   activeOrganizationId,
   key,
 }: TemplateChatThreadOptionsArgs) =>
-  queryOptions({
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    queryKey: chatKeys.templateThread(activeOrganizationId, key),
-    queryFn: async ({ signal }) => await fetchTemplateChatThread(key, signal),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      staleTime: STALE_TIME.FIVETEEN.MINUTES,
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+      queryKey: chatKeys.templateThread(activeOrganizationId, key),
+      queryFn: async ({ signal }) => await fetchTemplateChatThread(key, signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId: key.userId,
+      },
+    },
+  );
 
 /**
  * The reader's own conversation about a decision, found on the server by
@@ -975,16 +1016,28 @@ export const decisionChatThreadOptions = ({
   activeOrganizationId: string;
   key: DecisionChatThreadKey;
 }) =>
-  queryOptions({
-    queryKey: chatKeys.decisionThread(activeOrganizationId, key),
-    queryFn: async ({ signal }) => {
-      const response = await api.chat["decision-threads"]({
-        decisionId: key.decisionId,
-      }).get({ fetch: { signal } });
-      const { threadId } = unwrapApiResponse(response);
-      return { threadId: threadId === null ? null : toChatThreadId(threadId) };
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.decisionThread(activeOrganizationId, key),
+      queryFn: async ({ signal }) => {
+        const response = await api.chat["decision-threads"]({
+          decisionId: key.decisionId,
+        }).get({ fetch: { signal } });
+        const { threadId } = unwrapApiResponse(response);
+        return {
+          threadId: threadId === null ? null : toChatThreadId(threadId),
+        };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId: key.userId,
+      },
     },
-  });
+  );
 
 export type ChatThreadOptionsArgs = ChatThreadOptionsInput & {
   activeOrganizationId: string;
@@ -1052,7 +1105,6 @@ export const chatContextCapabilityFingerprint = (
     getEditApplyMode: context?.getEditApplyMode,
     getSendMode: context?.getSendMode,
     getUserContext: context?.getUserContext,
-    getRunTarget: context?.getRunTarget,
     getDocxSuggestionSurface: context?.getDocxSuggestionSurface,
   } satisfies {
     [Key in ChatContextCapabilityKey]-?: ChatThreadOptionsContext[Key];
@@ -1153,83 +1205,122 @@ export const chatThreadOptions = ({
   key,
   context,
 }: ChatThreadOptionsArgs) =>
-  queryOptions({
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    // Nothing tells a reader of someone else's chat that its owner started a
-    // turn, so a reader's page reads the thread again whenever its tab comes
-    // back, however fresh: a turn running by then is rejoined from the read
-    // (`acquireChatRuntime`), and a share that ended lands as a missing
-    // thread. The owner's page keeps the usual staleness.
-    refetchOnWindowFocus: refetchReaderThreadOnFocus,
-    // This query fetches PURE thread data — messages, cursor, matter ids,
-    // web-search flags, context estimate — and nothing else. It never
-    // builds a `ChatRuntime`, on purpose: a route loader can call
-    // `ensureRouteQueryData(chatThreadOptions(...))` before any chat
-    // component has mounted, with no live `getUserContext` /
-    // `getContextMatterIds` / `getSendMode` getters available yet. If
-    // queryFn built the runtime here, a loader-triggered fetch would bake
-    // in a stub context for the runtime's entire lifetime (until the next
-    // invalidation) — including the first `sendMode` resolution, which
-    // would silently fall back to `CHAT_SEND_MODE.rawOverride` and drop
-    // the user's anonymization choice. See `acquireChatRuntime` /
-    // `useChatThreadRuntime`: the runtime is always built at the point a
-    // component (or the `/chat` route-handoff sender) actually holds live
-    // getters, never here.
-    //
-    // `structuralSharing: false` is kept even though this query's data no
-    // longer embeds a `ChatRuntime` (the historical reason it was added —
-    // see the "chat runtime identity across query refetch" tests). Every
-    // refetch of this query still means "the server's authoritative
-    // messages changed"; handing back a fresh object each time (instead of
-    // walking it for structural equality) keeps that signal simple and
-    // costs nothing since nothing here is expensive to diff.
-    structuralSharing: false,
-    queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
-    queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
-      const readAt = nextChatThreadTick();
-      const fetched = await fetchThreadMessages(key, {
-        signal,
-        allowMissingThread: context.allowMissingThread,
-      });
-      if (
-        fetched.threadExists &&
-        fetched.access.type === CHAT_THREAD_ACCESS_TYPE.participant
-      ) {
-        rememberSharedThreadAccess(activeOrganizationId, key.threadId);
-      }
-      // A chat the reader read through a share and can no longer find was
-      // not an empty draft of theirs: the share ended. Keep the participant
-      // marker in memory and sessionStorage so both live revocation and a
-      // reload of the same tab announce that sharing ended.
-      const previous = heldChatThreadRead(client, {
-        activeOrganizationId,
-        context,
-        key,
-      });
-      let sharedAccess: { access?: ChatThreadAccess } = {};
-      if (!fetched.threadExists) {
-        if (previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant) {
-          sharedAccess = { access: previous.access };
-        } else if (
-          hasRememberedSharedThreadAccess(activeOrganizationId, key.threadId)
+  resourceQueryOptions(
+    queryOptions({
+      staleTime: STALE_TIME.FIVETEEN.MINUTES,
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+      // Nothing tells a reader of someone else's chat that its owner started a
+      // turn, so a reader's page reads the thread again whenever its tab comes
+      // back, however fresh: a turn running by then is rejoined from the read
+      // (`acquireChatRuntime`), and a share that ended lands as a missing
+      // thread. The owner's page keeps the usual staleness.
+      refetchOnWindowFocus: refetchReaderThreadOnFocus,
+      // This query fetches PURE thread data — messages, cursor, matter ids,
+      // web-search flags, context estimate — and nothing else. It never
+      // builds a `ChatRuntime`, on purpose: a route loader can call
+      // `ensureRouteQueryData(chatThreadOptions(...))` before any chat
+      // component has mounted, with no live `getUserContext` /
+      // `getContextMatterIds` / `getSendMode` getters available yet. If
+      // queryFn built the runtime here, a loader-triggered fetch would bake
+      // in a stub context for the runtime's entire lifetime (until the next
+      // invalidation) — including the first `sendMode` resolution, which
+      // would silently fall back to `CHAT_SEND_MODE.rawOverride` and drop
+      // the user's anonymization choice. See `acquireChatRuntime` /
+      // `useChatThreadRuntime`: the runtime is always built at the point a
+      // component (or the `/chat` route-handoff sender) actually holds live
+      // getters, never here.
+      //
+      // `structuralSharing: false` is kept even though this query's data no
+      // longer embeds a `ChatRuntime` (the historical reason it was added —
+      // see the "chat runtime identity across query refetch" tests). Every
+      // refetch of this query still means "the server's authoritative
+      // messages changed"; handing back a fresh object each time (instead of
+      // walking it for structural equality) keeps that signal simple and
+      // costs nothing since nothing here is expensive to diff.
+      structuralSharing: false,
+      queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
+      queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
+        const readAt = nextChatThreadTick();
+        const fetched = await fetchThreadMessages(key, {
+          activeOrganizationId,
+          signal,
+          allowMissingThread: context.allowMissingThread,
+        });
+        if (
+          fetched.threadExists &&
+          fetched.access.type === CHAT_THREAD_ACCESS_TYPE.participant
         ) {
-          sharedAccess = { access: ENDED_SHARED_THREAD_ACCESS };
+          rememberSharedThreadAccess(activeOrganizationId, key.threadId);
         }
-      }
+        // A chat the reader read through a share and can no longer find was
+        // not an empty draft of theirs: the share ended. Keep the participant
+        // marker in memory and sessionStorage so both live revocation and a
+        // reload of the same tab announce that sharing ended.
+        const previous = heldChatThreadRead(client, {
+          activeOrganizationId,
+          context,
+          key,
+        });
+        let sharedAccess: { access?: ChatThreadAccess } = {};
+        if (!fetched.threadExists) {
+          if (previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant) {
+            sharedAccess = { access: previous.access };
+          } else if (
+            hasRememberedSharedThreadAccess(activeOrganizationId, key.threadId)
+          ) {
+            sharedAccess = { access: ENDED_SHARED_THREAD_ACCESS };
+          }
+        }
 
-      return {
-        ...fetched,
-        ...sharedAccess,
-        readAt,
-        // Persisted messages enter a fresh runtime here; settle any
-        // tool-call part left running by a stream that died mid call so the
-        // session does not load already wedged as "generating". See
-        // `sanitizeRunningToolCalls`.
-        messages: sanitizeRunningToolCalls(fetched),
-      };
-    },
-  });
+        return {
+          ...fetched,
+          ...sharedAccess,
+          readAt,
+          // Persisted messages enter a fresh runtime here; settle any
+          // tool-call part left running by a stream that died mid call so the
+          // session does not load already wedged as "generating". See
+          // `sanitizeRunningToolCalls`.
+          messages: sanitizeRunningToolCalls(fetched),
+        };
+      },
+    }),
+    // The page names its authors and says whether the organization lets it
+    // search the web. A chat with an answer under way keeps that answer: the
+    // registry holds the runtime across the read. A copy or a reminder leaves
+    // the thread as it was, and leaving takes its page off this device.
+    key.scope === "global"
+      ? {
+          resources: [
+            RESOURCE_TYPE.CHAT_THREAD,
+            RESOURCE_TYPE.CHAT_MESSAGE,
+            RESOURCE_TYPE.USER,
+            RESOURCE_TYPE.ORGANIZATION,
+          ],
+          scope: { type: "organization", organizationId: activeOrganizationId },
+          keptCurrentBy: [
+            "forkChatThread",
+            "leaveChatThread",
+            "changeChatLimitReminder",
+          ],
+        }
+      : {
+          resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.CHAT_MESSAGE],
+          scope: { type: "workspace", workspaceId: key.workspaceId },
+          organizationReads: {
+            organizationId: activeOrganizationId,
+            resources: [
+              RESOURCE_TYPE.CHAT_THREAD,
+              RESOURCE_TYPE.USER,
+              RESOURCE_TYPE.ORGANIZATION,
+            ],
+          },
+          keptCurrentBy: [
+            "forkChatThread",
+            "leaveChatThread",
+            "changeChatLimitReminder",
+          ],
+        },
+  );
 
 type ChatThreadRecapFetched = {
   recap: string | null;
@@ -1273,15 +1364,18 @@ export const chatThreadRecapOptions = ({
   lastMessageId,
   threadRef,
 }: ChatThreadRecapOptionsArgs) =>
-  queryOptions({
-    enabled,
-    // A given message tail yields a stable recap (cached server-side),
-    // so never auto-refetch; a new message produces a new cache key.
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
-    queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      enabled,
+      // A given message tail yields a stable recap (cached server-side),
+      // so never auto-refetch; a new message produces a new cache key.
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+      queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
+      queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
+    }),
+    { type: "no-live-refresh" },
+  );
 
 type ChatThreadSuggestedPromptsFetched = {
   prompts: string[];
@@ -1328,19 +1422,22 @@ export const chatThreadSuggestedPromptsOptions = ({
   lastMessageId,
   threadRef,
 }: ChatThreadSuggestedPromptsOptionsArgs) =>
-  queryOptions({
-    enabled,
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    queryKey: chatKeys.suggestedPrompts(
-      activeOrganizationId,
-      threadRef,
-      lastMessageId,
-    ),
-    queryFn: finishPaidRead(
-      async () => await fetchThreadSuggestedPrompts(threadRef),
-    ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      enabled,
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+      queryKey: chatKeys.suggestedPrompts(
+        activeOrganizationId,
+        threadRef,
+        lastMessageId,
+      ),
+      queryFn: finishPaidRead(
+        async () => await fetchThreadSuggestedPrompts(threadRef),
+      ),
+    }),
+    { type: "no-live-refresh" },
+  );
 
 const fetchChatModelOptions = async (signal: AbortSignal) => {
   const response = await api.chat["model-options"].get({ fetch: { signal } });
@@ -1422,33 +1519,97 @@ export const chatDraftMetaOptions = ({
   activeOrganizationId,
   threadRef,
 }: ChatDraftMetaOptionsArgs) =>
-  queryOptions({
-    queryKey: chatKeys.draftMeta(activeOrganizationId, threadRef),
-    staleTime: Number.POSITIVE_INFINITY,
-    queryFn: async ({ signal }) => {
-      const response = await api.chat
-        .threads({ threadId: threadRef.threadId })
-        .messages.get({
-          query: { allowMissingThread: true },
-          fetch: { signal },
-        });
-      const data = unwrapApiResponse(response);
-      return {
-        webSearchAvailable: data.webSearchAvailable,
-        webSearchEnabled: data.webSearchEnabled,
-        model: data.model,
-        reasoningEffort: data.reasoningEffort,
-        // Where the first send runs, as the draft's Run on choice stored it.
-        runTarget: data.runTarget,
-        // A draft the server holds no row for starts from the member's last
-        // Run on choice instead.
-        threadExists: data.threadExists,
-        // The draft's cache-stable context floor (system prompt + tools), so
-        // the hero meter shows the honest baseline instead of 0% before send.
-        context: readChatContext(data.context),
-      };
-    },
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.draftMeta(activeOrganizationId, threadRef),
+      staleTime: Number.POSITIVE_INFINITY,
+      // Nothing says when one of the member's computers comes or goes, which
+      // decides where a draft starts: an opened one asks again.
+      gcTime: 0,
+      queryFn: async ({ signal }) => {
+        await unsettledLastRunOn(activeOrganizationId)?.();
+        const response = await api.chat
+          .threads({ threadId: threadRef.threadId })
+          .messages.get({
+            query: {
+              allowMissingThread: true,
+              placeChoice: CHAT_PLACE_CHOICE.offered,
+            },
+            fetch: { signal },
+          });
+        const data = unwrapApiResponse(response);
+        return {
+          webSearchAvailable: data.webSearchAvailable,
+          webSearchEnabled: data.webSearchEnabled,
+          model: data.model,
+          reasoningEffort: data.reasoningEffort,
+          // Where the first send runs: as the draft's Run on choice stored it,
+          // or where the server starts one that stores none.
+          runTarget: data.runTarget,
+          runTargetSource: data.runTargetSource,
+          lastRunOn: data.lastRunOn,
+          // The draft's cache-stable context floor (system prompt + tools), so
+          // the hero meter shows the honest baseline instead of 0% before send.
+          context: readChatContext(data.context),
+        };
+      },
+    }),
+    // Where it starts follows the member's last choice and their computers
+    // (the user), and what the organization's AI settings allow.
+    threadRef.scope === "global"
+      ? {
+          resources: [
+            RESOURCE_TYPE.CHAT_THREAD,
+            RESOURCE_TYPE.USER,
+            RESOURCE_TYPE.ORGANIZATION,
+          ],
+          scope: { type: "organization", organizationId: activeOrganizationId },
+          keptCurrentBy: [
+            "forkChatThread",
+            "leaveChatThread",
+            "changeChatLimitReminder",
+          ],
+        }
+      : {
+          resources: [RESOURCE_TYPE.CHAT_THREAD],
+          scope: { type: "workspace", workspaceId: threadRef.workspaceId },
+          organizationReads: {
+            organizationId: activeOrganizationId,
+            resources: [
+              RESOURCE_TYPE.CHAT_THREAD,
+              RESOURCE_TYPE.USER,
+              RESOURCE_TYPE.ORGANIZATION,
+            ],
+          },
+          keptCurrentBy: [
+            "forkChatThread",
+            "leaveChatThread",
+            "changeChatLimitReminder",
+          ],
+        },
+  );
+
+const startedByServerSchema = v.object({
+  runTargetSource: v.picklist([
+    CHAT_RUN_TARGET_SOURCE.lastChoice,
+    CHAT_RUN_TARGET_SOURCE.available,
+  ]),
+});
+
+/** Asks again where each unopened new chat starts, once it is opened. */
+export const refreshUnshownChatStarts = async (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): Promise<void> => {
+  await queryClient.invalidateQueries({
+    queryKey: chatKeys.threads(activeOrganizationId),
+    // One a composer shows, or a message still waits on, keeps its answer.
+    predicate: (query) =>
+      query.getObserversCount() === 0 &&
+      v.is(startedByServerSchema, query.state.data),
+    refetchType: "none",
   });
+};
 
 type ChatThreadTitleOptionsArgs = {
   activeOrganizationId: string;
@@ -1651,6 +1812,7 @@ export const applyChatModelChange = ({
       model: string | null;
       reasoningEffort: ReasoningEffort | null;
       runTarget?: ChatRunTarget | undefined;
+      runTargetSource?: ChatRunTargetSource | undefined;
     },
     Error
   >;
@@ -1662,7 +1824,9 @@ export const applyChatModelChange = ({
           ...prev,
           model,
           reasoningEffort,
-          ...(runTarget === undefined ? {} : { runTarget }),
+          ...(runTarget === undefined
+            ? {}
+            : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }),
         }
       : prev,
   );

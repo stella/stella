@@ -1843,12 +1843,6 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
-    "source": "cz-us",
-    "parserVersion": 53,
-    "type": "pending-enrolment-wave",
-    "wave": "stored-document-objects-dry-run"
-  },
-  {
     "source": "cz-uohs",
     "parserVersion": 38,
     "type": "pending-enrolment-wave",
@@ -1863,12 +1857,6 @@
   {
     "source": "pl-sn",
     "parserVersion": 44,
-    "type": "pending-enrolment-wave",
-    "wave": "stored-document-objects-dry-run"
-  },
-  {
-    "source": "pl-kio",
-    "parserVersion": 38,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   },
@@ -1893,6 +1881,66 @@
   {
     "source": "sk-nss-index",
     "parserVersion": 3,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-nss",
+    "parserVersion": 56,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-us",
+    "parserVersion": 53,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-uohs",
+    "parserVersion": 39,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-courts",
+    "parserVersion": 44,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-sn",
+    "parserVersion": 45,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-kio",
+    "parserVersion": 38,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-kis",
+    "parserVersion": 51,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-uokik",
+    "parserVersion": 52,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 12,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 4,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   }

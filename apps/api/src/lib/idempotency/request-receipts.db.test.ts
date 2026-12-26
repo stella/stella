@@ -1,9 +1,10 @@
-import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
 import { moneySchema } from "@stll/api-contract/billing-money";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -44,11 +45,17 @@ import {
   runWithRequestReceipt,
   sweepExpiredRequestReceipts,
 } from "./request-receipts";
+import type { HandlerRequestReceipt } from "./request-receipts";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 beforeAll(async () => {
   fixture = await getRlsFixture();
 });
+// The sweep reads every receipt, and the tests name their request keys.
+beforeEach(async () => {
+  await fixture.testDb.delete(receipts);
+});
+
 afterAll(releaseRlsFixture);
 
 test("state-specific retention drains bounded mixed expiry batches and leaves the replay window intact", async () => {
@@ -254,6 +261,26 @@ test("a handler that commits its own receipt answers repeats while it runs and a
   await request("refused", async () => undefined, "refused");
   expect(await receipt("refused")).toEqual([]);
 
+  // So does a success that stored nothing.
+  const review = async () =>
+    await runWithRequestReceipt({
+      scopedDb,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      key: "skipped",
+      route: "/long-copy",
+      fingerprint: "a".repeat(64),
+      commit: "handler",
+      responseStatus: () => 200,
+      run: async (_db, owned) => {
+        owned?.skip();
+        return { copyId: null };
+      },
+    });
+  expect((await review()).unwrap()).toEqual({ copyId: null });
+  expect(await receipt("skipped")).toEqual([]);
+  expect((await review()).unwrap()).toEqual({ copyId: null });
+
   // A claim that is gone at the end takes the write with it.
   const lost = await request("lost", async () => {
     await scopedDb(
@@ -270,6 +297,124 @@ test("a handler that commits its own receipt answers repeats while it runs and a
   );
   expect(copies).toEqual([{ name: "long" }]);
 });
+
+test("a handler either completes its receipt or skips it", async () => {
+  const { testDb, ids } = fixture;
+  const scopedDb = createOrganizationScopedTestDb(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+  });
+  const stateOf = async (key: string) => ({
+    receipts: await scopedDb((tx) =>
+      tx
+        .select({ state: receipts.state })
+        .from(receipts)
+        .where(eq(receipts.idempotencyKey, key)),
+    ),
+    contacts: await scopedDb((tx) =>
+      tx
+        .select({ name: contacts.displayName })
+        .from(contacts)
+        .where(eq(contacts.displayName, key)),
+    ),
+  });
+  const request = async (
+    key: string,
+    work: (
+      receipt: HandlerRequestReceipt,
+      store: () => Promise<void>,
+    ) => Promise<void>,
+  ) =>
+    await runWithRequestReceipt({
+      scopedDb,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      key,
+      route: "/long-copy",
+      fingerprint: "a".repeat(64),
+      commit: "handler",
+      responseStatus: () => 200,
+      run: async (db, owned) => {
+        const receipt = owned ?? panic("A keyed request owns a receipt");
+        await work(receipt, async () => {
+          await db(async (tx) => {
+            await tx.insert(contacts).values({
+              id: createSafeId<"contact">(),
+              organizationId: ids.orgA,
+              type: "person",
+              displayName: key,
+            });
+            (await receipt.complete(tx, { name: key })).unwrap();
+          });
+        });
+        return { name: key };
+      },
+    });
+
+  expect(
+    await rejectionOf(
+      request("stored-then-skipped", async (receipt, store) => {
+        await store();
+        receipt.skip();
+      }),
+    ),
+  ).toMatchObject({ message: "A request receipt is already completed" });
+  // The write is there, so its key still answers a repeat.
+  expect(await stateOf("stored-then-skipped")).toEqual({
+    receipts: [{ state: "completed" }],
+    contacts: [{ name: "stored-then-skipped" }],
+  });
+
+  expect(
+    await rejectionOf(
+      request("skipped-then-stored", async (receipt, store) => {
+        receipt.skip();
+        await store();
+      }),
+    ),
+  ).toMatchObject({ message: "A request receipt is already skipped" });
+  expect(await stateOf("skipped-then-stored")).toEqual({
+    receipts: [],
+    contacts: [],
+  });
+});
+
+test.each([
+  { by: "the route", route: 201, answer: { created: true } },
+  { by: "the answer", route: 200, answer: status(201, { created: true }) },
+])(
+  "a handler's own receipt repeats the status set by $by",
+  async ({ by, route, answer }) => {
+    const { testDb, ids } = fixture;
+    const send = async () =>
+      await runWithRequestReceipt({
+        scopedDb: createOrganizationScopedTestDb(testDb, {
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        }),
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        key: `status set by ${by}`,
+        route: "/created",
+        fingerprint: "a".repeat(64),
+        commit: "handler",
+        responseStatus: () => route,
+        run: async (db, owned) => {
+          await db(async (tx) => (await owned?.complete(tx, answer))?.unwrap());
+          return answer;
+        },
+      });
+    const first: unknown = (await send()).unwrap();
+    expect(first).toEqual(answer);
+    const repeated: unknown = (await send()).unwrap();
+    if (!(repeated instanceof Response)) {
+      return panic("The repeated request must answer from its receipt");
+    }
+    expect(repeated.status).toBe(201);
+    expect(await repeated.json()).toEqual({ created: true });
+    return undefined;
+  },
+);
 
 test("HTTP monetary responses recheck current authority for fresh requests and stored receipts", async () => {
   const { testDb, ids } = fixture;

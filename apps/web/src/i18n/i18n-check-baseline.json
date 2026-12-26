@@ -103,7 +103,6 @@
     "chat.pastedText.fromPromptFallback",
     "chat.share.shared",
     "chat.stopResponse",
-    "chat.subagentTask.effort.standard",
     "chat.suggestionStatus.rejected",
     "chat.tool.delete_clause",
     "chat.tool.delete_contact",
@@ -166,10 +165,8 @@
     "inspector.metadata.documentProperties.keys.title",
     "inspector.review.decision",
     "inspector.review.decisions.accepted",
-    "inspector.review.playbookSection",
     "inspector.review.presence.absent",
     "inspector.review.presence.present",
-    "inspector.review.standardColumn",
     "internalLibrary.caseLawHeading",
     "internalLibrary.chooseFiles",
     "internalLibrary.commentariesTab",
@@ -191,7 +188,6 @@
     "knowledge.agentSkills.newFolder",
     "knowledge.library.draft",
     "knowledge.library.integrations.title",
-    "knowledge.library.kinds.playbooks.item",
     "knowledge.library.kinds.skills.item",
     "knowledge.library.kinds.templates.emptyAction",
     "knowledge.library.kinds.templates.item",
@@ -208,7 +204,6 @@
     "knowledge.playbooks.extractionAuto",
     "knowledge.playbooks.extractionManual",
     "knowledge.playbooks.review.fixAccepted",
-    "knowledge.playbooks.review.playbookLabel",
     "knowledge.playbooks.review.reject",
     "knowledge.playbooks.review.run",
     "knowledge.playbooks.versions.restoredToast",
@@ -295,7 +290,6 @@
     "templates.studio.namePlaceholder",
     "templates.studio.slashEmpty",
     "templates.tags",
-    "translate.settings.apiKeyLabel",
     "translate.settings.tierFree",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
@@ -341,13 +335,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "appearance.neutral": [
-      "de"
-    ],
-    "appearance.palette": [
-      "de",
-      "fr"
     ],
     "appearance.system": [
       "de"
@@ -506,10 +493,6 @@
     "common.clauses": [
       "fr"
     ],
-    "common.colorPicker.colors.cyan": [
-      "de",
-      "fr"
-    ],
     "common.colorPicker.colors.fuchsia": [
       "de",
       "fr"
@@ -567,6 +550,9 @@
     ],
     "common.name": [
       "de"
+    ],
+    "common.note": [
+      "fr"
     ],
     "common.notes": [
       "fr"
@@ -717,21 +703,7 @@
     "inspector.review.passagesToggle": [
       "fr"
     ],
-    "inspector.review.playbookSection": [
-      "cs",
-      "es",
-      "fr",
-      "hu",
-      "it",
-      "pl",
-      "pt-BR",
-      "sk"
-    ],
     "inspector.review.presence.absent": [
-      "it"
-    ],
-    "inspector.review.standardColumn": [
-      "cs",
       "it"
     ],
     "inspector.review.standardColumnFrom": [
@@ -1060,6 +1032,10 @@
       "es",
       "pt-BR"
     ],
+    "search.registryDetails.register": [
+      "de",
+      "et"
+    ],
     "settings.account.desktop": [
       "de",
       "it"
@@ -1098,6 +1074,15 @@
     ],
     "settings.organization.dictation.exportFileName": [
       "it"
+    ],
+    "settings.organization.logo": [
+      "cs",
+      "de",
+      "et",
+      "fr",
+      "it",
+      "pl",
+      "sk"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"
@@ -1386,9 +1371,6 @@
       "de",
       "fr",
       "pl"
-    ],
-    "common.note": [
-      "fr"
     ]
   },
   "unusedKeys": []

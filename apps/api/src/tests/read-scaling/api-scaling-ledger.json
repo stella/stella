@@ -2129,6 +2129,12 @@
       }
     },
     {
+      "id": "DELETE /v1/tasks/:workspaceId/:taskId/comments/:commentId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/tasks/:workspaceId/assignees",
       "reason": {
         "type": "awaits-write-harness"
@@ -2774,6 +2780,12 @@
       }
     },
     {
+      "id": "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/templates/:templateId/clauses/:linkId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2963,6 +2975,13 @@
       }
     },
     {
+      "id": "GET /v1/chat/local-runs/:runId/documents/:documentId/file",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Streams one stored file; its one write is the delivery audit row."
+      }
+    },
+    {
       "id": "POST /v1/chat/local-runs/:runId/browser-downloads",
       "reason": {
         "type": "awaits-write-harness"
@@ -3006,6 +3025,12 @@
     },
     {
       "id": "POST /v1/chat/threads/:threadId/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/threads/:threadId/files/:fileId/document",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3790,12 +3815,6 @@
       }
     },
     {
-      "id": "POST /v1/lists/:workspaceId/item-comments",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/lists/:workspaceId/item-reviews",
       "reason": {
         "type": "awaits-write-harness"
@@ -4016,6 +4035,12 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/law-suggestions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/letterhead",
       "reason": {
         "type": "awaits-write-harness",
@@ -4030,6 +4055,12 @@
     },
     {
       "id": "POST /v1/organization-settings/local-runs/network",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/my-chat-run-on",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4536,6 +4567,12 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "The preview records audited access to the selected document design assets."
+      }
+    },
+    {
+      "id": "POST /v1/tasks/:workspaceId/:taskId/comments",
+      "reason": {
+        "type": "awaits-write-harness"
       }
     },
     {

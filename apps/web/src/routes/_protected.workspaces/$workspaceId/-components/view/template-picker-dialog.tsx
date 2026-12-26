@@ -46,7 +46,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { ViewLayoutType } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { isCapabilityActionVisible } from "@/lib/organization/feature-access/action-capabilities.logic";
 import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import {
@@ -54,7 +53,6 @@ import {
   useActionCapabilities,
 } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
-import { createUuid } from "@/lib/uuid";
 import { useCreateView } from "@/lib/workspaces/mutations/views";
 import type { WorkspaceViewTemplate } from "@/lib/workspaces/queries/view-templates";
 import { viewTemplatesOptions } from "@/lib/workspaces/queries/view-templates";
@@ -143,7 +141,6 @@ export const TemplatePickerDialog = ({
     );
     createView.mutate(
       {
-        id: createUuid(),
         name: template.name,
         layout: template.layout,
         templateProperties: template.templateProperties,
@@ -157,9 +154,6 @@ export const TemplatePickerDialog = ({
             detached(startWorkflow(), "template-picker-dialog.start-workflow");
           }
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToCreateView"));
-        },
       },
     );
   };
@@ -167,7 +161,6 @@ export const TemplatePickerDialog = ({
   const createAvt = (settled: () => void) => {
     createView.mutate(
       {
-        id: createUuid(),
         name: t("workspaces.views.layouts.avt"),
         layout: EMPTY_AVT_LAYOUT,
       },
@@ -176,9 +169,6 @@ export const TemplatePickerDialog = ({
         onSuccess: (view) => {
           onCreated(view.id);
           onOpenChange(false);
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToCreateView"));
         },
       },
     );
@@ -203,9 +193,6 @@ export const TemplatePickerDialog = ({
             title: t("workspaces.views.templates.deleted"),
             type: "success",
           });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteTemplate"));
         },
       },
     );

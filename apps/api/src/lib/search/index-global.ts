@@ -32,6 +32,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import {
+  lockContactsForSearchOnTx,
   withAggregateLock,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
@@ -1795,6 +1796,41 @@ const lockContactRepair = async (
   );
 };
 
+/** The projections whose contact is held and may be written now. */
+const lockContactSources = async <
+  Projection extends {
+    contact: { id: SafeId<"contact">; organizationId: SafeId<"organization"> };
+  },
+>(
+  tx: Transaction,
+  publication: SupplementalProjectionPublication,
+  projections: readonly Projection[],
+): Promise<readonly Projection[]> => {
+  switch (publication.type) {
+    case "repair":
+      return (await lockContactRepair(tx, publication.fence, projections))
+        ? projections
+        : [];
+    case "direct": {
+      const [organizationId, ...others] = new Set(
+        projections.map(({ contact }) => contact.organizationId),
+      );
+      if (organizationId === undefined || others.length > 0) {
+        return panic("A direct write holds the contacts of one organization");
+      }
+      const live = await lockContactsForSearchOnTx({
+        contactIds: projections.map(({ contact }) => contact.id),
+        organizationId,
+        tx,
+      });
+      return projections.filter(({ contact }) => live.has(contact.id));
+    }
+    default:
+      publication satisfies never;
+      return panic("Unknown contact publication");
+  }
+};
+
 // Contact and matter projections are rebuilt in batches of at most
 // `REINDEX_BATCH_SIZE` sources. A batch is one read of the sources and their
 // relations, then one transaction: parent locks, the projection upsert,
@@ -1873,16 +1909,14 @@ const writeContactProjections = async (
         ({ contact }) => contact.organizationId,
       ),
     });
-    const projections = builtProjections.filter(({ contact }) =>
+    const owned = builtProjections.filter(({ contact }) =>
       parents.organizationIds.has(contact.organizationId),
     );
-    if (projections.length === 0) {
+    if (owned.length === 0) {
       return;
     }
-    if (
-      publication.type === "repair" &&
-      !(await lockContactRepair(tx, publication.fence, projections))
-    ) {
+    const projections = await lockContactSources(tx, publication, owned);
+    if (projections.length === 0) {
       return;
     }
     const ids = projections.map(({ contact }) => contact.id);

@@ -1,0 +1,18 @@
+{
+  "id": "e2e-named-refusal",
+  "rules": ["e2e-proven-presence/no-unnamed-refusal"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "e2e-proven-presence/no-unnamed-refusal",
+    "apps/web/e2e/core"
+  ]
+}

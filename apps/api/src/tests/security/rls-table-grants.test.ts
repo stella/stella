@@ -54,6 +54,8 @@ const BOOTSTRAP_COVERED_RLS_MIGRATIONS = new Set([
 // tables and derived preview passages are maintained by privileged background
 // writers, so the request role correctly receives SELECT only, not full DML.
 const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
+  // The worker counts the calls; the settings only read the day.
+  "agent_skill_law_call_days",
   // File usage is written through the owner transaction; scoped requests may
   // read only their organization's counter and object records.
   "organization_file_usage",
@@ -68,6 +70,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // through the owner transaction; a scoped request reads a visible room's log.
   "folio_collab_room_records",
   "document_citations",
+  // Starts kept behind a running extraction: the run store's owner connection
+  // writes them; a scoped request reads those of its matters.
+  "waiting_extraction_starts",
   "search_document_preview_passages",
   "contact_search_document_preview_passages",
   "workspace_search_document_preview_passages",
@@ -209,6 +214,8 @@ const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set([
   // Library uses: the request role records its own, never reads or changes
   // one; counts come from the projection and the owner purges expired rows.
   "library_usage_events",
+  // The request role records the work its write owes; the owner does it.
+  "owed_work",
 ]);
 
 // Invoker-maintained projections may track state changes; deletion is owned

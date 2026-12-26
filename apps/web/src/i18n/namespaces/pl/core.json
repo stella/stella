@@ -89,30 +89,20 @@
     "closeNotification": "Zamknij powiadomienie",
     "closeTabNote": "Możesz zamknąć tę kartę.",
     "colorPicker": {
-      "area": "Nasycenie i jasność",
-      "areaValue": "Nasycenie {saturation}%, jasność {brightness}%",
       "colors": {
         "amber": "Bursztynowy",
-        "black": "Czarny",
         "blue": "Niebieski",
-        "cyan": "Cyjan",
-        "emerald": "Szmaragdowy",
         "fuchsia": "Fuksja",
         "gray": "Szary",
         "green": "Zielony",
         "indigo": "Indygo",
-        "lime": "Limonkowy",
         "orange": "Pomarańczowy",
         "purple": "Purpurowy",
         "red": "Czerwony",
-        "sky": "Błękitny",
         "teal": "Morski",
         "violet": "Fioletowy",
-        "white": "Biały",
         "yellow": "Żółty"
       },
-      "customHex": "Własny kolor szesnastkowy",
-      "hue": "Odcień",
       "noColor": "Bez koloru"
     },
     "columns": "Kolumny",
@@ -381,8 +371,11 @@
     "legislation": "Legislacja",
     "letterhead": {
       "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
+      "name": "Papier firmowy",
       "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
+      "removeFailed": "Nie udało się usunąć papieru firmowego",
       "replace": "Zastąp plik DOCX",
+      "saveFailed": "Nie udało się zapisać papieru firmowego",
       "template": "Dodaj papier firmowy, jeśli szablon nie ma nagłówków ani stopek",
       "title": "Papier firmowy organizacji",
       "use": "Użyj papieru firmowego organizacji"
@@ -438,6 +431,7 @@
     "organization": "Organizacja",
     "organizationName": "Nazwa organizacji",
     "organizations": "Organizacje",
+    "otherPeople": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
     "outOfDate": "Nieaktualna",
     "outlineCollapse": "Zwiń sekcję {entry}",
     "outlineExpand": "Rozwiń sekcję {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Powiązana klauzula zawiera nieprawidłowe dyrektywy. Popraw klauzulę przed wypełnieniem szablonu.",
       "clauseDirectivesInvalidDetails": "Klauzula {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Otwórz edytor klauzul, popraw wskazane akapity i ponownie wypełnij szablon.",
       "clauseDirectivesOverrideInvalidDetails": "Zastąpiona treść klauzuli {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Popraw treść dla tego wypełnienia przed ponowną próbą.",
+      "commentMentionNoAccess": "Jedna ze wspomnianych osób nie może otworzyć tej sprawy. Usuń jej imię lub daj jej dostęp i spróbuj ponownie.",
       "correspondenceSourceChanged": "Ta korespondencja zmieniła się w międzyczasie. Odśwież stronę i spróbuj ponownie.",
       "deeplKeyRejected": "Zapisany klucz DeepL został odrzucony. Zastąp go w ustawieniach organizacji.",
       "deeplQuotaExceeded": "Limit znaków DeepL dla tej organizacji został wyczerpany.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "Dane kontaktowe dla SEC",
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
+      "actingClause": "Sposób reprezentacji",
+      "courtFile": "Sygnatura akt",
+      "dissolved": "Data ustania",
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "entered": "Data wpisu",
+      "established": "Data powstania",
+      "hideAddressParts": "Ukryj części adresu",
       "informationalExtract": "Rejestr publikuje ten wyciąg wyłącznie informacyjnie; nie jest to dokument urzędowy.",
+      "legalForm": "Forma prawna",
       "licenceNumber": "Numer licencji",
+      "nothingListed": "Brak wpisów: {registers}",
+      "openInRegister": "Otwórz w rejestrze",
+      "register": "Rejestr",
+      "shareCapital": "Kapitał zakładowy",
+      "showAddressParts": "Pokaż części adresu",
+      "statutoryBodies": "Organy statutowe",
       "tradeLicence": "Uprawnienie do prowadzenia działalności",
-      "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
+      "tradeLicences": "Uprawnienia do prowadzenia działalności",
       "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."
     },
     "registryKrsHint": "KRS wyszukuje według numeru rejestrowego, a nie nazwy firmy. Wpisz 10-cyfrowy numer KRS, włącznie z zerami na początku (np. 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "noOrganization": {
+      "description": "Twój tekst nadal tu jest. Jeśli go potrzebujesz, skopiuj go, zanim przejdziesz dalej.",
+      "title": "Na tej stronie nie możesz już nic zapisać"
+    },
+    "otherOrganization": {
+      "continueIn": "Kontynuuj w organizacji {organization}",
+      "stillShown": "Ta strona nadal należy do organizacji {organization}. Wpisana treść pozostaje tutaj. Aby dalej w niej pracować, przełącz się z powrotem.",
+      "switchBack": "Przełącz z powrotem",
+      "switchBackFailed": "Nie udało się przełączyć z powrotem",
+      "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
+      "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",
+      "unsavedUntilSwitchBack": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie. Aby ją zapisać, przełącz się z powrotem na organizację {organization} i zapisz ponownie."
+    },
     "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
     "signIn": "Zaloguj się",
@@ -1034,7 +1055,8 @@
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
       "setupRequiredDescription": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Aby kontynuować, skonfiguruj aplikację uwierzytelniającą. Nie dotyczy to Twoich pozostałych organizacji.",
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe"
-    }
+    },
+    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę."
   },
   "success": {
     "aiConfigDeleted": "Konfiguracja AI usunięta",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Wpisz prawidłowy adres e-mail.",
-    "organizationNameRequired": "Nazwa organizacji jest wymagana",
-    "slugFormat": "Slug może zawierać tylko małe litery, cyfry i myślniki"
+    "organizationNameRequired": "Nazwa organizacji jest wymagana"
   }
 }

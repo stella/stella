@@ -6,6 +6,7 @@ import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import {
   CHAT_QUEUE_HOLD_REASONS,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import {
@@ -19,8 +20,10 @@ import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import type { ChatQueue, ChatQueueItem } from "@/features/chat/chat-queue";
 import {
   CHAT_QUEUE_HOLD_NOTICE_KEYS,
+  chatQueueHoldNoticeKey,
   composerDraftOfParts,
   isQueueInsteadRefusal,
+  queuedMessageNoticeKey,
   queuedSendNow,
   queuedSteerOf,
   queueMoveTarget,
@@ -41,6 +44,7 @@ const item = (
   id: toSafeId<"chatMessage">(id),
   position: 1,
   preview: `Message ${id}`,
+  refusalCode: null,
   revision: 0,
   runTarget: null,
   senderUserId: "user-sender",
@@ -229,7 +233,10 @@ describe("what a message brings to the queue", () => {
     const parts = [{ type: "text", content: "Go" }];
     expect(
       queuedSteerOf({ item: shown, read: { message: { parts }, revision: 0 } }),
-    ).toEqual({ revision: 0, text: "Go" });
+    ).toEqual({
+      revision: 0,
+      text: "Go",
+    });
     // Switched to anonymized on another device: the read is of the next
     // revision, whose mode the queue's read never showed.
     expect(
@@ -276,16 +283,11 @@ describe("what a message brings to the queue", () => {
         source: { type: "url", value: storedUrl, mimeType: "application/pdf" },
         metadata: { filename: "lease.pdf" },
       },
-      // Never stored: nothing of it can come back.
-      {
-        type: "image",
-        source: { type: "url", value: "data:image/png;base64,AA" },
-      },
     ]);
     expect(draft).toEqual({
       html: "<p>One</p>",
       pastedTexts: ["a long paste"],
-      storedFiles: [
+      files: [
         {
           type: "stored_file",
           filename: "lease.pdf",
@@ -349,5 +351,107 @@ describe("the options a message is queued with", () => {
         sendMode: undefined,
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("what the queue says of messages that do not go", () => {
+  const EXPIRED = CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
+  const expired = item("expired", {
+    refusalCode: EXPIRED,
+    senderUserId: "user-viewer",
+  });
+  const waiting = item("waiting");
+  const isViewer = (senderUserId: string) => senderUserId === "user-viewer";
+  const refusedAs = (refusalCode: string) => ({
+    reason: "send-refused" as const,
+    turnId: null,
+    queuedMessageId: expired.id,
+    refusalCode,
+  });
+  const computerAway = {
+    reason: "computer-away" as const,
+    turnId: null,
+    queuedMessageId: null,
+    refusalCode: null,
+  };
+
+  test.each([null, computerAway])(
+    "names the reason on the expired message alone while others still go (%p)",
+    (hold) => {
+      const maySend = true;
+      expect(queuedMessageNoticeKey({ hold, item: expired, maySend })).toBe(
+        "chat.queue.notSentComputerAway",
+      );
+      expect(
+        queuedMessageNoticeKey({ hold, item: waiting, maySend }),
+      ).toBeNull();
+      // Whoever cannot send it is not told to.
+      expect(
+        queuedMessageNoticeKey({ hold, item: expired, maySend: false }),
+      ).toBe("chat.queue.notSent");
+    },
+  );
+
+  test("marks every expired message under the queue's own notice", () => {
+    const hold = refusedAs(EXPIRED);
+    const second = item("second", { refusalCode: EXPIRED });
+    for (const marked of [expired, second]) {
+      expect(
+        queuedMessageNoticeKey({ hold, item: marked, maySend: true }),
+      ).toBe("chat.queue.notSent");
+    }
+  });
+
+  test("marks the message another refusal names", () => {
+    const hold = refusedAs("send_refused");
+    const refused = { id: expired.id, refusalCode: null };
+    expect(queuedMessageNoticeKey({ hold, item: refused, maySend: true })).toBe(
+      "chat.queue.notSent",
+    );
+    expect(
+      queuedMessageNoticeKey({ hold, item: waiting, maySend: true }),
+    ).toBeNull();
+  });
+
+  test("names the member's computer only where an expired message is theirs", () => {
+    const hold = refusedAs(EXPIRED);
+    expect(
+      chatQueueHoldNoticeKey({ hold, items: [expired], maySend: isViewer }),
+    ).toBe("chat.queue.heldComputerAwayExpired");
+    expect(
+      chatQueueHoldNoticeKey({
+        hold,
+        items: [{ ...expired, senderUserId: "user-sender" }],
+        maySend: isViewer,
+      }),
+    ).toBe("chat.queue.heldByMember");
+  });
+
+  test("names the first message only where the refused one is first", () => {
+    const hold = refusedAs("unknown_future_code");
+    expect(
+      chatQueueHoldNoticeKey({
+        hold,
+        items: [expired, waiting],
+        maySend: isViewer,
+      }),
+    ).toBe("chat.queue.heldSendRefused");
+    expect(
+      chatQueueHoldNoticeKey({
+        hold,
+        items: [waiting, expired],
+        maySend: isViewer,
+      }),
+    ).toBe("chat.queue.heldByMember");
+  });
+
+  test("names the computer it waits for", () => {
+    expect(
+      chatQueueHoldNoticeKey({
+        hold: computerAway,
+        items: [waiting],
+        maySend: isViewer,
+      }),
+    ).toBe("chat.queue.heldComputerAway");
   });
 });

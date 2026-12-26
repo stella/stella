@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
 import { Keycaps } from "../shared/Keycaps";
@@ -65,7 +66,9 @@ export const TryItStep = ({ onBack, onContinue }: StepProps) => {
     <>
       {recording ? <ClipboardScene pressed={false} /> : null}
       <div className="flex flex-1 flex-col items-start gap-3">
-        <h1 className="text-3xl font-light tracking-tight">{t("tryTitle")}</h1>
+        <Heading level={1} variant="display">
+          {t("tryTitle")}
+        </Heading>
         {keys ? (
           <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
             {t("tryBody", { shortcut: label(keys) })}

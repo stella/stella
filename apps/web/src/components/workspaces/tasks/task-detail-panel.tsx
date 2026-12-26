@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   HistoryIcon,
   InboxIcon,
@@ -32,6 +33,7 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
+import { TaskComments } from "@/components/workspaces/tasks/task-comments";
 import { notifyTaskCompletion } from "@/components/workspaces/tasks/task-completion-toast";
 import {
   isListItemType,
@@ -416,7 +418,7 @@ const TaskDetailPanelContent = ({
 
   const handleRename = (
     value: string,
-    showError: (message: string) => void,
+    showError: (message: string) => boolean,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
@@ -891,10 +893,12 @@ const TaskDetailPanelContent = ({
 
         {workflow && (
           <div className="border-t px-4 py-3">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium">
+            <div className="mb-2 flex items-center gap-1.5">
               <HistoryIcon className="size-3.5" />
-              {t("activity")}
-            </h3>
+              <Heading level={3} variant="note">
+                {t("activity")}
+              </Heading>
+            </div>
             <div className="flex flex-col gap-2">
               {workflow.events.length === 0 && (
                 <p className="text-muted-foreground text-xs">
@@ -975,6 +979,8 @@ const TaskDetailPanelContent = ({
 
         {/* Links */}
         <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
+
+        <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
     </div>
   );

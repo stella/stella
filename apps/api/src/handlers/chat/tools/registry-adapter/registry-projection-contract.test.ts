@@ -109,10 +109,7 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
-import {
-  mcpToolHandler,
-  uncheckedMcpToolHandler,
-} from "@/api/tests/helpers/mcp-tool-args";
+import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -1212,6 +1209,7 @@ const CONTRACT_CORPUS = {
                 externalSource: "legacy",
                 externalId: uid(113),
                 externalChangeKey: "sample-change",
+                updatedAt: new Date("2026-01-01"),
               }) satisfies Pick<
                 typeof contacts.$inferSelect,
                 keyof typeof READ_CONTACT_COLUMNS
@@ -3541,14 +3539,9 @@ describe("third-party outbound permit", () => {
   // The other reads answer without a permit, and the contract above holds
   // each of them to sending nothing.
   const permitHandlers = {
-    lookup_business_registry: mcpToolHandler(
-      MATTER_TOOL_SET,
-      "lookup_business_registry",
-    ),
-    search_boe_legislation: mcpToolHandler(
-      RESEARCH_ADMIN_TOOL_SET,
-      "search_boe_legislation",
-    ),
+    lookup_business_registry: MATTER_TOOL_SET.handlers.lookup_business_registry,
+    search_boe_legislation:
+      RESEARCH_ADMIN_TOOL_SET.handlers.search_boe_legislation,
   } satisfies Record<
     ProjectableReadToolName & ThirdPartyOutboundReadToolName,
     object

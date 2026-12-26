@@ -89,30 +89,20 @@
     "closeNotification": "Cerrar notificación",
     "closeTabNote": "Puedes cerrar esta pestaña.",
     "colorPicker": {
-      "area": "Saturación y brillo",
-      "areaValue": "Saturación {saturation} %, brillo {brightness} %",
       "colors": {
         "amber": "Ámbar",
-        "black": "Negro",
         "blue": "Azul",
-        "cyan": "Cian",
-        "emerald": "Esmeralda",
         "fuchsia": "Fucsia",
         "gray": "Gris",
         "green": "Verde",
         "indigo": "Índigo",
-        "lime": "Lima",
         "orange": "Naranja",
         "purple": "Morado",
         "red": "Rojo",
-        "sky": "Celeste",
         "teal": "Verde azulado",
         "violet": "Violeta",
-        "white": "Blanco",
         "yellow": "Amarillo"
       },
-      "customHex": "Color hexadecimal personalizado",
-      "hue": "Tono",
       "noColor": "Sin color"
     },
     "columns": "Columnas",
@@ -381,8 +371,11 @@
     "legislation": "Legislación",
     "letterhead": {
       "description": "Elige un archivo DOCX con encabezados o pies de página, incluidos los de la primera página. Los documentos existentes no se modificarán.",
+      "name": "Membrete",
       "remove": "¿Quitar el membrete de los futuros documentos y plantillas?",
+      "removeFailed": "No se pudo quitar el membrete",
       "replace": "Sustituir DOCX",
+      "saveFailed": "No se pudo guardar el membrete",
       "template": "Añadir el membrete si la plantilla no tiene encabezados ni pies de página",
       "title": "Membrete de la organización",
       "use": "Usar el membrete de la organización"
@@ -438,6 +431,7 @@
     "organization": "Organización",
     "organizationName": "Nombre de la organización",
     "organizations": "Organizaciones",
+    "otherPeople": "y {count, plural, one {# persona más} many {# personas más} other {# personas más}}",
     "outOfDate": "Desactualizada",
     "outlineCollapse": "Contraer {entry}",
     "outlineExpand": "Expandir {entry}",
@@ -657,6 +651,7 @@
       "clauseDirectivesInvalid": "Una cláusula vinculada contiene directivas no válidas. Corrija la cláusula antes de rellenar la plantilla.",
       "clauseDirectivesInvalidDetails": "La cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Abra el editor de cláusulas, corrija los párrafos indicados y vuelva a rellenar la plantilla.",
       "clauseDirectivesOverrideInvalidDetails": "La sustitución de la cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Corrija la sustitución de este formulario antes de volver a rellenarlo.",
+      "commentMentionNoAccess": "Una de las personas mencionadas no puede abrir este asunto. Quita su nombre o dale acceso e inténtalo de nuevo.",
       "correspondenceSourceChanged": "Esta correspondencia cambió mientras tanto. Vuelva a cargar la página e inténtelo de nuevo.",
       "deeplKeyRejected": "La clave de DeepL guardada fue rechazada. Sustitúyela en la configuración de la organización.",
       "deeplQuotaExceeded": "Se ha agotado la cuota de caracteres de DeepL de esta organización.",
@@ -974,11 +969,24 @@
     "registryCredentialUserAgent": "Datos de contacto para la SEC",
     "registryCredentialUserAgentHint": "Introduzca el nombre de la organización y un correo electrónico de contacto. Se guardarán de forma segura para toda su organización.",
     "registryDetails": {
+      "actingClause": "Forma de representación",
+      "courtFile": "Número de expediente",
+      "dissolved": "Disolución",
       "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente",
+      "entered": "Inscripción",
+      "established": "Constitución",
+      "hideAddressParts": "Ocultar las partes de la dirección",
       "informationalExtract": "El registro publica este extracto solo a título informativo; el extracto no es un documento oficial.",
+      "legalForm": "Forma jurídica",
       "licenceNumber": "Número de licencia",
+      "nothingListed": "Sin datos: {registers}",
+      "openInRegister": "Abrir en el registro",
+      "register": "Registro",
+      "shareCapital": "Capital social",
+      "showAddressParts": "Mostrar las partes de la dirección",
+      "statutoryBodies": "Órganos de administración",
       "tradeLicence": "Licencia de actividad",
-      "tradeLicencesAbsent": "ARES no recoge ninguna licencia de actividad.",
+      "tradeLicences": "Licencias de actividad",
       "tradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente."
     },
     "registryKrsHint": "KRS busca por número de registro, no por nombre de empresa. Introduzca un número KRS de 10 dígitos, incluidos los ceros iniciales (p. ej., 0000006865).",
@@ -1022,6 +1030,19 @@
   "session": {
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "noOrganization": {
+      "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
+      "title": "Ya no puede guardar en esta página"
+    },
+    "otherOrganization": {
+      "continueIn": "Continuar en {organization}",
+      "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
+      "switchBack": "Volver a la organización",
+      "switchBackFailed": "No se ha podido volver a la organización",
+      "title": "Ahora hay otra organización abierta en este navegador",
+      "unsaved": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página.",
+      "unsavedUntilSwitchBack": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página. Para guardarlo, vuelva a la organización {organization} y guarde de nuevo."
+    },
     "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
     "signIn": "Iniciar sesión",
@@ -1034,7 +1055,8 @@
       "setUp": "Configurar la autenticación en dos pasos",
       "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
       "setupRequiredTitle": "Se requiere autenticación en dos pasos"
-    }
+    },
+    "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar."
   },
   "success": {
     "aiConfigDeleted": "Configuración de IA eliminada",
@@ -1067,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Introduce una dirección de correo electrónico válida.",
-    "organizationNameRequired": "El nombre de la organización es obligatorio",
-    "slugFormat": "El slug debe contener solo letras minúsculas, números y guiones"
+    "organizationNameRequired": "El nombre de la organización es obligatorio"
   }
 }

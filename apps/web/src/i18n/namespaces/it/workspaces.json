@@ -252,6 +252,7 @@
     "showVersionList": "Mostra cronologia versioni",
     "uploadDate": "Data di caricamento",
     "uploadNewVersion": "Carica nuova versione",
+    "uploadedAs": "Caricato come {name}",
     "uploadedBy": "Caricato da",
     "versionHistory": "Cronologia versioni",
     "viewVersionHistory": "Mostra dettagli e cronologia",
@@ -343,7 +344,6 @@
         "assignedOnly": "Solo le persone assegnate a questa pratica possono aprirla."
       },
       "description": "Chiunque possa aprire questa pratica potrà leggere i file qui presenti, anche le persone a cui SharePoint non consente di aprirli.",
-      "more": "e {count, plural, one {# altra persona} many {# altre persone} other {# altre persone}}",
       "readers": "Oltre a te:",
       "title": "Chi potrà leggere questi file?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Revisore"
     },
     "assignees": "Collaboratori",
+    "commentDeleteFailed": "Il commento non è stato eliminato. Riprova.",
+    "commentSaveFailed": "Il commento non è stato salvato. Il testo è ancora qui. Riprova.",
+    "commentsLoadFailed": "I commenti non sono stati caricati.",
     "completeWork": "Completa il lavoro",
     "deadlines": "Scadenze",
     "delegationReason": "Motivo della modifica",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Termine perentorio scaduto",
     "linkEntity": "Collega elemento",
     "linkedEntities": "Elementi collegati",
+    "markDone": "Segna come completata",
     "myTasksTitle": "Le mie attività",
     "myWorkTitle": "Il mio lavoro",
     "newDeadline": "Nuova scadenza",
@@ -569,6 +573,7 @@
     "noActivity": "Nessuna attività",
     "noAssignees": "Nessun collaboratore",
     "noLinks": "Nessun elemento collegato",
+    "noPersonByName": "Nessuno con questo nome",
     "noSubtasks": "Nessuna sotto-attività",
     "noTasksAssigned": "Nessuna attività assegnata a te",
     "noWorkInQueue": "Nessun lavoro in questa coda",
@@ -577,6 +582,7 @@
     "overdue": "Scaduta",
     "overdueDueDate": "<status>Scaduta</status> · {date}",
     "owner": "Gestito da",
+    "peopleLoadFailed": "L'elenco delle persone non è stato caricato.",
     "priority": "Priorità",
     "priorityValues": {
       "high": "Alta",
@@ -688,7 +694,9 @@
       "operation": "Operazione",
       "rootFolder": "(Cartella principale)",
       "sourceChanged": "L’elemento è cambiato durante lo spostamento. Riprova.",
+      "sourceFolderHoldsListItems": "Questa cartella contiene elementi che appartengono a un elenco. Toglili dalla cartella, poi spostala di nuovo.",
       "sourceInUse": "L’elemento è attualmente in uso. Termina l’elaborazione, la modifica, la collaborazione o la firma, poi riprova.",
+      "sourceListItem": "Questo elemento appartiene a un elenco e non può essere copiato né spostato. Crealo nell’elenco in cui ti serve.",
       "sourceReferenced": "Questo elemento è collegato a registrazioni del tempo o spese e non può essere spostato.",
       "sourceVersionLimit": "Questo elemento ha troppe versioni o valori di campo per essere spostato.",
       "targetFolder": "Cartella di destinazione (facoltativa)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, one {# file} many {# file} other {# file}}",
       "matchingFileCount": "{count, plural, one {# file corrispondente} many {# file corrispondenti} other {# file corrispondenti}}",
       "moveToRoot": "Rilascia qui per spostare al livello principale",
-      "newSubfolder": "Nuova sottocartella",
-      "noFilesYet": "Ancora nessun file"
+      "newSubfolder": "Nuova sottocartella"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Organizza file",
       "actionSelected": "Organizza selezionati ({count, number})",
-      "aiUnavailable": "Impossibile generare i suggerimenti AI. Controlla la configurazione AI e riprova.",
       "apply": "Applica modifiche",
       "applying": "Riorganizzazione dei file…",
       "collapseFolder": "Comprimi cartella",
@@ -1101,6 +1107,7 @@
         "title": "Di cosa vuole tenere traccia?"
       }
     },
+    "matterActions": "Azioni sulla pratica",
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Aggiunta del membro…",
       "alreadyOnMatter": "Già presente in questa pratica",
       "noMembersFound": "Nessun membro trovato",
+      "noOneLeftToAdd": "Nella tua organizzazione non c’è nessun altro da aggiungere.",
       "removeMemberConfirm": "Rimuovere questo membro dalla pratica?",
       "selectMemberToAdd": "Seleziona un membro da aggiungere."
     },
@@ -1176,9 +1184,7 @@
           "team": "Team della pratica"
         },
         "list": {
-          "actor": "Autore",
-          "dateTime": "Data e ora",
-          "provenance": "Origine"
+          "actor": "Autore"
         },
         "loading": "Caricamento…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Chiedi della pratica",
       "matterDetails": "Dettagli della pratica",
       "membersCount": "{count, plural, one {# membro} many {# membri} other {# membri}}",
-      "nextDeadline": "Prossima scadenza",
+      "noRecentDocuments": "Nessun documento è cambiato di recente",
       "noUpcomingTasks": "Nessuna attività in programma",
-      "openTasks": "Agenda aperta",
       "recentActivity": "Attività recente",
+      "runningWorkflows": "{count, plural, one {# flusso di lavoro in corso} many {# flussi di lavoro in corso} other {# flussi di lavoro in corso}}",
       "timeAndTeam": "Tempo e team",
       "timeThisWeek": "Tempo questa settimana",
-      "totalDocuments": "Documenti totali",
       "totalItems": "Elementi",
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"

@@ -3115,7 +3115,8 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         {
           date: { date_of_birth: { precision: "year", year: 2099 } },
-          message: "Expected a valid birth date from 1900 through today",
+          message:
+            "Unrecognised: `subject.date_of_birth` (Expected a valid birth date from 1900 through today).",
         },
       ])("rejects a future birth date in either input form", async (input) => {
         const result = await callSanctions(
@@ -3274,7 +3275,7 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         path: "id",
         reason: "unrecognized",
-        message: "Expected an id returned by search",
+        message: "Expected an id returned by search.",
       },
     ]);
     expect(error["hint"]).toContain("resources/read");
@@ -9792,9 +9793,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe(
-      "search_case_law arguments need clarification",
-    );
+    expect(error["message"]).toBe("Unrecognised: `date_from`.");
     expect(error["issues"]).toEqual([
       {
         path: "date_from",
@@ -11520,7 +11519,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           path: "country",
           reason: "unrecognized",
-          message: `"XAA" is not a country code, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
+          message: `"XAA" is not a country code or EU, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
         },
       ]);
     });
@@ -11572,7 +11571,7 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         path: "country",
         reason: "unrecognized",
-        message: `"XAA" is not a country code, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
+        message: `"XAA" is not a country code or EU, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
       },
     ]);
     expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
@@ -15440,7 +15439,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "list_documents",
     });
 
-    expectValidationMessage(result, "parent_id requires mode 'children'");
+    expectValidationMessage(
+      result,
+      "Conflict: `parent_id` (parent_id requires mode 'children').",
+    );
   });
 
   test("list_documents surfaces a field-level issue with a dot-path", async () => {
@@ -15478,7 +15480,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "compare_with_version_id requires version_id (the target version)",
+      "Conflict: `compare_with_version_id` (compare_with_version_id requires version_id (the target version)).",
     );
   });
 
@@ -16447,7 +16449,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description",
+      "Conflict: Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description.",
     );
   });
 
@@ -16464,7 +16466,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide either parent_id or move_to_root, not both",
+      "Conflict: `move_to_root` (Provide either parent_id or move_to_root, not both).",
     );
   });
 
@@ -16481,7 +16483,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_document",
     });
 
-    expectValidationMessage(result, "label and description require version_id");
+    expectValidationMessage(
+      result,
+      "Conflict: `version_id` (label and description require version_id).",
+    );
   });
 
   test("save_document rejects matter_id (a create field) alongside document_id", async () => {
@@ -16497,7 +16502,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "matter_id applies only when creating; omit it when updating a document",
+      "Conflict: `matter_id` (matter_id applies only when creating; omit it when updating a document).",
     );
   });
 
@@ -16647,7 +16652,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_matter",
     });
 
-    expectValidationMessage(result, "name is required to create a matter");
+    expectValidationMessage(
+      result,
+      "Conflict: `name` (name is required to create a matter).",
+    );
   });
 
   // Archived matters stay readable but are read-only through the write tools,
@@ -16702,7 +16710,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test("save_contact rejects an update without fields before accessing persistence", async () => {
     let reads = 0;
     const result = await handleMcpToolCall({
-      args: { contact_id: CONTACT_ID },
+      args: {
+        contact_id: CONTACT_ID,
+        expected_updated_at: "2026-01-01T00:00:00.000Z",
+      },
       context: createContext({
         scopedDb: async () => {
           reads += 1;
@@ -16719,6 +16730,19 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
+  test("save_contact asks for the version an update was read at", async () => {
+    const result = await handleMcpToolCall({
+      args: { contact_id: CONTACT_ID, notes: "met at conference" },
+      context: createContext(),
+      toolName: "save_contact",
+    });
+
+    expectValidationMessage(
+      result,
+      "Conflict: `expected_updated_at` (expected_updated_at is required to update a contact; read it with read_contact).",
+    );
+  });
+
   test("save_contact rejects a create with no type", async () => {
     const result = await handleMcpToolCall({
       args: { display_name: "Acme Corp" },
@@ -16726,7 +16750,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_contact",
     });
 
-    expectValidationMessage(result, "type is required to create a contact");
+    expectValidationMessage(
+      result,
+      "Conflict: `type` (type is required to create a contact).",
+    );
   });
 
   test("save_contact rejects a create with no name to display", async () => {
@@ -16738,7 +16765,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "display_name is required to create a contact, or first_name/last_name (person) or organization_name (organization) to derive it from",
+      "Conflict: `display_name` (display_name is required to create a contact, or first_name/last_name (person) or organization_name (organization) to derive it from).",
     );
   });
 
@@ -16758,7 +16785,8 @@ describe("OpenAI-compatible MCP tools", () => {
       issues: [
         {
           path: "dateOfBirth",
-          message: "Expected a valid birth date from 1900 through today",
+          reason: "unrecognized",
+          message: "Expected a valid birth date from 1900 through today.",
         },
       ],
     });
@@ -16899,7 +16927,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_task",
     });
 
-    expectValidationMessage(result, "matter_id is required to create a task");
+    expectValidationMessage(
+      result,
+      "Conflict: `matter_id` (matter_id is required to create a task).",
+    );
   });
 
   test.each([null, "Task details"])(
@@ -16917,7 +16948,7 @@ describe("OpenAI-compatible MCP tools", () => {
         error: {
           type: "structured",
           code: "validation_error",
-          message: "description requires list_id",
+          message: "Conflict: `description` (description requires list_id).",
         },
       });
     },
@@ -17422,7 +17453,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change to the time entry",
+      "Conflict: Provide at least one change to the time entry.",
     );
   });
 
@@ -17602,7 +17633,9 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe("Provide at least one setting to change");
+    expect(error["message"]).toBe(
+      "Unrecognised: Provide at least one setting to change.",
+    );
   });
 
   test("member removal requires human confirmation", async () => {
@@ -17869,12 +17902,12 @@ describe("undeclared-argument backstop", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe("Unknown parameter: matterId");
+    expect(error["message"]).toBe("Unknown parameter: `matterId`.");
     expect(error["issues"]).toEqual([
       {
         path: "matterId",
         reason: "unknown_parameter",
-        message: "Unknown parameter: matterId (did you mean matter_id?)",
+        message: "Unknown parameter `matterId`; did you mean `matter_id`?",
       },
     ]);
   });

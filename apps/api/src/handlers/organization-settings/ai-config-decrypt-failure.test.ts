@@ -49,6 +49,7 @@ type UpdateContext = Parameters<typeof updateAIConfig.handler>[0];
 type ReadContext = Parameters<typeof readAIConfig.handler>[0];
 
 const updateBody = {
+  revision: "stored-revision",
   providers: [{ provider: "google", apiKey: "test-google-key" }],
   overrideModels: {
     fast: { provider: "google", modelId: "gemini-3.8-flash" },
@@ -61,6 +62,9 @@ const updateBody = {
 
 const writeRejectingTx = transactionDouble({
   insert: () => {
+    throw new Error("the stored AI config must not be overwritten");
+  },
+  update: () => {
     throw new Error("the stored AI config must not be overwritten");
   },
 });
@@ -83,12 +87,22 @@ const createSettingsDb = (
   operationCount: () => number;
 } => {
   let operationCount = 0;
+  const readingTx = transactionDouble({
+    query: {
+      organizationSettings: {
+        findFirst: async () => ({
+          ...settingsRow,
+          lawSuggestionsEnabledAt: null,
+        }),
+      },
+    },
+  });
   const safeDb = asTestRaw<SafeDb>(
     async (operation: (tx: Transaction) => Promise<unknown>) => {
       operationCount += 1;
-      return operationCount === 1
-        ? Result.ok(settingsRow)
-        : Result.ok(await operation(writeRejectingTx));
+      return Result.ok(
+        await operation(operationCount === 1 ? readingTx : writeRejectingTx),
+      );
     },
   );
   return { safeDb, operationCount: () => operationCount };

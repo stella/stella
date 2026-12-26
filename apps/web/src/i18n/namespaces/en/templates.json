@@ -529,15 +529,12 @@
       "description": "Choose styles, letterheads and starting text for new documents.",
       "designName": "Design name",
       "duplicate": "This name is already in use. Choose another name.",
-      "empty": "Save a combination when you create a new document.",
       "example": "Show example text in preview only",
       "heading": "Section heading",
       "inUse": "Remove the saved design that uses this item first.",
-      "letterhead": "Letterhead",
       "letterheadName": "Letterhead name",
       "letterheads": "Letterheads",
       "library": "Document design",
-      "manageDefault": "Manage the organization letterhead",
       "missing": "A style or letterhead is no longer available. Choose another option.",
       "none": "No letterhead",
       "organizationDefault": "Use as the default for new documents in this organization",
@@ -563,7 +560,6 @@
     "description": "Reusable document formatting for templates and new documents",
     "editor": {
       "bodyText": "Body text",
-      "createFromStella": "stella Style variant",
       "createTitle": "Create style set",
       "description": "Adjust the document system and review the result before saving.",
       "double": "Double",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Conditions",
     "configureFields": "Configure fields",
     "confirmDelete": "This will permanently delete the template.",
-    "copyCompanySpecification": "Copy company specification",
-    "copyRegistryResult": "Copy registry result",
     "correctFormErrors": "Correct the highlighted fields first.",
     "createDocument": "Create document",
     "createDocumentAnyway": "Create anyway",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Type a tag and press Enter",
     "tags": "Tags",
     "templateDeleted": "Template deleted",
+    "templateLoadFailed": "The template could not be opened.",
     "templateName": "Template name",
     "templateNamePlaceholder": "e.g. Employment Agreement",
     "templateRenamed": "Template renamed",
@@ -1037,13 +1032,10 @@
       "title": "Translation failed"
     },
     "settings": {
-      "apiKeyLabel": "API key",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Stored key",
-      "description": "Configure a DeepL API key to enable document translation. Free and Pro keys are both supported.",
+      "description": "Translates documents. Free and Pro keys both work.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL translation"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Saved as \"{fileName}\"",

@@ -252,6 +252,7 @@
     "showVersionList": "Verzióelőzmények megjelenítése",
     "uploadDate": "Feltöltés dátuma",
     "uploadNewVersion": "Új verzió feltöltése",
+    "uploadedAs": "Feltöltve ezen a néven: {name}",
     "uploadedBy": "Feltöltötte",
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
@@ -343,7 +344,6 @@
         "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
       },
       "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
-      "more": "és {count, plural, one {még # személy} other {még # személy}}",
       "readers": "Önön kívül:",
       "title": "Ki olvashatja majd ezeket a fájlokat?"
     },
@@ -553,6 +553,9 @@
       "reviewer": "Ellenőr"
     },
     "assignees": "Közreműködők",
+    "commentDeleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+    "commentSaveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+    "commentsLoadFailed": "A megjegyzések nem töltődtek be.",
     "completeWork": "Munka befejezése",
     "deadlines": "Határidők",
     "delegationReason": "A módosítás oka",
@@ -562,6 +565,7 @@
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
     "linkedEntities": "Kapcsolt elemek",
+    "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
     "newDeadline": "Új határidő",
@@ -569,6 +573,7 @@
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
     "noLinks": "Nincsenek kapcsolt elemek",
+    "noPersonByName": "Nincs ilyen nevű személy",
     "noSubtasks": "Nincsenek alfeladatok",
     "noTasksAssigned": "Nincsenek hozzárendelt feladatok",
     "noWorkInQueue": "Nincs munka ebben a sorban",
@@ -577,6 +582,7 @@
     "overdue": "Lejárt",
     "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
+    "peopleLoadFailed": "A személyek listája nem töltődött be.",
     "priority": "Prioritás",
     "priorityValues": {
       "high": "Magas",
@@ -688,7 +694,9 @@
       "operation": "Művelet",
       "rootFolder": "(Gyökérmappa)",
       "sourceChanged": "Az elem áthelyezés közben megváltozott. Próbálja újra.",
+      "sourceFolderHoldsListItems": "Ez a mappa olyan elemeket tartalmaz, amelyek egy listához tartoznak. Vegye ki őket a mappából, majd helyezze át újra.",
       "sourceInUse": "Az elem jelenleg használatban van. Fejezze be a feldolgozást, szerkesztést, együttműködést vagy aláírást, majd próbálja újra.",
+      "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
@@ -937,8 +945,7 @@
       "fileCount": "{count, plural, one {# fájl} other {# fájl}}",
       "matchingFileCount": "{count, plural, one {# egyező fájl} other {# egyező fájl}}",
       "moveToRoot": "Húzza ide a gyökérszintre helyezéshez",
-      "newSubfolder": "Új almappa",
-      "noFilesYet": "Még nincsenek fájlok"
+      "newSubfolder": "Új almappa"
     },
     "filters": {
       "chips": {
@@ -987,7 +994,6 @@
     "importOrganizer": {
       "action": "Fájlok rendezése",
       "actionSelected": "Kijelöltek rendezése ({count, number})",
-      "aiUnavailable": "Nem sikerült AI-javaslatokat generálni. Ellenőrizze az AI beállításait, és próbálja újra.",
       "apply": "Módosítások alkalmazása",
       "applying": "Fájlok átrendezése…",
       "collapseFolder": "Mappa összecsukása",
@@ -1101,6 +1107,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
     "members": {
@@ -1109,6 +1116,7 @@
       "addingMember": "Tag hozzáadása…",
       "alreadyOnMatter": "Már tagja ennek az ügynek",
       "noMembersFound": "Nem található tag",
+      "noOneLeftToAdd": "A szervezetében nincs más, akit hozzá lehetne adni.",
       "removeMemberConfirm": "Eltávolítja ezt a tagot az ügyből?",
       "selectMemberToAdd": "Válassza ki a hozzáadni kívánt tagot."
     },
@@ -1176,9 +1184,7 @@
           "team": "Csapat"
         },
         "list": {
-          "actor": "Szereplő",
-          "dateTime": "Dátum és idő",
-          "provenance": "Eredet"
+          "actor": "Szereplő"
         },
         "loading": "Betöltés…",
         "provenance": {
@@ -1232,13 +1238,12 @@
       "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
-      "nextDeadline": "Következő határidő",
+      "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
+      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
-      "totalDocuments": "Összes dokumentum",
       "totalItems": "Elemek",
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"

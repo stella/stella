@@ -1,4 +1,3 @@
-import { Queue } from "bullmq";
 import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -10,7 +9,9 @@ import {
   extractionRuns,
   properties,
   propertyDependencies,
+  workspaceMembers,
 } from "@/api/db/schema";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import * as runStateStore from "@/api/lib/workflow/root-run-state-store";
 import {
@@ -20,6 +21,7 @@ import {
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
 import { withTemplateModel } from "@/api/tests/helpers/template-model";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { workflowQueueJobs } from "@/api/tests/helpers/workflow-queue-jobs";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 type RunStateStore = ReturnType<
@@ -53,14 +55,37 @@ const heldRunStates = () => {
     isRunning: async (workspaceId: string) =>
       await Promise.resolve(running.has(workspaceId)),
     releaseClaim: release,
-    clear: async (workspaceId: string) => {
-      await release({ workspaceId });
-    },
+    endRun: release,
     setRequestId: nothing,
     extendPlanningLease: nothing,
     initializeCompletion: nothing,
   });
   return { running, store };
+};
+
+const chatOnly = {
+  provider: "openai_compatible",
+  modelId: "org-llama-70b",
+} as const;
+
+/** The organization's own server serves chat; no model of it reads PDFs. */
+export const OWN_SERVER_ONLY: OrgAIConfig = {
+  providers: [
+    {
+      provider: "openai_compatible",
+      baseURL: "https://models.example.test/v1",
+      models: [
+        {
+          id: chatOnly.modelId,
+          toolCalling: "supported",
+          replyStart: "answer",
+          contextWindowTokens: 32_768,
+        },
+      ],
+    },
+  ],
+  overrideModels: { chat: chatOnly, fast: chatOnly, reasoning: chatOnly },
+  decision: null,
 };
 
 /**
@@ -78,6 +103,11 @@ export const withExtraction = async (
     started: unknown;
   }) => Promise<void>,
 ) => {
+  // A start asks the stored assignment, not the matters the request names.
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: people.lawyer.userId })
+    .onConflictDoNothing();
   const column = createSafeId<"property">();
   const besideId = createSafeId<"entity">();
   const versionId = createSafeId<"entityVersion">();
@@ -127,12 +157,11 @@ export const withExtraction = async (
     runStateStore,
     "getRootWorkflowRunStateStore",
   ).mockReturnValue(store);
-  const queue = spyOn(Queue.prototype, "addBulk").mockImplementation(
-    async (jobs) => {
-      queued.push(...jobs.map((job) => v.parse(queuedDocument, job.data)));
-      return await Promise.resolve([]);
-    },
-  );
+  workflowQueueJobs.install();
+  workflowQueueJobs.takeWith(async (jobs) => {
+    await Promise.resolve();
+    queued.push(...jobs.map((job) => v.parse(queuedDocument, job.data)));
+  });
   await initAgentAuthTestDb();
   try {
     await withTemplateModel({}, async () => {
@@ -177,7 +206,7 @@ export const withExtraction = async (
     });
   } finally {
     await releaseAgentAuthTestDb();
-    queue.mockRestore();
+    workflowQueueJobs.restore();
     states.mockRestore();
   }
 };

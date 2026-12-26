@@ -12,6 +12,7 @@ import {
 
 import {
   CHAT_QUEUE_HOLD_REASONS,
+  CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -51,6 +52,7 @@ const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
+const { createRecordedState } = await import("@/testing/recorded-state");
 
 const actEnvironment: unknown = Reflect.get(
   globalThis,
@@ -169,6 +171,8 @@ const holdOf = (reason: ChatQueueHoldReason): Hold => {
  * recorded as `METHOD path` with its JSON body.
  */
 type Server = {
+  /** The messages whose time for the computer is up. */
+  expired: string[];
   hold: Hold | null;
   order: string[];
   requests: string[];
@@ -201,6 +205,7 @@ const serve = ({
   readGate?: Promise<void>;
 }) => {
   const state: Server = {
+    expired: [],
     hold: null,
     order: [FIRST, SECOND, THIRD],
     requests: [],
@@ -252,6 +257,9 @@ const serve = ({
           id,
           position: index + 1,
           preview: textOf(id),
+          refusalCode: state.expired.includes(id)
+            ? CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+            : null,
           revision: 0,
           runTarget: null,
           senderUserId: "user-sender",
@@ -348,19 +356,13 @@ const Composer = ({
 const openPage = async ({
   composer: mounted = "present",
 }: { composer?: "absent" | "present" } = {}) => {
-  let composer: ChatEditorController | undefined;
+  const composer = createRecordedState<ChatEditorController>("The composer");
   const page = await openChatThreadDomPage({
     organizationId: ORGANIZATION_ID,
     renderComposer:
       mounted === "absent"
         ? undefined
-        : () => (
-            <Composer
-              onController={(controller) => {
-                composer = controller;
-              }}
-            />
-          ),
+        : () => <Composer onController={composer.record} />,
     threadId: THREAD_ID,
   });
   const view = within(page.view.container);
@@ -370,14 +372,7 @@ const openPage = async ({
     }
   });
   return {
-    composerFiles: () =>
-      (composer ?? panic("No composer")).attachments.map((attachment) =>
-        attachment.type === "stored_file"
-          ? { filename: attachment.filename, url: attachment.url }
-          : attachment.type,
-      ),
-    composerText: () =>
-      (composer?.editor ?? panic("The composer has no editor")).getText(),
+    composer,
     page,
     view,
   };
@@ -491,7 +486,7 @@ test("Send now on a chat whose turn has ended sends the message next without ask
 
 test("Move, Remove and Edit change the server's queue, and Edit hands the message to the composer", async () => {
   const server = serve({ waiting: true });
-  const { composerFiles, composerText, page, view } = await openPage();
+  const { composer, page, view } = await openPage();
 
   // The first message cannot move up, the last one cannot move down.
   await chooseAction(view, textOf(SECOND), messages.common.moveUp);
@@ -531,10 +526,20 @@ test("Move, Remove and Edit change the server's queue, and Edit hands the messag
   });
   expect(server.requests.at(-1)).toBe(`DELETE ${QUEUE_PATH}/${THIRD}`);
 
-  await chooseAction(view, textOf(FIRST), messages.common.edit);
-  await waitFor(() => {
-    expect(composerText()).toBe(textOf(FIRST));
-  });
+  await composer.after(
+    async () => await chooseAction(view, textOf(FIRST), messages.common.edit),
+    ({ attachments, editor }) => {
+      expect(editor?.getText()).toBe(textOf(FIRST));
+      expect(
+        attachments.map((attachment) =>
+          attachment.type === "stored_file"
+            ? { filename: attachment.filename, url: attachment.url }
+            : attachment.type,
+        ),
+      ).toEqual([{ filename: "lease.pdf", url: STORED_FILE_URL }]);
+      return true;
+    },
+  );
   await waitFor(() => {
     expect(shownOrder(page.view.container)).toEqual([textOf(SECOND)]);
   });
@@ -548,11 +553,6 @@ test("Move, Remove and Edit change the server's queue, and Edit hands the messag
   // Remove deletes the files a message's queueing stored; Edit keeps them,
   // and the composer holds them by reference, to be sent again.
   expect(server.filesOnRemove).toEqual(["delete", "keep"]);
-  await waitFor(() => {
-    expect(composerFiles()).toEqual([
-      { filename: "lease.pdf", url: STORED_FILE_URL },
-    ]);
-  });
   // Each removal names the revision the page read, so one edited since stays.
   expect(server.removedRevisions).toEqual(["0", "0"]);
   expect(server.unexpected).toEqual([]);
@@ -645,5 +645,20 @@ test("Pause holds the queue and Resume releases it; the list says what holds it,
       reason === "send-refused" ? 1 : 0,
     );
   }
+  expect(server.unexpected).toEqual([]);
+});
+
+test("an expired message says so itself while the queue goes on with the others", async () => {
+  const server = serve({ waiting: false });
+  server.expired = [FIRST];
+  server.hold = holdOf("computer-away");
+  const { view } = await openPage();
+  await waitFor(() => {
+    expect(noticeText(view)).toBe(messages.chat.queue.heldComputerAway);
+  });
+  const marks = view.getAllByText(messages.chat.queue.notSentComputerAway);
+  expect(marks).toHaveLength(1);
+  expect(marks.at(0)?.parentElement?.textContent).toContain(textOf(FIRST));
+  expect(view.queryByText(messages.chat.queue.notSent)).toBeNull();
   expect(server.unexpected).toEqual([]);
 });

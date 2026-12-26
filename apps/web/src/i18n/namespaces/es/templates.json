@@ -529,15 +529,12 @@
       "description": "Elige estilos, papeles membretados y texto inicial para nuevos documentos.",
       "designName": "Nombre del diseño",
       "duplicate": "Este nombre ya está en uso. Elige otro nombre.",
-      "empty": "Guarda una combinación al crear un nuevo documento.",
       "example": "Mostrar texto de ejemplo solo en la vista previa",
       "heading": "Encabezado de sección",
       "inUse": "Elimina primero el diseño guardado que utiliza este elemento.",
-      "letterhead": "Papel membretado",
       "letterheadName": "Nombre del papel membretado",
       "letterheads": "Papeles membretados",
       "library": "Diseño de documento",
-      "manageDefault": "Gestionar el papel membretado de la organización",
       "missing": "Un estilo o papel membretado ya no está disponible. Elige otra opción.",
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
@@ -563,7 +560,6 @@
     "description": "Formato de documentos reutilizable para plantillas y documentos nuevos",
     "editor": {
       "bodyText": "Texto principal",
-      "createFromStella": "Crear una variante de stella Style",
       "createTitle": "Crear conjunto de estilos",
       "description": "Ajusta el sistema del documento y revisa el resultado antes de guardar.",
       "double": "Doble",
@@ -720,8 +716,6 @@
     "conditionsTitle": "Condiciones",
     "configureFields": "Configurar campos",
     "confirmDelete": "Esto eliminará la plantilla permanentemente.",
-    "copyCompanySpecification": "Copiar la identificación de la empresa",
-    "copyRegistryResult": "Copiar resultado del registro",
     "correctFormErrors": "Corrija primero los campos resaltados.",
     "createDocument": "Crear documento",
     "createDocumentAnyway": "Crear de todos modos",
@@ -972,6 +966,7 @@
     "tagPlaceholder": "Escribe una etiqueta y pulsa Enter",
     "tags": "Etiquetas",
     "templateDeleted": "Plantilla eliminada",
+    "templateLoadFailed": "No se pudo abrir la plantilla.",
     "templateName": "Nombre de la plantilla",
     "templateNamePlaceholder": "p. ej. Contrato de trabajo",
     "templateRenamed": "Plantilla renombrada",
@@ -1037,13 +1032,10 @@
       "title": "Error de traducción"
     },
     "settings": {
-      "apiKeyLabel": "Clave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clave guardada",
-      "description": "Configura una clave de API de DeepL para habilitar la traducción de documentos. Se admiten claves Free y Pro.",
+      "description": "Traduce documentos. Sirven las claves Free y Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traducción de DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Guardado como «{fileName}»",

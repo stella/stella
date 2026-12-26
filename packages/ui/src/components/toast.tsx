@@ -5,6 +5,7 @@ import * as React from "react";
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
+import { useLayoutSyncEffect } from "../effects/effects";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -12,6 +13,18 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "../icons";
+import {
+  NOTICE_ROOM_VAR,
+  NOTICE_STACK_CLASS_NAME,
+  noticeRoom,
+  noticeStackRef,
+  readDialogOpen,
+  readScreenHeight,
+  readServerDialogOpen,
+  readServerScreenHeight,
+  subscribeDialogOpen,
+  subscribeScreenHeight,
+} from "../lib/notice-room";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -22,11 +35,67 @@ import { ScrollArea } from "./scroll-area";
 
 type ToastData = {
   tooltipStyle?: boolean;
+  /** The other choice beside the action, as `toastActionProps` made it. */
+  alternativeProps?: ToastActionProps;
   timeoutPolicy?: { type: "automatic" } | { type: "explicit"; timeout: number };
 };
 
-const toastManager = Toast.createToastManager<ToastData>();
-const anchoredToastManager = Toast.createToastManager<ToastData>();
+type ToastManager = ReturnType<typeof Toast.createToastManager<ToastData>>;
+type ToastListener = Parameters<ToastManager[" subscribe"]>[0];
+type ToastEvent = Parameters<ToastListener>[0];
+
+/** An application without a provider keeps no more than this. */
+const KEPT_TOAST_EVENTS = 20;
+
+type AnyToastEvent = { action: ToastEvent["action"]; options: unknown };
+
+/** A close that names no toast closes them all. */
+const closesEveryToast = ({ action, options }: AnyToastEvent) =>
+  action === "close" &&
+  !(
+    typeof options === "object" &&
+    options !== null &&
+    "id" in options &&
+    options.id !== undefined
+  );
+
+/**
+ * A toast manager that keeps what happens before its first provider listens.
+ * React runs the effects of a page before those of the provider around it, so
+ * a toast raised while the first page mounts would otherwise reach nobody. A
+ * server render has no provider that ever listens: nothing is kept there.
+ */
+const createToastManager = (): ToastManager => {
+  const manager = Toast.createToastManager<ToastData>();
+  if (typeof window === "undefined") {
+    return manager;
+  }
+  const kept: ToastEvent[] = [];
+  const stopKeeping = manager[" subscribe"]((event) => {
+    if (closesEveryToast(event)) {
+      kept.length = 0;
+      return;
+    }
+    kept.push(event);
+    if (kept.length > KEPT_TOAST_EVENTS) {
+      kept.shift();
+    }
+  });
+  return {
+    ...manager,
+    " subscribe": (listener) => {
+      stopKeeping();
+      const unsubscribe = manager[" subscribe"](listener);
+      for (const event of kept.splice(0)) {
+        listener(event);
+      }
+      return unsubscribe;
+    },
+  };
+};
+
+const toastManager = createToastManager();
+const anchoredToastManager = createToastManager();
 
 const TOAST_RIGHT_OFFSET_VAR = "--stella-toast-right-offset";
 const ERROR_TOAST_TIMEOUT_MS = 8000;
@@ -47,6 +116,11 @@ type ToastType = keyof typeof TOAST_ICONS;
  * a second click, or a click on a toast already on its way out, does nothing.
  */
 type ToastAction = {
+  /** The other way to answer the toast; using either one uses up both. */
+  alternative?: {
+    label: React.ReactNode;
+    onClick: React.MouseEventHandler<HTMLButtonElement>;
+  };
   label: React.ReactNode;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
   /**
@@ -58,7 +132,7 @@ type ToastAction = {
   resultReportedInToast?: true;
 };
 
-type ToastActionProps = ToastManagerAddOptions<ToastData>["actionProps"];
+type ToastActionProps = React.ComponentPropsWithoutRef<"button"> | undefined;
 
 type ToastOptions = Omit<
   ToastManagerAddOptions<ToastData>,
@@ -198,14 +272,66 @@ const ToastProvider = ({
   </Toast.Provider>
 );
 
+const TOP_POSITION = {
+  "top-left": "top-left",
+  "top-center": "top-center",
+  "top-right": "top-right",
+  "bottom-left": "top-left",
+  "bottom-center": "top-center",
+  "bottom-right": "top-right",
+} as const satisfies Record<ToastPosition, ToastPosition>;
+
+const shownToasts = (
+  toasts: readonly Pick<
+    ToastObject<ToastData>,
+    "height" | "limited" | "transitionStatus"
+  >[],
+) =>
+  toasts.filter(
+    ({ limited, transitionStatus }) =>
+      limited !== true && transitionStatus !== "ending",
+  );
+
 const Toasts = ({
   closeLabel,
-  position,
+  position: restingPosition,
 }: {
   closeLabel: string;
   position: ToastPosition;
 }) => {
   const { toasts } = Toast.useToastManager<ToastData>();
+  const besideDialog = React.useSyncExternalStore(
+    subscribeDialogOpen,
+    readDialogOpen,
+    readServerDialogOpen,
+  );
+  const position = besideDialog
+    ? TOP_POSITION[restingPosition]
+    : restingPosition;
+  const screen = React.useSyncExternalStore(
+    subscribeScreenHeight,
+    readScreenHeight,
+    readServerScreenHeight,
+  );
+  const shown = shownToasts(toasts);
+  const room =
+    besideDialog && shown.length > 0
+      ? noticeRoom({
+          count: shown.length,
+          height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
+          screen,
+        })
+      : undefined;
+  useLayoutSyncEffect(() => {
+    if (room === undefined) {
+      return undefined;
+    }
+    const { style } = document.documentElement;
+    style.setProperty(NOTICE_ROOM_VAR, room);
+    return () => {
+      style.removeProperty(NOTICE_ROOM_VAR);
+    };
+  }, [room]);
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
     subscribeWindowFocus,
@@ -222,7 +348,12 @@ const Toasts = ({
           // glass, and above dialogs (z-[85]) so a toast raised by a dialog's
           // own action stays readable; still below actively-open context
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
-          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
+          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
+          besideDialog
+            ? NOTICE_STACK_CLASS_NAME
+            : "sm:[--toast-inset:--spacing(8)]",
+          // Empty, or with its last notice leaving, the stack holds no room.
+          besideDialog && room === undefined && "pointer-events-none",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -231,6 +362,7 @@ const Toasts = ({
         data-position={position}
         data-slot="toast-viewport"
         data-window-blurred={windowFocused ? undefined : ""}
+        ref={noticeStackRef}
       >
         {toasts.map((toastItem) => (
           <Toast.Root
@@ -257,6 +389,10 @@ const Toasts = ({
               "data-[position*=bottom]:transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--toast-peek))-(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
               // Limited state
               "data-limited:opacity-0",
+              // The stack's own box catches the pointer between two notices,
+              // and only what is shown may make it scroll.
+              besideDialog &&
+                "overflow-clip after:hidden focus-visible:-outline-offset-2 data-limited:transform-none!",
               // Expanded state
               "data-expanded:h-(--toast-height)",
               "data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
@@ -285,7 +421,13 @@ const Toasts = ({
 
                 <ScrollArea
                   axis="vertical"
-                  className="h-auto min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]"
+                  className={cn(
+                    "h-auto min-w-0 flex-1",
+                    // A long notice scrolls sooner, so the dialog keeps room.
+                    besideDialog
+                      ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
+                      : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
+                  )}
                 >
                   <div className="flex min-w-0 flex-col gap-0.5 select-text">
                     <Toast.Title
@@ -296,21 +438,27 @@ const Toasts = ({
                       className="text-muted-foreground wrap-anywhere whitespace-pre-wrap"
                       data-slot="toast-description"
                     />
+                    {toastItem.data?.alternativeProps && (
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        <ToastActionButton toast={toastItem} />
+                        <button
+                          {...toastItem.data.alternativeProps}
+                          className={cn(
+                            buttonVariants({ size: "xs", variant: "outline" }),
+                            "select-none",
+                          )}
+                          data-slot="toast-alternative"
+                          disabled={toastItem.transitionStatus === "ending"}
+                          type="button"
+                        />
+                      </div>
+                    )}
                   </div>
                 </ScrollArea>
               </div>
               <div className="ms-auto flex shrink-0 items-center gap-2">
-                {toastItem.actionProps && (
-                  <Toast.Action
-                    className={cn(
-                      buttonVariants({ size: "xs" }),
-                      "select-none",
-                    )}
-                    data-slot="toast-action"
-                    disabled={toastItem.transitionStatus === "ending"}
-                  >
-                    {toastItem.actionProps.children}
-                  </Toast.Action>
+                {!toastItem.data?.alternativeProps && (
+                  <ToastActionButton toast={toastItem} />
                 )}
                 <Toast.Close
                   className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none"
@@ -328,6 +476,17 @@ const Toasts = ({
     </Toast.Portal>
   );
 };
+
+const ToastActionButton = ({ toast }: { toast: ToastObject<ToastData> }) =>
+  toast.actionProps === undefined ? null : (
+    <Toast.Action
+      className={cn(buttonVariants({ size: "xs" }), "select-none")}
+      data-slot="toast-action"
+      disabled={toast.transitionStatus === "ending"}
+    >
+      {toast.actionProps.children}
+    </Toast.Action>
+  );
 
 /**
  * A faint line along the bottom edge that shrinks over the toast's lifetime
@@ -552,11 +711,16 @@ const readServerWindowFocus = () => true;
 function normalizeToastAddOptions(options: ToastAddOptions) {
   const { action: _action, data, timeout, type, ...addOptions } = options;
   const id = resolveToastId(options);
+  const { alternativeProps, ...actionUpdate } = toastActionUpdate(options, id);
   return {
     ...addOptions,
     id,
-    ...toastActionUpdate(options, id),
-    data: { ...data, timeoutPolicy: toastTimeoutPolicy(timeout) },
+    ...actionUpdate,
+    data: {
+      ...data,
+      ...(alternativeProps === undefined ? {} : { alternativeProps }),
+      timeoutPolicy: toastTimeoutPolicy(timeout),
+    },
     timeout: normalizeToastTimeout(timeout ?? getDefaultToastTimeout(options)),
     type,
   };
@@ -567,15 +731,27 @@ function normalizeToastUpdateOptions(
   previous: ToastObject<ToastData>,
 ) {
   const { action: _action, data, timeout, type, ...updateOptions } = options;
+  const { alternativeProps, ...actionUpdate } = toastActionUpdate(
+    options,
+    previous.id,
+  );
+  const { alternativeProps: previousAlternative, ...previousData } =
+    previous.data ?? {};
+  const shownAlternative = Object.hasOwn(options, "action")
+    ? alternativeProps
+    : previousAlternative;
   const update = {
     ...updateOptions,
-    ...toastActionUpdate(options, previous.id),
+    ...actionUpdate,
     ...(type === undefined ? {} : { type }),
   };
   return {
     ...update,
     data: {
-      ...(Object.hasOwn(options, "data") ? data : previous.data),
+      ...(Object.hasOwn(options, "data") ? data : previousData),
+      ...(shownAlternative === undefined
+        ? {}
+        : { alternativeProps: shownAlternative }),
       timeoutPolicy:
         timeout === undefined
           ? (previous.data?.timeoutPolicy ?? toastTimeoutPolicy(undefined))
@@ -635,16 +811,13 @@ function toastTimeoutPolicy(
 function toastActionUpdate(
   options: Pick<ToastOptions, "action">,
   toastId: string,
-): { actionProps?: ToastActionProps } {
+): { actionProps?: ToastActionProps; alternativeProps?: ToastActionProps } {
   if (!Object.hasOwn(options, "action")) {
     return {};
   }
-  return {
-    actionProps:
-      options.action === undefined
-        ? undefined
-        : toastActionProps(options.action, toastId),
-  };
+  return options.action === undefined
+    ? { actionProps: undefined }
+    : toastActionProps(options.action, toastId);
 }
 
 /**
@@ -657,23 +830,39 @@ function toastActionUpdate(
 function toastActionProps(
   action: ToastAction,
   toastId: string,
-): NonNullable<ToastActionProps> {
+): {
+  actionProps: NonNullable<ToastActionProps>;
+  alternativeProps?: ToastActionProps;
+} {
   let used = false;
-  return {
-    children: action.label,
-    onClick: (event) => {
+  const once =
+    (
+      onClick: ToastAction["onClick"],
+    ): React.MouseEventHandler<HTMLButtonElement> =>
+    (event) => {
       if (used) {
         return;
       }
       used = true;
       try {
-        action.onClick?.(event);
+        onClick?.(event);
       } finally {
         if (action.resultReportedInToast !== true) {
           toastManager.close(toastId);
         }
       }
-    },
+    };
+  const { alternative } = action;
+  return {
+    actionProps: { children: action.label, onClick: once(action.onClick) },
+    ...(alternative === undefined
+      ? {}
+      : {
+          alternativeProps: {
+            children: alternative.label,
+            onClick: once(alternative.onClick),
+          },
+        }),
   };
 }
 

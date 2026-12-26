@@ -1606,7 +1606,7 @@ const CHAT_TURN_REFUSAL_CODE = {
   "turn-running": CHAT_SEND_QUEUES_INSTEAD_CODE.turnRunning,
 } as const satisfies Record<ChatTurnRefusal, string>;
 
-const refuseChatTurn = (refusal: ChatTurnRefusal): HandlerError<409> =>
+export const refuseChatTurn = (refusal: ChatTurnRefusal): HandlerError<409> =>
   new HandlerError({
     status: 409,
     code: CHAT_TURN_REFUSAL_CODE[refusal],
@@ -1629,6 +1629,12 @@ const MEMBER_MESSAGE_REFUSAL = {
   Exclude<MemberMessageAdmission, "admitted">,
   { code: string; message: string }
 >;
+
+/** Refuse a member's new message the queue must take instead. */
+export const memberMessageRefusal = (
+  admission: Exclude<MemberMessageAdmission, "admitted">,
+): HandlerError<409> =>
+  new HandlerError({ status: 409, ...MEMBER_MESSAGE_REFUSAL[admission] });
 
 /**
  * Lock-time acceptance found that the thread moved to a different run target
@@ -1804,12 +1810,7 @@ const claimTurnSourceOnTx = async ({
       return Result.err(serverStartedTurnNotDue());
     case "turn-awaiting-member":
     case "queued-ahead":
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          ...MEMBER_MESSAGE_REFUSAL[taken],
-        }),
-      );
+      return Result.err(memberMessageRefusal(taken));
     default:
       taken satisfies never;
       return panic("Unhandled turn source");

@@ -47,7 +47,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
 const { useDocxCheckpointAutosave } =
@@ -546,7 +546,7 @@ test.each([true, false])(
       server.sessionRef.current ?? panic("The editor did not render");
     act(() => current().handleLockedEditAttempt());
     await waitFor(() => expect(server.onClose).toHaveBeenCalledTimes(1));
-    expect(current().state.status).toBe("idle");
+    await waitFor(() => expect(current().state.status).toBe("idle"));
     expect(read).toHaveBeenCalledTimes(1);
     expect(server.finalizedRequests).toHaveLength(
       resumedFromCheckpoint ? 0 : 1,
