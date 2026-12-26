@@ -1866,6 +1866,27 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - name: Detect Python tooling changes
+        id: python-tools
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: |
+          if [[ -z "$BASE_SHA" ]] || ! git diff --quiet "$BASE_SHA" HEAD -- \
+            '*.py' '*.py.lock' pyproject.toml uv.lock tools/python \
+            .github/workflows/ci.yml .github/workflows/refresh-upstream-pins.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install uv
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 3
+        run: bash scripts/retry.sh bash tools/python/install-uv.sh
+
+      - name: Check Python locks, lint, formatting and types
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash tools/python/check.sh
+
       - &setup_bun_package_json
         name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
