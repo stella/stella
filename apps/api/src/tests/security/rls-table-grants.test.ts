@@ -358,6 +358,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // ingestion role's erasures take them; request code never reads them.
   "case_law_dropped_copies",
   "case_law_saved_states",
+  // Fixed-list re-read runs and items: internal ingestion state; request code
+  // never reads them.
+  "case_law_reread_runs",
+  "case_law_reread_items",
   // The settlement queue: owner-run triggers enqueue delete tasks, the
   // ingestion role's settlement leases and drops them; request code never
   // reads them.

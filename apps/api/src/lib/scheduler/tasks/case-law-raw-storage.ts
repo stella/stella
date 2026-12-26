@@ -10,6 +10,7 @@ import {
   removeErasedCaseLawCopies,
 } from "@/api/handlers/case-law/erased-copies";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
+import { clearExpiredRereadPriorStates } from "@/api/lib/case-law/reread-store";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,
@@ -107,6 +108,30 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
           logger.info("scheduler.case_law_saved_states_dropped", {
             "caseLawSavedStates.dropped": dropped,
           });
+        },
+      },
+      {
+        name: "clear-expired-reread-prior-states",
+        run: async () => {
+          const cleared = await clearExpiredRereadPriorStates({
+            scopedDb,
+            signal,
+          });
+          logger.info("scheduler.case_law_reread_prior_states_cleared", {
+            "caseLawRereadPriorStates.expired": cleared.expired,
+            "caseLawRereadPriorStates.batches": cleared.batches,
+            "caseLawRereadPriorStates.overdue": cleared.overdue,
+            "caseLawRereadPriorStates.overdueCapped": cleared.overdueCapped,
+          });
+          if (cleared.overdue > 0) {
+            logger.error("case_law.reread_prior_states_overdue", {
+              "caseLawRereadPriorStates.overdue": cleared.overdue,
+              "caseLawRereadPriorStates.overdueCapped": cleared.overdueCapped,
+              "caseLawRereadPriorStates.overdueSummary": cleared.overdueCapped
+                ? `at least ${cleared.overdue}`
+                : String(cleared.overdue),
+            });
+          }
         },
       },
       {

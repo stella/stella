@@ -134,6 +134,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         scope: [],
         stateColumn: "phase",
       },
+      // A listed re-read item settles once from pending within its sealed run.
+      {
+        tableName: "caseLawRereadItems",
+        key: "seq",
+        scope: ["runId"],
+        stateColumn: "state",
+      },
       // A citation's resolution is one lifecycle per citation row.
       {
         tableName: "caseLawCitations",

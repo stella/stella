@@ -74,6 +74,7 @@ export type SafeIdType =
   | "caseLawReconciliationWalk"
   | "caseLawWholeSourceRolloverCharge"
   | "caseLawRemovalReconciliationItem"
+  | "caseLawRereadRun"
   | "caseLawWithdrawalHold"
   | "caseLawResearchAnswerClaim"
   | "caseLawResearchColumn"
