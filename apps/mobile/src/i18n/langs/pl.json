@@ -876,7 +876,7 @@
     "title": "Orzecznictwo"
   },
   "lawSuggestionsOnComputer": {
-    "description": "Gdy zmieni się ustawa przywołana w umiejętności, którą możesz edytować, Claude Code lub Codex napisze sugestię na Twoim komputerze, korzystając z Twojej własnej subskrypcji. Otrzyma dawne i nowe brzmienie przepisu oraz zmieniane wiersze umiejętności.",
+    "description": "Gdy zmieni się ustawa przywołana w umiejętności, którą możesz edytować, Claude Code lub Codex napisze sugestię na Twoim komputerze, korzystając z Twojej własnej subskrypcji. Otrzyma dawne i nowe brzmienie przepisu oraz wiersze umiejętności, których dotyczy zmiana.",
     "running": "Na Twoim komputerze powstaje sugestia dotycząca zmiany prawa",
     "stopped": "Zatrzymano do jutra",
     "title": "Pisz na Twoim komputerze sugestie przy zmianie prawa"
