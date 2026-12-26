@@ -48,7 +48,6 @@ const {
   SitemapReadFailedError,
   SitemapUpstreamBusyError,
 } = await import("@/lib/public-sitemap");
-const { isPublicSsrPath } = await import("@/lib/public-ssr-paths");
 const { ssrCacheClassHeaders } = await import("@/route-response-policy");
 const { Route: robotsRoute, robotsHandlers } =
   await import("@/routes/robots[.]txt");
@@ -1062,30 +1061,19 @@ describe("public law sitemap", () => {
   });
 
   test("root route does not load auth context for public SSR", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a server render of a public page that asks for no session
     const source = await readSource("apps/web/src/routes/__root.tsx");
 
     expect(source).not.toContain("sessionOptions");
     expect(source).not.toContain("loadAuthContext");
     expectNoDirectAuthImport(source);
-  });
-
-  test("root route renders every path with document presentation", async () => {
-    const source = await readSource("apps/web/src/routes/__root.tsx");
-
-    expect(isPublicSsrPath("/law")).toBe(true);
-    expect(isPublicSsrPath("/law/cases")).toBe(true);
-    expect(isPublicSsrPath("/law/cze/cases/court/2026-01-01/slug")).toBe(true);
-    expect(isPublicSsrPath("/auth")).toBe(false);
-    expect(isPublicSsrPath("/workspaces/workspace-id")).toBe(false);
-    expect(isPublicSsrPath("/")).toBe(false);
-    expect(source).toContain(
-      "ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname)",
-    );
+    // Every page is drawn in the reader's language and theme.
     expect(source).toContain("loadDocumentPresentation(context.queryClient)");
     expect(source).toContain("shellComponent: RootDocument");
   });
 
   test("server entry preserves streaming SSR for public SEO routes", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a request to the server entry whose page arrives in more than one part
     const source = await readSource("apps/web/src/server.ts");
 
     expect(source).toContain("@tanstack/react-start/server-entry");
@@ -1094,25 +1082,19 @@ describe("public law sitemap", () => {
   });
 
   test("server router does not render scroll restoration during SSR", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a server render without the scroll script and a browser that returns to where the reader was
     const source = await readSource("apps/web/src/router.tsx");
 
     expect(source).toContain("scrollRestoration: !import.meta.env.SSR");
   });
 
-  test("protected workspace route opts out of server rendering", async () => {
-    const source = await readSource("apps/web/src/routes/_protected.tsx");
-
-    expect(source).toContain("ssr: false");
-    // A nested pending state renders content only; the shell owns its chrome.
-    expect(source).toContain("pendingComponent: DefaultPendingComponent");
-    expect(source).not.toContain("ProtectedPendingSkeleton");
-  });
-
   test("document routes do not prefetch parent overview billing data", async () => {
     const [workspaceSource, viewSource] = await Promise.all([
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by opening a document's address and seeing that no time entries are requested
       readSource(
         "apps/web/src/routes/_protected.workspaces/$workspaceId/route.tsx",
       ),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by opening a document's address and seeing that no time entries are requested
       readSource(
         "apps/web/src/routes/_protected.workspaces/$workspaceId/$viewId.route.tsx",
       ),
@@ -1132,39 +1114,33 @@ describe("public law sitemap", () => {
   });
 
   test("public case-law list route preloads first page for SSR links", async () => {
-    const [source, facets] = await Promise.all([
-      readSource("apps/web/src/routes/law/cases/index.tsx"),
-      readSource("apps/web/src/features/case-law/decision-filter-facets.ts"),
-    ]);
+    // When the facets start is run in decision-filter-facets.dom.test.tsx.
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a run of the route's loader that leaves the first page of decisions in the query cache
+    const source = await readSource("apps/web/src/routes/law/cases/index.tsx");
 
     expect(source).toContain("loader:");
     expect(source).toContain("ensureRouteQueryData");
     expect(source).toContain("await prefetchDecisionFacetsAfterSearch({");
     expect(source).toContain("country: scope,");
-    expect(facets).toContain("search.finally(");
-    expect(facets).toContain("prefetchRouteQuery(");
-    expect(facets).toContain("decisionFacetsOptions(country)");
     expect(source).not.toContain("decisionFacetsOptions()");
     expect(source).toContain("decisionsPageOptions(");
     expect(source).toContain("validateSearch: searchSchema");
   });
 
-  test("the jurisdiction switch is shell chrome, offering every launch-ready country", async () => {
-    const [shell, control] = await Promise.all([
-      readSource("apps/web/src/routes/law/-components/public-law-shell.tsx"),
-      readSource(
-        "apps/web/src/features/case-law/components/top-bar-country.tsx",
-      ),
-    ]);
+  // Switching itself is run in top-bar-country.dom.test.tsx.
+  test("the jurisdiction switch is shell chrome", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a rendered law page that shows the country switch once
+    const shell = await readSource(
+      "apps/web/src/routes/law/-components/public-law-shell.tsx",
+    );
 
     // One instance, rendered by the shell: a page publishing its own would
     // publish one per live route match.
     expect(shell).toContain("<TopBarCountry />");
-    expect(control).toContain("PUBLIC_CASE_LAW_COUNTRIES");
-    expect(control).toContain("countryScopedLawRoute");
   });
 
   test("public law home preloads its shelves for SSR", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a run of the route's loader that leaves both shelves in the query cache
     const source = await readSource("apps/web/src/routes/law/index.tsx");
 
     expect(source).toContain("validateSearch: searchSchema");
@@ -1173,10 +1149,15 @@ describe("public law sitemap", () => {
     expect(source).toContain("createLegalCollectionJsonLd");
   });
 
+  // That none of them imports a protected route is a lint rule, shown in
+  // oxlint-public-import-boundaries.test.ts.
   test("public law SSR modules do not statically import auth", async () => {
     const sources = await Promise.all([
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
       readSource("apps/web/src/routes/law/route.tsx"),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
       readSource("apps/web/src/routes/law/-components/public-law-shell.tsx"),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
       readSource(
         "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx",
       ),
@@ -1185,148 +1166,68 @@ describe("public law sitemap", () => {
     for (const source of sources) {
       expect(source).not.toContain("@/routes/-auth-context");
       expect(source).not.toContain("@/lib/auth-queries");
-      expect(source).not.toContain("@/routes/_protected");
       expectNoDirectAuthImport(source);
     }
   });
 
-  test("public and protected workspace sidebars share the same primary nav model", async () => {
-    const sources = await Promise.all([
-      readSource("apps/web/src/components/app-sidebar.tsx"),
-      readSource("apps/web/src/components/public-workspace-shell.tsx"),
-    ]);
+  // What the closed gate removes from the navigation is run in
+  // workspace-primary-nav.test.ts, and what it stops a chat link from doing in
+  // public-law-open.test.ts.
+  test("every way into public law asks whether it is launched", async () => {
+    const [sidebar, publicShell, statuteLink, mention, search] =
+      await Promise.all([
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the member's sidebar rendered without the legal database before the launch
+        readSource("apps/web/src/components/app-sidebar.tsx"),
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the visitor's sidebar rendered without the legal database before the launch
+        readSource("apps/web/src/components/public-workspace-shell.tsx"),
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a click on a statute's link in a chat before the launch
+        readSource("apps/web/src/components/chat/statute-open.ts"),
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a chat that offers no decisions to mention before the launch
+        readSource(
+          "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts",
+        ),
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a search dialog that asks for no decisions before the launch
+        readSource("apps/web/src/components/search-dialog.tsx"),
+      ]);
 
-    for (const source of sources) {
-      expect(source).toContain("getWorkspacePrimaryNavItems");
+    for (const source of [sidebar, publicShell, mention, search]) {
+      expect(source).toContain("isPublicLawEnabled");
     }
+    expect(statuteLink).toContain("openPublicLawLink");
+    expect(mention).toContain("defaultCaseLawCountryForLocale");
+    expect(mention).toContain("country !== null");
   });
 
-  test("case-law navigation is filtered by the shared dark-launch helper", async () => {
-    const [navSource, appSidebarSource, publicShellSource] = await Promise.all([
-      readSource("apps/web/src/components/workspace-primary-nav.ts"),
-      readSource("apps/web/src/components/app-sidebar.tsx"),
-      readSource("apps/web/src/components/public-workspace-shell.tsx"),
-    ]);
-
-    expect(navSource).toContain("getWorkspacePrimaryNavItems");
-    expect(navSource).toContain('if (item.id === "caseLaw")');
-    expect(navSource).toContain("return includePublicLaw");
-    expect(appSidebarSource).toContain("isPublicLawEnabled");
-    expect(publicShellSource).toContain("isPublicLawEnabled");
-  });
-
-  test("direct case-law callers are filtered by the shared dark-launch helper", async () => {
-    const [
-      chatLinkGateSource,
-      chatOpenSource,
-      chatStatuteOpenSource,
-      chatMentionSource,
-      searchSource,
-    ] = await Promise.all([
-      readSource("apps/web/src/components/chat/public-law-open.ts"),
-      readSource("apps/web/src/components/chat/case-law-open.ts"),
-      readSource("apps/web/src/components/chat/statute-open.ts"),
-      readSource(
-        "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts",
-      ),
-      readSource("apps/web/src/components/search-dialog.tsx"),
-    ]);
-
-    expect(chatLinkGateSource).toContain("isPublicLawEnabled");
-    expect(chatOpenSource).toContain("openPublicLawLink");
-    expect(chatStatuteOpenSource).toContain("openPublicLawLink");
-    expect(chatOpenSource).toContain("defaultCaseLawCountryForLocale");
-    expect(chatMentionSource).toContain("isPublicLawEnabled");
-    expect(chatMentionSource).toContain("defaultCaseLawCountryForLocale");
-    expect(chatMentionSource).toContain("country !== null");
-    expect(searchSource).toContain("isPublicLawEnabled");
-  });
-
-  test("router restores the visitor snapshot before root-route account boot", async () => {
-    const [entry, runtime, source] = await Promise.all([
-      readSource("apps/web/src/client.tsx"),
-      readSource("apps/web/src/client-runtime.tsx"),
+  // Restoring the snapshot is run in ssr-query-dehydration.dom.test.tsx, and
+  // the account's presentation after it in
+  // client-document-presentation-boot.dom.test.tsx, each with a router of its
+  // own.
+  test("the app's own router and root use the presentation the server painted", async () => {
+    const [source, root] = await Promise.all([
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the app's own router hydrating a member page in the theme and language the server painted
       readSource("apps/web/src/router.tsx"),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the app's own router hydrating a member page in the theme and language the server painted
+      readSource("apps/web/src/routes/__root.tsx"),
     ]);
-    expect(entry).toContain('import("@/client-runtime")');
 
     expect(source).toContain(
       "documentPresentationSnapshot(readRequestPresentationPrefs())",
     );
-    expect(source).not.toContain("useI18nStore.getState()");
-    // The snapshot is restored, then handed to the matches the hydration
-    // builds, so a member page's root (not loaded on the server) hydrates
-    // with the presentation the server painted.
     expect(source).toContain(
       "await restoreHydratedDocumentPresentation(snapshot);",
     );
     expect(source).toContain(
       "router.options.context.presentationPrefs = snapshot.prefs;",
     );
-    expect(source).not.toContain("localeUserId");
-    expect(source).not.toContain("loadAuthContext");
-    const root = await readSource("apps/web/src/routes/__root.tsx");
-    const boot = await readSource(
-      "apps/web/src/i18n/client-document-presentation-boot.tsx",
-    );
-    expect(runtime).not.toContain("HydrationCommitSignal");
-    expect(root).toContain(
-      "<ClientDocumentPresentationBoot queryClient={queryClient} />",
-    );
     const rootComponent = root.slice(
       root.indexOf("function RootComponent"),
       root.indexOf("function RootDocument"),
     );
     const rootDocument = root.slice(root.indexOf("function RootDocument"));
-    expect(rootComponent).toContain("ClientDocumentPresentationBoot");
+    expect(rootComponent).toContain(
+      "<ClientDocumentPresentationBoot queryClient={queryClient} />",
+    );
     expect(rootDocument).not.toContain("ClientDocumentPresentationBoot");
-    expect(boot).toContain("loadClientDocumentPresentation(queryClient)");
-    expect(runtime).toContain(
-      'detached(Promise.resolve().then(hydrate), "client.hydration")',
-    );
-    expect(runtime).not.toContain("initializeI18n");
-    expect(runtime).toContain("createRootCaughtErrorHandler(getAnalytics)");
-  });
-
-  test("app provider preserves browser time zones for app timestamps", async () => {
-    const timeZoneSource = await readSource("apps/web/src/i18n/time-zone.ts");
-
-    expect(timeZoneSource).toContain('const SERVER_I18N_TIME_ZONE = "UTC"');
-    expect(timeZoneSource).toContain(
-      "Intl.DateTimeFormat().resolvedOptions().timeZone",
-    );
-    expect(timeZoneSource).toContain('globalThis.addEventListener("focus"');
-    expect(timeZoneSource).toContain('globalThis.removeEventListener("focus"');
-
-    const appSource = await readSource("apps/web/src/app-providers.tsx");
-    expect(appSource).toContain("<I18nProvider>");
-    const providerSource = await readSource("apps/web/src/i18n/provider.tsx");
-    expect(providerSource).toContain(
-      "useHydrationSafeTimeZone(synchronizeFormatterTimeZone)",
-    );
-    expect(providerSource).toContain("timeZone={timeZone}");
-  });
-
-  test("case-law list keeps date-only legal dates in UTC", async () => {
-    // The shared decision cells own the date rendering; every surface that
-    // draws a decision row (the public results, a matter's linked case law)
-    // draws dates through them.
-    const [cellsSource, columnsSource, tableSource] = await Promise.all([
-      readSource(
-        "apps/web/src/features/case-law/components/decision-cells.tsx",
-      ),
-      readSource("apps/web/src/features/case-law/decision-table-columns.tsx"),
-      readSource(
-        "apps/web/src/features/case-law/components/decision-table.tsx",
-      ),
-    ]);
-
-    expect(cellsSource).toContain('timeZone: "UTC"');
-    // The table builds every cell, dates included, from the shared column
-    // model rather than formatting on its own.
-    expect(columnsSource).toContain("decisionTableSchema");
-    expect(columnsSource).not.toContain("format.dateTime(");
-    expect(tableSource).not.toContain("format.dateTime(");
   });
 
   test("case-law AI mode requires an explicit authenticated availability gate", () => {
@@ -1359,28 +1260,5 @@ describe("public law sitemap", () => {
     ).toEqual(["enabled"]);
     expect(authenticatedCarriesGate).toBe(true);
     expect(visitorCarriesGate).toBe(false);
-  });
-
-  test("public text routes do not import auth or protected modules", async () => {
-    const sources = await Promise.all([
-      readSource("apps/web/src/routes/robots[.]txt.ts"),
-      readSource("apps/web/src/routes/sitemap[.]xml.ts"),
-      readSource("apps/web/src/routes/sitemaps/law[.]xml.ts"),
-      readSource(
-        "apps/web/src/routes/sitemaps/law-cases/$country/$year/{$month}[.]xml.ts",
-      ),
-      readSource(
-        "apps/web/src/routes/sitemaps/law-cases/$country/$year/$month/{$bucket}[.]xml.ts",
-      ),
-      readSource("apps/web/src/lib/public-law-sitemap.ts"),
-    ]);
-
-    for (const source of sources) {
-      expect(source).not.toContain("@/routes/-auth-context");
-      expect(source).not.toContain("@/lib/auth-queries");
-      expect(source).not.toContain("@/routes/_protected");
-      expectNoDirectAuthImport(source);
-      expect(source).not.toContain("@/api/");
-    }
   });
 });

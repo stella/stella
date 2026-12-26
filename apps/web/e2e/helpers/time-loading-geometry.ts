@@ -1,13 +1,16 @@
 import { expect } from "@playwright/test";
-import type { Browser } from "@playwright/test";
+import type { APIRequestContext, Browser } from "@playwright/test";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import cs from "../../src/i18n/langs/cs.json" with { type: "json" };
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDelete, apiPost, apiPut, E2E_API_ORIGIN } from "./api";
+import { BILLING_TIME_ZONE } from "./billing";
 import { setPresentationPrefs } from "./presentation-prefs";
 import { captureLandmarks } from "./stable-geometry";
 import { createBrowserErrorCollector } from "./test";
+import { createTestWorkspace, deleteTestWorkspace } from "./workspace";
 
 const VIEWPORT = { width: 1440, height: 900 };
 const LANGUAGES = [
@@ -17,7 +20,11 @@ const LANGUAGES = [
 type CommonSurface = {
   path: string;
   busy: string;
-  landmarks: Readonly<Record<string, string>>;
+  /** What only the loaded surface has: no busy mark also holds before a
+   *  surface starts to load, and a loading view draws the landmarks too. */
+  loaded: string;
+  /** The heading also stands in the server's document, which it is awaited by. */
+  landmarks: Readonly<Record<string, string>> & { readonly heading: string };
 };
 
 type LoadingSurface = CommonSurface &
@@ -41,6 +48,8 @@ const SURFACES = [
     path: "/time?date=2026-11-04",
     apiPath: "/v1/time-entries/me",
     busy: "main section:has(#my-week-day-title) ul[aria-busy=true]",
+    loaded:
+      "main section:has(#my-week-day-title) ul:not([aria-busy=true]) > li",
     nextLabel: (messages: typeof en | typeof cs) =>
       messages.timesheets.week.nextWeek,
     landmarks: {
@@ -55,6 +64,8 @@ const SURFACES = [
     path: "/time/report?period=week&from=2026-11-02&to=2026-11-08",
     apiPath: "/v1/time-entries/report",
     busy: "main section[aria-busy=true]:has(table)",
+    loaded:
+      "main section:not([aria-busy=true]) tbody tr:not([aria-hidden=true])",
     nextLabel: (messages: typeof en | typeof cs) => messages.common.next,
     landmarks: {
       heading: "h1",
@@ -68,6 +79,8 @@ const SURFACES = [
     type: "steady",
     path: "/settings/organization/members",
     busy: "table:first-of-type tbody[aria-busy=true]",
+    loaded:
+      "table:first-of-type tbody:not([aria-busy=true]) tr [data-slot=avatar]",
     landmarks: {
       heading: "h1",
       section: "h2",
@@ -80,6 +93,8 @@ const SURFACES = [
     path: "/settings/organization/audit-logs",
     apiPath: "/v1/audit-logs",
     busy: "tbody[aria-busy=true]",
+    // An entry, which opens; the row for no entries does not.
+    loaded: "tbody:not([aria-busy=true]) button[aria-expanded]",
     filter: (messages) =>
       messages.settings.organization.auditLogsResourceTypePlaceholder,
     landmarks: {
@@ -91,6 +106,8 @@ const SURFACES = [
   },
 ] as const satisfies readonly LoadingSurface[];
 
+const CONTACT_NAME = "Geometry fixture s.r.o.";
+
 /**
  * The inbox and contact surfaces, recorded as evidence beside the others: the
  * contacts list, one contact (a fixture the measurement creates) and the
@@ -101,6 +118,7 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
     type: "steady",
     path: "/contacts",
     busy: "tbody tr[aria-hidden=true]",
+    loaded: "tbody tr[tabindex='0']",
     landmarks: {
       heading: "thead",
       table: "table",
@@ -110,7 +128,9 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: `/contacts/${contactId}`,
-    busy: "h1 [data-slot=face-label-skeleton]",
+    busy: ":is(h1, section) [data-slot=face-label-skeleton]",
+    // A field to edit: the loading view may know the name, never a field.
+    loaded: `div:has(> div h1:has-text("${CONTACT_NAME}")) > div > section button`,
     landmarks: {
       heading: "h1",
       firstSection: "section",
@@ -120,7 +140,10 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: "/inbox",
-    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending]",
+    // A table keeps its header over the rows it loads; a board does not.
+    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending], [role=grid][aria-busy=true]",
+    loaded:
+      ":is([data-kanban-column-header], [data-slot=workspace-grid-head]):not([data-slot=entity-view-kanban-pending] *, [data-slot=entity-view-table-pending] *, [aria-busy=true] *)",
     landmarks: {
       heading: "fieldset",
       body: "[data-kanban-column-header], [data-slot=workspace-grid-head]",
@@ -137,8 +160,10 @@ const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
     type: "steady",
     path: `/knowledge/tools/skills/${skillId}`,
     busy: "[data-slot=file-tree-row-pending]",
+    loaded:
+      "[data-slot=skill-editor-instructions]:not(:has([data-slot=skill-body-pending])) > div",
     landmarks: {
-      instructions: "[data-slot=skill-editor-instructions]",
+      heading: "[data-slot=skill-editor-instructions]",
     },
   },
 ];
@@ -154,6 +179,8 @@ const KNOWLEDGE_SURFACES = [
     type: "steady",
     path: "/knowledge",
     busy: "[data-slot=intelligence-library][aria-busy=true]",
+    loaded:
+      "[data-slot=intelligence-library]:not([aria-busy=true]) > [data-kind]",
     landmarks: {
       heading: "[data-slot=intelligence-library-toolbar]",
       firstGroup: "[data-slot=intelligence-library] > *",
@@ -163,6 +190,8 @@ const KNOWLEDGE_SURFACES = [
     type: "steady",
     path: "/knowledge/clauses",
     busy: "[data-slot=knowledge-rows-pending]",
+    loaded:
+      "[data-slot=clause-list-body] > ul:not([data-slot=knowledge-rows-pending]) > li",
     landmarks: {
       heading: "[data-slot=clause-list-toolbar]",
       sidebar: "[data-slot=category-sidebar]",
@@ -173,6 +202,9 @@ const KNOWLEDGE_SURFACES = [
     type: "steady",
     path: "/knowledge/styles",
     busy: "[data-slot=style-set-list] > li[aria-hidden=true]",
+    // The saved designs have a list of their own once they are read.
+    loaded:
+      "section:has([data-slot=style-set-list]) ~ section [data-slot=style-set-list] > li",
     landmarks: {
       heading: "h1",
       header: "div:has(> div > h1)",
@@ -181,9 +213,103 @@ const KNOWLEDGE_SURFACES = [
   },
 ] as const satisfies readonly LoadingSurface[];
 
-/** The fixed surfaces a set measures (the contacts set builds its own). */
-const surfaceSet = (set: "time-admin" | "knowledge") =>
-  set === "knowledge" ? KNOWLEDGE_SURFACES : SURFACES;
+/** The days the time surfaces open on, and a week on, where a step leads. */
+const TIME_FIXTURE_DAYS = ["2026-11-04", "2026-11-11"] as const;
+
+/** Undoes one fixture. */
+type CleanUp = () => Promise<void>;
+
+type PrepareSurfacesOptions = {
+  request: APIRequestContext;
+  set: "time-admin" | "contacts" | "knowledge" | "knowledge-skill";
+  /** Takes each fixture's removal as soon as the fixture stands. */
+  cleanUps: CleanUp[];
+};
+
+const createdSchema = v.object({ id: v.string() });
+
+/** Creates the records a set's surfaces need to show content when loaded. */
+const prepareSurfaces = async ({
+  request,
+  set,
+  cleanUps,
+}: PrepareSurfacesOptions): Promise<readonly LoadingSurface[]> => {
+  switch (set) {
+    case "time-admin": {
+      const matter = await createTestWorkspace(request, "geometry");
+      cleanUps.push(async () => await deleteTestWorkspace(request, matter.id));
+      const path = `/time-entries/${matter.id}`;
+      for (const dateWorked of TIME_FIXTURE_DAYS) {
+        const { id } = v.parse(
+          createdSchema,
+          await apiPut(request, path, {
+            dateWorked,
+            timezoneId: BILLING_TIME_ZONE,
+            durationMinutes: 30,
+            narrative: "Geometry fixture",
+            billable: false,
+          }),
+        );
+        cleanUps.push(async () => await apiDelete(request, path, { id }));
+      }
+      return SURFACES;
+    }
+    case "contacts": {
+      const { id } = v.parse(
+        createdSchema,
+        await apiPut(request, "/contacts", {
+          type: "organization",
+          displayName: CONTACT_NAME,
+          organizationName: CONTACT_NAME,
+        }),
+      );
+      cleanUps.push(async () => await apiDelete(request, `/contacts/${id}`));
+      return contactSurfaces(id);
+    }
+    case "knowledge-skill": {
+      const { id } = v.parse(
+        createdSchema,
+        await apiPost(request, "/skills", {
+          scope: "private",
+          name: "Geometry fixture skill",
+          description: "Geometry fixture",
+          body: "Fixture instructions.",
+        }),
+      );
+      cleanUps.push(async () => await apiDelete(request, `/skills/${id}`));
+      return skillSurfaces(id);
+    }
+    case "knowledge": {
+      // The clause library shows its toolbar and categories once it holds one.
+      const { id } = v.parse(
+        createdSchema,
+        await apiPut(request, "/clauses", {
+          title: "Geometry fixture clause",
+          body: [{ text: "Fixture clause text." }],
+        }),
+      );
+      cleanUps.push(async () => await apiDelete(request, `/clauses/${id}`));
+      return KNOWLEDGE_SURFACES;
+    }
+    default:
+      set satisfies never;
+      return panic("Unknown set of loading surfaces");
+  }
+};
+
+/** Runs every clean-up, the last fixture's first; one failure stops none. */
+const runCleanUps = async (cleanUps: readonly CleanUp[]) => {
+  const failures: unknown[] = [];
+  for (const cleanUp of cleanUps.toReversed()) {
+    const outcome = await Result.tryPromise(cleanUp);
+    if (Result.isError(outcome)) {
+      failures.push(outcome.error.cause);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "loading fixtures were not removed");
+  }
+};
 
 type MeasureLoadingGeometryOptions = {
   browser: Browser;
@@ -191,7 +317,7 @@ type MeasureLoadingGeometryOptions = {
   storageState: string;
   /** Which surfaces to measure: time and admin, inbox and contacts, the
    *  Knowledge sections, or a Knowledge skill's page. */
-  set?: "time-admin" | "contacts" | "knowledge" | "knowledge-skill" | undefined;
+  set?: PrepareSurfacesOptions["set"] | undefined;
 };
 
 export const measureLoadingGeometry = async ({
@@ -221,55 +347,16 @@ export const measureLoadingGeometry = async ({
       await expect(response).toBeOK();
     };
 
-    const contact =
-      set === "contacts"
-        ? v.parse(
-            v.object({ id: v.string() }),
-            await apiPut(account.request, "/contacts", {
-              type: "organization",
-              displayName: "Geometry fixture s.r.o.",
-              organizationName: "Geometry fixture s.r.o.",
-            }),
-          )
-        : null;
-    const skill =
-      set === "knowledge-skill"
-        ? v.parse(
-            v.object({ id: v.string() }),
-            await apiPost(account.request, "/skills", {
-              scope: "private",
-              name: "Geometry fixture skill",
-              description: "Geometry fixture",
-              body: "Fixture instructions.",
-            }),
-          )
-        : null;
-    // The clause library shows its toolbar and categories once it holds one.
-    const clause =
-      set === "knowledge"
-        ? v.parse(
-            v.object({ id: v.string() }),
-            await apiPut(account.request, "/clauses", {
-              title: "Geometry fixture clause",
-              body: [{ text: "Fixture clause text." }],
-            }),
-          )
-        : null;
-    // The fixture's own surfaces, where the set made one.
-    const fixtureSurfaces = (): readonly LoadingSurface[] | null => {
-      if (contact !== null) {
-        return contactSurfaces(contact.id);
-      }
-      if (skill !== null) {
-        return skillSurfaces(skill.id);
-      }
-      return null;
-    };
-    const surfaces =
-      fixtureSurfaces() ??
-      surfaceSet(set === "knowledge" ? "knowledge" : "time-admin");
-    const evidence = [];
+    const cleanUps: CleanUp[] = [
+      async () => await setLocale(original.user.locale),
+    ];
     try {
+      const surfaces = await prepareSurfaces({
+        request: account.request,
+        set,
+        cleanUps,
+      });
+      const evidence = [];
       for (const { locale, browserLocale, messages } of LANGUAGES) {
         await setLocale(locale);
         const options = {
@@ -321,9 +408,9 @@ export const measureLoadingGeometry = async ({
                 locale,
               );
               const busy = page.locator(surface.busy);
-              await expect(busy).toHaveCount(0);
-              // No busy marker also holds before a surface starts to load, so
-              // every landmark the capture reads once is awaited first.
+              const content = page.locator(surface.loaded).first();
+              await expect(content).toBeVisible();
+              // The capture reads every landmark once, so each is awaited.
               for (const landmark of Object.values(surface.landmarks)) {
                 await expect(page.locator(landmark).first()).toBeVisible();
               }
@@ -365,6 +452,7 @@ export const measureLoadingGeometry = async ({
                 await expect(next).toBeEnabled();
                 const pending = await captureLandmarks(page, surface.landmarks);
                 gate.resolve(undefined);
+                await expect(content).toBeVisible();
                 await expect(busy).toHaveCount(0);
                 const stepped = await captureLandmarks(page, surface.landmarks);
                 evidence.push({
@@ -393,19 +481,7 @@ export const measureLoadingGeometry = async ({
       }
       return { viewport: VIEWPORT, evidence };
     } finally {
-      try {
-        await setLocale(original.user.locale);
-      } finally {
-        if (contact !== null) {
-          await apiDelete(account.request, `/contacts/${contact.id}`);
-        }
-        if (skill !== null) {
-          await apiDelete(account.request, `/skills/${skill.id}`);
-        }
-        if (clause !== null) {
-          await apiDelete(account.request, `/clauses/${clause.id}`);
-        }
-      }
+      await runCleanUps(cleanUps);
     }
   } finally {
     await account.close();

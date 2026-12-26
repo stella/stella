@@ -1264,6 +1264,8 @@ export const broadcastToUser = (
       );
     }
 
+    // loss-ok: the event only says what changed; the next read, or a page that
+    // connects again, shows the stored state
     detached(
       async () =>
         activePublisher()
@@ -1326,6 +1328,8 @@ export const broadcast = (
 
     const publishWorkspaceEvent =
       publishWorkspace ?? activePublisher().publishWorkspaceEvent;
+    // loss-ok: the event only says what changed; the next read, or a page that
+    // connects again, shows the stored state
     detached(
       async () =>
         publishWorkspaceEvent(workspaceId, event, {
@@ -1359,6 +1363,8 @@ export const broadcastToOrganization = (
       broadcastLocalToOrganization(organizationId, event);
     }
 
+    // loss-ok: the event only says what changed; the next read, or a page that
+    // connects again, shows the stored state
     detached(
       async () =>
         activePublisher()
@@ -1490,6 +1496,7 @@ const CHAT_TURN_HANDOVER_PUBLISH_FAILURE_SINK = failureSink({
  */
 export const announceChatTurnHandover = (turn: ChatTurnHandover): void => {
   afterCommit(() => {
+    // loss-ok: the adoption sweep finds a released turn nobody was told of
     detached(async () => {
       const published = await Result.tryPromise(
         async () =>
@@ -1542,6 +1549,8 @@ export const broadcastSessionEvent = (
   afterCommit(() => {
     sessionDeliveryHandler?.(sessionId, event);
 
+    // loss-ok: the event only says what changed; the next read, or a page that
+    // connects again, shows the stored state
     detached(
       async () =>
         activePublisher()

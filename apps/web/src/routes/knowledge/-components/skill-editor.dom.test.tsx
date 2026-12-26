@@ -11,6 +11,7 @@ import type { OrganizationAIAvailability } from "@stll/api-contract/organization
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
@@ -811,7 +812,7 @@ test("the invocation control shows the skill's current setting", async () => {
   expect(
     screen.getByText(messages.knowledge.agentSkills.invocationAutoHelp),
   ).toBeTruthy();
-  expect(invocationControl().hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(invocationControl())).toBe(false);
 });
 
 test("choosing only when invoked saves the manual invocation", async () => {
@@ -858,7 +859,7 @@ test("a refused invocation change snaps back to the saved setting", async () => 
 test("the invocation control is disabled for someone who cannot edit the skill", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
-  expect(invocationControl().hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(invocationControl())).toBe(true);
   expect(patches).toEqual([]);
 });
 
@@ -2882,8 +2883,6 @@ const notSaved = (name: string) =>
     "{name}",
     () => name,
   );
-const isOff = (button: HTMLElement) =>
-  button.matches(":disabled, [aria-disabled='true']");
 const descriptionField = async () =>
   await screen.findByRole("textbox", { name: messages.common.description });
 
@@ -3002,7 +3001,7 @@ test("a skill is published with the description typed just before, or not at all
     screen.getByRole("button", { name: publishing.publish });
   fireEvent.click(publish());
   await screen.findByText(notSaved(messages.common.description));
-  await waitFor(() => expect(isOff(publish())).toBe(false));
+  await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
   expect(requests).toEqual([]);
 
   answer.patchStatus = 200;
@@ -3058,12 +3057,12 @@ test.each([{ isText: true }, { isText: false }])(
       screen.getByRole("button", { name: publishing.publish });
     await type("Typed once");
     await screen.findByText(notSaved(name));
-    await waitFor(() => expect(isOff(publish())).toBe(false));
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
 
     // Publish tries the save first, and stays when it fails again.
     fireEvent.click(publish());
-    await waitFor(() => expect(isOff(publish())).toBe(true));
-    await waitFor(() => expect(isOff(publish())).toBe(false));
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(true));
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
     expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByText(notSaved(name))).toBeDefined();
 

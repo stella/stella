@@ -10,6 +10,7 @@ import {
 } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { LawHistoryCountry } from "@/features/law-search-history/law-search-history-query";
 import arabicMessages from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
@@ -1447,10 +1448,7 @@ for (const [operation, title] of [
               : messages.common.remove,
         });
         expect(deleteAttempts).toBe(1);
-        expect(
-          button.hasAttribute("disabled") ||
-            button.getAttribute("aria-disabled") === "true",
-        ).toBe(true);
+        expect(isDisabledControl(button)).toBe(true);
       });
       await act(async () => finishFailedWrite.resolve(undefined));
       await waitFor(() => {
@@ -1466,9 +1464,9 @@ for (const [operation, title] of [
         if (operation === "clear") {
           expect(screen.getByRole("alertdialog")).toBeTruthy();
           expect(
-            screen
-              .getByRole("button", { name: messages.common.delete })
-              .hasAttribute("disabled"),
+            isDisabledControl(
+              screen.getByRole("button", { name: messages.common.delete }),
+            ),
           ).toBe(false);
         } else {
           expect(

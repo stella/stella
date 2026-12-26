@@ -249,6 +249,7 @@ describe("public tools security invariants", () => {
   // Read as text: the catalogue has no in-tree skill, so both routes answer 404
   // with or without their gate until the catalogue can be passed in.
   test("the download server route gates on the launch flag", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a download that is served with the launch flag on and answered 404 with it off
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,
@@ -263,6 +264,7 @@ describe("public tools security invariants", () => {
   });
 
   test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a download that is served with the launch flag on and answered 404 with it off or for a name outside the catalogue
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

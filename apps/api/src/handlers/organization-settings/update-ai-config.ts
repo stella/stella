@@ -64,6 +64,7 @@ import { probeDecisionModel } from "@/api/lib/workflow/decisions/decision-model"
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
+import { withKeptKeyIds } from "./ai-config-kept-key-id";
 
 const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
 type BYOKProvider = OrganizationAIProvider;
@@ -334,7 +335,7 @@ const updateAIConfig = createSafeRootHandler(
 
     const { ciphertext: newCiphertext, iv: newIv } = await encryptAIConfig(
       session.activeOrganizationId,
-      orgConfig,
+      withKeptKeyIds({ orgConfig, body, existingConfig }),
     );
 
     yield* Result.await(

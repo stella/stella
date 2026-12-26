@@ -7,6 +7,7 @@ import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { useFakeTimers } from "@stll/test-kit";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -321,8 +322,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     await act(async () => {
       fireEvent.click(confirm());
     });
-    await waitFor(() => expect(confirm().hasAttribute("disabled")).toBe(false));
-    fireEvent.click(confirm());
+    await pressWhenEnabled(() => confirm());
     await view.findByRole("alert");
     await waitFor(() => expect(entries()).toEqual([entry]));
     const prepare = {

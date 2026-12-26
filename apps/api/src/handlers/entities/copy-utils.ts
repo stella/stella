@@ -157,6 +157,8 @@ export type EntitySnapshot = {
   name: string;
   parentId: SafeId<"entity"> | null;
   readOnly?: boolean;
+  /** Derived by the database from what the entry is; never copied. */
+  entityFeatureGate: (typeof entities.$inferSelect)["entityFeatureGate"];
   currentVersionId: SafeId<"entityVersion"> | null;
   versions: EntityVersionSnapshot[];
 };
@@ -188,6 +190,7 @@ export const ENTITY_SNAPSHOT_COLUMNS = {
   name: true,
   parentId: true,
   readOnly: true,
+  entityFeatureGate: true,
   currentVersionId: true,
 } as const satisfies Record<keyof Omit<EntitySnapshot, "versions">, true>;
 
@@ -740,6 +743,58 @@ export const getFolderSubtree = <
   }
 
   return subtree;
+};
+
+type SelectTransferableEntriesOptions = {
+  sourceEntities: EntitySnapshot[];
+  sourceEntityId: SafeId<"entity">;
+  transfer: EntityTransfer;
+};
+
+/**
+ * The entries a copy or move carries. An entry a feature gates (a fact) lives
+ * by that feature's own records (its list), which no transfer takes along. So
+ * it is refused when chosen itself, and left out of a copied folder; a move
+ * deletes its source, so a folder holding one stays whole where it is. The
+ * database derives the gate, so this covers every such kind.
+ */
+export const selectTransferableEntries = ({
+  sourceEntities,
+  sourceEntityId,
+  transfer,
+}: SelectTransferableEntriesOptions): Result<
+  EntitySnapshot[],
+  HandlerError
+> => {
+  const transferable = sourceEntities.filter(
+    ({ entityFeatureGate }) => entityFeatureGate === "open",
+  );
+  if (!transferable.some(({ id }) => id === sourceEntityId)) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "entity_transfer_list_item",
+        retryable: false,
+        message:
+          "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
+      }),
+    );
+  }
+  if (
+    transfer.type === "move" &&
+    transferable.length !== sourceEntities.length
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "entity_transfer_folder_holds_list_items",
+        retryable: false,
+        message:
+          "This folder contains items that belong to a list. Take them out of the folder, then move it again.",
+      }),
+    );
+  }
+  return Result.ok(transferable);
 };
 
 export type CopyEntitiesResult = {

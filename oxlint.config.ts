@@ -879,6 +879,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-early-effect-read.fixture.tsx", [
     "no-early-effect-read/no-early-effect-read",
   ]),
+  fixtureRuleOverride("control-state-owner.fixture.ts", [
+    "control-state-owner/control-state-owner",
+  ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
   ]),
@@ -2487,6 +2490,7 @@ const config = {
     "./.oxlint-plugins/no-raw-router-invalidation.ts",
     "./.oxlint-plugins/no-optional-mutation-command.ts",
     "./.oxlint-plugins/no-beforeload-redirect.ts",
+    "./.oxlint-plugins/no-document-redirect.ts",
     "./.oxlint-plugins/route-pending-component.ts",
     "./.oxlint-plugins/require-safe-route-handlers.ts",
     "./.oxlint-plugins/require-workspace-handler-config.ts",
@@ -2687,6 +2691,7 @@ const config = {
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/no-early-effect-read.ts",
+    "./.oxlint-plugins/control-state-owner.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
     "./.oxlint-plugins/due-rows-in-laps.ts",
     "./.oxlint-plugins/stored-cursor-owner.ts",
@@ -2810,6 +2815,16 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // A redirect stays in the document; `openDocument` starts the next one.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-document-redirect.fixture.ts",
+        "apps/web/src/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "no-document-redirect/no-document-redirect": "error",
       },
     },
     {
@@ -5536,7 +5551,19 @@ const config = {
       },
     },
     {
-      // Work a request handler detaches names what makes up for its loss, also
+      // Work a module leaves behind a committed write names what makes up for
+      // its loss. Other detached work there has no write that owes it.
+      files: ["apps/api/src/**/*.ts"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": [
+          "error",
+          { calls: "after-commit" },
+        ],
+      },
+    },
+    {
+      // In a request handler that holds for all detached work, also
       // where the module that owns the repair starts it for the handlers.
       files: [
         "apps/api/src/handlers/**/*.ts",
@@ -5548,7 +5575,10 @@ const config = {
       ],
       excludeFiles: ["**/*.test.ts"],
       rules: {
-        "detached-work-durable-source/detached-work-durable-source": "error",
+        "detached-work-durable-source/detached-work-durable-source": [
+          "error",
+          { calls: "all" },
+        ],
       },
     },
     {
@@ -5692,6 +5722,17 @@ const config = {
       ],
       rules: {
         "no-early-effect-read/no-early-effect-read": "error",
+      },
+    },
+    {
+      // Whether a control is off has two forms on the page and one owner in
+      // tests, apps/web/src/__fixtures__/disabled-control.ts.
+      files: [
+        "apps/web/src/**/*.test.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/control-state-owner.fixture.ts",
+      ],
+      rules: {
+        "control-state-owner/control-state-owner": "error",
       },
     },
     {
@@ -6146,7 +6187,14 @@ const config = {
         // refresh can see them.
         "no-direct-unsaved-work-guard/no-direct-unsaved-work-guard": [
           "error",
-          { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
+          {
+            allowedFiles: [
+              "apps/web/src/hooks/use-unsaved-work.ts",
+              // Guards nothing: it hears whether the browser asked, on the
+              // boot path, which leaves the guard itself out.
+              "apps/web/src/lib/account/document-load.ts",
+            ],
+          },
         ],
         // A `PermissionGrant` proves the caller may read; it does not change
         // what the read returns, so it is no part of a query's key.

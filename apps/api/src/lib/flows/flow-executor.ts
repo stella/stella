@@ -1319,6 +1319,7 @@ const pauseAtReviewGate = async ({
   broadcastUpdate(workspaceId, payload);
   pingRecipients(pings);
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         flushSearchRepairs([task.entityId]).catch(
