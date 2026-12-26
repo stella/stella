@@ -216,6 +216,7 @@ export type DecisionInputProvenance =
       type: "stored";
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;
+      adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
     };
 
 /**

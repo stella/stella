@@ -28,6 +28,7 @@ import {
   observeDecision,
   resolveDecisionIdentityTx,
   resolveStoredDecisionIdentityTx,
+  storedInputMatchesRow,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type {
   DecisionIdentity,
@@ -282,11 +283,7 @@ const storedInputMatchesDecision = (
     case "observation":
       return true;
     case "stored":
-      return (
-        existing !== undefined &&
-        existing.id === input.decisionId &&
-        existing.sourceRawS3Key === input.sourceRawS3Key
-      );
+      return storedInputMatchesRow(input, existing);
     case "recovery":
       return existing !== undefined && existing.id === input.fence.decisionId;
     default:
@@ -719,7 +716,12 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
             sourceId,
             statedEcliIdentity,
             proposedDecisionId,
-            storedDecisionId: inputProvenance.decisionId,
+            storedFence: {
+              decisionId: inputProvenance.decisionId,
+              sourceRawS3Key: inputProvenance.sourceRawS3Key,
+              adoptedSourceDocumentIdSpellings:
+                inputProvenance.adoptedSourceDocumentIdSpellings,
+            },
           }),
       ),
     catch: (cause: unknown) => cause,
@@ -752,7 +754,9 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
         status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
         inserted: false,
         sourceDocumentId: identity.sourceDocumentId,
-        ownerDecisionId: identity.ownerDecisionId,
+        ...(identity.conflict.type === "retired"
+          ? { retired: true }
+          : { ownerDecisionId: identity.conflict.ownerDecisionId }),
       },
     };
   }
@@ -1383,17 +1387,31 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
   /** The immutable raw object actually read, not a later decision pointer. */
   sourceRawS3Key: string;
   decisionId: SafeId<"caseLawDecision">;
+  /** Equivalent spellings of an adopted publisher id (adapter-declared). */
+  adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
 };
 
 export const processStoredDecision = async (
-  { sourceRawS3Key, decisionId, ...options }: ProcessStoredDecisionOptions,
+  {
+    sourceRawS3Key,
+    decisionId,
+    adoptedSourceDocumentIdSpellings,
+    ...options
+  }: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<StoredProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
       refresh: DECISION_REFRESH.ALWAYS,
-      inputProvenance: { type: "stored", sourceRawS3Key, decisionId },
+      inputProvenance: {
+        type: "stored",
+        sourceRawS3Key,
+        decisionId,
+        ...(adoptedSourceDocumentIdSpellings === undefined
+          ? {}
+          : { adoptedSourceDocumentIdSpellings }),
+      },
     },
     resolveStoredAttemptIdentity,
     resolveSourceContract,

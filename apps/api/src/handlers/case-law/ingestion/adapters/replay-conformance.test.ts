@@ -13,7 +13,9 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
+  decodeSourceRawEnvelope,
   type IngestionResult,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
   type StoredRawReparseInput,
   type StoredRawReparseRejection,
@@ -210,144 +212,270 @@ describe("every case-law adapter is replay safe", () => {
   }
 });
 
-type NullIdAdoptionException =
+type NullIdExceptionBehavior =
+  | { readonly kind: "rejected"; readonly rejection: StoredRawReparseRejection }
+  | { readonly kind: "undeclared-parse" }
+  | { readonly kind: "parses-without-id" }
+  | { readonly kind: "object-reader-required" };
+
+type NullIdConformanceClass =
+  | { readonly kind: "declares-adoption" }
   | {
-      readonly kind: "rejected";
-      readonly rejection: StoredRawReparseRejection;
+      readonly kind: "exception";
+      readonly behavior: NullIdExceptionBehavior;
       readonly reason: string;
     }
-  | { readonly kind: "undeclared-parse"; readonly reason: string }
-  | { readonly kind: "parses-without-id"; readonly reason: string }
-  | { readonly kind: "object-reader-required"; readonly reason: string };
+  | { readonly kind: "no-stored-raw-reader"; readonly reason: string }
+  | { readonly kind: "id-not-derivable"; readonly reason: string };
 
 /**
- * Adapters whose stored URL or metadata names the publisher document id, yet
- * whose `reparseStoredRaw` does not declare `adoptedSourceDocumentId` today.
- * Any new adapter whose stored fields name an id must either declare adoption
- * or add a reasoned entry here; fixing an existing adapter makes its entry
- * fail until removed.
+ * Total classification over every registered crawling adapter for null-id
+ * stored-raw replay. Adding a new adapter to `ADAPTER_KEYS` fails to compile
+ * until it is classified here; no adapter is silently skipped.
  */
-const NULL_ID_ADOPTION_EXCEPTIONS: Partial<
-  Record<AdapterKey, NullIdAdoptionException>
-> = {
+const NULL_ID_CONFORMANCE_CLASS: Record<AdapterKey, NullIdConformanceClass> = {
+  [ADAPTER_KEYS.CZ_NS]: { kind: "declares-adoption" },
   [ADAPTER_KEYS.CZ_US]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    },
     reason:
       "cz-us reparseStoredRaw still requires stored.sourceDocumentId directly",
   },
   [ADAPTER_KEYS.UK_FCL]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    },
     reason:
       "uk-fcl reparseStoredRaw still requires stored.sourceDocumentId directly",
   },
   [ADAPTER_KEYS.SK_US]: {
-    kind: "object-reader-required",
+    kind: "exception",
+    behavior: { kind: "object-reader-required" },
     reason:
       "sk-us reparseStoredRaw reads its external capture before checking stored.sourceDocumentId",
   },
   [ADAPTER_KEYS.SK_COURTS]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+    },
     reason:
       "sk-courts fixture requires a stored PDF capture before identity checks",
   },
+  [ADAPTER_KEYS.EU_ECJ]: {
+    kind: "exception",
+    behavior: { kind: "undeclared-parse" },
+    reason:
+      "eu-ecj reconstructs its composite celex:language id from metadata without declaring adoptedSourceDocumentId yet",
+  },
   [ADAPTER_KEYS.CZ_NSS]: {
-    kind: "parses-without-id",
+    kind: "exception",
+    behavior: { kind: "parses-without-id" },
     reason:
       "cz-nss reparseStoredRaw leaves sourceDocumentId undefined when stored.sourceDocumentId is null",
   },
   [ADAPTER_KEYS.CZ_REGIONAL]: {
-    kind: "undeclared-parse",
+    kind: "exception",
+    behavior: { kind: "undeclared-parse" },
     reason:
       "cz-regional parses from stored envelope without declaring adoptedSourceDocumentId yet",
   },
   [ADAPTER_KEYS.PL_COURTS]: {
-    kind: "undeclared-parse",
+    kind: "exception",
+    behavior: { kind: "undeclared-parse" },
     reason:
       "pl-courts parses from stored payload without declaring adoptedSourceDocumentId yet",
   },
   [ADAPTER_KEYS.BR_TJDFT]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
+  },
+  [ADAPTER_KEYS.BR_TST]: {
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.COE_ECHR]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason:
       "HUDOC replay requires stored sourceDocumentId to match the listing",
   },
   [ADAPTER_KEYS.CZ_ISIR]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.CZ_UOHS]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.ES_TC_BOE]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.HU_BHGY]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_KIO]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_KIS]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_NCOURT]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_NSA]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_SN]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_TK]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_UODO]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.PL_UOKIK]: {
-    kind: "rejected",
-    rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
+  },
+  [ADAPTER_KEYS.AT_ASYLGH]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_BKS]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_BVWG]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_COURTS]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_FINDOK]: {
+    kind: "no-stored-raw-reader",
+    reason: "FINDOK adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_LVWG]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_UBAS]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_UMSE]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_UVS]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_VERG]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_VFGH]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
+  },
+  [ADAPTER_KEYS.AT_VWGH]: {
+    kind: "no-stored-raw-reader",
+    reason: "RIS adapter has no reparseStoredRaw reader yet",
   },
 };
 
@@ -389,56 +517,65 @@ const alternateIdOfSameShape = (id: string): string => {
   return candidate === id ? `${id}-alt` : candidate;
 };
 
-describe("every adapter whose stored fields name its document id declares adoption or a typed exception", () => {
+describe("every registered adapter is explicitly classified for null sourceDocumentId replay", () => {
   for (const adapter of listAdapters()) {
-    test(`${adapter.key}: null sourceDocumentId with id in stored address or metadata`, async () => {
-      if (adapter.reparseStoredRaw === undefined) {
+    test(`${adapter.key}: null sourceDocumentId conformance`, async () => {
+      const classification: NullIdConformanceClass =
+        NULL_ID_CONFORMANCE_CLASS[adapter.key];
+      if (classification.kind === "no-stored-raw-reader") {
+        expect(adapter.reparseStoredRaw).toBeUndefined();
         return;
       }
+
+      const reparse = adapter.reparseStoredRaw;
+      expect(reparse).toBeDefined();
+      if (reparse === undefined) {
+        return;
+      }
+
       const fixture = CASE_LAW_CONFORMANCE_FIXTURES[adapter.key];
       const crawled = await buildCaseLawFixture(fixture());
       const documentId = crawled.sourceDocumentId;
+      expect(documentId).toBeDefined();
+      expect(crawled.sourceRaw).toBeDefined();
       if (documentId === undefined || crawled.sourceRaw === undefined) {
         return;
       }
-      const urlNamesId =
-        (crawled.sourceUrl?.includes(documentId) ?? false) ||
-        (crawled.documentUrl?.includes(documentId) ?? false);
-      const metadataNamesId = JSON.stringify(crawled.metadata).includes(
-        documentId,
-      );
-      if (!urlNamesId && !metadataNamesId) {
+
+      if (classification.kind === "id-not-derivable") {
+        const outcome = await reparse(
+          storedInputFrom(crawled, { sourceDocumentId: null }),
+        );
+        expect(outcome.type).toBe("rejected");
         return;
       }
 
-      const exception = NULL_ID_ADOPTION_EXCEPTIONS[adapter.key];
-      if (exception?.kind === "object-reader-required") {
-        const reparse = adapter.reparseStoredRaw;
-        expect(
-          await rejectionOf(
-            Promise.resolve().then(
-              async () =>
-                await reparse(
-                  storedInputFrom(crawled, { sourceDocumentId: null }),
-                ),
+      if (classification.kind === "exception") {
+        const { behavior } = classification;
+        if (behavior.kind === "object-reader-required") {
+          expect(
+            await rejectionOf(
+              Promise.resolve().then(
+                async () =>
+                  await reparse(
+                    storedInputFrom(crawled, { sourceDocumentId: null }),
+                  ),
+              ),
             ),
-          ),
-        ).toMatchObject({
-          message: "Stored document replay requires an object reader",
-        });
-        return;
-      }
-
-      const outcome = await adapter.reparseStoredRaw(
-        storedInputFrom(crawled, { sourceDocumentId: null }),
-      );
-      if (exception !== undefined) {
-        if (exception.kind === "rejected") {
+          ).toMatchObject({
+            message: "Stored document replay requires an object reader",
+          });
+          return;
+        }
+        const outcome = await reparse(
+          storedInputFrom(crawled, { sourceDocumentId: null }),
+        );
+        if (behavior.kind === "rejected") {
           expect(outcome).toMatchObject({
             type: "rejected",
-            rejection: exception.rejection,
+            rejection: behavior.rejection,
           });
-        } else if (exception.kind === "parses-without-id") {
+        } else if (behavior.kind === "parses-without-id") {
           expect(outcome.type).toBe("parsed");
           expect(
             outcome.type === "parsed" ? outcome.result.sourceDocumentId : null,
@@ -453,6 +590,10 @@ describe("every adapter whose stored fields name its document id declares adopti
         return;
       }
 
+      // `declares-adoption`: verify enveloped (or primary) form and plain form.
+      const outcome = await reparse(
+        storedInputFrom(crawled, { sourceDocumentId: null }),
+      );
       expect(outcome).toMatchObject({
         type: "parsed",
         adoptedSourceDocumentId: documentId,
@@ -460,33 +601,88 @@ describe("every adapter whose stored fields name its document id declares adopti
       });
 
       const otherId = alternateIdOfSameShape(documentId);
-      const contradicting = await adapter.reparseStoredRaw(
-        storedInputFrom(crawled, {
-          sourceDocumentId: otherId,
-        }),
-      );
-      expect(contradicting).toMatchObject({
+      expect(
+        await reparse(storedInputFrom(crawled, { sourceDocumentId: otherId })),
+      ).toMatchObject({
         type: "rejected",
         rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
       });
 
+      const contradictedSourceUrl =
+        crawled.sourceUrl?.replace(documentId, () => otherId) ?? null;
       if (
-        crawled.sourceRawContentType !==
-        "application/vnd.stella.case-law-raw+json"
+        contradictedSourceUrl !== null &&
+        contradictedSourceUrl !== crawled.sourceUrl
       ) {
-        const missingEverywhere = await adapter.reparseStoredRaw(
-          storedInputFrom(crawled, {
-            sourceDocumentId: null,
-            sourceUrl: null,
-            documentUrl: null,
-            metadata: {},
-          }),
-        );
-        expect(missingEverywhere).toMatchObject({
+        expect(
+          await reparse(
+            storedInputFrom(crawled, {
+              sourceDocumentId: null,
+              sourceUrl: contradictedSourceUrl,
+            }),
+          ),
+        ).toMatchObject({
           type: "rejected",
-          rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
         });
       }
+
+      // Exercise the non-enveloped plain form (including "no id anywhere").
+      const plainInput =
+        crawled.sourceRawContentType === SOURCE_RAW_ENVELOPE_CONTENT_TYPE
+          ? (() => {
+              const parts = decodeSourceRawEnvelope(crawled.sourceRaw);
+              if (
+                parts?.["detail"] === undefined ||
+                parts["print"] === undefined
+              ) {
+                throw new TypeError(
+                  `Expected detail and print parts in ${adapter.key} envelope`,
+                );
+              }
+              return storedInputFrom(crawled, {
+                raw: new TextEncoder().encode(
+                  JSON.stringify({
+                    webHtml: parts["detail"],
+                    printHtml: parts["print"],
+                  }),
+                ),
+                contentType: "text/html",
+              });
+            })()
+          : storedInputFrom(crawled);
+
+      expect(
+        await reparse({ ...plainInput, sourceDocumentId: null }),
+      ).toMatchObject({
+        type: "parsed",
+        adoptedSourceDocumentId: documentId,
+        result: { sourceDocumentId: documentId },
+      });
+
+      expect(
+        await reparse({
+          ...plainInput,
+          sourceDocumentId: null,
+          sourceUrl: contradictedSourceUrl,
+        }),
+      ).toMatchObject({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      });
+
+      expect(
+        await reparse({
+          ...plainInput,
+          sourceDocumentId: null,
+          sourceUrl: null,
+          documentUrl: null,
+          metadata: {},
+        }),
+      ).toMatchObject({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      });
     });
   }
 });

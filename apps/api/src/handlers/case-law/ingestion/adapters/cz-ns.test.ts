@@ -772,10 +772,15 @@ describe("a row the court lists without its stored identity is recaptured by doc
       metadata: {},
     });
 
+    const expectedId = decision.sourceDocumentId ?? "";
     expect(replayed).toEqual({
       type: "parsed",
       result: decision,
-      adoptedSourceDocumentId: decision.sourceDocumentId,
+      adoptedSourceDocumentId: expectedId,
+      adoptedSourceDocumentIdSpellings: [
+        expectedId.toUpperCase(),
+        expectedId.toLowerCase(),
+      ],
     });
   });
 
@@ -817,6 +822,10 @@ describe("a row the court lists without its stored identity is recaptured by doc
     expect(fromUrl).toEqual({
       ...fromColumn,
       adoptedSourceDocumentId: LISTED_ROW.unid,
+      adoptedSourceDocumentIdSpellings: [
+        LISTED_ROW.unid.toUpperCase(),
+        LISTED_ROW.unid.toLowerCase(),
+      ],
     });
   });
 
@@ -850,6 +859,27 @@ describe("a row the court lists without its stored identity is recaptured by doc
           documentUrl: otherUrl,
         }),
       ),
+    ).toMatchObject({
+      type: "rejected",
+      rejection: "identity-mismatch",
+    });
+
+    // Enveloped null-id row whose URL names another document is also refused.
+    expect(
+      await czNsAdapter.reparseStoredRaw?.({
+        raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
+        contentType: decision.sourceRawContentType ?? null,
+        caseNumber: decision.caseNumber,
+        sourceDocumentId: null,
+        language: decision.language,
+        court: decision.court,
+        ecli: decision.ecli ?? null,
+        decisionDate: decision.decisionDate ?? null,
+        decisionType: decision.decisionType ?? null,
+        sourceUrl: otherUrl,
+        documentUrl: decision.documentUrl ?? null,
+        metadata: {},
+      }),
     ).toMatchObject({
       type: "rejected",
       rejection: "identity-mismatch",

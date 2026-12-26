@@ -155,6 +155,7 @@ export type StoredIdentityConflictResult = {
   inserted: false;
   sourceDocumentId: string;
   ownerDecisionId?: SafeId<"caseLawDecision">;
+  retired?: boolean;
 };
 
 /**

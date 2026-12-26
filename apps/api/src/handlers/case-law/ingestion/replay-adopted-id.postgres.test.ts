@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -12,12 +12,17 @@ import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-type
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
 } from "@/api/db/schema";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
-import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  processRecoveredDecision,
+  processStoredDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -30,7 +35,10 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  openGatedTestDatabase,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 
@@ -91,10 +99,7 @@ if (!databaseUrl || !enabled) {
 
     afterEach(async () => {
       fake.stop();
-      for (const id of createdSourceIds) {
-        await db.delete(caseLawSources).where(eq(caseLawSources.id, id));
-      }
-      createdSourceIds.length = 0;
+      await deleteCreatedSources();
     });
 
     cleanUp(async () => {
@@ -103,6 +108,25 @@ if (!databaseUrl || !enabled) {
       }
       createdSourceIds.length = 0;
     });
+
+    const deleteCreatedSources = async () => {
+      for (const id of createdSourceIds) {
+        const rows = await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, id));
+        for (const row of rows) {
+          await db
+            .delete(caseLawDecisionAliases)
+            .where(eq(caseLawDecisionAliases.retiredDecisionId, row.id));
+          await db
+            .delete(caseLawDecisionAliases)
+            .where(eq(caseLawDecisionAliases.canonicalDecisionId, row.id));
+        }
+        await db.delete(caseLawSources).where(eq(caseLawSources.id, id));
+      }
+      createdSourceIds.length = 0;
+    };
 
     const createSource = async () => {
       const sourceId = createSafeId<"caseLawSource">();
@@ -488,6 +512,23 @@ if (!databaseUrl || !enabled) {
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, rowId));
       expect(bound?.sourceDocumentId).toBe(UNID_A);
+
+      // Second replay of the exact same retained bytes (lowercase listing) stays
+      // at a fixed point and keeps the canonical uppercase id.
+      const second = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [rowId],
+        raw: envelope,
+      });
+      expect(second.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+      expect(second.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED]).toBe(1);
+      const [boundAfterSecond] = await db
+        .select({ sourceDocumentId: caseLawDecisions.sourceDocumentId })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, rowId));
+      expect(boundAfterSecond?.sourceDocumentId).toBe(UNID_A);
     });
 
     test("recovery provenance on a null-id row whose id another row holds keeps origin/main contention behavior", async () => {
@@ -550,6 +591,353 @@ if (!databaseUrl || !enabled) {
         inserted: false,
         reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
       });
+    });
+
+    test("lowercase holder is found as conflict when adopting uppercase id (and query uses index)", async () => {
+      const sourceId = await createSource();
+      const holderId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A.toLowerCase(),
+        unidInUrl: UNID_A.toLowerCase(),
+      });
+      const nullRowId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      const holderBefore = await readRowSnapshot(holderId);
+      const nullBefore = await readRowSnapshot(nullRowId);
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: czNsAdapter,
+          write,
+          onlyIds: [nullRowId],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(holderId)).toBe(holderBefore);
+      expect(await readRowSnapshot(nullRowId)).toBe(nullBefore);
+
+      // Verify the IN-list owner queries use the (source_id, source_document_id) indexes.
+      const { decisionsPlan, claimsPlan } = await db.transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        const decisions = await tx.execute(sql`
+          EXPLAIN (FORMAT TEXT)
+          SELECT id FROM case_law_decisions
+          WHERE source_id = ${sourceId}
+            AND source_document_id IS NOT NULL
+            AND source_document_id IN (${UNID_A}, ${UNID_A.toLowerCase()})
+            AND id <> ${nullRowId}
+          LIMIT 1
+        `);
+        const claims = await tx.execute(sql`
+          EXPLAIN (FORMAT TEXT)
+          SELECT decision_id FROM case_law_decision_source_identities
+          WHERE source_id = ${sourceId}
+            AND source_document_id IN (${UNID_A}, ${UNID_A.toLowerCase()})
+          LIMIT 1
+        `);
+        return {
+          decisionsPlan: JSON.stringify(decisions),
+          claimsPlan: JSON.stringify(claims),
+        };
+      });
+      expect(decisionsPlan).toContain("case_law_decisions_source_document_idx");
+      expect(claimsPlan).toContain("Index");
+    });
+
+    test("claim held by a decision with null or other id, and claim through an alias, both refuse preview and write", async () => {
+      const sourceId = await createSource();
+      const claimerNullId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_C,
+      });
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_A,
+        decisionId: claimerNullId,
+      });
+      const targetA = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      const targetABefore = await readRowSnapshot(targetA);
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: czNsAdapter,
+          write,
+          onlyIds: [targetA],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(targetA)).toBe(targetABefore);
+
+      // Claim pointing at a retired twin aliased to a canonical decision.
+      const canonicalId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_C,
+        unidInUrl: UNID_C,
+      });
+      const retiredHolderId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_C,
+      });
+      await db.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: retiredHolderId,
+        canonicalDecisionId: canonicalId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+      });
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_B,
+        decisionId: retiredHolderId,
+      });
+      const targetB = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_B,
+      });
+      const targetBBefore = await readRowSnapshot(targetB);
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: czNsAdapter,
+          write,
+          onlyIds: [targetB],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(targetB)).toBe(targetBBefore);
+    });
+
+    test("retired null-id stored row is refused on preview and write with nothing bound or claimed", async () => {
+      const sourceId = await createSource();
+      const canonicalId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_C,
+        unidInUrl: UNID_C,
+      });
+      const retiredNullId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      await db.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: retiredNullId,
+        canonicalDecisionId: canonicalId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+      });
+      const retiredBefore = await readRowSnapshot(retiredNullId);
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: czNsAdapter,
+          write,
+          onlyIds: [retiredNullId],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(retiredNullId)).toBe(retiredBefore);
+
+      const claims = await db
+        .select({
+          sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+        })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+      expect(claims).toEqual([]);
+    });
+
+    test("raw key changed between read and bind on a second connection leaves nothing bound and no claim", async () => {
+      const sourceId = await createSource();
+      const rowId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      const originalRawKey = `case-law/raw/${sourceId}/legacy/${rowId}`;
+      const reparsed = await czNsAdapter.reparseStoredRaw?.({
+        raw: LEGACY_RAW,
+        contentType: "text/html",
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        language: "cs",
+        court: "Nejvyšší soud",
+        ecli: null,
+        decisionDate: null,
+        decisionType: null,
+        sourceUrl: urlFor(UNID_A),
+        documentUrl: urlFor(UNID_A),
+        metadata: {},
+      });
+      if (reparsed?.type !== "parsed") {
+        throw new TypeError("Expected cz-ns reparseStoredRaw to parse");
+      }
+
+      // Second connection updates source_raw_s3_key before stored replay binds.
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const other = openClient().db;
+        await other
+          .update(caseLawDecisions)
+          .set({
+            sourceRawS3Key: `case-law/raw/${sourceId}/legacy/${rowId}-v2`,
+          })
+          .where(eq(caseLawDecisions.id, rowId));
+      });
+
+      const outcome = await processStoredDecision({
+        sourceId,
+        scopedDb,
+        decisionId: rowId,
+        sourceRawS3Key: originalRawKey,
+        adoptedSourceDocumentIdSpellings:
+          reparsed.adoptedSourceDocumentIdSpellings,
+        input: reparsed.result,
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+        observationOrder: 10n,
+      });
+      expect(outcome.isOk()).toBe(true);
+      expect(outcome.unwrap()).toEqual({
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+      });
+
+      const [afterRow] = await db
+        .select({
+          sourceDocumentId: caseLawDecisions.sourceDocumentId,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, rowId));
+      expect(afterRow?.sourceDocumentId).toBeNull();
+      expect(afterRow?.sourceRawS3Key).toBe(
+        `case-law/raw/${sourceId}/legacy/${rowId}-v2`,
+      );
+
+      const claims = await db
+        .select({
+          sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+        })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+      expect(claims).toEqual([]);
+    });
+
+    test("alias candidate held by another row is refused on preview and write", async () => {
+      const sourceId = await createSource();
+      await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_B,
+        unidInUrl: UNID_B,
+      });
+      const nullRowId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      const nullBefore = await readRowSnapshot(nullRowId);
+
+      const aliasAdapter = stubCzNsAdapter(async (stored) => {
+        const parsed = await czNsAdapter.reparseStoredRaw?.(stored);
+        if (parsed?.type !== "parsed") {
+          throw new TypeError("Expected cz-ns reparseStoredRaw to parse");
+        }
+        return {
+          ...parsed,
+          result: {
+            ...parsed.result,
+            sourceDocumentIdAliases: [UNID_B],
+          },
+        };
+      });
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: aliasAdapter,
+          write,
+          onlyIds: [nullRowId],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(nullRowId)).toBe(nullBefore);
+    });
+
+    test("two null-id rows in one batch naming the same id: preview and write both accept the first and reject the second", async () => {
+      const sourceId = await createSource();
+      const firstId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+      const secondId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+
+      const preview = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: false,
+        onlyIds: [firstId, secondId],
+      });
+      expect(preview.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+      expect(preview.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+      expect(
+        preview.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+      ).toBe(1);
+
+      const applied = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [firstId, secondId],
+      });
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+      expect(
+        applied.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+      ).toBe(1);
     });
   });
 }
