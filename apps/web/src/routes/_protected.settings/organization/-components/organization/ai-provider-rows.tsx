@@ -24,13 +24,17 @@ import {
 } from "@stll/ui/select";
 
 import {
+  asksForKey,
+  canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
   hasProviderCredentialChanges,
   isProviderValue,
   isStoredProviderDraft,
+  needsKeyRetyped,
   ORGANIZATION_PROVIDER_KEYS,
+  withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
@@ -207,7 +211,7 @@ function AIProviderRow({
   const [removalState, setRemovalState] = useState<"idle" | "confirming">(
     "idle",
   );
-  const editable = draft.replacingKey || !draft.apiKeyMasked;
+  const editable = asksForKey(draft);
   const workspaceDraft = draft.provider === "anthropic" ? draft : null;
   const workspaceNeeded =
     workspaceDraft !== null &&
@@ -250,6 +254,7 @@ function AIProviderRow({
         <div className="min-w-36 flex-1">
           {editable ? (
             <SecretInput
+              aria-invalid={needsKeyRetyped(draft)}
               aria-label={t("apiKey")}
               autoComplete="off"
               disabled={disabled}
@@ -260,6 +265,7 @@ function AIProviderRow({
                   ...draft,
                   apiKey: event.target.value,
                   replacingKey: true,
+                  keyEntry: undefined,
                 })
               }
             />
@@ -281,6 +287,18 @@ function AIProviderRow({
             }
           >
             {t("replaceKey")}
+          </Button>
+        )}
+        {canKeepSavedKey(draft) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            disabledReason={common("saving")}
+            onClick={() => onChange(withSavedKey(draft))}
+          >
+            {common("cancel")}
           </Button>
         )}
         <Button

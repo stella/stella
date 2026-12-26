@@ -12,15 +12,27 @@ const rootDbTransactionMock = mock(
   async (
     runTransaction: (tx: {
       execute: typeof rootDbExecuteMock;
+      select: typeof rootDbSelectMock;
     }) => Promise<unknown>,
-  ) => await runTransaction({ execute: rootDbExecuteMock }),
+  ) =>
+    await runTransaction({
+      execute: rootDbExecuteMock,
+      select: rootDbSelectMock,
+    }),
 );
 const rootDbLimitMock = mock(
   async (): Promise<Record<string, unknown>[]> =>
     await Promise.resolve([{ searchableText: "Document content" }]),
 );
-const rootDbWhereMock = mock(() => ({ limit: rootDbLimitMock }));
-const rootDbFromMock = mock(() => ({ where: rootDbWhereMock }));
+const rootDbWhereMock = mock(() => ({
+  for: rootDbLimitMock,
+  limit: rootDbLimitMock,
+}));
+const rootDbLeftJoinMock = mock(() => ({ where: rootDbWhereMock }));
+const rootDbFromMock = mock(() => ({
+  leftJoin: rootDbLeftJoinMock,
+  where: rootDbWhereMock,
+}));
 const rootDbSelectMock = mock(() => ({ from: rootDbFromMock }));
 const rootDbCaseLawDecisionFindFirstMock = mock(
   async () => await Promise.resolve(null),
@@ -57,15 +69,26 @@ export const clearRootDbMocks = () => {
     async (
       runTransaction: (tx: {
         execute: typeof rootDbExecuteMock;
+        select: typeof rootDbSelectMock;
       }) => Promise<unknown>,
-    ) => await runTransaction({ execute: rootDbExecuteMock }),
+    ) =>
+      await runTransaction({
+        execute: rootDbExecuteMock,
+        select: rootDbSelectMock,
+      }),
   );
   rootDbSelectMock.mockClear();
   rootDbSelectMock.mockImplementation(() => ({ from: rootDbFromMock }));
   rootDbFromMock.mockClear();
-  rootDbFromMock.mockImplementation(() => ({ where: rootDbWhereMock }));
+  rootDbFromMock.mockImplementation(() => ({
+    leftJoin: rootDbLeftJoinMock,
+    where: rootDbWhereMock,
+  }));
   rootDbWhereMock.mockClear();
-  rootDbWhereMock.mockImplementation(() => ({ limit: rootDbLimitMock }));
+  rootDbWhereMock.mockImplementation(() => ({
+    for: rootDbLimitMock,
+    limit: rootDbLimitMock,
+  }));
   rootDbLimitMock.mockClear();
   rootDbLimitMock.mockImplementation(
     async (): Promise<Record<string, unknown>[]> =>

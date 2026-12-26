@@ -15357,14 +15357,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/time-entries/delete-by-id.test.ts": {
-      "peakMb": 336,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/time-entries/export.integration.test.ts": {
       "peakMb": 1491,
       "baselineMb": 223,
@@ -15507,14 +15499,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/handlers/time-entries/update-by-id.test.ts": {
-      "peakMb": 339,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/handlers/time-timers/timers.integration.test.ts": {

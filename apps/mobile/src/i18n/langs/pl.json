@@ -316,6 +316,7 @@
       "edit": "Edytuj",
       "held": {
         "computer-away": "Oczekiwanie na Twój komputer: wiadomości z kolejki zostaną wysłane, gdy się połączy.",
+        "computer_away_expired": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wznów kolejkę, aby spróbować ponownie.",
         "member": "Kolejka wstrzymana.",
         "send-refused": "Kolejka wstrzymana: nie udało się wysłać pierwszej wiadomości. Edytuj ją lub usuń, a potem wznów.",
         "turn-failed": "Kolejka wstrzymana: ostatnia odpowiedź nie powiodła się. Wznów, aby wysłać następną wiadomość.",
@@ -326,6 +327,7 @@
       "moveUp": "Przesuń w górę",
       "noLongerQueued": "Tej wiadomości nie ma już w kolejce.",
       "notSent": "Nie udało się wysłać",
+      "notSentComputerAway": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wybierz „Wyślij teraz”, aby spróbować ponownie.",
       "notice": "W kolejce: zostanie wysłana po zakończeniu bieżącej odpowiedzi",
       "pause": "Wstrzymaj kolejkę",
       "prompt": "Wyślij, gdy agent skończy",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Wpisz tutaj wiadomość",
       "description": "Wybierz, co każda osoba może robić: czytać czat albo współpracować w nim i pisać wiadomości we własnym imieniu. Tylko Ty możesz zmieniać jego ustawienia i udostępniać go dalej.",
       "everyoneInMatter": "Wszyscy w tej sprawie",
-      "formerMember": "Były członek",
       "leave": "Opuść",
       "leaveDescription": "Nie zobaczysz już tego czatu, dopóki ktoś znów Ci go nie udostępni.",
       "leaveFailed": "Nie udało się opuścić czatu. Spróbuj ponownie.",
@@ -593,7 +594,9 @@
     "uploadFailed": "Przetwarzanie pliku nie powiodło się"
   },
   "common": {
-    "previewTruncated": "Pełny tekst nie jest dostępny w tym podglądzie."
+    "formerMember": "Były członek",
+    "previewTruncated": "Pełny tekst nie jest dostępny w tym podglądzie.",
+    "save": "Zapisz"
   },
   "devicePrivacy": {
     "appLock": "Blokuj biometrią lub kodem",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "Nie udało się utworzyć pliku PDF. Spróbuj ponownie.",
     "removePage": "Usuń stronę {number}",
     "rotatePage": "Obróć stronę {number}",
-    "save": "Zapisz",
     "saveTitle": "Zapisz w sprawie",
     "share": "Udostępnij",
     "shareFailed": "Nie udało się udostępnić pliku PDF. Spróbuj ponownie.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "Nie udało się przypisać zadania. Spróbuj ponownie.",
     "assignedTo": "Przypisano do",
     "cancel": "Anuluj",
+    "comments": {
+      "add": "Dodaj komentarz…",
+      "cannotBeUndone": "Tej operacji nie można cofnąć.",
+      "comment": "Komentarz",
+      "delete": "Usuń komentarz",
+      "deleteFailed": "Komentarz nie został usunięty. Spróbuj ponownie.",
+      "deleteTitle": "Usunąć ten komentarz?",
+      "edit": "Edytuj komentarz",
+      "edited": "Edytowano",
+      "loadFailed": "Nie wczytano komentarzy.",
+      "noPerson": "Nie ma nikogo o tym imieniu i nazwisku",
+      "peopleFailed": "Nie wczytano listy osób.",
+      "saveFailed": "Komentarz nie został zapisany. Tekst nadal tu jest. Spróbuj ponownie.",
+      "title": "Komentarze"
+    },
     "delete": "Usuń zadanie",
     "deleteMessage": "Czy na pewno chcesz usunąć „{name}”? Tej operacji nie można cofnąć.",
     "deleteTitle": "Usunąć zadanie?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Sprawa",
     "newTimer": "Nowy licznik",
     "retry": "Spróbuj ponownie",
-    "save": "Zapisz",
     "start": "Uruchom",
     "startFailed": "Nie udało się uruchomić licznika. Spróbuj ponownie.",
     "startTimer": "Uruchom licznik",

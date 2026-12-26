@@ -661,6 +661,8 @@
     "writeOff": "Nurašyti"
   },
   "contacts": {
+    "addDetails": "Pridėti duomenų",
+    "addNote": "Pridėti pastabą",
     "alsoPartyIn": "Taip pat dalyvauja kaip šalis {count, plural, one {# kitoje byloje} few {# kitose bylose} other {# kitų bylų} many {# kitų bylų}}",
     "attorneys": {
       "none": "Nepriskirtas",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Pridėti banko sąskaitą",
       "noBillingData": "Atsiskaitymo duomenų nėra.",
+      "ratePerHour": "{amount} per valandą",
       "removeBankAccount": "Pašalinti banko sąskaitą",
       "selectCurrencyForRate": "Norėdami nustatyti valandinį įkainį, pasirinkite valiutą.",
       "title": "Atsiskaitymo duomenys"
@@ -686,13 +689,10 @@
       "addresses": "Adresai",
       "alreadyExists": "Šis kontaktinis būdas jau yra.",
       "dataBoxPlaceholder": "Duomenų dėžutės ID",
-      "dataBoxes": "Duomenų dėžutės",
       "emailPlaceholder": "vardas@example.com",
-      "emails": "El. paštai",
       "invalidDataBox": "Duomenų dėžutės ID turi būti 7 raidės arba skaitmenys.",
       "invalidEmail": "Įveskite galiojantį el. pašto adresą.",
       "phonePlaceholder": "+370…",
-      "phones": "Telefonai",
       "title": "Komunikacija"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Sukurti \"{name}\" kaip asmenį",
     "customFields": {
       "addField": "Pridėti lauką",
-      "empty": "Pasirinktinių laukų dar nėra.",
       "label": "Lauko pavadinimas",
       "labelPlaceholder": "Lauko pavadinimas",
       "labelRequired": "Lauko pavadinimas privalomas.",
@@ -802,7 +801,6 @@
         "semicolon": "Atskirta kabliataškiais",
         "tab": "Atskirta tabuliacija"
       },
-      "description": "Susiekite stulpelius su „stella“ laukais, peržiūrėkite kiekvieną eilutę ir importuokite visus tinkamus kontaktus.",
       "dropFile": "Nuvilkite kontaktų failą čia",
       "fields": {
         "address_line_1": "Adreso 1 eilutė",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Įveskite tinkamą gimimo datą.",
     "invalidNationalityCodes": "Įveskite galiojančius pilietybės kodus.",
-    "mattersAsClient": "Bylos kaip klientas",
     "newContact": "Naujas klientas",
+    "noActiveMatters": "Aktyvių bylų nėra",
     "noContactsFound": "Klientų nerasta",
-    "noMattersAsClient": "Šis kontaktas nėra klientas jokioje byloje.",
     "personalDetails": "Asmens duomenys",
     "phoneTypes": {
       "fax": "Faksas",

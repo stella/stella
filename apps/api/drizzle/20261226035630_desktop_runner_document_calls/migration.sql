@@ -23,7 +23,7 @@ CREATE TABLE "desktop_runner_document_calls" (
   "claimed_at" timestamptz,
   "settled_at" timestamptz,
   CONSTRAINT "desktop_runner_document_calls_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "desktop_runner_document_calls_run_id_desktop_runner_runs_run_id_fk" FOREIGN KEY ("run_id") REFERENCES "desktop_runner_runs"("run_id") ON DELETE cascade,
+  CONSTRAINT "desktop_runner_document_calls_run_fk" FOREIGN KEY ("run_id") REFERENCES "desktop_runner_runs"("run_id") ON DELETE cascade,
   CONSTRAINT "desktop_runner_document_calls_hash_check" CHECK ("arguments_hash" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "desktop_runner_document_calls_state_check" CHECK ("state" IN ('open','claimed','answered','closed')),
   CONSTRAINT "desktop_runner_document_calls_decline_check" CHECK ("decline_reason" IN ('other_document','other_version','view_only')),

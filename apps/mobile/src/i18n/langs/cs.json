@@ -316,6 +316,7 @@
       "edit": "Upravit",
       "held": {
         "computer-away": "Čeká se na váš počítač: zprávy ve frontě se odešlou, jakmile se připojí.",
+        "computer_away_expired": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávy odeslat, zvolte Pokračovat v odesílání.",
         "member": "Fronta je pozastavená.",
         "send-refused": "Fronta je pozastavená: první zprávu se nepodařilo odeslat. Upravte ji nebo odeberte a pak pokračujte.",
         "turn-failed": "Fronta je pozastavená: poslední odpověď selhala. Pokračováním odešlete další zprávu.",
@@ -326,13 +327,14 @@
       "moveUp": "Posunout nahoru",
       "noLongerQueued": "Tato zpráva už ve frontě není.",
       "notSent": "Nepodařilo se odeslat",
+      "notSentComputerAway": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávu odeslat, zvolte Odeslat hned.",
       "notice": "Zařazeno: odešle se po dokončení aktuální odpovědi",
       "pause": "Pozastavit frontu",
       "prompt": "Odeslat, až agent skončí",
       "remove": "Zrušit zařazenou zprávu",
       "replaceDescription": "Chat čeká na vaši odpověď. Odesláním této zprávy teď zrušíte otázku nebo schválení, na které čeká.",
       "replaceTitle": "Odeslat tuto zprávu hned?",
-      "resume": "Obnovit frontu",
+      "resume": "Pokračovat v odesílání",
       "sendNow": "Odeslat hned"
     },
     "reasoning": "Uvažování",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Napište sem zprávu",
       "description": "Vyberte, co může každý dělat: číst chat, nebo v něm spolupracovat a psát zprávy pod svým jménem. Měnit jeho nastavení a sdílet ho dál můžete jen vy.",
       "everyoneInMatter": "Všichni v tomto spisu",
-      "formerMember": "Bývalý člen",
       "leave": "Opustit",
       "leaveDescription": "Tento chat už neuvidíte, dokud vám ho někdo znovu nenasdílí.",
       "leaveFailed": "Chat se nepodařilo opustit. Zkuste to znovu.",
@@ -593,7 +594,9 @@
     "uploadFailed": "Zpracování souboru selhalo"
   },
   "common": {
-    "previewTruncated": "Úplný text není v tomto náhledu dostupný."
+    "formerMember": "Bývalý člen",
+    "previewTruncated": "Úplný text není v tomto náhledu dostupný.",
+    "save": "Uložit"
   },
   "devicePrivacy": {
     "appLock": "Zamykat biometrií nebo kódem",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "PDF se nepodařilo vytvořit. Zkuste to znovu.",
     "removePage": "Odebrat stranu {number}",
     "rotatePage": "Otočit stranu {number}",
-    "save": "Uložit",
     "saveTitle": "Uložit do spisu",
     "share": "Sdílet",
     "shareFailed": "PDF se nepodařilo sdílet. Zkuste to znovu.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "Úkol se nepodařilo přidělit. Zkuste to znovu.",
     "assignedTo": "Řešitel",
     "cancel": "Zrušit",
+    "comments": {
+      "add": "Přidat komentář…",
+      "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
+      "comment": "Komentář",
+      "delete": "Smazat komentář",
+      "deleteFailed": "Komentář se nesmazal. Zkuste to znovu.",
+      "deleteTitle": "Smazat tento komentář?",
+      "edit": "Upravit komentář",
+      "edited": "Upraveno",
+      "loadFailed": "Komentáře se nenačetly.",
+      "noPerson": "Nikdo takového jména",
+      "peopleFailed": "Seznam lidí se nenačetl.",
+      "saveFailed": "Komentář se neuložil. Text tu zůstal, zkuste to znovu.",
+      "title": "Komentáře"
+    },
     "delete": "Smazat úkol",
     "deleteMessage": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deleteTitle": "Smazat úkol?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Spis",
     "newTimer": "Nový časovač",
     "retry": "Zkusit znovu",
-    "save": "Uložit",
     "start": "Spustit",
     "startFailed": "Časovač se nepodařilo spustit. Zkuste to znovu.",
     "startTimer": "Spustit časovač",

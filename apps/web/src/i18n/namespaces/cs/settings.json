@@ -179,6 +179,7 @@
       "azureModelNotEnabled": "Zkontrolujte, zda nasazení modelu existuje ve vybraném prostředku a oblasti Azure a zda k němu má tento klíč přístup.",
       "baseUrl": "Základní URL",
       "bedrockModelNotEnabled": "Zkontrolujte dostupnost modelu ve vybrané oblasti AWS, přístup k modelu a oprávnění IAM. Povolte model nebo vyberte dostupný model a zkuste to znovu.",
+      "changedMeanwhile": "Nastavení AI se mezitím změnilo. Zkontrolujte ho a znovu uložte.",
       "chooseModelsSubtitle": "Pro každou roli zvolte model. Ceny se aktualizují vpravo.",
       "chooseModelsTitle": "Vyberte modely",
       "configure": "Konfigurovat",

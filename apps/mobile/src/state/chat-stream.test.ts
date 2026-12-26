@@ -2150,3 +2150,45 @@ test("stream and cancel requests propagate an unavailable session", async () => 
   );
   expect(requests).toBe(0);
 });
+
+test("a 202 queued send response finishes cleanly with queued true", async () => {
+  const events: unknown[] = [];
+  const turns: string[] = [];
+  const fetch: StreamFetch = async () =>
+    Response.json(
+      {
+        queued: true,
+        item: { id: MESSAGE_ID, position: 1 },
+        hold: { reason: "computer-away" },
+      },
+      { status: 202 },
+    );
+  const sent = await sendChatMessage({
+    anonymized: false,
+    commands: createChatCommandLedger({
+      digest: async (content) => content,
+    }),
+    fetch,
+    files: [],
+    matterId: undefined,
+    newMessageId: MESSAGE_ID,
+    onEvent: (event) => {
+      events.push(event);
+    },
+    onMessageId: () => {},
+    onTurn: (turnId) => {
+      turns.push(turnId);
+    },
+    runId: "run-1",
+    signal: new AbortController().signal,
+    source: sourceFor(),
+    text: "Run later",
+    threadId: THREAD_ID,
+  });
+  expect(sent.isOk()).toBe(true);
+  if (sent.isOk()) {
+    expect(sent.value).toEqual({ lastEventId: undefined, queued: true });
+  }
+  expect(events).toEqual([]);
+  expect(turns).toEqual([]);
+});

@@ -1,3 +1,8 @@
+import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS,
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS,
+} from "@stll/api-contract/chat-local-run-document-call";
+
 import type { McpToolName } from "@/api/mcp/static-tool-names";
 
 /**
@@ -55,6 +60,12 @@ const SEARCH_LEGISLATION_RESPONSE_DEADLINE_MS = 20_000;
  */
 const COMPAT_SEARCH_BUDGET_MS = 25_000;
 
+/** The two waits for the page, and room for the reads and writes around them. */
+const SUGGEST_CHANGES_BUDGET_MS =
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS +
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS +
+  5000;
+
 /**
  * The tools whose work is long by design. Every other key gets the default,
  * so the record below is total over exactly these: a name missing from
@@ -82,6 +93,7 @@ type LongByDesignTool = Extract<
   | "reformat_into_template_download"
   | "compare_documents"
   | "compare_documents_download"
+  | "suggest_changes"
 >;
 
 export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
@@ -181,6 +193,11 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     budgetMs: 600_000,
     reason:
       "Runs the document comparison synchronously; the HTTP route and CLI leaf grant it the same ten minutes.",
+  },
+  suggest_changes: {
+    budgetMs: SUGGEST_CHANGES_BUDGET_MS,
+    reason:
+      "Waits for the page that shows the document to take the change, then for its answer, each bounded on its own.",
   },
 } as const satisfies Record<LongByDesignTool, McpToolLatencyOverride>;
 

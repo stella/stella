@@ -68,7 +68,10 @@ describe("buildChatSlashItems", () => {
       unavailableSkillIds: NONE_UNAVAILABLE,
       shortcuts: [],
       skillPages: [],
-      reservedCommands: { hasPersistedThread: true },
+      reservedCommands: {
+        hasSentMessages: true,
+        hasSentOrQueuedMessages: true,
+      },
     });
 
     expect(withoutReserved).toEqual([]);
@@ -108,7 +111,10 @@ describe("buildChatSlashItems", () => {
       unavailableSkillIds: NONE_UNAVAILABLE,
       shortcuts: [],
       skillPages: [],
-      reservedCommands: { hasPersistedThread: false },
+      reservedCommands: {
+        hasSentMessages: false,
+        hasSentOrQueuedMessages: false,
+      },
     });
 
     expect(

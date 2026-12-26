@@ -909,11 +909,11 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-30T00:00:00.000Z",
+    checkedAt: "2026-12-26T00:00:00.000Z",
     dependency: "samlify",
     explanation:
       "https://samlify.js.org/llms.txt and https://raw.githubusercontent.com/tngan/samlify/master/llms.txt return 404. Use the documentation at https://samlify.js.org and the type declarations in the package directly.",
-    expiresAt: "2026-12-30T00:00:00.000Z",
+    expiresAt: "2027-01-25T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

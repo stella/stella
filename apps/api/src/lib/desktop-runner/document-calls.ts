@@ -15,6 +15,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { transitionLifecycle } from "@/api/lib/db/transitions";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
@@ -234,6 +235,12 @@ export const openDocumentCall = async (
   });
 };
 
+/** Opening a call refuses past the cap while it holds the run's row. */
+const allCallsOfRun = <TRow>(read: BoundedReadResult<TRow>): TRow[] =>
+  read.type === "complete"
+    ? read.rows
+    : panic("A run holds more document calls than may be opened");
+
 type ListOpenDocumentCallsOptions = { runId: string; now: Date };
 
 /** The run's calls a page may still claim, oldest first. */
@@ -241,15 +248,17 @@ export const listOpenDocumentCalls = async (
   db: Pick<DesktopRunnerDb, "select">,
   { runId, now }: ListOpenDocumentCallsOptions,
 ): Promise<string[]> => {
-  const open = await db
-    .select({ id: calls.id })
-    .from(calls)
-    .where(
-      and(eq(calls.runId, runId), eq(calls.state, "open"), inClaimTime(now)),
-    )
-    .orderBy(asc(calls.createdAt), asc(calls.id))
-    .limit(MAX_DOCUMENT_CALLS_PER_RUN);
-  return open.map(({ id }) => id);
+  const open = await readBounded(
+    db
+      .select({ id: calls.id })
+      .from(calls)
+      .where(
+        and(eq(calls.runId, runId), eq(calls.state, "open"), inClaimTime(now)),
+      )
+      .orderBy(asc(calls.createdAt), asc(calls.id)),
+    MAX_DOCUMENT_CALLS_PER_RUN,
+  );
+  return allCallsOfRun(open).map(({ id }) => id);
 };
 
 export type PlacedSuggestions = {
@@ -262,21 +271,24 @@ export const readPlacedSuggestions = async (
   db: Pick<DesktopRunnerDb, "select">,
   { owner, runId }: { owner: RunOwner; runId: string },
 ): Promise<PlacedSuggestions> => {
-  const rows = await db
-    .select({
-      threadId: runs.chatThreadId,
-      suggestionIds: calls.suggestionIds,
-    })
-    .from(calls)
-    .innerJoin(runs, eq(runs.runId, calls.runId))
-    .where(
-      and(
-        eq(calls.runId, runId),
-        eq(runs.userId, owner.userId),
-        eq(runs.organizationId, owner.organizationId),
+  const placed = await readBounded(
+    db
+      .select({
+        threadId: runs.chatThreadId,
+        suggestionIds: calls.suggestionIds,
+      })
+      .from(calls)
+      .innerJoin(runs, eq(runs.runId, calls.runId))
+      .where(
+        and(
+          eq(calls.runId, runId),
+          eq(runs.userId, owner.userId),
+          eq(runs.organizationId, owner.organizationId),
+        ),
       ),
-    )
-    .limit(MAX_DOCUMENT_CALLS_PER_RUN);
+    MAX_DOCUMENT_CALLS_PER_RUN,
+  );
+  const rows = allCallsOfRun(placed);
   const threadId = rows.at(0)?.threadId;
   return {
     threadId:

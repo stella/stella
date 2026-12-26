@@ -50,6 +50,11 @@ const ids = createTestIds();
 const clock = createTestClock();
 const owner: RunOwner = { userId: ids.userA1, organizationId: ids.orgA };
 const colleague: RunOwner = { userId: ids.userA2, organizationId: ids.orgA };
+/** The same member, acting in another organization. */
+const elsewhereOwner: RunOwner = {
+  userId: ids.userA1,
+  organizationId: ids.orgB,
+};
 const desktopId = Bun.randomUUIDv7();
 let testDb: TestDatabase;
 let db: DesktopRunnerDb;
@@ -189,6 +194,46 @@ describe("a run's change to its open document", () => {
     ).toBeNull();
     expect(await readDocumentCall(db, { owner, runId, callId })).toEqual({
       type: "open",
+    });
+  });
+
+  test("neither a colleague nor the member's other organization takes, declines or answers a call", async () => {
+    const { runId, callId, document, page } = await seedCall();
+    const strangers = [colleague, elsewhereOwner];
+    for (const stranger of strangers) {
+      const claim = { ...page, owner: stranger, document, now: now() };
+      expect(await claimDocumentCall(db, claim)).toEqual({ type: "not_found" });
+      expect(
+        await declineDocumentCall(db, {
+          ...page,
+          owner: stranger,
+          reason: "other_version",
+        }),
+      ).toBe(false);
+    }
+    expect(await readDocumentCall(db, { owner, runId, callId })).toEqual({
+      type: "open",
+    });
+
+    const taken = await claimDocumentCall(db, {
+      ...page,
+      document,
+      now: now(),
+    });
+    expect(taken.type).toBe("claimed");
+    for (const stranger of strangers) {
+      expect(
+        await answerDocumentCall(db, {
+          ...page,
+          owner: stranger,
+          result: { ok: true },
+          suggestionIds: [],
+          now: now(),
+        }),
+      ).toEqual({ type: "not_found" });
+    }
+    expect(await readDocumentCall(db, { owner, runId, callId })).toMatchObject({
+      type: "claimed",
     });
   });
 

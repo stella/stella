@@ -617,7 +617,10 @@ export function ChatIndexPage() {
             variant="large"
             mcpOrganizationId={activeOrganizationId}
             models={composerModels.models}
-            reservedCommands={{ hasPersistedThread: false }}
+            reservedCommands={{
+              hasSentMessages: false,
+              hasSentOrQueuedMessages: false,
+            }}
             skillChat={{
               contextMatterIds,
               document: null,

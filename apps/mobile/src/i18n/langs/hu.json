@@ -316,6 +316,7 @@
       "edit": "Szerkesztés",
       "held": {
         "computer-away": "Várakozás a számítógépére: a sorban álló üzenetek elmennek, amint csatlakozik.",
+        "computer_away_expired": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Folytassa a sort az újrapróbálkozáshoz.",
         "member": "A sor szüneteltetve.",
         "send-refused": "A sor szüneteltetve: az első üzenetet nem sikerült elküldeni. Szerkessze vagy távolítsa el, majd folytassa.",
         "turn-failed": "A sor szüneteltetve: az utolsó válasz sikertelen volt. Folytassa a következő üzenet elküldéséhez.",
@@ -326,6 +327,7 @@
       "moveUp": "Mozgatás fel",
       "noLongerQueued": "Ez az üzenet már nincs a sorban.",
       "notSent": "Nem sikerült elküldeni",
+      "notSentComputerAway": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Az újrapróbálkozáshoz válassza a „Küldés most” lehetőséget.",
       "notice": "Sorba állítva – a jelenlegi válasz befejeztével küldjük el",
       "pause": "Sor szüneteltetése",
       "prompt": "Küldés, amikor az ügynök végzett",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Írja ide az üzenetét",
       "description": "Válassza ki, mit tehet az egyes személyek: olvashatják a csevegést, vagy együtt dolgozhatnak benne, és a saját nevükben küldhetnek üzenetet. A beállításait módosítani és továbbosztani csak Ön tudja.",
       "everyoneInMatter": "Mindenki ebben az ügyben",
-      "formerMember": "Korábbi tag",
       "leave": "Kilépés",
       "leaveDescription": "Ezt a csevegést többé nem látja, amíg újra meg nem osztják Önnel.",
       "leaveFailed": "Nem sikerült kilépni a csevegésből. Próbálja újra.",
@@ -593,7 +594,9 @@
     "uploadFailed": "A fájl feldolgozása sikertelen"
   },
   "common": {
-    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben."
+    "formerMember": "Korábbi tag",
+    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben.",
+    "save": "Mentés"
   },
   "devicePrivacy": {
     "appLock": "Zárolás biometriával vagy kóddal",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "A PDF-et nem sikerült létrehozni. Próbálja újra.",
     "removePage": "{number}. oldal eltávolítása",
     "rotatePage": "{number}. oldal elforgatása",
-    "save": "Mentés",
     "saveTitle": "Mentés ügybe",
     "share": "Megosztás",
     "shareFailed": "A PDF-et nem sikerült megosztani. Próbálja újra.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "A feladatot nem sikerült kiosztani. Próbálja újra.",
     "assignedTo": "Felelős",
     "cancel": "Mégse",
+    "comments": {
+      "add": "Megjegyzés hozzáadása…",
+      "cannotBeUndone": "Ez a művelet nem vonható vissza.",
+      "comment": "Megjegyzés",
+      "delete": "Megjegyzés törlése",
+      "deleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+      "deleteTitle": "Törli ezt a megjegyzést?",
+      "edit": "Megjegyzés szerkesztése",
+      "edited": "Szerkesztve",
+      "loadFailed": "A megjegyzések nem töltődtek be.",
+      "noPerson": "Nincs ilyen nevű személy",
+      "peopleFailed": "A személyek listája nem töltődött be.",
+      "saveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+      "title": "Megjegyzések"
+    },
     "delete": "Feladat törlése",
     "deleteMessage": "Biztosan törölni szeretné a következőt: „{name}”? Ez a művelet nem vonható vissza.",
     "deleteTitle": "Törli a feladatot?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Ügy",
     "newTimer": "Új időzítő",
     "retry": "Újra",
-    "save": "Mentés",
     "start": "Indítás",
     "startFailed": "Az időzítőt nem sikerült elindítani. Próbálja újra.",
     "startTimer": "Időzítő indítása",

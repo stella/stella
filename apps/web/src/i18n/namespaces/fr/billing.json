@@ -661,6 +661,8 @@
     "writeOff": "Abandon de créance"
   },
   "contacts": {
+    "addDetails": "Ajouter des informations",
+    "addNote": "Ajouter une note",
     "alsoPartyIn": "Apparaît également comme partie dans {count, plural, one {# autre dossier} many {# autres dossiers} other {# autres dossiers}}",
     "attorneys": {
       "none": "Non attribué",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Ajouter un compte bancaire",
       "noBillingData": "Aucune donnée de facturation.",
+      "ratePerHour": "{amount} par heure",
       "removeBankAccount": "Supprimer le compte bancaire",
       "selectCurrencyForRate": "Sélectionnez une devise pour définir un taux horaire.",
       "title": "Données de facturation"
@@ -686,13 +689,10 @@
       "addresses": "Adresses",
       "alreadyExists": "Ce moyen de contact existe déjà.",
       "dataBoxPlaceholder": "ID de boîte de données",
-      "dataBoxes": "Boîtes de données",
       "emailPlaceholder": "nom@example.com",
-      "emails": "E-mails",
       "invalidDataBox": "L'ID de boîte de données doit contenir 7 lettres ou chiffres.",
       "invalidEmail": "Saisissez une adresse e-mail valide.",
       "phonePlaceholder": "+33…",
-      "phones": "Téléphones",
       "title": "Communication"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Créer \"{name}\" comme personne",
     "customFields": {
       "addField": "Ajouter un champ",
-      "empty": "Aucun champ personnalisé pour le moment.",
       "label": "Nom du champ",
       "labelPlaceholder": "Nom du champ",
       "labelRequired": "Le nom du champ est obligatoire.",
@@ -802,7 +801,6 @@
         "semicolon": "Séparé par des points-virgules",
         "tab": "Séparé par des tabulations"
       },
-      "description": "Associez les colonnes aux champs stella, vérifiez chaque ligne, puis importez tous les contacts valides.",
       "dropFile": "Déposez votre fichier de contacts ici",
       "fields": {
         "address_line_1": "Ligne d’adresse 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Saisissez une date de naissance valide.",
     "invalidNationalityCodes": "Saisissez des codes de nationalité valides.",
-    "mattersAsClient": "Dossiers en tant que client",
     "newContact": "Nouveau client",
+    "noActiveMatters": "Aucun dossier actif",
     "noContactsFound": "Aucun client trouvé",
-    "noMattersAsClient": "Ce contact n'est client d'aucun dossier.",
     "personalDetails": "Informations personnelles",
     "phoneTypes": {
       "fax": "Fax",

@@ -26,6 +26,7 @@ import * as v from "valibot";
 
 import { MODEL_OVERRIDE_GROUPS } from "@stll/ai-catalog";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 
@@ -324,9 +325,16 @@ export const isRunErrorFrame = ({ type }: StreamFrame): boolean =>
 // Request bodies
 // ---------------------------------------------------------------------------
 
-export const buildSmokeAIConfigBody = (apiKey: string) => {
+export const buildSmokeAIConfigBody = ({
+  apiKey,
+  revision,
+}: {
+  apiKey: string;
+  revision: string;
+}) => {
   const selection = { provider: SMOKE_AI_PROVIDER, modelId: SMOKE_AI_MODEL_ID };
   return {
+    revision,
     providers: [{ provider: SMOKE_AI_PROVIDER, apiKey }],
     overrideModels: Object.fromEntries(
       SMOKE_AI_ROLES.map((role) => [role, selection]),
@@ -815,14 +823,50 @@ export const describeChatSendFailure = (
 
 const isSuccess = (status: number): boolean => status >= 200 && status < 300;
 
+const storedAIConfigSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({ revision: v.string() }),
+);
+
+type AIConfigRevisionRead =
+  { status: "read"; revision: string } | { status: "unread"; detail: string };
+
+const readAIConfigRevision = async (
+  request: SmokeRequest,
+  timeoutMs: number,
+): Promise<AIConfigRevisionRead> => {
+  const response = await request("/v1/organization-settings/ai-config", {
+    timeoutMs,
+  });
+  const text = await response.text();
+  const parsed = isSuccess(response.status)
+    ? v.safeParse(storedAIConfigSchema, text)
+    : null;
+  return parsed?.success === true
+    ? { status: "read", revision: parsed.output.revision }
+    : {
+        status: "unread",
+        detail: `reading the stored AI configuration: ${String(response.status)} ${truncate(text)}`,
+      };
+};
+
 const provisionAIConfig = async (
   request: SmokeRequest,
   apiKey: string,
 ): Promise<SmokeCheck> => {
   const name = "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey;
+  // A save names the configuration it replaces, one an earlier run left too.
+  const stored = await readAIConfigRevision(request, AI_CONFIG_TIMEOUT_MS);
+  if (stored.status === "unread") {
+    return { name, ok: false, detail: stored.detail };
+  }
   const response = await request("/v1/organization-settings/ai-config", {
     method: "POST",
-    body: buildSmokeAIConfigBody(apiKey),
+    body: buildSmokeAIConfigBody({
+      apiKey,
+      revision: stored.revision,
+    }),
     timeoutMs: AI_CONFIG_TIMEOUT_MS,
   });
   if (isSuccess(response.status)) {
@@ -901,16 +945,17 @@ const reloadSettledThread = async (
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** One cleanup request, reported as a check. Both deletes succeed when there
- *  is nothing left to delete. */
+/** One cleanup request, reported as a check. */
 const cleanUp = async (
   request: SmokeRequest,
   name: string,
   path: string,
+  body?: object,
 ): Promise<SmokeCheck> => {
   try {
     const response = await request(path, {
       method: "DELETE",
+      ...(body === undefined ? {} : { body }),
       timeoutMs: CLEANUP_TIMEOUT_MS,
     });
     await cancelBodyQuietly(response.body);
@@ -919,6 +964,32 @@ const cleanUp = async (
       ok: isSuccess(response.status),
       detail: String(response.status),
     };
+  } catch (error) {
+    return {
+      name,
+      ok: false,
+      detail: `request failed: ${describeError(error)}`,
+    };
+  }
+};
+
+/**
+ * Removes the configuration stored now. A removal names what it removes, so
+ * it is read right before; with nothing stored there is nothing to remove.
+ */
+const cleanUpAIConfig = async (request: SmokeRequest): Promise<SmokeCheck> => {
+  const name = `cleanup: ${"DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey}`;
+  try {
+    const stored = await readAIConfigRevision(request, CLEANUP_TIMEOUT_MS);
+    if (stored.status === "unread") {
+      return { name, ok: false, detail: stored.detail };
+    }
+    if (stored.revision === ABSENT_AI_CONFIG_REVISION) {
+      return { name, ok: true, detail: "nothing stored" };
+    }
+    return await cleanUp(request, name, "/v1/organization-settings/ai-config", {
+      revision: stored.revision,
+    });
   } catch (error) {
     return {
       name,
@@ -1080,13 +1151,7 @@ export const runAIChatJourney = async ({
         ),
       );
     }
-    checks.push(
-      await cleanUp(
-        request,
-        `cleanup: ${"DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey}`,
-        "/v1/organization-settings/ai-config",
-      ),
-    );
+    checks.push(await cleanUpAIConfig(request));
   }
   return checks;
 };

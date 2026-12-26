@@ -952,6 +952,7 @@ export function UiPlayground() {
                 </Button>
                 <AuthenticatedUserProvider user={PLAYGROUND_USER}>
                   <AIKeyRequiredDialog
+                    onEdit={() => undefined}
                     onOpenChange={setByokDialogOpen}
                     open={byokDialogOpen}
                   />

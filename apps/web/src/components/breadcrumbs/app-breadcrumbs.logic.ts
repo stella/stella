@@ -1,5 +1,6 @@
 import type {
   RouteBreadcrumb,
+  RouteSearchOrigin,
   RouteSearchView,
 } from "@/routes/-route-presentation";
 
@@ -12,6 +13,7 @@ type BreadcrumbMatch = {
       breadcrumb: RouteBreadcrumb;
       parent?: Extract<RouteBreadcrumb, { type: "label" }>;
       searchView?: RouteSearchView;
+      searchOrigin?: RouteSearchOrigin;
     };
   };
 };
@@ -19,15 +21,50 @@ type BreadcrumbMatch = {
 /** A crumb the trail draws: a route's declared crumb, or its open view. */
 export type DeclaredBreadcrumb =
   | Exclude<RouteBreadcrumb, { type: "inherit" } | { type: "none" }>
-  | { type: "search-view"; view: RouteSearchView["view"] };
+  | { type: "search-view"; view: RouteSearchView["view"] }
+  | { type: "search-origin"; origin: RouteSearchOrigin["origin"] };
 
-/** Whether the match's search holds the param that opens its view. */
-const searchViewOpen = (search: unknown, param: string): boolean =>
+/** The list each origin's records belong to. */
+const ORIGIN_LISTS = {
+  contact: {
+    type: "label",
+    labelKey: "navigation.contacts",
+    to: "/contacts",
+  },
+} as const satisfies Record<RouteSearchOrigin["origin"], DeclaredBreadcrumb>;
+
+/** Whether the match's search holds the param. */
+const searchHolds = (search: unknown, param: string): boolean =>
   typeof search === "object" &&
   search !== null &&
   Reflect.get(search, param) !== undefined;
 
 export const declaredBreadcrumbs = (
+  matches: readonly BreadcrumbMatch[],
+): { decision: DeclaredBreadcrumb; key: string }[] => {
+  // A page opened from a record elsewhere stands under that record: the
+  // crumbs of its own section give way to the record's.
+  const page = matches.at(-1);
+  const searchOrigin = page?.staticData.presentation?.searchOrigin;
+  if (
+    page !== undefined &&
+    searchOrigin !== undefined &&
+    searchHolds(page.search, searchOrigin.param)
+  ) {
+    const { origin } = searchOrigin;
+    return [
+      { decision: ORIGIN_LISTS[origin], key: `${page.routeId}:origin-list` },
+      {
+        decision: { type: "search-origin", origin },
+        key: `${page.routeId}:origin`,
+      },
+      ...sectionBreadcrumbs([page]),
+    ];
+  }
+  return sectionBreadcrumbs(matches);
+};
+
+const sectionBreadcrumbs = (
   matches: readonly BreadcrumbMatch[],
 ): { decision: DeclaredBreadcrumb; key: string }[] =>
   matches.flatMap((match) => {
@@ -41,7 +78,7 @@ export const declaredBreadcrumbs = (
     }
     const searchView = presentation.searchView;
     const openView: DeclaredBreadcrumb | null =
-      searchView !== undefined && searchViewOpen(match.search, searchView.param)
+      searchView !== undefined && searchHolds(match.search, searchView.param)
         ? { type: "search-view", view: searchView.view }
         : null;
     return [

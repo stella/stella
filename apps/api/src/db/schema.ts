@@ -16,6 +16,7 @@ export * from "./schema/service-oauth-clients";
 export * from "./schema/oauth-grant-revocations";
 export * from "./schema/properties";
 export * from "./schema/entities";
+export * from "./schema/comments";
 export * from "./schema/templates";
 export * from "./schema/billing";
 export * from "./schema/billing-drafts";

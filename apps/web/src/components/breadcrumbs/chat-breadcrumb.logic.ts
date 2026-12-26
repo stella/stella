@@ -18,8 +18,15 @@ export const shouldFetchChatThreadTitle = ({
 export type ChatCrumbThread = {
   /** How the reader reaches the chat; unknown until a read says. */
   access: ChatThreadAccess | undefined;
+  /** Whether a message was sent; one that only waits in the queue was not. */
+  hasSentMessages: boolean;
   threadExists: boolean;
   usedAnonymization: boolean;
+};
+
+/** The thread as its read by id answers it: with its newest messages. */
+type ChatCrumbThreadPage = Omit<ChatCrumbThread, "hasSentMessages"> & {
+  messages: readonly unknown[];
 };
 
 type UnsettledView = Exclude<QueryView<unknown, Error>, { type: "items" }>;
@@ -28,7 +35,7 @@ type ChatCrumbReads = {
   /** The thread in the loaded list pages, or null when they miss it. */
   grouped: QueryView<(ChatCrumbThread & { title: string }) | null, Error>;
   /** The thread by id, read when the list misses it. */
-  thread: QueryView<ChatCrumbThread, Error>;
+  thread: QueryView<ChatCrumbThreadPage, Error>;
   /** The title by id, read when the list misses a persisted thread. */
   title: QueryView<string, Error>;
 };
@@ -58,18 +65,22 @@ export const chatCrumbThreadRead = ({
     return { type: "gone" };
   }
   return thread.type === "items"
-    ? settledThread(thread.items)
+    ? settledThread({
+        ...thread.items,
+        hasSentMessages: thread.items.messages.length > 0,
+      })
     : { type: "waiting", view: thread };
 };
 
 // Only these facts: the read by id also carries the chat's messages.
 const settledThread = ({
   access,
+  hasSentMessages,
   threadExists,
   usedAnonymization,
 }: ChatCrumbThread) => ({
   type: "settled" as const,
-  value: { access, threadExists, usedAnonymization },
+  value: { access, hasSentMessages, threadExists, usedAnonymization },
 });
 
 /**
