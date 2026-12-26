@@ -400,5 +400,50 @@ if (!databaseUrl || !runPostgres) {
         }
       });
     });
+
+    test("two desktop connections of one account get different keys", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const organizationId = mintAuthProviderId<"organization">();
+        const userId = mintAuthProviderId<"user">();
+        await db.insert(user).values({
+          id: userId,
+          name: "Fixture member",
+          email: `${userId}@example.test`,
+          emailVerified: true,
+        });
+        await db.insert(organization).values({
+          id: organizationId,
+          name: "Desktop connection fixture",
+          slug: organizationId,
+          createdAt: sql`now()`,
+        });
+        await db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId,
+          userId,
+          role: "member",
+          createdAt: sql`now()`,
+        });
+        const liveSession = liveSessionRow(userId);
+        await db.insert(session).values(liveSession);
+        const connect = async () => {
+          const issued = await ISSUERS["desktop account"]({
+            organizationId,
+            userId,
+            sessionId: liveSession.id,
+            database: db,
+          });
+          return issued.isOk() ? issued.value.key : panic(issued.error.message);
+        };
+        try {
+          expect(await connect()).not.toBe(await connect());
+        } finally {
+          await db.delete(apikey).where(eq(apikey.referenceId, userId));
+          await deleteOrganizationsForTest(db, [organizationId]);
+          await db.delete(user).where(eq(user.id, userId));
+        }
+      });
+    });
   });
 }
