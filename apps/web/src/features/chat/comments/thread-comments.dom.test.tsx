@@ -94,8 +94,8 @@ type Shown = {
   sought?: string;
   hasOlder?: boolean;
   loadOlder?: () => void;
-  /** How reading further up ends each time; it goes well unless said. */
-  loadOlderFails?: boolean;
+  /** What reading further up waits for before it fails; it goes well without. */
+  olderFailure?: Promise<null>;
   holdAt?: (element: HTMLElement) => void;
 };
 
@@ -109,16 +109,19 @@ const TRANSCRIPT = {
 };
 
 /** The transcript above, whose earlier page may fail to load. */
-const useOlderPages = (load: () => void, fails: boolean) => {
+const useOlderPages = (
+  load: () => void,
+  failure: Promise<null> | undefined,
+) => {
   const [state, setState] = useState<"failed" | "idle" | "loading">("idle");
   const loadOlder = useCallback(async () => {
     load();
-    if (fails) {
+    if (failure !== undefined) {
       setState("loading");
-      await Promise.resolve();
+      await failure;
       setState("failed");
     }
-  }, [fails, load]);
+  }, [failure, load]);
   return {
     isLoadingOlder: state === "loading",
     loadOlder,
@@ -133,7 +136,7 @@ const show = (
     hasOlder = false,
     holdAt = () => {},
     loadOlder = () => {},
-    loadOlderFails = false,
+    olderFailure,
   }: Shown = {},
 ) => {
   globalThis.fetch = Object.assign(
@@ -158,7 +161,7 @@ const show = (
     },
   });
   const Chat = () => {
-    const older = useOlderPages(loadOlder, loadOlderFails);
+    const older = useOlderPages(loadOlder, olderFailure);
     return (
       <ThreadCommentsProvider
         loaded={{
@@ -367,21 +370,20 @@ test("a link to a comment brings in the page its message is on, and marks the co
 
 test("a page further up that cannot be read is not asked for again by itself", async () => {
   let asked = 0;
+  const failure = Promise.withResolvers<null>();
   show(chatServer([{ ...stored, messageId: OLDER_ANSWER }]).answer, {
     sought: stored.id,
     hasOlder: true,
     loadOlder: () => {
       asked += 1;
     },
-    loadOlderFails: true,
+    olderFailure: failure.promise,
   });
   await waitFor(() => expect(asked).toBe(1));
-  // Each failure would have started the next read by now.
-  for (let turn = 0; turn < 5; turn += 1) {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  }
+  await act(async () => {
+    failure.resolve(null);
+    await failure.promise;
+  });
   expect(asked).toBe(1);
 });
 
