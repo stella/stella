@@ -129,19 +129,12 @@ const AGENTS_OFF = messages.settings.betaRequiresFeatures.replace(
 
 type ServerOptions = {
   state?: Partial<LawSuggestionComputerState>;
-  agents?: "on" | "off";
-  computer?: string;
   /** `missing`: a server from before the routes. */
   reads?: "answered" | "broken" | "missing" | "read-only";
 };
 
 /** The server's rules: agreeing names the last revision, stopping an agreement. */
-const createServer = ({
-  state,
-  agents = "on",
-  computer = "ready",
-  reads = "answered",
-}: ServerOptions) => {
+const createServer = ({ state, reads = "answered" }: ServerOptions) => {
   const stored: {
     reads: NonNullable<ServerOptions["reads"]>;
     state: LawSuggestionComputerState;
@@ -149,6 +142,7 @@ const createServer = ({
     reads,
     state: {
       organization: "on",
+      agentsOnComputer: "on",
       answer: "never_asked",
       pausedUntil: null,
       running: "idle",
@@ -169,14 +163,6 @@ const createServer = ({
     Response.json({ code: API_VERSION_CONFLICT_ERROR_CODE }, { status: 409 });
   const fetch: Fetch = async (input, init) => {
     const path = input.replace(`${SESSION.serverUrl}${SETTINGS}`, "");
-    if (path === "/feature-enrolments") {
-      return Response.json({
-        features: [{ featureId: "local-agents", enrolled: agents === "on" }],
-      });
-    }
-    if (path === "/ai-availability") {
-      return Response.json({ computer: { status: computer } });
-    }
     if (stored.reads === "missing") {
       return Response.json({ message: "Not found" }, { status: 404 });
     }
@@ -367,13 +353,8 @@ test.each<{ name: string; options: ServerOptions; reason: string }>([
     reason: ORGANIZATION_OFF,
   },
   {
-    name: "the organization keeps AI off members' computers",
-    options: { computer: "organization_off" },
-    reason: ORGANIZATION_OFF,
-  },
-  {
     name: "agents on the computer are off",
-    options: { agents: "off" },
+    options: { state: { agentsOnComputer: "off" } },
     reason: AGENTS_OFF,
   },
 ])("while $name it can be turned off, not on", async ({ options, reason }) => {
@@ -392,6 +373,16 @@ test.each<{ name: string; options: ServerOptions; reason: string }>([
   expect(agreed.isDisabled()).toBe(false);
   await agreed.press();
   expect(agreed.stored.state.answer).toBe("declined");
+});
+
+test("a server that does not say what is off claims nothing and stops nothing", async () => {
+  const phone = await open({
+    state: { agentsOnComputer: undefined, organization: undefined },
+  });
+  expect(phone.shown()).not.toContain(AGENTS_OFF);
+  expect(phone.shown()).not.toContain(ORGANIZATION_OFF);
+  await phone.press();
+  expect(phone.isOn()).toBe("true");
 });
 
 test("an answer changed in the browser is shown instead of overwritten", async () => {

@@ -62,7 +62,7 @@ export const LawSuggestionsOnComputerSetting = ({
 
 const ReadySetting = ({
   store,
-  view: { agents, refusal, saving, state },
+  view: { refusal, saving, state },
 }: {
   readonly store: LawSuggestionComputerStore;
   readonly view: Extract<LawSuggestionComputerView, { status: "ready" }>;
@@ -70,7 +70,7 @@ const ReadySetting = ({
   const t = useTranslations();
   const agreed = state.answer === "agreed";
   const note = lawSuggestionSwitchNote({
-    agents,
+    agents: state.agentsOnComputer ?? "unknown",
     organization: state.organization,
     answer: state.answer,
     pausedUntil: state.pausedUntil,
