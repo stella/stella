@@ -63,6 +63,7 @@ import type {
 import { advanceFolioCollaborationMutationRevision } from "./folio-collaboration-mutations";
 import { createRejoinBackoff } from "./folio-collaboration-rejoin-backoff";
 import type { RejoinBackoff } from "./folio-collaboration-rejoin-backoff";
+import { createSeedClaim } from "./folio-collaboration-seed-claim";
 import {
   completeFolioSeedReceipt,
   FolioCollaborationSeedPreparingError,
@@ -456,7 +457,9 @@ export const useFolioCollaborationRoom = ({
     const generationRejoinAbortController = new AbortController();
     const currentVersionAbortController = new AbortController();
     // The seed of the current version, handed out while the document is kept.
-    let claimedJoin: JoinedFolioCollaborationRoom | null = null;
+    const seedClaim = createSeedClaim<JoinedFolioCollaborationRoom>({
+      now: () => Temporal.Now.instant().epochMilliseconds,
+    });
     const seedReceiptAbortController = new AbortController();
     const pendingFlushes = new Map<
       string,
@@ -547,19 +550,12 @@ export const useFolioCollaborationRoom = ({
 
     const joinCurrentVersion = async () => {
       const { signal } = currentVersionAbortController;
-      const join = async () => await joinRoom(signal);
-      if (claimedJoin === null) {
-        return await waitForFolioCollaborationSeed({ join, signal });
-      }
-      const joined = await Result.tryPromise({
-        try: join,
-        catch: (cause) => cause,
+      return await waitForFolioCollaborationSeed({
+        join: async () =>
+          await seedClaim.track(async () => await joinRoom(signal)),
+        ownClaim: seedClaim.held,
+        signal,
       });
-      // The seed the room waits for is the one this editor was handed.
-      return Result.isError(joined) &&
-        joined.error instanceof FolioCollaborationSeedPreparingError
-        ? Result.ok(claimedJoin)
-        : joined;
     };
 
     /** All of the current version that the network may still refuse. */
@@ -569,9 +565,6 @@ export const useFolioCollaborationRoom = ({
         return joined;
       }
       const response = joined.value;
-      if (response.shouldSeed) {
-        claimedJoin = response;
-      }
       return await Result.tryPromise({
         try: async (): Promise<HandedJoin> => {
           const [seedDocumentBuffer] = await Promise.all([
@@ -743,7 +736,10 @@ export const useFolioCollaborationRoom = ({
                 }
                 const rejoinResult = await Result.tryPromise({
                   try: async () =>
-                    await joinRoom(generationRejoinAbortController.signal),
+                    await seedClaim.track(
+                      async () =>
+                        await joinRoom(generationRejoinAbortController.signal),
+                    ),
                   catch: (cause) => cause,
                 });
                 rejoinBackoff.answered();
@@ -795,8 +791,6 @@ export const useFolioCollaborationRoom = ({
                   seedReceiptAbortController.abort();
                   if (send({ type: "roomReplaced" }).phase === "replaced") {
                     startOver({ response: rejoined, seedDocumentBuffer: null });
-                  } else if (rejoined.shouldSeed) {
-                    claimedJoin = rejoined;
                   }
                   resolve();
                   return;

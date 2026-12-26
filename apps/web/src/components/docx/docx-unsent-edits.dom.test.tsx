@@ -8,16 +8,21 @@ import {
   afterEach,
   beforeEach,
   expect,
+  jest,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
 
+import { FOLIO_COLLAB_SEED_CLAIM_STALE_MS } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { sha256Hex } from "@stll/sha256/browser";
 import { createTestState } from "@stll/test-state";
 
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -103,6 +108,8 @@ const originalFetch = globalThis.fetch;
 let closeHistory = () => {};
 
 afterEach(async () => {
+  restoreRealTimers();
+  setSystemTime();
   mock.restore();
   await act(async () => cleanup());
   __resetChatRequestStateForTests();
@@ -140,6 +147,7 @@ const USER = {
 const SHARED_TEXT = "Pay in 30 days.";
 const UNSENT_TEXT = "Pay in 60 days.";
 const CURRENT_TEXT = "Pay in 14 days.";
+const OTHERS_TEXT = "Pay in 21 days.";
 
 const docxOf = async (initialText: string) =>
   await createDocx(createEmptyDocument({ initialText }));
@@ -639,6 +647,72 @@ test("a current version this person was asked to seed opens without waiting for 
   await openCurrentVersion();
   await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
   expect(server.state.joins).toBe(3);
+});
+
+const CLAIMED_AT = Date.UTC(2026, 0, 5, 9);
+/** This person was asked to seed the room, let the time for it pass, and
+ *  another editor is at it now, from a version of its own. */
+const keepPastSeedClaim = async () => {
+  setSystemTime(CLAIMED_AT);
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  server.state.seed = "wanted";
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  await server.startGeneration(await docxOf(OTHERS_TEXT));
+  server.state.seed = "claimed";
+  return { shared, now: CLAIMED_AT + FOLIO_COLLAB_SEED_CLAIM_STALE_MS + 1 };
+};
+
+const CLOCK_STEPS = 100;
+const passTimeUntil = async (isReached: () => boolean) => {
+  for (let step = 0; step < CLOCK_STEPS; step += 1) {
+    if (isReached()) {
+      return;
+    }
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      // Real work off the thread, which lets the requests in between run.
+      await sha256Hex(new Uint8Array(1));
+    });
+  }
+  panic("The clock ran out");
+};
+
+test("a current version another editor prepares opens once it is there", async () => {
+  const { shared, now } = await keepPastSeedClaim();
+  const { joins } = server.state;
+  jest.useFakeTimers({ now });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.folio.openCurrentVersion }),
+  );
+  await passTimeUntil(() => server.state.joins >= joins + 2);
+  expectKept(shared);
+  screen.getByText(messages.folio.unsentNewerVersion);
+
+  server.state.seed = "stored";
+  const asked = server.state.joins;
+  await passTimeUntil(() => server.state.joins > asked);
+  restoreRealTimers();
+  await waitFor(() => expect(shared.text()).toBe(OTHERS_TEXT));
+  await waitFor(() => expect(shared.registration().editable).toBe(true));
+  expect(hasUnsavedWork()).toBe(false);
+});
+
+test("a person who leaves while another editor prepares the version is left alone", async () => {
+  const { shared, now } = await keepPastSeedClaim();
+  const { joins } = server.state;
+  setSystemTime(now);
+  await openCurrentVersion();
+  await waitFor(() => expect(server.state.joins).toBe(joins + 1));
+  expectKept(shared);
+
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  expect(server.state.joins).toBe(joins + 1);
+  expect(screen.queryByText(messages.folio.editOpenFailed)).toBeNull();
 });
 
 test("a new version opens at once when every edit was confirmed", async () => {

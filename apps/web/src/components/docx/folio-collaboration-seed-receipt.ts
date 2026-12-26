@@ -90,6 +90,8 @@ const SEED_JOIN_MAX_ATTEMPTS = 8;
 
 type WaitForFolioCollaborationSeedOptions<T> = {
   join: () => Promise<T>;
+  /** The join that made this very editor the one the room waits for. */
+  ownClaim?: () => T | null;
   signal: AbortSignal;
   wait?: (delayMs: number) => Promise<void>;
 };
@@ -97,6 +99,7 @@ type WaitForFolioCollaborationSeedOptions<T> = {
 /** A seed claim is temporary preparation; competing openers wait without a visible error. */
 export const waitForFolioCollaborationSeed = async <T>({
   join,
+  ownClaim = () => null,
   signal,
   wait = async (delayMs) => await sleep(delayMs, { signal }),
 }: WaitForFolioCollaborationSeedOptions<T>) => {
@@ -107,9 +110,15 @@ export const waitForFolioCollaborationSeed = async <T>({
     });
     if (
       Result.isOk(joined) ||
-      !(joined.error instanceof FolioCollaborationSeedPreparingError) ||
-      attempt === SEED_JOIN_MAX_ATTEMPTS - 1
+      !(joined.error instanceof FolioCollaborationSeedPreparingError)
     ) {
+      return joined;
+    }
+    const claimed = ownClaim();
+    if (claimed !== null) {
+      return Result.ok(claimed);
+    }
+    if (attempt === SEED_JOIN_MAX_ATTEMPTS - 1) {
       return joined;
     }
     const waited = await Result.tryPromise({

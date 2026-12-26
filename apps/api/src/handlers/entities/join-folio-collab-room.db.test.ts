@@ -10,7 +10,10 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import * as yjs from "yjs";
 
-import { FOLIO_COLLAB_SEED_PREPARING_CODE } from "@stll/api-contract/folio-collab";
+import {
+  FOLIO_COLLAB_SEED_CLAIM_STALE_MS,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import {
@@ -53,7 +56,6 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { materializeRoomOverScannedDocx } from "@/api/lib/files/folio-collab-room-materialization";
 import { decideFolioSnapshotRecoveryState } from "@/api/lib/files/folio-collab-snapshot-loader";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
-import { FOLIO_COLLAB_SEED_CLAIM_STALE_MS } from "@/api/lib/folio-collab-room-contract";
 import {
   acknowledgeFolioCollabSeed,
   authorizeFolioCollabRoom,
