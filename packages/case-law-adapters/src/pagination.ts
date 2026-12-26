@@ -1093,6 +1093,7 @@ export const createPagePaginatedFetch = <TResponse>(
         // over only here is what makes the switch a fact about the crawl
         // rather than a guess: the collection has demonstrably been seen.
         const successor = walk === null ? null : walk.mode.followedBy;
+        let restartedWalk: string | undefined;
         if (
           walk !== null &&
           successor !== null &&
@@ -1110,6 +1111,9 @@ export const createPagePaginatedFetch = <TResponse>(
             },
           );
           nextCursor = encodeTraversalCursor(successor, 0);
+          if (successor === walk.mode.name) {
+            restartedWalk = successor;
+          }
         }
 
         return Result.ok({
@@ -1119,6 +1123,7 @@ export const createPagePaginatedFetch = <TResponse>(
           ...(unreadItems.length === 0 ? {} : { unreadItems }),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor,
+          ...(restartedWalk === undefined ? {} : { restartedWalk }),
           sourceUrl: url,
         });
       },
