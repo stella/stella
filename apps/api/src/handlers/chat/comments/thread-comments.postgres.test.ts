@@ -1010,7 +1010,8 @@ describe("comments in a chat", () => {
               .returning({ id: notifications.id }),
         );
       expect(await markRead("colleague", "owner")).toBe(0);
-      expect(await markRead("colleague", "colleague")).toBe(2);
+      // Both chats shared with them, and the owner's comment after their own.
+      expect(await markRead("colleague", "colleague")).toBe(3);
       expect(
         await attempt(
           "colleague",
