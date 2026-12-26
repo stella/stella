@@ -21,7 +21,7 @@ import { LIMITS } from "@/api/lib/limits";
 import {
   inNotificationInbox,
   isLaterNotification,
-  notificationItemKey,
+  notificationItemKeySql,
   readNotificationItems,
   readUnreadCountInTx,
   sameNotificationItem,
@@ -73,7 +73,7 @@ const readUnreadEvents = async (
   if (itemKeys.length === 0) {
     return new Map();
   }
-  const key = notificationItemKey(notifications);
+  const key = notificationItemKeySql(notifications);
   const rows = await tx
     .select({
       key: key.as("item_key"),
@@ -138,7 +138,7 @@ const listNotifications = createSafeRootHandler(
             createdAt: notifications.createdAt,
             createdAtCursor:
               notificationCursor.cursorValue.as("created_at_cursor"),
-            itemKey: notificationItemKey(notifications).as("item_key"),
+            itemKey: notificationItemKeySql(notifications).as("item_key"),
           })
           .from(notifications)
           .where(

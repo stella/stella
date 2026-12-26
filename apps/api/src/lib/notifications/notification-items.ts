@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
-import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_ENTITY_TYPES,
+} from "@stll/api-contract/notifications";
 import type { NotificationEntityType } from "@stll/api-contract/notifications";
 
 import {
@@ -38,7 +41,7 @@ type NotificationColumns = Record<
 >;
 
 /** One value per item, equal for all of an item's rows. */
-export const notificationItemKey = ({
+export const notificationItemKeySql = ({
   entityId,
   entityType,
   id,
@@ -94,7 +97,7 @@ export const readUnreadCountInTx = async (
 ): Promise<number> => {
   const [row] = await tx
     .select({
-      count: sql<number>`count(distinct ${notificationItemKey(notifications)})::int`,
+      count: sql<number>`count(distinct ${notificationItemKeySql(notifications)})::int`,
     })
     .from(notifications)
     .where(
@@ -207,8 +210,11 @@ export const readNotificationItems = async (
     }
   }
   const found = new Map<string, FoundItem>();
-  for (const [entityType, ids] of idsByType) {
-    // db-await-in-loop: one read per kind of item, at most as many as there are kinds.
+  for (const entityType of NOTIFICATION_ENTITY_TYPES) {
+    const ids = idsByType.get(entityType);
+    if (ids === undefined) {
+      continue;
+    }
     for (const item of await findItems(tx, entityType, [...ids])) {
       found.set(pointerKey(entityType, item.id), item);
     }

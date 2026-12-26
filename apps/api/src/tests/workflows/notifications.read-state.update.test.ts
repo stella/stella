@@ -8,6 +8,7 @@ import { notifications } from "@/api/db/schema";
 import listNotifications from "@/api/handlers/notifications/list";
 import markNotificationRead from "@/api/handlers/notifications/read-state/update";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   expectNoChange,
   expectRefusals,
@@ -18,7 +19,7 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   markNotificationRead,
-  "a person marks one of their notifications read, their other one and a colleague's stay unread, and a second click keeps the first reading time",
+  "a person marks one of their notifications read with the earlier one about the same task, their other one and a colleague's stay unread, and a second click keeps the first reading time",
   async (verify, fixture) => {
     const { people, request, ids, testDb } = await rlsActors(fixture);
     const listed = v.object({
@@ -40,7 +41,10 @@ testRlsWriteWorkflow(
       );
       return { items: new Set(items), unreadCount };
     };
-    const notify = async (by: "intern" | "lawyer") => {
+    const notify = async (
+      by: "intern" | "lawyer",
+      taskId: SafeId<"entity"> = ids.entityA1,
+    ) => {
       const id = createSafeId<"notification">();
       await testDb.insert(notifications).values({
         id,
@@ -50,7 +54,7 @@ testRlsWriteWorkflow(
         kind: NOTIFICATION_KIND.TASK_ASSIGNED,
         metadata: { actorName: "User A1" },
         entityType: "task",
-        entityId: ids.entityA1,
+        entityId: taskId,
         idempotencyKey: `read-state:${id}`,
       });
       return { id, readAt: null };
@@ -60,8 +64,11 @@ testRlsWriteWorkflow(
         .delete(notifications)
         .where(eq(notifications.userId, userId));
     }
+    // Listed as one row with the newer one, and read with it: were it left
+    // unread, its task would still count.
+    await notify("intern");
     const opened = await notify("intern");
-    const unopened = await notify("intern");
+    const unopened = await notify("intern", createSafeId<"entity">());
     const colleagues = await notify("lawyer");
     const input = (by: keyof typeof people) =>
       request(markNotificationRead, {
