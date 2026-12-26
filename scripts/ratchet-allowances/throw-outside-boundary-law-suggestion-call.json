@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 1,
-  "reason": "Starting a call rolls its count back when the draft or the computer was taken meanwhile. Only that rollback is an answer; any other failure goes on unchanged to the worker, whose retry and capture read its own type."
-}

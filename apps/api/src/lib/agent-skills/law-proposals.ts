@@ -9,7 +9,6 @@ import {
   isNull,
   type SQL,
   sql,
-  TransactionRollbackError,
 } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -89,6 +88,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { derivedAiLegislationVersion } from "@/api/lib/legal-search/legislation-redistribution";
@@ -286,35 +286,28 @@ type StartCallOptions = {
  */
 const startCall = async (job: Job, { db, now, place }: StartCallOptions) => {
   const { organizationId, signalId, skillId } = job;
-  const started = await Result.tryPromise({
-    try: async () => {
-      await withAggregateTransaction(db, async (tx) => {
-        const target = await place(tx);
-        const counted =
-          target !== null &&
-          (await startLawSuggestionCall(tx, {
-            organizationId,
-            signalId,
-            skillId,
-            place: target,
-            now,
-          }));
-        if (
-          !counted ||
-          (await moveLease(tx, job, {
-            callStartedAt: now,
-            runAt: job.runAt,
-          })) === undefined
-        ) {
-          tx.rollback();
-        }
-      });
+  const started = await transactionResult(
+    async (run) => await withAggregateTransaction(db, run),
+    async (tx: Transaction) => {
+      const target = await place(tx);
+      const counted =
+        target !== null &&
+        (await startLawSuggestionCall(tx, {
+          organizationId,
+          signalId,
+          skillId,
+          place: target,
+          now,
+        }));
+      const leased =
+        counted &&
+        (await moveLease(tx, job, {
+          callStartedAt: now,
+          runAt: job.runAt,
+        })) !== undefined;
+      return leased ? Result.ok() : Result.err("not_started");
     },
-    catch: (error) => error,
-  });
-  if (started.isErr() && !(started.error instanceof TransactionRollbackError)) {
-    throw started.error;
-  }
+  );
   return started.isOk();
 };
 
@@ -573,63 +566,67 @@ const askMemberComputer = async (
       await endMemberRun(db, { member: owner, runId: run.id }, now());
     }
   };
-  const result = await draftSkillLawProposal(
-    {
-      ...request,
-      userId: owner.userId,
-      startCall: async () => {
-        if (!(await mayEdit(job, owner.userId))) {
-          return false;
-        }
-        const at = now();
-        const started = await startCall(job, {
-          db,
-          now: at,
-          place: async (tx) =>
-            run.held === "held" ||
-            (await holdLawRun(tx, {
-              member: owner,
-              runId: run.id,
-              until: job.runAt,
-              now: at,
-            }))
-              ? { type: "computer", userId: owner.userId, runId: run.id }
-              : null,
-        });
-        if (started) {
-          run.held = "held";
-          announceLawComputerChanged(owner);
-        }
-        return started;
+  let result: DraftedLawProposal | null = null;
+  try {
+    result = await draftSkillLawProposal(
+      {
+        ...request,
+        userId: owner.userId,
+        startCall: async () => {
+          if (!(await mayEdit(job, owner.userId))) {
+            return false;
+          }
+          const at = now();
+          const started = await startCall(job, {
+            db,
+            now: at,
+            place: async (tx) =>
+              run.held === "held" ||
+              (await holdLawRun(tx, {
+                member: owner,
+                runId: run.id,
+                until: job.runAt,
+                now: at,
+              }))
+                ? { type: "computer", userId: owner.userId, runId: run.id }
+                : null,
+          });
+          if (started) {
+            run.held = "held";
+            announceLawComputerChanged(owner);
+          }
+          return started;
+        },
       },
-    },
-    async (input) => {
-      const generated = await generateOnComputer(input, async (runId) => {
-        const kept = await replaceLawRun(db, {
-          member: owner,
-          runId: run.id,
-          next: runId,
+      async (input) => {
+        const generated = await generateOnComputer(input, async (runId) => {
+          const kept = await replaceLawRun(db, {
+            member: owner,
+            runId: run.id,
+            next: runId,
+          });
+          if (!kept) {
+            return { type: "stopped_by_member" };
+          }
+          run.id = runId;
+          return null;
         });
-        if (!kept) {
-          return { type: "stopped_by_member" };
+        if (generated.isErr()) {
+          run.refusal = generated.error;
         }
-        run.id = runId;
-        return null;
-      });
-      if (generated.isErr()) {
-        run.refusal = generated.error;
-      }
-      return generated;
-    },
-  ).catch(async (error: unknown) => {
-    await end();
-    throw error;
-  });
+        return generated;
+      },
+    );
+  } finally {
+    // A draft that was written keeps its run until it is saved.
+    if (result === null || result.isErr()) {
+      await end();
+    }
+  }
   if (result.isOk()) {
     // Still to be saved, on the member's agreement at that time.
     return { type: "drafted", revision: result.value, member: owner };
   }
-  await end();
   const { reason } = result.error;
   switch (reason) {
     case "held":

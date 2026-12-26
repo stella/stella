@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 
@@ -17,6 +17,7 @@ import updateSwitch from "@/api/handlers/organization-settings/law-suggestions/u
 import stop from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import * as runnerRuntime from "@/api/lib/desktop-runner/runtime";
 import {
   type GatedTestDb,
@@ -35,7 +36,10 @@ import {
   type LawMembers,
   lawMembersOf,
 } from "@/api/tests/helpers/law-member-computers";
-import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
+import {
+  LAW_REVISION,
+  takeLawSuggestions,
+} from "@/api/tests/helpers/law-suggestions";
 import { ownerContext } from "@/api/tests/helpers/law-suggestions-workflow";
 import { requireAssignedSeats } from "@/api/tests/helpers/organization-usage-limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -48,10 +52,13 @@ import { DRAFT_LEASE_MS } from "./law-proposals";
 import { chooseLawComputer } from "./law-suggestion-computer";
 import { ringDueLawSuggestions } from "./law-suggestion-queue";
 import { readLawDraftWait } from "./law-suggestion-status";
-import {
-  MAX_LAW_SUGGESTION_CALLS_PER_DAY,
-  settleIdleDrafts,
-} from "./law-suggestions";
+import * as lawSuggestions from "./law-suggestions";
+
+const { MAX_LAW_SUGGESTION_CALLS_PER_DAY, settleIdleDrafts } = lawSuggestions;
+
+class FixtureFailure extends TaggedError("FixtureFailure")<{
+  message: string;
+}> {}
 
 const START = new Date("2098-02-01T06:00:00Z");
 const HOUR_MS = 3_600_000;
@@ -822,6 +829,83 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await wait(new Date(START.getTime() + DRAFT_LEASE_MS))).toEqual(
           hours(48),
         );
+      });
+    });
+
+    test("a start that fails tells its caller the failure itself, and holds no computer", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        await members.connect(fixture.userId, START);
+        const failure = new FixtureFailure({ message: "The count failed" });
+        const count = spyOn(
+          lawSuggestions,
+          "startLawSuggestionCall",
+        ).mockRejectedValue(failure);
+        let told: unknown;
+        try {
+          await draft(db, {
+            fixture,
+            signalId,
+            computers: {
+              readComputer: members.computers().readComputer,
+              generateOnComputer: async ({ beforeEachDispatch }) => {
+                const started = await Result.tryPromise({
+                  try: async () => await beforeEachDispatch(),
+                  catch: (cause) => cause,
+                });
+                told = started.isErr() ? started.error : started.value;
+                return Result.err({
+                  gap: { type: "failed" },
+                  askAgain: "soon",
+                });
+              },
+            },
+          });
+          expect(count).toHaveBeenCalledTimes(1);
+        } finally {
+          count.mockRestore();
+        }
+        expect(told).toBe(failure);
+        expect(await startedCalls(db, fixture)).toBe(0);
+        // The hold was stored before the count, and went back with it.
+        expect(await members.read(fixture.userId, START)).toMatchObject({
+          running: "idle",
+        });
+      });
+    });
+
+    test("a draft that fails after its run began ends the run once and tells the failure itself", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { fixture, members, run } = world;
+        await members.connect(fixture.userId, START);
+        const failure = new FixtureFailure({ message: "Unreadable answer" });
+        const changed = spyOn(lawEvent, "announceLawComputerChanged");
+        try {
+          const drafted = await Result.tryPromise({
+            try: async () =>
+              await run({
+                answer: {
+                  object: {
+                    ...LAW_REVISION,
+                    get summary() {
+                      return abortTransaction(failure);
+                    },
+                  },
+                },
+              }),
+            catch: (cause) => cause,
+          });
+          expect(drafted.isErr() ? drafted.error : drafted.value).toBe(failure);
+          // Once when the run began, once when it ended.
+          expect(changed).toHaveBeenCalledTimes(2);
+        } finally {
+          changed.mockRestore();
+        }
+        expect(members.asked).toEqual([fixture.userId]);
+        expect(await members.read(fixture.userId, START)).toMatchObject({
+          running: "idle",
+        });
       });
     });
 
