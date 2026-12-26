@@ -161,8 +161,10 @@ const useRunsStream = (
     [USER_EVENT_READ.NOTIFICATIONS]: () => {
       changed("notifications");
     },
-    // Read by an open chat's own background count, not by this list.
-    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => undefined,
+    // An open chat reads its own background count again.
+    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => {
+      changed("chatBackgroundTasks");
+    },
     // An open chat reads its people's comments again.
     [USER_EVENT_READ.CHAT_COMMENTS]: () => {
       changed("chatComments");

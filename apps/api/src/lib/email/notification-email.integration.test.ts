@@ -39,6 +39,7 @@ import {
   readNotificationEmailAccount,
   writeNotificationOverrides,
 } from "@/api/lib/db/account-row";
+import type { NotificationEmailJobData } from "@/api/lib/email/notification-email-queue";
 import {
   createNotificationEmailDeps,
   deliverNotificationEmail,
@@ -1036,6 +1037,7 @@ describe("an email that waited", () => {
       runNotificationEmailJob(
         { notificationId },
         delivery(async () => await Promise.reject(throttled)),
+        async () => await Promise.reject(new Error("Nothing to remember")),
       ),
     );
     expect(refusal).toMatchObject({
@@ -1047,6 +1049,46 @@ describe("an email that waited", () => {
       "sent",
     ]);
     expect(await claimedAtOf(notificationId)).toEqual(new Date(now));
+  });
+
+  test("a refused message is sent once although its claim could not be given back", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email } = await mentionInComment();
+    const [notificationId = panicNoEmail()] = email;
+    const throttled = new AwsRequestError({
+      reason: "http-error",
+      status: 429,
+      message: "Too many requests",
+    });
+    let data: NotificationEmailJobData = { notificationId };
+    const remember = async (next: NotificationEmailJobData) => {
+      data = next;
+      await Promise.resolve();
+    };
+    await rejectionOf(
+      runNotificationEmailJob(
+        data,
+        {
+          ...delivery(async () => await Promise.reject(throttled)),
+          release: async () => await Promise.reject(new Error("Unreachable")),
+        },
+        remember,
+      ),
+    );
+    expect(await claimedAtOf(notificationId)).toEqual(new Date(now));
+    expect(data).toEqual({ notificationId, refusedClaim: expect.any(String) });
+    // Any other job still finds the email taken.
+    expect(await deliver(email)).toEqual([
+      { status: "skipped", reason: "not_claimed" },
+    ]);
+    sent.length = 0;
+    await runNotificationEmailJob(data, delivery(), remember);
+    expect(sent).toHaveLength(1);
+    // The same job once more, on a clock that stood still.
+    expect(await claimedAtOf(notificationId)).toEqual(new Date(now + 1));
+    await runNotificationEmailJob(data, delivery(), remember);
+    expect(sent).toHaveLength(1);
   });
 });
 

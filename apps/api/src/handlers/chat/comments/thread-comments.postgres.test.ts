@@ -729,7 +729,9 @@ describe("comments in a chat", () => {
           fixture,
           "owner",
           "/v1/notifications",
-          { query: {} },
+          {
+            query: {},
+          },
         );
         const { items } = v.parse(
           v.object({
@@ -884,6 +886,154 @@ describe("comments in a chat", () => {
     });
   });
 
+  test("past the handler a view reader changes only their own comment, where it stands, while the share lasts", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: fixture.matter });
+      const alsoShared = await seedThread(fixture, {
+        workspaceId: fixture.matter,
+      });
+      const unshared = await seedThread(fixture, {
+        workspaceId: fixture.matter,
+      });
+      await share(fixture, thread, "colleague");
+      await share(fixture, alsoShared, "colleague");
+      const own = written(
+        await write(fixture, "colleague", thread, plain("Moje")),
+      );
+      const others = written(
+        await write(fixture, "owner", thread, plain("Cizí")),
+      );
+      await runOwed(fixture);
+
+      /** How many rows the statement reached, or that it was refused. */
+      const attempt = async (
+        person: Person,
+        statement: (
+          tx: Parameters<Parameters<ReturnType<typeof safeDbOf>>[0]>[0],
+        ) => Promise<unknown[]>,
+      ) => {
+        const done = await safeDbOf(fixture, person)(statement);
+        return done.isErr() ? "refused" : done.value.length;
+      };
+      const change = async (
+        person: Person,
+        id: SafeId<"comment">,
+        values: Partial<typeof comments.$inferInsert>,
+      ) =>
+        await attempt(
+          person,
+          async (tx) =>
+            await tx
+              .update(comments)
+              .set(values)
+              .where(eq(comments.id, id))
+              .returning({ id: comments.id }),
+        );
+      const remove = async (person: Person, id: SafeId<"comment">) =>
+        await attempt(
+          person,
+          async (tx) =>
+            await tx
+              .delete(comments)
+              .where(eq(comments.id, id))
+              .returning({ id: comments.id }),
+        );
+      const insert = async (
+        values: Partial<typeof comments.$inferInsert> = {},
+      ) =>
+        await attempt(
+          "colleague",
+          async (tx) =>
+            await tx
+              .insert(comments)
+              .values({
+                id: createSafeId<"comment">(),
+                authorId: fixture.people.colleague,
+                body: "Vložený",
+                messageId: thread.answerId,
+                threadId: thread.threadId,
+                ...values,
+              })
+              .returning({ id: comments.id }),
+        );
+      const stored = async () =>
+        await fixture.db
+          .select({
+            authorId: comments.authorId,
+            body: comments.body,
+            id: comments.id,
+            messageId: comments.messageId,
+            threadId: comments.threadId,
+          })
+          .from(comments)
+          .where(inArray(comments.id, [own, others]))
+          .orderBy(comments.id);
+
+      expect(await change("colleague", own, { body: "Moje, znovu" })).toBe(1);
+      const before = await stored();
+
+      // Another's comment is out of reach, for the chat's owner too.
+      expect(await change("colleague", others, { body: "Jiný" })).toBe(0);
+      expect(await remove("colleague", others)).toBe(0);
+      expect(await change("owner", own, { body: "Jiný" })).toBe(0);
+      expect(await remove("owner", own)).toBe(0);
+      // Neither its chat, its message nor its author changes.
+      for (const { threadId, answerId } of [unshared, alsoShared]) {
+        expect(
+          await change("colleague", own, { messageId: answerId, threadId }),
+        ).toBe("refused");
+      }
+      expect(
+        await change("colleague", own, { messageId: thread.questionId }),
+      ).toBe("refused");
+      expect(
+        await change("colleague", own, { authorId: fixture.people.owner }),
+      ).toBe("refused");
+      expect(await insert({ authorId: fixture.people.owner })).toBe("refused");
+      expect(
+        await insert({
+          messageId: unshared.answerId,
+          threadId: unshared.threadId,
+        }),
+      ).toBe("refused");
+      expect(await stored()).toEqual(before);
+
+      // A person's notifications are theirs alone.
+      const markRead = async (person: Person, recipient: Person) =>
+        await attempt(
+          person,
+          async (tx) =>
+            await tx
+              .update(notifications)
+              .set({ readAt: createdAt })
+              .where(eq(notifications.userId, fixture.people[recipient]))
+              .returning({ id: notifications.id }),
+        );
+      expect(await markRead("colleague", "owner")).toBe(0);
+      // Both chats shared with them, and the owner's comment after their own.
+      expect(await markRead("colleague", "colleague")).toBe(3);
+      expect(
+        await attempt(
+          "colleague",
+          async (tx) =>
+            await tx
+              .update(notifications)
+              .set({ userId: fixture.people.owner })
+              .where(eq(notifications.userId, fixture.people.colleague))
+              .returning({ id: notifications.id }),
+        ),
+      ).toBe("refused");
+
+      await unshare(fixture, thread, "colleague");
+      expect(await change("colleague", own, { body: "Po konci" })).toBe(0);
+      expect(await remove("colleague", own)).toBe(0);
+      expect(await insert()).toBe("refused");
+      expect(await stored()).toEqual(before);
+      // What is left to mark is the chat still shared.
+      expect(await markRead("colleague", "colleague")).toBe(1);
+    });
+  });
+
   test("only its author edits or deletes a comment, and a legal hold keeps it", async () => {
     await withFixture(async (fixture) => {
       const thread = await seedThread(fixture, { workspaceId: fixture.matter });
@@ -1017,10 +1167,15 @@ describe("comments in a chat", () => {
       ).toMatchObject({ status: 200 });
       expect(
         codeOf(await write(fixture, "bystander", thread, plain("A teď?"))),
-      ).toEqual({ status: 404, code: "chat_message_not_found" });
+      ).toEqual({
+        status: 404,
+        code: "chat_message_not_found",
+      });
       expect(
         await call(deleteThreadComment, fixture, "bystander", path, at),
-      ).toMatchObject({ status: 200 });
+      ).toMatchObject({
+        status: 200,
+      });
       expect(await read(fixture, "owner", thread)).toEqual([
         "Podívej se, @Radek Šindelář.",
       ]);
@@ -1152,14 +1307,19 @@ describe("comments in a chat", () => {
           fixture,
           "external",
           "/v1/chat/threads/:threadId/people",
-          { params: { threadId: thread.threadId } },
+          {
+            params: { threadId: thread.threadId },
+          },
         ),
         await call(
           listThreadComments,
           fixture,
           "external",
           "/v1/chat/threads/:threadId/comments",
-          { params: { threadId: thread.threadId }, query: {} },
+          {
+            params: { threadId: thread.threadId },
+            query: {},
+          },
         ),
         await write(fixture, "external", thread, plain("Ahoj")),
         await write(

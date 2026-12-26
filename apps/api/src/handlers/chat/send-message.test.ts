@@ -164,6 +164,7 @@ const compactMessagesForContextMock = mock(compactMessagesForContext);
 const sendMessage = createSendMessage({
   compactMessagesForContext: compactMessagesForContextMock,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: flushSearchRepairsMock,
   loadExternalMcpTools: loadExternalMcpToolsForUserMock,
   loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -478,6 +479,7 @@ test("unreadable settings reject a chat turn before provider work", async () => 
   const send = createSendMessage({
     compactMessagesForContext: compactMessagesForContextMock,
     createRefRegistry: createChatRefRegistry,
+    announceCommentsChange: () => undefined,
     flushSearchRepairs: flushSearchRepairsMock,
     loadExternalMcpTools: loadExternalMcpToolsForUserMock,
     loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -532,6 +534,7 @@ describe("user messages with nothing to read", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
+      announceCommentsChange: () => undefined,
       flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -1644,6 +1647,7 @@ describe("send message disconnect handling", () => {
         const refusedSend = createSendMessage({
           compactMessagesForContext: compactMessagesForContextMock,
           createRefRegistry: createChatRefRegistry,
+          announceCommentsChange: () => undefined,
           flushSearchRepairs: flushSearchRepairsMock,
           loadExternalMcpTools: loadTools,
           loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -2137,6 +2141,7 @@ describe("assistant turn settlement", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
+      announceCommentsChange: () => undefined,
       flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,

@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
+import { isNothingSelectedError } from "@/lib/outlook-error";
 import {
   loadMailSnapshot,
   subscribeComposeFieldChanges,
@@ -12,10 +13,16 @@ import {
 import type { SelectedItem } from "@/outlook";
 import type { MailSnapshot } from "@/types";
 
-type MailSnapshotState =
-  | { type: "loading" }
+export type MailSnapshotState =
+  /** `former`: the email shown until the next one is read. */
+  | { former: MailSnapshot | null; type: "loading" }
   | { snapshot: MailSnapshot; type: "ready" }
-  | { message: string; type: "error" };
+  /** Outlook has no email open. */
+  | { type: "none" }
+  /** `message`: what Outlook said about it, when it said anything. */
+  | { message: string | null; type: "error" };
+
+const NOTHING_READ: MailSnapshotState = { former: null, type: "loading" };
 
 type UseMailSnapshot = {
   /** Whether the pane still shows this message, by Outlook's last report. */
@@ -29,53 +36,57 @@ type UseMailSnapshot = {
   state: MailSnapshotState;
 };
 
-type UseMailSnapshotOptions = {
-  errorFallback: string;
+/** On the way to the next email, with the one shown so far. */
+const leaving = (current: MailSnapshotState): MailSnapshotState => {
+  switch (current.type) {
+    case "loading":
+      return current;
+    case "ready":
+      return { former: current.snapshot, type: "loading" };
+    case "error":
+    case "none":
+      return NOTHING_READ;
+    default:
+      current satisfies never;
+      return panic("Unknown email state");
+  }
 };
 
-const snapshotErrorMessage = ({
-  error,
-  errorFallback,
-}: {
-  error: unknown;
-  errorFallback: string;
-}): string => (error instanceof Error ? error.message : errorFallback);
-
-export const useMailSnapshot = ({
-  errorFallback,
-}: UseMailSnapshotOptions): UseMailSnapshot => {
-  const [state, setState] = useState<MailSnapshotState>({ type: "loading" });
+export const useMailSnapshot = (): UseMailSnapshot => {
+  const [state, setState] = useState<MailSnapshotState>(NOTHING_READ);
   const itemInstanceSequence = useRef(0);
   const loadSequence = useRef(0);
 
-  const load = useCallback(
-    async (itemInstanceKey: string) => {
-      const sequence = ++loadSequence.current;
-      const result = await Result.tryPromise({
-        catch: (cause) => cause,
-        try: async () => await loadMailSnapshot(itemInstanceKey),
-      });
-      if (sequence !== loadSequence.current) {
-        return;
-      }
-      if (Result.isError(result)) {
-        const { error } = result;
+  const load = useCallback(async (itemInstanceKey: string) => {
+    const sequence = ++loadSequence.current;
+    const result = await Result.tryPromise({
+      catch: (cause) => cause,
+      try: async () => await loadMailSnapshot(itemInstanceKey),
+    });
+    if (sequence !== loadSequence.current) {
+      return;
+    }
+    if (Result.isError(result)) {
+      const { error } = result;
+      setState((current) => {
         // The message in view stays when only its re-read failed.
-        setState((current) =>
+        if (
           current.type === "ready" &&
           current.snapshot.itemInstanceKey === itemInstanceKey
-            ? current
-            : {
-                message: snapshotErrorMessage({ error, errorFallback }),
-                type: "error",
-              },
-        );
-        return;
-      }
-      setState({ snapshot: result.value, type: "ready" });
-    },
-    [errorFallback],
-  );
+        ) {
+          return current;
+        }
+        return isNothingSelectedError(error)
+          ? { type: "none" }
+          : {
+              message: error instanceof Error ? error.message : null,
+              type: "error",
+            };
+      });
+      return;
+    }
+    setState({ snapshot: result.value, type: "ready" });
+  }, []);
 
   useExternalSyncEffect(() => {
     let active = true;
@@ -96,7 +107,7 @@ export const useMailSnapshot = ({
       unsubscribeComposeFields();
       unsubscribeComposeFields = watchComposeFields();
       itemInstanceSequence.current += 1;
-      setState({ type: "loading" });
+      setState(leaving);
       void load(`item-${String(itemInstanceSequence.current)}`);
     });
     return () => {
@@ -122,7 +133,7 @@ export const useMailSnapshot = ({
     refresh: () => {
       itemInstanceSequence.current += 1;
       const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
-      setState({ type: "loading" });
+      setState(leaving);
       void load(itemInstanceKey);
       return itemInstanceKey;
     },

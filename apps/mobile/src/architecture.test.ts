@@ -678,10 +678,31 @@ describe("the app's JavaScript engine", () => {
     expect(appModules).toContain(path.join("state", "chat-threads.ts"));
   });
 
-  test.each(appModules)(
+  // Bun's import scan drops type-only edges, which Hermes never loads.
+  const ts = new Bun.Transpiler({ loader: "ts" });
+  const tsx = new Bun.Transpiler({ loader: "tsx" });
+  const contracts = new Set<string>();
+  for (const name of appModules) {
+    const source = readFileSync(path.join(SOURCE_ROOT, name), "utf-8");
+    const parser = name.endsWith(".tsx") ? tsx : ts;
+    for (const entry of parser.scanImports(source)) {
+      if (entry.path.startsWith("@stll/api-contract/")) {
+        contracts.add(entry.path);
+      }
+    }
+  }
+
+  test("includes the shared notification contract loaded on startup", () => {
+    expect(contracts.has("@stll/api-contract/notifications")).toBe(true);
+  });
+
+  test.each([...appModules, ...contracts])(
     "%s calls no array method Hermes lacks (toSorted, toReversed, toSpliced)",
     (name) => {
-      const source = readFileSync(path.join(SOURCE_ROOT, name), "utf-8");
+      const file = contracts.has(name)
+        ? Bun.resolveSync(name, SOURCE_ROOT)
+        : path.join(SOURCE_ROOT, name);
+      const source = readFileSync(file, "utf-8");
       expect(
         source.match(/\.(?:toSorted|toReversed|toSpliced)\(/gu) ?? [],
       ).toEqual([]);

@@ -6,7 +6,6 @@ import {
   hasAttachmentMention,
   runReplyChecks,
 } from "@/checks";
-import { translator } from "@/i18n";
 import type { MailSnapshot } from "@/types";
 
 const snapshot = (overrides: Partial<MailSnapshot> = {}): MailSnapshot => ({
@@ -16,6 +15,7 @@ const snapshot = (overrides: Partial<MailSnapshot> = {}): MailSnapshot => ({
   bodyText: "",
   cc: [],
   conversationId: null,
+  draftKind: "reply",
   fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
@@ -221,13 +221,13 @@ describe("runReplyChecks", () => {
         ],
         userEmail: "us@ours.com",
       }),
-      t: translator,
     });
-    const external = checks.find((c) => c.title === "External recipients");
-    expect(external?.type).toBe("warning");
-    expect(external?.description).toContain("outside@external.com");
-    expect(external?.description).toContain("blind@external.com");
-    expect(external?.description).not.toContain("us@ours.com");
+    expect(checks).toEqual([
+      {
+        emails: ["outside@external.com", "blind@external.com"],
+        type: "external",
+      },
+    ]);
   });
 
   test("does not flag the sender a reply goes back to", () => {
@@ -238,7 +238,6 @@ describe("runReplyChecks", () => {
         to: [{ email: "us@ours.com", name: "" }],
         userEmail: "us@ours.com",
       }),
-      t: translator,
     });
     expect(checks).toEqual([]);
   });
@@ -260,11 +259,8 @@ describe("runReplyChecks", () => {
           status: "available",
         },
       }),
-      t: translator,
     });
-    expect(fromRead.map((c) => c.title)).toEqual([
-      "The draft mentions an attachment",
-    ]);
+    expect(fromRead).toEqual([{ type: "attachment" }]);
 
     const composingWithFile = runReplyChecks({
       draft: "Please find the markup attached.",
@@ -283,7 +279,6 @@ describe("runReplyChecks", () => {
         },
         mode: "compose",
       }),
-      t: translator,
     });
     expect(composingWithFile).toEqual([]);
 
@@ -304,11 +299,8 @@ describe("runReplyChecks", () => {
         },
         mode: "compose",
       }),
-      t: translator,
     });
-    expect(composingWithInlineImageOnly.map((c) => c.title)).toEqual([
-      "The draft mentions an attachment",
-    ]);
+    expect(composingWithInlineImageOnly).toEqual([{ type: "attachment" }]);
   });
 
   test("still reminds to attach when Outlook cannot list a draft's attachments", () => {
@@ -321,23 +313,16 @@ describe("runReplyChecks", () => {
         },
         mode: "compose",
       }),
-      t: translator,
     });
-    expect(checks.map((c) => c.title)).toEqual([
-      "The draft mentions an attachment",
-    ]);
+    expect(checks).toEqual([{ type: "attachment" }]);
   });
 
   test("lists the dates the draft names", () => {
     const checks = runReplyChecks({
       draft: "We will come back to you by Friday, 14.11.",
       snapshot: snapshot({ bodyText: "Can you reply by Monday?" }),
-      t: translator,
     });
-    const dates = checks.find((c) => c.title === "Dates in the draft");
-    expect(dates?.type).toBe("info");
-    expect(dates?.description).toContain("Friday");
-    expect(dates?.description).not.toContain("Monday");
+    expect(checks).toEqual([{ dates: ["Friday, 14.11"], type: "dates" }]);
   });
 
   test("says nothing when nothing needs a look", () => {
@@ -345,7 +330,6 @@ describe("runReplyChecks", () => {
       runReplyChecks({
         draft: "Thank you.",
         snapshot: snapshot(),
-        t: translator,
       }),
     ).toEqual([]);
   });

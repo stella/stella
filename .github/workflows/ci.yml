@@ -1934,6 +1934,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Check changed shell, Swift and SQL sources
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/ci/check-sources.sh "${BASE_SHA:-HEAD^}" --install
+
       - name: Check script test declarations
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: &script_test_declarations bun scripts/run-unlisted-script-tests.ts --check-declarations
@@ -6650,7 +6657,7 @@ jobs:
        || github.event_name == 'workflow_dispatch')
       && needs.ci-plan.outputs.scan_engine_wasm_required == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: write
@@ -6675,6 +6682,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
+          components: clippy,rustfmt
 
       - name: Restore Rust build cache
         id: rust-cache
@@ -6690,6 +6698,14 @@ jobs:
       - name: Fetch Rust dependencies and wasm-bindgen
         timeout-minutes: 15
         run: bash scripts/retry.sh bash packages/scan-engine/scripts/wasm-toolchain.sh
+
+      - name: Prepare WebAssembly crates and pinned PDF sources
+        timeout-minutes: 8
+        run: bash scripts/retry.sh bash scripts/ci/prepare-wasm-rust.sh
+
+      - name: Check Rust formatting and Clippy on host and WebAssembly
+        timeout-minutes: 12
+        run: bash scripts/ci/wasm-rust.sh
 
       - name: Check generated WebAssembly from a fresh Cargo cache
         id: wasm-check
@@ -6811,7 +6827,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
-          components: clippy
+          components: clippy,rustfmt
 
       # desktop-rust-tests saves this cache on main. desktop-rust-lint never
       # runs in the main suites, so it restores the same one: Clippy reuses the
@@ -6990,6 +7006,11 @@ jobs:
       - *desktop_rust_cache
       - *desktop_rust_fetch
       - *desktop_vulkan_sdk
+      - name: Check desktop workspace formatting
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: cargo --offline fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all --check
       - name: Clippy
         shell: pwsh
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features dev-runner-stand-in --target ${{ matrix.target }} --frozen -- -D warnings

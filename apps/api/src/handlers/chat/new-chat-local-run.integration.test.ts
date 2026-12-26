@@ -227,6 +227,7 @@ const sendDependencies = {
   compactMessagesForContext: async ({ messages }) =>
     await Promise.resolve({ messages, notice: null }),
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;

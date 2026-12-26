@@ -24,6 +24,10 @@ ALTER TABLE "comments" ADD CONSTRAINT "comments_parent_check"
 ALTER TABLE "comment_mentions" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 -- The existing pair with the matter is not checked for a row without one.
 ALTER TABLE "comment_mentions" ADD CONSTRAINT "comment_mentions_comment_id_fk" FOREIGN KEY ("comment_id") REFERENCES "comments"("id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
+-- A written comment keeps its thread, message and author: a policy sees only the
+-- new row, so what may change is held to the columns the app does change.
+REVOKE UPDATE ON TABLE "comments" FROM stella;--> statement-breakpoint
+GRANT UPDATE ("body", "edited_at") ON TABLE "comments" TO stella;--> statement-breakpoint
 CREATE POLICY "comments_thread_select" ON "comments" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   workspace_id IS NULL AND (
   EXISTS (
@@ -127,7 +131,8 @@ END)
   )
 )
 ));--> statement-breakpoint
-CREATE POLICY "comments_thread_insert" ON "comments" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((
+CREATE POLICY "comments_thread_insert" ON "comments" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((author_id =
+  (SELECT current_setting('app.user_id', true)) AND (
   workspace_id IS NULL AND (
   EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -229,8 +234,9 @@ END)
       )
   )
 )
-));--> statement-breakpoint
-CREATE POLICY "comments_thread_update" ON "comments" AS PERMISSIVE FOR UPDATE TO "stella" USING ((
+)));--> statement-breakpoint
+CREATE POLICY "comments_thread_update" ON "comments" AS PERMISSIVE FOR UPDATE TO "stella" USING ((author_id =
+  (SELECT current_setting('app.user_id', true)) AND (
   workspace_id IS NULL AND (
   EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -332,7 +338,8 @@ END)
       )
   )
 )
-)) WITH CHECK ((
+))) WITH CHECK ((author_id =
+  (SELECT current_setting('app.user_id', true)) AND (
   workspace_id IS NULL AND (
   EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -434,8 +441,9 @@ END)
       )
   )
 )
-));--> statement-breakpoint
-CREATE POLICY "comments_thread_delete" ON "comments" AS PERMISSIVE FOR DELETE TO "stella" USING ((
+)));--> statement-breakpoint
+CREATE POLICY "comments_thread_delete" ON "comments" AS PERMISSIVE FOR DELETE TO "stella" USING ((author_id =
+  (SELECT current_setting('app.user_id', true)) AND (
   workspace_id IS NULL AND (
   EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -537,7 +545,7 @@ END)
       )
   )
 )
-));--> statement-breakpoint
+)));--> statement-breakpoint
 CREATE POLICY "comment_mentions_thread_select" ON "comment_mentions" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   workspace_id IS NULL AND EXISTS (
     SELECT 1 FROM public.comments c
