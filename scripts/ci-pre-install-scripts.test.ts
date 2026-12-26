@@ -4,7 +4,7 @@
  * graph may load only `node:*`, `bun:*`, and relative files.
  */
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -31,7 +31,7 @@ const resolveRelativeImport = (
     path.join(base, "index.js"),
   ];
   for (const candidate of candidates) {
-    if (existsSync(candidate)) {
+    if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
       return candidate;
     }
   }
@@ -49,13 +49,27 @@ const isInstallStep = (step: Record<string, unknown>): boolean => {
   );
 };
 
+const BUN_COMMAND_RE =
+  /\bbun(?<test>[ \t]+test)?(?<rest>(?:[ \t]+[^\s;&|<>]+)+)/gu;
+const SCRIPT_PATH_RE = /^(?:scripts|packages|apps)\/\S+\.(?:ts|mts|js|mjs)$/u;
+
+/** `bun test` runs every file it is given, `bun` only the first one. */
+const bunTargetsOf = (run: string): string[] =>
+  [...run.replaceAll(/\\\n/gu, " ").matchAll(BUN_COMMAND_RE)].flatMap(
+    ({ groups }) => {
+      const files = (groups?.["rest"] ?? "")
+        .split(/\s+/u)
+        .map((word) => word.replaceAll(/["'`()]/gu, ""))
+        .filter((word) => SCRIPT_PATH_RE.test(word));
+      return groups?.["test"] === undefined ? files.slice(0, 1) : files;
+    },
+  );
+
 const extractPreInstallBunTargets = (ciYaml: unknown): string[] => {
   if (!isRecord(ciYaml) || !isRecord(ciYaml["jobs"])) {
     throw new TypeError("Expected jobs map in .github/workflows/ci.yml");
   }
   const targets = new Set<string>();
-  const bunScriptRe =
-    /\bbun(?:\s+test)?(?:\s+--[\w-]+(?:=\S+)?)*\s+((?:scripts|packages|apps)\/[^\s"'`;&|)]+\.(?:ts|mts|js|mjs))\b/gu;
 
   for (const job of Object.values(ciYaml["jobs"])) {
     if (!isRecord(job) || !Array.isArray(job["steps"])) {
@@ -72,9 +86,8 @@ const extractPreInstallBunTargets = (ciYaml: unknown): string[] => {
       if (run.length === 0) {
         continue;
       }
-      for (const match of run.matchAll(bunScriptRe)) {
-        const target = match[1];
-        if (target !== undefined && existsSync(path.join(ROOT, target))) {
+      for (const target of bunTargetsOf(run)) {
+        if (existsSync(path.join(ROOT, target))) {
           targets.add(target);
         }
       }
@@ -125,6 +138,29 @@ const findBarePackageImports = (entryRelativePath: string): string[] => {
   }
   return violations;
 };
+
+test("reads every test file and only the first script of a Bun command", () => {
+  expect(
+    bunTargetsOf(
+      'bun test --seed=1 scripts/a.test.ts "scripts/b.test.ts" && bun scripts/c.ts scripts/d.ts; echo scripts/e.ts',
+    ),
+  ).toEqual(["scripts/a.test.ts", "scripts/b.test.ts", "scripts/c.ts"]);
+  expect(
+    bunTargetsOf("bun test scripts/a.test.ts \\\n  scripts/b.test.ts"),
+  ).toEqual(["scripts/a.test.ts", "scripts/b.test.ts"]);
+  expect(
+    bunTargetsOf("bun install\nbun test scripts/a.test.ts scripts/b.test.ts"),
+  ).toEqual(["scripts/a.test.ts", "scripts/b.test.ts"]);
+});
+
+test("resolves a directory import to its index file", () => {
+  expect(
+    resolveRelativeImport(
+      path.join(ROOT, "packages/business-registries/src/x.ts"),
+      "./ares",
+    ),
+  ).toBe(path.join(ROOT, "packages/business-registries/src/ares/index.ts"));
+});
 
 test("CI scripts and tests run before Install dependencies import no node_modules packages", () => {
   const ciYaml = Bun.YAML.parse(readFileSync(CI_WORKFLOW_PATH, "utf-8"));
