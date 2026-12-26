@@ -23,6 +23,7 @@ import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import { shownInChatThread } from "@stll/api-contract/chat-command-ledger";
+import { CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT } from "@stll/api-contract/chat-local-run-document-call";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
@@ -204,6 +205,7 @@ import {
   findChatRequestError,
   normalizeChatStreamError,
 } from "./chat-request-error";
+import { announceRunDocumentCall } from "./local-run-document-calls";
 
 type ChatToolScope = typeof SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE;
 
@@ -2043,6 +2045,10 @@ export const createChatRuntime = ({
         if (steering.success) {
           setSnapshot({ turnSteering: steering.output.steering });
         }
+        return;
+      }
+      if (name === CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT) {
+        announceRunDocumentCall(key.threadId, value);
         return;
       }
       if (name !== CHAT_LOCAL_RUN_COMPUTER_EVENT) {

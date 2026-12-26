@@ -5,7 +5,7 @@ import {
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, spyOn } from "bun:test";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
@@ -28,7 +28,12 @@ import {
 } from "@stll/api-contract/chat-command";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+  type ChatRunTarget,
+  type ChatRunTargetSource,
+} from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
@@ -605,9 +610,13 @@ describe("matchesChatThreadAcrossScopes", () => {
   });
 });
 
+const IN_CLOUD = {
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  runTargetSource: CHAT_RUN_TARGET_SOURCE.available,
+} as const;
+
 describe("applyChatModelChange", () => {
   const threadId = toChatThreadId("thread-A");
-
   // Mirrors how `chatThreadOptions`/the draft `/chat` composer's meta query
   // build their own tagged query keys, so `applyChatModelChange`'s
   // `setQueryData` call infers its data type the same way it does for the
@@ -620,9 +629,16 @@ describe("applyChatModelChange", () => {
           ? { scope: "global", threadId }
           : { scope: "workspace", threadId, workspaceId: "ws-1" },
       ),
-      queryFn: async () => ({
-        model: null as string | null,
-        reasoningEffort: null as ReasoningEffort | null,
+      queryFn: async (): Promise<{
+        model: string | null;
+        reasoningEffort: ReasoningEffort | null;
+        runTarget: ChatRunTarget;
+        runTargetSource: ChatRunTargetSource;
+        other: string;
+      }> => ({
+        model: null,
+        reasoningEffort: null,
+        ...IN_CLOUD,
         other: "keep",
       }),
     }).queryKey;
@@ -634,11 +650,13 @@ describe("applyChatModelChange", () => {
     queryClient.setQueryData(globalKey, {
       model: null,
       reasoningEffort: null,
+      ...IN_CLOUD,
       other: "keep",
     });
     queryClient.setQueryData(workspaceKey, {
       model: null,
       reasoningEffort: null,
+      ...IN_CLOUD,
       other: "keep",
     });
 
@@ -654,6 +672,7 @@ describe("applyChatModelChange", () => {
     expect(updated).toEqual({
       model: "anthropic::claude-x",
       reasoningEffort: "high",
+      ...IN_CLOUD,
       other: "keep",
     });
     // Every cached entry for the thread is invalidated, not just the one
@@ -4240,6 +4259,8 @@ describe("acquireChatRuntime reconcile", () => {
     context: null,
     model: null,
     reasoningEffort: null,
+    runTarget: CHAT_CLOUD_RUN_TARGET,
+    runTargetSource: "chat",
     ...overrides,
   });
 
@@ -5448,6 +5469,13 @@ describe("acquireChatRuntime reconcile", () => {
 });
 
 describe("file thread binding", () => {
+  const ON_COMPUTER = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatRunTarget;
   const previousFetch = globalThis.fetch;
   const fileKey = {
     entityId: "entity-1",
@@ -5468,6 +5496,9 @@ describe("file thread binding", () => {
     webSearchEnabled: false,
     model: null,
     reasoningEffort: null,
+    // Only a chat the server stores has a place of its own.
+    runTarget: threadId === null ? CHAT_CLOUD_RUN_TARGET : ON_COMPUTER,
+    runTargetSource: threadId === null ? "available" : "chat",
     context: null,
   });
   const serve = (threadId: string | null, requested: string[]): typeof fetch =>
@@ -5534,5 +5565,166 @@ describe("file thread binding", () => {
     expect(client.getQueryState(grantsKey)).toBeDefined();
     await flushMicrotasks();
     expect(requested.some((path) => path.includes("/tool-grants"))).toBeTrue();
+  });
+
+  const openFile = async (client: QueryClient, hasDocxEditSurface: boolean) => {
+    const options = fileChatThreadOptions({
+      activeOrganizationId: "org-1",
+      key: fileKey,
+      hasDocxEditSurface,
+    });
+    const { threadId } = await client.query({ ...options, staleTime: 0 });
+    return chatThreadOptions({
+      activeOrganizationId: "org-1",
+      context: hasDocxEditSurface
+        ? {
+            allowMissingThread: true,
+            getDocxSuggestionSurface: () => "file-overlay",
+          }
+        : { allowMissingThread: true, getActiveFile: () => undefined },
+      key: { scope: "workspace", threadId, workspaceId: fileKey.workspaceId },
+    }).queryKey;
+  };
+
+  test("a file's chat opened again names the computer it runs on", async () => {
+    globalThis.fetch = serve("018f0000-0000-7000-8000-0000000000f1", []);
+    for (const hasDocxEditSurface of [true, false]) {
+      const client = new QueryClient();
+      const queryKey = await openFile(client, hasDocxEditSurface);
+      expect(client.getQueryData(queryKey)).toMatchObject({
+        runTarget: ON_COMPUTER,
+        runTargetSource: "chat",
+      });
+    }
+  });
+
+  test("a file's chat sends to the cloud when its read names no place", async () => {
+    const storedThreadId = "018f0000-0000-7000-8000-0000000000f1";
+    const {
+      runTarget: _place,
+      runTargetSource: _source,
+      ...reply
+    } = fileThreadResponse(storedThreadId);
+    const sent: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (...[input, init]: Parameters<typeof fetch>) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.includes("/tool-grants")) {
+          return Response.json({ grants: [] });
+        }
+        if (!new URL(url).pathname.endsWith("/chat")) {
+          return Response.json(reply);
+        }
+        sent.push(parseJsonRequestBody(init));
+        const run = {
+          threadId: storedThreadId,
+          runId: parseChatRequestRunId(init),
+        };
+        return createSseResponse([
+          { type: "RUN_STARTED", ...run },
+          { type: "RUN_FINISHED", ...run, finishReason: "stop" },
+        ]);
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const client = new QueryClient();
+    const queryKey = await openFile(client, true);
+    const data = client.getQueryData(queryKey) ?? panic("The chat was read");
+    expect(data).toMatchObject({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: "available",
+    });
+
+    const runtime = acquireChatRuntime({
+      activeOrganizationId: "org-1",
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
+      data,
+      key: {
+        scope: "workspace",
+        threadId: toChatThreadId(storedThreadId),
+        workspaceId: fileKey.workspaceId,
+      },
+      queryClient: client,
+    });
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222f1"),
+      )
+    ).unwrap();
+    await started.stream;
+
+    expect(sent).toHaveLength(1);
+    expect(sent.at(0)).toMatchObject({
+      forwardedProps: { runTarget: { kind: "cloud" } },
+    });
+    expect(runtime.getSnapshot().error).toBeUndefined();
+  });
+
+  /** What happened to the chat's entry while the lookup was on its way. */
+  const newerChoices = [
+    { name: "read since", readAgain: true },
+    { name: "stored just now, its own read due", readAgain: false },
+  ];
+  for (const { name, readAgain } of newerChoices) {
+    test(`a slow lookup of the file leaves a newer choice of its chat: ${name}`, async () => {
+      globalThis.fetch = serve("018f0000-0000-7000-8000-0000000000f1", []);
+      const client = new QueryClient();
+      const queryKey = await openFile(client, true);
+      const release = Promise.withResolvers<undefined>();
+      const answer = globalThis.fetch;
+      const asked = Promise.withResolvers<undefined>();
+      globalThis.fetch = Object.assign(
+        async (...args: Parameters<typeof fetch>) => {
+          asked.resolve(undefined);
+          await release.promise;
+          return await answer(...args);
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      const lookup = openFile(client, true);
+      await asked.promise;
+      client.setQueryData(
+        queryKey,
+        (read) =>
+          read && {
+            ...read,
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+            readAt: readAgain ? nextChatThreadTick() : read.readAt,
+          },
+      );
+      if (!readAgain) {
+        await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+      release.resolve(undefined);
+      await lookup;
+      expect(client.getQueryData(queryKey)).toMatchObject({
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: "chat",
+      });
+    });
+  }
+
+  test("a computer picked before the first send outlives another lookup of the file", async () => {
+    globalThis.fetch = serve(null, []);
+    const client = new QueryClient();
+    const queryKey = await openFile(client, true);
+    expect(client.getQueryData(queryKey)).toMatchObject({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: "available",
+    });
+    client.setQueryData(
+      queryKey,
+      (read) =>
+        read && {
+          ...read,
+          runTarget: ON_COMPUTER,
+          runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
+        },
+    );
+    expect(await openFile(client, true)).toEqual(queryKey);
+    expect(client.getQueryData(queryKey)).toMatchObject({
+      runTarget: ON_COMPUTER,
+      runTargetSource: "chat",
+    });
   });
 });

@@ -382,6 +382,8 @@ const createStreamingServer = (
       model: null,
       olderCursor: null,
       reasoningEffort: null,
+      runTarget: { kind: "cloud" as const, approvals: "ask" as const },
+      runTargetSource: "available" as const,
       activeSkill: null,
       access: { type: "owner" as const, sharing: "private" as const },
       authorship: { type: "owner" as const },

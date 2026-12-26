@@ -11,6 +11,7 @@ import { loadResolvedThreadMessagePage } from "@/api/handlers/chat/file-thread-s
 import getMessages from "@/api/handlers/chat/messages/list";
 import getOlderMessages from "@/api/handlers/chat/older-messages/list";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -186,16 +187,19 @@ test("so does the page of a file's thread", async () => {
     async (tx) =>
       await loadResolvedThreadMessagePage({
         tx,
-        threadId,
         userId: ids.userA1,
         organizationId: ids.orgA,
         orgAIConfig: null,
-        contextMatterIds: [],
-        chatModel: null,
-        chatReasoningEffort: null,
-        usedAnonymization: false,
         webSearchAvailable: false,
-        webSearchEnabled: false,
+        thread: {
+          id: threadId,
+          chatModel: null,
+          chatReasoningEffort: null,
+          ...NO_STORED_CHAT_RUN_TARGET,
+          contextMatterIds: [],
+          usedAnonymization: false,
+          webSearchEnabled: false,
+        },
       }),
   );
   expect(wholeOf(page.unwrap().messages)).toEqual(newest);

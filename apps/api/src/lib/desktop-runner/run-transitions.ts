@@ -1,4 +1,5 @@
 import {
+  desktopRunnerDocumentCalls,
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
 } from "@/api/db/schema";
@@ -71,6 +72,28 @@ export const DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS = defineLifecycle({
         expired: [],
       },
       terminal: ["restored", "refused", "expired"],
+    },
+  },
+});
+
+/**
+ * Where a run's change to its open document may move: `open` → `claimed` when
+ * a page takes it, → `closed` when none did in time; `claimed` → `answered`
+ * with what that page's editor returned, however late, or → `closed` when the
+ * page was gone before it stored anything.
+ */
+export const DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS = defineLifecycle({
+  table: desktopRunnerDocumentCalls,
+  key: "id",
+  graphs: {
+    state: {
+      edges: {
+        open: ["claimed", "closed"],
+        claimed: ["answered", "closed"],
+        answered: [],
+        closed: [],
+      },
+      terminal: ["answered", "closed"],
     },
   },
 });

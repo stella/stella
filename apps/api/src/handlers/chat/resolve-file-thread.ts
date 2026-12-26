@@ -75,16 +75,11 @@ const resolveFileThread = createSafeHandler(
       if (existing) {
         const messagePage = await loadResolvedThreadMessagePage({
           tx,
-          threadId: existing.id,
+          thread: existing,
           userId: input.userId,
           organizationId: input.organizationId,
           orgAIConfig,
           webSearchAvailable,
-          chatModel: existing.chatModel,
-          chatReasoningEffort: existing.chatReasoningEffort,
-          contextMatterIds: existing.contextMatterIds,
-          usedAnonymization: existing.usedAnonymization,
-          webSearchEnabled: existing.webSearchEnabled,
         });
 
         return {
@@ -151,16 +146,11 @@ const resolveFileThread = createSafeHandler(
 
           const messagePage = await loadResolvedThreadMessagePage({
             tx,
-            threadId: mapping.thread.id,
+            thread: mapping.thread,
             userId: input.userId,
             organizationId: input.organizationId,
             orgAIConfig,
             webSearchAvailable,
-            chatModel: mapping.thread.chatModel,
-            chatReasoningEffort: mapping.thread.chatReasoningEffort,
-            contextMatterIds: mapping.thread.contextMatterIds,
-            usedAnonymization: mapping.thread.usedAnonymization,
-            webSearchEnabled: mapping.thread.webSearchEnabled,
           });
 
           return { chatThreadId: mapping.thread.id, messagePage };

@@ -212,6 +212,12 @@ const PER_HANDLER_WAIVERS: Record<string, Record<string, WaiverReason>> = {
     // linked-folder-approval.db.test.ts covers that another member or
     // organization records nothing.
     "local-folder-approval": WAIVER_REASON.isolatedOutsideRlsHarness,
+    // A page takes and answers a change that the caller's own run asked for,
+    // on the owner connection only where account, organization, chat and
+    // document match; lib/desktop-runner/document-calls.db.test.ts and
+    // mcp/document-edit-tools.db.test.ts cover that nobody else can.
+    "document-calls/answer": WAIVER_REASON.isolatedOutsideRlsHarness,
+    "document-calls/claim": WAIVER_REASON.isolatedOutsideRlsHarness,
     // Rewrites the prompt text in the request body; reads no stored record.
     "improve-prompt": WAIVER_REASON.noTenantReadSurface,
     // Plans a chart from the table in the request body; reads no stored record.

@@ -9,6 +9,7 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import type { UserInputChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
@@ -58,6 +59,8 @@ export const buildThreadData = (
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  runTargetSource: "chat",
   ...overrides,
 });
 

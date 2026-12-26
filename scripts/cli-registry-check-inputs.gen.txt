@@ -29,11 +29,13 @@ apps/api/src/lib/desktop-runner/app-calls.ts
 apps/api/src/lib/desktop-runner/attachment-links.ts
 apps/api/src/lib/desktop-runner/chunk.ts
 apps/api/src/lib/desktop-runner/control.ts
+apps/api/src/lib/desktop-runner/document-calls.ts
 apps/api/src/lib/desktop-runner/doorbell.ts
 apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
 apps/api/src/lib/desktop-runner/run-access.ts
+apps/api/src/lib/desktop-runner/run-document-access.ts
 apps/api/src/lib/desktop-runner/run-matters.ts
 apps/api/src/lib/desktop-runner/run-output-mask.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts

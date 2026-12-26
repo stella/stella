@@ -102,6 +102,8 @@ export const WRITE_TOOL_SCOPES = {
   save_site_notes: organization,
   // The chat's own matter, never one an argument names.
   remember: organization,
+  // The document the run was started with, never one an argument names.
+  suggest_changes: organization,
   mint_web_handoff: organization,
 } as const satisfies Record<McpWriteToolName, WriteToolScope>;
 

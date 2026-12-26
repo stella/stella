@@ -99,16 +99,11 @@ const readFileThread = createSafeHandler(
 
         const messagePage = await loadResolvedThreadMessagePage({
           tx,
-          threadId: thread.id,
+          thread,
           userId: input.userId,
           organizationId: input.organizationId,
           orgAIConfig,
           webSearchAvailable,
-          chatModel: thread.chatModel,
-          chatReasoningEffort: thread.chatReasoningEffort,
-          contextMatterIds: thread.contextMatterIds,
-          usedAnonymization: thread.usedAnonymization,
-          webSearchEnabled: thread.webSearchEnabled,
         });
 
         return { threadId: thread.id, ...messagePage };

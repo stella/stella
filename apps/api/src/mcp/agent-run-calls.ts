@@ -26,6 +26,8 @@ export type AdmitAgentRunCall = (call: {
 
 export type AdmittedAgentRunCall = AdmittedRunCall & {
   approval: { type: "approved"; requestId: string } | { type: "unasked" };
+  /** The arguments the member was asked about, before any normalization. */
+  args: Record<string, unknown>;
 };
 
 type AdmitAgentRunCallOptions = {
@@ -78,7 +80,7 @@ export const admitAgentRunCall = async ({
       const { run, ...approval } = admission.value;
       return {
         type: "admitted",
-        context: bindAdmittedRunCall(context, { ...run, approval }),
+        context: bindAdmittedRunCall(context, { ...run, approval, args }),
       };
     }
     case "not_approved":

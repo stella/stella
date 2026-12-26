@@ -99,6 +99,7 @@ import {
 } from "@/api/tests/helpers/provider-wire-contract";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 
 /**
  * A member whose organization holds no AI key, on a deployment that offers
@@ -406,7 +407,7 @@ const send = async (
   { threadId, text, runTarget, consult, rewrite }: Send,
 ) => {
   const message = userMessage(text, rewrite?.messageId);
-  const runId = Bun.randomUUIDv7();
+  const runId = webChatRunId();
   return await post(member, "", {
     threadId,
     runId,

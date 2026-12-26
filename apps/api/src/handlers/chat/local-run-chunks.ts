@@ -24,6 +24,11 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+  type ChatLocalRunDocument,
+  type ChatLocalRunDocumentCallEvent,
+} from "@stll/api-contract/chat-local-run-document-call";
+import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   CHAT_LOCAL_RUN_SILENCE_METADATA_KEY,
   CHAT_LOCAL_RUN_SILENT,
@@ -176,12 +181,14 @@ type LocalRunControl = Pick<
   DesktopRunnerControl,
   | "answerApproval"
   | "interruptRun"
+  | "listOpenDocumentCalls"
   | "pairAppCall"
   | "pickDesktop"
   | "readChatRunSession"
   | "readEvents"
   | "readHandedOverChatRun"
   | "readRun"
+  | "readRunDocument"
   | "readRunInputText"
   | "readRunOutputFile"
   | "readChatTurnSteering"
@@ -224,6 +231,8 @@ export type LocalRunContext = {
   /** Workspaces the run's MCP token may reach. */
   workspaceIds: readonly SafeId<"workspace">[];
   mcp: { serverName: string; url: string };
+  /** The document the turn's run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /** How long a reader waits for a ring before it reads again. */
   pollMs?: number;
   /**
@@ -293,6 +302,10 @@ export type LocalChatRun = {
   /** The same run, copying these files into its folder before it starts. */
   readonly withAttachments: (
     attachments: readonly LocalRunAttachment[],
+  ) => LocalChatRun;
+  /** The same run, able to suggest changes to this document. */
+  readonly withOpenDocument: (
+    document: ChatLocalRunDocument | null,
   ) => LocalChatRun;
   /** The same run, showing apps the turn's origin mints and accepts. */
   readonly withResourceOrigin: (origin: LocalRunAppIssuer) => LocalChatRun;
@@ -1869,6 +1882,57 @@ const computerStatusChunks = (
   };
 };
 
+const DOCUMENT_CALLS_SINK = failureSink({
+  event: "chat.local_run_document_calls_failed",
+  expected: [],
+});
+
+/**
+ * Tells the chat's pages of each change the run asks for in its open document,
+ * once per read of the run. The event names the call; what it asks for is
+ * given only to the page that claims it.
+ */
+const documentCallChunks = (
+  { control, owner }: LocalRunContext,
+  runId: string,
+  start: () => Generator<PublicStreamChunk>,
+) => {
+  const told = new Set<string>();
+  let document: ChatLocalRunDocument | null | undefined;
+  return async function* (): AsyncGenerator<PublicStreamChunk> {
+    if (document === undefined) {
+      const read = await control.readRunDocument({ owner, runId });
+      if (read.isErr()) {
+        // The next wait of this read asks again.
+        observeFailure(read.error, { sink: DOCUMENT_CALLS_SINK });
+        return;
+      }
+      document = read.value;
+    }
+    if (document === null) {
+      return;
+    }
+    const open = await control.listOpenDocumentCalls(runId);
+    if (open.isErr()) {
+      observeFailure(open.error, { sink: DOCUMENT_CALLS_SINK });
+      return;
+    }
+    for (const callId of open.value) {
+      if (told.has(callId)) {
+        continue;
+      }
+      told.add(callId);
+      yield* start();
+      yield {
+        type: EventType.CUSTOM,
+        name: CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+        value: { callId, document } satisfies ChatLocalRunDocumentCallEvent,
+        timestamp: nowMs(),
+      };
+    }
+  };
+};
+
 /** A turn shows at most this many apps from one read of its run. */
 const MAX_APPS_PER_READ = 8;
 
@@ -2586,6 +2650,7 @@ async function* stepCaughtUpRun({
   abortSignal,
   computer,
   context,
+  documentCalls,
   handOverSignal,
   listener,
   lost,
@@ -2599,6 +2664,7 @@ async function* stepCaughtUpRun({
   abortSignal: AbortSignal;
   computer: ReturnType<typeof computerStatusChunks>;
   context: LocalRunContext;
+  documentCalls: ReturnType<typeof documentCallChunks>;
   handOverSignal: AbortSignal;
   listener: ReturnType<LocalRunContext["runBell"]["listen"]>;
   lost: () => Generator<PublicStreamChunk>;
@@ -2639,6 +2705,7 @@ async function* stepCaughtUpRun({
         yield* afterStart(start, runNotices.endSilence());
       }
       yield* computer(step.computer);
+      yield* documentCalls();
       await listener.wait({
         timeoutMs: context.pollMs ?? DEFAULT_POLL_MS,
         signal: waitWakers(abortSignal, handOverSignal),
@@ -2676,6 +2743,7 @@ async function* readRunChunks({
     threadId: context.chatThreadId,
   });
   const computer = computerStatusChunks(start, initial.told);
+  const documentCalls = documentCallChunks(context, runnerRunId, start);
   const { paragraphs, runApps, runReports, runRequests, runNotices } = initial;
   /**
    * The read ends without the run's own end: what the run asked can no
@@ -2844,6 +2912,7 @@ async function* readRunChunks({
           abortSignal,
           computer,
           context,
+          documentCalls,
           handOverSignal,
           listener,
           lost,
@@ -3021,6 +3090,7 @@ async function* startLocalRun({
     workspaceIds: context.workspaceIds,
     linkedFolderId: destination.linkedFolderId,
     chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
+    openDocument: context.openDocument ?? null,
   };
   const toWireMessages = (messages: readonly ModelMessage[]) =>
     // Copied to plain objects: the wire schema reads them as records.
@@ -3198,6 +3268,8 @@ const localChatRun = (
 ): LocalChatRun => ({
   harness: plan.type === "start" ? plan.target.harness : plan.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
+  withOpenDocument: (openDocument) =>
+    localChatRun({ ...context, openDocument }, plan, attachments),
   withResourceOrigin: (resourceOrigin) =>
     localChatRun({ ...context, resourceOrigin }, plan, attachments),
   stream: (input) => {

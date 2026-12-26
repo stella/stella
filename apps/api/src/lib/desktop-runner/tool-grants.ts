@@ -145,12 +145,15 @@ const stellaWritesOf = (run: {
     : CHAT_LOCAL_RUN_STELLA_WRITES.asks;
 };
 
-export const admitRunCall = async (
-  db: Pick<DesktopRunnerDb, "select" | "transaction">,
-  { owner, runId, toolName, args }: AdmitRunCallOptions,
-): Promise<RunCallAdmission> => {
-  // A run told to stop stays open until its computer reports the end.
-  const going = and(
+/**
+ * The member's chat run that is going and was not told to stop: a run told to
+ * stop stays open until its computer reports the end.
+ */
+export const goingChatRun = (
+  db: Pick<DesktopRunnerDb, "select">,
+  { owner, runId }: { owner: RunOwner; runId: string },
+) =>
+  and(
     eq(runs.runId, runId),
     eq(runs.userId, owner.userId),
     eq(runs.organizationId, owner.organizationId),
@@ -171,6 +174,12 @@ export const admitRunCall = async (
         ),
     ),
   );
+
+export const admitRunCall = async (
+  db: Pick<DesktopRunnerDb, "select" | "transaction">,
+  { owner, runId, toolName, args }: AdmitRunCallOptions,
+): Promise<RunCallAdmission> => {
+  const going = goingChatRun(db, { owner, runId });
   const free = and(
     eq(grants.runId, runId),
     eq(grants.toolName, toolName),

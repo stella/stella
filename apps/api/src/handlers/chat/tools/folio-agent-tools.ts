@@ -187,6 +187,43 @@ export const createFolioAgentDocTools = () => {
 export const HARD_PAGE_BREAK_RULE =
   'An insert with `hardPageBreak` still needs `text`, set to "".';
 
+/** They take a text range only the open file's `find_text` tool returns. */
+const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  "replaceRange",
+  "commentOnRange",
+]);
+
+type SurfaceOptions<TType extends string> = {
+  operationTypes: readonly TType[];
+  reviewMeta: "required" | "optional";
+  maxOperations: number;
+};
+
+/** A surface's operations for a caller that has no `find_text`. */
+export const withoutTextRangeOperations = <TType extends string>(
+  options: SurfaceOptions<TType>,
+) => ({
+  ...options,
+  operationTypes: options.operationTypes.filter(
+    (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
+  ),
+});
+
+const FILE_OVERLAY_OPTIONS =
+  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[DOCX_SUGGESTION_SURFACE.fileOverlay];
+
+/**
+ * What a run on the member's computer may suggest. It has no `find_text`, and
+ * a merge names its last cell by an id alone, with no hash to say that this is
+ * still the cell the run read.
+ */
+export const LOCAL_RUN_SUGGEST_CHANGES_OPTIONS = {
+  ...FILE_OVERLAY_OPTIONS,
+  operationTypes: withoutTextRangeOperations(
+    FILE_OVERLAY_OPTIONS,
+  ).operationTypes.filter((type) => type !== "mergeTableCells"),
+};
+
 /**
  * The `suggest_changes` tool shaped for one review surface. Queue-only on
  * both client surfaces (the bridge never writes), hence no approval gate:
@@ -194,10 +231,13 @@ export const HARD_PAGE_BREAK_RULE =
  * approval click. `chat-tools.ts` relaxes the contract's `mutation` policy
  * to `internal` for exactly this registration.
  */
-export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
-  const definitions = getFolioToolDefinitions({
-    suggestChanges: DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
-  });
+export const createSuggestChangesTools = (
+  surface: DocxSuggestionSurface,
+  suggestChanges: SurfaceOptions<
+    (typeof DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE)[DocxSuggestionSurface]["operationTypes"][number]
+  > = DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
+) => {
+  const definitions = getFolioToolDefinitions({ suggestChanges });
 
   const definition = requireFolioToolDefinition(
     definitions,
@@ -217,7 +257,7 @@ export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
     [SUGGEST_CHANGES_TOOL_NAME]: toolDefinition({
       name: SUGGEST_CHANGES_TOOL_NAME,
       description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.
-${describeSuggestChangesCapabilities(DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface])}${surface === DOCX_SUGGESTION_SURFACE.fileOverlay ? `\n${HARD_PAGE_BREAK_RULE}` : ""}`,
+${describeSuggestChangesCapabilities(suggestChanges)}${surface === DOCX_SUGGESTION_SURFACE.fileOverlay ? `\n${HARD_PAGE_BREAK_RULE}` : ""}`,
       inputSchema: {
         ...inputSchema,
         properties: {

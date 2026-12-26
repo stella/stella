@@ -60,6 +60,10 @@ const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
   await import("@stll/api-contract");
 const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AnalyticsContext, getAnalytics } =
@@ -513,6 +517,14 @@ const createClient = () => {
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  // The signed-in layout reads these before any page draws.
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,

@@ -20,7 +20,8 @@ import entry18 from "./search_guidance";
 import entry19 from "./search_legislation";
 import entry20 from "./search_library";
 import entry21 from "./search_memory";
-import entry22 from "./verify_quote";
+import entry22 from "./suggest_changes";
+import entry23 from "./verify_quote";
 
 export default {
   "compare_documents_download": entry0,
@@ -45,5 +46,6 @@ export default {
   "search_legislation": entry19,
   "search_library": entry20,
   "search_memory": entry21,
-  "verify_quote": entry22,
+  "suggest_changes": entry22,
+  "verify_quote": entry23,
 } as const;

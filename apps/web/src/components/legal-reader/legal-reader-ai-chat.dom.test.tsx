@@ -163,6 +163,10 @@ const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { LegalReaderAIChat } = await import("./legal-reader-ai-chat");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { askAboutDecisionPassage } =
   await import("./annotations/reader-annotation-target");
 const { useInspectorTabsStore } =
@@ -171,6 +175,7 @@ const { DECISION_IDENTIFIER_TYPES } =
   await import("@stll/legal-ast/decision-identifier");
 
 const READER_CONTENT = "Reader content";
+const MEMBER_ID = "user-1";
 
 afterEach(() => {
   cleanup();
@@ -200,6 +205,13 @@ const mountReader = async (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClient.setQueryData(
+    organizationSettingsOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: MEMBER_ID,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   const router = createRouter({
     routeTree: createRootRoute({
       component: () =>
@@ -222,7 +234,7 @@ const mountReader = async (
         user={{
           activeOrganizationId: ORGANIZATION_ID,
           email: "member@example.test",
-          id: "user-1",
+          id: MEMBER_ID,
           image: null,
           name: "Member",
           preferredName: null,

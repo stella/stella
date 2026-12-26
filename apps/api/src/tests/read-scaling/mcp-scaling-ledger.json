@@ -441,6 +441,12 @@
       }
     },
     {
+      "id": "suggest_changes",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "update_organization_settings",
       "reason": {
         "type": "awaits-write-harness"

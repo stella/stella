@@ -3,11 +3,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
@@ -38,6 +40,7 @@ import {
   PDF_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -56,6 +59,8 @@ import {
   fields,
   organizationSettings,
   properties,
+  sharepointConnections,
+  sharepointFileLinks,
   userFiles,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -138,9 +143,19 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { withOutboundTestFetchInterceptor } from "@/api/tests/helpers/outbound-test-fetch";
+import {
+  connectSharepointMember,
+  currentDocumentFile,
+  documentVersionCount,
+  importSharepointDocument,
+  openDesktopEditSession,
+} from "@/api/tests/helpers/sharepoint-documents";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   asTestConnectorTools,
@@ -150,6 +165,7 @@ import {
   driverScopedDb,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -198,6 +214,8 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const streamChatMock = createChatStreamMock();
 const picks: { harness: string; userId: string }[] = [];
 const starts: StartLocalRunInput[] = [];
+/** The document each send let its run suggest changes to. */
+const changeable: (ChatLocalRunDocument | null)[] = [];
 let nextPickedDesktop: PickedDesktop = {
   type: "available",
   desktopId: DESKTOP_ID,
@@ -247,10 +265,12 @@ const sendDependencies = {
   localRunRuntime: { control, runBell: createLocalRunBell() },
   // What the run's own MCP session lists is covered by
   // local-run-skills.integration.test.ts; here the run is a stub.
-  loadLocalRunMcpTools: async () =>
-    await Promise.resolve(
+  loadLocalRunMcpTools: async ({ openDocument }) => {
+    changeable.push(openDocument);
+    return await Promise.resolve(
       Result.ok({ skillTools: [], stellaTools: new Set<string>() }),
-    ),
+    );
+  },
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
   streamResponse: streamChatMock,
   uploadMessageFiles: uploadMessageFilesWithRollback,
@@ -344,6 +364,7 @@ const firstSend = (
   {
     attached = [],
     commandId,
+    editApplyMode,
     messageId,
     opened,
     pinned = [],
@@ -356,6 +377,8 @@ const firstSend = (
     attached?: readonly AttachedPdf[];
     /** The member's command id, which the client sends on every retry. */
     commandId?: string;
+    /** The edit mode the composer last used in stella's cloud. */
+    editApplyMode?: ChatSendRequest["editApplyMode"];
     /** A retry resends its message under the first attempt's id. */
     messageId?: SafeId<"chatMessage">;
     /** The document open beside a chat of matter A1. */
@@ -377,8 +400,9 @@ const firstSend = (
   const forwardedProps = {
     contextMatterIds: pinned,
     message,
-    runId: runId ?? `run-${message.id}`,
+    runId: runId ?? webChatRunId(),
     ...(runTarget === undefined ? {} : { runTarget }),
+    ...(editApplyMode === undefined ? {} : { editApplyMode }),
     ...(runMode === undefined ? {} : { runMode }),
     ...(shownPlace === undefined ? {} : { shownPlace }),
     sendMode: CHAT_SEND_MODE.rawOverride,
@@ -580,7 +604,7 @@ describe("a new chat's first send bound for the member's computer", () => {
     expect(await storedTurnId(refusedThread)).toBeUndefined();
 
     // Accepted, then refused: its run id already names another chat's turn.
-    const runId = `run-${Bun.randomUUIDv7()}`;
+    const runId = webChatRunId();
     await sendMessage.handler(firstSend(newThreadId(), CODEX, { runId }));
     const takenThread = newThreadId();
     const taken = firstSend(takenThread, CODEX, { runId });
@@ -661,13 +685,26 @@ const storedDocument = async ({
 
 type StoredDocument = Awaited<ReturnType<typeof storedDocument>>;
 
+type OpenedDocument = Pick<
+  StoredDocument,
+  "entityId" | "fieldId" | "fileName" | "mimeType"
+>;
+
 const sendWithOpen = async (
-  document: StoredDocument,
+  document: OpenedDocument,
   runTarget: ChatSendRequest["runTarget"],
   {
     attached = [],
+    editApplyMode,
+    pinned,
+    snapshot,
     threadId = newThreadId(),
-  }: Pick<NonNullable<Parameters<typeof firstSend>[2]>, "attached"> & {
+  }: Pick<
+    NonNullable<Parameters<typeof firstSend>[2]>,
+    "attached" | "editApplyMode" | "pinned"
+  > & {
+    /** The text the open editor sends along. */
+    snapshot?: NonNullable<ChatSendRequest["activeFile"]>["docxEditSnapshot"];
     threadId?: SafeId<"chatThread">;
   } = {},
 ) => {
@@ -675,11 +712,14 @@ const sendWithOpen = async (
   const result = await sendMessage.handler(
     firstSend(threadId, runTarget, {
       attached,
+      ...(editApplyMode === undefined ? {} : { editApplyMode }),
+      ...(pinned === undefined ? {} : { pinned }),
       opened: {
         entityId: document.entityId,
         fileFieldId: document.fieldId,
         fileName: document.fileName,
         supportsDocxEdits: document.mimeType === DOCX_MIME_TYPE,
+        ...(snapshot === undefined ? {} : { docxEditSnapshot: snapshot }),
       },
     }),
   );
@@ -746,6 +786,141 @@ describe("a document open beside a chat bound for the member's computer", () => 
     expect(call?.systemUntrusted).not.toMatch(
       /execute_typescript|suggest_changes|ask-user|create-document/u,
     );
+  });
+
+  describe("sent with the automatic edits its member uses in the cloud", () => {
+    const AUTOMATIC = {
+      editApplyMode: CHAT_EDIT_APPLY_MODE.auto,
+      snapshot: {
+        blocks: [
+          { id: "1A2B3C4D", kind: "paragraph" as const, text: "The lease." },
+        ],
+      },
+    };
+    const offeredFor = ({
+      entityId,
+      fieldId,
+    }: Pick<OpenedDocument, "entityId" | "fieldId">) => ({
+      workspaceId: ids.wsA1,
+      entityId,
+      fileFieldId: fieldId,
+    });
+
+    test("leaves changes for review while the desktop app has the document open", async () => {
+      const document = await stored({
+        fileName: "Lease.docx",
+        mimeType: DOCX_MIME_TYPE,
+      });
+      await openDesktopEditSession({ testDb, ids }, document.entityId);
+      changeable.length = 0;
+      const { result } = await sendWithOpen(document, CODEX, AUTOMATIC);
+      expect(result).toBeInstanceOf(Response);
+      expect(changeable).toEqual([offeredFor(document)]);
+    });
+
+    test("is changeable only when the run's own matters include the document's", async () => {
+      const document = await stored({
+        fileName: "Lease.docx",
+        mimeType: DOCX_MIME_TYPE,
+      });
+      const offeredWith = async (pinned: SafeId<"workspace">[]) => {
+        changeable.length = 0;
+        const { result } = await sendWithOpen(document, CODEX, {
+          ...AUTOMATIC,
+          pinned,
+        });
+        expect(result).toBeInstanceOf(Response);
+        return [...changeable];
+      };
+      expect(await offeredWith([ids.wsA2])).toEqual([null]);
+      expect(await offeredWith([ids.wsA1, ids.wsA2])).toEqual([
+        offeredFor(document),
+      ]);
+      expect(await offeredWith([])).toEqual([offeredFor(document)]);
+    });
+
+    test("pulls no newer version of a linked document, as a cloud turn does", async () => {
+      testState.setConfig("FEATURE_SHAREPOINT", true);
+      testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+      const s3 = startFakeS3();
+      const linked = { testDb, ids };
+      await testDb
+        .update(organizationSettings)
+        .set({ sharepointConnectionEnabled: true })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      await connectSharepointMember(linked, ids.userA1);
+      const graph = createFakeGraph();
+      const put = async (version: number) => {
+        graph.put("b!leases", "01OPENLEASE", {
+          eTag: `"{01OPENLEASE},${String(version)}"`,
+          cTag: `"c:{01OPENLEASE},${String(version)}"`,
+          bytes: await minimalDocx(
+            `<w:p><w:r><w:t>The lease, ${String(version)}.</w:t></w:r></w:p>`,
+          ),
+          fileType: { extension: "docx", mimeType: DOCX_MIME_TYPE },
+        });
+      };
+      await put(1);
+      const imported = (
+        await importSharepointDocument(linked, {
+          graph,
+          driveId: "b!leases",
+          itemId: "01OPENLEASE",
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        })
+      ).unwrap();
+      if (imported.status !== "created") {
+        s3.stop();
+        return panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
+      }
+      const { entityId } = imported;
+      const { versionId } = await currentDocumentFile(linked, entityId);
+      const [field] = await testDb
+        .select({ id: fields.id })
+        .from(fields)
+        .where(eq(fields.entityVersionId, versionId));
+      const document = {
+        entityId,
+        fieldId: field?.id ?? panic("The document holds no file field"),
+        fileName: "Lease.docx",
+        mimeType: DOCX_MIME_TYPE,
+      };
+      const send = async (runTarget: ChatRunTarget | undefined) =>
+        await withOutboundTestFetchInterceptor(
+          async (input, init, delegate) =>
+            new URL(input instanceof Request ? input.url : String(input))
+              .hostname === "graph.microsoft.com"
+              ? await graph.fetch(input, init)
+              : await delegate(input, init),
+          async () => await sendWithOpen(document, runTarget, AUTOMATIC),
+        );
+      try {
+        await put(2);
+        graph.requests.length = 0;
+        changeable.length = 0;
+        expect((await send(CODEX)).result).toBeInstanceOf(Response);
+        expect(graph.requests).toEqual([]);
+        expect(await documentVersionCount(linked, entityId)).toBe(1);
+        expect(changeable).toEqual([offeredFor(document)]);
+
+        expect((await send(undefined)).result).toBeInstanceOf(Response);
+        expect(await documentVersionCount(linked, entityId)).toBe(2);
+      } finally {
+        await testDb
+          .delete(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.entityId, entityId));
+        await testDb.delete(entities).where(eq(entities.id, entityId));
+        await testDb
+          .delete(sharepointConnections)
+          .where(eq(sharepointConnections.organizationId, ids.orgA));
+        await testDb
+          .update(organizationSettings)
+          .set({ sharepointConnectionEnabled: false })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+        s3.stop();
+      }
+      return undefined;
+    });
   });
 
   test("a scan is read from the folder, and only a cloud turn carries it in the message", async () => {
@@ -1374,7 +1549,7 @@ describe("a direct send bound for an offline computer", () => {
     await testDb.transaction(async (tx) => {
       await releaseChatQueueOnTx({ threadId, tx: testTransaction(tx) });
     });
-    const base = firstSend(threadId, CODEX);
+    const base = firstSend(threadId, CODEX, { opened: send.activeFile });
     const owner = { organizationId: ids.orgA, userId: ids.userA1 };
     const place = (
       await placeQueuedSend({
@@ -1761,6 +1936,74 @@ describe("a direct send bound for an offline computer", () => {
       s3.stop();
     }
   });
+
+  test.each([
+    { since: "is unchanged", isOffered: true },
+    { since: "has a newer version", isOffered: false },
+  ])(
+    "binds a message's open document as its run starts, not as it is held: it $since",
+    async ({ isOffered }) => {
+      const document = await storedDocument({
+        fileName: "Lease.docx",
+        mimeType: DOCX_MIME_TYPE,
+      });
+      try {
+        const threadId = newThreadId();
+        changeable.length = 0;
+        await withComputerOffline(async () => {
+          const held = await sendOverHttp(
+            firstSend(threadId, CODEX, {
+              opened: {
+                entityId: document.entityId,
+                fileFieldId: document.fieldId,
+                fileName: document.fileName,
+                supportsDocxEdits: true,
+                docxEditSnapshot: {
+                  blocks: [
+                    { id: "1A2B3C4D", kind: "paragraph", text: "The lease." },
+                  ],
+                },
+              },
+            }),
+          );
+          expect(held.status).toBe(202);
+        });
+        expect(changeable).toEqual([]);
+        if (!isOffered) {
+          const newer = toSafeId<"entityVersion">(Bun.randomUUIDv7());
+          await testDb.insert(entityVersions).values({
+            id: newer,
+            entityId: document.entityId,
+            workspaceId: ids.wsA1,
+            versionNumber: 2,
+          });
+          await testDb
+            .update(entities)
+            .set({ currentVersionId: newer })
+            .where(eq(entities.id, document.entityId));
+        }
+
+        const { answer } = await sendFromQueue(threadId);
+
+        expect(answer).toBeInstanceOf(Response);
+        expect(handedOff()).toBeDefined();
+        expect(changeable).toEqual([
+          isOffered
+            ? {
+                workspaceId: ids.wsA1,
+                entityId: document.entityId,
+                fileFieldId: document.fieldId,
+              }
+            : null,
+        ]);
+      } finally {
+        await testDb.delete(entities).where(eq(entities.id, document.entityId));
+        await testDb
+          .delete(properties)
+          .where(eq(properties.id, document.propertyId));
+      }
+    },
+  );
 
   /** The member chooses another place or level for the chat. */
   const moveChat = async (

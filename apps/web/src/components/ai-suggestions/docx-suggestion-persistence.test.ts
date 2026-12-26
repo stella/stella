@@ -359,6 +359,47 @@ test.each([
   },
 );
 
+test.each([
+  { allowed: 0, requests: 1 },
+  { allowed: 1, requests: 2 },
+])(
+  "a save that may be sent again $allowed times ends as uncertain",
+  async ({ allowed, requests }) => {
+    const queryClient = new QueryClient();
+    const invalidate = spyOn(queryClient, "invalidateQueries");
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          throw new DOMException("Response lost", "TimeoutError");
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    let asked = 0;
+    try {
+      const result = await createDocxSuggestionsRequest({
+        queryClient,
+        workspaceId: "matter",
+        entityId: "document",
+        chatThreadId: undefined,
+        suggestions: [suggestion("pending")],
+        mayReplay: () => {
+          asked++;
+          return asked <= allowed;
+        },
+      });
+      expect(result.isErr() && result.error.type).toBe("uncertain");
+      expect(fetch).toHaveBeenCalledTimes(requests);
+      // The lost save may have landed, so the list is read again.
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    } finally {
+      invalidate.mockRestore();
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
 test("a lost undo reply leaves the accepted text undone and the suggestion pending", async () => {
   const queryClient = new QueryClient();
   const document = { workspaceId: "matter", entityId: "document" };

@@ -7,6 +7,7 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_REFUSAL,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -171,6 +172,8 @@ const serve = (history: StoredMessage[]) => {
         threadRevision:
           state.revision === 0 ? null : `revision-${String(state.revision)}`,
         usedAnonymization: false,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
         webSearchAvailable: false,
         webSearchEnabled: false,
       });

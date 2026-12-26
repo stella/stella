@@ -63,6 +63,9 @@ const NON_UUID_ID_INPUTS: Record<string, string> = {
   // `pattern` is the same grammar the reader tests, and the reader runs before
   // anything reaches SQL, so a malformed id is still a validation issue.
   "fetch.id": "OpenAI-compatible compat id, not a bare uuid",
+  // The caller's own name for an operation, echoed back in the result and
+  // stored as text with the suggestion it makes.
+  "suggest_changes.operations[].id": "caller-supplied operation name",
   // The request id from a failed call's error envelope: an opaque log key the
   // reader shape-checks and stores inside the report's jsonb context. It never
   // reaches a uuid column.

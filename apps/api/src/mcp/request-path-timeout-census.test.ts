@@ -3,6 +3,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS,
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS,
+} from "@stll/api-contract/chat-local-run-document-call";
+
+import {
   MCP_TOOL_LATENCY_BUDGET_OVERRIDES,
   mcpToolLatencyBudgetMs,
 } from "@/api/mcp/tool-latency-budgets";
@@ -388,6 +393,18 @@ const CENSUS: readonly CensusEntry[] = [
     bound: "own",
     onExpiry: "degrades",
     why: "Counts a gateway call against its rate limit; a slow Redis falls back to the in-process counter.",
+  },
+  {
+    site: "apps/api/src/mcp/run-document-calls.ts#Math.min(leftMs, pollMs)",
+    path: "request",
+    tools: ["suggest_changes"],
+    // The whole wait the polls add up to, not one of them.
+    budgetMs:
+      CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS +
+      CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS,
+    bound: "own",
+    onExpiry: "degrades",
+    why: "Waits for the page that shows the document; the run is then told that no page took the change, or that it is not confirmed.",
   },
   {
     site: "apps/api/src/mcp/document-file-upload.ts#60_000",

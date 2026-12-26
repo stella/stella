@@ -26,6 +26,7 @@ import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -97,7 +98,7 @@ export const answerAgainContext = (
       toolCallId: question.callId,
     },
     message: { id, parts: [], role: "assistant" },
-    runId: `run-${Bun.randomUUIDv7()}`,
+    runId: webChatRunId(),
     runTarget,
     threadId,
   });

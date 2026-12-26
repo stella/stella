@@ -1073,9 +1073,17 @@ type HandWrittenChatToolName = Exclude<
   keyof typeof MCP_CHAT_TOOL_POLICY_KINDS
 >;
 
-/** What a local run has in place of a chat tool (`packages/agent-engine`). */
+/**
+ * What a local run has in place of a chat tool: a feature of its harness
+ * (`packages/agent-engine`), or the MCP server's tool of the same name.
+ */
 type HarnessChatFeature =
-  "browser" | "member_question" | "output_files" | "subagents" | "web_access";
+  | "browser"
+  | "member_question"
+  | "output_files"
+  | "subagents"
+  | "suggest_changes"
+  | "web_access";
 
 HAND_WRITTEN_CHAT_TOOLS satisfies Record<
   HandWrittenChatToolName,

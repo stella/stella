@@ -14,6 +14,7 @@ import {
   firstRunOf,
   says,
 } from "@/api/tests/helpers/continued-answer-matters";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -78,7 +79,7 @@ describe("an answer two runs wrote", () => {
               parts: [{ type: "text", content: "Thank you" }],
               role: "user",
             },
-            runId: Bun.randomUUIDv7(),
+            runId: webChatRunId(),
             threadId,
           }),
         );

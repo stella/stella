@@ -320,6 +320,7 @@ const TABLE_CLASSIFICATIONS = {
   desktopRunnerAppCalls: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerCommands: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerEvents: FORMAT_SCOPE_EXCLUSION,
+  desktopRunnerDocumentCalls: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerFolderRestores: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerRuns: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerToolGrants: FORMAT_SCOPE_EXCLUSION,

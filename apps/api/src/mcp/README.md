@@ -155,8 +155,8 @@ before the tool runs. A run on the member's computer reaches the tool over MCP,
 so `admitAgentRunCall` (`agent-run-calls.ts`) uses the approval the server
 recorded for the call, once; at a level that asks for nothing it passes, and
 the handler decides what such a run may do. No surface lists the tool to a
-client connected from outside stella, which has no card to show. `remember` is
-such a tool.
+client connected from outside stella, which has no card to show. `remember` and
+`suggest_changes` are such tools.
 
 ## Handlers never see the mode; the egress pipeline is central
 

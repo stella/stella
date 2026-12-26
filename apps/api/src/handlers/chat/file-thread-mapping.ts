@@ -5,6 +5,7 @@ import type { ReasoningEffort } from "@stll/ai-catalog";
 import { chatThreads, fileChatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { StoredChatRunTarget } from "@/api/lib/chat/run-target";
 
 export type FileThreadLookupInput = {
   entityId: SafeId<"entity">;
@@ -15,7 +16,7 @@ export type FileThreadLookupInput = {
 };
 
 /** The thread columns consumed by file-thread resolution paths. */
-export type FileThreadMetadata = {
+export type FileThreadMetadata = StoredChatRunTarget & {
   chatModel: string | null;
   chatReasoningEffort: ReasoningEffort | null;
   contextMatterIds: SafeId<"workspace">[];
@@ -48,6 +49,8 @@ const fileChatThreadMappingQuery = (
         id: chatThreads.id,
         chatModel: chatThreads.chatModel,
         chatReasoningEffort: chatThreads.chatReasoningEffort,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
         contextMatterIds: chatThreads.contextMatterIds,
         usedAnonymization: chatThreads.usedAnonymization,
         webSearchEnabled: chatThreads.webSearchEnabled,

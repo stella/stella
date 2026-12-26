@@ -33,7 +33,8 @@ import { readSignalFor } from "@/ssr-read-lifetime";
 
 export type { WebApiRoutes } from "@/lib/api-contract";
 
-const WEB_API_REQUEST_TIMEOUT_MS = 30_000;
+/** How long a request without a limit of its own may take. */
+export const WEB_API_REQUEST_TIMEOUT_MS = 30_000;
 
 type WebApiFetcherOwner = typeof fetchWithTimeout;
 type ApiClientFetcher = NonNullable<ApiClientOptions["fetcher"]>;

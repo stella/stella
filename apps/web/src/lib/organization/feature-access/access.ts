@@ -19,10 +19,17 @@ type UseCallerFeatureEnabledOptions = {
   enabled?: boolean;
 };
 
-export const useCallerFeatureEnabled = (
+/** `unknown` until the settings are read, and when they cannot be. */
+export type CallerFeatureDecision = "enabled" | "hidden" | "unknown";
+
+/**
+ * What the server decided, for a surface that differs between a feature known
+ * to be hidden and one not known yet; `useCallerFeatureEnabled` hides both.
+ */
+export const useCallerFeatureDecision = (
   feature: CallerFeature,
   { enabled = true }: UseCallerFeatureEnabledOptions = {},
-): boolean => {
+): CallerFeatureDecision => {
   const user = useMaybeAuthenticatedUser();
   const query = useQuery({
     ...optionalOrganizationSettingsOptions({
@@ -38,17 +45,22 @@ export const useCallerFeatureEnabled = (
     case "pending":
     case "error":
     case "empty":
-      return false;
+      return "unknown";
     case "items":
-      return (
-        view.refetchError === undefined &&
-        callerFeatureEnabled(view.items, feature)
-      );
+      if (view.refetchError !== undefined) {
+        return "unknown";
+      }
+      return callerFeatureEnabled(view.items, feature) ? "enabled" : "hidden";
     default:
       view satisfies never;
       return panic("Unknown caller feature query state");
   }
 };
+
+export const useCallerFeatureEnabled = (
+  feature: CallerFeature,
+  options: UseCallerFeatureEnabledOptions = {},
+): boolean => useCallerFeatureDecision(feature, options) === "enabled";
 
 type LoadCallerFeatureOptions = {
   queryClient: QueryClient;

@@ -22,6 +22,8 @@
  * 8. Live revocation after matter-assignment removal
  * 9. The organization's library books (another organization, a key without the
  *    permission, and a run bound to another organization)
+ * 10. Changes a run suggests to the document open beside its chat (another
+ *    organization, matter or member, and an archived matter)
  */
 
 import {
@@ -37,6 +39,7 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -46,8 +49,11 @@ import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   aiMemories,
   contacts,
+  desktopRunnerDocumentCalls,
+  desktopRunnerRuns,
   entities,
   entityVersions,
+  fields,
   fileComparisonUploads,
   INVOICE_STATUS,
   invoiceLines,
@@ -2660,6 +2666,191 @@ describe("MCP adversarial runtime isolation", () => {
         });
         expectDenied(refused, "read_library_section(firm A's cursor)");
         expect(textOf(refused)).not.toMatch(FIRM_A_WORDS);
+      }
+    });
+  });
+
+  describe("10. The document open beside a run's chat", () => {
+    const ARGS = {
+      operations: [
+        {
+          type: "replaceInBlock",
+          blockId: "1A2B3C4D",
+          find: "5 days",
+          replace: "10 days",
+          severity: "low",
+          area: "Payment",
+        },
+      ],
+    };
+
+    /** The document with a Word file as its current version, as a page has it. */
+    const openDocument = async (
+      workspaceId: SafeId<"workspace">,
+      entityId: SafeId<"entity">,
+    ): Promise<ChatLocalRunDocument> => {
+      const propertyId = createSafeId<"property">();
+      const versionId = createSafeId<"entityVersion">();
+      const fileFieldId = createSafeId<"field">();
+      await testDb.insert(properties).values({
+        id: propertyId,
+        workspaceId,
+        name: "Open file",
+        content: { version: 1, type: "file" },
+        tool: { version: 1, type: "manual-input" },
+        status: "fresh",
+      });
+      const versions = await testDb.$count(
+        entityVersions,
+        eq(entityVersions.entityId, entityId),
+      );
+      await testDb.insert(entityVersions).values({
+        id: versionId,
+        entityId,
+        versionNumber: versions + 1,
+        workspaceId,
+      });
+      await testDb
+        .update(entities)
+        .set({ currentVersionId: versionId })
+        .where(eq(entities.id, entityId));
+      await testDb.insert(fields).values({
+        id: fileFieldId,
+        workspaceId,
+        propertyId,
+        entityVersionId: versionId,
+        content: {
+          version: 1,
+          type: "file",
+          id: Bun.randomUUIDv7(),
+          fileName: "Lease.docx",
+          mimeType: DOCX_MIME_TYPE,
+          sizeBytes: 2048,
+          encrypted: false,
+          sha256Hex: "a".repeat(64),
+          pdfFileId: null,
+        },
+      });
+      return { workspaceId, entityId, fileFieldId };
+    };
+
+    type SuggestOptions = {
+      caller?: Actor;
+      tokenWorkspaceIds?: SafeId<"workspace">[];
+    };
+
+    /**
+     * One approved call of `owner`'s run bound to `document`, and whether a
+     * page would have been handed the change.
+     */
+    const suggest = async (
+      owner: Actor,
+      document: ChatLocalRunDocument,
+      { caller = owner, tokenWorkspaceIds }: SuggestOptions = {},
+    ) => {
+      const desktopId = Bun.randomUUIDv7();
+      await seedComputer(testDb, { desktopId, owner });
+      // The run names every matter: only the server's own rules narrow it.
+      const { runId } = await seedChatRun(testDb, {
+        desktopId,
+        owner,
+        tokenMatterIds: [
+          fx.matterA_accessible,
+          fx.matterA_restricted,
+          fx.matterA_archived,
+          fx.matterB,
+        ],
+      });
+      await testDb
+        .update(desktopRunnerRuns)
+        .set({ openDocument: document })
+        .where(eq(desktopRunnerRuns.runId, runId));
+      await approveRunCall(testDb, {
+        runId,
+        shownArguments: ARGS,
+        toolName: "suggest_changes",
+      });
+      const result = await handleMcpToolCall({
+        mode: "default",
+        toolName: "suggest_changes",
+        args: ARGS,
+        context: await buildMcpSecurityPrincipal({
+          credential: { type: "agent_run", runId },
+          db: testDb,
+          grantedScopes: agentRunScopes("desktop_chat"),
+          organizationId: caller.organizationId,
+          tokenWorkspaceIds,
+          userId: caller.userId,
+        }),
+      });
+      const handedOver = await testDb.$count(
+        desktopRunnerDocumentCalls,
+        eq(desktopRunnerDocumentCalls.runId, runId),
+      );
+      return { handedOver, text: textOf(result) };
+    };
+
+    test("is changed only where the member may write its matter now", async () => {
+      const own = await openDocument(fx.matterA_accessible, fx.docA1);
+      const restricted = await openDocument(
+        fx.matterA_restricted,
+        fx.docA_secret,
+      );
+      const archived = await openDocument(fx.matterA_archived, fx.docA_arch);
+      const foreign = await openDocument(fx.matterB, fx.docB);
+      const cases: readonly [
+        string,
+        Actor,
+        ChatLocalRunDocument,
+        SuggestOptions?,
+      ][] = [
+        ["an unassigned matter", fx.memberA, restricted],
+        ["an archived matter", fx.ownerA, archived],
+        ["another firm's matter", fx.ownerA, foreign],
+        [
+          "another matter's document under the member's own",
+          fx.memberA,
+          { ...restricted, workspaceId: fx.matterA_accessible },
+        ],
+        [
+          "another firm's document under the member's own",
+          fx.memberA,
+          { ...foreign, workspaceId: fx.matterA_accessible },
+        ],
+        [
+          "a matter outside the token",
+          fx.ownerA,
+          own,
+          { tokenWorkspaceIds: [fx.matterA_restricted] },
+        ],
+      ];
+      for (const [label, owner, document, options] of cases) {
+        const { handedOver, text } = await suggest(owner, document, options);
+        expect({ label, handedOver, text }).toEqual({
+          label,
+          handedOver: 0,
+          text: expect.stringContaining("can no longer be changed"),
+        });
+      }
+
+      for (const [label, owner, document] of [
+        ["control: memberA's own matter", fx.memberA, own],
+        ["control: ownerB's own matter", fx.ownerB, foreign],
+      ] as const) {
+        expect({
+          label,
+          handedOver: (await suggest(owner, document)).handedOver,
+        }).toEqual({ label, handedOver: 1 });
+      }
+    });
+
+    test("is not changed by another member or firm through the run", async () => {
+      const own = await openDocument(fx.matterA_accessible, fx.docA1);
+      for (const caller of [fx.ownerA, fx.ownerB]) {
+        expect(
+          (await suggest(fx.memberA, own, { caller })).handedOver,
+          `memberA's run called by ${caller.userId}`,
+        ).toBe(0);
       }
     });
   });

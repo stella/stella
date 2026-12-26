@@ -24,6 +24,7 @@ import type {
   DocxEditSafety,
 } from "@/lib/chat-edit-mode";
 import {
+  CHAT_EDIT_APPLY_MODE,
   CHAT_EDIT_MODE_OPTION_ID,
   CHAT_EDIT_MODE_OPTION_IDS,
 } from "@/lib/chat-edit-mode";
@@ -85,20 +86,57 @@ export const DocxEditSafetyChip = ({ safety }: { safety: DocxEditSafety }) => {
 export type ComposerEditModeMenuProps = {
   optionId: ChatEditModeOptionId;
   onChange: (optionId: ChatEditModeOptionId) => void;
+  /** The modes there are to choose from. */
+  options: readonly ChatEditModeOptionId[];
 };
 
-type ComposerEditModeMenuForOptions = ComposerEditModeMenuProps & {
+type ComposerEditModeMenuForOptions = Omit<
+  ComposerEditModeMenuProps,
+  "options"
+> & {
+  runsOnComputer: boolean;
   state: ActiveDocxEditModeState;
 };
 
+/**
+ * How the next turn edits the open document. A run on the member's computer
+ * leaves its changes for review, whatever they chose for stella's cloud.
+ */
+export const docxEditModeOfNextTurn = ({
+  runsOnComputer,
+  state,
+}: Pick<
+  ComposerEditModeMenuForOptions,
+  "runsOnComputer" | "state"
+>): ActiveDocxEditModeState =>
+  runsOnComputer && state.type === "selectable"
+    ? {
+        type: "manual",
+        selection: { editApplyMode: CHAT_EDIT_APPLY_MODE.manual },
+      }
+    : state;
+
 /** The (+) menu's Edit mode props for the current DOCX state: only a
- *  selectable state (locked, safely-editable current file) offers the picker. */
+ *  selectable state (locked, safely-editable current file) offers the picker.
+ *  A run on the member's computer always leaves its changes for review, so the
+ *  menu then names that one mode and the member's choice for stella stays. */
 export const composerEditModeMenuFor = ({
   state,
   optionId,
   onChange,
-}: ComposerEditModeMenuForOptions): ComposerEditModeMenuProps | undefined =>
-  state.type === "selectable" ? { optionId, onChange } : undefined;
+  runsOnComputer,
+}: ComposerEditModeMenuForOptions): ComposerEditModeMenuProps | undefined => {
+  if (state.type !== "selectable") {
+    return undefined;
+  }
+  return runsOnComputer
+    ? {
+        optionId: CHAT_EDIT_MODE_OPTION_ID.manual,
+        onChange: () => undefined,
+        options: [CHAT_EDIT_MODE_OPTION_ID.manual],
+      }
+    : { optionId, onChange, options: CHAT_EDIT_MODE_OPTION_IDS };
+};
 
 /**
  * The (+) menu's DOCX auto-edit review mode submenu: "auto · track changes"
@@ -113,6 +151,7 @@ export const composerEditModeMenuFor = ({
 export const ComposerEditModeSubmenu = ({
   optionId,
   onChange,
+  options,
 }: ComposerEditModeMenuProps) => {
   const t = useTranslations();
   const TriggerIcon = OPTION_ICON[optionId];
@@ -125,7 +164,7 @@ export const ComposerEditModeSubmenu = ({
       </MenuSubTrigger>
       <MenuSubPopup className="w-64">
         <MenuRadioGroup value={optionId}>
-          {CHAT_EDIT_MODE_OPTION_IDS.map((option) => {
+          {options.map((option) => {
             const Icon = OPTION_ICON[option];
             return (
               <MenuRadioItem

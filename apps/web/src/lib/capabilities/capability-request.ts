@@ -57,6 +57,8 @@ export type AppOnlyWriteId =
   | "chat.browser-site-grants.delete"
   | "chat.browser-site-notes.delete"
   | "chat.browser-site-notes.sites.delete"
+  | "chat.document-calls.answer"
+  | "chat.document-calls.claim"
   | "chat.link-icons.exact.read"
   | "chat.local-runners.folder-approval.update"
   | "chat.mcp-apps.call"
