@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   and,
   arrayOverlaps,
@@ -45,6 +46,7 @@ import {
 } from "@/api/db/auth-schema";
 import { allOf } from "@/api/db/predicates";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
+import { abortTransaction } from "@/api/db/safe-db";
 import {
   accountDeletionEffectChunks,
   accountDeletionRequests,
@@ -54,11 +56,14 @@ import {
   billingDraftUserSettings,
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
+  chatBrowserSiteGrants,
   chatBrowserSiteNotes,
+  chatLimitReminders,
   chatMessages,
   chatRunOnUserChoices,
   chatSubagentRuns,
   chatThreads,
+  chatToolGrants,
   citationStyleUserChoices,
   clipboardPinEnvelopes,
   contacts,
@@ -67,6 +72,7 @@ import {
   correspondenceFilers,
   desktopEditHandoffs,
   desktopEditSessions,
+  desktopPresence,
   desktopRunnerRuns,
   desktopRunners,
   dictationLearnedFixes,
@@ -102,6 +108,7 @@ import {
   taskAssignees,
   templateLookupFormatUserDefaults,
   timerActivityDevices,
+  timeTimers,
   userFiles,
   userProfessionalUseAcceptances,
   WORK_OBLIGATION_EVENT_TYPE,
@@ -176,6 +183,7 @@ import {
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
+import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import {
@@ -438,6 +446,62 @@ export const deleteConnectedCredentialsAndOAuthState = async (
   await tx
     .delete(agentDelegation)
     .where(eq(agentDelegation.userId, currentUserId));
+};
+
+const END_ORGANIZATION_PRESENCE_TABLES = [
+  timeTimers,
+  desktopPresence,
+] as const satisfies readonly PgTable[];
+
+type EndOrganizationPresenceOptions = {
+  tx: Transaction;
+  currentUserId: SafeId<"user">;
+  organizationIds: readonly SafeId<"organization">[];
+};
+
+/**
+ * The person's running timer and connected desktops, in every organization
+ * they belong to. The timer stops as it does when a member is removed: its
+ * time stays with the organization. Runs before the memberships go, which the
+ * row policies of both tables are scoped by.
+ */
+export const endOrganizationPresence = async ({
+  tx,
+  currentUserId,
+  organizationIds,
+}: EndOrganizationPresenceOptions): Promise<void> => {
+  for (const organizationId of organizationIds.toSorted()) {
+    // db-await-in-loop: each organization's rows are reached in its own scope.
+    const closed = await closeRemovedMemberActiveTimer({
+      cause: "account_deleted",
+      organizationId,
+      tx,
+      userId: currentUserId,
+    });
+    if (Result.isError(closed)) {
+      abortTransaction(closed.error);
+    }
+    await runScopedWorkInTransaction({
+      tx,
+      organizationId,
+      userId: currentUserId,
+      workspaceScope: {
+        type: WORKSPACE_ACCESS_MODE.explicit,
+        workspaceIds: [],
+      },
+      fn: async (scopedTx) => {
+        // audit: skip - the account deletion request records this erasure
+        await scopedTx
+          .delete(desktopPresence)
+          .where(
+            and(
+              eq(desktopPresence.organizationId, organizationId),
+              eq(desktopPresence.userId, currentUserId),
+            ),
+          );
+      },
+    });
+  }
 };
 
 const CLEAR_WORKSPACE_LEAD_ROLE_TABLES = [
@@ -1899,13 +1963,17 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   clipboardPinEnvelopes,
   dictationLearnedFixes,
   chatBrowserSiteNotes,
+  chatToolGrants,
+  chatBrowserSiteGrants,
+  chatLimitReminders,
 ] as const satisfies readonly PgTable[];
 
 /**
  * 17. Personal records including encrypted clipboard pins, private reader notes,
  * saved narratives and searches, skill builds, billing-draft, citation and template preferences, the
  * dictation fixes learned from the member's corrections, the research notes
- * the agent kept about websites, and the professional-use acceptance. Shared reader notes stay with the
+ * the agent kept about websites, the standing tool and website approvals, the
+ * usage-limit reminders, and the professional-use acceptance. Shared reader notes stay with the
  * organization. Filed feedback stays with the maintainers without its
  * reporter link. The user row is soft-deleted, so none of these foreign-key
  * actions fire on their own.
@@ -1969,6 +2037,18 @@ export const deletePersonalRecords = async (
   await tx
     .delete(chatBrowserSiteNotes)
     .where(eq(chatBrowserSiteNotes.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatToolGrants)
+    .where(eq(chatToolGrants.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatBrowserSiteGrants)
+    .where(eq(chatBrowserSiteGrants.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatLimitReminders)
+    .where(eq(chatLimitReminders.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .update(feedbackReports)
@@ -2133,6 +2213,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...REVOKE_AUTH_CREDENTIALS_TABLES,
   ...REVOKE_OAUTH_TOKENS_TABLES,
   ...DELETE_CONNECTED_CREDENTIALS_TABLES,
+  ...END_ORGANIZATION_PRESENCE_TABLES,
   ...CLEAR_WORKSPACE_LEAD_ROLE_TABLES,
   ...REASSIGN_ACTIVE_TASKS_TABLES,
   ...RESET_FOLIO_COLLAB_USER_STATE_TABLES,
