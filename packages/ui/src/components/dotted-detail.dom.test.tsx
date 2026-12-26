@@ -5,7 +5,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 GlobalRegistrator.register();
-const { act, cleanup, fireEvent, render, waitFor, within } =
+const { act, cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
 const { DottedDetail } = await import("./dotted-detail");
 const { TOOLTIP_OPEN_DELAY_MS } = await import("./tooltip");
@@ -50,6 +50,8 @@ const point = async (target: Element, pointerType: string) =>
     fireEvent.mouseMove(target);
   });
 
+// Tap, Enter, Space, Escape and where the focus goes are proven with real
+// input in `dotted-detail.playwright.spec.ts`.
 describe("DottedDetail", () => {
   test("is a button named by its words, with the card closed", () => {
     const { card, words } = mount();
@@ -86,50 +88,6 @@ describe("DottedDetail", () => {
     expect(detail.closest(".select-text")).not.toBeNull();
     expect(detail.closest('[data-slot="tooltip-popup"]')).toBeNull();
   });
-
-  for (const [how, press] of [
-    [
-      "a tap",
-      (words: HTMLElement) => {
-        fireEvent.pointerDown(words, { pointerType: "touch" });
-        fireEvent.pointerUp(words, { pointerType: "touch" });
-        fireEvent.click(words, { detail: 1 });
-      },
-    ],
-    // A native button turns both keys into a click with no pointer detail.
-    [
-      "Enter",
-      (words: HTMLElement) => {
-        words.focus();
-        fireEvent.keyDown(words, { key: "Enter" });
-        fireEvent.click(words, { detail: 0 });
-      },
-    ],
-    [
-      "Space",
-      (words: HTMLElement) => {
-        words.focus();
-        fireEvent.keyDown(words, { key: " " });
-        fireEvent.keyUp(words, { key: " " });
-        fireEvent.click(words, { detail: 0 });
-      },
-    ],
-  ] as const) {
-    test(`${how} opens the card at once and Escape closes it`, async () => {
-      const { card, page, words } = mount();
-      await act(async () => press(words));
-      const opened = await page.findByRole("dialog", { name: TITLE });
-      expect(words.getAttribute("aria-expanded")).toBe("true");
-
-      await act(async () => {
-        fireEvent.keyDown(opened, { key: "Escape" });
-      });
-      await waitFor(() => {
-        expect(words.getAttribute("aria-expanded")).toBe("false");
-      });
-      expect(card()).toBeNull();
-    });
-  }
 
   test("focus alone opens nothing, so tabbing past stays quiet", async () => {
     jest.useFakeTimers();

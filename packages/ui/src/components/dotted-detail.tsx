@@ -7,7 +7,7 @@ import { cn } from "../lib/utils";
 import {
   Popover,
   PopoverDescription,
-  PopoverPopup,
+  PopoverPanel,
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
@@ -77,19 +77,18 @@ export const DottedDetail = ({
     >
       {children}
     </PopoverTrigger>
-    <PopoverPopup
+    <PopoverPanel
       align="start"
       className="w-80 max-w-(--available-width)"
+      contentClassName="gap-1 text-start select-text"
       data-slot={`${slot}-card`}
       padding="md"
       sideOffset={6}
     >
-      <div className="flex flex-col gap-1 text-start select-text">
-        <PopoverTitle size="sm">{title}</PopoverTitle>
-        <PopoverDescription className="text-pretty" render={<div />}>
-          {detail}
-        </PopoverDescription>
-      </div>
-    </PopoverPopup>
+      <PopoverTitle size="sm">{title}</PopoverTitle>
+      <PopoverDescription className="text-pretty" render={<div />}>
+        {detail}
+      </PopoverDescription>
+    </PopoverPanel>
   </Popover>
 );
