@@ -76,6 +76,7 @@ import {
   caseLawDecisionIdentifiers,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
+  caseLawRereadItems,
   caseLawSources,
   chatRunLogs,
   chatThreads,
@@ -8298,3 +8299,60 @@ export const lockDocxSuggestions = async (
     .orderBy(docxSuggestions.id)
     .limit(limit)
     .for("update");
+
+/**
+ * Lock re-read items holding a kept prior-row snapshot for the given decisions
+ * in deterministic `(run_id, seq)` order — matching the decision-mark trigger
+ * so concurrent erasures, withdrawals, and triggers never deadlock across runs.
+ */
+export const lockRereadItemsForClearTx = async (
+  tx: Pick<Transaction, "select">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  limit = 1000,
+) =>
+  decisionIds.length === 0
+    ? []
+    : await tx
+        .select({
+          runId: caseLawRereadItems.runId,
+          seq: caseLawRereadItems.seq,
+        })
+        .from(caseLawRereadItems)
+        .where(
+          and(
+            inArray(caseLawRereadItems.decisionId, decisionIds),
+            isNotNull(caseLawRereadItems.priorSnapshot),
+          ),
+        )
+        .orderBy(asc(caseLawRereadItems.runId), asc(caseLawRereadItems.seq))
+        .limit(limit)
+        .for("update");
+
+/**
+ * Lock one bounded batch of expired re-read item snapshots for background
+ * cleanup using `FOR UPDATE SKIP LOCKED` so expiration never blocks or
+ * deadlocks against concurrent erasure, withdrawal, or decision-mark triggers.
+ */
+export const lockExpiredRereadItemsForClearTx = async (
+  tx: Pick<Transaction, "select">,
+  limit: number,
+) =>
+  await tx
+    .select({
+      runId: caseLawRereadItems.runId,
+      seq: caseLawRereadItems.seq,
+    })
+    .from(caseLawRereadItems)
+    .where(
+      and(
+        isNotNull(caseLawRereadItems.priorSnapshot),
+        sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
+      ),
+    )
+    .orderBy(
+      asc(caseLawRereadItems.priorExpiresAt),
+      asc(caseLawRereadItems.runId),
+      asc(caseLawRereadItems.seq),
+    )
+    .limit(limit)
+    .for("update", { skipLocked: true });
