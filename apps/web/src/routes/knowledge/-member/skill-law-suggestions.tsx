@@ -64,7 +64,8 @@ const LawSuggestionQuestion = () => {
     agents === "on"
       ? state
       : null;
-  const noteAnswered = useFocusAfterRow({
+  // Kept when an answer fails: the question leaves only once it is answered.
+  const { note: noteAnswered } = useFocusAfterRow({
     shown: asked !== null,
     findNext: () =>
       document.querySelector<HTMLElement>(

@@ -10,9 +10,10 @@ type FocusAfterRowOptions = {
 };
 
 /**
- * A button that leaves with its row takes the keyboard's place with it. The
- * returned function notes that the button was pressed here; once the row is
- * gone, the focus goes to `findNext`, unless the reader has moved it elsewhere.
+ * A button that leaves with its row takes the keyboard's place with it. `note`
+ * says that the button was pressed here; once the row is gone, the focus goes
+ * to `findNext`, unless the reader has moved it elsewhere. `forget` takes the
+ * note back when the press failed, so a row that leaves later moves nothing.
  */
 export const useFocusAfterRow = ({ findNext, shown }: FocusAfterRowOptions) => {
   const pressed = useRef(false);
@@ -29,7 +30,12 @@ export const useFocusAfterRow = ({ findNext, shown }: FocusAfterRowOptions) => {
     }
     return undefined;
   }, [moveFocus, shown]);
-  return () => {
-    pressed.current = true;
+  return {
+    note: () => {
+      pressed.current = true;
+    },
+    forget: () => {
+      pressed.current = false;
+    },
   };
 };

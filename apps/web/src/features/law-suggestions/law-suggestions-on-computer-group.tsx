@@ -36,7 +36,7 @@ export const LawSuggestionsOnComputerGroup = () => {
     pausedUntil === null ? undefined : new Date(pausedUntil),
   );
   const group = useRef<HTMLDivElement>(null);
-  const noteStopPressed = useFocusAfterRow({
+  const stopPressed = useFocusAfterRow({
     // The switch takes the focus only once the change is through.
     shown: stored?.running === "running" || mutation.isPending,
     findNext: () =>
@@ -139,8 +139,11 @@ export const LawSuggestionsOnComputerGroup = () => {
                     kind: "button",
                     label: t("chat.stopResponse"),
                     onPress: () => {
-                      noteStopPressed();
-                      mutation.mutate({ type: "stop" });
+                      stopPressed.note();
+                      mutation.mutate(
+                        { type: "stop" },
+                        { onError: stopPressed.forget },
+                      );
                     },
                   },
                 ]}

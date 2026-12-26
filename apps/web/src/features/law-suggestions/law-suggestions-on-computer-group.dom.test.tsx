@@ -147,6 +147,37 @@ test("after Stop the keyboard is on the switch", async () => {
   );
 });
 
+test("a suggestion that ends by itself after a failed Stop leaves the keyboard alone", async () => {
+  const { client, fetch, server } = mount({
+    state: { answer: "agreed", running: "running", revision: "stored" },
+  });
+  const findStop = () =>
+    screen.getByRole("button", { name: messages.chat.stopResponse });
+  await screen.findByText(text.running);
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      new Request(input, init).method === "POST"
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : await fetch(input, init),
+    { preconnect: () => undefined },
+  );
+  await pressWhenEnabled(findStop);
+  await waitFor(() => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+    expect(isDisabledControl(findStop())).toBe(false);
+  });
+
+  server.state = { ...server.state, running: "idle" };
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  await waitFor(() =>
+    expect(screen.queryByText(text.running) === null).toBe(true),
+  );
+  expect(document.activeElement === readSwitch()).toBe(false);
+});
+
 test("a pause whose time has passed is not shown", async () => {
   mount({
     state: {
