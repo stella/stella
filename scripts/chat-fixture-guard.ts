@@ -19,7 +19,8 @@
 // tool-call literal the id is `engineApprovalId(<the call's own id>)`, compared
 // as text, or the approval is taken from an existing call or goes through
 // `unsafeFixture`; a run's own local tools name their requests themselves. An
-// `approval` with a written-out id is rejected in any literal.
+// `approval` with a written-out id is rejected in any literal, and as the value
+// of a variable of that name.
 // Not seen: `{ ...call, id: "c2" }` and changes made after the literal.
 //
 // Modes:
@@ -227,6 +228,21 @@ const writtenValue = (object: Node, key: string): Node | undefined => {
   return property?.type === "Property" ? unwrap(property.value) : undefined;
 };
 
+/** What a variable named `approval` starts with, unless it is a whole call,
+ *  which writes its own `type` or `state`. */
+const approvalVariable = ({
+  id,
+  init,
+}: Extract<Node, { type: "VariableDeclarator" }>): Node | undefined => {
+  if (id.type !== "Identifier" || id.name !== "approval" || !init) {
+    return undefined;
+  }
+  const value = unwrap(init);
+  return ["type", "state"].some((key) => writtenValue(value, key) !== undefined)
+    ? undefined
+    : value;
+};
+
 const isLocalRunName = (name: Node | undefined): boolean =>
   name !== undefined &&
   ((name.type === "MemberExpression" &&
@@ -274,7 +290,10 @@ const findForeignApprovals = (
   };
   const found: FixtureLiteral[] = [];
   walk(file.program, (node, ancestors) => {
-    const approval = writtenValue(node, "approval");
+    const approval =
+      node.type === "VariableDeclarator"
+        ? approvalVariable(node)
+        : writtenValue(node, "approval");
     if (
       approval === undefined ||
       isLocalRunName(writtenValue(node, "name")) ||
@@ -507,7 +526,7 @@ const selfTest = (): number => {
     ],
     [
       "a local run's tool",
-      `{ ${CALL}, name: ${LOCAL_RUN_REGISTRY}.askUser, approval: { id: "request-1" } }`,
+      `{ ${CALL}, name: ${LOCAL_RUN_REGISTRY}.nativeTool, approval: { id: "request-1" } }`,
       0,
     ],
     [
@@ -529,6 +548,11 @@ const selfTest = (): number => {
         `an approval with ${label}: found ${String(found)}, expected ${String(count)}`,
       );
     }
+  }
+  const held =
+    'const approval = { id: "approval_c1" }; f({ ...call, approval });';
+  if (findForeignApprovals("fixture.test.ts", held).length !== 1) {
+    failures.push("an approval held in a variable: expected it to be found");
   }
   if (failures.length === 0) {
     console.log("chat-fixture-guard --self-test: PASS");

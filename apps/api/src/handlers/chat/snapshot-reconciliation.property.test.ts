@@ -320,7 +320,10 @@ test(
           state: "streaming",
           content: JSON.stringify({ progress: scenario.token }),
         } as const satisfies ToolResultPart;
-        const approval = { id: "approval_approval-call", needsApproval: true };
+        const approval = {
+          id: engineApprovalId("approval-call"),
+          needsApproval: true,
+        };
         const requested = {
           ...call,
           id: "approval-call",
@@ -787,7 +790,7 @@ const resegmentationAncillary = (token: string) => {
     content: JSON.stringify({ progress: token }),
   } as const satisfies ToolResultPart;
   const approval = {
-    id: "approval_reshape-approval-call",
+    id: engineApprovalId("reshape-approval-call"),
     needsApproval: true,
   };
   const requested = {
