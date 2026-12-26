@@ -2642,6 +2642,7 @@ const config = {
     "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/heading-owner.ts",
+    "./.oxlint-plugins/no-css-capitals.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -5068,6 +5069,20 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "responsive-grid-base-columns/responsive-grid-base-columns": "error",
+      },
+    },
+    {
+      // No text is set in capitals through CSS; a code is written in capitals
+      // in its value. Stylelint holds the same line in stylesheets, and
+      // apps/landing/scripts/check-template-classes.ts in `.astro` files.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-css-capitals.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "no-css-capitals/no-css-capitals": "error",
       },
     },
     {

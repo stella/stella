@@ -47,6 +47,9 @@ contract:
 - `no-layout-motion-classes` rewrites the `screen` viewport utilities to their
   `dvh`/`dvw` equivalents in provable class strings. `transition-all` has no
   safe automatic replacement because the intended property is ambiguous.
+- `no-css-capitals` removes `uppercase`, with the open letter spacing under the
+  same variants. A string that holds nothing else, and a `textTransform` style,
+  remain report-only.
 - `no-awaited-builder-union` moves `await` into the leaves of a directly wrapped
   conditional.
 - `no-stretched-button` adds `self-start` (flex column) or `justify-self-start`
@@ -212,6 +215,7 @@ runtime validation, or integration tests.
 
 - [`public-site-links`](./public-site-links.ts) (`no-public-site-literal`, `no-raw-in-app-href`): rejects a public-site address (`https://stll.app...`, in a string, template or JSX attribute) in product source outside `@stll/api-contract/public-site`, whose paths `apps/landing/src/lib/public-site-links.test.ts` proves against the pages the landing build emits; published packages, which cannot import the private owner, and the site itself are out of scope. In `apps/web`, also rejects an `<a>` whose `href` is an in-app absolute path: the router's `Link` types it against the route tree.
 - [`heading-owner`](./heading-owner.ts) (`heading-owner`): a heading's size and weight come from `Heading` (`@stll/ui/heading`), never from type utilities on a raw `<h1>` to `<h6>`; documents, legal readers and email keep their own.
+- [`no-css-capitals`](./no-css-capitals.ts) (`no-css-capitals`): rejects the Tailwind `uppercase` class in a class string (`className`, class composers, class constants and variant maps, and any string that reads as utilities), a `textTransform: "uppercase"` style, and `text-transform: uppercase` in CSS held in a string. A small heading keeps its words as written; a code (language tag, file extension) is upper-cased in its value. Prose and compared values are not reported. Shares its patterns with the landing's `.astro` check through [`css-capitals.ts`](./css-capitals.ts).
 - [`inspector-header-title`](./inspector-header-title.ts) (`inspector-header-title`): rejects raw heading elements inside inspector and side-panel header containers; titles go through `InspectorTabHeader`, which owns the single-line `TruncatedText` contract, tooltip, and accessible name.
 - [`no-raw-query-error-capture`](./no-raw-query-error-capture.ts) (`no-raw-query-error-capture`): keeps query functions, and the same-file helpers they run, from bypassing `captureQueryError`, the shared query error capture owner, which classifies response-less transport failures as transient signals.
 - [`query-invalidation-scope`](./query-invalidation-scope.ts) (`query-invalidation-scope`): keeps entity-root refreshes (`invalidateQueries`, `refetchQueries`, `resetQueries`) restricted to collection query keys through the owned predicate, so an edit refreshes the changed entity's details and the collections without refetching every cached entity detail. Resolves the key factory through each module that hands it out and through local aliases; `invalidateChangedEntities` is the owned refresh for a write that knows its entities, and `invalidateEveryEntity` the one place that refreshes all of them, for a change that reaches the whole matter. Applies to all of `apps/web/src`.

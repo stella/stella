@@ -329,7 +329,7 @@ export const DevQuickStartButton = ({ redirectTo }: { redirectTo: string }) => {
 
   return (
     <Button
-      className="w-full uppercase"
+      className="w-full"
       disabled={phase !== null}
       disabledReason={currentPhaseLabel ?? undefined}
       loading={phase !== null}
@@ -444,7 +444,7 @@ export const DevQuickStartContinuation = ({
 
   return (
     <Button
-      className="w-full max-w-md uppercase"
+      className="w-full max-w-md"
       disabled={phase !== null}
       disabledReason={currentPhaseLabel ?? undefined}
       loading={phase !== null}

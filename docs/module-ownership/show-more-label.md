@@ -1,0 +1,7 @@
+# The words that show the rest of a shortened list
+
+Generated from `scripts/ownership/show-more-label.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                           | Owner                                      | Enforcement                               | Summary                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `show-more-label` — The words that show the rest of a shortened list | `apps/web/src/components/capped-items.tsx` | literal pattern `(?:^\|\.)showMoreCount$` | A list beside or above other content shows its first rows through CappedItems (@stll/ui/capped-items), which counts what is hidden, never hides a single row and moves focus to the first new one. A diff's folded lines take the same words from useShowMoreLabel. |
