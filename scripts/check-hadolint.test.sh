@@ -12,8 +12,10 @@ fail() {
 }
 
 repo="$root/repo"
-mkdir -p "$repo/scripts/ci" "$repo/docker" "$root/bin"
-cp "$source_root/scripts/check-hadolint.sh" "$source_root/scripts/retry.sh" "$repo/scripts/"
+mkdir -p "$repo/scripts/ci" "$repo/packages/scripts/src" "$repo/docker" "$root/bin"
+cp "$source_root/scripts/check-hadolint.sh" "$source_root/scripts/git-path-list.ts" \
+  "$source_root/scripts/retry.sh" "$repo/scripts/"
+cp "$source_root/packages/scripts/src/git-tracked-paths.ts" "$repo/packages/scripts/src/"
 cp "$source_root/scripts/ci/source-tools.sh" "$repo/scripts/ci/"
 cd "$repo"
 git init -q

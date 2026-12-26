@@ -87,8 +87,10 @@
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
     "scripts/check-hadolint.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
       "scripts/check-hadolint.sh",
       "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
       "scripts/retry.sh"
     ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
