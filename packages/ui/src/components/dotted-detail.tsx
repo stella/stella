@@ -51,9 +51,10 @@ type DottedDetailProps = {
  * preview card is for links.
  *
  * The words take the size and weight of the line they stand in, and opening
- * changes only colours, so nothing on the page moves. Never a link or a
- * button's label, never a whole sentence, and never inside another control:
- * it is a button itself.
+ * changes only colours, so nothing on the page moves. They never run past the
+ * box they stand in: a long word in a narrow column breaks as that column's
+ * own text does. Never a link or a button's label, never a whole sentence, and
+ * never inside another control: it is a button itself.
  */
 export const DottedDetail = ({
   children,
@@ -64,7 +65,7 @@ export const DottedDetail = ({
   <Popover>
     <PopoverTrigger
       className={cn(
-        "text-foreground-strong-muted hover:text-foreground focus-visible:text-foreground data-popup-open:text-foreground relative cursor-pointer text-start tracking-[inherit] [font:inherit]",
+        "text-foreground-strong-muted hover:text-foreground focus-visible:text-foreground data-popup-open:text-foreground relative max-w-full cursor-pointer text-start tracking-[inherit] [font:inherit]",
         DOTTED_DETAIL_RULE_CLASS,
         TOUCH_TARGET_CLASS,
       )}
