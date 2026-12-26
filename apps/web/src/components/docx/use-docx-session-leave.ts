@@ -29,7 +29,10 @@ class DocumentCopyUnavailableError extends TaggedError(
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
   collaboration: Pick<
     DocxBrowserCollaboration,
-    "collaborationState" | "hasUnsentText" | "requestCollaboration"
+    | "canEditCollaboratively"
+    | "collaborationState"
+    | "hasUnsentText"
+    | "requestCollaboration"
   >;
 };
 
@@ -41,6 +44,7 @@ type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
 export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
   const {
     collaboration: {
+      canEditCollaboratively,
       cancelCollaboration,
       collaborationState,
       hasUnsentText,
@@ -57,6 +61,10 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
   const { ask, blocker } = useLeaveQuestion();
   const kept = collaborationState.status === "kept" ? collaborationState : null;
 
+  // Text that cannot be published from here goes only if the person says so.
+  const unpublishableRoom =
+    hasUnsentText && !canEditCollaboratively ? collaborationState.room : null;
+
   const questionRef = useRef<Promise<LeaveAnswer> | null>(null);
   /** Whoever asks while the question is open waits for the same answer. */
   const askOnce = async () => {
@@ -70,32 +78,32 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     answer: Promise<boolean>;
   } | null>(null);
 
-  const askToLeaveKept = async (room: FolioCollaborationRoom) => {
+  const askToGiveUp = async (room: FolioCollaborationRoom) => {
     if ((await askOnce()) === "stay") {
       leavingRef.current = null;
       return false;
     }
-    room.releaseKept();
+    room.releaseUnsentText();
     cancelCollaboration();
     onClose();
     return true;
   };
 
   const handleFinalize = async (): Promise<boolean> => {
-    if (kept === null) {
+    if (unpublishableRoom === null) {
       return await finish();
     }
     // A change of the session has one question for all of the open work.
     if (leavePhase() !== "idle") {
       return false;
     }
-    const { room } = kept;
+    const room = unpublishableRoom;
     // Closing sets off a navigation that asks again before this has rendered:
     // a document has one question at a time, and none once it is given up.
     if (leavingRef.current?.room === room) {
       return await leavingRef.current.answer;
     }
-    const answer = askToLeaveKept(room);
+    const answer = askToGiveUp(room);
     leavingRef.current = { room, answer };
     return await answer;
   };
@@ -111,7 +119,9 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     leavesWork: (move) => leavesAppFrame(router.routesById, move),
     onSessionChange: { type: "covered" },
     shouldBlockNavigation: async () =>
-      kept === null ? (await askOnce()) === "stay" : !(await handleFinalize()),
+      unpublishableRoom === null
+        ? (await askOnce()) === "stay"
+        : !(await handleFinalize()),
   });
 
   const saveCopy = async () => {

@@ -135,7 +135,11 @@ export const useDocxBrowserCollaboration = ({
         : { status: "requested", targetKey },
     );
   };
+  // A room held for its unsent text can outlast the right to edit it.
+  const canEditCollaboratively =
+    canUnlock && takesRoomEdits(collaborationState);
   const publishCollaborationVersion = useCollaborationVersionPublisher({
+    canEditCollaboratively,
     userId: currentUser?.id ?? null,
     collaborationSession,
     collaborationStatus: collaborationState.status,
@@ -154,7 +158,7 @@ export const useDocxBrowserCollaboration = ({
     collaborationSession,
     collaborationState,
     hasUnsentText,
-    canEditCollaboratively: takesRoomEdits(collaborationState),
+    canEditCollaboratively,
     isCollaborativeEditing: collaborationSession !== null,
     // The published version shows before its push starts.
     publishCollaborationVersion: holdingSharepointSave(

@@ -17,10 +17,10 @@ export type FolioCollaborationRoom = {
    */
   openCurrentVersion: () => Promise<void>;
   /**
-   * The person gives a kept document up: from here it goes as soon as nothing
-   * asks for its room.
+   * The person gives the text only this editor has up: from here the document
+   * goes as soon as nothing asks for its room.
    */
-  releaseKept: () => void;
+  releaseUnsentText: () => void;
   roomId: string;
   seedDocumentBuffer: ArrayBuffer;
 };

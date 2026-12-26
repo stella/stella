@@ -5,6 +5,7 @@ import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
 import { InPlaceOfPage } from "@/components/page-main";
+import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import { isFramePendingView } from "@/routes/-pending-view.logic";
@@ -207,8 +208,9 @@ export const leafRedirectFrameScope = (
   return undefined;
 };
 
-// Knowledge is drawn in the member's frame for whoever has one; every other
-// page with a frame belongs to the layout that names it.
+// Knowledge is drawn in the member's frame. Where it is open to everyone, only
+// once the session is read again, which can fail after the navigation. Every
+// other page with a frame belongs to the layout that names it.
 const frameOwnerOf = (
   routesById: object,
   routeId: string,
@@ -220,10 +222,10 @@ const frameOwnerOf = (
   ) {
     const scope = frameScopeOf(route);
     if (scope !== undefined) {
-      return scope === APP_FRAME_SCOPE.member ||
-        scope === APP_FRAME_SCOPE.knowledge
-        ? APP_FRAME_SCOPE.member
-        : route.id;
+      if (scope === APP_FRAME_SCOPE.knowledge) {
+        return isPublicKnowledgeEnabled() ? scope : APP_FRAME_SCOPE.member;
+      }
+      return scope === APP_FRAME_SCOPE.member ? scope : route.id;
     }
   }
   return undefined;
@@ -236,9 +238,14 @@ const frameOwnerOf = (
 export const leavesAppFrame = (
   routesById: object,
   move: { current: { routeId: string }; next: { routeId: string } },
-): boolean =>
-  frameOwnerOf(routesById, move.current.routeId) !==
-  frameOwnerOf(routesById, move.next.routeId);
+): boolean => {
+  const current = frameOwnerOf(routesById, move.current.routeId);
+  const next = frameOwnerOf(routesById, move.next.routeId);
+  return (
+    current !== next &&
+    !(current === APP_FRAME_SCOPE.knowledge && next === APP_FRAME_SCOPE.member)
+  );
+};
 
 /** `leafRedirectFrameScope` for the matched routes. */
 export const useLeafRedirectFrameScope = (): AppFrameScope | undefined => {

@@ -355,8 +355,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
 
-  // A kept document is still open in its pane: the pane asks before it goes.
-  const isHeldOpen = isUnlocked || collaborationState.status === "kept";
+  // Unsent text is still open in its pane: the pane asks before it goes.
+  const isHeldOpen = isUnlocked || collaborationRuntime.hasUnsentText;
   useExternalSyncEffect(() => {
     onUnlockedChange?.(isHeldOpen);
   }, [isHeldOpen, onUnlockedChange]);

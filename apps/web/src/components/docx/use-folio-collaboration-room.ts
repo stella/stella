@@ -559,10 +559,8 @@ export const useFolioCollaborationRoom = ({
       send({ type: "currentVersionOpened" });
       startOver(joined.value);
     };
-    const releaseKept = () => {
-      if (isKept()) {
-        setHeld(null);
-      }
+    const releaseUnsentText = () => {
+      setHeld(null);
     };
 
     detached(
@@ -1004,7 +1002,7 @@ export const useFolioCollaborationRoom = ({
                 }
                 return;
               case "pending":
-                if (lifecycle.phase === "disposed") {
+                if (lifecycle.phase === "disposed" || isKept()) {
                   return;
                 }
                 unconfirmedEdits.report(event.batches);
@@ -1088,7 +1086,7 @@ export const useFolioCollaborationRoom = ({
             getDocumentMutationRevision: () => mutationRevision.document,
             getLocalMutationRevision: () => mutationRevision.local,
             openCurrentVersion,
-            releaseKept,
+            releaseUnsentText,
             roomId,
             seedDocumentBuffer,
           },

@@ -14,13 +14,18 @@ const neverConfirmed = () =>
     message: "The room ended before it confirmed this editor's edits.",
   });
 
+type RoomAnswers =
+  /** The room confirms edits; `batches` are still to be. */
+  | { type: "expected"; batches: number }
+  /** The room is gone: what it has not confirmed by now it never will. */
+  | { type: "over" };
+
 /**
  * The edits of this editor the room has not confirmed yet. The room stores an
  * edit before it confirms it.
  */
 export const createUnconfirmedEdits = () => {
-  let batches = 0;
-  let isAbandoned = false;
+  let answers: RoomAnswers = { type: "expected", batches: 0 };
   const waiting = new Map<
     () => void,
     { reject: (error: EditConfirmationError) => void; timer: Timer }
@@ -28,9 +33,12 @@ export const createUnconfirmedEdits = () => {
 
   return {
     /** The room tells after every edit and answer how many are left. */
-    report: (left: number): void => {
-      batches = left;
-      if (left > 0) {
+    report: (batches: number): void => {
+      if (answers.type === "over") {
+        return;
+      }
+      answers = { type: "expected", batches };
+      if (batches > 0) {
         return;
       }
       for (const [resolve, { timer }] of waiting) {
@@ -39,10 +47,10 @@ export const createUnconfirmedEdits = () => {
       }
       waiting.clear();
     },
-    isAny: (): boolean => batches > 0,
-    /** The room is gone: what it has not confirmed by now it never will. */
+    /** Whether an edit may be missing from the room, for all this one knows. */
+    isAny: (): boolean => answers.type === "over" || answers.batches > 0,
     abandon: (): void => {
-      isAbandoned = true;
+      answers = { type: "over" };
       for (const { reject, timer } of waiting.values()) {
         clearTimeout(timer);
         reject(neverConfirmed());
@@ -51,11 +59,11 @@ export const createUnconfirmedEdits = () => {
     },
     /** Resolves once the room holds every edit made so far. */
     confirmed: async (): Promise<void> => {
-      if (batches === 0) {
+      if (answers.type === "expected" && answers.batches === 0) {
         return;
       }
       await new Promise<void>((resolve, reject) => {
-        if (isAbandoned) {
+        if (answers.type === "over") {
           reject(neverConfirmed());
           return;
         }

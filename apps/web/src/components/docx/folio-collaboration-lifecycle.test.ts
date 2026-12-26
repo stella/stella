@@ -31,7 +31,7 @@ const room: FolioCollaborationRoom = {
   getDocumentMutationRevision: () => 0,
   getLocalMutationRevision: () => 0,
   openCurrentVersion: () => panic("The lifecycle never opens a version"),
-  releaseKept: () => panic("The lifecycle never releases a document"),
+  releaseUnsentText: () => panic("The lifecycle never releases a document"),
   roomId: "room-1",
   seedDocumentBuffer: new ArrayBuffer(0),
 };
@@ -185,10 +185,6 @@ test("a room takes edits only after an editable grant and a stored seed", () => 
           case "accessRevoked":
             canEdit = false;
             break;
-          case "editsChanged":
-          case "roomReplaced":
-          case "currentVersionOpened":
-          case "journalUnreadable":
           case "seedAcknowledged":
             isSeeded = true;
             break;
@@ -197,6 +193,10 @@ test("a room takes edits only after an editable grant and a stored seed", () => 
             isSeeded ||= from.phase === "rejoining";
             break;
           case "authenticationFailed":
+          case "editsChanged":
+          case "roomReplaced":
+          case "currentVersionOpened":
+          case "journalUnreadable":
           case "synced":
           case "connectionLost":
           case "socketClosed":

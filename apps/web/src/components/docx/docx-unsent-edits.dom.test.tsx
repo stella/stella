@@ -860,3 +860,32 @@ test(
   },
   TEST_TIMEOUT_MS,
 );
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "an editor that lost the right to edit keeps its unsent text and takes no more",
+  async () => {
+    const shared = await openSharedDocument("page");
+    await editOffline(shared);
+    await show({ canUnlock: false });
+    expectKept(shared);
+    expect(shared.heldOpen.at(-1)).toBe(true);
+
+    // Nothing can be published from here, so whoever leaves is asked.
+    const stayed = shared.leave();
+    await goBackToEditing();
+    expect(await stayed).toBe(false);
+    expectKept(shared);
+
+    await show({ canUnlock: true });
+    await waitFor(() => expect(shared.registration().editable).toBe(true));
+    expect(shared.text()).toBe(UNSENT_TEXT);
+
+    await show({ canUnlock: false });
+    const left = shared.leave();
+    await confirmLeaving();
+    expect(await left).toBe(true);
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  },
+  TEST_TIMEOUT_MS,
+);
