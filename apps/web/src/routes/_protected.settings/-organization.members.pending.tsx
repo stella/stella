@@ -3,7 +3,6 @@ import type { ReactElement, ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { InputFace } from "@stll/ui/control-face";
-import { Heading } from "@stll/ui/heading";
 import { SearchIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -90,7 +89,7 @@ export const MemberRowCells = ({
   <>
     {MEMBER_COLUMNS.map((column) => (
       <TableCellFace
-        align={column.id === "actions" ? "end" : undefined}
+        align={column.id === "actions" ? "end" : "start"}
         className={cn("className" in column && column.className)}
         key={column.id}
         numeric={column.id === "joined"}
@@ -197,35 +196,19 @@ export const MembersShell = ({
   invitations: ReactNode;
 }) => (
   <>
-    <SettingsPageHeader
-      description={
-        <PendingText
-          id="settings.organization.membersDescription"
-          barClassName="w-64 max-w-full"
-        />
-      }
-      title={<PendingText id="common.members" barClassName="w-20" />}
-    />
-    <section className="flex flex-col gap-2">
-      <Heading className="mx-1" level={2} tone="muted" variant="note">
-        <PendingText
-          id="settings.organization.activeMembers"
-          barClassName="w-24"
-        />
-      </Heading>
-      <SettingsSection>
-        <SettingsPanel inset="flush">
-          {toolbar}
-          <Table aria-busy={renderSortableHead === undefined || undefined}>
-            <MembersTableHeader
-              billingHeaderHelp={billingHeaderHelp}
-              renderSortableHead={renderSortableHead}
-            />
-            <TableBody aria-busy={busy}>{children}</TableBody>
-          </Table>
-        </SettingsPanel>
-      </SettingsSection>
-    </section>
+    <SettingsPageHeader layout="table" page="/settings/organization/members" />
+    <SettingsSection>
+      <SettingsPanel inset="flush">
+        {toolbar}
+        <Table aria-busy={renderSortableHead === undefined || undefined}>
+          <MembersTableHeader
+            billingHeaderHelp={billingHeaderHelp}
+            renderSortableHead={renderSortableHead}
+          />
+          <TableBody aria-busy={busy}>{children}</TableBody>
+        </Table>
+      </SettingsPanel>
+    </SettingsSection>
     {groups}
     {aiClientPolicy}
     {invitations}
@@ -246,7 +229,7 @@ const MEMBER_PLACEHOLDERS = {
       </div>
     </div>
   ),
-  role: <Skeleton className="h-8 w-36" />,
+  role: <Skeleton className="h-8 w-36 max-sm:w-28" />,
   billing: <Skeleton className="h-4.5 w-7.5 rounded-full" />,
   // Empty until an organization lets only allowed members connect them.
   aiClients: null,

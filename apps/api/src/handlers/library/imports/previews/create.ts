@@ -8,6 +8,7 @@ import {
   LIBRARY_EDITION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
 } from "@stll/api-contract/library";
+import type { LibraryImportPlan } from "@stll/api-contract/library-import-plan";
 import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
@@ -22,7 +23,6 @@ import {
   cutoffOfNewEdition,
   type DerivedLibraryFileMetadata,
   groupLibraryImport,
-  type LibraryImportPlan,
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
 import { readLibraryImportMatches } from "@/api/lib/library/library-import-matches";

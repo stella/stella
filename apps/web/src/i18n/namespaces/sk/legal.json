@@ -27,7 +27,6 @@
       "generate": "Zostaviť právne vety pomocou AI",
       "invitation": "S bezplatným účtom vám AI k rozhodnutiu pripraví pracovné poznámky.",
       "noCurrentSection": "Nie je k dispozícii žiadna aktuálna sekcia, na ktorú možno prejsť.",
-      "topics": "Témy",
       "treatment": "Neskoršia judikatúra"
     },
     "analyzing": "Analyzuje sa…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstrakt",
+      "abstractAndTopics": "Abstrakt a témy",
+      "aiWordsDetail": "Nie sú to slová súdu a súd ich neschválil. Rozhodujúci je text rozhodnutia.",
+      "aiWordsTitle": "Vytvorila AI z tohto rozhodnutia",
       "appealReviews": {
         "conflict": "Podklady k preskúmaniu sú neúplné alebo rozporné. Výsledok preskúmania treba overiť.",
         "overturned": "Zrušené alebo zmenené",
@@ -418,6 +420,8 @@
       "judges": "Sudcovia",
       "legalArea": "Oblasť práva",
       "legalSentence": "Právna veta",
+      "legalSentenceAbstractAndTopics": "Právna veta, abstrakt a témy",
+      "legalSentenceAndAbstract": "Právna veta a abstrakt",
       "metadataOmitted": "Počet vynechaných alebo skrátených položiek: {count, number}",
       "paragraphReference": "Odsek {number}",
       "popularName": "Populárny názov",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Zdroj a text",
       "quoteWithCitation": "Text a zdroj",
       "textOnly": "Len text"
-    }
+    },
+    "textSize": "Veľkosť textu"
   },
   "publicTools": {
     "addSkill": "Pridať zručnosť",

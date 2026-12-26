@@ -87,6 +87,11 @@ export const CHAT_QUEUE_ERROR_CODE = {
   notFound: "queued_message_not_found",
   /** A replacement names a different message id than the one it replaces. */
   idChanged: "queued_message_id_changed",
+  /**
+   * An edit only shows another agent than the target the message is stored
+   * with: it has to name the target the message now runs on.
+   */
+  targetRequired: "queued_message_target_required",
 } as const;
 
 export type ChatQueueErrorCode =

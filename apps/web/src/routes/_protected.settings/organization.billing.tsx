@@ -5,16 +5,19 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { isBillingSettingsAccessible } from "@/lib/organization/billing-settings.logic";
+import { numberSeriesOptions } from "@/lib/organization/number-series";
 import { sellerProfilesOptions } from "@/lib/organization/seller-profiles";
 import { vatRatesOptions } from "@/lib/organization/vat-rates";
-import { pageTitle } from "@/lib/page-title";
 import {
   ensureRouteQueryData,
   prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
 } from "@/lib/react-query";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { BillingSettingsPage } from "./-organization.billing.page";
 import { BillingSettingsPending } from "./-organization.billing.pending";
@@ -35,11 +38,7 @@ export const Route = createFileRoute(
 )({
   staticData: {
     organizationSettingsAdmission: "time-billing",
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "admin.timeAndBilling",
-      to: "/settings/organization/billing",
-    }),
+    presentation: settingsPresentation("/settings/organization/billing"),
   },
   beforeLoad: async ({ context }) => {
     const role = await ensureRouteQueryData(context.queryClient, roleOptions);
@@ -75,6 +74,11 @@ export const Route = createFileRoute(
           vatRatesOptions(organizationId),
           captureReadFailure("admin.vat-rates.loader:failure"),
         ),
+        prefetchNonCriticalInfiniteQuery(
+          context.queryClient,
+          numberSeriesOptions(organizationId),
+          captureReadFailure("admin.number-series.loader:failure"),
+        ),
         prefetchRouteQuery(
           context.queryClient,
           organizationSettingsOptions({ organizationId, userId }),
@@ -84,7 +88,9 @@ export const Route = createFileRoute(
       "organization-billing.prefetch",
     );
   },
-  head: () => ({ meta: [{ title: pageTitle("admin.timeAndBilling") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/organization/billing") }],
+  }),
   component: BillingSettingsPage,
   pendingComponent: BillingSettingsPending,
 });

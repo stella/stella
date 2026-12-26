@@ -10,9 +10,10 @@ import { SignInError } from "@/lib/oauth/errors";
 import { getSignInDialogCapability } from "@/lib/office";
 import { openOfficeSignInDialog } from "@/lib/office-dialog";
 import {
+  currentSelection,
   loadMailSnapshot,
   placeDraft,
-  readCurrentMessageMime,
+  readMessageMime,
   subscribeComposeFieldChanges,
 } from "@/outlook";
 
@@ -203,7 +204,7 @@ describe("a Mailbox 1.5 host (Exchange Server on-premises)", () => {
       items: [{ isInline: false, name: "agreement.pdf" }],
       status: "available",
     });
-    expect(await readCurrentMessageMime()).toBeNull();
+    expect(await readMessageMime(currentSelection().item)).toBeNull();
     for (const method of ABOVE_FLOOR) {
       expect(host.calls).not.toContain(method);
     }
@@ -272,14 +273,18 @@ describe("a Mailbox 1.5 host (Exchange Server on-premises)", () => {
   test("opens a reply with the draft", async () => {
     const host = installFakeHost({ mailbox: "1.5", mode: "read" });
 
-    expect(await placeDraft("Thank you.")).toBe("replyForm");
+    expect(await placeDraft("Thank you.", currentSelection())).toBe(
+      "replyForm",
+    );
     expect(host.calls).toContain("displayReplyForm");
   });
 
   test("inserts a draft into the message being written", async () => {
     const host = installFakeHost({ mailbox: "1.5", mode: "compose" });
 
-    expect(await placeDraft("Thank you.")).toBe("composeBody");
+    expect(await placeDraft("Thank you.", currentSelection())).toBe(
+      "composeBody",
+    );
     expect(host.calls).toContain("body.prependAsync");
   });
 });
@@ -337,7 +342,7 @@ describe("a Mailbox 1.8 host", () => {
       source: "rebuilt",
       status: "available",
     });
-    expect(await readCurrentMessageMime()).toBeNull();
+    expect(await readMessageMime(currentSelection().item)).toBeNull();
   });
 
   test("hears recipient and attachment edits", () => {
@@ -382,7 +387,7 @@ describe("a Mailbox 1.14 host", () => {
     });
 
     const snapshot = await loadMailSnapshot("item-0");
-    const mime = await readCurrentMessageMime();
+    const mime = await readMessageMime(currentSelection().item);
 
     expect(snapshot.fileSupport).toEqual({
       source: "mailbox",

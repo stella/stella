@@ -58,6 +58,8 @@ const messages = {
     copy: "Copy",
     dialogOriginUnsupported:
       "This version of Outlook cannot open stella's secure sign-in window. Update Outlook, then reopen the add-in.",
+    draftChanged:
+      "This draft had changed, so nothing was done. Look at it and press again.",
     draftDates: "Dates in the draft",
     draftDefaultIntent: "Write a reply that answers everything the email asks.",
     draftLabel: "Draft",
@@ -65,6 +67,8 @@ const messages = {
     draftMentionsAttachmentDescription:
       "Attach it to the reply before you send.",
     draftPlacementError: "Could not insert or copy the draft",
+    draftPlacementUnconfirmed:
+      "Outlook did not say whether it inserted the text. Look at your draft before you insert it again.",
     draftReply: "Draft reply",
     earlierDraftInserted:
       "An earlier version is already in your draft. Remove it there before you insert this one.",
@@ -78,7 +82,8 @@ const messages = {
     fileNeedsNewerOutlook:
       "This version of Outlook cannot give stella the email's attachments, so stella cannot save it from here. Upload the email to the matter in stella instead. Summaries and drafts still work.",
     fileUnavailable: "Cannot save this email here",
-    filedDescription: "Filed with its attachments",
+    filed: "Filed",
+    filedWithAttachments: "Filed with its attachments",
     filedWithoutSomeAttachments: "Filed without some of its attachments",
     finishSaving: "Finish saving",
     groundedIn: "Answers draw on documents in <matter>{matterName}</matter>",
@@ -87,9 +92,11 @@ const messages = {
     insertIntoDraft: "Insert into draft",
     insertIntoReply: "Insert into reply",
     insertedIntoDraft: "Inserted into draft.",
-    itemChanged: "The selected email changed. Review it and save again.",
+    itemMovedOn:
+      "Outlook had already moved on to this email, so nothing was done.",
     loadError: "Could not load the Outlook item.",
     loading: "Loading email",
+    loadingMatters: "Loading matters",
     matterLoadError: "Could not load matters",
     matterSearch: "Search matters",
     moreActions: "More actions",
@@ -97,10 +104,12 @@ const messages = {
     noFileColumn:
       "This matter has no file column. Add one in stella, then try again.",
     noMatterResults: "No matters matched.",
+    noMatters: "You have no active matters in stella yet.",
     openSavedEmail: "Open in stella",
     openSource: "Open {title} in stella",
     openStella: "Open stella",
     openedReplyDraft: "Opened a reply draft.",
+    outlookSilent: "Outlook did not answer, so nothing was done. Try again.",
     placingDraft: "Placing the reply text…",
     ranOnYourComputer: "Ran on your computer · {harness}",
     refresh: "Refresh",
@@ -111,6 +120,7 @@ const messages = {
       "The email was uploaded but stella has not confirmed it yet. Try again to finish saving.",
     savedRebuilt:
       "Outlook could not provide the original message, so it was rebuilt from its fields; inline images are not included.",
+    showMoreMatters: "Show {count, number} more",
     signInCancelled:
       "The sign-in window was closed before signing in finished.",
     signInCta: "Sign in",

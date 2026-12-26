@@ -57,6 +57,13 @@ describe("time zone picker", () => {
     await testing.act(async () => {
       testing.fireEvent.click(trigger);
     });
+    // Before a search only the likely zones stand there, the chosen one first.
+    const opened = ui
+      .getAllByRole("option")
+      .map(({ textContent }) => textContent);
+    expect(opened.at(0)).toStartWith("SelectedAmerica/New York");
+    expect(opened.length).toBeLessThan(5);
+    ui.getByText(messages.common.searchFinds.timeZones);
     const input = ui.getByRole("combobox", { name: messages.common.search });
     if (!(input instanceof HTMLInputElement)) {
       throw new TypeError("Expected the time zone search input");

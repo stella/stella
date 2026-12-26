@@ -22,6 +22,7 @@ const OUTLINE_ITEM_FIELD_EQUALS = {
       );
     }),
   portraitCredit: (a, b) => a.portraitCredit === b.portraitCredit,
+  ai: (a, b) => a.ai?.label === b.ai?.label,
 } as const satisfies Record<
   keyof OutlineItem,
   (a: OutlineItem, b: OutlineItem) => boolean

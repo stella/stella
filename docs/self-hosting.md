@@ -54,8 +54,8 @@ Unknown feature IDs are dropped at startup and emit the count-only ERROR event
 fatal configuration errors.
 
 Self-serve features (`time-billing`, `activity-timeline`, `local-agents`)
-ignore grants: each member turns them on under Settings › Account › Beta
-Features. Organization invitation grants use the same parameter as member
+ignore grants: each member turns them on under Settings > Profile > Beta
+features. Organization invitation grants use the same parameter as member
 grants:
 
 ```json
@@ -203,7 +203,7 @@ bun run selfhost:doctor
 #### Model servers on your network
 
 An organization can run stella's AI on its own OpenAI-compatible server
-(Organization settings > AI > OpenAI-compatible server): the API root that
+(Settings > AI > Models and providers > OpenAI-compatible server): the API root that
 ends in `/v1`, an optional API key, and the server's model ids, each with its
 context window and whether it calls tools. stella checks the settings on save
 with `GET <API root>/models` and refuses a model id the server does not list.
@@ -226,7 +226,7 @@ hosted usage. Removing an origin later stops organizations that use it until
 an admin saves a reachable endpoint.
 
 Time billing requires the API deployment flag `FEATURE_TIME_BILLING="true"`
-and each user's enrolment in Settings > Account > Beta. The web follows that server
+and each user's enrolment in Settings > Profile > Beta features. The web follows that server
 response; a web build variable cannot enable it.
 
 The stock profile enables local email/password authentication and requires the
@@ -294,7 +294,7 @@ rejection:
 4. **Transport and verification:** non-local deployments enforce TLS on outbound
    SMTP; publishing MTA-STS and TLS-RPT on the sending domain is recommended.
    Account holders can also review sign-in activity and recent security alerts
-   directly in **Settings > Security** without relying on links in the message.
+   directly in **Settings > Sign-in** without relying on links in the message.
 
 Mock AI is available only to local development processes. The profile
 sets `USE_MOCK_AI="false"` and `REQUIRE_PERSONAL_AI_KEY="true"`; organizations
@@ -433,7 +433,7 @@ retain the request ceiling and window stored with each key.
 ## Desktop editing
 
 Self-hosted installs can use the signed stella desktop app without rebuilding
-it and without configuration. Users install stella desktop, open **Settings → Account → Connections** in the self-hosted
+it and without configuration. Users install stella desktop, open **Settings → Connections** in the self-hosted
 web app, and click **It's installed, connect** on the stella desktop row. The desktop app shows a local approval prompt and
 stores the exact trusted web/API origin before accepting Office file handoffs.
 

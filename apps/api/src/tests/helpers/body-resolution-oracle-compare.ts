@@ -280,6 +280,31 @@ export const bodyResolutionIdentityIssues = (
     bodyIdentityIssues(row.result[phase], phase),
   );
 
+/**
+ * What the court printed as its case number is the decision's text: each
+ * surface shows it once, though the record states the same number beside it.
+ * The recorded inputs print none, so no recording can notice its loss.
+ */
+export const printedCaseNumberIssues = (
+  row: BodyResolutionOracleRow,
+  printed: string,
+): string[] =>
+  (["stored", "hydrated"] as const).flatMap((phase) => {
+    const result = row.result[phase];
+    if (result.status !== "read") {
+      return [`${phase}:printed-number-not-read`];
+    }
+    const { mcp, mobile, web } = result;
+    const shown = {
+      mcp: (mcp.text?.split(printed).length ?? 1) - 1,
+      mobile: mobile?.owners.filter(({ text }) => text === printed).length ?? 0,
+      web: web.owners.filter(({ text }) => text === printed).length,
+    };
+    return Object.entries(shown).flatMap(([surface, times]) =>
+      times === 1 ? [] : [`${phase}:printed-number-${surface}`],
+    );
+  });
+
 const historicalOwnershipIssues = (
   before: CompactOracleSnapshot,
   raw: RawSnapshot,

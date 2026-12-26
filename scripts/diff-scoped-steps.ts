@@ -241,6 +241,9 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-plan#Select affected API test files": expands(
     "Selects API tests through the import graph of the changed files; a graph failure widens the selection.",
   ),
+  "ci.yml:pr-heavy-gate#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
+  ),
   "ci.yml:pr-heavy-gate#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
   "ci.yml:pr-heavy-gate#Check changed shell, Swift and SQL sources":
@@ -412,6 +415,9 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:dependency-review#Dependency Review": diffComplete(
     "Concerns the dependency diff.",
+  ),
+  "ci.yml:ci-quick-checks#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
   ),
   "ci.yml:ci-quick-checks#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),

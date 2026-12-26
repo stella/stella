@@ -1872,6 +1872,27 @@ jobs:
         with:
           bun-version-file: package.json
 
+      - name: Detect Python tooling changes
+        id: python-tools
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: |
+          if [[ -z "$BASE_SHA" ]] || ! git diff --quiet "$BASE_SHA" HEAD -- \
+            '*.py' '*.py.lock' pyproject.toml uv.lock tools/python \
+            .github/workflows/ci.yml .github/workflows/refresh-upstream-pins.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install uv
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 3
+        run: bash scripts/retry.sh bash tools/python/install-uv.sh
+
+      - name: Check Python locks, lint, formatting and types
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash tools/python/check.sh
+
       # Parser versions must advance whenever an adapter's parser inputs
       # change. The guard needs no dependency installation.
       - &configure_flaky_quarantine
@@ -2350,6 +2371,8 @@ jobs:
             packages/cli/src/generated/api-contract.ts \
             packages/cli/src/generated/cli-version.ts \
             packages/cli/src/generated/document-version-upload-transport.ts \
+            packages/cli/src/generated/library-import-plan.ts \
+            packages/cli/src/generated/mcp-cli-annotation.ts \
             packages/cli/src/generated/mcp-contract.ts \
             packages/cli/src/generated/registry-snapshot.json \
             packages/cli/src/generated/resource-tree.ts \
@@ -6605,7 +6628,7 @@ jobs:
         uses: $/.github/actions/ci-install
         with:
           cache-write: save
-          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts"]'
+          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
           # Restored Windows global-store links can omit transitive dependency

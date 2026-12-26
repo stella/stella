@@ -78,6 +78,7 @@
     "category": "Kategoria",
     "categoryName": "Nazwa kategorii",
     "changeColor": "Zmień kolor",
+    "changedTo": "zmieniono na",
     "chooseAction": "Wybierz czynność do zatwierdzenia.",
     "chooseFile": "Wybierz plik",
     "citations": "Cytowania",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Przewiń na dół",
     "scrollToTop": "Przewiń do góry",
     "search": "Szukaj…",
+    "searchFinds": {
+      "countries": "Inne kraje znajdziesz przez wyszukiwanie.",
+      "languages": "Inne języki znajdziesz przez wyszukiwanie.",
+      "timeZones": "Inne strefy czasowe znajdziesz przez wyszukiwanie."
+    },
     "searchIn": "Szukaj w",
     "searchMembers": "Szukaj członków…",
     "selectAMatter": "Wybierz sprawę",
@@ -677,7 +683,7 @@
       "invoiceBuyerNameMissing": "Brakuje nazwy klienta.",
       "invoiceBuyerVatIdMissing": "Faktura z odwrotnym obciążeniem wymaga numeru VAT klienta.",
       "invoiceExemptionReasonMissing": "Każda pozycja zwolniona z podatku wymaga podstawy prawnej zwolnienia.",
-      "invoiceNumberSeriesMissing": "Skonfiguruj domyślną serię numeracji faktur w ustawieniach organizacji w sekcji Serie numeracji, a następnie wystaw fakturę.",
+      "invoiceNumberSeriesMissing": "Skonfiguruj domyślną serię numeracji faktur w ustawieniach rozliczeń, a następnie wystaw fakturę.",
       "invoiceOriginalMissing": "Faktura korygująca musi wskazywać wystawioną fakturę, którą koryguje.",
       "invoiceSellerAddressMissing": "Profil sprzedawcy wymaga pełnego adresu: ulicy, miasta i kraju.",
       "invoiceSellerLogoUnreadable": "Nie można odczytać logo profilu sprzedawcy. Prześlij je ponownie lub usuń je w profilu sprzedawcy.",

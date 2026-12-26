@@ -35,6 +35,8 @@ export const startChatLimitResumer = (): (() => void) => {
         owner,
         target,
       }),
+    readMemberRunners: async (owner) =>
+      await getDesktopRunnerControl().control.readMemberRunners({ owner }),
     discard: discardChatLimitResume,
     readDue: readDueChatLimitResumes,
     now: () => new Date(),

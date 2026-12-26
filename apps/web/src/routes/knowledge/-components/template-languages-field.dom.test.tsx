@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
-import { UI_LANGUAGES } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -10,6 +9,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 
 const testing = await import("@testing-library/react");
 const { useState } = await import("react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -34,11 +35,13 @@ const renderField = (initial: string[]) => {
     );
   };
   const ui = testing.render(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <TooltipProvider>
-        <Host />
-      </TooltipProvider>
-    </IntlProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <TooltipProvider>
+          <Host />
+        </TooltipProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
   );
   const input = ui.getByRole("combobox", {
     name: messages.templates.languages,
@@ -53,6 +56,16 @@ const openList = async (input: HTMLInputElement) => {
   await testing.act(async () => {
     input.focus();
     testing.fireEvent.keyDown(input, { key: "ArrowDown" });
+  });
+};
+
+const type = async (input: HTMLInputElement, value: string) => {
+  await testing.act(async () => {
+    input.focus();
+    testing.fireEvent.input(input, {
+      target: { value },
+      inputType: "insertText",
+    });
   });
 };
 
@@ -77,12 +90,12 @@ describe("template languages field", () => {
     expect(chipTexts(ui)).toEqual(["GermanDE"]);
 
     await openList(input);
-    await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length - 1),
-    );
-    const texts = optionTexts(ui);
-    expect(texts).not.toContain("GermanDE");
-    expect(texts.some((text) => text.startsWith("Afar"))).toBe(false);
+    // What is chosen already is not offered again, nor found by a search.
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["EnglishEN"]));
+    await type(input, "German");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual([]));
+    await type(input, "Czech");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["CzechCS"]));
 
     const czech = ui
       .queryAllByRole("option")
@@ -110,7 +123,7 @@ describe("template languages field", () => {
 
     await openList(input);
     await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
+      expect(optionTexts(ui)).toEqual(["DutchNL", "EnglishEN"]),
     );
     const dutch = ui
       .queryAllByRole("option")

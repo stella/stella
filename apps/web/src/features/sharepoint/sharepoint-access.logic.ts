@@ -8,6 +8,8 @@ import {
 } from "@stll/api-contract/sharepoint";
 import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
 
+import type { QueryView } from "@/lib/query-view.logic";
+
 import type { SharepointConnection } from "./sharepoint-queries";
 
 /**
@@ -38,6 +40,30 @@ export type SharepointAccess =
       /** Whether bringing a file in asks who will be able to read it. */
       accessPolicy: SharepointAccessPolicy;
     };
+
+/**
+ * Whether a list shows SharePoint. Only a confirmed answer takes it away: a
+ * read that failed, also over an older "not offered", leaves the row to say so.
+ */
+export const sharepointOffer = (
+  view: QueryView<SharepointAccess, Error>,
+): "unknown" | "offered" | "notOffered" => {
+  switch (view.type) {
+    case "pending":
+    case "empty":
+      return "unknown";
+    case "error":
+      return "offered";
+    case "items":
+      return view.items.type === SHAREPOINT_ACCESS.unavailable &&
+        view.refetchError === undefined
+        ? "notOffered"
+        : "offered";
+    default:
+      view satisfies never;
+      return panic("Unknown SharePoint gate view");
+  }
+};
 
 const FEATURE_ABSENT_STATUS = 404;
 const ORGANIZATION_DISABLED_STATUS = 403;

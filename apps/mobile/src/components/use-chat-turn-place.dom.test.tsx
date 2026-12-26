@@ -282,13 +282,20 @@ test("leaving a thread whose start is still read hands the draft back and sends 
 test("a message refused because its chat runs elsewhere by now names the place shown, and the thread is read again", async () => {
   answerSend = () =>
     Response.json({ code: "chat_history_changed" }, { status: 409 });
-  const heard = await sendFrom(CLOUD);
+  const thread = await open(CLOUD);
+  await thread.send();
   expect(sent).toHaveLength(1);
   expect(sent.at(0)).toMatchObject({
     forwardedProps: { shownPlace: { kind: "cloud" } },
   });
-  expect(heard.refused).toEqual(["failed"]);
-  expect(heard.reads).toBe(1);
+  // The draft goes back to the composer, and can be sent from there again.
+  expect(thread.heard.refused).toEqual(["failed"]);
+  expect(thread.heard.reads).toBe(1);
+  await thread.send();
+  expect(sent).toHaveLength(2);
+  expect(sent.at(1)).toMatchObject({
+    forwardedProps: { shownPlace: { kind: "cloud" } },
+  });
 });
 
 const CODEX: ReadChatPlace["runTarget"] = {

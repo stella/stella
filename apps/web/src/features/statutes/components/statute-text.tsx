@@ -14,6 +14,7 @@ import type {
   AnchorPresentation,
   TextAnchor,
 } from "@stll/decision-reader/document-ast-text";
+import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import {
   holdLanding,
   readerBlockByAnchor,
@@ -167,7 +168,7 @@ export const StatuteText = ({
     return (
       <article
         className={cn(LEGAL_TEXT_CLASS_NAME, STATUTE_TEXT_CLASS_NAME)}
-        lang={language}
+        {...documentLanguageProps(language)}
         ref={articleRef}
         style={READER_BODY_STYLE}
       >
@@ -223,7 +224,7 @@ export const StatuteText = ({
     return (
       <article
         className={cn(LEGAL_TEXT_CLASS_NAME, STATUTE_TEXT_CLASS_NAME)}
-        lang={language}
+        {...documentLanguageProps(language)}
         style={READER_BODY_STYLE}
       >
         <h1 className="mb-10 text-center text-xl font-semibold text-balance">

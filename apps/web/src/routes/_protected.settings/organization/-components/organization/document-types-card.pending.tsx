@@ -1,7 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { ButtonFace, InputFace } from "@stll/ui/control-face";
-import { EllipsisIcon, GripVerticalIcon, PlusIcon } from "@stll/ui/icons";
+import { EllipsisIcon, GripVerticalIcon } from "@stll/ui/icons";
+import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
@@ -9,19 +10,28 @@ import { PendingText } from "@/components/pending-text";
 
 const ROW_KEYS = ["first", "second", "third"];
 
+/** The types on one surface, the field that adds one as its last row. */
 export function DocumentTypesCardShell({
+  addForm,
   children,
-  ...props
-}: ComponentProps<"div">) {
+}: {
+  addForm: ReactNode;
+  /** `DocumentTypeRowFace`s. */
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-6" {...props}>
+    <SettingsSection
+      description={
+        <PendingText
+          barClassName="w-96 max-w-full"
+          id="settings.organization.documentTypes.description"
+        />
+      }
+    >
       {children}
-    </div>
+      <SettingsPanel>{addForm}</SettingsPanel>
+    </SettingsSection>
   );
-}
-
-export function DocumentTypeRows({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col gap-2">{children}</ul>;
 }
 
 export function DocumentTypeRowFace({
@@ -32,8 +42,8 @@ export function DocumentTypeRowFace({
   return (
     <li
       className={cn(
-        "bg-card flex items-center gap-2 rounded-lg border px-2 py-1.5",
-        dropTarget && "ring-primary ring-2",
+        "bg-card flex min-h-12 items-center gap-2 px-2 py-1.5",
+        dropTarget && "ring-primary ring-2 ring-inset",
         className,
       )}
       {...props}
@@ -43,34 +53,29 @@ export function DocumentTypeRowFace({
 
 export function DocumentTypesCardPending() {
   return (
-    <DocumentTypesCardShell aria-busy="true">
-      <DocumentTypeRows>
-        {ROW_KEYS.map((key) => (
-          <DocumentTypeRowFace aria-hidden="true" key={key}>
-            <ButtonFace size="icon-xs" variant="ghost">
-              <GripVerticalIcon />
-            </ButtonFace>
-            <span className="flex h-8 flex-1 items-center px-3">
-              <InlineSkeleton className="h-3.5 w-32" />
-            </span>
-            <ButtonFace size="icon-xs" variant="ghost">
-              <EllipsisIcon />
-            </ButtonFace>
-          </DocumentTypeRowFace>
-        ))}
-      </DocumentTypeRows>
-      <div className="flex w-full items-center gap-2">
+    <DocumentTypesCardShell
+      addForm={
         <InputFace>
           <PendingText
             barClassName="w-32"
             id="settings.organization.documentTypes.addPlaceholder"
           />
         </InputFace>
-        <ButtonFace size="default" variant="default">
-          <PlusIcon />
-          <PendingText barClassName="w-6" id="common.add" />
-        </ButtonFace>
-      </div>
+      }
+    >
+      {ROW_KEYS.map((key) => (
+        <DocumentTypeRowFace aria-hidden="true" key={key}>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <GripVerticalIcon />
+          </ButtonFace>
+          <span className="flex h-8 flex-1 items-center px-3">
+            <InlineSkeleton className="h-3.5 w-32" />
+          </span>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <EllipsisIcon />
+          </ButtonFace>
+        </DocumentTypeRowFace>
+      ))}
     </DocumentTypesCardShell>
   );
 }

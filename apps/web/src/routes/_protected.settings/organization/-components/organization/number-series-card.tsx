@@ -16,7 +16,16 @@ import {
 } from "@stll/ui/dialog";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { Label } from "@stll/ui/label";
+import { PlusIcon } from "@stll/ui/icons";
+import {
+  ListEmpty,
+  ListItem,
+  ListItemActions,
+  ListItemContent,
+  ListItemDescription,
+  ListItemTitle,
+} from "@stll/ui/list";
+import { SettingsPanel, SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { DatePickerPopover } from "@/components/date-picker-popover";
@@ -39,9 +48,9 @@ import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logi
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
-  NUMBER_SERIES_COLUMNS,
   NumberSeriesCardShell,
-} from "@/routes/_protected.settings/-organization.number-series.pending";
+  NumberSeriesRowsPending,
+} from "@/routes/_protected.settings/-organization.billing.pending";
 import { NumberSeriesForm } from "@/routes/_protected.settings/organization/-components/organization/number-series-form";
 import { numberSeriesPatch } from "@/routes/_protected.settings/organization/-components/organization/number-series-form.logic";
 import {
@@ -49,11 +58,7 @@ import {
   NumberSeriesRefusal,
 } from "@/routes/_protected.settings/organization/-components/organization/number-series-preview";
 
-import {
-  BillingSettingsRowCells,
-  BillingSettingsRowElement,
-  BillingSettingsTable,
-} from "./billing-settings-table.pending";
+const ISSUE_DATE_ROW_ID = "number-series-issue-date";
 
 type SeriesDialog =
   | { type: "closed" }
@@ -151,159 +156,164 @@ const NumberSeriesCardBody = ({
   };
 
   return (
-    <NumberSeriesCardShell
-      action={
-        <Button
-          onClick={() => open({ type: "create" })}
-          disabled={mutation.isPending}
-          disabledReason={t("common.saving")}
-        >
-          {t("billing.numberSeries.add")}
-        </Button>
-      }
-      dateField={
-        <>
-          <Label htmlFor="number-series-issue-date">
-            {t("billing.numberSeries.issueDate")}
-          </Label>
-          {today.type === "items" ? (
-            <DatePickerPopover
-              day="organization"
-              id="number-series-issue-date"
-              value={date}
-              onChange={(next) => {
-                if (next !== null) {
-                  setPickedDate(next);
-                }
-              }}
-            />
-          ) : (
-            <QueryViewFeedback view={today} />
-          )}
-        </>
-      }
-    >
-      {query.error !== null && (
-        <div className="flex items-center justify-between gap-2">
-          <NumberSeriesRefusal error={query.error} />
+    <>
+      <NumberSeriesCardShell
+        action={
           <Button
-            variant="outline"
-            onClick={() => detached(query.refetch(), "number-series.retry")}
+            onClick={() => open({ type: "create" })}
+            disabled={mutation.isPending}
+            disabledReason={t("common.saving")}
+            size="sm"
+            variant="ghost"
           >
-            {t("common.retry")}
+            <PlusIcon />
+            {t("billing.numberSeries.add")}
           </Button>
-        </div>
-      )}
-      {mutation.error !== null && dialog.type === "closed" && (
-        <NumberSeriesRefusal error={mutation.error} />
-      )}
-      {query.isSuccess && seriesList.length === 0 && (
-        <p className="text-muted-foreground text-sm">
-          {t("billing.numberSeries.empty")}
-        </p>
-      )}
-      {(query.isPending || seriesList.length > 0) && (
-        <BillingSettingsTable
-          columns={NUMBER_SERIES_COLUMNS}
-          rows={
-            query.isPending
-              ? { type: "pending" }
-              : {
-                  type: "loaded",
-                  children: seriesList.map((series) => {
-                    const rowActions: readonly EntityAction[] = [
-                      {
-                        label: t("common.edit"),
-                        disabled: mutation.isPending,
-                        onClick: () => open({ type: "edit", series }),
-                      },
-                      ...(series.isDefault
-                        ? []
-                        : [
-                            {
-                              label: t("billing.numberSeries.setDefault"),
-                              disabled: mutation.isPending,
-                              onClick: () =>
-                                detached(
-                                  run({ type: "default", id: series.id }),
-                                  "number-series.default",
-                                ),
-                            } satisfies EntityAction,
-                          ]),
-                      {
-                        label: t("common.archive"),
-                        variant: "destructive",
-                        separatorBefore: true,
-                        disabled: mutation.isPending,
-                        onClick: () => open({ type: "archive", series }),
-                      },
-                    ];
-                    return (
-                      <EntityActions
-                        key={series.id}
-                        actions={rowActions}
-                        label={t("common.actions")}
-                        render={<BillingSettingsRowElement />}
-                      >
-                        <BillingSettingsRowCells
-                          columns={NUMBER_SERIES_COLUMNS}
-                          cells={{
-                            name: (
-                              <>
-                                <BidiText>{series.name}</BidiText>
-                                {series.isDefault && (
-                                  <p className="text-muted-foreground text-xs">
-                                    {t("billing.numberSeries.default")}
-                                  </p>
-                                )}
-                              </>
-                            ),
-                            documentType: t(
-                              INVOICE_DOCUMENT_TYPE_LABELS[series.documentType],
-                            ),
-                            pattern: <BidiText>{series.pattern}</BidiText>,
-                            preview:
-                              preview.type === "open" &&
-                              preview.id === series.id ? (
-                                <SeriesPreviewCell
-                                  organizationId={organizationId}
-                                  id={series.id}
-                                  date={date}
-                                  today={today}
-                                />
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() =>
-                                    setPreview({ type: "open", id: series.id })
-                                  }
-                                >
-                                  {t("billing.numberSeries.preview")}
-                                </Button>
-                              ),
-                            actions: <EntityActionsButton />,
-                          }}
-                        />
-                      </EntityActions>
-                    );
-                  }),
+        }
+      >
+        {query.isPending && <NumberSeriesRowsPending />}
+        {query.error !== null && (
+          <SettingsPanel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <NumberSeriesRefusal error={query.error} />
+              <Button
+                variant="outline"
+                onClick={() => detached(query.refetch(), "number-series.retry")}
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          </SettingsPanel>
+        )}
+        {mutation.error !== null && dialog.type === "closed" && (
+          <SettingsPanel>
+            <NumberSeriesRefusal error={mutation.error} />
+          </SettingsPanel>
+        )}
+        {query.isSuccess && seriesList.length === 0 && (
+          <ListEmpty>{t("billing.numberSeries.empty")}</ListEmpty>
+        )}
+        {seriesList.map((series) => (
+          <EntityActions
+            actions={[
+              {
+                label: t("common.edit"),
+                disabled: mutation.isPending,
+                onClick: () => open({ type: "edit", series }),
+              },
+              ...(series.isDefault
+                ? []
+                : [
+                    {
+                      label: t("billing.numberSeries.setDefault"),
+                      disabled: mutation.isPending,
+                      onClick: () =>
+                        detached(
+                          run({ type: "default", id: series.id }),
+                          "number-series.default",
+                        ),
+                    } satisfies EntityAction,
+                  ]),
+              {
+                label: t("common.archive"),
+                variant: "destructive",
+                separatorBefore: true,
+                disabled: mutation.isPending,
+                onClick: () => open({ type: "archive", series }),
+              },
+            ]}
+            key={series.id}
+            label={t("common.actions")}
+            render={<ListItem className="relative" surface="pressable" />}
+          >
+            <ListItemContent>
+              <Button
+                className="static min-w-0 justify-start after:absolute after:inset-0"
+                disabled={mutation.isPending}
+                disabledReason={t("common.saving")}
+                onClick={() => open({ type: "edit", series })}
+                variant="plain"
+              >
+                <ListItemTitle>
+                  <BidiText>{series.name}</BidiText>
+                </ListItemTitle>
+              </Button>
+              <ListItemDescription>
+                {t(INVOICE_DOCUMENT_TYPE_LABELS[series.documentType])}
+                {" · "}
+                <BidiText>{series.pattern}</BidiText>
+                {series.isDefault && (
+                  <>
+                    {" · "}
+                    <span>{t("billing.numberSeries.default")}</span>
+                  </>
+                )}
+              </ListItemDescription>
+            </ListItemContent>
+            <ListItemActions className="relative z-10">
+              {preview.type === "open" && preview.id === series.id ? (
+                <SeriesPreviewCell
+                  organizationId={organizationId}
+                  id={series.id}
+                  date={date}
+                  today={today}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPreview({ type: "open", id: series.id })}
+                >
+                  {t("billing.numberSeries.preview")}
+                </Button>
+              )}
+              <EntityActionsButton
+                disabledReason={
+                  mutation.isPending ? t("common.saving") : undefined
                 }
-          }
-        />
-      )}
-      {query.hasNextPage && (
-        <Button
-          variant="outline"
-          disabled={query.isFetchingNextPage}
-          disabledReason={t("common.loading")}
-          onClick={() =>
-            detached(query.fetchNextPage(), "number-series.load-more")
-          }
-        >
-          {t("common.loadMore")}
-        </Button>
-      )}
+              />
+            </ListItemActions>
+          </EntityActions>
+        ))}
+        {query.hasNextPage && (
+          <SettingsPanel>
+            <Button
+              variant="outline"
+              disabled={query.isFetchingNextPage}
+              disabledReason={t("common.loading")}
+              onClick={() =>
+                detached(query.fetchNextPage(), "number-series.load-more")
+              }
+            >
+              {t("common.loadMore")}
+            </Button>
+          </SettingsPanel>
+        )}
+        {seriesList.length > 0 && (
+          <SettingsRow
+            control="fill"
+            description={t("billing.numberSeries.previewHelp")}
+            id={ISSUE_DATE_ROW_ID}
+            interaction="label"
+            title={t("billing.numberSeries.issueDate")}
+          >
+            {today.type === "items" ? (
+              <DatePickerPopover
+                day="organization"
+                id={settingsRowIds(ISSUE_DATE_ROW_ID).control}
+                value={date}
+                onChange={(next) => {
+                  if (next !== null) {
+                    setPickedDate(next);
+                  }
+                }}
+              />
+            ) : (
+              <QueryViewFeedback view={today} />
+            )}
+          </SettingsRow>
+        )}
+      </NumberSeriesCardShell>
       <Dialog
         open={dialog.type !== "closed"}
         onOpenChange={(isOpen) => {
@@ -370,7 +380,7 @@ const NumberSeriesCardBody = ({
           </DialogPopup>
         )}
       </Dialog>
-    </NumberSeriesCardShell>
+    </>
   );
 };
 

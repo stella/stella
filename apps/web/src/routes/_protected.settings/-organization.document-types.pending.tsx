@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
@@ -9,20 +8,7 @@ import { DocumentTypesCardPending } from "@/routes/_protected.settings/organizat
 export function DocumentTypesShell({ children }: { children: ReactNode }) {
   return (
     <>
-      <SettingsPageHeader
-        description={
-          <PendingText
-            barClassName="w-96 max-w-full"
-            id="settings.organization.documentTypes.description"
-          />
-        }
-        title={
-          <PendingText
-            barClassName="w-40"
-            id="settings.organization.documentTypes.title"
-          />
-        }
-      />
+      <SettingsPageHeader page="/settings/organization/document-types" />
       {children}
     </>
   );

@@ -40,16 +40,22 @@ export type CitationStyleName =
   ReleasedCitationStyleId | typeof NATIONAL_CITATION_STYLE;
 
 /**
- * The released style of an organization's primary jurisdiction, which is the
- * first one where none is marked; null where that country has none.
+ * The ISO 3166-1 alpha-2 code of an organization's primary jurisdiction, which
+ * is the first one where none is marked; null where it names none.
  */
-const styleOfPractice = (
+const countryOfPractice = (
   jurisdictions: readonly PracticeCountry[],
-): ReleasedCitationStyleId | null => {
+): string | null => {
   const primary =
     jurisdictions.find(({ isPrimary }) => isPrimary) ?? jurisdictions.at(0);
-  return STYLE_BY_COUNTRY.get(primary?.countryCode.toUpperCase() ?? "") ?? null;
+  return primary?.countryCode.toUpperCase() ?? null;
 };
+
+/** The released style of that jurisdiction; null where the country has none. */
+const styleOfPractice = (
+  jurisdictions: readonly PracticeCountry[],
+): ReleasedCitationStyleId | null =>
+  STYLE_BY_COUNTRY.get(countryOfPractice(jurisdictions) ?? "") ?? null;
 
 /** The style that practice implies for literature. */
 export const citationStyleOfPractice = (
@@ -119,6 +125,8 @@ export const organizationStyleChoices = ({
   organization,
   practiceJurisdictions,
 }: Omit<CitationStyleSettings, "personal">): {
+  /** The country whose national form is meant; null when none is named. */
+  country: string | null;
   style: CitationStyleName;
   choices: readonly OrganizationStyleChoice[];
 } => {
@@ -128,6 +136,7 @@ export const organizationStyleChoices = ({
     stored: style === own ? null : style,
   }));
   return {
+    country: countryOfPractice(practiceJurisdictions),
     style: organization ?? own ?? NATIONAL_CITATION_STYLE,
     choices:
       own === null
