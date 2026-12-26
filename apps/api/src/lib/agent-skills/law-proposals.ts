@@ -69,15 +69,20 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
 type Job = typeof jobs.$inferSelect;
 type Options = {
   db: SchedulerDb;
-  now: Date;
   legislationDb?: LegislationReadDb;
 };
 type DraftOptions = Options & {
+  /** Read again for each step: a draft can outlast the day it began on. */
+  now: () => Date;
   signalId: SafeId<"signal">;
   signal?: AbortSignal | undefined;
   generate?: GenerateLawRevision;
 };
-type PublicationOptions = Options & { signalId?: SafeId<"signal"> };
+type DraftClock = Pick<DraftOptions, "db" | "now">;
+type PublicationOptions = Options & {
+  now: Date;
+  signalId?: SafeId<"signal">;
+};
 
 const skillPredicate = (job: Job) =>
   and(
@@ -140,17 +145,15 @@ const retire = async (tx: Transaction, job: Job) => {
 };
 
 /** No model call started, so the try is given back and the job waits again. */
-const giveBack = async (job: Job, { db, now }: Pick<Options, "db" | "now">) => {
+const giveBack = async (job: Job, { db, now }: DraftClock) => {
   await withAggregateTransaction(db, async (tx) => {
-    await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now });
+    await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now() });
   });
 };
 
+/** Counts each model request on the day it leaves. */
 const callStarter =
-  (
-    { organizationId, signalId, skillId }: Job,
-    { db, now }: Pick<Options, "db" | "now">,
-  ) =>
+  ({ organizationId, signalId, skillId }: Job, { db, now }: DraftClock) =>
   async () =>
     await withAggregateTransaction(
       db,
@@ -159,7 +162,7 @@ const callStarter =
           organizationId,
           signalId,
           skillId,
-          now,
+          now: now(),
         }),
     );
 
@@ -482,6 +485,7 @@ const draft = async (
     if (!proposal) {
       return "already_proposed";
     }
+    const savedAt = now();
     // The proposal keeps where it was written.
     await recordAIExecution(tx, {
       organizationId,
@@ -492,7 +496,7 @@ const draft = async (
       .update(signals)
       .set({
         evidence: { ...evidence, proposalId: proposal.id },
-        updatedAt: now,
+        updatedAt: savedAt,
       })
       .where(
         and(
@@ -502,7 +506,7 @@ const draft = async (
       );
     announceSignalSetChanged(organizationId);
     const at = publicationInstant(timing);
-    if (at !== null && at > now) {
+    if (at !== null && at > savedAt) {
       await tx.insert(jobs).values({
         organizationId,
         skillId,
@@ -531,10 +535,11 @@ export const runSkillLawDraft = async (options: DraftOptions) => {
   const { db, now, signalId } = options;
   const job = await withAggregateTransaction(db, async (tx) => {
     await dropUnwantedDrafts(tx, { signalId });
+    const claimedAt = now();
     return await claim(
       tx,
-      and(eq(jobs.signalId, signalId), startableDraft(tx, now)),
-      now,
+      and(eq(jobs.signalId, signalId), startableDraft(tx, claimedAt)),
+      claimedAt,
     );
   });
   if (!job) {

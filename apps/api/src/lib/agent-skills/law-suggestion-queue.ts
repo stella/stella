@@ -106,7 +106,7 @@ export const initLawSuggestionWorker = ({ db }: BullMqWorkerContext) => {
         db,
         signalId,
         signal,
-        now: new Date(),
+        now: () => new Date(),
       });
       logger.info("skill_law_suggestion.settled", { outcome });
     },

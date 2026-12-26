@@ -119,7 +119,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   db,
                   legislationDb,
                   signalId,
-                  now: new Date(instant),
+                  now: () => new Date(instant),
                   generate: async () =>
                     await Promise.resolve(
                       answeredInCloud({

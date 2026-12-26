@@ -12,6 +12,7 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import {
+  callDayOf,
   draft,
   DRAFT_START,
   jobOf,
@@ -28,6 +29,10 @@ import { ringDueLawSuggestions } from "./law-suggestion-queue";
 /** Just inside, then just past, the lease a first try takes. */
 const LEASED = "2098-02-01T06:04:59Z";
 const LEASE_OVER = "2098-02-01T06:05:00Z";
+
+/** Around the end of a UTC day, which is what the calls are counted by. */
+const BEFORE_MIDNIGHT = "2098-02-01T23:59:30Z";
+const AFTER_MIDNIGHT = "2098-02-02T00:00:30Z";
 
 /** What one watch rings, kept instead of sent. */
 const rungBy = async (db: GatedTestDb, at = DRAFT_START) => {
@@ -159,6 +164,70 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           proposalId: null,
         });
       });
+    });
+
+    test("a request that leaves after midnight counts on the new day", async () => {
+      await withWaiting(async ({ db, fixture, signalId }) => {
+        expect(
+          await draft(db, {
+            fixture,
+            signalId,
+            at: BEFORE_MIDNIGHT,
+            meanwhile: async () => {
+              expect(await callDayOf(db, fixture)).toEqual({
+                day: "2098-02-01",
+                startedCalls: 1,
+              });
+            },
+            repairedAt: AFTER_MIDNIGHT,
+          }),
+        ).toBe("drafted");
+        expect(await callDayOf(db, fixture)).toEqual({
+          day: "2098-02-02",
+          startedCalls: 1,
+        });
+      });
+    });
+
+    test("a request after midnight joins a new day another draft already began", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: otherDb } = openClient();
+          const fixture = await seedWaiting(db, 2);
+          try {
+            const [
+              late = panic("Missing signal"),
+              early = panic("One signal"),
+            ] = await fixture.signalIds();
+            const beginNewDay = async () => {
+              expect(
+                await draft(otherDb, {
+                  fixture,
+                  signalId: early,
+                  at: AFTER_MIDNIGHT,
+                }),
+              ).toBe("drafted");
+            };
+            expect(
+              await draft(db, {
+                fixture,
+                signalId: late,
+                at: BEFORE_MIDNIGHT,
+                meanwhile: beginNewDay,
+                repairedAt: AFTER_MIDNIGHT,
+              }),
+            ).toBe("drafted");
+            expect(await callDayOf(db, fixture)).toEqual({
+              day: "2098-02-02",
+              startedCalls: 2,
+            });
+          } finally {
+            await fixture.cleanup();
+          }
+        },
+      );
     });
 
     test("the database refuses a second proposal for one signal", async () => {

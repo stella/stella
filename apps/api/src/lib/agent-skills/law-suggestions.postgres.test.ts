@@ -107,7 +107,7 @@ const worker = (fixture: Fixture, failing = false) => {
         db,
         legislationDb: fixture.legislationDb,
         signalId,
-        now: new Date(at),
+        now: () => new Date(at),
         generate: async ({ beforeEachDispatch }) => {
           await runDispatchCheck(beforeEachDispatch);
           calls.push(signalId);
@@ -284,7 +284,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               db,
               legislationDb: fixture.legislationDb,
               signalId,
-              now: new Date(FIRST_DAY),
+              now: () => new Date(FIRST_DAY),
             }),
           ).toBe("drafted");
           expect(computer.received).toEqual([]);

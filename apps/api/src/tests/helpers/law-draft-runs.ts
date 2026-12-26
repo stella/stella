@@ -72,23 +72,31 @@ type DraftOptions = {
   at?: string;
   /** What happens while the model answers. */
   meanwhile?: () => Promise<void>;
+  /** When the answer needs a second request: the time that one leaves. */
+  repairedAt?: string;
 };
 
 export const draft = async (
   db: GatedTestDb,
-  { fixture, signalId, at = DRAFT_START, meanwhile }: DraftOptions,
-) =>
-  await runSkillLawDraft({
+  { fixture, signalId, at = DRAFT_START, meanwhile, repairedAt }: DraftOptions,
+) => {
+  let current = at;
+  return await runSkillLawDraft({
     db,
     legislationDb: fixture.legislationDb,
     signalId,
-    now: new Date(at),
+    now: () => new Date(current),
     generate: async ({ beforeEachDispatch }) => {
       await runDispatchCheck(beforeEachDispatch);
       await meanwhile?.();
+      if (repairedAt !== undefined) {
+        current = repairedAt;
+        await runDispatchCheck(beforeEachDispatch);
+      }
       return answeredInCloud(LAW_REVISION);
     },
   });
+};
 
 export const proposalsOf = async (
   db: GatedTestDb,
@@ -100,17 +108,21 @@ export const proposalsOf = async (
     .where(eq(agentSkillProposals.lawSignalId, signalId))
     .orderBy(asc(agentSkillProposals.id));
 
-/** Model calls counted against the organization's day. */
-export const startedCalls = async (
-  db: GatedTestDb,
-  { organizationId }: Fixture,
-) =>
+/** The day an organization's calls are counted on, and how many. */
+export const callDayOf = async (db: GatedTestDb, { organizationId }: Fixture) =>
   (
     await db
-      .select({ startedCalls: agentSkillLawCallDays.startedCalls })
+      .select({
+        day: agentSkillLawCallDays.day,
+        startedCalls: agentSkillLawCallDays.startedCalls,
+      })
       .from(agentSkillLawCallDays)
       .where(eq(agentSkillLawCallDays.organizationId, organizationId))
-  ).at(0)?.startedCalls ?? 0;
+  ).at(0);
+
+/** Model calls counted against the organization's day. */
+export const startedCalls = async (db: GatedTestDb, fixture: Fixture) =>
+  (await callDayOf(db, fixture))?.startedCalls ?? 0;
 
 export const jobOf = async (db: GatedTestDb, signalId: SafeId<"signal">) =>
   (
