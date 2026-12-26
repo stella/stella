@@ -100,7 +100,7 @@ const BackgroundTasksLine = ({
           onClick={() => {
             detached(
               runSettled((settled) =>
-                mutate(undefined, { onSettled: settled }),
+                mutate({ count }, { onSettled: settled }),
               ),
               "chat-background-tasks.stop",
             );

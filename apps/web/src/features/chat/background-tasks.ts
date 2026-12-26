@@ -73,13 +73,13 @@ export const useStopChatBackgroundTasks = (
       reason:
         "Asks the member's computer to end a chat's background work; the chat's own count is read again in onSettled.",
     },
-    mutationFn: async () => {
+    mutationFn: async (_shown: { count: number }) => {
       const chat = api.chat.threads({
         threadId: toSafeId<"chatThread">(thread.threadId),
       });
       return unwrapApiResponse(await chat["background-tasks"].stop.post());
     },
-    onError: (error) => {
+    onError: (error, { count }) => {
       getAnalytics().captureError(error, {
         fingerprintKey: "useStopChatBackgroundTasks:failure",
         scope: {
@@ -87,7 +87,10 @@ export const useStopChatBackgroundTasks = (
           handlerId: "useStopChatBackgroundTasks:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      notifyUserError(
+        error,
+        t("chat.localRun.backgroundStopFailed", { count }),
+      );
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey });
