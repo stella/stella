@@ -373,6 +373,7 @@
     "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
+    "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
