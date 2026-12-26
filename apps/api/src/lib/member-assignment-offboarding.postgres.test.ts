@@ -90,6 +90,7 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const dependencies = {
   broadcastSessionEvent: () => undefined,
+  endRunsWithoutAccessSoon: () => undefined,
   broadcastWorkspaceResourceSetUpdated: () => undefined,
   closeSessionConnections: () => undefined,
   revokeWorkspaceSseAccess: async () => {
