@@ -1,5 +1,6 @@
 {
   "create-policy": "The row policies are catalog-only additions to the comments and comment_mentions tables created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
   "row-level-security": "ENABLE and FORCE RLS are catalog-only changes on the two tables created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
-  "add-foreign-key": "The foreign keys on the two tables created empty in this migration briefly take SHARE ROW EXCLUSIVE on their parents with no existing rows to validate, bounded by 1s lock_timeout and 5s statement_timeout."
+  "add-foreign-key": "The foreign keys on the two tables created empty in this migration briefly take SHARE ROW EXCLUSIVE on their parents with no existing rows to validate, bounded by 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "owed_work_kind_check is added NOT VALID, so no row is scanned and the statement changes only the catalog; an online constraint entry validates it after deploy. The lock is awaited up to 1s and the statement runs up to 5s."
 }
