@@ -848,9 +848,19 @@ test("execution time is only a hang guard", () => {
 });
 
 test("a run that reads the same pages at twice the corpus passes; one that grows does not", () => {
-  expect(scaleViolations({ size: 10_150, double: 10_190 })).toEqual([]);
-  expect(scaleViolations({ size: 20, double: 84 })).toEqual([]);
-  expect(scaleViolations({ size: 5000, double: 9800 })).toEqual([
+  expect(
+    scaleViolations({
+      size: 10_150,
+      double: 10_190,
+      indexSearches: "uncounted",
+    }),
+  ).toEqual([]);
+  expect(
+    scaleViolations({ size: 20, double: 84, indexSearches: "uncounted" }),
+  ).toEqual([]);
+  expect(
+    scaleViolations({ size: 5000, double: 9800, indexSearches: "uncounted" }),
+  ).toEqual([
     "reads grow with the corpus: 5000 pages at one size, 9800 at twice the size (at most 5564)",
   ]);
 });
@@ -860,7 +870,9 @@ test("a b-tree level may cost one page per index search, unless the searches gro
   const stable = { size: searches, double: searches };
   const level = { size: 1815, double: 1815 + searches };
   expect(scaleViolations({ ...level, indexSearches: stable })).toEqual([]);
-  expect(scaleViolations(level)).toHaveLength(1);
+  expect(
+    scaleViolations({ ...level, indexSearches: "uncounted" }),
+  ).toHaveLength(1);
   expect(
     scaleViolations({ size: 1815, double: 2 * 1815, indexSearches: stable }),
   ).toHaveLength(1);

@@ -740,7 +740,8 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             ...growth,
           });
           note(
-            scaleViolations(growth).length > 0
+            scaleViolations({ ...growth, indexSearches: "uncounted" }).length >
+              0
               ? undefined
               : `the revision checks read ${String(growth.size)} and ${String(growth.double)} pages: the scale rule did not refuse them`,
           );

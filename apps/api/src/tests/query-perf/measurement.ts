@@ -247,10 +247,11 @@ export const scaleViolations = ({
 }: {
   size: number;
   double: number;
-  indexSearches?: { size: number; double: number };
+  /** `uncounted`: the measurement kept only its pages, so no level is allowed. */
+  indexSearches: { size: number; double: number } | "uncounted";
 }) => {
   const levelPages =
-    indexSearches !== undefined && indexSearches.double <= indexSearches.size
+    indexSearches !== "uncounted" && indexSearches.double <= indexSearches.size
       ? indexSearches.double
       : 0;
   const allowed =
@@ -354,6 +355,7 @@ export const writeScaleViolations = ({
   return scaleViolations({
     size: size.writeMetrics.sharedBlocks,
     double: scaled,
+    indexSearches: "uncounted",
   }).map((violation) =>
     violation.replace(
       /^reads grow with the corpus/u,
