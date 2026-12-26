@@ -327,4 +327,276 @@ describe("case-law original-faithfulness reread gate", () => {
       expect(resSplit.diffClasses).toContain("judge_field_cleaned");
     }
   });
+
+  test("byte-proved harmless classes allow valid repairs and refuse look-alike faults", () => {
+    const c: SampleCase = {
+      caseNumber: "21 Cdo 1375/98",
+      court: "Nejvyšší soud",
+      decisionDate: "2021-06-15",
+      ecli: "ECLI:CZ:NS:2021:21.CDO.137.2021.1",
+      judge: "JUDr. Roman Fiala",
+      amountInt: 50,
+      amountDec: 10,
+      extraBody: "Odvolací soud rozhodl správně.",
+    };
+    const rawKey = "case-law/raw/src/documents/doc/payloads/p-classes";
+    const mkEnvelope = (bodyHtml: string): Uint8Array =>
+      new TextEncoder().encode(
+        JSON.stringify({
+          printHtml: [
+            "<!DOCTYPE HTML><html><body>",
+            '<table id="box-table-a">',
+            `<tr><td>Soud:</td><td>${c.court}</td></tr>`,
+            `<tr><td>Datum rozhodnutí:</td><td>06/15/2021</td></tr>`,
+            `<tr><td>Spisová značka:</td><td>${c.caseNumber}</td></tr>`,
+            `<tr><td>ECLI:</td><td>${c.ecli}</td></tr>`,
+            "<tr><td>Typ rozhodnutí:</td><td>ROZSUDEK</td></tr>",
+            "</table>",
+            bodyHtml,
+            "</body></html>",
+          ].join("\n"),
+          webHtml: "",
+        }),
+      );
+
+    // 1. Paragraph marker separated ("1." -> number "1", "[2]" -> number "2"): allowed;
+    //    look-alike faults ("1." -> "2", "1." -> "11") refused.
+    const paraRaw = mkEnvelope(
+      `<p>1. První věta.</p><p>[2] Druhá věta.</p><p>${c.judge}</p>`,
+    );
+    const paraOld: RereadGateBlock[] = [
+      { type: "paragraph", text: "1. První věta." },
+      { type: "paragraph", text: "[2] Druhá věta." },
+      { type: "paragraph", text: c.judge },
+    ];
+    const paraNewOk: RereadGateBlock[] = [
+      { type: "paragraph", number: "1", text: "První věta." },
+      { type: "paragraph", number: "2", text: "Druhá věta." },
+      { type: "paragraph", text: c.judge },
+    ];
+    const paraOkRes = evaluateRereadGate({
+      rawKey,
+      rawBytes: paraRaw,
+      ...buildPair(c, paraOld, paraNewOk),
+    });
+    expect(paraOkRes.type).toBe("allow");
+    if (paraOkRes.type === "allow") {
+      expect(paraOkRes.diffClasses).toContain("paragraph_marker_separated");
+    }
+    for (const badNum of ["2", "11"]) {
+      const badBlocks = paraNewOk.map((b, i) =>
+        i === 0 ? { ...b, number: badNum } : b,
+      );
+      expect(
+        evaluateRereadGate({
+          rawKey,
+          rawBytes: paraRaw,
+          ...buildPair(c, paraOld, badBlocks),
+        }).type,
+      ).toBe("refuse");
+    }
+
+    // 2. Space before punctuation ("Odůvodnění :" -> "Odůvodnění:"): allowed;
+    //    mark lost ("Odůvodnění") or space added where original had none: refused.
+    const punctRaw = mkEnvelope(
+      `<p>Odůvodnění : Soud rozhodl takto : zamítá se.</p><p>${c.judge}</p>`,
+    );
+    const punctOld: RereadGateBlock[] = [
+      {
+        type: "paragraph",
+        text: "Odůvodnění : Soud rozhodl takto : zamítá se.",
+      },
+      { type: "paragraph", text: c.judge },
+    ];
+    const punctNewOk: RereadGateBlock[] = [
+      { type: "paragraph", text: "Odůvodnění: Soud rozhodl takto: zamítá se." },
+      { type: "paragraph", text: c.judge },
+    ];
+    const punctOkRes = evaluateRereadGate({
+      rawKey,
+      rawBytes: punctRaw,
+      ...buildPair(c, punctOld, punctNewOk),
+    });
+    expect(punctOkRes.type).toBe("allow");
+    if (punctOkRes.type === "allow") {
+      expect(punctOkRes.diffClasses).toContain(
+        "space_before_punctuation_removed",
+      );
+    }
+    // Look-alike fault: colon lost.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: punctRaw,
+        ...buildPair(c, punctOld, [
+          {
+            type: "paragraph",
+            text: "Odůvodnění Soud rozhodl takto: zamítá se.",
+          },
+          { type: "paragraph", text: c.judge },
+        ]),
+      }).type,
+    ).toBe("refuse");
+    // Look-alike fault: space added before punctuation not present in original.
+    const noSpacePunctRaw = mkEnvelope(
+      `<p>Odůvodnění: zamítá se.</p><p>${c.judge}</p>`,
+    );
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: noSpacePunctRaw,
+        ...buildPair(
+          c,
+          [
+            { type: "paragraph", text: "Odůvodnění: zamítá se." },
+            { type: "paragraph", text: c.judge },
+          ],
+          [
+            { type: "paragraph", text: "Odůvodnění : zamítá se." },
+            { type: "paragraph", text: c.judge },
+          ],
+        ),
+      }).type,
+    ).toBe("refuse");
+
+    // 3. Per-segment letter-spacing with 2+ spaces between words:
+    //    "R O Z S U D E K  J M É N E M" -> "ROZSUDEK JMÉNEM" allowed;
+    //    joining into "ROZSUDEKJMÉNEM" refused; "O k r e s n í   s o u d    v  Jablonci"
+    //    -> "Okresní soud v Jablonci" allowed; "  s e  " -> "se" allowed; "a v" -> "av" refused.
+    const spacedRaw = mkEnvelope(
+      `<p>R O Z S U D E K  J M É N E M</p><p>O k r e s n í   s o u d    v  Jablonci  s e  a v Praze.</p><p>${c.judge}</p>`,
+    );
+    const spacedOld: RereadGateBlock[] = [
+      { type: "heading", role: "heading", text: "R O Z S U D E K J M É N E M" },
+      {
+        type: "paragraph",
+        text: "O k r e s n í s o u d v Jablonci s e a v Praze.",
+      },
+      { type: "paragraph", text: c.judge },
+    ];
+    const spacedNewOk: RereadGateBlock[] = [
+      { type: "heading", role: "heading", text: "ROZSUDEK JMÉNEM" },
+      {
+        type: "paragraph",
+        text: "Okresní soud v Jablonci se a v Praze.",
+      },
+      { type: "paragraph", text: c.judge },
+    ];
+    const spacedOkRes = evaluateRereadGate({
+      rawKey,
+      rawBytes: spacedRaw,
+      ...buildPair(c, spacedOld, spacedNewOk),
+    });
+    expect(spacedOkRes.type).toBe("allow");
+    if (spacedOkRes.type === "allow") {
+      expect(spacedOkRes.diffClasses).toContain("letter_spacing_normalized");
+    }
+    const [spacedH0, spacedP1, spacedP2] = spacedNewOk;
+    if (
+      spacedH0 === undefined ||
+      spacedP1 === undefined ||
+      spacedP2 === undefined
+    ) {
+      throw new TypeError("expected 3 spaced blocks");
+    }
+    // Look-alike fault: "R O Z S U D E K  J M É N E M" joined into one word.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: spacedRaw,
+        ...buildPair(c, spacedOld, [
+          { type: "heading", role: "heading", text: "ROZSUDEKJMÉNEM" },
+          spacedP1,
+          spacedP2,
+        ]),
+      }).type,
+    ).toBe("refuse");
+    // Look-alike fault: single-space "a v" joined into "av".
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: spacedRaw,
+        ...buildPair(c, spacedOld, [
+          spacedH0,
+          {
+            type: "paragraph",
+            text: "Okresní soud v Jablonci se av Praze.",
+          },
+          spacedP2,
+        ]),
+      }).type,
+    ).toBe("refuse");
+    // Look-alike fault: word split wrongly ("Jablonci" -> "Jab lonci").
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: spacedRaw,
+        ...buildPair(c, spacedOld, [
+          spacedH0,
+          {
+            type: "paragraph",
+            text: "Okresní soud v Jab lonci se a v Praze.",
+          },
+          spacedP2,
+        ]),
+      }).type,
+    ).toBe("refuse");
+
+    // 4. Table cells (th and td) break segments: joining adjacent cells or moving a cell is refused.
+    const tableRaw = mkEnvelope(
+      `<table><tr><th>Sloupec</th><th>Hodnota</th></tr><tr><td>První</td><td>Druhý</td></tr></table><p>${c.judge}</p>`,
+    );
+    const tableOld: RereadGateBlock[] = [
+      { type: "paragraph", text: "Sloupec Hodnota První Druhý" },
+      { type: "paragraph", text: c.judge },
+    ];
+    // Adjacent th cells joined -> refused.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: tableRaw,
+        ...buildPair(c, tableOld, [
+          { type: "paragraph", text: "SloupecHodnota První Druhý" },
+          { type: "paragraph", text: c.judge },
+        ]),
+      }).type,
+    ).toBe("refuse");
+    // Adjacent td cells joined -> refused.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: tableRaw,
+        ...buildPair(c, tableOld, [
+          { type: "paragraph", text: "Sloupec Hodnota PrvníDruhý" },
+          { type: "paragraph", text: c.judge },
+        ]),
+      }).type,
+    ).toBe("refuse");
+    // Cell moved -> refused.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: tableRaw,
+        ...buildPair(c, tableOld, [
+          { type: "paragraph", text: "Sloupec Hodnota Druhý První" },
+          { type: "paragraph", text: c.judge },
+        ]),
+      }).type,
+    ).toBe("refuse");
+
+    // 5. Reader fault: constitutional-complaint metadata table leaked into judgment body -> refused.
+    expect(
+      evaluateRereadGate({
+        rawKey,
+        rawBytes: paraRaw,
+        ...buildPair(c, paraOld, [
+          {
+            type: "paragraph",
+            text: "Datum podání Spisová značka Soudce zpravodaj Výsledek",
+          },
+          ...paraNewOk,
+        ]),
+      }).type,
+    ).toBe("refuse");
+  });
 });

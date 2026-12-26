@@ -82,6 +82,8 @@ type RereadHonestDiffClass =
   | "lost_leading_letter_restored"
   | "joined_words_split"
   | "letter_spacing_normalized"
+  | "space_before_punctuation_removed"
+  | "paragraph_marker_separated"
   | "paragraph_number_repositioned"
   | "judge_field_cleaned"
   | "whitespace_or_entity_cleaned";
@@ -142,52 +144,282 @@ const normalizeSpace = (text: string): string =>
 const stripAllWhitespace = (text: string): string =>
   text.replace(/\s+/gu, "").toLowerCase();
 
-/** Collapse letter-spaced Czech headings (e.g. `R O Z S U D E K` -> `ROZSUDEK`). */
+/** Fallback for already-normalized old/new text in Check 4 comparison. */
 const collapseLetterSpacedRuns = (text: string): string =>
   text.replace(
-    /(?<![\p{L}\p{N}])(?:[\p{L}]\s){3,}[\p{L}](?![\p{L}\p{N}])/gu,
-    (match) => match.replace(/\s+/gu, ""),
+    /(?<![\p{L}\p{N}])(?:[\p{L}] ){2,}[\p{L}](?![\p{L}\p{N}])/gu,
+    (match) => match.replaceAll(" ", ""),
   );
 
-const blockTextWithNumber = (block: RereadGateBlock): string => {
-  const body = normalizeSpace(block.text);
-  const num = block.number ? normalizeSpace(block.number) : "";
-  if (num.length === 0) {
-    return body;
-  }
-  if (body.startsWith(num)) {
-    return body;
-  }
-  return normalizeSpace(`${num} ${body}`);
+type OrigRawToken = {
+  readonly text: string;
+  readonly segmentIndex: number;
+  /** Raw horizontal spaces immediately before this token (Infinity at segment start, >=2 for tab). */
+  readonly gapBefore: number;
+  /** Raw horizontal spaces immediately after this token (Infinity at segment end, >=2 for tab). */
+  readonly gapAfter: number;
 };
 
-const blocksVisibleText = (blocks: readonly RereadGateBlock[]): string =>
-  normalizeSpace(blocks.map(blockTextWithNumber).filter(Boolean).join(" "));
+const measureHorizontalGap = (gap: string): number =>
+  gap.includes("\t") ? Math.max(2, gap.length) : gap.length;
 
-const extractParagraphNumbers = (
-  blocks: readonly RereadGateBlock[],
-): string[] => {
-  const out: string[] = [];
-  for (const block of blocks) {
-    if (block.number) {
-      const n = normalizeSpace(block.number);
-      if (n.length > 0) {
-        out.push(n);
-      }
+const tokenizeRawSegments = (
+  rawSegments: readonly string[],
+): OrigRawToken[] => {
+  const out: OrigRawToken[] = [];
+  for (let segIdx = 0; segIdx < rawSegments.length; segIdx += 1) {
+    const rawSegment = rawSegments[segIdx];
+    if (rawSegment === undefined || rawSegment.length === 0) {
       continue;
     }
-    const lead = /^(\[\d+\]|\d{1,3}\.)(?=\s)/u.exec(normalizeSpace(block.text));
-    if (lead?.[1] !== undefined) {
-      out.push(lead[1]);
+    const matches: {
+      readonly text: string;
+      readonly start: number;
+      readonly end: number;
+    }[] = [];
+    for (const match of rawSegment.matchAll(/\S+/gu)) {
+      if (match.index !== undefined) {
+        matches.push({
+          text: match[0],
+          start: match.index,
+          end: match.index + match[0].length,
+        });
+      }
+    }
+    for (let m = 0; m < matches.length; m += 1) {
+      const curr = matches[m];
+      if (curr === undefined) {
+        continue;
+      }
+      const prev = matches[m - 1];
+      const next = matches[m + 1];
+      const gapBefore =
+        prev === undefined
+          ? Number.POSITIVE_INFINITY
+          : measureHorizontalGap(rawSegment.slice(prev.end, curr.start));
+      const gapAfter =
+        next === undefined
+          ? Number.POSITIVE_INFINITY
+          : measureHorizontalGap(rawSegment.slice(curr.end, next.start));
+      out.push({
+        text: curr.text,
+        segmentIndex: segIdx,
+        gapBefore,
+        gapAfter,
+      });
     }
   }
   return out;
 };
 
+type ReconstructedBlocks = {
+  readonly text: string;
+  readonly markers: readonly string[];
+  readonly markerSeparated: boolean;
+};
+
+const reconstructBlocksVisibleText = (
+  blocks: readonly RereadGateBlock[],
+  originalSegments: readonly string[],
+): ReconstructedBlocks => {
+  const parts: string[] = [];
+  const markers: string[] = [];
+  let segCursor = 0;
+  let markerSeparated = false;
+
+  for (const block of blocks) {
+    const body = normalizeSpace(block.text);
+    const num = block.number ? normalizeSpace(block.number) : "";
+    if (num.length === 0) {
+      if (body.length > 0) {
+        parts.push(body);
+        const lead = /^(\[\d+\]|\d{1,3}\.)(?=\s)/u.exec(body);
+        if (lead?.[1] !== undefined) {
+          markers.push(lead[1]);
+        }
+      }
+      continue;
+    }
+
+    if (body.startsWith(num)) {
+      parts.push(body);
+      markers.push(num);
+      continue;
+    }
+
+    // Pure numeric `block.number` (e.g. "1"): prove from the original segments
+    // in order whether the original printed "1." or "[1]" at a segment start.
+    let marker = num;
+    if (/^\d+$/u.test(num)) {
+      const dotPrefix = `${num}.`;
+      const bracketPrefix = `[${num}]`;
+      for (let i = segCursor; i < originalSegments.length; i += 1) {
+        const seg = originalSegments[i];
+        if (seg === undefined) {
+          continue;
+        }
+        if (seg === dotPrefix || seg.startsWith(`${dotPrefix} `)) {
+          marker = dotPrefix;
+          segCursor = i + 1;
+          markerSeparated = true;
+          break;
+        }
+        if (seg === bracketPrefix || seg.startsWith(`${bracketPrefix} `)) {
+          marker = bracketPrefix;
+          segCursor = i + 1;
+          markerSeparated = true;
+          break;
+        }
+      }
+    }
+
+    markers.push(marker);
+    parts.push(body.length > 0 ? `${marker} ${body}` : marker);
+  }
+
+  return {
+    text: normalizeSpace(parts.join(" ")),
+    markers,
+    markerSeparated,
+  };
+};
+
 const tokenizeWords = (text: string): string[] =>
-  normalizeSpace(collapseLetterSpacedRuns(text))
+  normalizeSpace(text)
     .split(/\s+/u)
     .filter((token) => token.length > 0);
+
+const SPACE_REMOVABLE_PUNCTUATION = /^[:.,;?!]+$/u;
+const SINGLE_LETTER = /^\p{L}$/u;
+const SINGLE_LETTER_OPT_PUNCT = /^\p{L}[:.,;?!]*$/u;
+
+type WordAlignmentResult =
+  | {
+      readonly ok: true;
+      readonly letterSpacingNormalized: boolean;
+      readonly spaceBeforePunctRemoved: boolean;
+    }
+  | {
+      readonly ok: false;
+      readonly detail: string;
+    };
+
+/**
+ * Lazy token-by-token alignment proved strictly from the original's raw
+ * segments. Allows only:
+ * 1. Exact case-insensitive token match.
+ * 2. Removing a space that stood immediately before punctuation in the original
+ *    bytes (`Odůvodnění :` -> `Odůvodnění:`), never losing or changing the mark.
+ * 3. Collapsing single-space letter-spaced letters inside ONE raw segment
+ *    (never crossing 2+ spaces, tabs, or element/line breaks; 2-letter runs
+ *    only when explicitly set off by 2+ spaces/tab/edge on both sides).
+ */
+const alignWordStreams = (
+  origTokens: readonly OrigRawToken[],
+  newWords: readonly string[],
+): WordAlignmentResult => {
+  let i = 0;
+  let j = 0;
+  let letterSpacingNormalized = false;
+  let spaceBeforePunctRemoved = false;
+
+  while (i < origTokens.length && j < newWords.length) {
+    const origTok = origTokens[i];
+    const newWord = newWords[j];
+    if (origTok === undefined || newWord === undefined) {
+      break;
+    }
+    const newLower = newWord.toLowerCase();
+    if (origTok.text.toLowerCase() === newLower) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+
+    // Space before punctuation in original bytes: `["Odůvodnění", ":"]` -> `["Odůvodnění:"]`
+    const nextOrig = origTokens[i + 1];
+    if (
+      nextOrig !== undefined &&
+      SPACE_REMOVABLE_PUNCTUATION.test(nextOrig.text) &&
+      `${origTok.text}${nextOrig.text}`.toLowerCase() === newLower
+    ) {
+      spaceBeforePunctRemoved = true;
+      i += 2;
+      j += 1;
+      continue;
+    }
+
+    // Per-segment single-space letter-spaced run proved from raw segment bytes.
+    if (SINGLE_LETTER.test(origTok.text) && newLower.length >= 2) {
+      let joined = origTok.text;
+      let endIdx = i;
+      let matched = false;
+      let consumedPunct = false;
+
+      while (endIdx + 1 < origTokens.length) {
+        const cur = origTokens[endIdx];
+        const nxt = origTokens[endIdx + 1];
+        if (
+          cur === undefined ||
+          nxt === undefined ||
+          nxt.segmentIndex !== origTok.segmentIndex ||
+          cur.gapAfter !== 1 ||
+          !SINGLE_LETTER_OPT_PUNCT.test(nxt.text)
+        ) {
+          break;
+        }
+        endIdx += 1;
+        joined += nxt.text;
+        const runLen = endIdx - i + 1;
+        const twoLetterBounded =
+          runLen > 2 || (origTok.gapBefore >= 2 && nxt.gapAfter >= 2);
+        if (twoLetterBounded) {
+          if (joined.toLowerCase() === newLower) {
+            matched = true;
+            break;
+          }
+          const afterRun = origTokens[endIdx + 1];
+          if (
+            afterRun !== undefined &&
+            SPACE_REMOVABLE_PUNCTUATION.test(afterRun.text) &&
+            `${joined}${afterRun.text}`.toLowerCase() === newLower
+          ) {
+            matched = true;
+            consumedPunct = true;
+            break;
+          }
+        }
+        if (!SINGLE_LETTER.test(nxt.text)) {
+          break;
+        }
+      }
+
+      if (matched) {
+        letterSpacingNormalized = true;
+        if (consumedPunct) {
+          spaceBeforePunctRemoved = true;
+        }
+        i = endIdx + 1 + (consumedPunct ? 1 : 0);
+        j += 1;
+        continue;
+      }
+    }
+
+    return {
+      ok: false,
+      detail: `Word ${j} differs ("${origTok.text}" vs "${newWord}")`,
+    };
+  }
+
+  if (i !== origTokens.length || j !== newWords.length) {
+    return {
+      ok: false,
+      detail: `Word boundary count differs (orig=${origTokens.length}, new=${newWords.length})`,
+    };
+  }
+
+  return { ok: true, letterSpacingNormalized, spaceBeforePunctRemoved };
+};
 
 const isHeadingBlock = (block: RereadGateBlock): boolean =>
   block.type === "heading" || block.role === "heading";
@@ -195,19 +427,32 @@ const isHeadingBlock = (block: RereadGateBlock): boolean =>
 const isParagraphBlock = (block: RereadGateBlock): boolean =>
   block.type === "paragraph";
 
+type FaithfulnessResult =
+  | {
+      readonly ok: true;
+      readonly classes: readonly RereadHonestDiffClass[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: RereadGateRefusalReason;
+      readonly detail: string;
+    };
+
 const checkOriginalFaithfulness = (
   original: ExtractedOriginal,
   newDoc: RereadGateNewDoc,
-): {
-  readonly reason: RereadGateRefusalReason;
-  readonly detail: string;
-} | null => {
+): FaithfulnessResult => {
   const origNormalized = normalizeSpace(original.bodyText);
-  const newNormalized = blocksVisibleText(newDoc.blocks);
+  const reconstructed = reconstructBlocksVisibleText(
+    newDoc.blocks,
+    original.bodySegments,
+  );
+  const newNormalized = reconstructed.text;
 
   // 1a. Exact visible character stream (case-insensitive, whitespace ignored).
-  // Any inserted/deleted/changed letter, digit, negation, decimal comma, or
-  // appended second decision breaks exact character equality immediately.
+  // Any inserted/deleted/changed letter, digit, negation, decimal comma, lost
+  // punctuation, moved table cell, or website metadata table leaked into the
+  // body breaks exact character equality immediately.
   const origChars = stripAllWhitespace(origNormalized);
   const newChars = stripAllWhitespace(newNormalized);
   if (origChars !== newChars) {
@@ -220,44 +465,42 @@ const checkOriginalFaithfulness = (
       idx += 1;
     }
     return {
+      ok: false,
       reason: "original_text_mismatch",
       detail: `Visible character stream differs at offset ${idx} (orig=${origChars.length}, new=${newChars.length})`,
     };
   }
 
-  // 1b. Word boundary check (after collapsing explicit letter-spaced runs like
-  // "U S N E S E N Í" -> "USNESENÍ"). Catches joined words ("k soudu" -> "ksoudu")
-  // and split words.
-  const origWords = tokenizeWords(origNormalized);
+  // 1b. Word boundary check, proved strictly from the original's raw segments.
+  const classes: RereadHonestDiffClass[] = [];
+  if (reconstructed.markerSeparated) {
+    classes.push("paragraph_marker_separated");
+  }
+
+  const origTokens = tokenizeRawSegments(original.rawBodySegments);
   const newWords = tokenizeWords(newNormalized);
-  if (origWords.length !== newWords.length) {
+  const aligned = alignWordStreams(origTokens, newWords);
+  if (!aligned.ok) {
     return {
+      ok: false,
       reason: "original_word_boundary_mismatch",
-      detail: `Word boundary count differs (orig=${origWords.length}, new=${newWords.length})`,
+      detail: aligned.detail,
     };
   }
-  for (let i = 0; i < origWords.length; i += 1) {
-    const origWord = origWords[i];
-    const newWord = newWords[i];
-    if (
-      origWord === undefined ||
-      newWord === undefined ||
-      origWord.toLowerCase() !== newWord.toLowerCase()
-    ) {
-      return {
-        reason: "original_word_boundary_mismatch",
-        detail: `Word ${i} differs ("${origWord}" vs "${newWord}")`,
-      };
-    }
+  if (aligned.letterSpacingNormalized) {
+    classes.push("letter_spacing_normalized");
+  }
+  if (aligned.spaceBeforePunctRemoved) {
+    classes.push("space_before_punctuation_removed");
   }
 
   // 1c. Paragraph numbers appear in order in the original body.
-  const newNums = extractParagraphNumbers(newDoc.blocks);
   let cursor = 0;
-  for (const num of newNums) {
+  for (const num of reconstructed.markers) {
     const found = origNormalized.indexOf(num, cursor);
     if (found === -1) {
       return {
+        ok: false,
         reason: "paragraph_number_mismatch",
         detail: `Paragraph number "${num}" not found in order in original`,
       };
@@ -265,7 +508,7 @@ const checkOriginalFaithfulness = (
     cursor = found + num.length;
   }
 
-  return null;
+  return { ok: true, classes };
 };
 
 const isAttestedInOriginal = (
@@ -372,18 +615,35 @@ const checkNotPoorer = (
     }
   }
 
-  // 3b. Every old heading remains a heading in newDoc (exact match or suffix
-  // when a truncated leading word/letter was restored from the original).
+  // 3b. Every old heading remains a heading in newDoc (exact match, suffix
+  // when a truncated leading word/letter was restored, or a contiguous sequence
+  // of headings when a merged old heading was split into separate headings).
   const newHeadings = newDoc.blocks
     .filter(isHeadingBlock)
     .map((block) => stripAllWhitespace(block.text));
+  const headingCovered = (key: string): boolean => {
+    for (let start = 0; start < newHeadings.length; start += 1) {
+      let acc = "";
+      for (let end = start; end < newHeadings.length; end += 1) {
+        const part = newHeadings[end];
+        if (part === undefined) {
+          break;
+        }
+        acc += part;
+        if (acc === key || acc.endsWith(key)) {
+          return true;
+        }
+        if (acc.length > key.length + 32) {
+          break;
+        }
+      }
+    }
+    return false;
+  };
   for (const block of oldRow.blocks) {
     if (isHeadingBlock(block)) {
       const key = stripAllWhitespace(block.text);
-      if (
-        key.length > 0 &&
-        !newHeadings.some((next) => next === key || next.endsWith(key))
-      ) {
+      if (key.length > 0 && !headingCovered(key)) {
         return {
           reason: "heading_lost",
           detail: `Heading "${normalizeSpace(block.text).slice(0, 40)}" lost in new document`,
@@ -403,8 +663,13 @@ const checkNotPoorer = (
   }
 
   // 3d. Every old paragraph number preserved.
-  const newNumSet = new Set(extractParagraphNumbers(newDoc.blocks));
-  for (const num of extractParagraphNumbers(oldRow.blocks)) {
+  const newNumSet = new Set(
+    reconstructBlocksVisibleText(newDoc.blocks, original.bodySegments).markers,
+  );
+  for (const num of reconstructBlocksVisibleText(
+    oldRow.blocks,
+    original.bodySegments,
+  ).markers) {
     if (!newNumSet.has(num)) {
       return {
         reason: "paragraph_number_mismatch",
@@ -457,11 +722,21 @@ const checkNotPoorer = (
   return null;
 };
 
-const classifyOldVsNew = (
-  oldRow: RereadGateOldRow,
-  newDoc: RereadGateNewDoc,
-  bounds: RereadHonestDeltaBounds,
-):
+type ClassifyOldVsNewOptions = {
+  readonly oldRow: RereadGateOldRow;
+  readonly newDoc: RereadGateNewDoc;
+  readonly original: ExtractedOriginal;
+  readonly faithfulnessClasses: readonly RereadHonestDiffClass[];
+  readonly bounds: RereadHonestDeltaBounds;
+};
+
+const classifyOldVsNew = ({
+  oldRow,
+  newDoc,
+  original,
+  faithfulnessClasses,
+  bounds,
+}: ClassifyOldVsNewOptions):
   | { readonly type: "unchanged" }
   | {
       readonly type: "allow";
@@ -473,8 +748,14 @@ const classifyOldVsNew = (
       readonly reason: RereadGateRefusalReason;
       readonly detail: string;
     } => {
-  const oldText = blocksVisibleText(oldRow.blocks);
-  const newText = blocksVisibleText(newDoc.blocks);
+  const oldText = reconstructBlocksVisibleText(
+    oldRow.blocks,
+    original.bodySegments,
+  ).text;
+  const newText = reconstructBlocksVisibleText(
+    newDoc.blocks,
+    original.bodySegments,
+  ).text;
   const oldNoSpace = stripAllWhitespace(oldText);
   const newNoSpace = stripAllWhitespace(newText);
 
@@ -502,7 +783,7 @@ const classifyOldVsNew = (
     return { type: "unchanged" };
   }
 
-  const diffClasses = new Set<RereadHonestDiffClass>();
+  const diffClasses = new Set<RereadHonestDiffClass>(faithfulnessClasses);
   let deltaChars = 0;
 
   if (oldRow.judge !== newDoc.judge) {
@@ -615,9 +896,14 @@ export const evaluateRereadGate = ({
     };
   }
 
-  const faithfulErr = checkOriginalFaithfulness(extracted.original, newDoc);
-  if (faithfulErr !== null) {
-    return { type: "refuse", ...faithfulErr, preconditions };
+  const faithful = checkOriginalFaithfulness(extracted.original, newDoc);
+  if (!faithful.ok) {
+    return {
+      type: "refuse",
+      reason: faithful.reason,
+      detail: faithful.detail,
+      preconditions,
+    };
   }
 
   const sameErr = checkSameDecision(oldRow, newDoc, extracted.original);
@@ -630,7 +916,13 @@ export const evaluateRereadGate = ({
     return { type: "refuse", ...poorerErr, preconditions };
   }
 
-  const secondLook = classifyOldVsNew(oldRow, newDoc, bounds);
+  const secondLook = classifyOldVsNew({
+    oldRow,
+    newDoc,
+    original: extracted.original,
+    faithfulnessClasses: faithful.classes,
+    bounds,
+  });
   switch (secondLook.type) {
     case "unchanged":
       return { type: "unchanged", preconditions };

@@ -36,6 +36,11 @@ export type ExtractedOriginal = {
   readonly bodyText: string;
   /** Distinct visible paragraph-like segments from the judgment body. */
   readonly bodySegments: readonly string[];
+  /**
+   * Same segments before collapsing internal horizontal spaces, so the gate can
+   * prove single-space letter-spacing vs multi-space word gaps from raw bytes.
+   */
+  readonly rawBodySegments: readonly string[];
   /** Metadata printed outside the judgment body, with exact envelope provenance. */
   readonly envelopeFields: ExtractedEnvelopeFields;
   /** Exact counts of each named structural furniture item removed. */
@@ -81,6 +86,8 @@ const BLOCK_BREAK_TAGS: ReadonlySet<string> = new Set([
   "ul",
   "ol",
   "tr",
+  "td",
+  "th",
   "h1",
   "h2",
   "h3",
@@ -93,23 +100,29 @@ const BLOCK_BREAK_TAGS: ReadonlySet<string> = new Set([
   "hr",
 ]);
 
-const normalizeVisibleSpace = (text: string): string =>
+const normalizeRawSegmentSpace = (text: string): string =>
   text
     .replaceAll("\u00a0", " ")
     .replaceAll("\u200b", "")
-    .replace(/\s+/gu, " ")
+    .replace(/[\r\n]+/gu, " ")
     .trim();
+
+const normalizeVisibleSpace = (text: string): string =>
+  normalizeRawSegmentSpace(text).replace(/\s+/gu, " ");
 
 const walkVisibleNodes = (
   nodes: readonly AnyNode[],
   segments: string[],
+  rawSegments: string[],
   current: string[],
 ): string | null => {
   const flush = () => {
-    const joined = normalizeVisibleSpace(current.join(""));
+    const rawJoined = normalizeRawSegmentSpace(current.join(""));
+    const joined = rawJoined.replace(/\s+/gu, " ");
     current.length = 0;
     if (joined.length > 0) {
       segments.push(joined);
+      rawSegments.push(rawJoined);
     }
   };
 
@@ -132,7 +145,12 @@ const walkVisibleNodes = (
     if (breaks) {
       flush();
     }
-    const violation = walkVisibleNodes(node.children, segments, current);
+    const violation = walkVisibleNodes(
+      node.children,
+      segments,
+      rawSegments,
+      current,
+    );
     if (violation !== null) {
       return violation;
     }
@@ -145,15 +163,22 @@ const walkVisibleNodes = (
 
 const extractSegments = (
   nodes: readonly AnyNode[],
-): { readonly segments: string[]; readonly violation: string | null } => {
+): {
+  readonly segments: string[];
+  readonly rawSegments: string[];
+  readonly violation: string | null;
+} => {
   const segments: string[] = [];
+  const rawSegments: string[] = [];
   const current: string[] = [];
-  const violation = walkVisibleNodes(nodes, segments, current);
-  const tail = normalizeVisibleSpace(current.join(""));
+  const violation = walkVisibleNodes(nodes, segments, rawSegments, current);
+  const rawTail = normalizeRawSegmentSpace(current.join(""));
+  const tail = rawTail.replace(/\s+/gu, " ");
   if (tail.length > 0) {
     segments.push(tail);
+    rawSegments.push(rawTail);
   }
-  return { segments, violation };
+  return { segments, rawSegments, violation };
 };
 
 const normalizeCzNsDate = (raw: string): string => {
@@ -320,7 +345,7 @@ const extractCzNsPrintHtml = (printHtml: string): ExtractOriginalResult => {
   }
 
   const envelopeFields = extractCzNsBoxTable($, boxTable);
-  const { segments, violation } = extractSegments(bodyNodes);
+  const { segments, rawSegments, violation } = extractSegments(bodyNodes);
   if (violation !== null) {
     return {
       type: "refused",
@@ -343,6 +368,7 @@ const extractCzNsPrintHtml = (printHtml: string): ExtractOriginalResult => {
       format: "cz_ns_envelope",
       bodyText,
       bodySegments: segments,
+      rawBodySegments: rawSegments,
       envelopeFields,
       furnitureCounts: {
         "body > style": styleCount,
@@ -363,7 +389,7 @@ const extractPlainHtml = (html: string): ExtractOriginalResult => {
       detail: "HTML original has no <body> element",
     };
   }
-  const { segments, violation } = extractSegments(body.children);
+  const { segments, rawSegments, violation } = extractSegments(body.children);
   if (violation !== null) {
     return {
       type: "refused",
@@ -385,6 +411,7 @@ const extractPlainHtml = (html: string): ExtractOriginalResult => {
       format: "plain_html",
       bodyText,
       bodySegments: segments,
+      rawBodySegments: rawSegments,
       envelopeFields: {},
       furnitureCounts: {},
     },
