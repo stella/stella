@@ -153,7 +153,7 @@ test("an empty draft keeps Send reachable and names what to do", () => {
   const button = ui.getByRole("button", { name: messages.chat.sendPrompt });
   // Focusable and hoverable, so the tooltip with the reason can open.
   expect(button.getAttribute("aria-disabled")).toBe("true");
-  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.matches(":disabled")).toBe(false);
   button.click();
   expect(sends).toBe(0);
 });

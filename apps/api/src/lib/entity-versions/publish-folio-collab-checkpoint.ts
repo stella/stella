@@ -36,6 +36,7 @@ import {
   FOLIO_COLLAB_CONTRIBUTOR_MAX_COUNT,
   FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS,
 } from "@/api/lib/folio-collab-room-contract";
+import { oweWork } from "@/api/lib/idempotency/owed-work";
 import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
 
 /** A collaboration room publishes the DOCX its editors produced. */
@@ -594,6 +595,12 @@ export const publishCheckpointInTransaction = async ({
   }
   if (versionWrite.status === "ok") {
     await requestNativeExtractionRun({ entityId: room.entityId, tx });
+    await oweWork(tx, {
+      kind: "version_diff",
+      sourceId: versionId,
+      organizationId,
+      payload: { entityId: room.entityId, versionId, workspaceId, userId },
+    });
   }
   return publicationOutcome(versionWrite, room.entityId);
 };

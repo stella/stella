@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -129,9 +130,7 @@ test(
       return pane;
     };
 
-    const startReviewRun = async (
-      pane: ReturnType<typeof page.locator>,
-    ): Promise<string> => {
+    const startReviewRun = async (pane: Locator): Promise<string> => {
       const [response] = await Promise.all([
         page.waitForResponse(
           (res) =>
@@ -141,7 +140,7 @@ test(
           ready,
         ),
         pane
-          .getByRole("button", { name: "Start review", exact: true })
+          .getByRole("button", { name: "Check the document", exact: true })
           .click(ready),
       ]);
       expect(response.ok()).toBe(true);
@@ -152,51 +151,54 @@ test(
       return payload.runId;
     };
 
+    const title = (pane: Locator, name: string) =>
+      pane.getByRole("heading", { name, exact: true });
+    /** The point to change leads; the one accepted as it is stands apart. */
+    const expectAnswered = async (pane: Locator) => {
+      await expect(title(pane, "You marked 1 point for change")).toBeVisible(
+        ready,
+      );
+      const pointsUnder = (heading: string) =>
+        pane
+          .locator('[data-slot="list-group"]')
+          .filter({ has: page.getByRole("heading", { name: heading }) })
+          .getByRole("listitem");
+      await expect(pointsUnder("Serious")).toHaveCount(1, ready);
+      await expect(pointsUnder("Serious")).toContainText("Governing law");
+      const accepted = pointsUnder("You accepted these as they are");
+      await expect(accepted).toHaveCount(1, ready);
+      await expect(accepted).toContainText("Liability cap");
+    };
+
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
     });
     const pane = await openReviewTab();
 
-    await pane.getByText(PLAYBOOK_NAME, { exact: true }).click(ready);
+    // The only playbook is proposed, with its points.
+    await expect(
+      pane.getByRole("button", {
+        name: `Check against: ${PLAYBOOK_NAME}`,
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    await expect(title(pane, "2 points")).toBeVisible(ready);
     const firstRunId = await startReviewRun(pane);
 
-    await expect(pane.getByText("Governing law")).toBeVisible(ready);
-    await expect(pane.getByText("Liability cap")).toBeVisible(ready);
-
-    // The Deviations list expands the first finding by default and collapses
-    // subsequent findings until toggled.
-    const governingLawToggle = pane.getByRole("button", {
-      name: /^Governing law\b/u,
-    });
-    const liabilityCapToggle = pane.getByRole("button", {
-      name: /^Liability cap\b/u,
-    });
-    await expect(governingLawToggle).toBeVisible(ready);
-    await expect(liabilityCapToggle).toBeVisible(ready);
-
-    const acceptButton = pane
-      .getByRole("button", { name: "Accept finding", exact: true })
-      .first();
-    const dismissButton = pane
-      .getByRole("button", { name: "Dismiss finding", exact: true })
-      .first();
-
-    if ((await governingLawToggle.getAttribute("aria-expanded")) !== "true") {
-      await governingLawToggle.click(ready);
-    }
-    await expect(acceptButton).toBeVisible(ready);
-    await acceptButton.click(ready);
-    await expect(governingLawToggle).toHaveCount(0, ready);
-
-    if ((await liabilityCapToggle.getAttribute("aria-expanded")) !== "true") {
-      await liabilityCapToggle.click(ready);
-    }
-    await expect(dismissButton).toBeVisible(ready);
-    await dismissButton.click(ready);
-
-    await expect(
-      pane.getByText("Every finding here has been decided."),
-    ).toBeVisible(ready);
+    // Each answer opens the next open point; the last one leads back.
+    await expect(title(pane, "2 of 2 points differ")).toBeVisible(ready);
+    await pane
+      .getByRole("button", { name: "Go to the first point", exact: true })
+      .click(ready);
+    await expect(title(pane, "Governing law")).toBeVisible(ready);
+    await pane
+      .getByRole("button", { name: "Needs a change", exact: true })
+      .click(ready);
+    await expect(title(pane, "Liability cap")).toBeVisible(ready);
+    await pane
+      .getByRole("button", { name: "Fine as it is", exact: true })
+      .click(ready);
+    await expectAnswered(pane);
 
     const readRun = async (runId: string) =>
       await apiGet<ReviewRun>(
@@ -223,25 +225,16 @@ test(
 
     await page.reload({ waitUntil: "commit" });
     const reloadedPane = await openReviewTab();
-    await expect(
-      reloadedPane.getByText("2 of 2 positions flagged · 2 decided"),
-    ).toBeVisible(ready);
-    await expect(
-      reloadedPane.getByRole("button", { name: /^Governing law Accepted\b/u }),
-    ).toBeVisible(ready);
-    await expect(
-      reloadedPane.getByRole("button", { name: /^Liability cap Dismissed\b/u }),
-    ).toBeVisible(ready);
+    await expectAnswered(reloadedPane);
 
-    // Interruption: start another review setup, then rerun against the same playbook.
+    // The same document is checked against the same playbook once more.
     await reloadedPane
-      .getByRole("button", {
-        name: "Run another review",
-        exact: true,
-      })
-      .first()
+      .getByRole("button", { name: "Actions", exact: true })
       .click(ready);
-    await reloadedPane.getByText(PLAYBOOK_NAME, { exact: true }).click(ready);
+    await page
+      .getByRole("menuitem", { name: "Check again", exact: true })
+      .click(ready);
+    await expect(title(reloadedPane, "2 points")).toBeVisible(ready);
 
     const secondRunId = await startReviewRun(reloadedPane);
     expect(secondRunId).not.toBe(firstRunId);

@@ -8,7 +8,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -19,7 +19,6 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import {
   loadPublicationPreliminary,
   matchesFolioCollabCheckpointCut,
@@ -32,6 +31,7 @@ import type {
   PublicationSource,
 } from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueuePdfDerivativeOrMarkFailed,
@@ -43,6 +43,7 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_CHECKPOINT_MAX_BYTES } from "@/api/lib/folio-collab-room-contract";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
@@ -347,7 +348,6 @@ const publicationFailure = (error: SafeDbError) => {
 type StartPublicationFollowUpsOptions = {
   organizationId: SafeId<"organization">;
   publication: Extract<Publication, { status: "created" }>;
-  safeDb: SafeDb;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 };
@@ -356,7 +356,6 @@ type StartPublicationFollowUpsOptions = {
 const startPublicationFollowUps = async ({
   organizationId,
   publication,
-  safeDb,
   userId,
   workspaceId,
 }: StartPublicationFollowUpsOptions) => {
@@ -388,29 +387,7 @@ const startPublicationFollowUps = async ({
       fieldId: publication.fieldId,
     }),
   });
-  // loss-ok: a version without a word count only lacks that line in the list
-  detached(async () => {
-    const counted = await computeVersionDiffStats({
-      entityId: publication.entityId,
-      organizationId,
-      scopedDb: async (callback) => {
-        const result = await safeDb(callback);
-        return result.unwrap(
-          "Collaboration version diff reads stay inside the authorized workspace scope.",
-        );
-      },
-      versionId: publication.versionId,
-      workspaceId,
-    });
-    if (Result.isError(counted)) {
-      captureError(
-        counted.error,
-        handlerErrorContext("publication.computeVersionDiff", {
-          versionId: publication.versionId,
-        }),
-      );
-    }
-  }, "publish-folio-collab-version.compute-version-diff-stats");
+  startOwedWork(versionDiffWork, { sourceId: publication.versionId });
 };
 
 const publicationRejection = (
@@ -576,7 +553,6 @@ const publishFolioCollabVersion = createSafeHandler(
       await startPublicationFollowUps({
         organizationId,
         publication,
-        safeDb,
         userId: user.id,
         workspaceId,
       });

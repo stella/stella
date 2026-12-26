@@ -1831,7 +1831,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             action: "create_version",
             entityId,
             entityVersionId: persisted.entityVersionId,
-            fileName,
+            fileName: persisted.fileName,
             ...receiptDiagnostics,
             versionNumber: persisted.versionNumber,
           };

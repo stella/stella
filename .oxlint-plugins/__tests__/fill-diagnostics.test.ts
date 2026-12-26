@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { RECORD_KINDS } from "../fill-diagnostics.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
-
-const REPO_ROOT = path.resolve(import.meta.dir, "../..");
 
 const CONSUMER = "apps/api/src/handlers/templates/new-consumer.ts";
 const OWNER = "apps/api/src/lib/templates/template-fill-completion.ts";
@@ -26,14 +24,13 @@ const channel = lint("no-diagnostic-channel-outside-record");
 const fillRow = lint("fill-row-through-recorder");
 
 describe("diagnostic kinds", () => {
-  test("the rules know exactly the record's kinds", () => {
-    const owner = readFileSync(path.join(REPO_ROOT, OWNER), "utf-8");
-    const grades =
-      /FILL_DIAGNOSTIC_GRADES = \{(?<grades>.*?)\n\} as const/su.exec(owner)
-        ?.groups?.grades ?? "";
-    const kinds = [...grades.matchAll(/^ {2}(?<kind>[A-Za-z]+):/gmu)].map(
-      (match) => match.groups?.kind ?? "",
+  test("the rules know exactly the record's kinds", async () => {
+    // Loaded by path: an import by name would type-check the whole API here.
+    const owner = v.parse(
+      v.object({ FILL_DIAGNOSTIC_GRADES: v.record(v.string(), v.unknown()) }),
+      await import(path.resolve(import.meta.dir, "../..", OWNER)),
     );
+    const kinds = Object.keys(owner.FILL_DIAGNOSTIC_GRADES);
     expect(kinds.length).toBeGreaterThan(0);
     expect([...RECORD_KINDS].toSorted()).toEqual(kinds.toSorted());
   });

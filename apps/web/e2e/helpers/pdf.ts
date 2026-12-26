@@ -58,6 +58,21 @@ export const textPdf = (pages: readonly (readonly string[])[]): Buffer => {
   ]);
 };
 
+type ImagePdfOptions = { jpeg: Buffer; width: number; height: number };
+
+/** An A4 page that holds one picture and no text, as a scanner makes it. */
+export const imagePdf = ({ jpeg, width, height }: ImagePdfOptions): Buffer =>
+  assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>",
+    stream(
+      jpeg,
+      `/Type /XObject /Subtype /Image /Width ${String(width)} /Height ${String(height)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode `,
+    ),
+    stream("q 595 0 0 842 0 0 cm /Scan Do Q"),
+  ]);
+
 /** The rotation and text of each page of a saved PDF. */
 export const readPdfPages = async (bytes: Buffer) => {
   await init({

@@ -26,6 +26,8 @@ type SessionChangeListenerOptions = {
   isHidden: () => boolean;
   /** Subscribes to the tab coming back into view; returns the unsubscribe. */
   onVisible: (listener: () => void) => () => void;
+  /** Has the page go with its session: nothing on it shows or asks again. */
+  endPage: () => void;
   /** Loads the page on screen again as a new document. */
   reloadDocument: () => void;
 };
@@ -49,6 +51,7 @@ export const installSessionChangeListener = (
     onRestore,
     isHidden,
     onVisible,
+    endPage,
     reloadDocument,
   }: SessionChangeListenerOptions,
 ) => {
@@ -69,8 +72,7 @@ export const installSessionChangeListener = (
 
   const leaveMemberPage = async () => {
     discardBootPrefetch();
-    // The page leaves with its session, and with it whatever would ask the
-    // person to confirm a reload.
+    endPage();
     await signOutOfTab(queryClient);
     reload();
   };
@@ -101,6 +103,9 @@ export const installSessionChangeListener = (
         undefined || hasKeptMemberPage(queryClient);
     if ((await readSessionAgain()) !== undefined) {
       return;
+    }
+    if (hadMember) {
+      endPage();
     }
     await signOutOfTab(queryClient);
     if (hadMember) {
