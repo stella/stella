@@ -61,6 +61,13 @@ const UNSAFE_DESTINATIONS: readonly string[] = [
 // or shadow `window` globals.
 const MODEL_NAMES: readonly string[] = ["root", "top", "getElementById"];
 
+/** A link to a name an answer may declare, written as Markdown or raw HTML. */
+const inPageLink = fc
+  .tuple(fc.constantFrom(...MODEL_NAMES), words)
+  .chain(([name, text]) =>
+    fc.constantFrom(`[${text}](#${name})`, `<a href="#${name}">${text}</a>`),
+  );
+
 const inline = fc.oneof(
   words,
   words.map((text) => `**${text}**`),
@@ -84,7 +91,7 @@ const inline = fc.oneof(
   fc.constant('<a name="top">anchor</a>'),
   fc.constant('`<i id="top">`'),
   // Weighted so a link and its target often land in different blocks.
-  { arbitrary: fc.constant("[jump](#top)"), weight: IN_PAGE_LINK_WEIGHT },
+  { arbitrary: inPageLink, weight: IN_PAGE_LINK_WEIGHT },
 );
 
 const paragraph = fc
@@ -123,8 +130,38 @@ const codeBlock = fc
     return `${opener}${language}\n${lines.join("\n")}${closer}`;
   });
 
+const namedHeading = fc
+  .record({
+    level: fc.constantFrom(1, 2, 3),
+    name: fc.constantFrom(...MODEL_NAMES),
+    text: words,
+  })
+  .chain(({ level, name, text }) =>
+    fc.constantFrom(
+      `<h${level} id="${name}">${text}</h${level}>`,
+      `${"#".repeat(level)} <span id="${name}">${text}</span>`,
+    ),
+  );
+
+/**
+ * Raw HTML that opens a block takes the rest of its lines with it, so what
+ * follows the tag on them is HTML text, not Markdown.
+ */
+const rawBlockWithTail = fc
+  .record({
+    opening: fc.oneof(
+      fc.constant("<script>alert(1)</script>"),
+      words.map((text) => `<div>${text}</div>`),
+      namedHeading,
+    ),
+    separator: fc.constantFrom(" ", "\n"),
+    tail: paragraph,
+  })
+  .map(({ opening, separator, tail }) => `${opening}${separator}${tail}`);
+
 const block = fc.oneof(
   paragraph,
+  { arbitrary: rawBlockWithTail, weight: IN_PAGE_LINK_WEIGHT },
   fc
     .tuple(fc.constantFrom("#", "##", "###"), words)
     .map(([marks, text]) => `${marks} ${text}`),
@@ -141,10 +178,7 @@ const block = fc.oneof(
   fc.constant("[^1]: footnote text"),
   fc.constant("| a | b |\n| - | - |\n| 1 | 2 |"),
   words.map((text) => `<div>${text}</div>`),
-  {
-    arbitrary: words.map((text) => `<h2 id="top">${text}</h2>`),
-    weight: IN_PAGE_LINK_WEIGHT,
-  },
+  { arbitrary: namedHeading, weight: IN_PAGE_LINK_WEIGHT },
   fc.constant("---"),
 );
 
@@ -593,6 +627,37 @@ describe("streamed chat answers", () => {
       expect(brokenFragments(view.root)).toEqual([]);
       await view.unmount();
     }
+  });
+
+  test("text after raw HTML stays in the answer", async () => {
+    await assertProperty(
+      "text after raw HTML stays in the answer",
+      fc.asyncProperty(
+        fc.constantFrom("<script>alert(1)</script>", "<div>first</div>"),
+        fc.constantFrom(" ", "\n"),
+        // Read the same as HTML text and as Markdown.
+        fc.constantFrom("alpha beta", "Čeština", "中文", "عربى"),
+        fc.option(namedHeading, { nil: undefined }),
+        async (opening, separator, tail, heading) => {
+          const answer = [`${opening}${separator}${tail}`, heading]
+            .filter((part) => part !== undefined)
+            .join("\n\n");
+          for (const options of [
+            { isAnimating: true },
+            { sourceOffsets: true },
+          ]) {
+            const tree = await renderedTree(answer, options);
+            expect({ answer, options, text: tree.textContent }).toEqual({
+              answer,
+              options,
+              text: expect.stringContaining(tail),
+            });
+            expect(activeContent(tree)).toEqual([]);
+          }
+        },
+      ),
+      { numRuns: 30 },
+    );
   });
 
   test("a link to an id the answer only shows keeps the fragment it was written with", async () => {
