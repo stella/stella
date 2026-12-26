@@ -64,7 +64,11 @@ testRlsWriteWorkflow(
         own: await offered("owner"),
         elsewhere: await offered("stranger"),
         documents: await testDb
-          .select({ id: templates.id, sizeBytes: templates.sizeBytes })
+          .select({
+            id: templates.id,
+            fileName: templates.fileName,
+            sizeBytes: templates.sizeBytes,
+          })
           .from(templates)
           .where(eq(templates.kind, "report")),
         files: Array.from(store.objects.values(), ({ bytes }) =>
@@ -100,7 +104,13 @@ testRlsWriteWorkflow(
         created: (id) => ({
           own: [{ id, name: `${builtin.name} (copy)` }],
           elsewhere: [],
-          documents: [{ id, sizeBytes: bytes.byteLength }],
+          documents: [
+            {
+              id,
+              fileName: `${builtin.name} (copy).docx`,
+              sizeBytes: bytes.byteLength,
+            },
+          ],
           files: [Bun.hash(bytes)],
           events: new Set([
             {

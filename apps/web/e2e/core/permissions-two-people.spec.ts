@@ -4,7 +4,11 @@ import { randomUUID } from "node:crypto";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
-import { openGlobalSearch } from "../helpers/global-search";
+import {
+  globalSearchDialog,
+  globalSearchOptions,
+  openGlobalSearch,
+} from "../helpers/global-search";
 import { openMatterInfo } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import { expectUnknown, openBrowserOf } from "../helpers/people";
@@ -94,7 +98,7 @@ test(
         const input = await openGlobalSearch(from);
         await input.fill(SHARED_WORD);
         await expect(
-          from.getByRole("option").filter({ hasText: RENT_REVIEW }),
+          globalSearchOptions(from).filter({ hasText: RENT_REVIEW }),
         ).toBeVisible(ready);
       };
 
@@ -253,7 +257,7 @@ test(
       await secondTab.goto("/workspaces", { waitUntil: "commit" });
       await openGlobalSearch(secondTab);
       const recentIn = (tab: Page, fileName: string) =>
-        tab.getByRole("dialog").getByText(fileName);
+        globalSearchDialog(tab).getByText(fileName);
       for (const fileName of [RENT_REVIEW, OFFER]) {
         await expect(recentIn(secondTab, fileName).first()).toBeVisible(ready);
       }

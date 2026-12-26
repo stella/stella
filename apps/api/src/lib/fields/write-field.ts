@@ -400,6 +400,7 @@ export type WriteFieldValueProps = {
 
 const scheduleEntitySearchRepairFlush = (entityId: SafeId<"entity">): void => {
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         flushEntitySearchRepairs([entityId]).catch(

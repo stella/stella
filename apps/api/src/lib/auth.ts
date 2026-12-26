@@ -472,6 +472,7 @@ import {
   EMAIL_OTP_MIN_RESPONSE_DURATION_MS,
 } from "@/api/lib/limits";
 import { extractLangFromRequest } from "@/api/lib/locale";
+import { revokeOrganizationTokens } from "@/api/lib/mcp-upstream/organization-token-revocation";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -2395,6 +2396,20 @@ export const createAuth = (
           });
         }
 
+        const { requestIds, tokenRevocations } = teardown.value;
+        if (tokenRevocations.length > 0) {
+          // loss-ok: nothing of a deleted organization is kept, its tokens
+          // included, so this is their one attempt; the response does not wait.
+          detached(
+            async () =>
+              await revokeOrganizationTokens({
+                organizationId,
+                revocations: tokenRevocations,
+              }),
+            "organization-deletion.revoke-tokens",
+          );
+        }
+
         // Redis is not part of the durability contract: the request rows
         // are committed and the cleanup reconciler claims every pending one
         // on its own schedule. Accelerating a bounded prefix keeps a large
@@ -2403,7 +2418,7 @@ export const createAuth = (
         await handoffCommittedEntityDeletionCleanupBatch({
           captureDeliveryError: captureError,
           enqueueCleanup: enqueueEntityDeletionCleanup,
-          requestIds: teardown.value.requestIds,
+          requestIds,
         });
       },
       // A readable refusal before the plugin writes anything; the

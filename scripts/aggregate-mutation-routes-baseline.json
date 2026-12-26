@@ -90,11 +90,6 @@
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
   {
-    "key": "DELETE /v1/mcp/connectors/:slug",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "DELETE /v1/me/oauth-connections/:consentId",
     "count": 1,
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
