@@ -17,18 +17,18 @@ testPostgresWriteWorkflow(
   markNotificationRead,
   "reading one mention leaves the other unread, and both still point at their comments",
   async (verify, databaseUrl) => {
-    const listed = v.object({
-      unreadCount: v.number(),
-      items: v.array(
-        v.object({
-          id: v.string(),
-          documentComment: v.nullable(
-            v.object({ paraId: v.string(), propertyId: v.string() }),
-          ),
-        }),
-      ),
-    });
     await withEntityWorkflow(databaseUrl, async (matter) => {
+      const listed = v.object({
+        unreadCount: v.number(),
+        items: v.array(
+          v.object({
+            id: v.string(),
+            documentComment: v.nullable(
+              v.object({ paraId: v.string(), propertyId: v.string() }),
+            ),
+          }),
+        ),
+      });
       const { context, database, organizationId, target, userId, workspaceId } =
         matter;
       const mention = async (paraId: string) => {
