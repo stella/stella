@@ -67,14 +67,16 @@ export const withIntents = (
   held: readonly CommentMentionIntent[] | null,
   added: readonly CommentMentionIntent[],
 ): CommentMentionIntent[] => {
-  const waiting = held === null ? [] : held;
-  const kept = waiting.filter(
-    (intent) =>
-      !added.some(
-        ({ authorId, commentId }) =>
-          authorId === intent.authorId && commentId === intent.commentId,
-      ),
-  );
+  const kept =
+    held === null
+      ? []
+      : held.filter(
+          (intent) =>
+            !added.some(
+              ({ authorId, commentId }) =>
+                authorId === intent.authorId && commentId === intent.commentId,
+            ),
+        );
   return [...kept, ...added].slice(-LIMITS.documentCommentMentionsMax);
 };
 

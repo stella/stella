@@ -43,7 +43,7 @@ type StoredComment = {
  * The comments a file holds. A thread is keyed by the last `w14:paraId` in its
  * comment; one without any cannot be pointed at.
  */
-export const storedComments = (
+const storedComments = (
   comments: ParsedComments | undefined,
 ): StoredComment[] =>
   (comments === undefined ? [] : comments).map(
