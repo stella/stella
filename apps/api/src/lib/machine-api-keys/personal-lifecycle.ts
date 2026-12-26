@@ -69,6 +69,8 @@ const keyScope = ({ kind, organizationId }: KeyScope) =>
   and(machineApiKeyOrganizationScope(organizationId), apiKeyKindScope(kind));
 const personalScope = (organizationId: SafeId<"organization">) =>
   keyScope({ kind: API_KEY_KIND.personal, organizationId });
+const machineScope = (organizationId: SafeId<"organization">) =>
+  keyScope({ kind: API_KEY_KIND.machine, organizationId });
 /**
  * The answer for a key in another organization too: a 403 would confirm that
  * the id is real to someone enumerating ids across tenants.
@@ -468,18 +470,6 @@ const loadMachineKey = async (tx: Transaction, options: KeyOptions) => {
   return key;
 };
 
-/** Ends a key whose row the caller locked, before it records why. */
-const disableKey = async (
-  tx: Transaction,
-  { id, ...scope }: KeyScope & { id: string },
-) => {
-  // audit: skip - every caller records the key's end in this transaction
-  await tx
-    .update(apikey)
-    .set({ enabled: false, updatedAt: new Date() })
-    .where(and(keyScope(scope), eq(apikey.id, id)));
-};
-
 export const revokeMachineApiKey = async (options: KeyOptions) =>
   mutatePersonalKeys(
     { ...options, authority: MANAGE },
@@ -488,11 +478,12 @@ export const revokeMachineApiKey = async (options: KeyOptions) =>
       const key = await loadMachineKey(tx, options);
       // A repeated request succeeds without recording a second revocation.
       if (key.enabled) {
-        await disableKey(tx, {
-          kind: key.kind,
-          organizationId: options.organizationId,
-          id: key.id,
-        });
+        await tx
+          .update(apikey)
+          .set({ enabled: false, updatedAt: new Date() })
+          .where(
+            and(machineScope(options.organizationId), eq(apikey.id, key.id)),
+          );
         await options.recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
@@ -543,11 +534,12 @@ export const rotateMachineApiKey = async (
         },
         memberRole,
       });
-      await disableKey(tx, {
-        kind: key.kind,
-        organizationId: options.organizationId,
-        id: key.id,
-      });
+      await tx
+        .update(apikey)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(machineScope(options.organizationId), eq(apikey.id, key.id)),
+        );
       await options.recordAuditEvent(tx, [
         {
           action: AUDIT_ACTION.CREATE,
@@ -590,11 +582,12 @@ export const revokePersonalApiKey = async (
         kind: API_KEY_KIND.personal,
       });
       if (key.enabled) {
-        await disableKey(tx, {
-          kind: API_KEY_KIND.personal,
-          organizationId: options.organizationId,
-          id: key.id,
-        });
+        await tx
+          .update(apikey)
+          .set({ enabled: false, updatedAt: new Date() })
+          .where(
+            and(personalScope(options.organizationId), eq(apikey.id, key.id)),
+          );
         await options.recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.PERSONAL_API_KEY,
@@ -634,11 +627,12 @@ export const rotatePersonalApiKey = async (
       }
       // Disable inside this transaction before reserving the replacement slot.
       // A failed mint or audit rolls both operations back.
-      await disableKey(tx, {
-        kind: key.kind,
-        organizationId: options.organizationId,
-        id: key.id,
-      });
+      await tx
+        .update(apikey)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(personalScope(options.organizationId), eq(apikey.id, key.id)),
+        );
       const replacement = await mintPersonalKey(issuingFence(fence), {
         options: {
           ...options,
