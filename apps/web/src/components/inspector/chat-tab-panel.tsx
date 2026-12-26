@@ -78,6 +78,7 @@ import {
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { usePrefetchRunOnRunners } from "@/components/chat/use-run-on-runners";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -121,7 +122,6 @@ import {
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
-  localRunnersOptions,
 } from "@/features/chat/queries";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
@@ -300,7 +300,7 @@ const LoadedChatTabPanel = ({
   });
   // The composer and the session read these once the messages are in; asked
   // for here, they load beside the messages instead of a round later.
-  usePrefetchQuery(localRunnersOptions(activeOrganizationId));
+  usePrefetchRunOnRunners(activeOrganizationId);
   usePrefetchQuery(
     chatToolGrantsOptions({
       activeOrganizationId,
