@@ -295,6 +295,11 @@ export type HarnessFailure =
    * the provider, unlike a usage limit, which is the member's own allowance.
    */
   | { type: "model_at_capacity"; message: string }
+  /**
+   * The member's plan does not run the model: waiting does not change that,
+   * choosing another model does.
+   */
+  | { type: "model_unavailable"; message: string }
   | { type: "provider_error"; message: string; code: string }
   | {
       type: "harness_exited";
@@ -441,6 +446,7 @@ export const HARNESS_FAILURE_OUTCOME = {
   auth_required: "needs_login",
   usage_limit: "limit_reached",
   model_at_capacity: "failed",
+  model_unavailable: "failed",
   provider_error: "failed",
   harness_exited: "failed",
   protocol_violation: "failed",

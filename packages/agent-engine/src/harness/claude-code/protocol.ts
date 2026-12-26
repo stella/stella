@@ -414,6 +414,8 @@ export const ResultMessageSchema = v.object({
   structured_output: v.optional(v.unknown()),
   errors: v.optional(v.array(v.string())),
   api_error_status: v.nullish(v.number()),
+  /** The CLI's own name for the API's refusal, where it has one. */
+  api_error: v.optional(v.unknown()),
   usage: v.optional(MessageUsageSchema),
   /** Per model the turn used: its context window among the rest. */
   modelUsage: v.optional(

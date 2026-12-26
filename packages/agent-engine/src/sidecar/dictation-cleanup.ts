@@ -96,6 +96,7 @@ const FAILURES = {
   auth_required: "needs_login",
   usage_limit: "usage_limit",
   model_at_capacity: "failed",
+  model_unavailable: "failed",
   provider_error: "failed",
   harness_exited: "failed",
   protocol_violation: "failed",
