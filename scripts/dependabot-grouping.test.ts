@@ -778,9 +778,8 @@ describe("Dependabot dependency groups", () => {
     expect(gradle).toHaveProperty("groups.androidx-core-ktx.patterns", [
       "androidx.core:core-ktx",
     ]);
-    expect(gradle).toHaveProperty(
-      "groups.minor-and-patch.exclude-patterns",
-      ["androidx.core:core-ktx"],
-    );
+    expect(gradle).toHaveProperty("groups.minor-and-patch.exclude-patterns", [
+      "androidx.core:core-ktx",
+    ]);
   });
 });
