@@ -7,9 +7,10 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TWO_FACTOR_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/two-factor-policy";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -19,6 +20,7 @@ import {
   organizationAiClientPolicy,
   organizationTrustedIssuer,
   organizationTwoFactorPolicy,
+  session,
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
@@ -223,10 +225,16 @@ beforeEach(async () => {
     .set({ aiClientAccess: false })
     .where(inArray(member.organizationId, organizations));
   await setAdminRole("admin");
-  const administrators = [owner.userId, admin.userId];
-  await db.delete(twoFactor).where(inArray(twoFactor.userId, administrators));
-  await enrolInTwoFactor(owner.userId);
-  await enrolInTwoFactor(admin.userId);
+  const people = [owner.userId, admin.userId, associate.userId];
+  await db.delete(twoFactor).where(inArray(twoFactor.userId, people));
+  // Two-factor changes need a recent sign-in, however long the suite runs.
+  await db
+    .update(session)
+    .set({ createdAt: sql`now()` })
+    .where(inArray(session.userId, people));
+  for (const userId of people) {
+    await enrolInTwoFactor(userId);
+  }
   await seedSettings(firm, owner.userId, FIRM_KEYS);
   await seedSettings(neighbour, neighbourOwner.userId, NEIGHBOUR_KEYS);
 });
@@ -290,6 +298,7 @@ const settingsOf = async ({ id, associateMemberId }: Organization) => ({
   ).map((row) => (row.id === associateMemberId ? "associate" : row.id)),
   issuers: await db
     .select({
+      id: organizationTrustedIssuer.id,
       issuer: organizationTrustedIssuer.issuer,
       createdBy: organizationTrustedIssuer.createdBy,
     })
@@ -353,7 +362,7 @@ const observe = async () => {
 
 /** Answers every key check with `status`; `null` is an unreachable service. */
 const answerKeyChecks = (status: number | null) => {
-  const checks: { host: string; authorization: string | null }[] = [];
+  const checks: { request: string; authorization: string | null }[] = [];
   testFetch.set(
     Object.assign(
       async (
@@ -361,7 +370,7 @@ const answerKeyChecks = (status: number | null) => {
         init?: Parameters<typeof fetch>[1],
       ) => {
         checks.push({
-          host: new URL(input instanceof Request ? input.url : input).host,
+          request: `${init?.method ?? "GET"} ${input instanceof Request ? input.url : input.toString()}`,
           authorization: new Headers(init?.headers).get("authorization"),
         });
         if (status === null) {
@@ -400,17 +409,21 @@ const send = async (
 type Change = {
   /** The request, once the fixture's ids exist. */
   call: () => Call;
-  answer: (actorName: string) => unknown;
-  /** The firm's settings afterwards, from what they were. */
-  after: (before: Settings, actor: HumanBrowser) => Settings;
-  audit: () => {
+  answer: (actorName: string) => Record<string, unknown>;
+  /** The state the change starts from, when not the usual one. */
+  given?: () => Promise<unknown>;
+  /** The firm's settings afterwards; `id` is the one the answer names. */
+  after: (before: Settings, actor: HumanBrowser, id: string) => Settings;
+  audit: (id: string) => {
     action: string;
     metadata: Record<string, unknown>;
     changes: Record<string, unknown> | null;
   };
   /** The key check the service receives; none for every other change. */
-  check?: { host: string; authorization: string };
+  check?: { request: string; authorization: string };
 };
+
+const answerSchema = v.looseObject({ id: v.optional(v.string()) });
 
 const NOTHING_ENDED = {
   endedConnections: 0,
@@ -464,6 +477,53 @@ const CHANGES = {
       },
     }),
   },
+  "make two-factor optional again": {
+    given: async () =>
+      await db
+        .insert(organizationTwoFactorPolicy)
+        .values({ organizationId: firm.id, requirement: "required" }),
+    call: () => ({
+      method: "PUT",
+      path: "/two-factor/policy",
+      body: { requirement: "optional" },
+    }),
+    answer: () => ({ requirement: "optional" }),
+    after: (before) => ({ ...before, twoFactor: "optional" }),
+    audit: () => ({
+      action: "update",
+      metadata: {
+        setting: "two_factor_policy",
+        requirement: "optional",
+        previousRequirement: "required",
+      },
+      changes: null,
+    }),
+  },
+  "open assistants to every member again": {
+    given: async () =>
+      await db
+        .insert(organizationAiClientPolicy)
+        .values({ organizationId: firm.id, mode: "allowed_members" }),
+    call: () => ({
+      method: "PUT",
+      path: "/ai-clients/policy",
+      body: { mode: "all_members" },
+    }),
+    answer: () => ({ mode: "all_members", disconnectedConnections: 0 }),
+    after: (before) => ({ ...before, assistants: "all_members" }),
+    audit: () => ({
+      action: "ai_client.policy_changed",
+      metadata: {
+        setting: "ai_client_policy",
+        mode: "all_members",
+        previousMode: "allowed_members",
+        ...NOTHING_ENDED,
+      },
+      changes: {
+        aiClientAccessMode: { old: "allowed_members", new: "all_members" },
+      },
+    }),
+  },
   "allow a member's assistants": {
     call: () => ({
       method: "PUT",
@@ -499,18 +559,18 @@ const CHANGES = {
       createdAt: expect.any(String),
       createdByName: actorName,
     }),
-    after: (before, actor) => ({
+    after: (before, actor, id) => ({
       ...before,
       issuers: [
         ...before.issuers,
-        { issuer: `${ISSUERS}/second`, createdBy: actor.userId },
+        { id, issuer: `${ISSUERS}/second`, createdBy: actor.userId },
       ],
     }),
-    audit: () => ({
+    audit: (id) => ({
       action: "auto_connect.issuer_trusted",
       metadata: {
         setting: "auto_connect",
-        issuerId: expect.any(String),
+        issuerId: id,
         issuer: `${ISSUERS}/second`,
       },
       changes: { issuer: { old: null, new: `${ISSUERS}/second` } },
@@ -540,7 +600,7 @@ const CHANGES = {
       body: { apiKey: "  dl-linden-renewed-6613:fx " },
     }),
     check: {
-      host: "api-free.deepl.com",
+      request: "GET https://api-free.deepl.com/v2/languages?type=target",
       authorization: "DeepL-Auth-Key dl-linden-renewed-6613:fx",
     },
     answer: () => ({
@@ -566,7 +626,7 @@ const CHANGES = {
       body: { kind: "search", apiKey: " tv-linden-renewed-8824 " },
     }),
     check: {
-      host: "api.tavily.com",
+      request: "POST https://api.tavily.com/search",
       authorization: "Bearer tv-linden-renewed-8824",
     },
     answer: () => ({
@@ -596,7 +656,7 @@ const CHANGES = {
       body: { kind: "fetch", apiKey: " jn-linden-renewed-1035 " },
     }),
     check: {
-      host: "r.jina.ai",
+      request: "GET https://r.jina.ai/https://example.com",
       authorization: "Bearer jn-linden-renewed-1035",
     },
     answer: () => ({
@@ -626,6 +686,11 @@ const changeNames = Object.keys(CHANGES).filter(
 );
 const changeOf = (name: keyof typeof CHANGES): Change => CHANGES[name];
 
+const keyCall = (kind: KeyName, apiKey: string): Call =>
+  kind === "deepl"
+    ? { method: "POST", path: "/deepl", body: { apiKey } }
+    : { method: "POST", path: "/web-search-key", body: { kind, apiKey } };
+
 describe("changing an organization's access settings", () => {
   describe.each([
     { role: "owner", name: OWNER_NAME },
@@ -636,20 +701,26 @@ describe("changing an organization's access settings", () => {
       async (name) => {
         const change = changeOf(name);
         const actor = role === "owner" ? owner : admin;
+        await change.given?.();
         const start = await observe();
         const checks = answerKeyChecks(200);
 
         const response = await send(actor, change.call());
         const text = await response.text();
         expect(response.status, text).toBe(200);
-        expect(JSON.parse(text)).toEqual(change.answer(actorName));
+        const answer = v.parse(answerSchema, JSON.parse(text));
+        expect(answer).toEqual(change.answer(actorName));
 
-        const expected = change.after(start.before.firm, actor);
+        const expected = change.after(
+          start.before.firm,
+          actor,
+          answer.id ?? "",
+        );
         expect({
           firm: await settingsOf(firm),
           neighbour: await settingsOf(neighbour),
         }).toEqual({ firm: expected, neighbour: start.before.neighbour });
-        const { action, metadata, changes } = change.audit();
+        const { action, metadata, changes } = change.audit(answer.id ?? "");
         const audits = await start.newAudits("firm");
         expect(audits).toEqual([
           expect.objectContaining({
@@ -685,6 +756,7 @@ describe("changing an organization's access settings", () => {
     "%s: refused to everyone who is not an owner or administrator now",
     async (name) => {
       const change = changeOf(name);
+      await change.given?.();
       const start = await observe();
       const checks = answerKeyChecks(200);
 
@@ -717,11 +789,6 @@ describe("changing an organization's access settings", () => {
     given?: () => Promise<unknown>;
   };
 
-  const keyCall = (kind: KeyName, apiKey: string): Call =>
-    kind === "deepl"
-      ? { method: "POST", path: "/deepl", body: { apiKey } }
-      : { method: "POST", path: "/web-search-key", body: { kind, apiKey } };
-
   const refusedKey = (
     kind: KeyName,
     service: number | null,
@@ -743,6 +810,17 @@ describe("changing an organization's access settings", () => {
         await db.delete(twoFactor).where(eq(twoFactor.userId, admin.userId)),
       status: 400,
       code: "two_factor_enabler_not_covered",
+    },
+    {
+      name: "a two-factor change from a sign-in that is no longer recent",
+      call: () => CHANGES["require two-factor"].call(),
+      given: async () =>
+        await db
+          .update(session)
+          .set({ createdAt: sql`now() - interval '10 minutes'` })
+          .where(eq(session.userId, admin.userId)),
+      status: 403,
+      code: TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired,
     },
     {
       name: "a two-factor requirement that does not exist",
@@ -939,6 +1017,11 @@ describe("what a change means for the people it reaches", () => {
       expect(response.status, text).toBe(200);
       expect(JSON.parse(text)).toMatchObject({ disconnectedConnections: 1 });
 
+      expect(await settingsOf(firm)).toEqual({
+        ...start.before.firm,
+        assistants: "allowed_members",
+        allowedMembers: [],
+      });
       expect(await connected(firm.id)).toEqual(
         [
           `${associate.userId} ${ownApp}`,
@@ -958,6 +1041,7 @@ describe("what a change means for the people it reaches", () => {
   );
 
   test("an administrator who requires two-factor still reaches the settings, and a member without it does not", async () => {
+    await db.delete(twoFactor).where(eq(twoFactor.userId, associate.userId));
     const availability = { method: "GET", path: "/deepl" } as const;
     expect((await send(associate, availability)).status).toBe(200);
 
@@ -1036,4 +1120,31 @@ describe("what a change means for the people it reaches", () => {
       deepl: NONE,
     });
   });
+
+  test.each(["deepl", "search", "fetch"] as const)(
+    "the first %s key of an organization without saved settings is kept",
+    async (kind) => {
+      await db
+        .delete(organizationSettings)
+        .where(eq(organizationSettings.organizationId, firm.id));
+      const start = await observe();
+      answerKeyChecks(200);
+
+      const response = await send(
+        admin,
+        keyCall(kind, "first-linden-key-0349"),
+      );
+      expect(response.status, await response.text()).toBe(200);
+
+      expect(await settingsOf(firm)).toEqual({
+        ...start.before.firm,
+        keys: {
+          deepl: null,
+          search: null,
+          fetch: null,
+          [kind]: "first-linden-key-0349",
+        },
+      });
+    },
+  );
 });
