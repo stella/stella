@@ -8,7 +8,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -864,6 +864,57 @@ describe("a notification about a comment follows the comment's item", () => {
     expect((await listAs(actor())).items.map(({ id }) => id)).not.toContain(
       aboutItem,
     );
+  });
+});
+
+describe("the stored gate of a notification", () => {
+  const gateOf = async (id: SafeId<"notification">) => {
+    const [row] = await testDb
+      .select({ gate: notifications.entityFeatureGate })
+      .from(notifications)
+      .where(eq(notifications.id, id));
+    return row?.gate;
+  };
+
+  test("is derived again when the comment or the gate is written, and not when it is only read or emailed", async () => {
+    const { id } = await mentionOnListItem();
+    const [row] = await testDb
+      .select({ commentId: notifications.commentId })
+      .from(notifications)
+      .where(eq(notifications.id, id));
+    const commentId = row?.commentId ?? panic("the mention names no comment");
+    const write = async (values: Partial<typeof notifications.$inferInsert>) =>
+      await testDb
+        .update(notifications)
+        .set(values)
+        .where(eq(notifications.id, id));
+    expect(await gateOf(id)).toBe("legal-lists");
+
+    await write({ entityFeatureGate: "open" });
+    expect(await gateOf(id)).toBe("legal-lists");
+    await write({ commentId: null });
+    expect(await gateOf(id)).toBe("open");
+    await write({ commentId });
+    expect(await gateOf(id)).toBe("legal-lists");
+
+    // A stored gate no write derived shows which writes derive it.
+    await testDb.execute(
+      sql`ALTER TABLE notifications DISABLE TRIGGER entity_feature_gate_write`,
+    );
+    try {
+      await write({ entityFeatureGate: "open" });
+    } finally {
+      await testDb.execute(
+        sql`ALTER TABLE notifications ENABLE TRIGGER entity_feature_gate_write`,
+      );
+    }
+    const at = new Date("2026-11-02T08:30:00.000Z");
+    await write({ readAt: at });
+    await write({ emailClaimedAt: at });
+    await write({ emailClaimedAt: null });
+    expect(await gateOf(id)).toBe("open");
+    await write({ commentId });
+    expect(await gateOf(id)).toBe("legal-lists");
   });
 });
 
