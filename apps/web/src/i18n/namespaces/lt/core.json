@@ -53,6 +53,7 @@
       "passportNumber": "Paso numeris",
       "person": "Asmuo",
       "phoneNumber": "Telefono numeris",
+      "referenceNumber": "Nuorodos numeris",
       "registrationNumber": "Įmonės kodas",
       "socialSecurityNumber": "Socialinio draudimo numeris",
       "taxIdentificationNumber": "Mokesčių mokėtojo kodas"

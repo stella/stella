@@ -93,6 +93,12 @@ export const notifications = p.pgTable(
     inInbox: p.boolean("in_inbox").notNull().default(true),
     /** NULL means unread. There is no `is_read` mirror to drift from this. */
     readAt: timestamptz("read_at"),
+    /**
+     * When a worker took the email about it to send; no other worker sends
+     * one after that. NULL while none was sent, and again once the mail
+     * service turned the message away.
+     */
+    emailClaimedAt: timestamptz("email_claimed_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

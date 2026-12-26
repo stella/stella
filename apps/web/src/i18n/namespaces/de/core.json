@@ -53,6 +53,7 @@
       "passportNumber": "Reisepassnummer",
       "person": "Person",
       "phoneNumber": "Telefonnummer",
+      "referenceNumber": "Referenznummer",
       "registrationNumber": "Registernummer",
       "socialSecurityNumber": "Sozialversicherungsnummer",
       "taxIdentificationNumber": "Steuer-Identifikationsnummer"

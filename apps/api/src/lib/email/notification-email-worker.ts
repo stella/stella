@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -10,7 +10,13 @@ import { isNotificationEmailKind } from "@stll/transactional/emails/notification
 import type { NotificationEmailKind } from "@stll/transactional/emails/notification";
 import type { NotificationDetails } from "@stll/transactional/push/notification-details";
 
-import { notifications } from "@/api/db/schema";
+import {
+  chatThreads,
+  entities,
+  flowRuns,
+  notifications,
+  reportExports,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
@@ -23,6 +29,7 @@ import {
   isTransactionalEmailConfigured,
   sendNotificationEmail,
 } from "@/api/lib/email/email";
+import { emailWasNotAccepted } from "@/api/lib/email/not-accepted";
 import { notificationAppPath } from "@/api/lib/email/notification-app-path";
 import type { NotificationDestination } from "@/api/lib/email/notification-app-path";
 import { NOTIFICATION_EMAIL_QUEUE_NAME } from "@/api/lib/email/notification-email-queue";
@@ -41,9 +48,12 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
+  brandPersistedChatThreadId,
   brandPersistedEntityId,
+  brandPersistedFlowRunId,
   brandPersistedNotificationId,
   brandPersistedOrganizationId,
+  brandPersistedReportExportId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
@@ -53,6 +63,10 @@ const WORKER_CONCURRENCY = 5;
 
 const FAILED_SINK = failureSink({
   event: "notification_email.failed",
+  expected: [],
+});
+const UNCERTAIN_SINK = failureSink({
+  event: "notification_email.uncertain",
   expected: [],
 });
 
@@ -88,8 +102,8 @@ export type NotificationEmailDeps = {
   ) => Promise<NotificationEmailRecipient | null>;
   /**
    * The notification under its recipient's membership as it stands now: null
-   * once it is read, once they cannot reach the matter it points into, or
-   * once the document it points at is gone or holds no file.
+   * once it is read or its comment is deleted, once they cannot open what it
+   * points at, or once that is a document without a file.
    */
   readAsRecipient: (
     recipient: NotificationEmailRecipient,
@@ -109,6 +123,16 @@ export type NotificationEmailDeps = {
   };
   /** Where a notification points, in the app; null when it cannot point. */
   appUrl: (destination: NotificationDestination) => string | null;
+  /**
+   * Takes the email for this worker, while the notification is still unread
+   * and theirs to see; false when it is not, or another worker took it.
+   */
+  claim: (
+    recipient: NotificationEmailRecipient,
+    notificationId: SafeId<"notification">,
+  ) => Promise<boolean>;
+  /** Gives back the email this worker took, for a later attempt to take. */
+  release: (notificationId: SafeId<"notification">) => Promise<void>;
   sendEmail: (email: NotificationEmail) => Promise<EmailSendOutcome>;
 };
 
@@ -124,51 +148,65 @@ export type NotificationEmailResult =
         | "unverified"
         | "turned_off"
         | "unreadable"
+        // Read or out of reach a moment ago, or taken by an earlier attempt.
+        | "not_claimed"
         // The transport holds a delivery refusal for the address.
         | "suppressed";
     }
   | {
       status: "sent";
       outcome: Exclude<EmailSendOutcome, { type: "skipped" }>;
-    };
+    }
+  /** The mail service may have taken it, so it is not sent again. */
+  | { status: "uncertain"; error: unknown };
+
+/** The mail service did not take the email; a later attempt sends it. */
+class NotificationEmailRefusedError extends TaggedError(
+  "NotificationEmailRefusedError",
+)<{ message: string; cause: unknown }> {}
 
 const notificationIdSchema = v.pipe(v.string(), v.uuid());
 
 /**
  * Email a notification's recipient, if they take its kind by email.
  *
- * Replay-safe: an already-read or no-longer-visible notification sends
- * nothing, the preference is read again at send time, so turning it off stops
- * every email not yet sent, and the job is one per notification.
+ * Everything is read when the email goes out: an already-read or
+ * no-longer-visible notification sends nothing, and turning the kind off stops
+ * every email not yet sent.
+ *
+ * At most once: the row is claimed before the mail service is called, so a
+ * repeated job and two workers racing send one email. Only a message the
+ * service certainly did not take is given back and tried again; a process
+ * that ends in between leaves it unsent, and the inbox still has the news.
  */
 export const deliverNotificationEmail = async (
   data: NotificationEmailJobData,
   deps: NotificationEmailDeps,
-): Promise<NotificationEmailResult> => {
+): Promise<Result<NotificationEmailResult, NotificationEmailRefusedError>> => {
   const parsedId = v.safeParse(notificationIdSchema, data.notificationId);
   if (!parsedId.success) {
-    return { status: "skipped", reason: "invalid_job" };
+    return Result.ok({ status: "skipped", reason: "invalid_job" });
   }
   const notificationId = brandPersistedNotificationId(parsedId.output);
   const recipient = await deps.readRecipient(notificationId);
   if (recipient === null) {
-    return { status: "skipped", reason: "not_found" };
+    return Result.ok({ status: "skipped", reason: "not_found" });
   }
   const visible = await deps.readAsRecipient(recipient, notificationId);
   if (visible === null) {
-    return { status: "skipped", reason: "not_unread" };
+    return Result.ok({ status: "skipped", reason: "not_unread" });
   }
   if (!isNotificationEmailKind(visible.kind)) {
-    return { status: "skipped", reason: "not_emailed" };
+    return Result.ok({ status: "skipped", reason: "not_emailed" });
   }
   const account = await deps.readAccount(recipient.userId);
   if (account === undefined) {
-    return { status: "skipped", reason: "no_account" };
+    return Result.ok({ status: "skipped", reason: "no_account" });
   }
   // An address nobody proved is theirs never receives what a notification
   // is about.
   if (!account.emailVerified) {
-    return { status: "skipped", reason: "unverified" };
+    return Result.ok({ status: "skipped", reason: "unverified" });
   }
   if (
     !notificationChannelEnabled(
@@ -177,14 +215,14 @@ export const deliverNotificationEmail = async (
       NOTIFICATION_CHANNEL.EMAIL,
     )
   ) {
-    return { status: "skipped", reason: "turned_off" };
+    return Result.ok({ status: "skipped", reason: "turned_off" });
   }
   const appUrl = deps.appUrl(visible);
   if (appUrl === null) {
-    return { status: "skipped", reason: "unreadable" };
+    return Result.ok({ status: "skipped", reason: "unreadable" });
   }
   const links = deps.unsubscribeLinks(recipient.userId, visible.kind);
-  const outcome = await deps.sendEmail({
+  const email: NotificationEmail = {
     to: account.email,
     lang: account.locale ?? "en",
     kind: visible.kind,
@@ -192,10 +230,32 @@ export const deliverNotificationEmail = async (
     unsubscribeUrl: links.pageUrl,
     oneClickUnsubscribeUrl: links.oneClickUrl,
     details: visible.details,
+  };
+  if (!(await deps.claim(recipient, notificationId))) {
+    return Result.ok({ status: "skipped", reason: "not_claimed" });
+  }
+  const sent = await Result.tryPromise({
+    try: async () => await deps.sendEmail(email),
+    catch: (error) => error,
   });
-  return outcome.type === "skipped"
-    ? { status: "skipped", reason: "suppressed" }
-    : { status: "sent", outcome };
+  if (Result.isError(sent)) {
+    if (!emailWasNotAccepted(sent.error)) {
+      return Result.ok({ status: "uncertain", error: sent.error });
+    }
+    await deps.release(notificationId);
+    return Result.err(
+      new NotificationEmailRefusedError({
+        message: "The mail service did not take the email",
+        cause: sent.error,
+      }),
+    );
+  }
+  const outcome = sent.value;
+  return Result.ok(
+    outcome.type === "skipped"
+      ? { status: "skipped", reason: "suppressed" }
+      : { status: "sent", outcome },
+  );
 };
 
 class NotificationEmailUnreadableError extends TaggedError(
@@ -255,9 +315,73 @@ const currentDocumentFieldId = async (
     : null;
 };
 
+type NotificationPointer = Pick<
+  NotificationDestination,
+  "entityId" | "entityType"
+> & { workspaceId: SafeId<"workspace"> | null };
+
+/** Whether `tx` may see what a notification points at; one that points at nothing hides nothing. */
+const pointedItemVisible = async (
+  tx: Transaction,
+  { entityId, entityType, workspaceId }: NotificationPointer,
+): Promise<boolean> => {
+  if (entityType === null || entityId === null) {
+    return true;
+  }
+  if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
+    return (
+      (await tx.$count(
+        chatThreads,
+        eq(chatThreads.id, brandPersistedChatThreadId(entityId)),
+      )) > 0
+    );
+  }
+  // Everything else lives in a matter, gone when the row no longer names it.
+  if (workspaceId === null) {
+    return false;
+  }
+  switch (entityType) {
+    case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
+    case NOTIFICATION_ENTITY_TYPE.ENTITY:
+    case NOTIFICATION_ENTITY_TYPE.TASK:
+      return (
+        (await tx.$count(
+          entities,
+          and(
+            eq(entities.id, brandPersistedEntityId(entityId)),
+            eq(entities.workspaceId, workspaceId),
+          ),
+        )) > 0
+      );
+    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
+      return (
+        (await tx.$count(
+          flowRuns,
+          and(
+            eq(flowRuns.id, brandPersistedFlowRunId(entityId)),
+            eq(flowRuns.workspaceId, workspaceId),
+          ),
+        )) > 0
+      );
+    case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
+      return (
+        (await tx.$count(
+          reportExports,
+          and(
+            eq(reportExports.id, brandPersistedReportExportId(entityId)),
+            eq(reportExports.workspaceId, workspaceId),
+          ),
+        )) > 0
+      );
+    default:
+      entityType satisfies never;
+      return panic("Unknown notification entity type", { entityType });
+  }
+};
+
 /** Delivery that reads the database as the worker does. */
 export const createNotificationEmailDeps = (
-  db: Pick<BullMqWorkerContext["db"], "select">,
+  db: Pick<BullMqWorkerContext["db"], "select" | "update">,
   {
     apiBaseUrl,
     frontendUrl,
@@ -313,6 +437,9 @@ export const createNotificationEmailDeps = (
         return null;
       }
       const { metadata, ...pointer } = row;
+      if (!(await pointedItemVisible(tx, pointer))) {
+        return null;
+      }
       const pointsAtDocument =
         pointer.entityType === NOTIFICATION_ENTITY_TYPE.DOCUMENT;
       const documentFieldId = pointsAtDocument
@@ -343,8 +470,69 @@ export const createNotificationEmailDeps = (
     const path = notificationAppPath(destination);
     return path === null ? null : new URL(path, frontendUrl).toString();
   },
+  claim: async (recipient, notificationId) => {
+    // Under the recipient's row security, like the read before it: a matter
+    // lost or a comment deleted since then leaves nothing to claim.
+    const claimed = await createRootMembershipScopedDb(
+      recipient,
+      rlsDatabase,
+    )(
+      async (tx) =>
+        // audit: skip - delivery bookkeeping on the recipient's own notification.
+        await tx
+          .update(notifications)
+          .set({ emailClaimedAt: new Date(now()) })
+          .where(
+            and(
+              eq(notifications.id, notificationId),
+              eq(notifications.userId, recipient.userId),
+              eq(notifications.organizationId, recipient.organizationId),
+              isNull(notifications.readAt),
+              isNull(notifications.emailClaimedAt),
+            ),
+          )
+          .returning({ id: notifications.id }),
+    );
+    return claimed.length > 0;
+  },
+  release: async (notificationId) => {
+    // audit: skip - delivery bookkeeping on the recipient's own notification.
+    await db
+      .update(notifications)
+      .set({ emailClaimedAt: null })
+      .where(eq(notifications.id, notificationId));
+  },
   sendEmail,
 });
+
+/** One job of the queue: rejecting is what makes it back off and try again. */
+export const runNotificationEmailJob = async (
+  data: NotificationEmailJobData,
+  deps: NotificationEmailDeps,
+): Promise<void> => {
+  const delivered = await deliverNotificationEmail(data, deps);
+  if (Result.isError(delivered)) {
+    await Promise.reject(delivered.error);
+    return;
+  }
+  const result = delivered.value;
+  const ctx = {
+    entityId: data.notificationId,
+    queue: NOTIFICATION_EMAIL_QUEUE_NAME,
+  };
+  if (result.status === "uncertain") {
+    observeFailure(result.error, { sink: UNCERTAIN_SINK, ctx });
+    return;
+  }
+  if (result.status === "skipped" && result.reason === "unreadable") {
+    observeFailure(
+      new NotificationEmailUnreadableError({
+        message: "A notification to email points at nothing it can open",
+      }),
+      { sink: FAILED_SINK, ctx },
+    );
+  }
+};
 
 /**
  * The worker that sends notification emails. It starts with every API host
@@ -365,23 +553,8 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
   const worker = new BullMqWorker<NotificationEmailJobData>(
     NOTIFICATION_EMAIL_QUEUE_NAME,
     async (job) => {
-      if (deps === null) {
-        return;
-      }
-      const result = await deliverNotificationEmail(job.data, deps);
-      if (result.status === "skipped" && result.reason === "unreadable") {
-        observeFailure(
-          new NotificationEmailUnreadableError({
-            message: "A notification to email points at nothing it can open",
-          }),
-          {
-            sink: FAILED_SINK,
-            ctx: {
-              entityId: job.data.notificationId,
-              queue: NOTIFICATION_EMAIL_QUEUE_NAME,
-            },
-          },
-        );
+      if (deps !== null) {
+        await runNotificationEmailJob(job.data, deps);
       }
     },
     {

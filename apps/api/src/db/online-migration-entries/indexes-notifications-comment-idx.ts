@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261226092500_notification_comment";
+const INTRODUCED_BY = "20261226124728_notification_comment";
 
 export default {
   id: "indexes-notifications-comment-idx",

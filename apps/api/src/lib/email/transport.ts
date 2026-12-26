@@ -5,6 +5,16 @@
  * (AWS SES, SMTP, etc.) behind a uniform API so the rest
  * of the codebase never couples to a vendor SDK.
  */
+
+/** What a transport does when it cannot tell whether a message was taken. */
+export const EMAIL_DELIVERY = {
+  /** Send it again: a second copy is harmless, a missing one is not. */
+  AT_LEAST_ONCE: "at_least_once",
+  /** Leave it: a second copy is worse than a missing one. */
+  AT_MOST_ONCE: "at_most_once",
+} as const;
+type EmailDelivery = (typeof EMAIL_DELIVERY)[keyof typeof EMAIL_DELIVERY];
+
 type EmailMessage = {
   from: string;
   to: string;
@@ -29,6 +39,8 @@ type EmailMessage = {
    * offer it without the person opening the email's own link.
    */
   listUnsubscribeUrl?: string;
+  /** At least once unless the caller says otherwise. */
+  delivery?: EmailDelivery;
 };
 
 /** A header a transport adds to the message as given. */

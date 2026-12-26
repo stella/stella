@@ -3,7 +3,10 @@ import { randomBytes } from "node:crypto";
 import * as v from "valibot";
 
 import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
-import { listUnsubscribeHeaders } from "@/api/lib/email/transport";
+import {
+  EMAIL_DELIVERY,
+  listUnsubscribeHeaders,
+} from "@/api/lib/email/transport";
 import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
@@ -310,11 +313,14 @@ export const createSESTransport = (
         body: serializeSesSendEmailBody(input),
         maxBytes: SES_MAX_RESPONSE_BYTES,
         // SendEmail takes no idempotency key, so a connection lost after SES
-        // accepted the message delivers a second copy. That is acceptable: a
-        // repeated sign-in code or notice is harmless, a missing one is not,
-        // and the AWS SDK repeats this request too. One that uses up the
-        // timeout is not repeated.
-        retry: "transient",
+        // accepted the message delivers a second copy. That is acceptable by
+        // default: a repeated sign-in code or notice is harmless, a missing
+        // one is not, and the AWS SDK repeats this request too. One that uses
+        // up the timeout is not repeated.
+        retry:
+          message.delivery === EMAIL_DELIVERY.AT_MOST_ONCE
+            ? "none"
+            : "transient",
         timeoutMs: SES_REQUEST_TIMEOUT_MS,
         credentials,
       });

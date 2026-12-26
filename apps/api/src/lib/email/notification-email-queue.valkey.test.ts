@@ -6,6 +6,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   enqueueNotificationEmails,
+  NOTIFICATION_EMAIL_DELAY_MS,
   NOTIFICATION_EMAIL_QUEUE_NAME,
   notificationEmailJobId,
 } from "@/api/lib/email/notification-email-queue";
@@ -44,6 +45,44 @@ describe.skipIf(!enabled)("notification email queue over Valkey", () => {
     } finally {
       await queue.obliterate({ force: true });
       await queue.close();
+    }
+  });
+
+  test("an email waits in the queue, and keeps its due time across a restart", async () => {
+    const prefix = `notification-email-probe-${Bun.randomUUIDv7()}`;
+    const open = () =>
+      new Queue<NotificationEmailJobData>(NOTIFICATION_EMAIL_QUEUE_NAME, {
+        connection: createBullMqConnection({
+          storeClass: "durable-coordination",
+        }),
+        prefix,
+      });
+    const id = createSafeId<"notification">();
+    const before = open();
+    await enqueueNotificationEmails([id], before);
+    const queued = await before.getDelayed();
+    // The process that queued it ends.
+    await before.close();
+    const after = open();
+    try {
+      const waiting = await after.getDelayed();
+      expect(
+        waiting.map(({ data, delay, timestamp }) => ({
+          data,
+          delay,
+          timestamp,
+        })),
+      ).toEqual([
+        {
+          data: { notificationId: id },
+          delay: NOTIFICATION_EMAIL_DELAY_MS,
+          timestamp: queued.at(0)?.timestamp ?? 0,
+        },
+      ]);
+      expect(await after.getWaitingCount()).toBe(0);
+    } finally {
+      await after.obliterate({ force: true });
+      await after.close();
     }
   });
 });

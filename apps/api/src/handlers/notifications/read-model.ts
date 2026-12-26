@@ -30,6 +30,8 @@ const UNPROJECTED_NOTIFICATION_COLUMNS = [
   "organizationId",
   // Producer-only dedup key for replay-safe inserts; never read back.
   "idempotencyKey",
+  // Bookkeeping of the email about the row.
+  "emailClaimedAt",
   // The list returns only rows in the inbox, so every row it returns is one.
   "inInbox",
 ] as const satisfies readonly (keyof NotificationRow)[];
