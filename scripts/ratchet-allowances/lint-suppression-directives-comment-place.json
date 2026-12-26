@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The last message kept before a comment is found by comparing two created_at columns inside Postgres. No Date is bound, and the two rows share no table a sort key could be read from."
+}

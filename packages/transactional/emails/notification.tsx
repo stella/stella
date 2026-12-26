@@ -33,6 +33,8 @@ export type NotificationEmailKind = Exclude<
 const NOTIFICATION_EMAIL_LINE_KEYS = {
   [NOTIFICATION_KIND.MENTION]: "notificationEmail.line.mention",
   [NOTIFICATION_KIND.COMMENT]: "notificationEmail.line.mention",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "notificationEmail.line.mention",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "notificationEmail.line.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notificationEmail.line.taskAssigned",
   [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]:
     "notificationEmail.line.flowRunAwaitingApproval",

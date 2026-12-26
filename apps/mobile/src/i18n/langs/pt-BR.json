@@ -60,6 +60,17 @@
       "stopping": "{count, plural, one {Interrompendo # tarefa em segundo plano…} other {Interrompendo # tarefas em segundo plano…} many {Interrompendo # tarefas em segundo plano…}}",
       "undelivered": "Seu computador ficou offline antes de confirmar a interrupção. {count, plural, one {# tarefa em segundo plano ainda pode estar em execução nele.} other {# tarefas em segundo plano ainda podem estar em execução nele.} many {# tarefas em segundo plano ainda podem estar em execução nele.}}"
     },
+    "comments": {
+      "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
+      "earlierVersion": "Comentários sobre uma versão anterior da resposta",
+      "mentionNotReader": "Só é possível mencionar quem já consegue abrir este chat. Remova o nome e tente novamente.",
+      "messageGone": "Esta mensagem não está mais no chat.",
+      "notSharedYet": "Ainda não compartilhado",
+      "onlyPeople": "Só pessoas veem isto.",
+      "reply": "Responder",
+      "shareAndComment": "Compartilhar para leitura e comentar",
+      "shareExplained": "Ao compartilhar, todo o chat fica visível, inclusive as mensagens futuras. A IA deixa então de usar aqui sua memória pessoal e seus conectores."
+    },
     "composerMenu": "Abrir o menu de anexos e ferramentas",
     "composerPlaceholder": "Pergunte à stella",
     "dictate": "Ditar",
@@ -1075,6 +1086,14 @@
         "announcement": {
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
+        },
+        "chatComment": {
+          "description": "Quando alguém comenta no seu chat ou depois do seu comentário em um chat compartilhado.",
+          "title": "Comentários em chats"
+        },
+        "chatShared": {
+          "description": "Quando alguém compartilha um chat com você pelo nome.",
+          "title": "Chats compartilhados com você"
         },
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",

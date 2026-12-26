@@ -48,6 +48,8 @@ const OWED_WORK_MEMBER_IDS = {
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
   "task_comment_mention.userIds":
     "Whom a comment names; read again against the membership and the matter before anyone is told.",
+  "chat_comment_mention.userIds":
+    "Whom a comment in a chat names; read again against who reads the chat before anyone is told.",
   "document_comment_mention.mentions.authorId":
     "Who wrote the comment; read again against the membership and the matter before anyone is told.",
   "document_comment_mention.mentions.userId":

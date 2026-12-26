@@ -52,6 +52,16 @@ type TotalEntityRefMap<
   >,
 > = T;
 
+type ChatRef = {
+  entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
+  entityId: SafeId<"chatThread">;
+  /** The chat's matter; null for one outside any. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/** A comment in a chat: the chat, opened at the comment. */
+type ChatCommentRef = ChatRef & { commentId: SafeId<"comment"> };
+
 /**
  * What each kind points at. The pointer is derived from the kind, not chosen
  * per call, so a producer cannot file a flow-run notification against a report
@@ -67,28 +77,33 @@ type TotalEntityRefMap<
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
-  // document, one on a task at the task; each opens on its own surface.
-  [NOTIFICATION_KIND.MENTION]: {
-    entityId: SafeId<"entity">;
-    workspaceId: SafeId<"workspace">;
-  } & (
-    | {
-        entityType: typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT;
-        documentComment: DocumentCommentRef;
-      }
-    | {
-        entityType:
-          | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
-          | typeof NOTIFICATION_ENTITY_TYPE.TASK;
-        commentId: SafeId<"comment"> | null;
-      }
-  );
+  // document, one on a task at the task, one in a chat at the chat; each opens
+  // on its own surface.
+  [NOTIFICATION_KIND.MENTION]:
+    | ({
+        entityId: SafeId<"entity">;
+        workspaceId: SafeId<"workspace">;
+      } & (
+        | {
+            entityType: typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT;
+            documentComment: DocumentCommentRef;
+          }
+        | {
+            entityType:
+              | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+              | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+            commentId: SafeId<"comment"> | null;
+          }
+      ))
+    | ChatCommentRef;
   [NOTIFICATION_KIND.COMMENT]: {
     entityType: "task";
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
     commentId: SafeId<"comment">;
   };
+  [NOTIFICATION_KIND.CHAT_COMMENT]: ChatCommentRef;
+  [NOTIFICATION_KIND.CHAT_SHARED]: ChatRef;
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;
@@ -121,11 +136,7 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   };
   // The chat the member asked to hear about; a chat outside a matter has no
   // workspace, and the link opens it from the chat list.
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: {
-    entityType: "chat_thread";
-    entityId: SafeId<"chatThread">;
-    workspaceId: SafeId<"workspace"> | null;
-  };
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ChatRef;
   [NOTIFICATION_KIND.ANNOUNCEMENT]: {
     entityType: null;
     entityId: null;

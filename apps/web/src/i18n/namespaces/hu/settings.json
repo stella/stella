@@ -80,6 +80,8 @@
     "emptyUnread": "Nincsenek olvasatlan értesítések",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
+      "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
       "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
       "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
@@ -101,6 +103,14 @@
         "announcement": {
           "description": "Amikor a szervezete közleményt tesz közzé.",
           "title": "Közlemények"
+        },
+        "chatComment": {
+          "description": "Amikor valaki megjegyzést ír az Ön csevegésében, vagy az Ön megjegyzése után egy megosztott csevegésben.",
+          "title": "Megjegyzések csevegésekben"
+        },
+        "chatShared": {
+          "description": "Amikor valaki név szerint megoszt Önnel egy csevegést.",
+          "title": "Önnel megosztott csevegések"
         },
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",

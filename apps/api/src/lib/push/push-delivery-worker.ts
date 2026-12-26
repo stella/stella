@@ -267,6 +267,7 @@ const createDeliveryDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          commentId: notifications.commentId,
           documentComment: notifications.documentComment,
         })
         .from(notifications)

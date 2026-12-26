@@ -55,6 +55,7 @@
     "matter": "Spis",
     "mentionedBy": "Zmínka od",
     "report": "Report",
+    "sharedBy": "Sdílení od",
     "task": "Úkol",
     "workflow": "Pracovní postup"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Vaše organizace uvádí v e-mailech s oznámeními podrobnosti. Správce je může vypnout v nastavení organizace.",
     "line": {
       "announcement": "Otevřete aplikaci stella a přečtěte si ho.",
+      "chatShared": "Otevřete aplikaci stella a přečtěte si chat.",
       "flowRunAwaitingApproval": "Otevřete aplikaci stella, zkontrolujte krok a schvalte ho.",
       "flowRunCompleted": "Otevřete aplikaci stella a podívejte se na výsledek.",
       "flowRunFailed": "Otevřete aplikaci stella a podívejte se, co se nepovedlo.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Vaše organizace zveřejnila oznámení",
+    "chatComment": "V chatu přibyl nový komentář",
+    "chatShared": "Někdo s vámi sdílí chat",
     "comment": "K úkolu přibyl nový komentář",
     "flowRunAwaitingApproval": "Pracovní postup čeká na vaše schválení",
     "flowRunCompleted": "Pracovní postup byl dokončen",

@@ -11,6 +11,7 @@ import {
 
 import {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
@@ -136,6 +137,7 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
   user: [
     newNotificationRealtimeEvent(),
     chatBackgroundTasksChangedRealtimeEvent(),
+    chatCommentsChangedRealtimeEvent(),
     chatQueueChangedRealtimeEvent(),
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),

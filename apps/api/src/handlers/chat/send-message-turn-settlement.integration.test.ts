@@ -159,6 +159,7 @@ const loadExternalMcpToolsForTest = async () => {
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async (sourceIds) => {
     const flush = flushSearchRepairs({
       deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),

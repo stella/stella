@@ -55,6 +55,7 @@
     "matter": "Sprawa",
     "mentionedBy": "Wspomniane przez",
     "report": "Raport",
+    "sharedBy": "Udostępnione przez",
     "task": "Zadanie",
     "workflow": "Przepływ pracy"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Twoja organizacja dołącza szczegóły do e-maili z powiadomieniami. Administrator może je wyłączyć w ustawieniach organizacji.",
     "line": {
       "announcement": "Otwórz stella, aby je przeczytać.",
+      "chatShared": "Otwórz stella, aby przeczytać czat.",
       "flowRunAwaitingApproval": "Otwórz stella, aby sprawdzić krok i go zatwierdzić.",
       "flowRunCompleted": "Otwórz stella, aby zobaczyć wynik.",
       "flowRunFailed": "Otwórz stella, aby zobaczyć, co poszło nie tak.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
+    "chatComment": "W czacie dodano nowy komentarz",
+    "chatShared": "Udostępniono Ci czat",
     "comment": "Do zadania dodano nowy komentarz",
     "flowRunAwaitingApproval": "Przepływ pracy czeka na Twoje zatwierdzenie",
     "flowRunCompleted": "Przepływ pracy został zakończony",

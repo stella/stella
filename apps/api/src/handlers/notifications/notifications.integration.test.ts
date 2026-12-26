@@ -15,7 +15,13 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
-import { comments, entities, notifications } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatThreadShares,
+  comments,
+  entities,
+  notifications,
+} from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
@@ -864,6 +870,82 @@ describe("a notification about a comment follows the comment's item", () => {
     expect((await listAs(actor())).items.map(({ id }) => id)).not.toContain(
       aboutItem,
     );
+  });
+});
+
+describe("a notification about a comment in a chat follows the chat", () => {
+  const actor = () => ({ userId: ids.userA2, organizationId: ids.orgA });
+
+  test("who reads the chat sees it whatever the lists feature is, and nobody else does", async () => {
+    setListsEnabled(false);
+    const { unreadCount: before } = await listAs(actor());
+    const threadId = createSafeId<"chatThread">();
+    const commentId = createSafeId<"comment">();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Limitation periods",
+    });
+    await testDb.insert(chatThreadShares).values({
+      threadId,
+      organizationId: ids.orgA,
+      role: "view",
+      invitedByUserId: ids.userA1,
+      targetKind: "member",
+      userId: ids.userA2,
+    });
+    await testDb.insert(comments).values({
+      id: commentId,
+      threadId,
+      messageId: createSafeId<"chatMessage">(),
+      body: "Please check, @Bob",
+      authorId: ids.userA1,
+    });
+    const idempotencyKey = `test:chat-comment:${commentId}`;
+    await fanOutNotifications(
+      [
+        {
+          kind: NOTIFICATION_KIND.CHAT_COMMENT,
+          metadata: { actorName: "Ada" },
+          entityType: "chat_thread",
+          entityId: threadId,
+          workspaceId: null,
+          commentId,
+          organizationId: ids.orgA,
+          userId: ids.userA2,
+          idempotencyKey,
+        },
+      ],
+      fanOutDb(),
+    );
+    const [filed] = await testDb
+      .select({
+        id: notifications.id,
+        gate: notifications.entityFeatureGate,
+        gatedBy: notifications.entityFeatureWorkspaceIds,
+      })
+      .from(notifications)
+      .where(eq(notifications.idempotencyKey, idempotencyKey));
+    const row = filed ?? panic("the chat comment was not filed");
+    seeded.push(row.id);
+    expect({ gate: row.gate, gatedBy: row.gatedBy }).toEqual({
+      gate: "open",
+      gatedBy: [],
+    });
+
+    const shown = await listAs(actor());
+    expect(shown.items.map(({ id }) => id)).toContain(row.id);
+    expect(shown.unreadCount).toBe(before + 1);
+
+    await testDb
+      .delete(chatThreadShares)
+      .where(eq(chatThreadShares.threadId, threadId));
+    const withdrawn = await listAs(actor());
+    expect(withdrawn.items.map(({ id }) => id)).not.toContain(row.id);
+    expect(withdrawn.unreadCount).toBe(before);
+
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
   });
 });
 

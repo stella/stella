@@ -80,6 +80,8 @@
     "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
+      "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
       "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
       "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
@@ -101,6 +103,14 @@
         "announcement": {
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
+        },
+        "chatComment": {
+          "description": "Kui keegi kommenteerib teie vestluses või pärast teie kommentaari jagatud vestluses.",
+          "title": "Kommentaarid vestlustes"
+        },
+        "chatShared": {
+          "description": "Kui keegi jagab vestlust nimeliselt teiega.",
+          "title": "Teiega jagatud vestlused"
         },
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",

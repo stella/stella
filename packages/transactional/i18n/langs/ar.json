@@ -55,6 +55,7 @@
     "matter": "الملف القانوني",
     "mentionedBy": "تمت الإشارة بواسطة",
     "report": "التقرير",
+    "sharedBy": "مشاركة من",
     "task": "المهمة",
     "workflow": "سير العمل"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "تُضمِّن مؤسستك التفاصيل في رسائل الإشعارات عبر البريد الإلكتروني. يمكن للمسؤول إيقافها في إعدادات المؤسسة.",
     "line": {
       "announcement": "افتح stella لقراءته.",
+      "chatShared": "افتح stella لقراءة الدردشة.",
       "flowRunAwaitingApproval": "افتح stella لمراجعة الخطوة والموافقة عليها.",
       "flowRunCompleted": "افتح stella لعرض النتيجة.",
       "flowRunFailed": "افتح stella لمعرفة ما الخطأ الذي حدث.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "نشرت مؤسستك إعلانًا",
+    "chatComment": "هناك تعليق جديد في دردشة",
+    "chatShared": "تمت مشاركة دردشة معك",
     "comment": "هناك تعليق جديد على مهمة",
     "flowRunAwaitingApproval": "مسار عمل بانتظار موافقتك",
     "flowRunCompleted": "اكتمل مسار عمل",
