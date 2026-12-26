@@ -25,6 +25,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import {
   allInvoicesQueryRoot,
   allTimeEntriesQueryRoot,
@@ -33,6 +34,7 @@ import {
   workspaceContactsQueryRoot,
 } from "@/lib/resource-query-roots.logic";
 import { downloadFile } from "@/lib/utils";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   workspacesKeys,
   workspacesRouteOptions,
@@ -41,7 +43,6 @@ import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 import { planLinkedRecords, runLinkedRecords } from "./linked-records";
 import type { LinkedPlan } from "./linked-records";
-import { linkedCatalog } from "./linked/catalog";
 import { matterImportCatalog } from "./matter-import-catalog";
 
 const save = (data: unknown, name: string) =>
@@ -57,14 +58,8 @@ const readJson = async (file: File): Promise<unknown> => {
   return JSON.parse(await file.text());
 };
 
-export const LinkedImport = () => (
-  <linkedCatalog.Provider fallback={null}>
-    <LinkedDialog />
-  </linkedCatalog.Provider>
-);
-
-const LinkedDialog = () => {
-  const t = linkedCatalog.useTranslations();
+export const LinkedImport = () => {
+  const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(false);
@@ -114,7 +109,7 @@ const Sources = ({
   onChange: (next: Uploads) => void;
   preview: () => void;
 }) => {
-  const t = linkedCatalog.useTranslations();
+  const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
   const format = useFormatter();
   const fields: (keyof Omit<Uploads, "files">)[] = [
@@ -209,6 +204,7 @@ const Sources = ({
   );
 };
 
+const loadWriters = async () => await import("./linked-writers");
 const LinkedBody = ({
   running,
   setRunning,
@@ -221,7 +217,7 @@ const LinkedBody = ({
   const client = useQueryClient();
   const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const common = useTranslations("common");
-  const t = linkedCatalog.useTranslations();
+  const t = matterImportCatalog.useTranslations();
   const [inputs, setInputs] = useState<Uploads>({
     report: null,
     manifest: null,
@@ -245,7 +241,7 @@ const LinkedBody = ({
     setProblem(null);
     const { manifest, report, receipt, files } = inputs;
     const parsed = await Result.tryPromise(async () => {
-      const available = await client.fetchQuery({
+      const available = await client.query({
         ...workspacesRouteOptions(organizationId),
         staleTime: 0,
       });
@@ -283,14 +279,20 @@ const LinkedBody = ({
     const completed = await runLinkedRecords(
       plan,
       async (record, key, checkpoint) => {
-        const { writeLinkedRecord } = await import("./linked-writers");
+        const { writeLinkedRecord } = await loadWriters();
         controller.signal.throwIfAborted();
-        return await writeLinkedRecord(
-          record,
-          key,
-          checkpoint,
-          access.type === "granted" ? access.grant : undefined,
-        );
+        const submit = resourceMutation({
+          mutation: "importLinkedRecord",
+          queryClient: client,
+          mutationFn: async (item: typeof record) =>
+            await writeLinkedRecord(
+              item,
+              key,
+              checkpoint,
+              access.type === "granted" ? access.grant : undefined,
+            ),
+        });
+        return await submit(record);
       },
       controller.signal,
       (entries) => setPlan({ ...plan, entries }),
@@ -309,12 +311,20 @@ const LinkedBody = ({
           plan={plan}
           running={running}
           failed={failed}
-          start={start}
+          start={() => {
+            detached(start(), "linked-import.start");
+          }}
           stop={() => active.current?.abort()}
         />
       )}
       {!reading && !plan && (
-        <Sources inputs={inputs} onChange={setInputs} preview={preview} />
+        <Sources
+          inputs={inputs}
+          onChange={setInputs}
+          preview={() => {
+            detached(preview(), "linked-import.preview");
+          }}
+        />
       )}
     </DialogPanel>
   );
@@ -333,7 +343,7 @@ const Plan = ({
   start: () => void;
   stop: () => void;
 }) => {
-  const t = linkedCatalog.useTranslations();
+  const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
   const matter = matterImportCatalog.useTranslations();
   const completed = plan.entries.filter((e) => e.createdId).length;
@@ -402,7 +412,11 @@ const Plan = ({
           <Button onClick={stop}>{common("cancel")}</Button>
         ) : (
           completed < plan.steps.length && (
-            <Button onClick={start}>
+            <Button
+              onClick={() => {
+                detached(start(), "matter-import.start");
+              }}
+            >
               {matter("matterImport.start", {
                 count: plan.steps.length - completed,
               })}

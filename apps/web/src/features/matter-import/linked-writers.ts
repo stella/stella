@@ -150,7 +150,7 @@ const createDraft = async (
         return existing.lines.length === 1 &&
           first?.description === line.description &&
           first.unitPrice === line.amountMinor &&
-          Number(first.quantity) === 1 &&
+          /^1(?:\.0+)?$/u.test(String(first.quantity)) &&
           (first.exemptionReason ?? undefined) === line.exemptionReason &&
           first.vatRateBps === line.vatRateBps &&
           first.vatTreatment === line.vatTreatment
@@ -160,33 +160,34 @@ const createDraft = async (
     } else {
       checkpoint?.onPartial?.(draft.id);
     }
-    const replay = await deriveIdempotentRequest(request, "manual-line");
-    unwrapApiResponse(
-      await invokeCapability("invoices.lines.create", async (capability) =>
-        invoices({ invoiceId: draft.id }).lines.post(
-          {
-            source: {
-              type: "manual",
-              description: line.description,
-              quantity: "1",
-              unitPriceMinor: line.amountMinor,
+    const addLine = async (replay: IdempotentRequest) =>
+      unwrapApiResponse(
+        await invokeCapability("invoices.lines.create", async (capability) =>
+          invoices({ invoiceId: draft.id }).lines.post(
+            {
+              source: {
+                type: "manual",
+                description: line.description,
+                quantity: "1",
+                unitPriceMinor: line.amountMinor,
+              },
+              vatRateBps: line.vatRateBps,
+              vatTreatment: line.vatTreatment,
+              ...(line.exemptionReason !== undefined && {
+                exemptionReason: line.exemptionReason,
+              }),
             },
-            vatRateBps: line.vatRateBps,
-            vatTreatment: line.vatTreatment,
-            ...(line.exemptionReason !== undefined && {
-              exemptionReason: line.exemptionReason,
-            }),
-          },
-          {
-            ...capability,
-            headers: {
-              "Idempotency-Key": replay.headers["Idempotency-Key"],
-              ...capability.headers,
+            {
+              ...capability,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...capability.headers,
+              },
             },
-          },
+          ),
         ),
-      ),
-    );
+      );
+    await addLine(await deriveIdempotentRequest(request, "manual-line"));
   }
   return draft.id;
 };
@@ -206,13 +207,27 @@ const uploadDocument = async (
       const existing = unwrapApiResponse(await properties.get()).find(
         (property) => property.content.type === "file",
       );
+      const createColumn = async (replay: IdempotentRequest) =>
+        unwrapApiResponse(
+          await invokeCapability("properties.create", async (capability) =>
+            properties.put(
+              { name: documentsLabel, contentType: "file" },
+              {
+                ...capability,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...capability.headers,
+                },
+              },
+            ),
+          ),
+        );
       const propertyId =
         existing?.id ??
-        unwrapApiResponse(
-          await properties.put(
-            { name: documentsLabel, contentType: "file" },
+        (
+          await createColumn(
             await deriveIdempotentRequest(request, "file-column"),
-          ),
+          )
         ).id;
       const grant = await prepareSingleFileEntityUpload({
         file,
@@ -235,34 +250,61 @@ export const writeLinkedRecord = async (
   idempotencyKey: string,
   checkpoint?: UploadCheckpoint,
   grant?: BillingReadGrant,
-): Promise<string | undefined> => {
-  const request = { headers: { "Idempotency-Key": idempotencyKey } };
+): Promise<string | undefined> =>
+  await submitRecord(
+    record,
+    { headers: { "Idempotency-Key": idempotencyKey } },
+    checkpoint,
+    grant,
+  );
+const submitRecord = async (
+  record: LinkedRecord,
+  request: IdempotentRequest,
+  checkpoint?: UploadCheckpoint,
+  grant?: BillingReadGrant,
+) => {
   switch (record.kind) {
     case "contact": {
       const { type, displayName, email, phone, notes, workspaceId } = record;
       const contact = checkpoint?.partialId
         ? { id: checkpoint.partialId }
         : unwrapApiResponse(
-            await api.contacts.put(
-              {
-                type,
-                displayName,
-                ...(type === "organization" && {
-                  organizationName: displayName,
-                }),
-                ...(email && {
-                  emails: [
-                    { type: "other" as const, address: email, isPrimary: true },
-                  ],
-                }),
-                ...(phone && {
-                  phones: [
-                    { type: "other" as const, number: phone, isPrimary: true },
-                  ],
-                }),
-                ...(notes && { notes }),
-              },
-              request,
+            await invokeCapability("contacts.create", async (capability) =>
+              api.contacts.put(
+                {
+                  type,
+                  displayName,
+                  ...(type === "organization" && {
+                    organizationName: displayName,
+                  }),
+                  ...(email && {
+                    emails: [
+                      {
+                        type: "other" as const,
+                        address: email,
+                        isPrimary: true,
+                      },
+                    ],
+                  }),
+                  ...(phone && {
+                    phones: [
+                      {
+                        type: "other" as const,
+                        number: phone,
+                        isPrimary: true,
+                      },
+                    ],
+                  }),
+                  ...(notes && { notes }),
+                },
+                {
+                  ...capability,
+                  headers: {
+                    "Idempotency-Key": request.headers["Idempotency-Key"],
+                    ...capability.headers,
+                  },
+                },
+              ),
             ),
           );
       if (checkpoint?.partialId) {
@@ -271,7 +313,7 @@ export const writeLinkedRecord = async (
             .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
             .contacts.get(),
         );
-        if (linked.contacts.some((link) => link.contact.id === contact.id)) {
+        if (linked.contacts.some((link) => link.contact?.id === contact.id)) {
           return contact.id;
         }
         if (linked.overflow) {
@@ -280,30 +322,50 @@ export const writeLinkedRecord = async (
       } else {
         checkpoint?.onPartial?.(contact.id);
       }
-      unwrapApiResponse(
-        await api
-          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .contacts.put(
-            { contactId: toSafeId<"contact">(contact.id), role: "other" },
-            await deriveIdempotentRequest(request, "matter-contact"),
+      const linkContact = async (replay: IdempotentRequest) =>
+        unwrapApiResponse(
+          await invokeCapability(
+            "matters.contacts.create",
+            async (capability) =>
+              api
+                .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+                .contacts.put(
+                  { contactId: toSafeId<"contact">(contact.id), role: "other" },
+                  {
+                    ...capability,
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                      ...capability.headers,
+                    },
+                  },
+                ),
           ),
+        );
+      await linkContact(
+        await deriveIdempotentRequest(request, "matter-contact"),
       );
       return contact.id;
     }
     case "task": {
       const { name, dueDate, status, priority, workspaceId } = record;
       const created = unwrapApiResponse(
-        await api
-          .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .put(
+        await invokeCapability("tasks.create", async (capability) =>
+          api.tasks({ workspaceId: toSafeId<"workspace">(workspaceId) }).put(
             {
               name,
               ...(dueDate !== undefined && { dueDate }),
               ...(status !== undefined && { status }),
               ...(priority !== undefined && { priority }),
             },
-            request,
+            {
+              ...capability,
+              headers: {
+                "Idempotency-Key": request.headers["Idempotency-Key"],
+                ...capability.headers,
+              },
+            },
           ),
+        ),
       );
       return created.entityId;
     }

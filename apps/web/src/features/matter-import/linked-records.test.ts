@@ -60,7 +60,7 @@ test("a resumed import reuses the upload and never creates a completed task agai
     async (record, key, checkpoint) => {
       calls.push(record.kind);
       expect(checkpoint.uploadId).toBe("grant");
-      expect(key).toBe(plan.steps[1]?.key);
+      expect(key).toBe(plan.steps[1]?.key ?? "");
       return "new-document";
     },
     controller.signal,

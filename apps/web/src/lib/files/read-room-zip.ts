@@ -1,14 +1,12 @@
+import { Result } from "better-result";
+
 import { RECOGNISED_DOCUMENT_FORMATS } from "@stll/api-contract/document-format";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive, ZipError } from "@stll/docx-core/zip";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
-const mimeByExtension = new Map(
-  RECOGNISED_DOCUMENT_FORMATS.flatMap((format) =>
-    format.extensions.map((ext) => [ext, format.mimeTypes[0]] as const),
-  ),
-);
 export const MAX_ROOM_BYTES = 256 * 1024 * 1024;
 export const MAX_ROOM_ENTRIES = 10_000;
 
@@ -31,9 +29,15 @@ export const roomZipFailure = (error: unknown) => {
   return "failed";
 };
 
-export const readRoomZip = async (file: File) => {
+const parseZip = async (file: File) => {
+  const mimeByExtension = new Map(
+    RECOGNISED_DOCUMENT_FORMATS.flatMap((format) =>
+      format.extensions.map((ext) => [ext, format.mimeTypes[0]] as const),
+    ),
+  );
+
   if (file.size > MAX_ROOM_BYTES) {
-    throw new ClientOperationError({
+    return new ClientOperationError({
       action: "room-size",
       message: "Room archive is too large",
     });
@@ -62,14 +66,14 @@ export const readRoomZip = async (file: File) => {
         .split("/")
         .some((part) => !part.trim() || part === "." || part === "..")
     ) {
-      throw new ClientOperationError({
+      return new ClientOperationError({
         action: "read-room",
         message: "Invalid room path",
       });
     }
     const type =
       mimeByExtension.get(name.slice(name.lastIndexOf(".")).toLowerCase()) ??
-      "application/octet-stream";
+      OCTET_STREAM_MIME_TYPE;
     files.push({
       path,
       file: new File([await entry.arrayBuffer()], name, {
@@ -79,10 +83,20 @@ export const readRoomZip = async (file: File) => {
     });
   }
   if (!files.length) {
-    throw new ClientOperationError({
+    return new ClientOperationError({
       action: "read-room",
       message: "No room documents",
     });
   }
   return files;
+};
+
+export const readRoomZip = async (file: File) => {
+  const zip = await Result.tryPromise(async () => await parseZip(file));
+  if (zip.isErr()) {
+    return Result.err(zip.error.cause);
+  }
+  return ClientOperationError.is(zip.value)
+    ? Result.err(zip.value)
+    : Result.ok(zip.value);
 };

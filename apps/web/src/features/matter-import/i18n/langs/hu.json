@@ -1,4 +1,21 @@
 {
+  "linked": {
+    "contact": "Kapcsolat",
+    "destination": "Az egyik ügy hiányzik, inaktív vagy másik szervezethez tartozik.",
+    "document": "Dokumentum",
+    "example": "Példa letöltése",
+    "instructions": "Válassza ki az ügyekről készült jelentést és a rekordokat tartalmazó JSON-fájlt. Adja hozzá a hivatkozott dokumentumokat. A kapcsolatok új rekordként, a számlák piszkozatként jönnek létre.",
+    "interrupted": "Az importálás ennél a rekordnál állt le. Folytatás előtt ellenőrizze a rekord állapotát.",
+    "invalid": "Ellenőrizze a JSON formátumát, az azonosítók egyediségét és a dokumentumok nevét.",
+    "invoice": "Számlapiszkozat",
+    "manifest": "Kapcsolódó rekordok",
+    "mismatch": "Az importálás állapotát tároló fájl nem egyezik a megadott adatokkal vagy ezzel a fiókkal.",
+    "receipt": "Az importálás állapotát tároló fájl (nem kötelező)",
+    "report": "Ügyekről készült jelentés",
+    "task": "Feladat",
+    "time": "Időbejegyzés",
+    "title": "Kapcsolódó rekordok importálása"
+  },
   "matterImport": {
     "ambiguousClient": "Több kapcsolat neve is egyezik",
     "cancel": "Mégse",

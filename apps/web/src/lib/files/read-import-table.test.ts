@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { ZipArchive, ZipError } from "@stll/docx-core/zip";
@@ -13,9 +12,11 @@ import { readRoomZip, roomZipFailure } from "./read-room-zip";
 
 test("preserves multiline fields, quoted separators, Unicode and leading zeroes", async () => {
   expect(
-    await readImportTable(
-      new File(['\uFEFF"Matter, name";Ref\r\n"Å\nB";001'], "test.csv"),
-    ),
+    (
+      await readImportTable(
+        new File(['\uFEFF"Matter, name";Ref\r\n"Å\nB";001'], "test.csv"),
+      )
+    ).unwrap(),
   ).toEqual([
     ["Matter, name", "Ref"],
     ["Å\nB", "001"],
@@ -33,7 +34,7 @@ test("retains source lines across blank records and quoted line breaks, trimming
     ['Name,Ref,,,\r\n\r\n"A\nB",001,,,,\r\nX,,'],
     "export.csv",
   );
-  expect(await readImportTableWithRows(csv)).toEqual({
+  expect((await readImportTableWithRows(csv)).unwrap()).toEqual({
     headers: ["Name", "Ref"],
     rows: [["A\nB", "001"], ["X"]],
     rowNumbers: [3, 5],
@@ -42,9 +43,7 @@ test("retains source lines across blank records and quoted line breaks, trimming
 
 test("rejects malformed, empty, over-wide and unsupported inputs", async () => {
   for (const data of ['A\n"unterminated', "A\n", "X\nA,B", "A\nB\0C"]) {
-    const result = await Result.tryPromise(
-      async () => await readImportTable(new File([data], "t.csv")),
-    );
+    const result = await readImportTable(new File([data], "t.csv"));
     expect(result.isErr()).toBe(true);
   }
 });
@@ -65,7 +64,9 @@ test("reads a workbook produced by the shared writer", async () => {
   if (result.isErr()) {
     throw result.error;
   }
-  expect(await readImportTable(new File([result.value], "t.xlsx"))).toEqual([
+  expect(
+    (await readImportTable(new File([result.value], "t.xlsx"))).unwrap(),
+  ).toEqual([
     ["Name", "Client"],
     ["A & B", "東京"],
   ]);
@@ -95,16 +96,16 @@ test("follows workbook relationships and sparse shared string cells", async () =
       }</c><c r="F17"/></row></sheetData></worksheet>`,
     );
   set("<v>42</v>");
-  expect(await read()).toEqual([
+  expect((await read()).unwrap()).toEqual([
     ["", "", "Matter"],
     ["", "", "42"],
   ]);
   const table = await readImportTableWithRows(
     new File([await archive.generate()], "t.xlsx"),
   );
-  expect(table.rowNumbers).toEqual([17]);
+  expect(table.unwrap().rowNumbers).toEqual([17]);
   set("<f>2+2</f><v>4</v>");
-  expect((await Result.tryPromise(read)).isErr()).toBe(true);
+  expect((await read()).isErr()).toBe(true);
 });
 
 test("ZIP preserves original paths, types and bytes for repeated basenames", async () => {
@@ -112,9 +113,9 @@ test("ZIP preserves original paths, types and bytes for repeated basenames", asy
   room.set("A/a.pdf", "one");
   room.set("B/a.pdf", "two");
   room.set("__MACOSX/._a.pdf", "metadata");
-  const files = await readRoomZip(
-    new File([await room.generate()], "room.zip"),
-  );
+  const files = (
+    await readRoomZip(new File([await room.generate()], "room.zip"))
+  ).unwrap();
   expect(files.map((e) => e.path)).toEqual(["A/a.pdf", "B/a.pdf"]);
   expect(files[0]?.file.type).toBe("application/pdf");
   expect(await files[1]?.file.text()).toBe("two");
@@ -137,10 +138,6 @@ test("distinguishes document and archive limits from a malformed selection", asy
     ),
   ).toBe("failed");
   const csv = new File([`Name\n${"A\n".repeat(10_001)}`], "large.csv");
-  const result = await Result.tryPromise(
-    async () => await readImportTable(csv),
-  );
-  expect(result.isErr() && exceedsImportTableLimits(result.error.cause)).toBe(
-    true,
-  );
+  const result = await readImportTable(csv);
+  expect(result.isErr() && exceedsImportTableLimits(result.error)).toBe(true);
 });

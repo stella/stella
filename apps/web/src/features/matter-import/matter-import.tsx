@@ -35,8 +35,10 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
+import { detached } from "@/lib/detached";
 import { downloadFile } from "@/lib/utils";
 import {
   classifyMatterFailure,
@@ -109,6 +111,7 @@ const ImportDialog = ({
 
   const review = useImportReview(organizationId);
   const batch = useMatterBatch(review.preview);
+  const once = useSingleFlight();
   const { running, results, start } = batch;
   const { sheet, ready, reading, error } = review;
   return (
@@ -162,7 +165,11 @@ const ImportDialog = ({
               </Button>
             )}
             {!results && !reading && !error && ready > 0 && (
-              <Button onClick={start}>
+              <Button
+                onClick={() => {
+                  detached(once.run(start), "matter-import.start");
+                }}
+              >
                 {t("matterImport.start", { count: ready })}
               </Button>
             )}
@@ -182,16 +189,16 @@ const loadImportContext = async (
   const lookup = await Result.tryPromise(
     async () =>
       await Promise.all([
-        queryClient.fetchQuery({
+        queryClient.query({
           ...workspacesRouteOptions(organizationId),
           staleTime: 0,
         }),
-        queryClient.fetchQuery({
+        queryClient.query({
           ...workspacesRouteOptions(organizationId, WORKSPACE_STATUS.archived),
           staleTime: 0,
         }),
         // Check every contact page before treating a display name as unique.
-        queryClient.fetchInfiniteQuery({
+        queryClient.infiniteQuery({
           ...contactList,
           queryKey: [...contactsKeys.lists(organizationId), "matter-import"],
           gcTime: 0,
@@ -403,7 +410,9 @@ const ImportInputs = ({
           disabled={reading || running}
           emptyLabel={t("matterImport.formats")}
           file={file}
-          onFileChange={readFile}
+          onFileChange={(selected) => {
+            detached(readFile(selected), "matter-import.read-file");
+          }}
         />
       )}
       {reading && <p role="status">{t("matterImport.reading")}</p>}
@@ -420,7 +429,9 @@ const ImportInputs = ({
             chooseLabel={t("matterImport.restore")}
             emptyLabel={t("matterImport.profile")}
             disabled={reading || Boolean(sheet.imported)}
-            onFileChange={restore}
+            onFileChange={(selected) => {
+              detached(restore(selected), "matter-import.restore");
+            }}
           />
           {sheet.mapping.name !== UNMAPPED &&
             !hasColumnConflict(sheet.mapping) && (

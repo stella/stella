@@ -1,4 +1,21 @@
 {
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Brakuje sprawy, sprawa jest nieaktywna lub należy do innej organizacji.",
+    "document": "Dokument",
+    "example": "Pobierz przykład",
+    "instructions": "Wybierz raport ze sprawami i plik JSON z rekordami. Dodaj wskazane dokumenty. Kontakty zostaną utworzone jako nowe rekordy, a faktury jako wersje robocze.",
+    "interrupted": "Import zatrzymał się na tym rekordzie. Przed wznowieniem sprawdź jego stan.",
+    "invalid": "Sprawdź format JSON, unikatowość identyfikatorów i nazwy dokumentów.",
+    "invoice": "Wersja robocza faktury",
+    "manifest": "Powiązane rekordy",
+    "mismatch": "Plik postępu nie pasuje do tych danych lub tego konta.",
+    "receipt": "Plik postępu (opcjonalnie)",
+    "report": "Raport ze sprawami",
+    "task": "Zadanie",
+    "time": "Wpis czasu pracy",
+    "title": "Importuj powiązane rekordy"
+  },
   "matterImport": {
     "ambiguousClient": "Pasuje kilka kontaktów",
     "cancel": "Anuluj",

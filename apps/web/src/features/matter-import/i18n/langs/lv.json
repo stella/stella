@@ -1,4 +1,21 @@
 {
+  "linked": {
+    "contact": "Kontakts",
+    "destination": "Lietas nav, tā ir neaktīva vai pieder citai organizācijai.",
+    "document": "Dokuments",
+    "example": "Lejupielādēt piemēru",
+    "instructions": "Izvēlieties lietu pārskatu un JSON failu ar ierakstiem. Pievienojiet norādītos dokumentus. Kontakti tiks izveidoti kā jauni ieraksti, bet rēķini – kā melnraksti.",
+    "interrupted": "Importēšana apstājās pie šī ieraksta. Pirms turpināt, pārbaudiet tā statusu.",
+    "invalid": "Pārbaudiet JSON formātu, identifikatoru unikalitāti un dokumentu nosaukumus.",
+    "invoice": "Rēķina melnraksts",
+    "manifest": "Saistītie ieraksti",
+    "mismatch": "Norises fails neatbilst šiem ievades datiem vai šim kontam.",
+    "receipt": "Norises fails (nav obligāts)",
+    "report": "Lietu pārskats",
+    "task": "Uzdevums",
+    "time": "Laika ieraksts",
+    "title": "Importēt saistītos ierakstus"
+  },
   "matterImport": {
     "ambiguousClient": "Atbilst vairāki kontakti",
     "cancel": "Atcelt",

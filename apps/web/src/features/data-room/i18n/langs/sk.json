@@ -1,14 +1,14 @@
 {
   "dataRoomImport": {
-    "title": "Importovať dátovú miestnosť",
-    "description": "Vyberte archív ZIP alebo priečinok. Štruktúra priečinkov sa zachová. Pred nahraním môžete porovnať cesty k súborom so zoznamom.",
-    "index": "Skontrolovať zoznam (CSV, XLSX)",
-    "matches": "Riadky zoznamu priradené práve jednému súboru: {matched} z {total}",
-    "failed": "Výber sa nepodarilo načítať. Vyberte iný súbor alebo priečinok.",
     "archiveLimit": "Archív ZIP môže mať pred rozbalením aj po ňom najviac {size} MB a obsahovať najviac {entries} položiek. Rozbaľte ho a vyberte priečinok.",
+    "description": "Vyberte archív ZIP alebo priečinok. Štruktúra priečinkov sa zachová. Pred nahraním môžete porovnať cesty k súborom so zoznamom.",
+    "failed": "Výber sa nepodarilo načítať. Vyberte iný súbor alebo priečinok.",
+    "index": "Skontrolovať zoznam (CSV, XLSX)",
     "indexLimit": "Vyberte zoznam do {size} MB s najviac 10 000 riadkami údajov.",
-    "unmatched": "Riadky bez jednoznačnej zhody",
+    "matches": "Riadky zoznamu priradené práve jednému súboru: {matched} z {total}",
     "repeated": "Opakované odkazy na rovnaký súbor",
-    "unlisted": "Súbory chýbajúce v zozname"
+    "title": "Importovať dátovú miestnosť",
+    "unlisted": "Súbory chýbajúce v zozname",
+    "unmatched": "Riadky bez jednoznačnej zhody"
   }
 }

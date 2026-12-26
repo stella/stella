@@ -1,3 +1,6 @@
+import { Result } from "better-result";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { parseStreamingXml } from "@stll/docx-core/xml";
 import type { XmlElement } from "@stll/docx-core/xml";
 import { ZipArchive, ZipError } from "@stll/docx-core/zip";
@@ -23,19 +26,17 @@ export const exceedsImportTableLimits = (error: unknown) =>
       "compression-ratio",
     ].includes(error.reason));
 
-const oversized = (): never => {
-  throw new ClientOperationError({
+const oversized = () =>
+  new ClientOperationError({
     action: "import-table-limit",
     message: "Import table exceeds its size limits",
   });
-};
 
-const invalid = (): never => {
-  throw new ClientOperationError({
+const invalid = () =>
+  new ClientOperationError({
     action: "read-import-table",
     message: "Unsupported or oversized import table",
   });
-};
 
 const readDelimited = (text: string, tsv: boolean) => {
   // Count separators only in the first logical record, outside quoted cells.
@@ -76,7 +77,10 @@ const children = (parent: XmlElement, name: string) =>
   [];
 
 const part = async (archive: ZipArchive, path: string, root: string) => {
-  const entry = archive.entry(path) ?? invalid();
+  const entry = archive.entry(path);
+  if (!entry) {
+    return invalid();
+  }
   const parsed = parseStreamingXml(await entry.text());
   if (parsed.status !== "parsed") {
     return invalid();
@@ -102,7 +106,8 @@ const cellValue = (cell: XmlElement, strings: string[]) => {
     return invalid();
   }
   if (type === "inlineStr") {
-    return richText(children(cell, "is")[0] ?? invalid());
+    const inline = children(cell, "is")[0];
+    return inline ? richText(inline) : invalid();
   }
   if (!value) {
     return "";
@@ -111,7 +116,10 @@ const cellValue = (cell: XmlElement, strings: string[]) => {
   if (type !== "s") {
     return raw;
   }
-  return /^\d+$/u.test(raw) ? (strings[Number(raw)] ?? invalid()) : invalid();
+  return /^\d+$/u.test(raw)
+    ? (strings[parseIntegerToken(raw, { sign: "unsigned" }).unwrapOr(-1)] ??
+        invalid())
+    : invalid();
 };
 
 const readWorkbook = async (bytes: ArrayBuffer) => {
@@ -123,20 +131,33 @@ const readWorkbook = async (bytes: ArrayBuffer) => {
     },
   });
   const book = await part(archive, "xl/workbook.xml", "workbook");
-  const sheets = children(book, "sheets")[0] ?? invalid();
-  const sheet =
-    children(sheets, "sheet").find(
-      (s) => !s.attributes?.["state"] || s.attributes["state"] === "visible",
-    ) ?? invalid();
-  const id =
-    Object.entries(sheet.attributes ?? {}).find(([key]) =>
-      key.endsWith(":id"),
-    )?.[1] ?? invalid();
+  if (ClientOperationError.is(book)) {
+    return book;
+  }
+  const sheets = children(book, "sheets")[0];
+  if (!sheets) {
+    return invalid();
+  }
+  const sheet = children(sheets, "sheet").find(
+    (s) => (s.attributes?.["state"] ?? "visible") === "visible",
+  );
+  if (!sheet) {
+    return invalid();
+  }
+  const id = Object.entries(sheet.attributes ?? {}).find(([key]) =>
+    key.endsWith(":id"),
+  )?.[1];
+  if (typeof id !== "string") {
+    return invalid();
+  }
   const relations = await part(
     archive,
     "xl/_rels/workbook.xml.rels",
     "Relationships",
   );
+  if (ClientOperationError.is(relations)) {
+    return relations;
+  }
   const target = children(relations, "Relationship").find(
     (rel) => rel.attributes?.["Id"] === id,
   )?.attributes?.["Target"];
@@ -146,17 +167,28 @@ const readWorkbook = async (bytes: ArrayBuffer) => {
   ) {
     return invalid();
   }
-  const strings = archive.has("xl/sharedStrings.xml")
-    ? children(await part(archive, "xl/sharedStrings.xml", "sst"), "si").map(
-        richText,
-      )
-    : [];
+  const strings: string[] = [];
+  if (archive.has("xl/sharedStrings.xml")) {
+    const shared = await part(archive, "xl/sharedStrings.xml", "sst");
+    if (ClientOperationError.is(shared)) {
+      return shared;
+    }
+    for (const entry of children(shared, "si")) {
+      strings.push(richText(entry));
+    }
+  }
   const worksheet = await part(
     archive,
     target.startsWith("/") ? target.slice(1) : `xl/${target}`,
     "worksheet",
   );
-  const data = children(worksheet, "sheetData")[0] ?? invalid();
+  if (ClientOperationError.is(worksheet)) {
+    return worksheet;
+  }
+  const data = children(worksheet, "sheetData")[0];
+  if (!data) {
+    return invalid();
+  }
   return worksheetRecords(data, strings);
 };
 
@@ -166,15 +198,24 @@ const worksheetRecords = (data: XmlElement, strings: string[]) => {
   const rowNumbers: number[] = [];
   let previous = 0;
   for (const row of children(data, "row")) {
-    const number = Number(row.attributes?.["r"] ?? previous + 1);
+    const number = parseIntegerToken(
+      String(row.attributes?.["r"] ?? previous + 1),
+      { sign: "unsigned" },
+    ).unwrapOr(-1);
     if (!Number.isInteger(number) || number <= previous || number > 1_048_576) {
       return invalid();
     }
     previous = number;
     const values: string[] = [];
     for (const cell of children(row, "c")) {
-      alignCell(values, cell);
+      const issue = alignCell(values, cell);
+      if (issue) {
+        return issue;
+      }
       const value = cellValue(cell, strings);
+      if (ClientOperationError.is(value)) {
+        return value;
+      }
       // A single shared string can be referenced by many cells.
       remaining -= value.length;
       if (remaining < 0) {
@@ -193,7 +234,7 @@ const worksheetRecords = (data: XmlElement, strings: string[]) => {
   return { rows, rowNumbers };
 };
 
-export const readImportTableWithRows = async (file: File) => {
+const parseTable = async (file: File) => {
   if (file.size > MAX_IMPORT_TABLE_BYTES) {
     return oversized();
   }
@@ -207,6 +248,9 @@ export const readImportTableWithRows = async (file: File) => {
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
         /\.tsv$/iu.test(file.name),
       );
+  if (ClientOperationError.is(parsed)) {
+    return parsed;
+  }
   // Excel can emit trailing formatting-only cells after the exported table.
   // Never shift interior blanks or discard a nonempty field beyond the headers.
   for (const row of parsed.rows) {
@@ -233,19 +277,31 @@ export const readImportTableWithRows = async (file: File) => {
   return { headers, rows, rowNumbers };
 };
 
-export const readImportTable = async (file: File): Promise<string[][]> => {
-  const { headers, rows } = await readImportTableWithRows(file);
-  return [headers, ...rows];
+export const readImportTableWithRows = async (file: File) => {
+  const table = await Result.tryPromise(async () => await parseTable(file));
+  if (table.isErr()) {
+    return Result.err(table.error.cause);
+  }
+  return ClientOperationError.is(table.value)
+    ? Result.err(table.value)
+    : Result.ok(table.value);
 };
+export const readImportTable = async (file: File) =>
+  (await readImportTableWithRows(file)).map(({ headers, rows }) => [
+    headers,
+    ...rows,
+  ]);
 
 const alignCell = (values: string[], cell: XmlElement) => {
   const ref = cell.attributes?.["r"];
   if (ref !== undefined) {
-    const letters =
-      /^([A-Z]{1,3})[1-9]\d*$/u.exec(String(ref))?.[1] ?? invalid();
+    const letters = /^([A-Z]{1,3})[1-9]\d*$/u.exec(String(ref))?.[1];
+    if (!letters) {
+      return invalid();
+    }
     let column = 0;
     for (const letter of letters) {
-      column = column * 26 + (letter.codePointAt(0) ?? invalid()) - 64;
+      column = column * 26 + (letter.codePointAt(0) ?? 0) - 64;
     }
     if (column <= values.length) {
       return invalid();
@@ -260,4 +316,5 @@ const alignCell = (values: string[], cell: XmlElement) => {
   if (values.length >= MAX_COLUMNS) {
     return oversized();
   }
+  return null;
 };

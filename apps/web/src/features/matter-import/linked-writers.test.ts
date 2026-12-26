@@ -139,7 +139,9 @@ test("resuming a document retries finalize without reserving or uploading anothe
     "document-17",
     {
       uploadId: "upload-13",
-      onReserved: (uploadId) => reserved.push(uploadId),
+      onReserved: (uploadId) => {
+        reserved.push(uploadId);
+      },
     },
   );
   expect(id).toBe("entity-17");

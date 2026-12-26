@@ -1,8 +1,25 @@
 {
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Niektorý spis chýba, je neaktívny alebo patrí inej organizácii.",
+    "document": "Dokument",
+    "example": "Stiahnuť príklad",
+    "instructions": "Vyberte prehľad spisov a súbor JSON so záznamami. Pridajte uvedené dokumenty. Kontakty sa vytvoria ako nové záznamy a faktúry ako koncepty.",
+    "interrupted": "Import sa zastavil pri tomto zázname. Pred pokračovaním skontrolujte jeho stav.",
+    "invalid": "Skontrolujte formát JSON, jedinečnosť identifikátorov a názvy dokumentov.",
+    "invoice": "Koncept faktúry",
+    "manifest": "Prepojené záznamy",
+    "mismatch": "Súbor s priebehom importu nezodpovedá zadaným údajom alebo tomuto účtu.",
+    "receipt": "Súbor s priebehom importu (voliteľné)",
+    "report": "Prehľad spisov",
+    "task": "Úloha",
+    "time": "Časový záznam",
+    "title": "Importovať prepojené záznamy"
+  },
   "matterImport": {
     "ambiguousClient": "Menu zodpovedá viacero kontaktov",
     "cancel": "Zrušiť",
-    "capacity": "Dosiahnutý limit vecí",
+    "capacity": "Dosiahnutý limit spisov",
     "choose": "Vybrať súbor",
     "chooseName": "Vyberte stĺpec",
     "client": "Klient",
@@ -39,7 +56,7 @@
     "stopped": "Import sa zastavil. Pred opakovaním overte nepotvrdené riadky.",
     "summary": "Pripravené: {ready, number} · Preskočené: {skipped, number}",
     "trigger": "Importovať spisy",
-    "unconfirmed": "Overte vytvorenie veci",
+    "unconfirmed": "Overte vytvorenie spisu",
     "unknownClient": "Klient nie je v kontaktoch",
     "visibility": "Meno klienta musí zodpovedať práve jednému existujúcemu kontaktu. Spisy s klientom môžu otvoriť aj vlastníci a správcovia. Spisy bez klienta môžu otvoriť iba priradení používatelia."
   }

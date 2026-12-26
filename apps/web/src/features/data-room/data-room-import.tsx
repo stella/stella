@@ -26,6 +26,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
@@ -53,6 +54,7 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
   const t = useTranslations();
   const room = dataRoomCatalog.useTranslations();
   const [open, setOpen] = useState(false);
+  const once = useSingleFlight();
   const [pending, upload] = useCreateFileEntities(workspaceId);
   const blocked = disabled || pending;
   const reason = pending
@@ -86,8 +88,13 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
             blocked={blocked}
             onCancel={() => setOpen(false)}
             onImport={(tree) => {
-              upload({ tree, parentId });
-              setOpen(false);
+              detached(
+                once.run(async () => {
+                  upload({ tree, parentId });
+                  setOpen(false);
+                }),
+                "room.upload",
+              );
             }}
             reason={reason}
           />
@@ -97,6 +104,8 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
   );
 };
 
+const archiveReader = async () => await import("@/lib/files/read-room-zip");
+const indexReader = async () => await import("@/lib/files/read-import-table");
 const ImportPanel = ({
   blocked,
   reason,
@@ -144,13 +153,13 @@ const ImportPanel = ({
   const readArchive = async (file: File) => {
     setTree(null);
     const { readRoomZip, roomZipFailure, MAX_ROOM_BYTES, MAX_ROOM_ENTRIES } =
-      await import("@/lib/read-room-zip");
-    const zip = await Result.tryPromise(async () => await readRoomZip(file));
+      await archiveReader();
+    const zip = await readRoomZip(file);
     if (zip.isOk()) {
       preview(zip.value);
       return;
     }
-    const issue = roomZipFailure(zip.error.cause);
+    const issue = roomZipFailure(zip.error);
     if (issue === "archiveLimit") {
       setFailure(
         room("dataRoomImport.archiveLimit", {
@@ -171,13 +180,11 @@ const ImportPanel = ({
       readImportTable,
       exceedsImportTableLimits,
       MAX_IMPORT_TABLE_BYTES,
-    } = await import("@/lib/read-import-table");
-    const table = await Result.tryPromise(
-      async () => await readImportTable(file),
-    );
+    } = await indexReader();
+    const table = await readImportTable(file);
     if (table.isOk()) {
       setIndex({ name: file.name, rows: table.value });
-    } else if (exceedsImportTableLimits(table.error.cause)) {
+    } else if (exceedsImportTableLimits(table.error)) {
       setFailure(
         room("dataRoomImport.indexLimit", {
           size: MAX_IMPORT_TABLE_BYTES / (1024 * 1024),
@@ -307,8 +314,11 @@ const SourceButtons = ({
             "change",
             () => {
               input.remove();
+              if (!input.files) {
+                return;
+              }
               onFolder(
-                Array.from(input.files ?? [], (file) => ({
+                Array.from(input.files, (file) => ({
                   file,
                   path: file.webkitRelativePath,
                 })),

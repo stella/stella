@@ -102,7 +102,9 @@ describe("matter import", () => {
           : { id: "new-id" };
       },
       classifyFailure: () => "failed",
-      onProgress: (n) => progress.push(n),
+      onProgress: (n) => {
+        progress.push(n);
+      },
     });
     expect(writes).toEqual([
       { name: "Second", reference: "007", clientId: "client-a" },

@@ -1,14 +1,14 @@
 {
   "dataRoomImport": {
-    "title": "Datenraum importieren",
-    "description": "Wählen Sie ein ZIP-Archiv oder einen Ordner. Die Ordnerstruktur bleibt erhalten. Vor dem Hochladen können Sie die Dateipfade mit einem Verzeichnis abgleichen.",
-    "index": "Verzeichnis prüfen (CSV, XLSX)",
-    "matches": "Genau einer Datei zugeordnete Zeilen: {matched} von {total}",
-    "failed": "Die Auswahl konnte nicht gelesen werden. Wählen Sie eine andere Datei oder einen anderen Ordner.",
     "archiveLimit": "ZIP-Limit vor und nach dem Entpacken: {size} MB und {entries} Einträge. Entpacken Sie das Archiv und wählen Sie den Ordner aus.",
+    "description": "Wählen Sie ein ZIP-Archiv oder einen Ordner. Die Ordnerstruktur bleibt erhalten. Vor dem Hochladen können Sie die Dateipfade mit einem Verzeichnis abgleichen.",
+    "failed": "Die Auswahl konnte nicht gelesen werden. Wählen Sie eine andere Datei oder einen anderen Ordner.",
+    "index": "Verzeichnis prüfen (CSV, XLSX)",
     "indexLimit": "Wählen Sie ein Verzeichnis mit bis zu {size} MB und höchstens 10.000 Datenzeilen.",
-    "unmatched": "Zeilen ohne eindeutige Zuordnung",
+    "matches": "Genau einer Datei zugeordnete Zeilen: {matched} von {total}",
     "repeated": "Mehrfachverweise auf dieselbe Datei",
-    "unlisted": "Dateien, die im Verzeichnis fehlen"
+    "title": "Datenraum importieren",
+    "unlisted": "Dateien, die im Verzeichnis fehlen",
+    "unmatched": "Zeilen ohne eindeutige Zuordnung"
   }
 }

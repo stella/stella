@@ -239,7 +239,7 @@ export const planLinkedRecords = async (input: Inputs) => {
   const fileDigests = new Map<string, string>();
   for (const row of data.output) {
     const workspaceId = targets.get(row.matterId);
-    const matter = workspaceId && visible.get(workspaceId);
+    const matter = workspaceId ? visible.get(workspaceId) : undefined;
     if (!matter || !workspaceId) {
       return Result.err("destination" as const);
     }

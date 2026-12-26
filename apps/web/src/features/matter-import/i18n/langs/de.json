@@ -1,4 +1,21 @@
 {
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Eine Akte fehlt, ist inaktiv oder gehört zu einer anderen Organisation.",
+    "document": "Dokument",
+    "example": "Beispiel herunterladen",
+    "instructions": "Wählen Sie den Aktenbericht und eine JSON-Datei mit den Datensätzen aus. Fügen Sie die angegebenen Dokumente hinzu. Kontakte werden als neue Datensätze und Rechnungen als Entwürfe angelegt.",
+    "interrupted": "Der Import wurde bei diesem Datensatz angehalten. Prüfen Sie seinen Status, bevor Sie fortfahren.",
+    "invalid": "Prüfen Sie das JSON-Format, die Eindeutigkeit der IDs und die Dokumentnamen.",
+    "invoice": "Rechnungsentwurf",
+    "manifest": "Verknüpfte Datensätze",
+    "mismatch": "Die Fortschrittsdatei passt nicht zu diesen Eingaben oder zu diesem Konto.",
+    "receipt": "Fortschrittsdatei (optional)",
+    "report": "Aktenbericht",
+    "task": "Aufgabe",
+    "time": "Zeiteintrag",
+    "title": "Verknüpfte Datensätze importieren"
+  },
   "matterImport": {
     "ambiguousClient": "Mehrere passende Kontakte",
     "cancel": "Abbrechen",

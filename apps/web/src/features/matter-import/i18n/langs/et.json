@@ -1,8 +1,25 @@
 {
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Toimik puudub, on mitteaktiivne või kuulub teisele organisatsioonile.",
+    "document": "Dokument",
+    "example": "Laadi näide alla",
+    "instructions": "Vali toimikute aruanne ja kirjetega JSON-fail. Lisa viidatud dokumendid. Kontaktid luuakse uute kirjetena ja arved mustanditena.",
+    "interrupted": "Import peatus selle kirje juures. Enne jätkamist kontrolli kirje olekut.",
+    "invalid": "Kontrolli JSON-vormingut, ID-de kordumatust ja dokumentide nimesid.",
+    "invoice": "Arve mustand",
+    "manifest": "Seotud kirjed",
+    "mismatch": "Edenemisfail ei vasta nendele sisendandmetele või sellele kontole.",
+    "receipt": "Edenemisfail (valikuline)",
+    "report": "Toimikute aruanne",
+    "task": "Ülesanne",
+    "time": "Ajakirje",
+    "title": "Impordi seotud kirjed"
+  },
   "matterImport": {
     "ambiguousClient": "Nimele vastab mitu kontakti",
     "cancel": "Loobu",
-    "capacity": "Asjade piirarv on täis",
+    "capacity": "Toimikute piirarv on täis",
     "choose": "Vali fail",
     "chooseName": "Vali veerg",
     "client": "Klient",
@@ -39,7 +56,7 @@
     "stopped": "Import peatati. Enne uuesti proovimist kontrollige kinnitamata ridu.",
     "summary": "Valmis: {ready, number} · Vahele jäetud: {skipped, number}",
     "trigger": "Impordi toimikud",
-    "unconfirmed": "Kontrollige, kas asi loodi",
+    "unconfirmed": "Kontrollige, kas toimik loodi",
     "unknownClient": "Klienti pole kontaktide hulgas",
     "visibility": "Kliendi nimi peab ühtima täpselt ühe olemasoleva kontakti nimega. Kliendiga seotud toimikuid saavad avada ka omanikud ja administraatorid. Kliendita toimikuid saavad avada ainult neile määratud kasutajad."
   }

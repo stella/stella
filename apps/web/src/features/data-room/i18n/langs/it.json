@@ -1,14 +1,14 @@
 {
   "dataRoomImport": {
-    "title": "Importa data room",
-    "description": "Scegli un archivio ZIP o una cartella. La struttura delle cartelle verrà mantenuta. Prima del caricamento puoi confrontare i percorsi dei file con un indice.",
-    "index": "Verifica indice (CSV, XLSX)",
-    "matches": "Righe dell’indice che corrispondono a un solo file: {matched} su {total}",
-    "failed": "Impossibile leggere la selezione. Scegli un altro file o un’altra cartella.",
     "archiveLimit": "Limiti dello ZIP prima e dopo l’estrazione: {size} MB e {entries} voci. Estrai l’archivio e scegli la cartella.",
+    "description": "Scegli un archivio ZIP o una cartella. La struttura delle cartelle verrà mantenuta. Prima del caricamento puoi confrontare i percorsi dei file con un indice.",
+    "failed": "Impossibile leggere la selezione. Scegli un altro file o un’altra cartella.",
+    "index": "Verifica indice (CSV, XLSX)",
     "indexLimit": "Scegli un indice di massimo {size} MB con non più di 10.000 righe di dati.",
-    "unmatched": "Righe senza una corrispondenza univoca",
+    "matches": "Righe dell’indice che corrispondono a un solo file: {matched} su {total}",
     "repeated": "Riferimenti ripetuti allo stesso file",
-    "unlisted": "File mancanti nell’indice"
+    "title": "Importa data room",
+    "unlisted": "File mancanti nell’indice",
+    "unmatched": "Righe senza una corrispondenza univoca"
   }
 }

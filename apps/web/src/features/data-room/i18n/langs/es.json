@@ -1,14 +1,14 @@
 {
   "dataRoomImport": {
-    "title": "Importar sala de datos",
-    "description": "Elige un archivo ZIP o una carpeta. Se conservará la estructura de carpetas. Antes de subir los archivos, puedes cotejar sus rutas con un índice.",
-    "index": "Comprobar índice (CSV, XLSX)",
-    "matches": "Filas del índice que coinciden con un único archivo: {matched} de {total}",
-    "failed": "No se pudo leer la selección. Elige otro archivo o carpeta.",
     "archiveLimit": "Límite del ZIP antes y después de la extracción: {size} MB y {entries} entradas. Descomprime el archivo y elige la carpeta.",
+    "description": "Elige un archivo ZIP o una carpeta. Se conservará la estructura de carpetas. Antes de subir los archivos, puedes cotejar sus rutas con un índice.",
+    "failed": "No se pudo leer la selección. Elige otro archivo o carpeta.",
+    "index": "Comprobar índice (CSV, XLSX)",
     "indexLimit": "Elige un índice de hasta {size} MB y 10.000 filas de datos como máximo.",
-    "unmatched": "Filas sin una coincidencia única",
+    "matches": "Filas del índice que coinciden con un único archivo: {matched} de {total}",
     "repeated": "Referencias repetidas al mismo archivo",
-    "unlisted": "Archivos que faltan en el índice"
+    "title": "Importar sala de datos",
+    "unlisted": "Archivos que faltan en el índice",
+    "unmatched": "Filas sin una coincidencia única"
   }
 }

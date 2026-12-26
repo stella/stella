@@ -106,6 +106,7 @@ export const allocateMatterReference = async ({
       round * MATTER_REFERENCE_BATCH_SIZE,
       (round + 1) * MATTER_REFERENCE_BATCH_SIZE,
     );
+    // db-await-in-loop: Lock one bounded page in order and stop at the first available reference.
     const ledger = await tx
       .select({ reference: documentReferenceCounters.reference })
       .from(documentReferenceCounters)
@@ -121,6 +122,7 @@ export const allocateMatterReference = async ({
       .orderBy(documentReferenceCounters.reference)
       .limit(MATTER_REFERENCE_BATCH_SIZE)
       .for("update");
+    // db-await-in-loop: Resolve all visible collisions in the current bounded page in one query.
     const occupied = await tx
       .select({ reference: workspaces.reference })
       .from(workspaces)
@@ -132,8 +134,7 @@ export const allocateMatterReference = async ({
             batch.map((candidate) => candidate.reference),
           ),
         ),
-      )
-      .limit(MATTER_REFERENCE_BATCH_SIZE);
+      );
     const unavailable = new Set(
       [...ledger, ...occupied].map(({ reference }) => reference),
     );
@@ -143,6 +144,7 @@ export const allocateMatterReference = async ({
       if (unavailable.has(candidate.reference)) {
         continue;
       }
+      // db-await-in-loop: Ordered inserts stop on the first successful reference under the unique constraint.
       const insert = await withResultSavepoint(tx, async (savepoint) => {
         await createWorkspaceInTransaction(savepoint, {
           ...workspace,

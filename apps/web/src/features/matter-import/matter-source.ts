@@ -73,13 +73,14 @@ export const prepareMatterSource = async <Input>(
 
 const spreadsheet: MatterSource<File> = async (file) => {
   const table = await Result.tryPromise(async () => {
-    const { readImportTableWithRows } = await import("@/lib/read-import-table");
+    const { readImportTableWithRows } =
+      await import("@/lib/files/read-import-table");
     return await readImportTableWithRows(file);
   });
-  if (table.isErr()) {
+  if (table.isErr() || table.value.isErr()) {
     return Result.err(invalidRecords());
   }
-  const { headers, rows, rowNumbers } = table.value;
+  const { headers, rows, rowNumbers } = table.value.value;
   // A spreadsheet has no guaranteed identifier. These keys refer only to
   // this input, never to the same position in a subsequent export.
   return Result.ok({
@@ -152,17 +153,16 @@ const jsonRecords: MatterSource<File> = async (file) => {
   return Result.ok({ headers, records });
 };
 
-const readers = new Map<string, MatterSource<File>>([
+const readers: readonly (readonly [string, MatterSource<File>])[] = [
   [".csv", spreadsheet],
   [".tsv", spreadsheet],
   [".xlsx", spreadsheet],
   [".json", jsonRecords],
-]);
-export const MATTER_SOURCE_ACCEPT = [...readers.keys()].join(",");
+];
+export const MATTER_SOURCE_ACCEPT = readers.map(([ext]) => ext).join(",");
 export const readMatterSource = async (file: File) => {
-  const reader = readers.get(
-    file.name.slice(file.name.lastIndexOf(".")).toLowerCase(),
-  );
+  const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  const reader = readers.find(([ext]) => ext === extension)?.[1];
   if (!reader) {
     return Result.err(invalidRecords());
   }
