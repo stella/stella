@@ -1,0 +1,240 @@
+import { panic, Result } from "better-result";
+import { timingSafeEqual } from "node:crypto";
+import * as v from "valibot";
+
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+
+import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-package";
+import {
+  type JobAction,
+  jobAction,
+  MIGRATION_PATH,
+} from "../../src/features/matter-import/worker-contract";
+import { gatewaySettings } from "./env";
+import { digest, MigrationError, type Queue } from "./queue";
+
+const respond = (status: number, data?: unknown) =>
+  new Response(data === undefined ? null : JSON.stringify(data), {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+
+const control = (queue: Queue, owner: string, command: JobAction) => {
+  if (command.action === "history") {
+    return true;
+  }
+  const job = queue.history(owner).find((row) => row.id === command.id);
+  if (!job) {
+    return false;
+  }
+  switch (command.action) {
+    case "pause":
+      if (job.state !== "running" && job.state !== "queued") {
+        return false;
+      }
+      queue.pause(job.id);
+      return true;
+    case "resume":
+      if (
+        job.pending !== null ||
+        (job.state !== "paused" && job.state !== "review")
+      ) {
+        return false;
+      }
+      queue.resume(job.id);
+      return true;
+    case "retry":
+      if (job.state !== "review" || job.pending !== command.position) {
+        return false;
+      }
+      queue.retry(job.id, command.position);
+      return true;
+    case "archive":
+      return queue.requestArchive(owner, job.id);
+    default:
+      command satisfies never;
+      return panic("Unknown migration command");
+  }
+};
+
+type GatewayOptions = {
+  code: string;
+  origin: string;
+  queue: Queue;
+  owner: string;
+  organizationId: string;
+  enqueue: (archive: Uint8Array) => Promise<void>;
+};
+
+export const gateway = ({
+  code,
+  origin,
+  queue,
+  owner,
+  organizationId,
+  enqueue,
+}: GatewayOptions) => {
+  const authorization = Buffer.from(digest(`Bearer ${code}`));
+  let accepting = false;
+  return async (request: Request) => {
+    if (new URL(request.url).pathname !== MIGRATION_PATH) {
+      return respond(404);
+    }
+    if (request.method === "HEAD") {
+      return new Response(null, {
+        status: 204,
+        headers: { "X-Stella-Migrations": "1", "Cache-Control": "no-store" },
+      });
+    }
+    if (
+      request.method !== "POST" ||
+      request.headers.get("origin") !== origin ||
+      request.headers.get("X-Stella-Organization") !== organizationId ||
+      !timingSafeEqual(
+        authorization,
+        Buffer.from(digest(request.headers.get("authorization") ?? "")),
+      )
+    ) {
+      return respond(403);
+    }
+    const length = Number(request.headers.get("Content-Length"));
+    if (!Number.isSafeInteger(length) || length < 1) {
+      return respond(411);
+    }
+    const type = request.headers.get("Content-Type");
+    if (type === "application/zip") {
+      if (length > MAX_PACKAGE_BYTES) {
+        return respond(413);
+      }
+      if (accepting) {
+        return respond(409);
+      }
+      accepting = true;
+      try {
+        const result = await Result.tryPromise(
+          async () => await enqueue(await request.bytes()),
+        );
+        if (result.isErr()) {
+          return respond(422);
+        }
+      } finally {
+        accepting = false;
+      }
+    } else if (type === "application/json" && length <= 1024) {
+      const command = await Result.tryPromise(async () =>
+        v.parse(jobAction, await request.json()),
+      );
+      if (command.isErr() || !control(queue, owner, command.value)) {
+        return respond(409);
+      }
+    } else {
+      return respond(415);
+    }
+    return respond(200, queue.history(owner));
+  };
+};
+
+type ArchiveOptions = {
+  queue: Queue;
+  owner: string;
+  signal: AbortSignal;
+  archive: (id: string) => Promise<void>;
+  read: (
+    capability: string,
+    input: Record<string, unknown>,
+  ) => Promise<unknown>;
+};
+
+const archivedIds = async (read: ArchiveOptions["read"]) => {
+  const result = await read("matters.list", {
+    query: { status: WORKSPACE_STATUS.archived },
+  });
+  const { workspaces } = v.parse(
+    v.object({ workspaces: v.array(v.object({ id: v.string() })) }),
+    result,
+  );
+  return new Set(workspaces.map((m) => m.id));
+};
+
+export const processArchives = async ({
+  queue,
+  owner,
+  archive,
+  read,
+  signal,
+}: ArchiveOptions) => {
+  while (!signal.aborted) {
+    const next = queue.nextArchive(owner);
+    if (!next) {
+      return;
+    }
+    const { job } = next;
+    const result = await Result.tryPromise(async () => {
+      let archived = await archivedIds(read);
+      for (const { destination } of queue.toArchive(owner, job)) {
+        if (signal.aborted) {
+          return;
+        }
+        if (!archived.has(destination)) {
+          const outcome = await Result.tryPromise(
+            async () => await archive(destination),
+          );
+          if (outcome.isErr()) {
+            archived = await archivedIds(read);
+            if (!archived.has(destination)) {
+              throw outcome.error;
+            }
+          }
+        }
+        queue.markArchived(job, destination);
+      }
+    });
+    if (result.isErr()) {
+      queue.endArchive(job, "review");
+      break;
+    }
+    queue.endArchive(job, signal.aborted ? "queued" : "archived");
+  }
+};
+
+type ServiceOptions = Omit<GatewayOptions, "code" | "origin"> &
+  Omit<ArchiveOptions, "signal"> & {
+    work: (signal: AbortSignal) => Promise<number>;
+  };
+
+export const serveMigrations = async (options: ServiceOptions) => {
+  const { port, origin, code } = gatewaySettings();
+  if (options.queue.hasOtherOwner(options.owner)) {
+    throw new MigrationError({
+      message: "Use a separate queue directory for each import credential.",
+    });
+  }
+  const abort = new AbortController();
+  const handle = gateway({ ...options, origin, code });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    maxRequestBodySize: MAX_PACKAGE_BYTES,
+    idleTimeout: 120,
+    fetch: async (request) =>
+      abort.signal.aborted ? respond(503) : await handle(request),
+    error: () => respond(500),
+  });
+  const stop = () => abort.abort();
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  try {
+    while (!abort.signal.aborted) {
+      await options.work(abort.signal);
+      await processArchives({ ...options, signal: abort.signal });
+      await Bun.sleep(2000);
+    }
+  } finally {
+    await server.stop(true);
+  }
+  return { stopped: true };
+};

@@ -39,7 +39,7 @@ const setup = () => {
     typeof api,
     "readCapability" | "validateCapabilities" | "writeLinked" | "createMatter"
   > = {
-    validateCapabilities: () => {},
+    validateCapabilities: async () => {},
     readCapability: async (name, input) => {
       if (name === "contacts.list") {
         if (JSON.stringify(input).includes("page2")) {

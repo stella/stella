@@ -47,7 +47,9 @@ export const useMatterBatch = (
       classifyFailure: classifyMatterFailure,
       onProgress: setProgress,
     });
-    await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
+    if (preview.some((row) => row.status === "ready")) {
+      await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
+    }
     if (!controller.signal.aborted) {
       await reviewLinked(completed);
     }

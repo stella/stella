@@ -3,6 +3,8 @@ import { Database } from "bun:sqlite";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { JobSummary } from "../../src/features/matter-import/worker-contract";
+
 export class MigrationError extends TaggedError("MigrationError")<{
   message: string;
 }> {}
@@ -23,6 +25,49 @@ type Progress = {
 export const jobId = (owner: string, archive: Uint8Array) =>
   digest(JSON.stringify([owner, digest(archive)]));
 
+const archiveOperations = (db: Database) => ({
+  requestArchive(owner: string, id: string) {
+    return (
+      db
+        .query(
+          `INSERT INTO rollbacks(job,state)
+        SELECT id,'queued' FROM jobs WHERE owner=? AND id=? AND state='complete'
+        AND EXISTS(SELECT 1 FROM imported_matters WHERE job=jobs.id AND archived=0)
+        ON CONFLICT(job) DO UPDATE SET state='queued' WHERE rollbacks.state='review'`,
+        )
+        .run(owner, id).changes > 0
+    );
+  },
+  nextArchive(owner: string) {
+    return db
+      .query<{ job: string }, [string]>(
+        `UPDATE rollbacks SET state='running'
+        WHERE job=(SELECT job FROM rollbacks r JOIN jobs j ON j.id=r.job
+        WHERE j.owner=? AND r.state='queued' ORDER BY r.rowid LIMIT 1) RETURNING job`,
+      )
+      .get(owner);
+  },
+  endArchive(id: string, state: "review" | "archived" | "queued") {
+    db.query(
+      "UPDATE rollbacks SET state=? WHERE job=? AND state='running'",
+    ).run(state, id);
+  },
+  toArchive(owner: string, id: string) {
+    return db
+      .query<{ destination: string }, [string, string]>(
+        `SELECT destination FROM imported_matters m
+        JOIN jobs j ON m.job=j.id WHERE j.owner=? AND j.id=? AND j.state='complete'
+        AND m.archived=0 ORDER BY m.rowid`,
+      )
+      .all(owner, id);
+  },
+  markArchived(id: string, destination: string) {
+    db.query(
+      "UPDATE imported_matters SET archived=1 WHERE job=? AND destination=?",
+    ).run(id, destination);
+  },
+});
+
 export const openQueue = (path: string) => {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA busy_timeout=5000");
@@ -37,6 +82,18 @@ export const openQueue = (path: string) => {
   db.run(`CREATE TABLE IF NOT EXISTS receipts (
     job TEXT NOT NULL, position INTEGER NOT NULL, destination TEXT NOT NULL,
     PRIMARY KEY (job, position)
+  )`);
+  // Only successful creates witnessed by this worker can become rollback
+  // targets. Reconciled IDs and receipts predating this ledger are excluded.
+  db.run(`CREATE TABLE IF NOT EXISTS imported_matters (
+    job TEXT NOT NULL, destination TEXT NOT NULL, archived INTEGER DEFAULT 0,
+    PRIMARY KEY (job, destination)
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS submissions (
+    job TEXT PRIMARY KEY, submitted INTEGER NOT NULL
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS rollbacks (
+    job TEXT PRIMARY KEY, state TEXT NOT NULL
   )`);
   const status = (id: string) =>
     db
@@ -85,6 +142,31 @@ export const openQueue = (path: string) => {
     return { id, ...data };
   };
   return {
+    hasOtherOwner(owner: string) {
+      return Boolean(
+        db.query("SELECT 1 FROM jobs WHERE owner<>? LIMIT 1").get(owner),
+      );
+    },
+    history(owner: string) {
+      return db
+        .query<JobSummary, [string]>(
+          `SELECT j.id,j.state,j.completed,j.total,j.pending,s.submitted,r.state AS rollback,
+        count(m.destination) AS created,coalesce(sum(m.archived),0) AS archived
+        FROM jobs j LEFT JOIN imported_matters m ON m.job=j.id
+        LEFT JOIN submissions s ON s.job=j.id LEFT JOIN rollbacks r ON r.job=j.id WHERE j.owner=?
+        GROUP BY j.id ORDER BY j.rowid DESC`,
+        )
+        .all(owner);
+    },
+    finishMatter: db.transaction(
+      (id: string, position: number, destination: string) => {
+        finish(id, position, destination);
+        db.query(
+          "INSERT INTO imported_matters(job,destination) VALUES (?,?)",
+        ).run(id, destination);
+      },
+    ),
+    ...archiveOperations(db),
     payload,
     close: () => db.close(),
     status,
@@ -110,6 +192,7 @@ export const openQueue = (path: string) => {
           )
           .run(id, owner, total);
         if (inserted.changes) {
+          db.query("INSERT INTO submissions VALUES (?,?)").run(id, Date.now());
           db.query("INSERT INTO archives VALUES (?,?,?)").run(
             id,
             archive,
@@ -122,8 +205,9 @@ export const openQueue = (path: string) => {
     // Called only by the holder of the worker lock. An interrupted write
     // needs reconciliation even when the server supports short-lived replay.
     recover() {
+      db.run("UPDATE rollbacks SET state='review' WHERE state='running'");
       db.run(`UPDATE jobs SET state=CASE WHEN pending IS NULL THEN 'queued' ELSE 'review' END
-         WHERE state='running'`);
+         WHERE state='running' OR (state='paused' AND pending IS NOT NULL)`);
     },
     next(owner: string) {
       const job = db

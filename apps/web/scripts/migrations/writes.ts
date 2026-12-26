@@ -145,9 +145,10 @@ const commandScope = (scope: string) =>
     ? scope.slice(RESOURCE_SCOPE_PREFIX.length)
     : scope;
 
-export const validateCapabilities = (items: readonly SourceItem[]): void => {
-  const current =
-    catalog ?? refuse("Verify the migration identity before writing.");
+export const validateCapabilities = async (
+  items: readonly SourceItem[],
+): Promise<void> => {
+  const current = catalog ?? (await loadCatalog());
   const required = new Set([
     "matters.list",
     "contacts.list",
@@ -262,11 +263,11 @@ export const unpackResponse = (
 };
 
 const execute: Execute = async (capability, input, key) => {
-  const name =
-    key === undefined
-      ? MCP_CAPABILITY_EXECUTORS.read
-      : MCP_CAPABILITY_EXECUTORS.write;
-  const access = key === undefined ? "read" : "write";
+  const writing = key !== undefined || capability === "matters.archive";
+  const name = !writing
+    ? MCP_CAPABILITY_EXECUTORS.read
+    : MCP_CAPABILITY_EXECUTORS.write;
+  const access = writing ? "write" : "read";
   const request = {
     name,
     args: { capability, input },
@@ -610,3 +611,20 @@ export const migrationWriters = (call: Execute, stage = stageDocument) => ({
 });
 
 export const { createMatter, writeLinked } = migrationWriters(execute);
+
+export const archiveMatter = async (matterId: string) => {
+  const current = catalog ?? (await loadCatalog());
+  const operation = current.entries.find(
+    (entry) => entry.id === "matters.archive",
+  );
+  if (
+    !operation ||
+    operation.destructive ||
+    operation.confirmation === "required" ||
+    operation.access !== "write"
+  ) {
+    return refuse("Archive unavailable");
+  }
+  const response = await execute("matters.archive", { params: { matterId } });
+  v.parse(v.object({ success: v.literal(true) }), response);
+};
