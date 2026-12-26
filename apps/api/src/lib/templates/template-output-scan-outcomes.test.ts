@@ -383,8 +383,8 @@ describe("the time a fill's texts leave its document", () => {
       time.advance(textsMs + buildMs);
       return await Promise.resolve(filled);
     });
-    convert.mockImplementation(async (_document, { limitMs }) => {
-      const limit = limitMs ?? panic("The conversion has no limit");
+    convert.mockImplementation(async (_document, options) => {
+      const limit = options?.limitMs ?? panic("The conversion has no limit");
       time.advance(Math.min(convertMs, limit));
       return await Promise.resolve(
         convertMs <= limit
