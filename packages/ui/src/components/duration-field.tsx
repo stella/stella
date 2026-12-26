@@ -90,7 +90,8 @@ export const DurationField = ({
         aria-label={ariaLabel}
         autoComplete="off"
         autoFocus={autoFocus}
-        className="tabular-nums"
+        // Digits read left to right, but start where the label does.
+        className="tabular-nums rtl:[&>input]:text-right"
         disabled={disabled}
         id={id}
         // A number pad has neither the colon nor the letters.
