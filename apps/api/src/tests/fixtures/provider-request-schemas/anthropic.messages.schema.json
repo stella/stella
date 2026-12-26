@@ -3112,6 +3112,28 @@
             }
           ]
         },
+        "resumption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BetaResumptionParam"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "server_timeout_minutes": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 15,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "service_tier": {
           "enum": [
             "auto",
@@ -5962,6 +5984,52 @@
       ],
       "type": "object"
     },
+    "BetaResumptionDisabled": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "disabled",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "BetaResumptionEnabled": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "enabled",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "BetaResumptionParam": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BetaResumptionEnabled"
+        },
+        {
+          "$ref": "#/$defs/BetaResumptionDisabled"
+        }
+      ]
+    },
     "BetaServerToolCaller": {
       "additionalProperties": false,
       "properties": {
@@ -6498,7 +6566,8 @@
       "enum": [
         "summarized",
         "omitted",
-        "updates"
+        "updates",
+        "titles"
       ],
       "type": "string"
     },
@@ -8098,6 +8167,12 @@
     },
     "Model": {
       "anyOf": [
+        {
+          "const": "claude-opus-5-6"
+        },
+        {
+          "const": "claude-sonnet-5-6"
+        },
         {
           "const": "claude-fable-5-2"
         },
