@@ -46,6 +46,7 @@ import {
 } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferInput } from "@/api/lib/entities/create-from-buffer";
 import { documentCreateHandlerError } from "@/api/lib/entities/document-create-handler-error";
+import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";
 import { scanFilePartForSave } from "@/api/lib/file-scan/scan-file-for-save";
@@ -393,6 +394,11 @@ export const saveChatFileToMatter = async ({
           message: "Failed to open PDF: file appears corrupted",
         }),
       );
+    }
+    // The scan does not follow the signal: a caller that left, or a run that
+    // was stopped meanwhile, writes nothing.
+    if (signal.aborted) {
+      return Result.err(callerAbortRefusal(signal.reason));
     }
 
     const written = await Result.tryPromise({

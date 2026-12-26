@@ -161,9 +161,14 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
-  const [fileDocuments] = useState(() =>
-    createChatFileDocuments({ fetch, source, threadId }),
-  );
+  const startFileDocuments = () =>
+    createChatFileDocuments({ fetch, source, threadId });
+  const [fileDocuments, setFileDocuments] = useState(startFileDocuments);
+  // In the change's transition, so the files keep what they show until the
+  // new read settles. A matter that closed or was renamed changes it as well.
+  useChangeListener(["documents", "matters"], () => {
+    setFileDocuments(startFileDocuments());
+  });
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
     const result = await readChatThread({ fetch, matterId, source, threadId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -178,8 +183,8 @@ const ThreadVisit = ({
   );
   const [refreshing, startRefresh] = useTransition();
   const reload = () => {
-    fileDocuments.forget();
     startRefresh(() => {
+      setFileDocuments(startFileDocuments());
       setLoad(loadThread());
     });
   };

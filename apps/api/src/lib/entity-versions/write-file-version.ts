@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -9,6 +9,7 @@ import {
   cellMetadata,
   desktopEditSessions,
   entities,
+  entityVersions,
   fields,
   fileChatThreads,
   folioCollabRooms,
@@ -263,14 +264,20 @@ const isAutomaticRoomPublication = (
   (metadata === undefined ||
     (metadata.label === undefined && metadata.description === undefined));
 
+/** Whether the caller asked for no second version of the current bytes. */
+export const keepsCurrentBytes = (
+  writePolicy: FileVersionWritePolicy,
+): boolean =>
+  writePolicy.type === "replace-current-file" &&
+  writePolicy.sameBytes === "keep-current";
+
 /** Whether a file with the current version's bytes answers with that version. */
 const keepsSameBytes = (
   writePolicy: FileVersionWritePolicy,
   metadata: WriteFileVersionInput["versionMetadata"],
 ) =>
   isAutomaticRoomPublication(writePolicy, metadata) ||
-  (writePolicy.type === "replace-current-file" &&
-    writePolicy.sameBytes === "keep-current");
+  keepsCurrentBytes(writePolicy);
 
 type ComparisonReplayResult =
   | Extract<WriteFileVersionResult, { status: "replayed" }>
@@ -424,6 +431,88 @@ const findDocumentFileField = async <TField extends RevisionFileField>(
 ): Promise<TField | undefined> => {
   const documentFile = await readDocumentFile(tx, version);
   return candidates.find(({ id }) => id === documentFile?.fieldId);
+};
+
+type FindKeptVersionOptions = Pick<
+  WriteFileVersionInput,
+  | "authority"
+  | "entityId"
+  | "organizationId"
+  | "sha256Hex"
+  | "tx"
+  | "workspaceId"
+>;
+
+/**
+ * The current version a repeated save keeps, looked up before room for its
+ * bytes is reserved, so that a full organization still gets this answer. Null
+ * when there is none, or when the document takes no writes: `writeFileVersion`
+ * then decides under the entity lock.
+ */
+export const findKeptVersion = async ({
+  authority,
+  entityId,
+  organizationId,
+  sha256Hex,
+  tx,
+  workspaceId,
+}: FindKeptVersionOptions): Promise<Extract<
+  WriteFileVersionResult,
+  { status: "replayed" }
+> | null> => {
+  await authorizeBufferWrite(authority, tx);
+  const current = await tx
+    .select({
+      entityVersionId: entityVersions.id,
+      versionNumber: entityVersions.versionNumber,
+      workspaceStatus: workspaces.status,
+    })
+    .from(entities)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.id, entities.currentVersionId),
+        eq(entityVersions.workspaceId, entities.workspaceId),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
+    .innerJoin(
+      workspaces,
+      and(
+        eq(workspaces.id, entities.workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.id, entityId),
+        eq(entities.workspaceId, workspaceId),
+        eq(entities.kind, "document"),
+        eq(entities.readOnly, false),
+      ),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+  if (
+    current === undefined ||
+    !workspaceAcceptsWrites(current.workspaceStatus)
+  ) {
+    return null;
+  }
+  const documentFile = await readDocumentFile(tx, {
+    workspaceId,
+    entityVersionId: current.entityVersionId,
+  });
+  return documentFile?.content.sha256Hex === sha256Hex
+    ? {
+        status: "replayed",
+        entityVersionId: current.entityVersionId,
+        fieldId: documentFile.fieldId,
+        filePropertyId: documentFile.propertyId,
+        fileName: documentFile.content.fileName,
+        versionNumber: current.versionNumber,
+      }
+    : null;
 };
 
 /**

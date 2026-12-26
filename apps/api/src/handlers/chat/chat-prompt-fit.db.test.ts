@@ -204,9 +204,9 @@ type Place =
 
 /** More files than a run is told of, each under the longest name. */
 const DELIVERED_FILE_PARTS = Array.from({ length: 25 }, () => ({
-  type: "document",
+  type: "document" as const,
   source: {
-    type: "url",
+    type: "url" as const,
     value: `stella://file::${Bun.randomUUIDv7()}`,
     mimeType: PDF_MIME_TYPE,
   },
@@ -449,7 +449,12 @@ beforeAll(async () => {
     userId: ids.userA1,
     workspaceId: ids.wsA1,
     role: "assistant",
-    content: textContent("The lease ends in month 0."),
+    content: toPersistedChatMessageContentV3({
+      data: [
+        { type: "text", content: "The lease ends in month 0." },
+        ...DELIVERED_FILE_PARTS,
+      ],
+    }),
     revision: EDITS,
   });
   await testDb.insert(chatMessageRevisions).values(
@@ -695,7 +700,7 @@ const turnSections = async ({
             asTestRaw<ChatMessage>({
               id: ANSWER_ID,
               role: "assistant",
-              parts: DELIVERED_FILE_PARTS,
+              parts: [],
             }),
           ]
         : [],

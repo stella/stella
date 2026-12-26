@@ -79,22 +79,18 @@ type ChatFileDocumentsOptions = Pick<
 >;
 
 /**
- * Where a thread's files were saved. Every answer on screen shares one read
- * per `revision` of the app's documents, and `forget` makes the next read a
- * fresh one. Null when it could not be read: saving stays on offer then,
- * because saving a file again answers with its document.
+ * Where a thread's files were saved: one read, started once an answer shows a
+ * file and shared by every answer on screen. A change replaces the whole
+ * value, so the next read is a fresh one. Null when it could not be read:
+ * saving stays on offer then, because saving a file again answers with its
+ * document.
  */
 export const createChatFileDocuments = ({
   fetch,
   source,
   threadId,
 }: ChatFileDocumentsOptions) => {
-  let latest:
-    | {
-        readonly revision: string;
-        readonly documents: Promise<readonly ChatFileDocument[] | null>;
-      }
-    | undefined;
+  let documents: Promise<readonly ChatFileDocument[] | null> | undefined;
   const load = async () => {
     const read = await requestApi({
       fetch,
@@ -105,15 +101,10 @@ export const createChatFileDocuments = ({
     return Result.isOk(read) ? read.value.documents : null;
   };
   return {
-    forget: () => {
-      latest = undefined;
-    },
-    // The held entry, whose promise is the same one on every render.
-    read: (revision: string) => {
-      if (latest?.revision !== revision) {
-        latest = { revision, documents: load() };
-      }
-      return latest;
+    // The held promise is the same one on every render.
+    read: () => {
+      documents ??= load();
+      return documents;
     },
   };
 };

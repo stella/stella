@@ -1304,22 +1304,24 @@ describe("reading a document's file", () => {
             documents: paths.length === 1 ? [] : [saved],
           });
     };
-    const files = createChatFileDocuments({
-      fetch,
-      source: sourceFor(fetch),
-      threadId: "thread-1",
-    });
+    const start = () =>
+      createChatFileDocuments({
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "thread-1",
+      });
 
-    const first = files.read("0").documents;
-    expect(files.read("0").documents).toBe(first);
+    const files = start();
+    expect(paths).toEqual([]);
+    const first = files.read();
+    expect(files.read()).toBe(first);
     expect(await first).toEqual([]);
-    expect(await files.read("1").documents).toEqual([saved]);
+    expect(await start().read()).toEqual([saved]);
     expect(paths).toEqual([
       "/v1/chat/threads/thread-1/file-documents",
       "/v1/chat/threads/thread-1/file-documents",
     ]);
-    files.forget();
-    expect(await files.read("1").documents).toBeNull();
+    expect(await start().read()).toBeNull();
   });
 
   test("a delivered file opens its document once saved, and offers a save only to who may add one", () => {

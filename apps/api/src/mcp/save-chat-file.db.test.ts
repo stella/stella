@@ -1,16 +1,17 @@
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
 
 import {
   auditLogs,
@@ -18,17 +19,23 @@ import {
   desktopRunnerRuns,
   entities,
   entityVersions,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
+  pendingUploads,
   properties,
+  usagePolicies,
   userFiles,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatFileAddress } from "@/api/lib/file-delivery/chat-file-address";
 import { createUserFileKey } from "@/api/lib/file-key";
+import * as fileScan from "@/api/lib/file-scan/scan-file-for-save";
 import { agentRunScopes } from "@/api/mcp/agent-run-token";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import {
@@ -51,13 +58,19 @@ setDefaultTimeout(180_000);
 const DESKTOP_ID = Bun.randomUUIDv7();
 const TOOL = "save_document";
 
+const testState = createTestState({
+  file: import.meta.path,
+  config: env,
+});
+const baseState = testState.forConfig(envBase);
+
 let db: TestDatabase;
 let store: FakeS3;
 let organizationId: SafeId<"organization">;
 let userId: SafeId<"user">;
 let matterId: SafeId<"workspace">;
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   db = await initAgentAuthTestDb();
   const matter = await createMatterWithMember(db);
   organizationId = toSafeId<"organization">(matter.organizationId);
@@ -128,9 +141,10 @@ type CallOptions = {
   args: { document_id?: string; download_url: string; matter_id?: string };
   /** The run that calls; without one, the member's own client does. */
   runId?: string;
+  signal?: AbortSignal;
 };
 
-const callTool = async ({ args, runId }: CallOptions) =>
+const callTool = async ({ args, runId, signal }: CallOptions) =>
   JSON.stringify(
     await handleMcpToolCall({
       mode: "default",
@@ -145,6 +159,9 @@ const callTool = async ({ args, runId }: CallOptions) =>
             }),
         db,
         organizationId,
+        ...(signal === undefined
+          ? {}
+          : { request: new Request("http://localhost/mcp", { signal }) }),
         recordAuditEvent: createAuditRecorder({
           organizationId,
           request: new Request("http://localhost/mcp"),
@@ -250,6 +267,110 @@ test("a file saved again as a version, at once or later, keeps the version it ma
   await saveVersion(other);
   await saveVersion(revised);
   expect(await versions()).toHaveLength(4);
+});
+
+/** No room for another byte in the organization. */
+const fillStorage = async () => {
+  const id = createSafeId<"usagePolicy">();
+  const endedAt = new Date("2026-10-01T08:00:00.000Z");
+  await db.insert(usagePolicies).values({
+    id,
+    policyKey: `full-${id}`.slice(0, 64),
+    displayName: "Full fixture",
+    kind: "free",
+    monthlyUsageUnits: 0,
+    maxMembers: 1,
+    storageBytesPerAssignment: 1n,
+    serviceActionsPerPeriod: 3,
+  });
+  const ended = {
+    state: ORGANIZATION_ACCESS_STATE.evaluationEnded,
+    evaluationStartedAt: new Date(endedAt.getTime() - 60_000),
+    evaluationEndsAt: endedAt,
+    evaluationEndedAt: endedAt,
+  };
+  await db
+    .insert(organizationAccessStates)
+    .values({ organizationId, ...ended })
+    .onConflictDoUpdate({
+      target: organizationAccessStates.organizationId,
+      set: ended,
+    });
+  testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+  baseState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+  return async () => {
+    await db
+      .delete(organizationAccessStates)
+      .where(eq(organizationAccessStates.organizationId, organizationId));
+    await db.delete(usagePolicies).where(eq(usagePolicies.id, id));
+  };
+};
+
+test("a repeated version save keeps its version when the storage is full", async () => {
+  const { runId, threadId } = await startRun();
+  const [original, revised, other] = [
+    await deliverFile(threadId),
+    await deliverFile(threadId),
+    await deliverFile(threadId),
+  ];
+  await callTool({ args: argsFor(chatFileAddress(original)), runId });
+  const documentId = toSafeId<"entity">(
+    (await linksOf(original)).at(0)?.entityId ?? "",
+  );
+  const saveVersion = async (fileId: SafeId<"userFile">) =>
+    await callTool({
+      args: { document_id: documentId, download_url: chatFileAddress(fileId) },
+      runId,
+    });
+  const made = await saveVersion(revised);
+  expect(made).toContain("versionNumber");
+  const freeStorage = await fillStorage();
+  const reservedBefore = await db.$count(pendingUploads);
+  try {
+    // The document already has these bytes, so nothing needs room.
+    expect(await saveVersion(revised)).toBe(made);
+    expect(await db.$count(pendingUploads)).toBe(reservedBefore);
+
+    const refused = await saveVersion(other);
+    expect(refused).toContain('"isError":true');
+    expect(refused).toContain("capacity");
+  } finally {
+    await freeStorage();
+  }
+  expect(
+    await db.$count(entityVersions, eq(entityVersions.entityId, documentId)),
+  ).toBe(2);
+});
+
+test("a call stopped while its file is scanned saves nothing", async () => {
+  const { runId, threadId } = await startRun();
+  const fileId = await deliverFile(threadId);
+  const before = await db.$count(entities, eq(entities.workspaceId, matterId));
+  const args = argsFor(chatFileAddress(fileId));
+  const call = new AbortController();
+  const { scanFilePartForSave } = fileScan;
+  const scan = spyOn(fileScan, "scanFilePartForSave").mockImplementation(
+    async (file) => {
+      const scanned = await scanFilePartForSave(file);
+      call.abort();
+      return scanned;
+    },
+  );
+  try {
+    const stopped = await callTool({ args, runId, signal: call.signal });
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(stopped).toContain('"isError":true');
+  } finally {
+    scan.mockRestore();
+  }
+  expect(await linksOf(fileId)).toEqual([]);
+  expect(await db.$count(entities, eq(entities.workspaceId, matterId))).toBe(
+    before,
+  );
+
+  // Nothing was left behind that a later save would trip over.
+  await callTool({ args, runId });
+  expect(await linksOf(fileId)).toHaveLength(1);
 });
 
 test("a run that ended can save nothing", async () => {

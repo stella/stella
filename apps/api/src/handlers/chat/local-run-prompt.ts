@@ -569,13 +569,16 @@ export const attachedFileLine = ({
     : `Attached file ${name} is in your folder at ${copiedPath}.`;
 };
 
-const DELIVERED_FILES_LISTED_MAX = 20;
+export const DELIVERED_FILES_LISTED_MAX = 20;
 
 type DeliveredFile = { id: SafeId<"userFile">; name: string };
 
-/** Every file earlier answers of the chat handed the member, newest first. */
+/** Every file these answers of the chat handed the member, newest first. */
 export const deliveredFilesOf = (
-  messages: readonly Pick<ChatMessage, "parts" | "role">[],
+  messages: readonly {
+    parts: readonly unknown[];
+    role: ChatMessage["role"];
+  }[],
 ): DeliveredFile[] => {
   const files = new Map<string, DeliveredFile>();
   for (const { parts, role } of messages.toReversed()) {
