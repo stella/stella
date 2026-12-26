@@ -9,10 +9,13 @@ if (-not $analyzer) {
 }
 Import-Module -Name PSScriptAnalyzer -RequiredVersion $analyzerVersion -Force -ErrorAction Stop
 
-$scriptPaths = @(& git ls-files -- '*.ps1')
+$scriptPathOutput = [string]::Concat(@(& git ls-files -z -- '*.ps1'))
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not list tracked PowerShell scripts with git ls-files.'
 }
+$scriptPaths = @(
+    $scriptPathOutput.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)
+)
 if ($scriptPaths.Count -eq 0) {
     throw 'No tracked PowerShell scripts were found.'
 }
@@ -20,7 +23,7 @@ if ($scriptPaths.Count -eq 0) {
 $findings = @(
     foreach ($scriptPath in $scriptPaths) {
         $literalPath = [System.Management.Automation.WildcardPattern]::Escape($scriptPath)
-        Invoke-ScriptAnalyzer -Path $literalPath -Severity @('Warning', 'Error') -ErrorAction Stop
+        Invoke-ScriptAnalyzer -Path $literalPath -Severity @('ParseError', 'Warning', 'Error') -ErrorAction Stop
     }
 )
 if ($findings.Count -gt 0) {

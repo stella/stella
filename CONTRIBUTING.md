@@ -160,8 +160,9 @@ pwsh -NoProfile -File ./scripts/ci/test-windows-scripts.ps1
 
 The script installs PSScriptAnalyzer 1.25.0 from PowerShell Gallery when that
 version is not already available, analyzes every tracked `.ps1` file without
-executing it, and then runs the existing Bun smoke tests. The first run needs
-network access to PowerShell Gallery.
+executing it, reports parse errors, warnings, and errors with their file,
+line, rule, and message, and then runs the existing Bun smoke tests. The first
+run needs network access to PowerShell Gallery.
 
 ### Reading a CI failure
 
