@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -9,6 +9,7 @@ import {
   cellMetadata,
   desktopEditSessions,
   entities,
+  entityVersions,
   fields,
   fileChatThreads,
   folioCollabRooms,
@@ -25,6 +26,7 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
+import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
 import {
   keepDocumentName,
   readDocumentFile,
@@ -55,7 +57,15 @@ import {
 import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
 
 export type FileVersionWritePolicy =
-  | { type: "replace-current-file" }
+  | {
+      type: "replace-current-file";
+      /**
+       * `keep-current`: a file with the current version's bytes makes no
+       * version, and the answer names the current one. For a write that may
+       * be repeated or sent twice at once.
+       */
+      sameBytes?: "new-version" | "keep-current" | undefined;
+    }
   | {
       type: "replace-current-file-from-version";
       expectedCurrentVersionId: SafeId<"entityVersion">;
@@ -149,6 +159,8 @@ type WriteFileVersionInput = {
   sizeBytes: number;
   sha256Hex: string;
   source: DocumentSource | null;
+  /** The stored file the bytes were copied from; recorded on the audit event. */
+  provenance?: FileProvenance | undefined;
   scanWarnings?: string[] | undefined;
   versionMetadata?:
     | {
@@ -358,6 +370,21 @@ const isAutomaticRoomPublication = (
   (metadata === undefined ||
     (metadata.label === undefined && metadata.description === undefined));
 
+/** Whether the caller asked for no second version of the current bytes. */
+export const keepsCurrentBytes = (
+  writePolicy: FileVersionWritePolicy,
+): boolean =>
+  writePolicy.type === "replace-current-file" &&
+  writePolicy.sameBytes === "keep-current";
+
+/** Whether a file with the current version's bytes answers with that version. */
+const keepsSameBytes = (
+  writePolicy: FileVersionWritePolicy,
+  metadata: WriteFileVersionInput["versionMetadata"],
+) =>
+  isAutomaticRoomPublication(writePolicy, metadata) ||
+  keepsCurrentBytes(writePolicy);
+
 type ComparisonReplayResult =
   | Extract<WriteFileVersionResult, { status: "replayed" }>
   | { status: "target-file-not-found" };
@@ -464,6 +491,16 @@ const linkedWriteStands = async (
     ...confirmation,
     expectedCurrentVersionId: writePolicy.expectedCurrentVersionId,
   }));
+
+/** Where a version's bytes came from, as its audit entry records it. */
+const versionOrigin = ({
+  provenance,
+  source,
+}: Pick<WriteFileVersionInput, "provenance" | "source">) => ({
+  ...(source !== null && { source }),
+  ...(provenance !== undefined && { provenance }),
+});
+
 type RevisionFileField = {
   id: SafeId<"field">;
   propertyId: SafeId<"property">;
@@ -500,6 +537,88 @@ const findDocumentFileField = async <TField extends RevisionFileField>(
 ): Promise<TField | undefined> => {
   const documentFile = await readDocumentFile(tx, version);
   return candidates.find(({ id }) => id === documentFile?.fieldId);
+};
+
+type FindKeptVersionOptions = Pick<
+  WriteFileVersionInput,
+  | "authority"
+  | "entityId"
+  | "organizationId"
+  | "sha256Hex"
+  | "tx"
+  | "workspaceId"
+>;
+
+/**
+ * The current version a repeated save keeps, looked up before room for its
+ * bytes is reserved, so that a full organization still gets this answer. Null
+ * when there is none, or when the document takes no writes: `writeFileVersion`
+ * then decides under the entity lock.
+ */
+export const findKeptVersion = async ({
+  authority,
+  entityId,
+  organizationId,
+  sha256Hex,
+  tx,
+  workspaceId,
+}: FindKeptVersionOptions): Promise<Extract<
+  WriteFileVersionResult,
+  { status: "replayed" }
+> | null> => {
+  await authorizeBufferWrite(authority, tx);
+  const current = await tx
+    .select({
+      entityVersionId: entityVersions.id,
+      versionNumber: entityVersions.versionNumber,
+      workspaceStatus: workspaces.status,
+    })
+    .from(entities)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.id, entities.currentVersionId),
+        eq(entityVersions.workspaceId, entities.workspaceId),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
+    .innerJoin(
+      workspaces,
+      and(
+        eq(workspaces.id, entities.workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.id, entityId),
+        eq(entities.workspaceId, workspaceId),
+        eq(entities.kind, "document"),
+        eq(entities.readOnly, false),
+      ),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+  if (
+    current === undefined ||
+    !workspaceAcceptsWrites(current.workspaceStatus)
+  ) {
+    return null;
+  }
+  const documentFile = await readDocumentFile(tx, {
+    workspaceId,
+    entityVersionId: current.entityVersionId,
+  });
+  return documentFile?.content.sha256Hex === sha256Hex
+    ? {
+        status: "replayed",
+        entityVersionId: current.entityVersionId,
+        fieldId: documentFile.fieldId,
+        filePropertyId: documentFile.propertyId,
+        fileName: documentFile.content.fileName,
+        versionNumber: current.versionNumber,
+      }
+    : null;
 };
 
 /**
@@ -572,6 +691,7 @@ export const writeFileVersion = async ({
   sizeBytes,
   sha256Hex,
   source,
+  provenance,
   scanWarnings,
   versionMetadata,
   writePolicy,
@@ -692,11 +812,11 @@ export const writeFileVersion = async ({
   if (targetsFileProperty && !fileField) {
     return { status: "target-file-not-found" };
   }
-  // Two collaborators can leave the same room in succession. Compare the
-  // bytes under the entity lock, after checking the base and write policy.
+  // Two collaborators can leave the same room in succession, and a save can
+  // be repeated. Compare the bytes under the entity lock, after checking the base and write policy.
   // An explicitly labelled publication still records its requested metadata.
   if (
-    isAutomaticRoomPublication(writePolicy, versionMetadata) &&
+    keepsSameBytes(writePolicy, versionMetadata) &&
     fileField?.content.type === "file" &&
     fileField.content.sha256Hex === sha256Hex
   ) {
@@ -921,7 +1041,7 @@ export const writeFileVersion = async ({
       mimeType,
       sizeBytes,
       sha256Hex,
-      ...(source !== null && { source }),
+      ...versionOrigin({ provenance, source }),
     },
   } satisfies AuditEvent;
   if (writePolicy.type === "append-derived-file-from-version") {

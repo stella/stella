@@ -888,11 +888,14 @@ export const chatTurns = p.pgTable(
      * as the row is inserted (`assign_chat_turn_ordinal`), under the thread's
      * lock. Application code never supplies one
      * (`no-chat-turn-ordinal-write`); a row copied with its number, as a
-     * restore does, keeps it. Null only on a turn stored before the column,
-     * until the `chat-turn-ordinals` repair numbers it. Read turn order
-     * through `lib/chat/turn-order.ts`.
+     * restore does, keeps it. Read turn order through
+     * `lib/chat/turn-order.ts`.
      */
-    ordinal: p.integer("ordinal"),
+    ordinal: p
+      .integer("ordinal")
+      .notNull()
+      // The insert trigger assigns it; an insert leaves the column out.
+      .$defaultFn(() => sql`DEFAULT`),
     /**
      * The permission level the turn was placed at, or a lower one an answer
      * resumed it at: what a page holds its steps to, whatever its thread
@@ -978,8 +981,8 @@ export const chatTurns = p.pgTable(
       sql`${table.settledAt} IS NULL OR ${table.settledAt} >= ${table.createdAt}`,
     ),
     p.index("chat_turns_thread_id_idx").on(table.threadId),
-    // A thread's turns by position, newest first on a backward scan with
-    // unnumbered turns last. Built online (indexes-chat-turns-thread-ordinal-uidx).
+    // A thread's turns by position, newest first on a backward scan.
+    // Built online (indexes-chat-turns-thread-ordinal-uidx).
     p
       .uniqueIndex("chat_turns_thread_ordinal_uidx")
       .on(table.threadId, table.ordinal.asc().nullsFirst()),

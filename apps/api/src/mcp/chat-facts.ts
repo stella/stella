@@ -57,6 +57,7 @@ type RunChatScope = NonNullable<
 > & {
   /** The member's own database, not one narrowed to the token's matters. */
   safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
 };
 
 /** The scope of the run's chat; `null` where the run or the chat is gone. */
@@ -96,7 +97,9 @@ export const createRunChatScopeReader =
     const scope = await safeDb(
       async (tx) => await readChatThreadScopeOnTx({ reader, threadId, tx }),
     );
-    return scope.map((read) => (read === null ? null : { ...read, safeDb }));
+    return scope.map((read) =>
+      read === null ? null : { ...read, safeDb, threadId },
+    );
   };
 
 /** The run ended, or its chat is not one the member can read. */
