@@ -39,8 +39,9 @@ import {
   CITATION_STYLE_LABEL_ID,
   OrganizationCitationStyleRow,
 } from "@/features/organization/components/citation-style-card.pending";
+import { citationStyleExample } from "@/features/organization/components/citation-style-example.logic";
 import {
-  CitationStyleExample,
+  CitationStyleExampleLine,
   CitationStyleSelect,
 } from "@/features/organization/components/citation-style-select";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
@@ -340,20 +341,30 @@ const WITHOUT_AI = capabilitiesWith(false);
 const StyleSetting = ({ country }: { country: string }) => {
   const [stored, setStored] = useState<ReleasedCitationStyleId | null>(null);
   const exampleId = useId();
-  const { choices, style } = organizationStyleChoices({
+  const {
+    choices,
+    country: shownCountry,
+    style,
+  } = organizationStyleChoices({
     organization: stored,
     practiceJurisdictions: [{ countryCode: country, isPrimary: true }],
   });
+  const example = citationStyleExample({ country: shownCountry, style });
   return (
     <SettingsSection>
       <OrganizationCitationStyleRow
-        example={<CitationStyleExample id={exampleId} style={style} />}
+        example={
+          example && (
+            <CitationStyleExampleLine example={example} id={exampleId} />
+          )
+        }
       >
         <CitationStyleSelect
           choices={choices}
+          country={shownCountry}
           disabled={false}
           disabledReason=""
-          exampleId={exampleId}
+          exampleId={example === null ? undefined : exampleId}
           labelledBy={CITATION_STYLE_LABEL_ID}
           onChange={setStored}
           style={style}

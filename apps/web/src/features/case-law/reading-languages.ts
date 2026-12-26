@@ -1,17 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
-
 import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 
+import {
+  useKnownPracticeJurisdictions,
+  usePracticeJurisdictions,
+} from "@/hooks/use-practice-jurisdictions";
 import { getMessageLocale } from "@/i18n/i18n-store";
 import { useMessageLocale } from "@/i18n/message-locale";
-import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { queryView } from "@/lib/query-view.logic";
-import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
-
-type PracticeJurisdictionEntry = { countryCode: string; isPrimary: boolean };
-
-const NO_JURISDICTIONS: readonly PracticeJurisdictionEntry[] = [];
 
 /**
  * The reading languages a caller outside React knows: the UI language, then
@@ -30,36 +24,17 @@ export const defaultCaseLawReadingLanguages = (): readonly string[] =>
  */
 export const useCaseLawReadingLanguages = (): readonly string[] => {
   const uiLocale = useMessageLocale();
-  const user = useMaybeAuthenticatedUser();
-  const settingsView = queryView(
-    useQuery({
-      ...optionalOrganizationSettingsOptions({
-        organizationId: user?.activeOrganizationId ?? null,
-        userId: user?.id ?? "",
-      }),
-      retry: false,
-      select: (settings) => settings.practiceJurisdictions,
-    }),
-  );
-  // Settings that are loading, missing or failed add no language: the UI
-  // language and English still order every version, so nothing waits on them
-  // and nothing breaks without them.
-  let jurisdictions: readonly PracticeJurisdictionEntry[];
-  switch (settingsView.type) {
-    case "items":
-      jurisdictions = settingsView.items;
-      break;
-    case "pending":
-    case "empty":
-    case "error":
-      jurisdictions = NO_JURISDICTIONS;
-      break;
-    default:
-      settingsView satisfies never;
-      return panic("Unhandled organization settings query state");
-  }
+  const practiceJurisdictions = usePracticeJurisdictions();
   return caseLawReadingLanguages({
     callerLanguage: uiLocale,
-    practiceJurisdictions: jurisdictions,
+    practiceJurisdictions,
   });
 };
+
+/** The same languages from what the page knows already, asking the server for
+ *  nothing (`useKnownPracticeJurisdictions`). */
+export const useKnownReadingLanguages = (): readonly string[] =>
+  caseLawReadingLanguages({
+    callerLanguage: useMessageLocale(),
+    practiceJurisdictions: useKnownPracticeJurisdictions(),
+  });

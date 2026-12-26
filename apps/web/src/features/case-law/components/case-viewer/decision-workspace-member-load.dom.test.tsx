@@ -232,15 +232,17 @@ test("a member's reader keeps its node, scroll position and focus when the sessi
   const scroller =
     waiting.querySelector<HTMLElement>(".reader-scroll") ??
     panic("Expected the reader's scroll container");
-  const zoomIn = within(waiting).getByRole("button", { name: "Zoom in" });
+  const control = within(waiting).getByRole("button", {
+    name: "Assigned to me",
+  });
   act(() => {
     scroller.scrollTop = READER_SCROLL_TOP;
-    zoomIn.focus();
+    control.focus();
   });
   // The fixture reaches the fault: the reader is scrolled and focused
   // before the chunk lands, so a replaced reader would read differently.
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
-  expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
+  expect(control.ownerDocument.activeElement).toBe(control);
 
   await act(async () => {
     answerMemberSession(client);
@@ -257,7 +259,7 @@ test("a member's reader keeps its node, scroll position and focus when the sessi
   expect(enabled.querySelector(".reader-scroll")).toBe(scroller);
   expect(scroller.isConnected).toBe(true);
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
-  expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
+  expect(control.ownerDocument.activeElement).toBe(control);
 });
 
 // A browser with no member visit behind it draws the visitor's page first.

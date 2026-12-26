@@ -1041,6 +1041,12 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/sha256/src/node.ts",
     "scripts/generated-artifacts.ts",
   ],
+  "nearby-countries": [
+    "packages/country-codes/src/codes.ts",
+    "packages/portable-path/src/index.ts",
+    "packages/scripts/src/generated-artifact-format.ts",
+    "scripts/generated-artifacts.ts",
+  ],
   "harness-releases": [
     "packages/portable-path/src/index.ts",
     "packages/scripts/src/generated-artifact-format.ts",
@@ -3287,6 +3293,23 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-holidays.ts", "--write"],
     check: ["bun", "scripts/generate-holidays.ts", "--check"],
+    checkMemory: "light",
+    autofix: true,
+    after: [],
+  },
+  {
+    id: "nearby-countries",
+    outputKind: "committed",
+    outputs: ["apps/web/src/i18n/generated/nearby-countries.ts"],
+    // The map and the CLDR tables come from the packages the lockfile pins.
+    inputs: ["package.json", "scripts/generate-nearby-countries.ts"],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS["nearby-countries"],
+    ],
+    write: ["bun", "scripts/generate-nearby-countries.ts", "--write"],
+    check: ["bun", "scripts/generate-nearby-countries.ts", "--check"],
     checkMemory: "light",
     autofix: true,
     after: [],

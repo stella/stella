@@ -45,7 +45,6 @@ import {
 
 import { workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
-import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   caseLawCompletenessReasonSentence,
@@ -81,6 +80,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
@@ -2618,7 +2618,6 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
     resolved?.projection ??
     decisionBodyContent({
       ast,
-      caseNumberType: read.caseNumberType,
       fulltext: read.fulltext,
       textFields: read.textFields,
     });

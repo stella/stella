@@ -25,6 +25,7 @@ export { default as constraints_chat_content_v3_constraints } from "./online-mig
 export { default as constraints_chat_limit_reminder_on_reset_constraints } from "./online-migration-entries/constraints-chat-limit-reminder-on-reset-constraints";
 export { default as constraints_chat_message_rewrites_kept_for } from "./online-migration-entries/constraints-chat-message-rewrites-kept-for";
 export { default as constraints_chat_queued_messages_computer_wait } from "./online-migration-entries/constraints-chat-queued-messages-computer-wait";
+export { default as constraints_chat_turn_placed_approvals_constraints } from "./online-migration-entries/constraints-chat-turn-placed-approvals-constraints";
 export { default as constraints_chat_turns_handed_over_constraints } from "./online-migration-entries/constraints-chat-turns-handed-over-constraints";
 export { default as constraints_citation_polarity_evidence_constraints } from "./online-migration-entries/constraints-citation-polarity-evidence-constraints";
 export { default as constraints_client_invoice_constraints } from "./online-migration-entries/constraints-client-invoice-constraints";
@@ -305,6 +306,7 @@ export { default as repairs_chat_message_rewrites_kept_for } from "./online-migr
 export { default as repairs_chat_queued_messages_computer_wait } from "./online-migration-entries/repairs-chat-queued-messages-computer-wait";
 export { default as repairs_chat_run_text_boundaries } from "./online-migration-entries/repairs-chat-run-text-boundaries";
 export { default as repairs_chat_turn_ordinal_backfill } from "./online-migration-entries/repairs-chat-turn-ordinal-backfill";
+export { default as repairs_chat_turn_placed_approvals_constraint_validations } from "./online-migration-entries/repairs-chat-turn-placed-approvals-constraint-validations";
 export { default as repairs_chat_turns_handed_over_constraint_validations } from "./online-migration-entries/repairs-chat-turns-handed-over-constraint-validations";
 export { default as repairs_citation_identifier_match_key } from "./online-migration-entries/repairs-citation-identifier-match-key";
 export { default as repairs_citation_polarity_evidence } from "./online-migration-entries/repairs-citation-polarity-evidence";

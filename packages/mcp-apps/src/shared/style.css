@@ -23,6 +23,8 @@
 @source "../../../decision-reader/src/decision-title.ts";
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
+@source "../../../decision-reader/src/lead-sentence.logic.ts";
+@source "../../../decision-reader/src/lead-text.tsx";
 @source "../../../decision-reader/src/printed-wording-date.logic.ts";
 @source "../../../decision-reader/src/printed-wording-date.tsx";
 @source "../../../decision-reader/src/publisher-credit.tsx";
@@ -105,6 +107,7 @@
 @source "../../../ui/src/lib/list-row-metric.ts";
 @source "../../../ui/src/lib/overlay-layer.ts";
 @source "../../../ui/src/lib/overlay-motion.ts";
+@source "../../../ui/src/lib/popover-surface.ts";
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
 @source "../../../ui/src/lib/sideways-scroller.ts";

@@ -374,6 +374,7 @@ When a screen needs a look the components lack, add it once here and in
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
+| Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
 
 `DialogPopup` includes the portal, backdrop and viewport. Use
 `DialogPopupSurface` only when the host already supplies those layers and
@@ -502,7 +503,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ReviewSeverityDot` `level`: `critical`, `high`, `low`, `medium`, `none`
 - `ReviewStatusBadge`, `ReviewStatusDot` `tone`: `destructive`, `highlight`, `neutral`, `success`, `warning`
 - `ReviewStatusBadge` `variant`: `outline`, `solid`, `strong`
-- `RowsSkeleton` `control`: `button`, `select`, `toggle`
+- `RowsSkeleton` `control`: `button`, `link`, `select`, `toggle`, `value`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`

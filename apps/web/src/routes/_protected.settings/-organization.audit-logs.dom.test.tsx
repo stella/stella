@@ -116,7 +116,7 @@ test("an entry without changes shows no empty change", () => {
   const view = renderRow({ ...slugChange, changes: null });
 
   expect(view.getByRole("button").textContent).not.toContain(
-    messages.settings.organization.auditLogsChangedTo,
+    messages.common.changedTo,
   );
   expect(view.queryByText("-")).toBeNull();
 });

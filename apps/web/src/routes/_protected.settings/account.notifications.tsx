@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 import { notificationPreferencesOptions } from "@/routes/_protected.settings/-queries/notification-preferences";
 
 import { NotificationsPage } from "./-account.notifications.page";
@@ -12,11 +14,7 @@ export const Route = createFileRoute(
   "/_protected/settings/account/notifications",
 )({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "notifications.title",
-      to: "/settings/account/notifications",
-    }),
+    presentation: settingsPresentation("/settings/account/notifications"),
   },
   loader: async ({ context }) => {
     await ensureRouteQueryData(
@@ -28,6 +26,8 @@ export const Route = createFileRoute(
     );
   },
   component: NotificationsPage,
-  head: () => ({ meta: [{ title: pageTitle("notifications.title") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/account/notifications") }],
+  }),
   pendingComponent: NotificationsPending,
 });

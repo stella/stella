@@ -38,6 +38,7 @@ import type {
   ChatThreadAuthorship,
   ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import {
   knownUnscannedContentReasons,
   type UnscannedContentReason,
@@ -159,6 +160,11 @@ const messagesPageSchema = v.object({
   activeTurnSteering: v.optional(
     chatTurnSteeringSchema,
     CHAT_TURN_STEERING.notSteerable,
+  ),
+  /** The level that turn runs at; unsaid, an answer goes by its thread. */
+  activeTurnApprovals: v.optional(
+    v.nullable(v.picklist(DESKTOP_RUNNER_APPROVAL_MODES)),
+    null,
   ),
   usedAnonymization: v.optional(v.boolean(), false),
   /** Where the thread's turns run, read where a paused one is answered. */
@@ -539,6 +545,7 @@ const toPage = (
   pendingInput: pendingInputOf({
     message: page.messages.at(-1),
     runTarget: page.runTarget,
+    turnApprovals: page.activeTurnApprovals,
   }),
   retry: retryOf(page.messages),
 });

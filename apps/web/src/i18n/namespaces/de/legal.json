@@ -27,7 +27,6 @@
       "generate": "KI-Leitsätze erzeugen",
       "invitation": "Mit einem kostenlosen Konto erstellt die KI Arbeitsnotizen zu dieser Entscheidung.",
       "noCurrentSection": "Es gibt keinen aktuellen Abschnitt, zu dem Sie springen können.",
-      "topics": "Themen",
       "treatment": "Spätere Rezeption"
     },
     "analyzing": "Analyse läuft…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Zusammenfassung",
+      "abstractAndTopics": "Zusammenfassung und Themen",
+      "aiWordsDetail": "Das sind nicht die Worte des Gerichts, und das Gericht hat sie nicht bestätigt. Maßgeblich ist der Text der Entscheidung.",
+      "aiWordsTitle": "Von KI aus dieser Entscheidung verfasst",
       "appealReviews": {
         "conflict": "Die Angaben zur Überprüfung sind unvollständig oder widersprüchlich. Das Ergebnis muss überprüft werden.",
         "overturned": "Aufgehoben oder abgeändert",
@@ -418,6 +420,8 @@
       "judges": "Richter",
       "legalArea": "Rechtsgebiet",
       "legalSentence": "Leitsatz",
+      "legalSentenceAbstractAndTopics": "Leitsatz, Zusammenfassung und Themen",
+      "legalSentenceAndAbstract": "Leitsatz und Zusammenfassung",
       "metadataOmitted": "Ausgelassene oder gekürzte Einträge: {count, number}",
       "paragraphReference": "Absatz {number}",
       "popularName": "Populärer Name",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Fundstelle mit Zitat",
       "quoteWithCitation": "Zitat mit Fundstelle",
       "textOnly": "Nur Text"
-    }
+    },
+    "textSize": "Textgröße"
   },
   "publicTools": {
     "addSkill": "Skill hinzufügen",

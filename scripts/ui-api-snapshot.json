@@ -570,6 +570,7 @@
       "ApplicationRailMenu",
       "ApplicationRailSeparator"
     ],
+    "./attributed-name": ["AttributedName", "nameWithAuthor"],
     "./auth-sky.logic": [
       "AUTH_SKY_DEFAULT_PHASE",
       "AUTH_SKY_PHASES",
@@ -1404,7 +1405,6 @@
       "FilterXIcon",
       "FindInTableIcon",
       "FlagIcon",
-      "FlaskConicalIcon",
       "FoldHorizontalIcon",
       "FolderIcon",
       "FolderInputIcon",
@@ -1961,7 +1961,6 @@
       "LinkRow",
       "RowsEmpty",
       "RowsGrid",
-      "RowsPage",
       "RowsPanel",
       "RowsSection",
       "RowsSummary",
@@ -1970,7 +1969,12 @@
       "TextFieldRow",
       "ToggleRow"
     ],
-    "./rows-shell": ["RowsPage", "RowsPanel", "RowsSection", "RowsSkeleton"],
+    "./rows-shell": [
+      "RowValueSkeleton",
+      "RowsPanel",
+      "RowsSection",
+      "RowsSkeleton"
+    ],
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
@@ -2593,7 +2597,7 @@
       "success",
       "warning"
     ],
-    "RowsSkeleton.control": ["button", "select", "toggle"],
+    "RowsSkeleton.control": ["button", "link", "select", "toggle", "value"],
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],

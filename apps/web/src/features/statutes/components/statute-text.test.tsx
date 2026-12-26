@@ -124,6 +124,11 @@ const renderStatute = (
     />,
   );
 
+test("the act's text runs the way its own language does", () => {
+  expect(renderStatute()).toContain('dir="ltr" lang="cs"');
+  expect(renderStatute({ language: "ar" })).toContain('dir="rtl" lang="ar"');
+});
+
 /** A section heading as a publisher states it: its lines, in their order. */
 const sectionHeading = (anchorId: string, lines: string[]) =>
   ({

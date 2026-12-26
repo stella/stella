@@ -17,7 +17,6 @@ import {
 } from "@stll/ui/rows";
 
 import {
-  type BrowserSiteGrant,
   browserSiteGrantsOptions,
   deleteBrowserSiteGrant,
 } from "@/features/chat/browser-control/browser-site-grants";
@@ -27,6 +26,8 @@ import {
   deleteBrowserSiteNote,
   deleteBrowserSiteNotesForSite,
 } from "@/features/chat/browser-control/browser-site-notes";
+import { browserSites } from "@/features/chat/browser-control/browser-sites.logic";
+import type { BrowserSite } from "@/features/chat/browser-control/browser-sites.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -36,17 +37,6 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
-
-/**
- * One website chat's browser works on for the member: its standing approval,
- * when they gave one, and the research notes the agent keeps about how it
- * works. Either may exist without the other.
- */
-type BrowserSite = {
-  origin: string;
-  grant: BrowserSiteGrant | null;
-  notes: readonly BrowserSiteNote[];
-};
 
 type BrowserSitesData = { visible: readonly BrowserSite[] };
 
@@ -61,28 +51,14 @@ export const useBrowserSites = (query: string): BrowserSitesData => {
   );
   useQueryViewError(grantsView, "BrowserSitesGroup:query");
   useQueryViewError(notesView, "BrowserSitesGroup:notes-query");
-  const grants = grantsView.type === "items" ? grantsView.items.grants : [];
-  const noted = notesView.type === "items" ? notesView.items.sites : [];
-  const sites = new Map<string, BrowserSite>();
-  for (const grant of grants) {
-    sites.set(grant.origin, { origin: grant.origin, grant, notes: [] });
-  }
-  for (const site of noted) {
-    sites.set(site.origin, {
-      origin: site.origin,
-      grant: sites.get(site.origin)?.grant ?? null,
-      notes: site.notes,
-    });
-  }
   return {
-    visible: [...sites.values()]
-      .toSorted((a, b) => (a.origin < b.origin ? -1 : 1))
-      .filter((site) =>
+    visible: browserSites({ grants: grantsView, notes: notesView }).filter(
+      (site) =>
         matchesConnectionQuery(query, [
           browserSiteGrantHost(site.origin),
           site.origin,
         ]),
-      ),
+    ),
   };
 };
 
