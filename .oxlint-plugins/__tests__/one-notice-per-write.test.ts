@@ -146,7 +146,11 @@ const Caller = () => {
     );
     // Its caller chooses who reports the failure.
     expect(
-      calling("@/lib/organization/mutations", "useInviteMember", '"dialog"'),
+      calling(
+        "@/lib/workspaces/mutations",
+        "useDeleteWorkspace",
+        '{ errorOwner: "dialog" }',
+      ),
     ).toBe(0);
   });
 
