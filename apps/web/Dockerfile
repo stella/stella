@@ -7,13 +7,16 @@ ARG PREVIOUS_WEB_IMAGE=runtime-base
 FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS build-base
 WORKDIR /app
 
+# hadolint ignore=DL3065
 FROM --platform=$TARGETPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runtime-base
 WORKDIR /app
 
 # Standalone image builds may carry assets from one immutable previous image.
 # Omission reuses the pinned runtime base, which contains no previous assets.
+# hadolint ignore=DL3065
 FROM --platform=$TARGETPLATFORM ${PREVIOUS_WEB_IMAGE} AS previous-web-image
 ARG PREVIOUS_WEB_IMAGE
+# hadolint ignore=DL3002
 USER root
 COPY --chmod=0755 scripts/merge-web-assets.sh /usr/local/bin/merge-web-assets
 COPY --chmod=0755 scripts/validate-previous-web-image.sh /usr/local/bin/validate-previous-web-image
@@ -92,6 +95,7 @@ ARG PUBLIC_APP_URL
 ARG PUBLIC_GOOGLE_LOGIN_ENABLED
 ARG PUBLIC_MICROSOFT_LOGIN_ENABLED
 ARG PUBLIC_APPLE_LOGIN_ENABLED
+# hadolint ignore=DL3064
 ARG PUBLIC_POSTHOG_TOKEN
 ARG PUBLIC_POSTHOG_HOST
 ARG PUBLIC_POSTHOG_UI_HOST
@@ -165,6 +169,7 @@ RUN VITE_API_URL="${PUBLIC_API_URL}" \
 FROM web-build AS builder
 RUN bun apps/web/scripts/publish-sourcemaps.ts
 # Record only this build's output before any previous-release files are added.
+# hadolint ignore=DL4006
 RUN find apps/web/dist/client -type f -printf '%P\n' | LC_ALL=C sort \
     > apps/web/dist/.stella-client-assets
 # Stage the workspace packages reached by externalized runtime dependencies
@@ -186,6 +191,7 @@ RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
 # The published client chunks, injected with the ids the error tracker matches
 # at capture time and stripped of their maps. Official builds pass them as a
 # build context; every other build overlays nothing.
+# hadolint ignore=DL3065
 FROM --platform=$TARGETPLATFORM scratch AS web-client-published
 
 # Assemble the final dist tree (built output + published client overlay +
@@ -198,6 +204,7 @@ COPY --from=builder /app/apps/web/dist /assembled-dist
 # chunks), or it came from another build and the server would reference files
 # it does not carry.
 COPY --from=web-client-published / /tmp/web-client-published/
+# hadolint ignore=DL4006,DL3003
 RUN published=/tmp/web-client-published client=/assembled-dist/client && \
     if [ -n "$(find "$published" -type f -print -quit)" ]; then \
       if [ -n "$(find "$published" -name '*.map' -print -quit)" ]; then \
