@@ -3496,11 +3496,7 @@ mod tests {
         |microphone| {
           microphone.stop();
           if heard {
-            assert!(!wait_for_reopened_sound(
-              &AtomicBool::new(false),
-              &microphone.signals,
-              Instant::now() + Duration::from_secs(60),
-            ));
+            assert!(microphone.signals.stopped_within(Duration::from_secs(60)));
           }
           opens.then_some(())
         },
