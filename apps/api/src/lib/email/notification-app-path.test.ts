@@ -30,6 +30,7 @@ describe("the path a mention opens", () => {
   test("a mention in a document's comment opens at the comment", () => {
     expect(
       notificationAppPath({
+        commentId: null,
         documentComment: {
           date: "2026-12-01T09:00:00Z",
           paraId: "5A3B1C2D",
@@ -75,6 +76,7 @@ describe("the path a mention opens", () => {
     const pathIn = (workspaceId: string | null, commentId: string | null) =>
       notificationAppPath({
         commentId,
+        documentComment: null,
         documentFieldId: null,
         entityId: ENTITY_ID,
         entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
