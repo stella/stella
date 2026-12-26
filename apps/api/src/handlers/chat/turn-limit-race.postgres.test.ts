@@ -334,23 +334,26 @@ describe.skipIf(!runPostgresTests)(
           const waiting = [{ status: "awaiting-user", placed: "full_auto" }];
           expect(await turns()).toEqual(waiting);
 
-          await race(
-            async () =>
-              await claimChatTurnForExecution({
-                ...owner,
-                acceptedTurnId: null,
-                continuationInteraction: {
-                  toolCallId: ASK_CALL_ID,
-                  type: "ask-user",
-                },
-                incomingMessageId: assistantMessageId,
-                incomingMessageRole: "assistant",
-                runTarget: FULL_AUTO,
-                safeDb,
-                threadId,
-                workspaceId: null,
-              }),
+          const claimed = unwrap(
+            await race(
+              async () =>
+                await claimChatTurnForExecution({
+                  ...owner,
+                  acceptedTurnId: null,
+                  continuationInteraction: {
+                    toolCallId: ASK_CALL_ID,
+                    type: "ask-user",
+                  },
+                  incomingMessageId: assistantMessageId,
+                  incomingMessageRole: "assistant",
+                  runTarget: FULL_AUTO,
+                  safeDb,
+                  threadId,
+                  workspaceId: null,
+                }),
+            ),
           );
+          expect(claimed).toBeNull();
 
           expect(await turns()).toEqual(waiting);
         },
