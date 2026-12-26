@@ -106,6 +106,31 @@ export const readTaskCommentAudience = async (
 };
 
 /**
+ * Whose inbox a comment may stand in: its audience and whoever it names, as of
+ * now. Read before the comment is deleted, which takes its notifications along.
+ */
+export const readTaskCommentInboxes = async (
+  tx: Transaction,
+  options: TaskCommentAudienceOptions,
+): Promise<Set<SafeId<"user">>> => {
+  const audience = await readTaskCommentAudience(tx, options);
+  // bounded: LIMITS.mentionTargetsMax caps the people one comment names.
+  const named = await tx
+    .select({ userId: commentMentions.userId })
+    .from(commentMentions)
+    .where(
+      and(
+        eq(commentMentions.commentId, options.commentId),
+        eq(commentMentions.workspaceId, options.workspaceId),
+      ),
+    );
+  return new Set([
+    ...(audience?.userIds ?? []),
+    ...named.map((person) => brandPersistedUserId(person.userId)),
+  ]);
+};
+
+/**
  * Tells them, once each: the key names the comment, so work that runs again
  * tells nobody twice.
  */
