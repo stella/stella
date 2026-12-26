@@ -194,10 +194,13 @@ export const expoInventory = (
       if (!v.is(command, step) || !step.openLink.startsWith(`${prefix}/`)) {
         continue;
       }
-      const route = step.openLink
-        .slice(prefix.length)
-        .replace(/[?#].*$/u, "")
-        .replace(/\$\{[^/}]+\}/gu, ":param");
+      const [path = ""] = step.openLink.slice(prefix.length).split(/[?#]/u, 1);
+      const route = path
+        .split("/")
+        .map((part) =>
+          part.startsWith("${") && part.endsWith("}") ? ":param" : part,
+        )
+        .join("/");
       const entries = links.get(route) ?? new Set<string>();
       entries.add(file);
       links.set(route, entries);
@@ -206,9 +209,13 @@ export const expoInventory = (
   return screens.map((screen) => {
     const route = screen
       .replace(/^apps\/mobile\/src\/app/u, "")
-      .replace(/\/\([^/]+\)/gu, "")
       .replace(/(?:\/index)?\.tsx$/u, "")
-      .replace(/\[[^/\]]+\]/gu, ":param");
+      .split("/")
+      .filter((part) => !(part.startsWith("(") && part.endsWith(")")))
+      .map((part) =>
+        part.startsWith("[") && part.endsWith("]") ? ":param" : part,
+      )
+      .join("/");
     return { screen, flows: [...(links.get(route || "/") ?? [])] };
   });
 };
