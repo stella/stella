@@ -356,6 +356,8 @@ export const useUserEventRefreshes = ({
       chatThreadLists(),
       ...sharedChatThreads(),
     ],
+    // No screen reads it yet.
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => [],
     [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<

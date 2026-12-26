@@ -265,6 +265,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       "lawHistoryKeys.import(scope ?? keyScope)": KEY_TYPE_HAS_USER,
     },
   },
+  "organization-settings/my-law-suggestions/get.ts": {
+    kind: "no-web-caller",
+    calls: ['api["organization-settings"]["my-law-suggestions"].get'],
+  },
   "organization-settings/feature-access/get.ts": {
     kind: "no-web-caller",
     calls: ['api["organization-settings"]["feature-access"].get'],

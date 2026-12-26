@@ -99,6 +99,7 @@ import { memberRoleScalingScenario } from "./member-role";
 import { memoryGetScalingScenario } from "./memory-get";
 import { mobileClientMetadataScalingScenario } from "./mobile-client-metadata";
 import { mobileUpdateScalingScenario } from "./mobile-updates";
+import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
@@ -286,6 +287,7 @@ const measuredApiScenarios = [
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
+  myLawSuggestionsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

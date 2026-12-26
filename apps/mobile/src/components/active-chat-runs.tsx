@@ -158,6 +158,8 @@ const useRunsStream = (
     [USER_EVENT_READ.CHAT_THREADS]: () => {
       changed("chats");
     },
+    // No screen reads it yet.
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => undefined,
     // The app hears of notifications through push.
     [USER_EVENT_READ.NOTIFICATIONS]: () => undefined,
     // Read by an open chat's own background count, not by this list.

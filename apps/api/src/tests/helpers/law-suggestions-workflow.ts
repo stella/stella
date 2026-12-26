@@ -7,7 +7,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
-const ownerContext = ({
+export const ownerContext = ({
   organizationId,
   userId,
   scopedDb,

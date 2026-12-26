@@ -26,6 +26,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import { announceLawComputerChanged } from "@/api/lib/agent-skills/law-member-computer-event";
 import {
   endLawRun,
   holdLawRun,
@@ -259,6 +260,7 @@ const endMemberRun = async (
   now: Date,
 ) => {
   await endLawRun(db, run);
+  announceLawComputerChanged(run.member);
   await wakeWaitingLawDrafts(db, run.member, now);
 };
 
@@ -530,6 +532,7 @@ const draftOnComputer = async (
         });
         if (started) {
           run.held = "held";
+          announceLawComputerChanged(owner);
         }
         return started;
       },
