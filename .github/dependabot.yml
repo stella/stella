@@ -1,6 +1,35 @@
 version: 2
 
 updates:
+  # Ruff and ty share a uv lock. Bootstrap uv itself with pip.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    cooldown:
+      default-days: 5
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+
+  - package-ecosystem: "pip"
+    directory: "/tools/python"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    cooldown:
+      default-days: 5
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

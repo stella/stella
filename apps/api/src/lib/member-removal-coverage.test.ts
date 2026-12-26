@@ -165,6 +165,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_removal_reconciliation_items.payload",
   "case_law_replay_audit_events.details",
   "case_law_replay_batches.gate_verdict",
+  // Public case-law object addresses and court metadata; no member identifiers.
+  "case_law_reread_items.prior_state",
   "case_law_research_answers.answer",
   "case_law_research_answers.run",
   "case_law_research_columns.content",
@@ -212,6 +214,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "desktop_runners.linked_folders",
   // Background task counts keyed by run id.
   "desktop_runners.background_tasks",
+  // When a stop of that work was asked for, keyed by run id.
+  "desktop_runners.background_stops",
   "desktop_time_entry_batches.result",
   "desktop_edit_sessions.checkpoint_scan_warnings",
   "document_citations.decision_identifier",

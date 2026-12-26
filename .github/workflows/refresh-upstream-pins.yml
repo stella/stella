@@ -146,6 +146,11 @@ jobs:
           # the real npm token to dependency lifecycle scripts.
           NPM_TOKEN: ""
 
+      - name: Install uv for holiday exports
+        if: contains(fromJSON(needs.resolve.outputs.plan).bumps.*.pin, 'holidays')
+        timeout-minutes: 3
+        run: bash scripts/retry.sh bash tools/python/install-uv.sh
+
       - name: Move the pins
         env:
           PLAN: ${{ needs.resolve.outputs.plan }}
@@ -280,6 +285,7 @@ jobs:
           base: main
           paths: |
             packages/deadlines/scripts/export-holidays.py
+            packages/deadlines/scripts/export-holidays.py.lock
             packages/deadlines/data/holidays/holidays.tsv
             packages/deadlines/data/holidays/provenance.json
             packages/deadlines/src/holidays.generated.ts

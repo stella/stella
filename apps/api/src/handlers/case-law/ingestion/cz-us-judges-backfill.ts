@@ -127,6 +127,8 @@ export type CzUsJudgesBackfillReport = {
   unreadable: number;
   /** Rows whose card the court could not serve; a later run asks again. */
   deferred: number;
+  /** Rows refused because another decision already holds the adopted id. */
+  identityConflicts: number;
   requestsSpent: number;
 };
 
@@ -370,6 +372,7 @@ export const runCzUsJudgesBackfill = async ({
     cardAbsent: 0,
     unreadable: 0,
     deferred: 0,
+    identityConflicts: 0,
     requestsSpent: 0,
   };
 

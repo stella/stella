@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { Result } from "better-result";
 
@@ -11,34 +11,57 @@ import {
 } from "@/lib/outlook-api-error";
 import type { WorkspaceSummary } from "@/types";
 
+export type WorkspacesState =
+  | { type: "loading" }
+  /** `reason`: what stella says about it, when it says anything. */
+  | { reason: string | null; type: "failed" }
+  | { type: "ready"; workspaces: WorkspaceSummary[] };
+
 type UseWorkspaces = {
-  error: string | null;
-  workspaces: WorkspaceSummary[];
+  /** Reads the matters again, after a read that failed. */
+  reload: () => void;
+  state: WorkspacesState;
 };
 
-export const useWorkspaces = (errorFallback: string): UseWorkspaces => {
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [error, setError] = useState<string | null>(null);
+export const useWorkspaces = (): UseWorkspaces => {
+  const [state, setState] = useState<WorkspacesState>({ type: "loading" });
+  const loadSequence = useRef(0);
+
+  const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    const result = await Result.tryPromise({
+      catch: (cause) => cause,
+      try: async () => await readWorkspaces(),
+    });
+    if (sequence !== loadSequence.current) {
+      return;
+    }
+    if (Result.isError(result)) {
+      const { error } = result;
+      setState({
+        reason:
+          error instanceof OutlookAPIError
+            ? outlookUserErrorMessage(error, null)
+            : null,
+        type: "failed",
+      });
+      return;
+    }
+    setState({ type: "ready", workspaces: result.value });
+  }, []);
 
   useExternalSyncEffect(() => {
-    void (async () => {
-      const result = await Result.tryPromise({
-        catch: (cause) => cause,
-        try: async () => await readWorkspaces(),
-      });
-      if (Result.isError(result)) {
-        const { error: cause } = result;
-        setError(
-          cause instanceof OutlookAPIError
-            ? outlookUserErrorMessage(cause, errorFallback)
-            : errorFallback,
-        );
-        return;
-      }
-      setWorkspaces(result.value);
-      setError(null);
-    })();
-  }, [errorFallback]);
+    void load();
+    return () => {
+      loadSequence.current += 1;
+    };
+  }, [load]);
 
-  return { error, workspaces };
+  return {
+    reload: () => {
+      setState({ type: "loading" });
+      void load();
+    },
+    state,
+  };
 };
