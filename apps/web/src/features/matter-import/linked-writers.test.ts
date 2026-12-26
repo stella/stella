@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+import { INVOICE_PREFILL_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
@@ -71,8 +71,10 @@ test("a contact link retry replays the original contact and its own matter link"
 test("draft retry sends the same invoice and manual line without issuing it", async () => {
   const draft = { body: { id: "invoice-42", totalAmount: 0 } };
   const writes = captureWrites([
+    { body: { billingMode: "hourly" } },
     draft,
     { body: {}, status: 403 },
+    { body: { billingMode: "hourly" } },
     draft,
     { body: { id: "line-17" } },
   ]);
@@ -90,16 +92,30 @@ test("draft retry sends the same invoice and manual line without issuing it", as
     },
   } as const;
   expect(
-    await rejectionOf(writeLinkedRecord(invoice, "draft-42")),
+    await rejectionOf(
+      writeLinkedRecord(
+        invoice,
+        "draft-42",
+        undefined,
+        ownerGrant(INVOICE_PREFILL_PERMISSION),
+      ),
+    ),
   ).toMatchObject({ status: 403 });
-  expect(await writeLinkedRecord(invoice, "draft-42")).toBe(draft.body.id);
-  expect(writes[0]?.body).toEqual({
+  expect(
+    await writeLinkedRecord(
+      invoice,
+      "draft-42",
+      undefined,
+      ownerGrant(INVOICE_PREFILL_PERMISSION),
+    ),
+  ).toBe(draft.body.id);
+  expect(writes[1]?.body).toEqual({
     invoiceDate: invoice.invoiceDate,
     currency: invoice.currency,
     timeEntryIds: [],
   });
-  expect(writes[1]?.url).toContain(`/invoices/${workspaceId}/invoice-42/lines`);
-  expect(writes[1]?.body).toEqual({
+  expect(writes[2]?.url).toContain(`/invoices/${workspaceId}/invoice-42/lines`);
+  expect(writes[2]?.body).toEqual({
     source: {
       type: "manual",
       quantity: "1",
@@ -109,9 +125,9 @@ test("draft retry sends the same invoice and manual line without issuing it", as
     vatRateBps: 2100,
     vatTreatment: invoice.line.vatTreatment,
   });
-  expect(writes[1]?.key).toBeTruthy();
-  expect(writes[1]?.key).not.toBe(writes[0]?.key);
-  expect(writes.slice(2)).toEqual(writes.slice(0, 2));
+  expect(writes[2]?.key).toBeTruthy();
+  expect(writes[2]?.key).not.toBe(writes[1]?.key);
+  expect(writes.slice(3)).toEqual(writes.slice(0, 3));
 });
 
 test("resuming a document retries finalize without reserving or uploading another copy", async () => {
@@ -216,8 +232,33 @@ test("resuming a draft recognizes its saved manual line", async () => {
     },
     "draft-1",
     { partialId: "invoice-1", onReserved: () => {} },
-    ownerGrant(BILLING_MATTER_READ_PERMISSION),
+    ownerGrant(INVOICE_PREFILL_PERMISSION),
   );
   expect(result).toBe("invoice-1");
   expect(calls).toHaveLength(1);
+});
+
+test("a manual fee on a flat-fee matter stops before draft creation", async () => {
+  const calls = captureWrites([{ body: { billingMode: "flat_fee" } }]);
+  const result = await writeLinkedRecord(
+    {
+      kind: "invoice",
+      workspaceId,
+      invoiceDate: "2026-03-01",
+      currency: "EUR",
+      timeEntryIds: [],
+      line: {
+        description: "Review",
+        amountMinor: 100,
+        vatRateBps: 0,
+        vatTreatment: "not_vat_payer",
+      },
+    },
+    "fee",
+    undefined,
+    ownerGrant(INVOICE_PREFILL_PERMISSION),
+  );
+  expect(result).toBeUndefined();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.url).toContain("/prefill");
 });

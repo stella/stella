@@ -51,9 +51,10 @@ export const prepareMatterSource = async <Input>(
   ) {
     return Result.err(invalidRecords());
   }
-  for (const { id, cells } of records) {
+  for (const { id: rawId, cells } of records) {
+    const id = rawId.trim();
     if (
-      !id.trim() ||
+      !id ||
       id.length > 512 ||
       ids.has(id) ||
       cells.length > headers.length

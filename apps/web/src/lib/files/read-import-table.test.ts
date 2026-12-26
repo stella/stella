@@ -95,7 +95,7 @@ test("follows workbook relationships and sparse shared string cells", async () =
       "xl/worksheets/sheet3.xml",
       `<worksheet><sheetData><row><c r="C1" t="s"><v>0</v></c></row><row r="17"><c r="C17">${
         value
-      }</c><c r="F17"/></row></sheetData></worksheet>`,
+      }</c><c r="F17"/><c r="IW17" s="1"/></row></sheetData></worksheet>`,
     );
   set("<v>42</v>");
   expect((await read()).unwrap()).toEqual([
@@ -142,4 +142,17 @@ test("distinguishes document and archive limits from a malformed selection", asy
   const csv = new File([`Name\n${"A\n".repeat(10_001)}`], "large.csv");
   const result = await readImportTable(csv);
   expect(result.isErr() && exceedsImportTableLimits(result.error)).toBe(true);
+});
+
+test("leading blank lines preserve rows and delimiter detection", async () => {
+  const data = (
+    await readImportTableWithRows(
+      new File(["\nName;Ref\nLease;007"], "leading.csv"),
+    )
+  ).unwrap();
+  expect(data).toEqual({
+    headers: ["Name", "Ref"],
+    rows: [["Lease", "007"]],
+    rowNumbers: [3],
+  });
 });

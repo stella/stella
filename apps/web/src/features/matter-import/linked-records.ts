@@ -41,7 +41,10 @@ const money = v.pipe(
 const date = v.pipe(v.string(), v.isoDate());
 const source = { id, matterId: id };
 const line = v.strictObject({
-  description: text,
+  description: v.pipe(
+    text,
+    v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
+  ),
   amountMinor: money,
   vatRateBps: v.pipe(
     v.number(),
@@ -56,7 +59,12 @@ const line = v.strictObject({
     "reverse_charge",
     "exempt",
   ]),
-  exemptionReason: v.optional(text),
+  exemptionReason: v.optional(
+    v.pipe(
+      text,
+      v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+    ),
+  ),
 });
 const item = v.variant("kind", [
   v.strictObject({
@@ -318,6 +326,7 @@ export const runLinkedRecords = async (
     const result = await Result.tryPromise(
       async () =>
         await write(step.record, step.key, {
+          signal,
           uploadId: current.uploadId,
           partialId: current.partialId,
           onPartial: (partialId) => {

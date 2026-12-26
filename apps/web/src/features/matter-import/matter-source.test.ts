@@ -160,3 +160,15 @@ test("resume reuses confirmed workspace IDs only for the same organization and f
     restoreMatterReport({ ...context, inputFingerprint: "changed" }),
   ).toBeNull();
 });
+
+test("source IDs compare the same way when linking related records", async () => {
+  const read = async (ids: string[]) =>
+    await readMatterSource(
+      new File(
+        [JSON.stringify(ids.map((id) => ({ id, name: "Lease" })))],
+        "input.json",
+      ),
+    );
+  expect((await read(["a", " a "])).isErr()).toBe(true);
+  expect((await read([" a "])).unwrap().sourceIds).toEqual(["a"]);
+});

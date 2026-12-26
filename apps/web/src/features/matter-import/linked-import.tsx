@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+import { INVOICE_PREFILL_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -22,7 +22,9 @@ import { FileInput } from "@stll/ui/file-input";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -215,7 +217,7 @@ const LinkedBody = ({
   const { id: userId, activeOrganizationId: organizationId } =
     useAuthenticatedUser();
   const client = useQueryClient();
-  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
+  const access = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
   const common = useTranslations("common");
   const t = matterImportCatalog.useTranslations();
   const [inputs, setInputs] = useState<Uploads>({
@@ -230,6 +232,12 @@ const LinkedBody = ({
   >(null);
   const [failed, setFailed] = useState<number | null>(null);
   const [reading, setReading] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const blocker = useUnsavedWork({
+    surface: "import-report",
+    guard: "confirm-navigation",
+    isDirty: running || unsaved,
+  });
   const active = useRef<AbortController | null>(null);
   useMountEffect(() => () => active.current?.abort());
 
@@ -294,7 +302,10 @@ const LinkedBody = ({
         return await submit(record);
       },
       controller.signal,
-      (entries) => setPlan({ ...plan, entries }),
+      (entries) => {
+        setPlan({ ...plan, entries });
+        setUnsaved(true);
+      },
     );
     setFailed(completed.failed);
     active.current = null;
@@ -303,11 +314,13 @@ const LinkedBody = ({
   };
   return (
     <DialogPanel className="flex flex-col gap-3">
+      <UnsavedWorkDialog blocker={blocker} risk="unfinished-work" />
       {problem && <p role="alert">{t(`linked.${problem}`)}</p>}
       {reading && <p role="status">{common("loading")}</p>}
       {!reading && plan && (
         <Plan
           plan={plan}
+          onSaved={() => setUnsaved(false)}
           running={running}
           failed={failed}
           start={() => {
@@ -330,6 +343,7 @@ const LinkedBody = ({
 };
 
 const Plan = ({
+  onSaved,
   plan,
   running,
   failed,
@@ -337,6 +351,7 @@ const Plan = ({
   stop,
 }: {
   plan: LinkedPlan;
+  onSaved: () => void;
   running: boolean;
   failed: number | null;
   start: () => void;
@@ -420,12 +435,13 @@ const Plan = ({
         )}
         <Button
           variant="outline"
-          onClick={() =>
+          onClick={() => {
             save(
               { fingerprint: plan.fingerprint, entries: plan.entries },
               "linked-results.json",
-            )
-          }
+            );
+            onSaved();
+          }}
         >
           {common("download")} · {t("linked.receipt")}
         </Button>

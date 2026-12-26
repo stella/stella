@@ -8,6 +8,7 @@ import { panic } from "better-result";
 
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -22,6 +23,10 @@ import {
   toAPIError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -92,11 +97,7 @@ export const useCreateWorkspace = ({
 
   return useIdempotentMutation({
     ...(refresh === "manual" && {
-      // The mutation captures one submission before the first attempt. Its
-      // retries must replay that key, including after a lost response.
-      retry: (attempt: number, error: unknown) =>
-        !getSignal?.()?.aborted && importRetry(attempt, error),
-      retryDelay: importRetryDelay,
+      retry: false,
       networkMode: "always" as const,
     }),
     mutationFn: resourceMutation({
@@ -107,29 +108,50 @@ export const useCreateWorkspace = ({
         vars: CreateWorkspaceVars,
         request: IdempotentRequest,
       ) => {
-        getSignal?.()?.throwIfAborted();
+        const signal = getSignal?.();
+        signal?.throwIfAborted();
         // The server mints the id; a retry under the same Idempotency-Key
         // replays the first answer instead of opening a second matter.
-        const created = unwrapApiResponse(
-          await api.workspaces.put(
-            {
-              ...(vars.clientId !== undefined && {
-                clientId: toSafeId<"contact">(vars.clientId),
-              }),
-              ...(vars.memberUserIds && vars.memberUserIds.length > 0
-                ? { memberUserIds: vars.memberUserIds }
-                : {}),
-              ...(vars.visibility === undefined
-                ? {}
-                : { visibility: vars.visibility }),
-              ...(vars.reference === undefined
-                ? {}
-                : { reference: vars.reference }),
-              name: vars.name,
-            },
-            request,
-          ),
-        );
+        const send = async () =>
+          await queryResultWithExpectedRefusal({
+            isExpectedRefusal: APIError.is,
+            run: async () =>
+              unwrapApiResponse(
+                await api.workspaces.put(
+                  {
+                    ...(vars.clientId !== undefined && {
+                      clientId: toSafeId<"contact">(vars.clientId),
+                    }),
+                    ...(vars.memberUserIds && vars.memberUserIds.length > 0
+                      ? { memberUserIds: vars.memberUserIds }
+                      : {}),
+                    ...(vars.visibility === undefined
+                      ? {}
+                      : { visibility: vars.visibility }),
+                    ...(vars.reference === undefined
+                      ? {}
+                      : { reference: vars.reference }),
+                    name: vars.name,
+                  },
+                  request,
+                ),
+              ),
+          });
+        let response = await send();
+        // Keep the original submission key through backoff. Stop immediately
+        // during a delay, but let a write in flight report its destination.
+        if (signal) {
+          for (let attempt = 0; response.isErr() && attempt < 3; attempt++) {
+            const error = response.error;
+            if (!importRetry(attempt, error)) {
+              break;
+            }
+            await sleep(importRetryDelay(attempt, error), { signal });
+            signal.throwIfAborted();
+            response = await send();
+          }
+        }
+        const created = readQueryResult(response);
 
         return { id: toSafeId<"workspace">(created.id) };
       },

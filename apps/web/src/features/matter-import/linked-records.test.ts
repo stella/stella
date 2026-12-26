@@ -38,6 +38,7 @@ test("a resumed import reuses the upload and never creates a completed task agai
     plan,
     async (record, _key, checkpoint) => {
       if (record.kind === "document") {
+        expect(checkpoint.signal).toBe(controller.signal);
         checkpoint.onReserved("grant");
         return await Promise.reject(
           new ClientOperationError({
@@ -186,4 +187,31 @@ test("correcting a pending task preserves an earlier document and protects its c
       })
     ).isErr(),
   ).toBe(true);
+});
+
+test("invoice text limits apply before the plan can create any draft", async () => {
+  const line = {
+    description: "Review",
+    amountMinor: 100,
+    vatRateBps: 0,
+    vatTreatment: "not_vat_payer",
+  };
+  for (const extra of [
+    { description: "x".repeat(10_001) },
+    { exemptionReason: "x".repeat(501) },
+  ]) {
+    const manifest = [
+      {
+        id: "invoice",
+        kind: "invoice",
+        matterId: "source",
+        invoiceDate: "2026-03-01",
+        currency: "EUR",
+        line: { ...line, ...extra },
+      },
+    ];
+    expect((await planLinkedRecords({ ...input, manifest })).isErr()).toBe(
+      true,
+    );
+  }
 });

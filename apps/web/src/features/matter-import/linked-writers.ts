@@ -12,7 +12,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { withActiveUpload } from "@/lib/files/active-uploads";
 import { deriveIdempotentRequest } from "@/lib/idempotency/idempotent-subrequest";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   finalizeFileEntity,
@@ -86,6 +86,7 @@ export type LinkedRecord =
   | DocumentRecord;
 
 export type UploadCheckpoint = {
+  signal?: AbortSignal;
   uploadId?: string | undefined;
   partialId?: string | undefined;
   onPartial?: (id: string) => void;
@@ -96,7 +97,7 @@ const createDraft = async (
   record: InvoiceRecord,
   request: IdempotentRequest,
   checkpoint?: UploadCheckpoint,
-  grant?: BillingReadGrant,
+  grant?: InvoicePrefillGrant,
 ) => {
   const invoices = api.invoices({
     workspaceId: toSafeId<"workspace">(record.workspaceId),
@@ -112,6 +113,18 @@ const createDraft = async (
     timeEntryIds,
     expectedTotalAmount,
   } = record;
+  if (line && !checkpoint?.partialId) {
+    if (!grant) {
+      return undefined;
+    }
+    const prefill = unwrapApiResponse(
+      await invoices.prefill.get({ grant, query: {} }),
+    );
+    if (prefill.billingMode === "flat_fee") {
+      return undefined;
+    }
+    checkpoint?.signal?.throwIfAborted();
+  }
   const draft = checkpoint?.partialId
     ? { id: toSafeId<"invoice">(checkpoint.partialId) }
     : unwrapApiResponse(
@@ -198,15 +211,16 @@ const uploadDocument = async (
   checkpoint: UploadCheckpoint,
 ) =>
   withActiveUpload(async () => {
-    const signal = new AbortController().signal;
+    const signal = checkpoint.signal ?? new AbortController().signal;
+    signal.throwIfAborted();
     let uploadId = checkpoint.uploadId;
     if (uploadId === undefined) {
       const properties = api.properties({
         workspaceId: toSafeId<"workspace">(workspaceId),
       });
-      const existing = unwrapApiResponse(await properties.get()).find(
-        (property) => property.content.type === "file",
-      );
+      const existing = unwrapApiResponse(
+        await properties.get({ fetch: { signal } }),
+      ).find((property) => property.content.type === "file");
       const createColumn = async (replay: IdempotentRequest) =>
         unwrapApiResponse(
           await invokeCapability("properties.create", async (capability) =>
@@ -222,6 +236,7 @@ const uploadDocument = async (
             ),
           ),
         );
+      signal.throwIfAborted();
       const propertyId =
         existing?.id ??
         (
@@ -249,7 +264,7 @@ export const writeLinkedRecord = async (
   record: LinkedRecord,
   idempotencyKey: string,
   checkpoint?: UploadCheckpoint,
-  grant?: BillingReadGrant,
+  grant?: InvoicePrefillGrant,
 ): Promise<string | undefined> =>
   await submitRecord(
     record,
@@ -261,7 +276,7 @@ const submitRecord = async (
   record: LinkedRecord,
   request: IdempotentRequest,
   checkpoint?: UploadCheckpoint,
-  grant?: BillingReadGrant,
+  grant?: InvoicePrefillGrant,
 ) => {
   switch (record.kind) {
     case "contact": {

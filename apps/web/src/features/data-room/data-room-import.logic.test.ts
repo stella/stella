@@ -62,7 +62,7 @@ describe("data room import", () => {
         ["8", "Room/HR/Terms.pdf"],
       ]),
     ).toEqual({
-      matched: 3,
+      matched: 5,
       total: 8,
       repeated: ["7 · Room/HR/Terms.pdf", "8 · Room/HR/Terms.pdf"],
       unlisted: [],

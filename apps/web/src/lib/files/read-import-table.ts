@@ -42,7 +42,7 @@ const readDelimited = (text: string, tsv: boolean) => {
   // Count separators only in the first logical record, outside quoted cells.
   const counts = new Map<string, number>();
   let quoted = false;
-  for (const ch of text) {
+  for (const ch of text.trimStart()) {
     if (ch === '"') {
       quoted = !quoted;
     }
@@ -207,14 +207,21 @@ const worksheetRecords = (data: XmlElement, strings: string[]) => {
     }
     previous = number;
     const values: string[] = [];
+    let beyondLimit = false;
     for (const cell of children(row, "c")) {
-      const issue = alignCell(values, cell);
-      if (issue) {
-        return issue;
-      }
       const value = cellValue(cell, strings);
       if (ClientOperationError.is(value)) {
         return value;
+      }
+      // A styled blank may be thousands of columns past the actual table.
+      // Keep that position out of memory and reject any later data on the row.
+      const issue = beyondLimit ? oversized() : alignCell(values, cell);
+      if (issue) {
+        if (issue.action === "import-table-limit" && !value.trim()) {
+          beyondLimit = true;
+          continue;
+        }
+        return issue;
       }
       // A single shared string can be referenced by many cells.
       remaining -= value.length;

@@ -79,7 +79,7 @@ export const checkRoomIndex = (tree: DroppedFileTree, rows: string[][]) => {
   }
   return {
     total,
-    matched: tree.files.length - unlisted.size,
+    matched: total - unchecked.length,
     unchecked,
     repeated,
     unlisted: [...unlisted],

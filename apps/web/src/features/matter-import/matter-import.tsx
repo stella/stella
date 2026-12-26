@@ -35,6 +35,8 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
@@ -107,6 +109,12 @@ const ImportDialog = ({
 
   const { running, results, start } = batch;
   const { sheet, ready, reading, error } = review;
+  const [saved, setSaved] = useState(false);
+  const blocker = useUnsavedWork({
+    surface: "import-report",
+    guard: "confirm-navigation",
+    isDirty: running || (!saved && results !== null),
+  });
   return (
     <Dialog
       open
@@ -117,6 +125,7 @@ const ImportDialog = ({
       }}
     >
       <DialogPopup className="max-w-3xl" showCloseButton={!running}>
+        <UnsavedWorkDialog blocker={blocker} risk="unfinished-work" />
         <DialogHeader>
           <DialogTitle>{t("matterImport.trigger")}</DialogTitle>
           {!results && (
@@ -152,6 +161,7 @@ const ImportDialog = ({
                     }),
                     "matter-import-results.json",
                   );
+                  setSaved(true);
                 }}
               >
                 {common("download")} <bdi>JSON</bdi>
