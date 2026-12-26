@@ -12,6 +12,13 @@ import { withTimeout } from "@/api/lib/with-timeout";
 export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification-emails";
 const NOTIFICATION_EMAIL_JOB_NAME = "send";
 
+/**
+ * How long an email waits for its notification to be read in the app. The
+ * wait is the job's own, kept in the queue, so a restart neither loses nor
+ * restarts it.
+ */
+export const NOTIFICATION_EMAIL_DELAY_MS = 2 * 60 * 1000;
+
 /** Jobs per `addBulk`. */
 const ENQUEUE_BATCH_SIZE = 100;
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
@@ -25,8 +32,8 @@ export type NotificationEmailJobData = { notificationId: string };
 
 /**
  * Retries back off from thirty seconds; five attempts span about fifteen
- * minutes. Finished jobs are kept for a day, which is what makes a second
- * enqueue of the same notification a no-op.
+ * minutes. Finished jobs are kept for a day, so a second enqueue of the same
+ * notification is a no-op; the claim on its row stops one after that.
  */
 const NOTIFICATION_EMAIL_JOB_ATTEMPTS = 5;
 
@@ -67,7 +74,10 @@ export const enqueueNotificationEmails = async (
           batch.map((notificationId) => ({
             name: NOTIFICATION_EMAIL_JOB_NAME,
             data: { notificationId },
-            opts: { jobId: notificationEmailJobId(notificationId) },
+            opts: {
+              delay: NOTIFICATION_EMAIL_DELAY_MS,
+              jobId: notificationEmailJobId(notificationId),
+            },
           })),
         ),
       {

@@ -15,6 +15,7 @@ import { NOTIFICATION_DETAIL_FIELD } from "@stll/transactional/push/notification
 
 import { user } from "@/api/db/auth-schema";
 import {
+  comments,
   entities,
   entityVersions,
   fields,
@@ -29,6 +30,7 @@ import { readUnreadCountInTx } from "@/api/handlers/notifications/read-model";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
+import { AwsRequestError } from "@/api/lib/aws/sigv4";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -184,7 +186,10 @@ afterAll(async () => {
 
 const ACCEPTED: EmailSendOutcome = { type: "accepted_untracked" };
 
-const delivery = (outcome: EmailSendOutcome = ACCEPTED) =>
+/** The send of one test's mail service, in place of an accepted message. */
+type Send = () => Promise<EmailSendOutcome>;
+
+const delivery = (send: Send = async () => await Promise.resolve(ACCEPTED)) =>
   createNotificationEmailDeps(asTestRaw<WorkerDatabase>(testDb), {
     // The application role, so the recipient's row security decides what
     // the email may name.
@@ -195,7 +200,7 @@ const delivery = (outcome: EmailSendOutcome = ACCEPTED) =>
     now: () => now,
     sendEmail: async (email) => {
       sent.push(email);
-      return outcome;
+      return await send();
     },
   });
 
@@ -404,12 +409,12 @@ const assign = async ({
 
 const deliver = async (
   notificationIds: readonly SafeId<"notification">[],
-  outcome?: EmailSendOutcome,
+  send?: Send,
 ) =>
   await Promise.all(
     notificationIds.map(
       async (notificationId) =>
-        await deliverNotificationEmail({ notificationId }, delivery(outcome)),
+        await deliverNotificationEmail({ notificationId }, delivery(send)),
     ),
   );
 
@@ -734,9 +739,12 @@ describe("notification channels", () => {
     await resetPreferences();
     sent.length = 0;
     const routed = await assign({ actor: ids.userA1, assignee: ids.userA2 });
-    expect(await deliver(routed.email, { type: "skipped" })).toEqual([
-      { status: "skipped", reason: "suppressed" },
-    ]);
+    expect(
+      await deliver(
+        routed.email,
+        async () => await Promise.resolve({ type: "skipped" }),
+      ),
+    ).toEqual([{ status: "skipped", reason: "suppressed" }]);
     expect(sent).toHaveLength(1);
   });
 
@@ -752,6 +760,194 @@ describe("notification channels", () => {
       { status: "skipped", reason: "not_unread" },
     ]);
     expect(sent).toEqual([]);
+  });
+});
+
+/** One task userA2 can open, with a comment by userA1 that mentions them. */
+const mentionInComment = async () => {
+  const taskId = await newTask();
+  const commentId = createSafeId<"comment">();
+  await testDb.insert(comments).values({
+    id: commentId,
+    workspaceId: ids.wsA2,
+    entityId: taskId,
+    body: "Please check, @Bob",
+    authorId: ids.userA1,
+  });
+  const pings = await testDb.transaction(
+    async (raw) =>
+      await createNotificationsInTransaction(
+        [
+          {
+            kind: NOTIFICATION_KIND.MENTION,
+            metadata: { actorName: "Radek Hovorka" },
+            userId: ids.userA2,
+            organizationId: ids.orgA,
+            idempotencyKey: `mention:${commentId}`,
+            entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+            entityId: taskId,
+            workspaceId: ids.wsA2,
+            commentId,
+          },
+        ],
+        testTransaction(raw),
+      ),
+  );
+  const email = pings.flatMap(
+    ({ emailNotificationIds }) => emailNotificationIds,
+  );
+  filed.push(...email);
+  expect(email).toHaveLength(1);
+  return { commentId, email, taskId };
+};
+
+const claimedAtOf = async (notificationId: SafeId<"notification">) => {
+  const [row] = await testDb
+    .select({ claimedAt: notifications.emailClaimedAt })
+    .from(notifications)
+    .where(eq(notifications.id, notificationId));
+  return row?.claimedAt;
+};
+
+describe("an email that waited", () => {
+  test("a mention whose comment still stands is emailed, one deleted meanwhile is not", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const standing = await mentionInComment();
+    const deleted = await mentionInComment();
+    await testDb.delete(comments).where(eq(comments.id, deleted.commentId));
+    expect(await deliver([...standing.email, ...deleted.email])).toEqual([
+      { status: "sent", outcome: ACCEPTED },
+      { status: "skipped", reason: "not_found" },
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a task deleted meanwhile sends nothing", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email, taskId } = await mentionInComment();
+    // The comment goes with its task; an assignment has none to go with.
+    const assigned = await assign({ actor: ids.userA1, assignee: ids.userA2 });
+    await testDb.delete(entities).where(inArray(entities.id, tasks));
+    expect(await deliver([...email, ...assigned.email])).toEqual([
+      { status: "skipped", reason: "not_found" },
+      { status: "skipped", reason: "not_unread" },
+    ]);
+    expect(tasks).toContain(taskId);
+    expect(sent).toEqual([]);
+  });
+
+  test("a matter lost between the last look and the send sends nothing", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email } = await mentionInComment();
+    const deps = delivery();
+    try {
+      const results = await Promise.all(
+        email.map(
+          async (notificationId) =>
+            await deliverNotificationEmail(
+              { notificationId },
+              {
+                ...deps,
+                readAccount: async (userId) => {
+                  await testDb
+                    .delete(workspaceMembers)
+                    .where(eq(workspaceMembers.id, ids.memberA2wsA2));
+                  return await deps.readAccount(userId);
+                },
+              },
+            ),
+        ),
+      );
+      expect(results).toEqual([{ status: "skipped", reason: "not_claimed" }]);
+      expect(sent).toEqual([]);
+    } finally {
+      await testDb
+        .insert(workspaceMembers)
+        .values({
+          id: ids.memberA2wsA2,
+          workspaceId: ids.wsA2,
+          userId: ids.userA2,
+        })
+        .onConflictDoNothing();
+    }
+  });
+
+  test("two workers holding the same notification send one email", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email } = await mentionInComment();
+    // Both have read and decided before either may claim.
+    const ready = Promise.withResolvers<undefined>();
+    let waiting = 0;
+    const racing = () => {
+      const deps = delivery();
+      return {
+        ...deps,
+        claim: async (...claim: Parameters<typeof deps.claim>) => {
+          waiting += 1;
+          if (waiting === 2) {
+            ready.resolve(undefined);
+          }
+          await ready.promise;
+          return await deps.claim(...claim);
+        },
+      };
+    };
+    const [notificationId = panicNoEmail()] = email;
+    const results = await Promise.all([
+      deliverNotificationEmail({ notificationId }, racing()),
+      deliverNotificationEmail({ notificationId }, racing()),
+    ]);
+    expect(results.map(({ status }) => status).toSorted()).toEqual([
+      "sent",
+      "skipped",
+    ]);
+    expect(sent).toHaveLength(1);
+    // The job again, once its record left the queue.
+    expect(await deliver(email)).toEqual([
+      { status: "skipped", reason: "not_claimed" },
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a connection lost while sending is not tried again: the message may have gone", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email } = await mentionInComment();
+    const lost = new AwsRequestError({
+      reason: "transport",
+      message: "The connection was lost",
+    });
+    expect(
+      await deliver(email, async () => await Promise.reject(lost)),
+    ).toEqual([{ status: "uncertain", error: lost }]);
+    expect(await deliver(email)).toEqual([
+      { status: "skipped", reason: "not_claimed" },
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a message the service turned away is tried again and sent", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { email } = await mentionInComment();
+    const [notificationId = panicNoEmail()] = email;
+    const throttled = new AwsRequestError({
+      reason: "http-error",
+      status: 429,
+      message: "Too many requests",
+    });
+    expect(
+      await deliver(email, async () => await Promise.reject(throttled)),
+    ).toEqual([{ status: "refused", error: throttled }]);
+    expect(await claimedAtOf(notificationId)).toBeNull();
+    expect((await deliver(email)).map(({ status }) => status)).toEqual([
+      "sent",
+    ]);
+    expect(await claimedAtOf(notificationId)).toEqual(new Date(now));
   });
 });
 

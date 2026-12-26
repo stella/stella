@@ -52,6 +52,7 @@ import { isEmailTransportConfigComplete } from "./config";
 import { formatTransactionalEmailFrom, resolveSecurityEmailFrom } from "./from";
 import { createSESTransport, SES_REQUEST_TIMEOUT_MS } from "./ses";
 import { createSMTPTransport, SMTP_SEND_MAX_MS } from "./smtp";
+import { EMAIL_DELIVERY } from "./transport";
 import type { EmailTransport, InlineImage } from "./transport";
 
 export const isTransactionalEmailConfigured = () =>
@@ -536,7 +537,7 @@ type SendNotificationEmailOptions = NotificationEmailProps & {
   oneClickUnsubscribeUrl: string;
 };
 
-/** One notification by email, with one-click unsubscribe headers. */
+/** One notification by email, at most once, with one-click unsubscribe headers. */
 export const sendNotificationEmail = async ({
   to,
   oneClickUnsubscribeUrl,
@@ -547,4 +548,5 @@ export const sendNotificationEmail = async ({
     to,
     ...renderNotificationEmail(props),
     listUnsubscribeUrl: oneClickUnsubscribeUrl,
+    delivery: EMAIL_DELIVERY.AT_MOST_ONCE,
   });
