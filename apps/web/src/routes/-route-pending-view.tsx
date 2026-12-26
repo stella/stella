@@ -4,6 +4,7 @@ import { Navigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
+import { InPlaceOfPage } from "@/components/page-main";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import { isFramePendingView } from "@/routes/-pending-view.logic";
@@ -237,9 +238,17 @@ export function LeafPendingView({
 }): ReactElement {
   const view = useLeafPendingView();
   if (view === undefined) {
-    return fallback ?? <DefaultPendingComponent />;
+    return (
+      <InPlaceOfPage state="loading">
+        {fallback ?? <DefaultPendingComponent />}
+      </InPlaceOfPage>
+    );
   }
-  return <PendingViewOf view={view} />;
+  return (
+    <InPlaceOfPage state="loading">
+      <PendingViewOf view={view} />
+    </InPlaceOfPage>
+  );
 }
 
 /** Renders a route's pending view: a component the route declared, not one

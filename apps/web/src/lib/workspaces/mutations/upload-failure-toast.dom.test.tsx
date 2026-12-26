@@ -40,6 +40,7 @@ test("permanent rejections show each safe reason without a Retry action", async 
     ["archive.zip", 413],
     ["duplicate.pdf", 409],
     ["private.pdf", 403],
+    ["sealed.pdf", 403],
   ].map(([name, status]) => ({
     file: new File(["x"], String(name)),
     error: toAPIError({
@@ -79,11 +80,12 @@ test("permanent rejections show each safe reason without a Retry action", async 
   expect(view.queryByText(/Private server detail/u)).toBeNull();
 
   await act(async () => {
-    fireEvent.click(view.getByText("and 1 more"));
+    fireEvent.click(view.getByText("and 2 more"));
   });
   expect(view.getByText("private.pdf").parentElement?.textContent).toContain(
     "permission",
   );
+  expect(view.getByText("sealed.pdf")).toBeDefined();
 });
 
 test("a mixed upload batch explains an empty file without presigning or retrying it", async () => {

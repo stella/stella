@@ -20,7 +20,7 @@ export const AgentClaimShell = ({
   form: ReactNode;
   organization: ReactNode;
 }) => (
-  <div className="flex min-h-dvh flex-1 items-center justify-center">
+  <main className="flex min-h-dvh flex-1 items-center justify-center">
     <Frame className="w-full max-w-sm">
       <FrameHeader>
         <FrameTitle>
@@ -41,7 +41,7 @@ export const AgentClaimShell = ({
         {form}
       </FramePanel>
     </Frame>
-  </div>
+  </main>
 );
 
 export const AgentClaimDetail = ({
