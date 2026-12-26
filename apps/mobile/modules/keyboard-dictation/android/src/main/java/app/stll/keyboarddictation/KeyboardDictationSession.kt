@@ -17,6 +17,8 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.log10
 
+// Each default is named by its property.
+@Suppress("MagicNumber")
 data class ChunkRules(
   val minimumMs: Long = 10_000L,
   val maximumMs: Long = 60_000L,
@@ -59,7 +61,10 @@ interface KeyboardDeliveryListener {
 /**
  * Shared in-process dictation session used by both `KeyboardDictationModule`
  * (React Native JS host) and `StellaInputMethodService` (Android IME).
+ *
+ * The app and the keyboard share this one session, so its functions share its lock.
  */
+@Suppress("TooManyFunctions")
 object KeyboardDictationSession {
   private const val PREFS_NAME = "stella_keyboard_dictation"
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
@@ -108,6 +113,8 @@ object KeyboardDictationSession {
   private var recorder: MediaRecorder? = null
   private var currentFile: File? = null
 
+  // The decibel formula and the full scale of a 16-bit sample.
+  @Suppress("MagicNumber")
   private val tickRunnable =
     object : Runnable {
       override fun run() {
@@ -154,6 +161,8 @@ object KeyboardDictationSession {
       }
     }
 
+  // ktlint keeps an expression body of this length on one line.
+  @Suppress("MaxLineLength")
   private fun prefs(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
   @Synchronized
@@ -314,6 +323,8 @@ object KeyboardDictationSession {
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
 
+  // The number is the milliseconds in a second.
+  @Suppress("MagicNumber")
   @Synchronized
   fun start(
     context: Context,
@@ -358,6 +369,8 @@ object KeyboardDictationSession {
     return if (startCapture(jobId, language, modelId)) jobId else null
   }
 
+  // Each early return refuses a capture that cannot start.
+  @Suppress("ReturnCount")
   @Synchronized
   fun startCapture(
     jobId: String,
@@ -463,6 +476,8 @@ object KeyboardDictationSession {
     return taken
   }
 
+  // Each branch adds one optional field.
+  @Suppress("CyclomaticComplexMethod")
   @Synchronized
   fun status(context: Context?): Map<String, Any> {
     val ctx = context?.applicationContext ?: appContext
@@ -493,6 +508,8 @@ object KeyboardDictationSession {
     }
   }
 
+  // The sampling rate and bit rate sit in the setters that name them.
+  @Suppress("MagicNumber")
   private fun beginRecorderLocked(context: Context): Boolean {
     val dir = File(context.cacheDir, "keyboard-dictation")
     if (!dir.exists()) dir.mkdirs()

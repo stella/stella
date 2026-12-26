@@ -15,6 +15,8 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class DocumentFilesModule : Module() {
+  // Timeouts, with their units beside them.
+  @Suppress("MagicNumber")
   private val client =
     OkHttpClient
       .Builder()
@@ -26,6 +28,8 @@ class DocumentFilesModule : Module() {
   private val opened = mutableMapOf<String, RandomAccessFile>()
   private var destroyed = false
 
+  // One definition block declares every function of the module. The numbers are HTTP 200 and byte sizes.
+  @Suppress("LongMethod", "MagicNumber")
   override fun definition() =
     ModuleDefinition {
       Name("DocumentFiles")
@@ -62,7 +66,12 @@ class DocumentFilesModule : Module() {
             pending = null
           }
           promise.resolve(mapOf("uri" to token, "size" to size))
-        } catch (error: Exception) {
+        } catch (
+          // Any failure must settle the promise, or JavaScript waits forever.
+          @Suppress("TooGenericExceptionCaught") error: Exception,
+        ) {
+          // UnknownHostException and ConnectException share the one rejection below.
+          @Suppress("InstanceOfCheckForException")
           val offline = error is UnknownHostException || error is ConnectException
           val code = if (offline) "ERR_DOCUMENT_OFFLINE" else "ERR_DOCUMENT_DOWNLOAD"
           promise.reject(code, "The document could not be downloaded.", null)

@@ -99,6 +99,8 @@ class DevicePrivacyModule : Module() {
     }
   }
 
+  // Each early return is a device service that is missing.
+  @Suppress("ReturnCount")
   private fun canAuthenticateDevice(): Boolean {
     val context = appContext.reactContext ?: return false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

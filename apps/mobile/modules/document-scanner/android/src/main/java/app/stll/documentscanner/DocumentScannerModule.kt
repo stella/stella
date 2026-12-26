@@ -23,6 +23,8 @@ class DocumentScannerModule : Module() {
   private var pendingPromise: Promise? = null
   private var pendingOutputFile: File? = null
 
+  // One definition block declares every function of the module.
+  @Suppress("CyclomaticComplexMethod", "LongMethod")
   override fun definition() =
     ModuleDefinition {
       Name("DocumentScanner")
@@ -72,7 +74,10 @@ class DocumentScannerModule : Module() {
         pendingOutputFile = outputFile
         try {
           activity.startActivityForResult(intent, CAPTURE_PHOTO_REQUEST_CODE)
-        } catch (cause: Exception) {
+        } catch (
+          // Any failure must settle the promise, or JavaScript waits forever.
+          @Suppress("TooGenericExceptionCaught") cause: Exception,
+        ) {
           pendingPromise = null
           pendingOutputFile = null
           outputFile.delete()
@@ -88,7 +93,13 @@ class DocumentScannerModule : Module() {
         val outputFile = pendingOutputFile
         pendingPromise = null
         pendingOutputFile = null
-        if (payload.resultCode != Activity.RESULT_OK || outputFile == null || !outputFile.exists() || outputFile.length() == 0L) {
+        // The condition lists the ways a capture has no photo.
+        @Suppress("ComplexCondition")
+        if (payload.resultCode != Activity.RESULT_OK ||
+          outputFile == null ||
+          !outputFile.exists() ||
+          outputFile.length() == 0L
+        ) {
           outputFile?.delete()
           promise.resolve(null)
           return@OnActivityResult
@@ -108,6 +119,8 @@ class DocumentScannerModule : Module() {
       }
     }
 
+  // Each early return is a folder that cannot be used.
+  @Suppress("ReturnCount")
   private fun reviewFolder(review: String): File? {
     val cache = appContext.reactContext?.cacheDir ?: return null
     val safe = review.replace(Regex("[^a-zA-Z0-9_-]"), "")

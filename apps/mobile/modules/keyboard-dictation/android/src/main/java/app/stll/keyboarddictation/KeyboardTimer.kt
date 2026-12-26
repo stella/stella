@@ -74,6 +74,8 @@ object KeyboardTimer {
     return link
   }
 
+  // Milliseconds to claim a tap and to answer it.
+  @Suppress("MagicNumber")
   @Synchronized
   fun start(
     expected: Control,
@@ -94,6 +96,8 @@ object KeyboardTimer {
     notify()
   }
 
+  // Each early return means that no request can be taken.
+  @Suppress("ReturnCount")
   @Synchronized
   fun take(): String? {
     val pending = request ?: return null
@@ -115,6 +119,8 @@ object KeyboardTimer {
     deliver(pending, if (pending.taken) Result.CHECK_TIMERS else Result.DISCONNECTED)
   }
 
+  // Each early return refuses a stale or incomplete answer.
+  @Suppress("ReturnCount")
   @Synchronized
   fun finish(
     id: String,

@@ -29,6 +29,8 @@ class DictationMeterModule : Module() {
     }
 }
 
+// The numbers are the proportions and timing of the drawing.
+@Suppress("MagicNumber")
 class DictationMeterView(
   context: Context,
   appContext: AppContext,
@@ -70,6 +72,8 @@ class DictationMeterView(
       Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
 
+  // One frame is drawn in one pass.
+  @Suppress("CyclomaticComplexMethod")
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     if (width == 0 || height == 0) return

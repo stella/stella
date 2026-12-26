@@ -9,6 +9,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 
+// Each default is named by its property.
+@Suppress("MagicNumber")
 class ChunkRulesRecord : Record {
   @Field var minimumMs: Double = 10_000.0
 
@@ -37,6 +39,8 @@ class KeyboardDictationModule : Module() {
   private val status: () -> Unit = { sendEvent("onStatus", emptyMap<String, Any>()) }
   private val timer: () -> Unit = { sendEvent("onTimerRequest", emptyMap<String, Any>()) }
 
+  // One definition block declares every function of the module.
+  @Suppress("CyclomaticComplexMethod", "LongMethod")
   override fun definition() =
     ModuleDefinition {
       Name("KeyboardDictation")

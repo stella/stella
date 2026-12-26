@@ -33,6 +33,8 @@ internal object KeyboardPins {
   @Volatile private var lease: Lease? = null
   var onChange: (() -> Unit)? = null
 
+  // Early returns refuse malformed input. The sealed format fixes the sizes.
+  @Suppress("MagicNumber", "ReturnCount")
   fun open(
     code: String,
     ciphertext: String,
@@ -62,6 +64,8 @@ internal object KeyboardPins {
     return manager.isDeviceSecure && !manager.isDeviceLocked
   }
 
+  // Each early return means that no lease is valid.
+  @Suppress("ReturnCount")
   fun active(context: Context): Lease? {
     val current = lease ?: return null
     if (SystemClock.elapsedRealtime() >= current.expiresAt || !unlocked(context)) {
@@ -86,7 +90,11 @@ internal object KeyboardPins {
   }
 
   // The IME shares the app process. A process restart always discards the grant.
-  @Synchronized fun offer(
+  // No grant to store returns early as a success, because the old one is cleared.
+  // The other early returns refuse a grant that breaks the limits written beside them.
+  @Suppress("MagicNumber", "ReturnCount")
+  @Synchronized
+  fun offer(
     context: Context?,
     json: String?,
   ): Boolean {

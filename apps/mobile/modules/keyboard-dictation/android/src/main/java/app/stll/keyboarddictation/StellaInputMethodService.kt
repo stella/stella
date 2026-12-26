@@ -36,7 +36,10 @@ import kotlin.math.abs
  * Records directly in-process via `KeyboardDictationSession` and streams chunks
  * to the shared React Native `KeyboardDictationHost` transcription & cleanup
  * pipeline, committing the resulting text into the active input connection.
+ *
+ * The service owns the whole keyboard view, so its functions and size exceed the defaults.
  */
+@Suppress("LargeClass", "TooManyFunctions")
 class StellaInputMethodService :
   InputMethodService(),
   KeyboardDeliveryListener {
@@ -100,6 +103,8 @@ class StellaInputMethodService :
   private var lastInsertedText: String? = null
   private var lastInsertedSessionId: Long? = null
 
+  // Ten minutes in milliseconds.
+  @Suppress("MagicNumber")
   private val pasteTtlMs = 10 * 60 * 1000L
 
   override fun onCreate() {
@@ -147,6 +152,8 @@ class StellaInputMethodService :
     super.onFinishInputView(finishingInput)
   }
 
+  // Builds the keyboard view from top to bottom. The numbers are view and text sizes.
+  @Suppress("CyclomaticComplexMethod", "LongMethod", "MagicNumber")
   override fun onCreateInputView(): View {
     val isDark =
       (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -302,6 +309,8 @@ class StellaInputMethodService :
     super.onWindowHidden()
   }
 
+  // Each early return is an editor that takes no plain text.
+  @Suppress("ReturnCount")
   private fun isPlainTextEditor(): Boolean {
     val editor = currentInputEditorInfo ?: return false
     if (editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
@@ -326,6 +335,8 @@ class StellaInputMethodService :
     keyRowsContainer?.visibility = View.VISIBLE
   }
 
+  // The numbers are padding and row height.
+  @Suppress("MagicNumber")
   private fun showPins(
     bg: Int,
     fg: Int,
@@ -361,6 +372,8 @@ class StellaInputMethodService :
     list.visibility = View.VISIBLE
   }
 
+  // Builds the key rows from top to bottom. The numbers are key widths relative to a letter key.
+  @Suppress("CyclomaticComplexMethod", "LongMethod", "MagicNumber")
   private fun rebuildKeyRows() {
     val container = keyRowsContainer ?: return
     container.removeAllViews()
@@ -446,6 +459,8 @@ class StellaInputMethodService :
     container.addView(bottom)
   }
 
+  // The numbers are the row height and the gap below it.
+  @Suppress("MagicNumber")
   private fun keyRow(last: Boolean = false) =
     LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -458,6 +473,8 @@ class StellaInputMethodService :
           ).apply { if (!last) bottomMargin = dp(5) }
     }
 
+  // The number is the gap between keys.
+  @Suppress("MagicNumber")
   private fun LinearLayout.addKey(
     button: Button,
     weight: Float = 1f,
@@ -513,6 +530,8 @@ class StellaInputMethodService :
     RING("˚", "au", '\u030A'),
     ;
 
+    // Each early return is a letter without this accent.
+    @Suppress("ReturnCount")
     fun replacement(
       letter: Char,
       slovak: Boolean,
@@ -722,6 +741,8 @@ class StellaInputMethodService :
     }
   }
 
+  // Each branch updates one control.
+  @Suppress("CyclomaticComplexMethod")
   private fun refreshControls() {
     refreshTimer()
     timerButton?.visibility = if (currentPhase == "ready") View.VISIBLE else View.GONE
@@ -792,8 +813,13 @@ class StellaInputMethodService :
     refreshControls()
   }
 
+  // Each early return means that there is nothing to delete.
+  @Suppress("ReturnCount")
   private fun deleteWordBeforeCursor() {
     val ic = currentInputConnection ?: return
+
+    // How many characters before the cursor are searched for the word.
+    @Suppress("MagicNumber")
     val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: return
     if (before.isEmpty()) return
     var i = before.length
@@ -807,6 +833,8 @@ class StellaInputMethodService :
     ic.deleteSurroundingText(deleteCount, 0)
   }
 
+  // The numbers are how far a finger moves to start a drag and to move the cursor by one step.
+  @Suppress("MagicNumber")
   private fun makeSpacebarButton(
     bg: Int,
     fg: Int,
@@ -885,6 +913,9 @@ class StellaInputMethodService :
       }
     // A whole address is a single whitespace-delimited word.
     if (field != FieldKind.TEXT || !isPlainTextEditor()) return button
+
+    // How far a swipe goes before it deletes a word.
+    @Suppress("MagicNumber")
     val swipeWordThreshold = dp(28).toFloat()
     var downX = 0f
     button.setOnTouchListener { v, event ->
@@ -924,6 +955,8 @@ class StellaInputMethodService :
     return button
   }
 
+  // A table of duration and amplitude by strength and kind. Early returns mean no vibration.
+  @Suppress("CyclomaticComplexMethod", "MagicNumber", "ReturnCount")
   private fun performHaptic(kind: HapticKind) {
     // True non-haptic mode: never touch Vibrator when haptics are off.
     val strength = KeyboardDictationSession.getHaptics(this)
@@ -992,6 +1025,8 @@ class StellaInputMethodService :
     statusLabel?.visibility = View.VISIBLE
   }
 
+  // The numbers are the text size and the side padding.
+  @Suppress("MagicNumber")
   private fun makeBarButton(
     label: String,
     bg: Int,
@@ -1012,6 +1047,8 @@ class StellaInputMethodService :
       setOnClickListener { onClick() }
     }
 
+  // The numbers are the text size and the corner radius.
+  @Suppress("MagicNumber")
   private fun makeKeyButton(
     label: String,
     bg: Int,
@@ -1041,6 +1078,9 @@ class StellaInputMethodService :
         setColor(color)
         cornerRadius = dp(radius).toFloat()
       }
+
+    // Half luminance separates dark keys from light ones.
+    @Suppress("MagicNumber")
     val pressed = if (Color.luminance(bg) < 0.5f) "#626269" else "#B9BEC6"
     return StateListDrawable().apply {
       addState(intArrayOf(android.R.attr.state_pressed), fill(Color.parseColor(pressed)))
@@ -1048,6 +1088,8 @@ class StellaInputMethodService :
     }
   }
 
+  // The number is the corner radius.
+  @Suppress("MagicNumber")
   private fun stylePill(
     button: Button?,
     bg: Int,
