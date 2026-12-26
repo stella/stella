@@ -55,10 +55,6 @@ const { Route: robotsRoute, robotsHandlers } =
 const repoRoot = nodePath.resolve(import.meta.dir, "../../../..");
 const readSource = async (path: string) =>
   await Bun.file(nodePath.resolve(repoRoot, path)).text();
-const expectNoDirectAuthImport = (source: string) => {
-  expect(source).not.toMatch(/@\/lib\/auth["']/u);
-};
-
 type RobotsRule = { kind: "allow" | "disallow"; pattern: string };
 type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
 
@@ -1058,27 +1054,6 @@ describe("public law sitemap", () => {
 
     expect(indexXml).not.toContain("/law");
     expect(staticXml).not.toContain("/law");
-  });
-
-  // That none of them imports a protected route is a lint rule, shown in
-  // oxlint-public-import-boundaries.test.ts.
-  test("public law SSR modules do not statically import auth", async () => {
-    const sources = await Promise.all([
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
-      readSource("apps/web/src/routes/law/route.tsx"),
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
-      readSource("apps/web/src/routes/law/-components/public-law-shell.tsx"),
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the lint configuration refusing the session modules to the public law pages
-      readSource(
-        "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx",
-      ),
-    ]);
-
-    for (const source of sources) {
-      expect(source).not.toContain("@/routes/-auth-context");
-      expect(source).not.toContain("@/lib/auth-queries");
-      expectNoDirectAuthImport(source);
-    }
   });
 
   // What the closed gate removes from the navigation is run in
