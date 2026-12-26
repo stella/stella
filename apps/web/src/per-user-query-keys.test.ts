@@ -22,6 +22,7 @@ import { claimCommentKeys } from "@/features/avt/claim-comments-query";
 import { readerAnswersOptions } from "@/features/case-law/components/case-viewer/reader-answers-query";
 import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
 import { browserSiteNotesOptions } from "@/features/chat/browser-control/browser-site-notes";
+import { chatFileDocumentsOptions } from "@/features/chat/chat-file-documents-queries";
 import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
@@ -402,6 +403,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "not-per-user",
     reason:
       "Public icon bytes are shared by exact URL; the caller is used only for miss admission.",
+  },
+  // Names only documents in matters the reader can open.
+  "chat/file-documents/list.ts": {
+    kind: "keyed",
+    calls: ['api.chat.threads()["file-documents"].get'],
+    files: ["features/chat/chat-file-documents-queries.ts"],
+    keys: () => [
+      chatFileDocumentsOptions({
+        activeOrganizationId: ORG,
+        threadRef: { scope: "global", threadId: toChatThreadId("thread") },
+        userId: USER,
+      }).queryKey,
+    ],
   },
   "chat/get-suggested-prompts.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/get-thread-recap.ts": { kind: "owned-id", reason: OWNED_THREAD },
