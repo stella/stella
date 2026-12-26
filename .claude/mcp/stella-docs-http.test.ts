@@ -285,9 +285,9 @@ describe("shared documentation MCP HTTP server", () => {
     const { baseUrl } = await startHttpServer();
     const { port } = new URL(baseUrl);
     // Half-open: the client does not close its side when the server's FIN
-    // arrives, so only the server can end the connection. The upload runs until
-    // then and can never complete: neither its end nor a pause in it can be
-    // what closes the connection.
+    // arrives, so only the server can end the connection. The upload keeps
+    // running until then and can never complete, so a server that waits for its
+    // end, or for a long pause in it, never closes.
     const socket = connect({
       port: Number(port),
       host: "127.0.0.1",
