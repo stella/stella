@@ -39,7 +39,9 @@ import {
   issueMachineApiKey,
   listPersonalApiKeys,
   readPersonalApiKeyPolicy,
+  revokeMachineApiKey,
   revokePersonalApiKey,
+  rotateMachineApiKey,
   rotatePersonalApiKey,
   updatePersonalApiKeyPolicy,
 } from "@/api/lib/machine-api-keys/personal-lifecycle";
@@ -552,6 +554,97 @@ describe("personal key persistence and receipts", () => {
           .from(apikey)
           .where(eq(apikey.referenceId, admin.userId)),
       ).toHaveLength(1);
+    });
+  });
+
+  describe("a caller whose locked role is too low", () => {
+    type Caller = Parameters<typeof createPersonalApiKey>[0];
+    const setRole = async (caller: Caller, role: "owner" | "member") =>
+      await db
+        .update(member)
+        .set({ role })
+        .where(
+          and(
+            eq(member.organizationId, caller.organizationId),
+            eq(member.userId, caller.userId),
+          ),
+        );
+    const issueFor = async (
+      caller: Caller,
+      permissions: Record<string, string[]>,
+    ) => {
+      const issued = await issueMachineApiKey({
+        ...caller,
+        name: "Shared key",
+        scopes: ["stella:read"],
+        permissions,
+        expiresInDays: undefined,
+        audience: undefined,
+        auditEvent: (key) => ({
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+          resourceId: key.id,
+          metadata: { name: key.name },
+        }),
+      });
+      return issued.isOk() ? issued.value.id : panic(issued.error.message);
+    };
+    const keysAndRecords = async ({ organizationId, ...caller }: Caller) => ({
+      keys: await db
+        .select({ id: apikey.id, enabled: apikey.enabled })
+        .from(apikey)
+        .where(eq(apikey.referenceId, caller.userId)),
+      records: await db
+        .select({ action: auditLogs.action, keyId: auditLogs.resourceId })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.organizationId, organizationId),
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.MACHINE_API_KEY),
+          ),
+        ),
+    });
+
+    test.each([
+      { change: "rotate", run: rotateMachineApiKey },
+      { change: "revoke", run: revokeMachineApiKey },
+    ])("cannot $change a machine key", async ({ run }) => {
+      await withFixture(async ({ admin }) => {
+        const keyId = await issueFor(admin, { workspace: ["read"] });
+        const before = {
+          keys: [{ id: keyId, enabled: true }],
+          records: [{ action: AUDIT_ACTION.CREATE, keyId }],
+        };
+        expect(await keysAndRecords(admin)).toEqual(before);
+
+        await setRole(admin, "member");
+        const refused = await run({ ...admin, keyId });
+
+        expect(refused.isErr() && refused.error).toMatchObject({
+          status: 403,
+          message: "Organization administrator access required",
+        });
+        expect(await keysAndRecords(admin)).toEqual(before);
+      });
+    });
+
+    test("cannot renew a machine key that carries more than the role grants", async () => {
+      await withFixture(async ({ own: owner, admin }) => {
+        await setRole(owner, "owner");
+        const keyId = await issueFor(owner, { organization: ["delete"] });
+
+        const refused = await rotateMachineApiKey({ ...admin, keyId });
+
+        expect(refused.isErr() && refused.error).toMatchObject({
+          status: 403,
+          message: "An API key cannot be granted more than your own role holds",
+        });
+        expect(await keysAndRecords(owner)).toEqual({
+          keys: [{ id: keyId, enabled: true }],
+          records: [{ action: AUDIT_ACTION.CREATE, keyId }],
+        });
+        expect((await keysAndRecords(admin)).keys).toEqual([]);
+      });
     });
   });
 
