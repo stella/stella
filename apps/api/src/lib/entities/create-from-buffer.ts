@@ -86,6 +86,23 @@ const cleanupSettlementFailure = failureSink({
   expected: [],
 });
 
+/** The stored file a new document or version was copied from. */
+export type FileProvenance =
+  | {
+      /** A part of another stored file, such as an email's attachment. */
+      type: "file_part";
+      /** The part's address, such as `attachment:0`. */
+      part: string;
+      sourceEntityId: SafeId<"entity">;
+      sourceFieldId: SafeId<"field">;
+      sourceWorkspaceId: SafeId<"workspace">;
+    }
+  | {
+      /** A file of a chat, saved to a matter by someone who can read it. */
+      type: "chat_file";
+      sourceFileId: SafeId<"userFile">;
+    };
+
 export type CreateEntityFromBufferInput = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -99,22 +116,7 @@ export type CreateEntityFromBufferInput = {
   encryption: FileEncryption;
   parentId?: SafeId<"entity"> | null | undefined;
   scanWarnings?: string[] | undefined;
-  provenance?:
-    | {
-        /** A part of another stored file, such as an email's attachment. */
-        type: "file_part";
-        /** The part's address, such as `attachment:0`. */
-        part: string;
-        sourceEntityId: SafeId<"entity">;
-        sourceFieldId: SafeId<"field">;
-        sourceWorkspaceId: SafeId<"workspace">;
-      }
-    | {
-        /** A file of a chat, saved to a matter by someone who can read it. */
-        type: "chat_file";
-        sourceFileId: SafeId<"userFile">;
-      }
-    | undefined;
+  provenance?: FileProvenance | undefined;
   /** Required: a delayed member action rechecks its authority before any lock. */
   authority: BufferWriteAuthority;
   /** Provenance of the first version's bytes; recorded on the audit event too. */

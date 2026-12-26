@@ -41,14 +41,14 @@ import type {
   SellerProfileCommand,
   SellerProfileInput,
 } from "@/lib/organization/seller-profiles";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SellerProfilesCardShell } from "@/routes/_protected.settings/-organization.billing.pending";
 import { SellerLogoRow } from "@/routes/_protected.settings/organization/-components/organization/seller-logo-row";
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
 import { sellerProfilePatch } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form.logic";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 type ProfileDialog =
   | { type: "closed" }

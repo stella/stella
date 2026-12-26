@@ -131,6 +131,7 @@ describe("browser extension line in the chat prompt", () => {
         messages: [
           {
             id: toSafeId<"chatMessage">("00000000-0000-4000-8000-000000000b01"),
+            parts: [],
             role: "user",
           },
         ],

@@ -1,7 +1,11 @@
 import { TaggedError } from "better-result";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { getPgDriverErrorCode, getPgErrorCode } from "@/api/lib/pg-error";
+import {
+  getPgDriverErrorCode,
+  getPgErrorCode,
+  pgCancellation,
+} from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
 import type { ReplaySourceKey } from "./replay-enrolment";
@@ -167,6 +171,15 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     current = current["cause"];
   }
   return replayFailure("unexpected");
+};
+
+/** Safe database log fields from the failure chain: SQLSTATE and cancellation kind. */
+export const replayFailurePgLogFields = (cause: unknown) => {
+  const cancellation = pgCancellation(cause);
+  return {
+    pgCode: getPgErrorCode(cause) ?? null,
+    ...(cancellation === undefined ? {} : { pgCancellation: cancellation }),
+  };
 };
 
 export const REPLAY_ROW_OUTCOME = {

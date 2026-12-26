@@ -4,7 +4,10 @@ import { describe, expect, test } from "bun:test";
 import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import type { DocumentCallView } from "@/api/lib/desktop-runner/document-calls";
+import type {
+  DocumentCallView,
+  OpenedDocumentCall,
+} from "@/api/lib/desktop-runner/document-calls";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { createRunDocumentCalls } from "@/api/mcp/run-document-calls";
 
@@ -21,16 +24,27 @@ type SetupOptions = {
   /** Null once the run was told to stop. */
   document?: ChatLocalRunDocument | null;
   /** What opening finds first; the time after, it opens a new call. */
-  found?: { type: "left_behind"; callId: string; claimedAt: Date };
+  found?:
+    | { type: "left_behind"; callId: string; claimedAt: Date }
+    | { type: "answered"; callId: string };
+  /** What opening finds the time after; by default it opens a new call. */
+  foundNext?: OpenedDocumentCall;
   isStored?: boolean;
 };
 
 /** One stored call that moves through `views`, a step on each read of it. */
 const setup = (
   views: DocumentCallView[],
-  { document = DOCUMENT, found, isStored = false }: SetupOptions = {},
+  {
+    document = DOCUMENT,
+    found,
+    foundNext = { type: "opened", callId: CALL_ID },
+    isStored = false,
+  }: SetupOptions = {},
 ) => {
   const leftBehind: string[] = [];
+  /** The decided call named each time the change was asked for. */
+  const opens: (string | null)[] = [];
   let time = 0;
   let reads = 0;
   const closed: string[] = [];
@@ -39,12 +53,12 @@ const setup = (
       readRunDocument: async () => Result.ok(document),
       readPlacedSuggestions: async () =>
         Result.ok({ threadId: null, suggestionIds: [] }),
-      openDocumentCall: async () =>
-        Result.ok(
-          found !== undefined && leftBehind.length === 0
-            ? found
-            : { type: "opened", callId: CALL_ID },
-        ),
+      openDocumentCall: async ({ decidedCallId }) => {
+        opens.push(decidedCallId);
+        return Result.ok(
+          found !== undefined && opens.length === 1 ? found : foundNext,
+        );
+      },
       readDocumentCall: async () => {
         if (closed.length > 0) {
           return Result.ok({ type: "closed", declineReason: "view_only" });
@@ -85,7 +99,7 @@ const setup = (
         signal,
       })
     ).unwrap();
-  return { closed, leftBehind, request };
+  return { closed, leftBehind, opens, request };
 };
 
 const OPEN: DocumentCallView = { type: "open" };
@@ -156,6 +170,29 @@ describe("a run's wait for the page that changes its document", () => {
       });
       expect(await request()).toEqual({ type: "unconfirmed" });
       expect(leftBehind).toEqual([]);
+    });
+
+    test("makes a decided change anew, past the call that was decided", async () => {
+      const { opens, request } = setup([answered, CLAIMED, answered], {
+        found: { type: "answered", callId: found.callId },
+      });
+      expect(await request()).toEqual(answered);
+      expect(opens).toEqual([null, found.callId]);
+    });
+
+    test("takes the answer that came between the two looks", async () => {
+      const { opens, request } = setup([answered], {
+        found,
+        foundNext: { type: "answered", callId: found.callId },
+      });
+      expect(await request()).toEqual(answered);
+      expect(opens).toEqual([null, null]);
+    });
+
+    test("asks no third time when another page left it meanwhile", async () => {
+      const { opens, request } = setup([answered], { found, foundNext: found });
+      expect(await request()).toEqual({ type: "unconfirmed" });
+      expect(opens).toHaveLength(2);
     });
   });
 

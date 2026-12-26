@@ -69,6 +69,7 @@ import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { liveReloadParityShardOf } from "@/api/tests/helpers/live-reload-parity-shards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -841,7 +842,7 @@ class MessagePastCards implements fc.AsyncCommand<Model, Real> {
           parts: [{ content: this.text, type: "text" }],
           role: "user",
         },
-        runId: `run-${Bun.randomUUIDv7()}`,
+        runId: webChatRunId(),
         threadId: real.threadId,
       }),
     );

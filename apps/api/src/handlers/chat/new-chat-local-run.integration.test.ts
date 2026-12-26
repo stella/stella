@@ -153,6 +153,7 @@ import {
   driverScopedDb,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -387,7 +388,7 @@ const firstSend = (
   const forwardedProps = {
     contextMatterIds: pinned,
     message,
-    runId: runId ?? `run-${message.id}`,
+    runId: runId ?? webChatRunId(),
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(editApplyMode === undefined ? {} : { editApplyMode }),
     ...(runMode === undefined ? {} : { runMode }),
@@ -591,7 +592,7 @@ describe("a new chat's first send bound for the member's computer", () => {
     expect(await storedTurnId(refusedThread)).toBeUndefined();
 
     // Accepted, then refused: its run id already names another chat's turn.
-    const runId = `run-${Bun.randomUUIDv7()}`;
+    const runId = webChatRunId();
     await sendMessage.handler(firstSend(newThreadId(), CODEX, { runId }));
     const takenThread = newThreadId();
     const taken = firstSend(takenThread, CODEX, { runId });

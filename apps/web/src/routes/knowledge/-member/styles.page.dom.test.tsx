@@ -69,7 +69,12 @@ const mountPage = async () => {
         return Response.json(
           path === "/v1/style-sets"
             ? { items: stored, nextCursor: null }
-            : { configured: false, designs: [], letterheads: [] },
+            : {
+                configured: false,
+                designs: [],
+                letterheads: [],
+                revision: "initial",
+              },
         );
       }
       writes.push(`${request.method} ${path}`);

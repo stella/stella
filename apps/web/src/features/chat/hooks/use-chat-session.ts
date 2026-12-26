@@ -846,7 +846,10 @@ export const useChatSession = ({
   // thread read says so of its newest page alone.
   const [olderPages, setOlderPages] = useState<ThreadPageAuthorship[]>([]);
   const [seededChat, setSeededChat] = useState(chat);
-  const isLoadingOlderRef = useRef(false);
+  // The runtime an older page is loading for. Once the registry replaced that
+  // runtime, only the re-seed clears it: a load before then would put a stale
+  // page on the new one.
+  const olderLoadRef = useRef<ReturnType<typeof liveChat> | null>(null);
   const olderCursorRef = useRef(olderCursor);
   const historicalPlaybookSaveToolCallIdsRef = useRef(new Set<string>());
   // Render-current runtime identity for the stale-response guard below. A fresh
@@ -865,7 +868,7 @@ export const useChatSession = ({
     // oxlint-disable-next-line react/refs -- deliberate render-time ref write: mirrors the re-seed synchronously so an older-page response resolving in the commit→effect window is discarded by the stale-response guard
     olderCursorRef.current = initialOlderCursor;
     // oxlint-disable-next-line react/refs -- deliberate render-time ref write: see above, closes the commit→effect race window for the stale-response guard
-    isLoadingOlderRef.current = false;
+    olderLoadRef.current = null;
     // oxlint-disable-next-line react/refs -- deliberate render-time ref write: render-current runtime identity for the stale-response guard in loadOlder
     seededChatRef.current = chat;
   }
@@ -905,12 +908,12 @@ export const useChatSession = ({
 
   const loadOlder = useCallback(async () => {
     const before = olderCursorRef.current;
-    if (before === null || isLoadingOlderRef.current) {
+    if (before === null || olderLoadRef.current !== null) {
       return;
     }
     const requestedChat = seededChatRef.current;
     const requestedRuntime = liveChat();
-    isLoadingOlderRef.current = true;
+    olderLoadRef.current = requestedRuntime;
     setIsLoadingOlder(true);
     setLoadOlderError(false);
 
@@ -929,7 +932,7 @@ export const useChatSession = ({
       return;
     }
 
-    isLoadingOlderRef.current = false;
+    olderLoadRef.current = null;
     setIsLoadingOlder(false);
 
     if (Result.isError(result)) {

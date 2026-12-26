@@ -24,6 +24,10 @@ import type {
   PropertyContentType,
 } from "@/api/db/schema-validators";
 import {
+  readChatFile,
+  saveChatFileToMatter,
+} from "@/api/handlers/chat/file-documents/save-to-matter";
+import {
   decodeCitationCursor,
   listEntityCitationsHandler,
 } from "@/api/handlers/entities/citations/list";
@@ -77,6 +81,7 @@ import {
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
 import type { FieldWriteContent } from "@/api/lib/fields/write-field";
+import { chatFileIdFromAddress } from "@/api/lib/file-delivery/chat-file-address";
 import { fileDeliverySaveInput } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceTooLarge,
@@ -1674,6 +1679,130 @@ const saveDocumentArgsSchema = nullAsAbsent(
 
 type SaveDocumentInput = v.InferOutput<typeof saveDocumentArgsSchema>;
 
+type DeliverySource =
+  | {
+      status: "ok";
+      bytes: ArrayBuffer | Uint8Array;
+      contentType: string;
+      fileName: string;
+      /** The chat file the bytes are; null for a tool's temporary delivery. */
+      chatFileId: SafeId<"userFile"> | null;
+    }
+  | { status: "error"; response: InternalToolErrorResult };
+
+const deliveryRefusal = (
+  message: string,
+  reason: (typeof AGENT_INPUT_REFUSAL_REASON)[keyof typeof AGENT_INPUT_REFUSAL_REASON],
+): Extract<DeliverySource, { status: "error" }> => ({
+  status: "error",
+  response: structuredErrorResult({
+    code: "validation_error",
+    message,
+    hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+    issues: [{ path: "download_url", message, reason }],
+  }),
+});
+
+/**
+ * The chat a call of a run may name files of: the run's own. Every other
+ * caller, and a run whose chat is gone, gets the refusal of an unusable
+ * download.
+ */
+const readCallingRunChat = async (context: AuthorizedMcpRequestContext) => {
+  const scope =
+    context.credential?.type === "agent_run"
+      ? await context.readRunChatScope?.()
+      : undefined;
+  if (scope !== undefined && Result.isError(scope)) {
+    return {
+      status: "error" as const,
+      response: internalFailureResult(
+        scope.error,
+        "mcp.saveDocument.deliveryRead",
+      ),
+    };
+  }
+  return !scope?.value
+    ? deliveryRefusal(
+        "The file is not one this call can save.",
+        AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      )
+    : { status: "ok" as const, chat: scope.value };
+};
+
+const readDeliverySource = async ({
+  context,
+  signal,
+  url,
+}: {
+  context: AuthorizedMcpRequestContext;
+  signal: AbortSignal;
+  url: string;
+}): Promise<DeliverySource> => {
+  const { organizationId, userId } = context;
+  const chatFileId = chatFileIdFromAddress(url);
+  if (chatFileId !== null) {
+    const run = await readCallingRunChat(context);
+    if (run.status === "error") {
+      return run;
+    }
+    const read = await readChatFile({
+      file: {
+        id: chatFileId,
+        threadId: run.chat.threadId,
+        safeDb: run.chat.safeDb,
+      },
+      member: { organizationId, userId },
+      signal,
+    });
+    return Result.isError(read)
+      ? {
+          status: "error",
+          response: internalFailureResult(
+            read.error,
+            "mcp.saveDocument.deliveryRead",
+          ),
+        }
+      : {
+          status: "ok",
+          bytes: read.value.bytes,
+          contentType: read.value.mimeType,
+          fileName: read.value.fileName,
+          chatFileId,
+        };
+  }
+  const source = await readOwnedFileDelivery({
+    url,
+    organizationId,
+    userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal,
+  });
+  if (Result.isOk(source)) {
+    const { bytes, contentType, fileName } = source.value;
+    return { status: "ok", bytes, contentType, fileName, chatFileId: null };
+  }
+  if (FileDeliverySourceTooLarge.is(source.error)) {
+    return deliveryRefusal(
+      source.error.message,
+      AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    );
+  }
+  return FileDeliverySourceUnavailable.is(source.error)
+    ? deliveryRefusal(
+        source.error.message,
+        AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      )
+    : {
+        status: "error",
+        response: internalFailureResult(
+          source.error,
+          "mcp.saveDocument.deliveryRead",
+        ),
+      };
+};
+
 /**
  * A delivered file the caller was issued, read, scanned and opened, ready to
  * be stored: the same steps whether it becomes a document or a version.
@@ -1694,46 +1823,16 @@ const readDeliveredFile = async ({
       mimeType: string;
       encryption: NonNullable<ReturnType<typeof uploadFileEncryption>>;
       scanWarnings: string[] | undefined;
+      chatFileId: SafeId<"userFile"> | null;
     }
   | { status: "error"; response: InternalToolErrorResult }
 > => {
-  const { organizationId, userId } = context;
   const signal = context.request?.signal ?? AbortSignal.any([]);
-  const source = await readOwnedFileDelivery({
-    url,
-    organizationId,
-    userId,
-    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
-    safeDb: context.safeDb,
-    signal,
-  });
-  if (Result.isError(source)) {
-    return {
-      status: "error",
-      response:
-        FileDeliverySourceUnavailable.is(source.error) ||
-        FileDeliverySourceTooLarge.is(source.error)
-          ? structuredErrorResult({
-              code: "validation_error",
-              message: source.error.message,
-              hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
-              issues: [
-                {
-                  path: "download_url",
-                  message: source.error.message,
-                  reason: FileDeliverySourceTooLarge.is(source.error)
-                    ? AGENT_INPUT_REFUSAL_REASON.outOfRange
-                    : AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-                },
-              ],
-            })
-          : internalFailureResult(
-              source.error,
-              "mcp.saveDocument.deliveryRead",
-            ),
-    };
+  const source = await readDeliverySource({ context, signal, url });
+  if (source.status === "error") {
+    return source;
   }
-  const { bytes, contentType, fileName } = source.value;
+  const { bytes, chatFileId, contentType, fileName } = source;
   const safeName = sanitizeFilenamePreservingExtension(name ?? fileName);
   const scanned = await scanUploadForHandler({
     bytes,
@@ -1774,6 +1873,7 @@ const readDeliveredFile = async ({
     mimeType: contentType,
     encryption,
     scanWarnings: scanned.value.scanWarnings ?? undefined,
+    chatFileId,
   };
 };
 
@@ -1920,7 +2020,17 @@ const fileDeliveredVersion = async ({
     encryption: delivered.encryption,
     scanWarnings: delivered.scanWarnings,
     source: null,
-    writePolicy: { type: "replace-current-file" },
+    writePolicy: {
+      type: "replace-current-file",
+      // A chat's file keeps its address, so a run can ask for it again.
+      sameBytes: delivered.chatFileId === null ? "new-version" : "keep-current",
+    },
+    // No link to the chat's file: a later version may hold other bytes. While
+    // this one is current, saving the file finds the document by its bytes.
+    provenance:
+      delivered.chatFileId === null
+        ? undefined
+        : { type: "chat_file", sourceFileId: delivered.chatFileId },
   });
   if (Result.isError(written)) {
     return written.error instanceof OrganizationFileUsageError
@@ -1933,6 +2043,75 @@ const fileDeliveredVersion = async ({
       versionNumber: written.value.versionNumber,
     }),
   );
+};
+
+const alreadySavedResult = (entityId: SafeId<"entity">) =>
+  structuredErrorResult({
+    code: "conflict",
+    message: `The file is already saved in this matter as document ${entityId}. The requested name and parent were not applied.`,
+    hint: "Use the existing document or move or rename it explicitly.",
+  });
+
+/** A file of the calling run's chat saved as a new document, once per matter. */
+const fileChatFileAsDocument = async ({
+  chatFileId,
+  context,
+  input,
+  workspaceId,
+}: {
+  chatFileId: SafeId<"userFile">;
+  context: AuthorizedMcpRequestContext;
+  input: SaveDocumentInput;
+  workspaceId: SafeId<"workspace">;
+}): Promise<
+  InternalToolResult<v.InferInput<typeof SAVE_DOCUMENT_PROJECTION>>
+> => {
+  const run = await readCallingRunChat(context);
+  if (run.status === "error") {
+    return run.response;
+  }
+  const status = context.accessibleWorkspaceStatusById.get(workspaceId);
+  const saved = await saveChatFileToMatter({
+    member: {
+      organizationId: context.organizationId,
+      userId: context.userId,
+      role: mcpMemberAuthority(context),
+    },
+    file: {
+      id: chatFileId,
+      threadId: run.chat.threadId,
+      safeDb: run.chat.safeDb,
+    },
+    destination: {
+      workspaceId,
+      workspace: status === undefined ? null : { id: workspaceId, status },
+      parentId:
+        input.parent_id === undefined
+          ? null
+          : brandPersistedEntityId(input.parent_id),
+      name: input.name,
+      scopedDb: context.scopedDb,
+      safeDb: context.safeDb,
+      recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
+    },
+    // Only a member's own upload starts flows.
+    afterCreate: undefined,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    createEntity: context.testDependencies?.createEntityFromBufferOnce,
+  });
+  if (Result.isError(saved)) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.saveDocument.deliveryCreate",
+    );
+  }
+  return saved.value.outcome === "already-saved"
+    ? alreadySavedResult(saved.value.entityId)
+    : toolDataResult(
+        projectionPayload(SAVE_DOCUMENT_CREATE_PROJECTION, {
+          entityId: saved.value.entityId,
+        }),
+      );
 };
 
 const fileDeliveredDocument = async ({
@@ -1975,11 +2154,7 @@ const fileDeliveredDocument = async ({
   });
   if (Result.isError(created)) {
     return SameBytesFiledError.is(created.error)
-      ? structuredErrorResult({
-          code: "conflict",
-          message: `The file is already saved in this matter as document ${created.error.entityId}. The requested name and parent were not applied.`,
-          hint: "Use the existing document or move or rename it explicitly.",
-        })
+      ? alreadySavedResult(created.error.entityId)
       : internalFailureResult(created.error, "mcp.saveDocument.deliveryCreate");
   }
   return toolDataResult(
@@ -2011,6 +2186,15 @@ const createDocumentEntity = async ({
     return workspaceId;
   }
   if (input.download_url !== undefined) {
+    const chatFileId = chatFileIdFromAddress(input.download_url);
+    if (chatFileId !== null) {
+      return await fileChatFileAsDocument({
+        chatFileId,
+        context,
+        input,
+        workspaceId,
+      });
+    }
     return await fileDeliveredDocument({
       context,
       input,

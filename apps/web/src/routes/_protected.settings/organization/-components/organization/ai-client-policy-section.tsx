@@ -89,6 +89,7 @@ export const AiClientPolicySection = ({
   return (
     <SettingsSection title={t("organization.members.aiClients")}>
       <SettingsRow
+        control="fill"
         description={t("settings.organization.aiClientsPolicyDescription")}
         footer={
           <p className="text-muted-foreground text-xs text-pretty">

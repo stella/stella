@@ -73,11 +73,16 @@ export const loadLocalRunMcpTools = async ({
     try: async () => {
       // The session is the run's own, not the chat request's: a turn's run
       // outlives its request, and listing tools records nothing about it.
-      const context = await resolveMcpSessionContext(session, {
-        request: new Request(getMcpResourceUrl(LOCAL_RUN_MCP_MODE), {
-          method: "POST",
-        }),
-      });
+      const context = {
+        ...(await resolveMcpSessionContext(session, {
+          request: new Request(getMcpResourceUrl(LOCAL_RUN_MCP_MODE), {
+            method: "POST",
+          }),
+        })),
+        // The run has no row yet, and `runId` is the client's own id: what the
+        // run will be bound to is told here, never read by that id.
+        runDocumentCalls: plannedRunDocument(openDocument),
+      };
       const served = await loadServedSkillTools({
         context,
         mode: LOCAL_RUN_MCP_MODE,
@@ -93,11 +98,7 @@ export const loadLocalRunMcpTools = async ({
         stellaTools: usableStaticMcpToolNames(
           await loadOfferedStaticMcpToolDefinitions({
             audience: "model",
-            // The run has no row yet, so what it will be bound to is told here.
-            context: {
-              ...context,
-              runDocumentCalls: plannedRunDocument(openDocument),
-            },
+            context,
             mode: LOCAL_RUN_MCP_MODE,
             scopes: session.scopes,
           }),

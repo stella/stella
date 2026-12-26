@@ -193,7 +193,8 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
-const { OrganizationLetterheadCard } = await import("./letterhead-card");
+const { OrganizationLetterheadRow } =
+  await import("@/components/letterhead/organization-letterhead-row");
 const { AnonymizationDenyListCard } =
   await import("./anonymization-deny-list-card");
 const { DocumentTypesCard } = await import("./document-types-card");
@@ -310,7 +311,7 @@ test("time policy reports a refusal once and retries the retained edit", async (
 
 test("a refused letterhead upload reports once and refreshes the revision before retry", async () => {
   status = 400;
-  const { view, settled } = await mount(<OrganizationLetterheadCard />);
+  const { view, settled } = await mount(<OrganizationLetterheadRow />);
   const upload = async () => {
     await pressWhenEnabled(() =>
       view.getByRole("button", {

@@ -8,6 +8,7 @@ import * as v from "valibot";
 
 import type { CHAT_ANSWER_EDIT_STATES } from "@stll/api-contract/chat-message-revisions";
 import { CHAT_MESSAGE_EDIT_INSTRUCTION_MAX_LENGTH } from "@stll/api-contract/chat-message-revisions";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -92,14 +93,19 @@ export const AnswerEditPanel = ({
     const controller = new AbortController();
     requestController.current = controller;
     setState({ status: "requesting" });
-    const result = await request({
-      threadId,
-      anchor,
-      instruction,
-      signal: controller.signal,
-    });
-    busy.current = false;
-    requestController.current = null;
+    const result = await withCleanup(
+      async () =>
+        await request({
+          threadId,
+          anchor,
+          instruction,
+          signal: controller.signal,
+        }),
+      () => {
+        busy.current = false;
+        requestController.current = null;
+      },
+    );
     if (!active.current || controller.signal.aborted) {
       return;
     }
@@ -157,8 +163,12 @@ export const AnswerEditPanel = ({
     }
     busy.current = true;
     setState({ status: "accepting", proposal });
-    const result = await accept({ threadId, anchor, proposal });
-    busy.current = false;
+    const result = await withCleanup(
+      async () => await accept({ threadId, anchor, proposal }),
+      () => {
+        busy.current = false;
+      },
+    );
     if (Result.isOk(result)) {
       if ((await refreshAnswer()) && active.current) {
         onCancel();

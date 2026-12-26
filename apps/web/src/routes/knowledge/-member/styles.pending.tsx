@@ -1,20 +1,22 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
-import { FileTextIcon, PlusIcon } from "@stll/ui/icons";
+import { PlusIcon } from "@stll/ui/icons";
 import {
   List,
-  LIST_ITEM_ROW_CLASS,
   ListGroup,
   ListGroupAction,
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
-  ListItemMedia,
   ListItemSkeleton,
 } from "@stll/ui/list-shell";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 
+import {
+  StyleSetDefaultBadge,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
@@ -56,36 +58,6 @@ export const StyleSetSection = ({
     </ListGroupHeader>
     <List data-slot="style-set-list">{children}</List>
   </ListGroup>
-);
-
-/** A style set's row: its document tile, name, the line under it and its
- *  actions. */
-export const StyleSetRow = ({
-  description,
-  name,
-  trailing,
-}: {
-  description: ReactNode;
-  name: ReactNode;
-  trailing: ReactNode;
-}) => (
-  <li className={LIST_ITEM_ROW_CLASS}>
-    <ListItemMedia>
-      <FileTextIcon />
-    </ListItemMedia>
-    <div className="flex min-w-0 flex-1 flex-col">
-      {name}
-      {description}
-    </div>
-    {trailing}
-  </li>
-);
-
-/** The default badge on the stella style's row. */
-export const StyleSetDefaultBadge = ({ children }: { children: ReactNode }) => (
-  <span className="bg-muted rounded-full px-2 py-1 text-xs font-medium">
-    {children}
-  </span>
 );
 
 const ROW_KEYS = ["a", "b", "c"];

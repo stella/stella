@@ -235,7 +235,9 @@ const withoutUnboundDocumentTool = async (
   offered: readonly McpToolDefinition[],
 ): Promise<readonly McpToolDefinition[]> =>
   !offered.some(({ name }) => name === SUGGEST_CHANGES_TOOL_NAME) ||
-  ((await runDocumentCalls?.readDocument())?.unwrap() ?? null) !== null
+  ((await runDocumentCalls?.readDocument())?.unwrap(
+    "The run's open document could not be read",
+  ) ?? null) !== null
     ? offered
     : offered.filter(({ name }) => name !== SUGGEST_CHANGES_TOOL_NAME);
 

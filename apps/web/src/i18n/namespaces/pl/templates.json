@@ -532,11 +532,9 @@
       "example": "Pokaż tekst przykładowy tylko w podglądzie",
       "heading": "Nagłówek sekcji",
       "inUse": "Najpierw usuń zapisany układ korzystający z tego elementu.",
-      "letterhead": "Papier firmowy",
       "letterheadName": "Nazwa papieru firmowego",
       "letterheads": "Papiery firmowe",
       "library": "Układ dokumentu",
-      "manageDefault": "Zarządzaj papierem firmowym organizacji",
       "missing": "Styl lub papier firmowy nie jest już dostępny. Wybierz inną opcję.",
       "none": "Bez papieru firmowego",
       "organizationDefault": "Użyj jako domyślnego dla nowych dokumentów w tej organizacji",
@@ -1034,13 +1032,10 @@
       "title": "Tłumaczenie nie powiodło się"
     },
     "settings": {
-      "apiKeyLabel": "Klucz API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Zapisany klucz",
-      "description": "Skonfiguruj klucz API DeepL, aby włączyć tłumaczenie dokumentów. Obsługiwane są klucze Free i Pro.",
+      "description": "Tłumaczy dokumenty. Działają klucze Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tłumaczenie DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Zapisano jako „{fileName}”",

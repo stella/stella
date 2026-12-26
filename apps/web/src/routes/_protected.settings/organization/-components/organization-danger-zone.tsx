@@ -14,9 +14,9 @@ import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { SettingsPanel } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
-import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -33,6 +33,7 @@ import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import { OrganizationAuditArchive } from "./organization-audit-archive";
 import { OrganizationAuditArchivePending } from "./organization-audit-archive.pending";
@@ -288,7 +289,7 @@ export const OrganizationDangerZone = ({
           }
           description="admin.leaveDescription"
         />
-        {isOwner && <SettledQueryViewFeedback view={auditExportView} />}
+        {isOwner && <SettingsFeedbackRow view={auditExportView} />}
         {isOwner && auditExportView.type === "pending" && (
           <OrganizationAuditArchivePending />
         )}
@@ -317,18 +318,20 @@ export const OrganizationDangerZone = ({
                 {t("admin.deleteOrganization")}
               </Button>
             }
-            description="admin.deleteDescription"
+            description="admin.deleteConsequence"
           />
         )}
         {outcome.status === "refused" && (
-          <div role="alert" className="flex flex-col gap-2 text-sm">
-            <p>{refusalMessage}</p>
-            {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
-              <Link className="underline" to="/settings/organization/usage">
-                {t("admin.planAndUsage")}
-              </Link>
-            )}
-          </div>
+          <SettingsPanel>
+            <div role="alert" className="flex flex-col gap-2 text-sm">
+              <p>{refusalMessage}</p>
+              {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
+                <Link className="underline" to="/settings/organization/usage">
+                  {t("admin.planAndUsage")}
+                </Link>
+              )}
+            </div>
+          </SettingsPanel>
         )}
       </OrganizationDangerZoneSection>
       <DestructiveConfirmDialog

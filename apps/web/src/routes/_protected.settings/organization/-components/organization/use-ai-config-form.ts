@@ -9,8 +9,6 @@ import { stellaToast } from "@stll/ui/toast";
 
 import {
   getProviderValues,
-  providerDraftsFromStoredProviders,
-  roleOverridesFromStoredModels,
   serializeDecisionModel,
   serializeProviderDrafts,
   serializeRoleOverrides,
@@ -22,6 +20,7 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
@@ -33,13 +32,14 @@ import {
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-keys";
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
+  aiSaveBarState,
   canSaveAIConfig,
   hasAIConfigEdits,
   savedEverySection,
@@ -48,6 +48,7 @@ import type { AIConfigFeedback } from "./ai-config-form.logic";
 import type { SectionSaveOutcome } from "./ai-settings-section";
 import { useAIConfigDefaults } from "./use-ai-config-defaults";
 import { useAIConfigDrafts } from "./use-ai-config-drafts";
+import type { SavedAIConfigChange } from "./use-ai-config-drafts";
 
 export type AIConfigReadState =
   | { status: "ready"; config: OrganizationAIConfig }
@@ -127,7 +128,9 @@ const aiConfigChange = ({
   });
 };
 
-const sendAIConfigChange = async (change: AIConfigChange) => {
+const sendAIConfigChange = async (
+  change: AIConfigChange,
+): Promise<SavedAIConfigChange> => {
   switch (change.type) {
     case "remove":
       return {
@@ -137,21 +140,19 @@ const sendAIConfigChange = async (change: AIConfigChange) => {
             revision: change.revision,
           }),
         ).revision,
-      } as const;
+      };
     case "save":
       return {
         type: "saved",
         config: unwrapApiResponse(
           await api["organization-settings"]["ai-config"].post(change.body),
         ),
-      } as const;
+      };
     default:
       change satisfies never;
       return panic("Unhandled AI configuration change");
   }
 };
-
-type SentAIConfigChange = Awaited<ReturnType<typeof sendAIConfigChange>>;
 
 /** What a failed save shows: the API's message where it gave one. */
 const saveFailureFeedback = (
@@ -185,22 +186,15 @@ export const useAIConfigForm = ({
   const [saveState, setSaveState] = useState<"idle" | "saving">("idle");
   const {
     recoveryAction,
-    setRecoveryAction,
     baseRevision,
-    setBaseRevision,
     rebaseOnto,
+    takeSaved,
     storedProviders,
-    setStoredProviders,
     providers,
-    setProviders,
     roleModels,
-    setRoleModels,
     savedRoles,
-    setSavedRoles,
     decisionState,
-    setDecisionState,
     storedDecision,
-    setStoredDecision,
     feedback,
     setFeedback,
     ...handlers
@@ -222,10 +216,19 @@ export const useAIConfigForm = ({
   });
   const isAIDirty =
     recoveryAction === "remove" || (readState.status === "ready" && hasAIEdits);
-  const dirtyAuxiliarySections = [
-    ...Object.values(keySections),
-    ...Object.values(toggleSections),
-  ].filter((section) => section.isDirty);
+  const auxiliarySections = { ...keySections, ...toggleSections };
+  const dirtyAuxiliaryNames = keysOf(auxiliarySections).filter(
+    (name) => auxiliarySections[name].isDirty,
+  );
+  const dirtyAuxiliarySections = dirtyAuxiliaryNames.map(
+    (name) => auxiliarySections[name],
+  );
+  // A refused save keeps its reason beside the setting until that is edited.
+  const saveRefused =
+    feedback.status === "error" ||
+    dirtyAuxiliarySections.some(
+      (section) => section.feedback.status === "error",
+    );
   const hasChangesToSave = isAIDirty || dirtyAuxiliarySections.length > 0;
   const blocker = useUnsavedWork({
     surface: "ai-provider-settings",
@@ -254,38 +257,6 @@ export const useAIConfigForm = ({
             orgConfigured: configured,
           }),
       );
-    }
-  };
-
-  const showSavedConfig = (sent: SentAIConfigChange) => {
-    setDecisionState({ kind: "untouched" });
-    switch (sent.type) {
-      case "removed":
-        setBaseRevision(sent.revision);
-        setStoredProviders([]);
-        setProviders([]);
-        setRecoveryAction("keep");
-        setRoleModels({});
-        setSavedRoles({});
-        setStoredDecision(null);
-        return;
-      case "saved": {
-        const saved = providerDraftsFromStoredProviders(sent.config.providers);
-        const savedOverrides = roleOverridesFromStoredModels({
-          overrideModels: sent.config.overrideModels,
-          providers: saved,
-        });
-        setBaseRevision(sent.config.revision);
-        setStoredProviders(saved);
-        setProviders(saved);
-        setRoleModels(savedOverrides);
-        setSavedRoles(savedOverrides);
-        setStoredDecision(sent.config.decision);
-        return;
-      }
-      default:
-        sent satisfies never;
-        panic("Unhandled AI configuration result");
     }
   };
 
@@ -335,7 +306,7 @@ export const useAIConfigForm = ({
       setFeedback(saveFailureFeedback(failure, common("somethingWentWrong")));
       return "failed";
     }
-    showSavedConfig(sent.value);
+    takeSaved(sent.value);
     showAvailability(sent.value.type === "saved");
     setFeedback({ status: "idle" });
     return "saved";
@@ -358,7 +329,16 @@ export const useAIConfigForm = ({
     toggleSections,
     blocker,
     saving: saveState === "saving",
-    hasChangesToSave,
+    /** What the page's one save would write; the page's other texts have
+     *  saves of their own. */
+    saveBar: aiSaveBarState({
+      refused: saveRefused,
+      saving: saveState === "saving",
+      unsavedSections: [
+        ...(isAIDirty ? (["providers"] as const) : []),
+        ...dirtyAuxiliaryNames,
+      ],
+    }),
     canClickSave: hasChangesToSave && canSaveSettings,
     saveSettings,
     feedback,

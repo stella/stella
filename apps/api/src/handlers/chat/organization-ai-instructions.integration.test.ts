@@ -32,6 +32,7 @@ import {
   asTestRaw,
 } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -185,7 +186,7 @@ test("chat inherits only its organization's instructions and retains granted too
         timezone: "Europe/Prague",
       },
       message,
-      runId: `run-${message.id}`,
+      runId: webChatRunId(),
       sendMode: CHAT_SEND_MODE.rawOverride,
       threadId,
     };

@@ -40,6 +40,7 @@ import {
 import {
   classifyReplayFailure,
   replayFailure,
+  replayFailurePgLogFields,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import {
   acquireMaintenanceBatchLane,
@@ -650,6 +651,7 @@ const runReplayOnSlotSession = async ({
         event: "case_law.replay.tick_failure",
         sourceId: observation.source?.id ?? null,
         ...classifyReplayFailure(attempted.error),
+        ...replayFailurePgLogFields(attempted.error),
       });
     }
     return await persistReplayTickReport(tickReport, cleanupStore);
@@ -890,7 +892,10 @@ export const runReplayTickScript = async ({
     status: "failed",
     ...(signal.aborted
       ? replayFailure("tick-deadline")
-      : classifyReplayFailure(outcome.error)),
+      : {
+          ...classifyReplayFailure(outcome.error),
+          ...replayFailurePgLogFields(outcome.error),
+        }),
   });
   return 1;
 };
