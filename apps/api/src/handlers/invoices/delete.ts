@@ -88,7 +88,6 @@ const deleteInvoice = createSafeHandler(
           workspaceId,
           invoiceId: params.invoiceId,
           request: body ?? {},
-          now: new Date(),
           recordAuditEvent,
         }),
     );

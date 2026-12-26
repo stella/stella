@@ -231,6 +231,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     source: "timer",
     timerStartedAt: null,
     returnComment: null,
+    updatedAt: null,
   } satisfies MyTimeEntriesPage["items"][number];
   serveNoTimers();
   const fallback = globalThis.fetch;

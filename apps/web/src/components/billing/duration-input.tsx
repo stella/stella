@@ -58,7 +58,11 @@ export const DurationInput = ({
   return (
     <div
       aria-labelledby={labelledBy}
-      className={cn("grid grid-cols-2 gap-2", className)}
+      className={cn(
+        // The browser's own stepper would cover the second digit.
+        "grid grid-cols-2 gap-2 [&_input]:[appearance:textfield] [&_input::-webkit-inner-spin-button]:appearance-none",
+        className,
+      )}
       role="group"
     >
       <InputGroup>

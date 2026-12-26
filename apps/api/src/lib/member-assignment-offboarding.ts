@@ -956,7 +956,7 @@ const clearMemberTimeEntryApprovals = async ({
     // db-await-in-loop: persist this bounded approval batch before the next read.
     await tx
       .update(timeEntries)
-      .set({ approverUserId: null, updatedAt: new Date() })
+      .set({ approverUserId: null })
       .where(
         inArray(
           timeEntries.id,

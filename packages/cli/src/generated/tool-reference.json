@@ -1504,7 +1504,7 @@
   {
     "access": "write",
     "command": ["capability", "expenses", "update"],
-    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). Approving an expense or returning it to draft needs expense approval access or being the matter lead; changing any other detail of an approved expense needs expense approval access. A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
+    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). Approving an expense or returning it to draft needs expense approval access or being the matter lead; changing any other detail of an approved expense needs expense approval access. Send the updatedAt you read as expectedUpdatedAt to refuse the change when the expense was changed meanwhile. A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
     "name": "capability:expenses.update",
     "title": "expenses.update"
   },
@@ -4425,21 +4425,21 @@
   {
     "access": "write",
     "command": ["capability", "time-entries", "approval-queue-approve"],
-    "description": "Approve up to 200 submitted time entries in accessible matters. Only the assigned approver or an organization owner/admin may approve. A draft is refused as not_submitted unless it is the approver's own entry. Each id returns approved or a refusal reason; running timers and locked periods are refused. Approval records the actor and time, and clears the last return comment. Already approved entries can be retried safely.",
+    "description": "Approve up to 200 submitted time entries in accessible matters. Only the assigned approver or an organization owner/admin may approve. A draft is refused as not_submitted unless it is the approver's own entry. Each id returns approved or a refusal reason; running timers and locked periods are refused. Approval records the actor and time, and clears the last return comment. Send expectedVersions to refuse an entry that changed since you read it (version_conflict). Already approved entries can be retried safely.",
     "name": "capability:time-entries.approval-queue.approve",
     "title": "time-entries.approval-queue.approve"
   },
   {
     "access": "read",
     "command": ["capability", "time-entries", "approval-queue-list"],
-    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, and the last return comment. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
+    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
     "name": "capability:time-entries.approval-queue.list",
     "title": "time-entries.approval-queue.list"
   },
   {
     "access": "write",
     "command": ["capability", "time-entries", "approval-queue-return"],
-    "description": "Return up to 200 submitted or approved time entries to draft with one required comment (up to 2000 characters). Only the assigned approver or an organization owner/admin may return an entry. Each id returns returned or a refusal reason: a draft that was never returned is not_submitted; running timers, locked periods, and billed or written-off entries are refused. Each returned entry is audited. The owner keeps seeing the comment while editing and can submit again; approval clears it. Repeating a return with the same comment is safe.",
+    "description": "Return up to 200 submitted or approved time entries to draft with one required comment (up to 2000 characters). Only the assigned approver or an organization owner/admin may return an entry. Each id returns returned or a refusal reason: a draft that was never returned is not_submitted; running timers, locked periods, and billed or written-off entries are refused. Each returned entry is audited. The owner keeps seeing the comment while editing and can submit again; approval clears it. Send expectedVersions to refuse an entry that changed since you read it (version_conflict). Repeating a return with the same comment is safe.",
     "name": "capability:time-entries.approval-queue.return",
     "title": "time-entries.approval-queue.return"
   },
@@ -4579,7 +4579,7 @@
   {
     "access": "write",
     "command": ["capability", "time-entries", "update"],
-    "description": "Change one time entry's date worked, duration, narratives, billable and no-charge flags, work item, or task and activity codes. Editing someone else's entry, or any entry past draft, requires time-entry approval access, and billed or written-off entries are always refused. Making an entry billable or moving its date re-resolves the rate and fails when none applies. The write is conditional on the entry being unchanged since it was read, so a concurrent edit returns a conflict instead of overwriting. A draft can move to another active matter you can access (moveToWorkspaceId): its rate and currency come from that matter's rates, its work item is cleared unless one in the new matter is given, and an entry on an invoice or with a running timer is refused.",
+    "description": "Change one time entry's date worked, duration, narratives, billable and no-charge flags, work item, or task and activity codes. Editing someone else's entry, or any entry past draft, requires time-entry approval access, and billed or written-off entries are always refused. Making an entry billable or moving its date re-resolves the rate and fails when none applies. The write is conditional on the entry being unchanged since it was read, so a concurrent edit returns a conflict instead of overwriting; send the updatedAt you read as expectedUpdatedAt to compare with your own reading. A draft can move to another active matter you can access (moveToWorkspaceId): its rate and currency come from that matter's rates, its work item is cleared unless one in the new matter is given, and an entry on an invoice or with a running timer is refused.",
     "name": "capability:time-entries.update",
     "title": "time-entries.update"
   },
