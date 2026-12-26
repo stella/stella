@@ -1,4 +1,4 @@
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { and, asc, count, eq } from "drizzle-orm";
 
 import type {
@@ -20,7 +20,12 @@ import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { leadingRows, readCapped } from "@/api/lib/db/read-bounded";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import { defineTransitions, transition } from "@/api/lib/db/transitions";
 import type { TransitionTransaction } from "@/api/lib/db/transitions";
@@ -71,11 +76,12 @@ export const countOrganizationActiveSeats = async (
   return rows.at(0)?.total ?? 0;
 };
 
+/** The requests waiting longest, up to the cap; reviewing them shows the next. */
 export const listOrganizationPendingSsoMembers = async (
   db: SsoManagementDb,
   organizationId: SafeId<"organization">,
 ): Promise<OrganizationSsoPendingMemberSummary[]> => {
-  const read = await readBounded(
+  const read = await readCapped(
     db
       .select({
         id: organizationSsoPendingMember.id,
@@ -96,12 +102,7 @@ export const listOrganizationPendingSsoMembers = async (
       .orderBy(asc(organizationSsoPendingMember.createdAt)),
     MAX_PENDING_MEMBERS_PER_ORG,
   );
-  const rows =
-    read.type === "complete"
-      ? read.rows
-      : panic("Pending SSO member list exceeded bounded cap");
-
-  return rows.map((row) => ({
+  return leadingRows(read).map((row) => ({
     id: row.id,
     userId: row.userId,
     email: row.email,
@@ -332,6 +333,7 @@ export const approveOrganizationSsoPendingMember = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> =>
@@ -387,6 +389,7 @@ const approveOrganizationSsoPendingMemberLocked = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> => {
@@ -423,7 +426,6 @@ const approveOrganizationSsoPendingMemberLocked = async (
   }
 
   const now = params.now ?? new Date();
-  // audit: skip - caller handler records organization settings audit event
   await db
     .insert(member)
     .values({
@@ -459,6 +461,16 @@ const approveOrganizationSsoPendingMemberLocked = async (
     );
   }
 
+  await params.recordAuditEvent(db, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: target.id,
+    metadata: {
+      setting: "sso_pending_member",
+      decision: "approved",
+      userId: target.userId,
+    },
+  });
   return Result.ok({ id: target.id, userId: target.userId });
 };
 
@@ -468,6 +480,7 @@ export const rejectOrganizationSsoPendingMember = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> =>
@@ -514,6 +527,16 @@ export const rejectOrganizationSsoPendingMember = async (
       );
     }
 
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: target.id,
+      metadata: {
+        setting: "sso_pending_member",
+        decision: "rejected",
+        userId: target.userId,
+      },
+    });
     return Result.ok({ id: target.id, userId: target.userId });
   });
 

@@ -678,6 +678,7 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
     "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotActive]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
