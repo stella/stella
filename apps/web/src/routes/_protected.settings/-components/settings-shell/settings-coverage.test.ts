@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import type { JSXOpeningElement, Node } from "@stll/scripts/src/syntax-tree";
 import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
@@ -181,16 +182,21 @@ const namesInTheMap = (): ReadonlySet<string> => {
   return names;
 };
 
-test("the search knows every setting the pages show", async () => {
-  const known = namesInTheMap();
-  const titles = await titlesOnThePages();
-  expect(titles.size).toBeGreaterThan(known.size / 2);
-  const unknown = [...titles].filter((title) => !known.has(title));
-  // Sorted both ways, so a reason nothing needs any more goes as well.
-  expect(unknown.toSorted()).toEqual(
-    Object.values(NOT_A_SETTING).flat().toSorted(),
-  );
-});
+// timeout: reads and parses every settings page.
+test(
+  "the search knows every setting the pages show",
+  async () => {
+    const known = namesInTheMap();
+    const titles = await titlesOnThePages();
+    expect(titles.size).toBeGreaterThan(known.size / 2);
+    const unknown = [...titles].filter((title) => !known.has(title));
+    // Sorted both ways, so a reason nothing needs any more goes as well.
+    expect(unknown.toSorted()).toEqual(
+      Object.values(NOT_A_SETTING).flat().toSorted(),
+    );
+  },
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+);
 
 test("a title is read from an attribute, a condition and a tab's text", () => {
   expect(
