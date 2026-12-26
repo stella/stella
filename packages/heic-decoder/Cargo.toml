@@ -36,10 +36,10 @@ incremental = false
 
 [dependencies]
 # HEIC decoding only: no encoder, no AVIF.
-heifer = { version = "=1.6.0", default-features = false, features = ["heic"] }
+heifer = { version = "=1.7.0", default-features = false, features = ["heic"] }
 # The container reader and writer the tile-by-tile grid decoder uses; heifer
 # requires this exact version of it.
-heifer-isobmff = "=1.6.0"
+heifer-isobmff = "=1.7.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"
@@ -47,7 +47,7 @@ wasm-bindgen = "=0.2.130"
 [dev-dependencies]
 # Tests build their inputs with the same crate's encoder, so no third-party
 # photo is ever committed.
-heifer = { version = "=1.6.0", default-features = false, features = ["heic", "encoder"] }
+heifer = { version = "=1.7.0", default-features = false, features = ["heic", "encoder"] }
 
 [profile.release.package.brotli-decompressor]
 opt-level = "z"

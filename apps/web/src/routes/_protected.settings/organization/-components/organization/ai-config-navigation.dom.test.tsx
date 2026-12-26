@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { ok } from "node:assert";
 
 import {
   BYOK_DEFAULT_MODELS,
@@ -26,6 +27,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { getModelOptionsForRole } from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
@@ -178,6 +180,13 @@ const savedConfig = {
   decision: null,
 } satisfies OrganizationAIConfig;
 let responseConfig: OrganizationAIConfig = savedConfig;
+const NO_DEEPL_KEY = { configured: false };
+const STORED_DEEPL_KEY = {
+  configured: true,
+  apiKeyMasked: "0000****0:fx",
+  tier: "free",
+};
+let deeplConfig: typeof NO_DEEPL_KEY | typeof STORED_DEEPL_KEY = NO_DEEPL_KEY;
 let aiAvailability: OrganizationAIAvailability = aiAvailableResponse();
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -261,7 +270,7 @@ globalThis.fetch = Object.assign(
       return Response.json(aiAvailability);
     }
     if (pathname.endsWith("/deepl-config")) {
-      return Response.json({ configured: false });
+      return Response.json(deeplConfig);
     }
     if (pathname.endsWith("/web-search-config")) {
       return Response.json({
@@ -349,6 +358,8 @@ const router = await import("@tanstack/react-router");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIConfigForm } = await import("./ai-config-card");
+const { DEEPL_KEY, WEB_SEARCH_KEYS } =
+  await import("./other-services-section.pending");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { sessionOptions } = await import("@/lib/auth-query-options");
@@ -383,6 +394,7 @@ afterEach(() => {
   previewDefaults = undefined;
   previewRequests.length = 0;
   responseConfig = savedConfig;
+  deeplConfig = NO_DEEPL_KEY;
   aiAvailability = aiAvailableResponse();
 });
 afterAll(async () => {
@@ -496,21 +508,18 @@ const mount = async (
       ).toBeDefined(),
     );
   }
-  await screen.findByRole("heading", {
-    name: messages.translate.settings.title,
-  });
-  await deeplQueries().findByLabelText(messages.translate.settings.apiKeyLabel);
   await screen.findByRole("switch", {
     name: messages.settings.organization.promptCaching.title,
   });
-  await waitFor(() => {
-    expect(document.querySelector("#web-search-key-search") === null).toBe(
-      false,
-    );
-    expect(document.querySelector("#web-search-key-fetch") === null).toBe(
-      false,
-    );
-  });
+  // Every service's stored key is read: each row offers its key.
+  for (const service of SERVICES) {
+    await serviceRow(service).findByRole("button", {
+      name:
+        service === "DeepL" && deeplConfig.configured
+          ? messages.organization.aiConfig.replaceKey
+          : messages.settings.organization.aiPage.addKey,
+    });
+  }
   return appRouter;
 };
 const providerQueries = () => {
@@ -553,8 +562,45 @@ const settingsSectionQueries = (title: string) => {
   return within(section);
 };
 
-const deeplQueries = () =>
-  settingsSectionQueries(messages.translate.settings.title);
+const SERVICES = [
+  DEEPL_KEY.name,
+  WEB_SEARCH_KEYS.search.name,
+  WEB_SEARCH_KEYS.fetch.name,
+] as const;
+type Service = (typeof SERVICES)[number];
+
+const serviceRow = (service: Service) => {
+  const row = screen.getByText(service).closest('[data-slot="settings-row"]');
+  if (!(row instanceof HTMLElement)) {
+    panic("Each service must be a settings row");
+  }
+  return within(row);
+};
+const serviceKeyField = (service: Service) =>
+  serviceRow(service).getByLabelText(messages.organization.aiConfig.apiKey);
+/** Opens a service's key field and types a key into it. */
+const typeServiceKey = (service: Service, apiKey: string) => {
+  fireEvent.click(
+    serviceRow(service).getByRole("button", {
+      name: messages.settings.organization.aiPage.addKey,
+    }),
+  );
+  fireEvent.change(serviceKeyField(service), { target: { value: apiKey } });
+};
+/** The key's field is closed and the row offers the stored state again. */
+const expectServiceKeySettled = (service: Service) => {
+  expect(
+    serviceRow(service).queryByLabelText(messages.organization.aiConfig.apiKey),
+  ).toBeNull();
+  expect(
+    serviceRow(service).getByRole("button", {
+      name: messages.settings.organization.aiPage.addKey,
+    }),
+  ).toBeDefined();
+};
+
+const pageSave = () =>
+  screen.queryByRole("button", { name: messages.common.saveChanges });
 
 const toastTitles = () =>
   [...document.querySelectorAll('[data-slot="toast-title"]')].map(
@@ -589,7 +635,6 @@ test("leaving AI provider settings with a dirty key prompts before navigation", 
 
 test("organization instruction edits block navigation before the editor debounce interval", async () => {
   const appRouter = await mount();
-  await screen.findByRole("button", { name: messages.common.save });
   await waitFor(() =>
     expect(document.querySelector(".md-editor") === null).toBe(false),
   );
@@ -659,9 +704,8 @@ test("instruction refetches preserve drafts and compare edits with the latest sa
     aiInstructions: original,
   };
   await mount();
-  const save = await screen.findByRole("button", {
-    name: messages.common.save,
-  });
+  const save = () =>
+    screen.queryByRole("button", { name: messages.common.save });
   await waitFor(() =>
     expect(document.querySelector(".md-editor") === null).toBe(false),
   );
@@ -694,6 +738,7 @@ test("instruction refetches preserve drafts and compare edits with the latest sa
     });
   };
   expect(context.text).toBe(original);
+  expect(save()).toBeNull();
   replace(draft);
   expect(hasUnsavedWork()).toBe(true);
   organizationSettings = { ...organizationSettings, aiInstructions: updated };
@@ -712,10 +757,12 @@ test("instruction refetches preserve drafts and compare edits with the latest sa
   expect(context.text).toBe(draft);
   replace(original);
   await waitFor(() => expect(hasUnsavedWork()).toBe(true));
-  expect(save.getAttribute("aria-disabled")).toBeNull();
+  const enabledSave = save();
+  ok(enabledSave !== null);
+  expect(isDisabledControl(enabledSave)).toBe(false);
   replace(updated);
   expect(hasUnsavedWork()).toBe(false);
-  expect(save.getAttribute("aria-disabled")).toBe("true");
+  expect(save()).toBeNull();
   expect(writes()).toEqual([]);
 });
 
@@ -727,6 +774,53 @@ test("leaving clean AI provider settings proceeds without a prompt", async () =>
   });
   expect(await screen.findByText(messages.common.done)).toBeDefined();
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("the page's save names the changes it covers, not the texts saved on their own", async () => {
+  await mount();
+  const covered = () =>
+    document.querySelector('[data-slot="settings-save-bar"] [role="status"]')
+      ?.textContent;
+  expect(covered()).toBeUndefined();
+  dirtyKey();
+  typeServiceKey("DeepL", "fixture-deepl-key");
+  const unsaved = messages.settings.organization.aiPage.unsavedSections;
+  expect(covered()).toBe(
+    unsaved.replace(
+      "{sections}",
+      () => `${messages.organization.aiConfig.providersPanel} and DeepL`,
+    ),
+  );
+});
+
+test("the page's save says it is saving until all of it has ended", async () => {
+  await mount();
+  const told: (string | undefined)[] = [];
+  const status = () =>
+    document.querySelector('[data-slot="settings-save-bar"] [role="status"]')
+      ?.textContent;
+  dirtyKey();
+  const watching = new MutationObserver(() => {
+    told.push(status());
+  });
+  watching.observe(document.body, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  await waitFor(() => expect(status()).toBeUndefined());
+  watching.disconnect();
+  // The saved providers leave the list first; the bar never names nothing.
+  expect(told).toContain(messages.common.saving);
+  expect(
+    told.filter(
+      (text) => text !== undefined && text !== messages.common.saving,
+    ),
+  ).toEqual([]);
 });
 
 test("a save refused over another admin's provider keeps the typed key and sends both on the next", async () => {
@@ -1006,15 +1100,14 @@ test("provider title and trailing add action share the section header", async ()
   const add = screen.getByRole("button", {
     name: messages.organization.aiConfig.addProvider,
   });
-  expect(title.parentElement).toBe(add.parentElement);
-  expect(title.parentElement?.className).toContain(
-    "grid-cols-[minmax(0,1fr)_auto]",
-  );
-  expect(title.parentElement?.className).toContain("items-center");
+  const header = title.closest('[data-slot="list-group-header"]');
+  expect(header === null).toBe(false);
+  expect(header?.contains(add)).toBe(true);
   expect(
-    (await screen.findByText(messages.organization.aiConfig.keyNeed.builtIn))
-      .parentElement,
-  ).toBe(title.parentElement);
+    header?.contains(
+      await screen.findByText(messages.organization.aiConfig.keyNeed.builtIn),
+    ),
+  ).toBe(true);
 });
 
 test("Advanced displays defaults returned by the server even when catalog recommendations differ", async () => {
@@ -1550,27 +1643,26 @@ test("decision changes and reset save the exact decision override", async () => 
   });
 });
 
-test("one page header save writes credential, model and decision changes together", async () => {
+test("one page save, offered only after a change, writes credential, model and decision changes together", async () => {
   await mount({ ...savedConfig, overrideModels: null });
-  const save = screen.getByRole("button", {
-    name: messages.common.saveChanges,
-  });
-  expect(
-    screen.getAllByRole("button", { name: messages.common.saveChanges }),
-  ).toHaveLength(1);
-  expect(save.closest("header")).toBe(
-    screen.getByRole("heading", { level: 1 }).closest("header"),
-  );
+  expect(pageSave()).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.advanced }),
   );
-  expect(save.closest('[role="region"]')).toBeNull();
   fireEvent.click(
     screen.getByRole("button", {
       name: messages.organization.aiConfig.replaceKey,
     }),
   );
+  expect(pageSave()).toBeNull();
   dirtyKey();
+  const save =
+    pageSave() ?? panic("An edited key must bring up the page's save");
+  expect(
+    screen.getAllByRole("button", { name: messages.common.saveChanges }),
+  ).toHaveLength(1);
+  // It saves the whole page, so it stands outside every section.
+  expect(save.closest("section")).toBeNull();
   const chatRow = within(
     screen.getByRole("group", {
       name: messages.organization.aiConfig.roles.chat,
@@ -1621,9 +1713,14 @@ test("one page header save writes credential, model and decision changes togethe
       apiKey: "fixture-decision-key",
     },
   });
+  const savedRow = screen.getByText("AIza****1234").closest("li");
+  if (savedRow === null) {
+    panic("The saved provider must be a row");
+  }
   expect(
-    providerQueries().queryByLabelText(messages.organization.aiConfig.apiKey),
+    within(savedRow).queryByLabelText(messages.organization.aiConfig.apiKey),
   ).toBeNull();
+  expect(pageSave()).toBeNull();
   expect(document.body.innerHTML).not.toContain(GOOGLE_KEY);
 });
 
@@ -1641,7 +1738,7 @@ test("leaving with an edited decision model prompts before navigation", async ()
   expect(appRouter.state.location.pathname).toBe("/settings/organization");
 });
 
-test("page header save reveals Anthropic workspace recovery and preserves the complete error", async () => {
+test("page save reveals Anthropic workspace recovery and preserves the complete error", async () => {
   await mount();
   fireEvent.click(
     screen.getByRole("button", {
@@ -1756,7 +1853,6 @@ test("decision model picker offers its provider default and accepts an arbitrary
 
 test("one page Save commits both provider drafts and all auxiliary sections", async () => {
   await mount();
-  await deeplQueries().findByLabelText(messages.translate.settings.apiKeyLabel);
   dirtyKey();
   fireEvent.click(
     screen.getByRole("button", {
@@ -1771,17 +1867,9 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
   }
   const anthropicKey = `sk-ant-api03-${"b".repeat(32)}5678`;
   fireEvent.change(anthropic, { target: { value: anthropicKey } });
-  fireEvent.change(
-    deeplQueries().getByLabelText(messages.translate.settings.apiKeyLabel),
-    { target: { value: "fixture-deepl-key" } },
-  );
-  const search = document.querySelector("#web-search-key-search");
-  const fetch = document.querySelector("#web-search-key-fetch");
-  if (search === null || fetch === null) {
-    panic("Both web search key fields must be present");
-  }
-  fireEvent.change(search, { target: { value: "fixture-search-key" } });
-  fireEvent.change(fetch, { target: { value: "fixture-reader-key" } });
+  typeServiceKey("DeepL", "fixture-deepl-key");
+  typeServiceKey("Tavily", "fixture-search-key");
+  typeServiceKey("Jina", "fixture-reader-key");
   fireEvent.click(
     screen.getByRole("switch", {
       name: messages.settings.organization.promptCaching.title,
@@ -1799,11 +1887,10 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
     fireEvent.click(memory);
   }
   expect(writes()).toEqual([]);
+  // The instructions are unchanged, so their own save is not offered.
   expect(
-    screen
-      .getByRole("button", { name: messages.common.save })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+    screen.queryByRole("button", { name: messages.common.save }),
+  ).toBeNull();
   expect(
     screen.getAllByRole("button", { name: messages.common.saveChanges }),
   ).toHaveLength(1);
@@ -1856,15 +1943,13 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
     { documentProcessingMode: "searchable-text" },
     ...(memory === null ? [] : [{ memoryExtractionEnabled: true }]),
   ]);
-  expect(
-    deeplQueries().getByLabelText(messages.translate.settings.apiKeyLabel),
-  ).toHaveProperty("value", "");
-  expect(search).toHaveProperty("value", "");
-  expect(fetch).toHaveProperty("value", "");
+  for (const service of SERVICES) {
+    expectServiceKeySettled(service);
+    expect(serviceRow(service).queryByRole("status")).toBeNull();
+    expect(serviceRow(service).queryByRole("alert")).toBeNull();
+  }
+  expect(pageSave()).toBeNull();
   const savedSections = [
-    messages.translate.settings.title,
-    messages.webSearch.settings.searchTitle,
-    messages.webSearch.settings.fetchTitle,
     messages.settings.organization.promptCaching.title,
     messages.settings.organization.documentProcessing.title,
     ...(memory === null
@@ -1881,15 +1966,8 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
 
 test("a failed auxiliary section retains its draft while successful sections clear and retry only sends the failed section", async () => {
   const appRouter = await mount(savedConfig);
-  const deepl = await deeplQueries().findByLabelText(
-    messages.translate.settings.apiKeyLabel,
-  );
-  const search = document.querySelector("#web-search-key-search");
-  if (search === null) {
-    panic("Search field must be present");
-  }
-  fireEvent.change(deepl, { target: { value: "fixture-deepl-key" } });
-  fireEvent.change(search, { target: { value: "fixture-search-key" } });
+  typeServiceKey("DeepL", "fixture-deepl-key");
+  typeServiceKey("Tavily", "fixture-search-key");
   fireEvent.click(
     screen.getByRole("switch", {
       name: messages.settings.organization.promptCaching.title,
@@ -1904,27 +1982,28 @@ test("a failed auxiliary section retains its draft while successful sections cle
   expect((await screen.findByRole("alert")).textContent).toContain(
     auxiliaryFailure.message,
   );
-  await waitFor(() => expect(search).toHaveProperty("value", ""));
+  await waitFor(() => expectServiceKeySettled("Tavily"));
   await waitFor(() => {
     const save = screen.getByRole("button", {
       name: messages.common.saveChanges,
     });
     expect(save.getAttribute("aria-disabled")).toBeNull();
   });
-  expect(deepl).toHaveProperty("value", "fixture-deepl-key");
-  const failedSection = settingsSectionQueries(
-    messages.translate.settings.title,
-  );
+  expect(
+    screen.getByText(messages.settings.organization.aiPage.saveIncomplete),
+  ).toBeDefined();
+  expect(serviceKeyField("DeepL")).toHaveProperty("value", "fixture-deepl-key");
+  const failedSection = serviceRow("DeepL");
   expect(failedSection.getByRole("alert").textContent).toContain(
     auxiliaryFailure.message,
   );
   expect(failedSection.queryByRole("status")).toBeNull();
-  for (const title of [
-    messages.webSearch.settings.searchTitle,
-    messages.settings.organization.promptCaching.title,
+  for (const saved of [
+    serviceRow("Tavily"),
+    settingsSectionQueries(messages.settings.organization.promptCaching.title),
   ]) {
-    expect(settingsSectionQueries(title).queryByRole("status")).toBeNull();
-    expect(settingsSectionQueries(title).queryByRole("alert")).toBeNull();
+    expect(saved.queryByRole("status")).toBeNull();
+    expect(saved.queryByRole("alert")).toBeNull();
   }
   // A click with a failed section is not reported as saved.
   expect(toastTitles()).toEqual([]);
@@ -1948,9 +2027,49 @@ test("a failed auxiliary section retains its draft while successful sections cle
   expect(JSON.parse(writes().at(-1)?.body ?? "null")).toEqual({
     apiKey: "fixture-deepl-key",
   });
-  expect(deepl).toHaveProperty("value", "");
+  expectServiceKeySettled("DeepL");
   await waitFor(() => expect(toastTitles()).toEqual([messages.common.saved]));
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a stored service key is replaced or removed only on Save, and either can be taken back", async () => {
+  deeplConfig = STORED_DEEPL_KEY;
+  await mount(savedConfig);
+  const press = (name: string) =>
+    fireEvent.click(serviceRow("DeepL").getByRole("button", { name }));
+  const stored = () =>
+    serviceRow("DeepL").queryByText(STORED_DEEPL_KEY.apiKeyMasked);
+  expect(stored()).not.toBeNull();
+
+  // An opened, still empty field is no change.
+  press(messages.organization.aiConfig.replaceKey);
+  expect(hasUnsavedWork()).toBe(false);
+  expect(pageSave()).toBeNull();
+  fireEvent.change(serviceKeyField("DeepL"), {
+    target: { value: "fixture-deepl-key" },
+  });
+  expect(hasUnsavedWork()).toBe(true);
+  press(messages.common.cancel);
+  expect(hasUnsavedWork()).toBe(false);
+  expect(stored()).not.toBeNull();
+
+  press(messages.common.remove);
+  expect(stored()).toBeNull();
+  expect(hasUnsavedWork()).toBe(true);
+  press(messages.common.undo);
+  expect(stored()).not.toBeNull();
+  expect(hasUnsavedWork()).toBe(false);
+  expect(pageSave()).toBeNull();
+  expect(writes()).toEqual([]);
+
+  press(messages.common.remove);
+  deeplConfig = NO_DEEPL_KEY;
+  savePage();
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  expect(writes()).toHaveLength(1);
+  expect(writes().at(0)?.method).toBe("DELETE");
+  expect(writes().at(0)?.url).toMatch(/\/deepl$/u);
+  await waitFor(() => expectServiceKeySettled("DeepL"));
 });
 
 const DIRTY_ONLY_SECTIONS = {
@@ -1962,11 +2081,8 @@ test.each(Object.values(DIRTY_ONLY_SECTIONS))(
   "leaving with only a dirty %s section prompts and sends no writes",
   async (section) => {
     const appRouter = await mount(savedConfig);
-    const deepl = await deeplQueries().findByLabelText(
-      messages.translate.settings.apiKeyLabel,
-    );
     if (section === "deepl") {
-      fireEvent.change(deepl, { target: { value: "fixture-deepl-key" } });
+      typeServiceKey("DeepL", "fixture-deepl-key");
     } else {
       fireEvent.click(
         screen.getByRole("switch", {
@@ -2128,11 +2244,8 @@ test("a removal refused over another admin's provider keeps the removal and save
 
 test("page Save refuses writes after the session organization changes and retains every draft", async () => {
   await mount();
-  const deepl = await deeplQueries().findByLabelText(
-    messages.translate.settings.apiKeyLabel,
-  );
   dirtyKey();
-  fireEvent.change(deepl, { target: { value: "fixture-deepl-key" } });
+  typeServiceKey("DeepL", "fixture-deepl-key");
   sessionOrganization = "another-organization";
   savePage();
   await screen.findAllByRole("alert");
@@ -2144,7 +2257,7 @@ test("page Save refuses writes after the session organization changes and retain
     expect(save.getAttribute("aria-disabled")).toBeNull();
   });
   expect(writes()).toEqual([]);
-  expect(deepl).toHaveProperty("value", "fixture-deepl-key");
+  expect(serviceKeyField("DeepL")).toHaveProperty("value", "fixture-deepl-key");
   expect(
     providerQueries().getByLabelText(messages.organization.aiConfig.apiKey),
   ).toHaveProperty("value", GOOGLE_KEY);
@@ -2155,10 +2268,7 @@ test.each([false, true])(
   "unreadable AI removal is staged with auxiliary drafts and failed delete stays dirty (delete fails: %s)",
   async (deleteFails) => {
     await mount(config, { status: "unreadable", onRetry: () => undefined });
-    const deepl = deeplQueries().getByLabelText(
-      messages.translate.settings.apiKeyLabel,
-    );
-    fireEvent.change(deepl, { target: { value: "fixture-deepl-key" } });
+    typeServiceKey("DeepL", "fixture-deepl-key");
     fireEvent.click(
       unreadableRecoveryQueries().getByRole("button", {
         name: messages.common.remove,
@@ -2178,14 +2288,11 @@ test.each([false, true])(
       };
     }
     savePage();
-    await waitFor(() => expect(deepl).toHaveProperty("value", ""));
+    await waitFor(() => expectServiceKeySettled("DeepL"));
+    // The save stays, ready for a retry, only while the removal is unsaved.
     await waitFor(() => {
-      const save = screen.getByRole("button", {
-        name: messages.common.saveChanges,
-      });
-      expect(save.getAttribute("aria-disabled")).toBe(
-        deleteFails ? null : "true",
-      );
+      expect(pageSave() === null).toBe(!deleteFails);
+      expect(pageSave()?.getAttribute("aria-disabled") ?? null).toBeNull();
     });
     expect(writes()).toHaveLength(2);
     const removal = writes().find(({ url }) => url.includes("ai-config"));
@@ -2246,10 +2353,7 @@ test("recovering readable AI settings cancels pending removal and preserves auxi
     },
   } satisfies OrganizationAIConfig;
   await mount(recovered, { status: "unreadable", onRetry: () => undefined });
-  const deepl = deeplQueries().getByLabelText(
-    messages.translate.settings.apiKeyLabel,
-  );
-  fireEvent.change(deepl, { target: { value: "fixture-deepl-key" } });
+  typeServiceKey("DeepL", "fixture-deepl-key");
   fireEvent.click(
     unreadableRecoveryQueries().getByRole("button", {
       name: messages.common.remove,
@@ -2289,9 +2393,9 @@ test("recovering readable AI settings cancels pending removal and preserves auxi
       () => recovered.decision.apiKeyMasked,
     ),
   );
-  expect(deepl).toHaveProperty("value", "fixture-deepl-key");
+  expect(serviceKeyField("DeepL")).toHaveProperty("value", "fixture-deepl-key");
   expect(
-    screen.queryByRole("button", { name: messages.common.cancel }),
+    providerQueries().queryByRole("button", { name: messages.common.cancel }),
   ).toBeNull();
   expect(hasUnsavedWork()).toBe(true);
   expect(writes()).toEqual([]);

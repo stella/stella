@@ -13,10 +13,6 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { filterJurisdictionOptions } from "@/features/organization/components/jurisdiction-picker.logic";
-import {
-  JURISDICTION_PICKER_CLASS,
-  JURISDICTION_ROW_CLASS,
-} from "@/features/organization/components/jurisdiction-picker.pending";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { createCountryOptions, removeJurisdiction } from "@/lib/jurisdictions";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
@@ -32,6 +28,8 @@ type JurisdictionPickerProps = {
   autoFocus?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  /** `popup`: the popup is the list's box already, so it draws none. */
+  surface?: "page" | "popup";
 };
 
 export const JurisdictionPicker = ({
@@ -41,6 +39,7 @@ export const JurisdictionPicker = ({
   autoFocus = false,
   disabled = false,
   disabledReason,
+  surface = "page",
 }: JurisdictionPickerProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -95,7 +94,7 @@ export const JurisdictionPicker = ({
   };
 
   return (
-    <div className={JURISDICTION_PICKER_CLASS}>
+    <div className="flex min-h-0 flex-col gap-4">
       <InputGroup>
         <InputGroupAddon>
           <SearchIcon className="text-muted-foreground" />
@@ -109,7 +108,12 @@ export const JurisdictionPicker = ({
         />
       </InputGroup>
 
-      <div className="border-border max-h-[310px] min-h-0 overflow-y-auto rounded-lg border">
+      <div
+        className={cn(
+          "max-h-[310px] min-h-0 overflow-y-auto",
+          surface === "page" && "border-border rounded-lg border",
+        )}
+      >
         {filteredCountries.map((country) => {
           const isSelected = selectedSet.has(country.code);
           const isSuggested = suggestedSet.has(country.code);
@@ -122,7 +126,7 @@ export const JurisdictionPicker = ({
           return (
             <div
               className={cn(
-                JURISDICTION_ROW_CLASS,
+                "border-border/70 flex items-center gap-2 border-b px-2 py-1.5 last:border-b-0",
                 isSelected && "bg-accent text-foreground",
               )}
               key={country.code}

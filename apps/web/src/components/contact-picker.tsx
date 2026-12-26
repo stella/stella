@@ -17,10 +17,12 @@ import {
   ComboboxItem,
   ComboboxList,
   ComboboxPopup,
+  ComboboxTrigger,
 } from "@stll/ui/combobox";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { useDebouncedCallback } from "@stll/ui/effects";
-import { PlusIcon, SearchIcon } from "@stll/ui/icons";
+import { ChevronsUpDownIcon, PlusIcon, SearchIcon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { contactPickerSearchOptions } from "@/components/contact-picker-queries";
 import { rankRecentClients } from "@/components/contact-picker.logic";
@@ -53,6 +55,18 @@ const CREATE_ORG_SENTINEL: ContactResult = {
   displayName: "",
 };
 
+/** Sentinel value for the option that is no contact (`ContactPickerChoice`). */
+const STANDING_ID = "__standing__";
+
+/** The picker as one closed control that names the current choice; its popup
+ *  holds the search, with an option that is no contact ahead of the results. */
+type ContactPickerChoice = {
+  /** What is chosen now, as the control shows it. */
+  chosen: string;
+  /** The option that is no contact ("Firm guidelines"). */
+  standing: { label: string; onSelect: () => void };
+};
+
 /** What the picker lists before anything is typed. */
 export const CONTACT_PICKER_SUGGESTIONS = {
   /** The organization's clients, most recently active first. */
@@ -82,6 +96,25 @@ const ContactOptionLabel = ({ contact, children }: ContactOptionLabelProps) => (
   </div>
 );
 
+/** The closed control: what the choice is about, and what is chosen. */
+const ContactChoiceTrigger = ({
+  chosen,
+  label,
+}: {
+  chosen: string;
+  label: string | undefined;
+}) => (
+  <ComboboxTrigger
+    aria-label={label === undefined ? chosen : `${label}: ${chosen}`}
+    variant="field"
+  >
+    <TruncatedText className="min-w-0 flex-1">
+      <BidiText>{chosen}</BidiText>
+    </TruncatedText>
+    <ChevronsUpDownIcon className="-me-1" />
+  </ComboboxTrigger>
+);
+
 type ContactPickerProps = {
   onSelect: (contact: ContactResult) => void;
   /** Called when the user wants to create a new contact inline. */
@@ -95,6 +128,8 @@ type ContactPickerProps = {
   inputRef?: React.Ref<HTMLInputElement>;
   /** Options listed while the query is empty; none by default. */
   suggestions?: ContactPickerSuggestions;
+  /** Shows the picker as one closed control; an open search field without. */
+  choice?: ContactPickerChoice;
 };
 
 export const ContactPicker = ({
@@ -107,6 +142,7 @@ export const ContactPicker = ({
   invalid = false,
   inputRef,
   suggestions,
+  choice,
 }: ContactPickerProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -188,7 +224,11 @@ export const ContactPicker = ({
       return;
     }
 
-    onSelect(value);
+    if (value.id === STANDING_ID) {
+      choice?.standing.onSelect();
+    } else {
+      onSelect(value);
+    }
     setQuery("");
     setDebouncedQuery("");
   };
@@ -209,9 +249,20 @@ export const ContactPicker = ({
       displayName: query.trim(),
     });
   }
-  const items = showSuggestions
-    ? suggestedClients
-    : [...results, ...createOptions];
+  const standingOptions: ContactResult[] =
+    choice !== undefined && query.length === 0
+      ? [
+          {
+            id: STANDING_ID,
+            type: "organization",
+            displayName: choice.standing.label,
+          },
+        ]
+      : [];
+  const items = [
+    ...standingOptions,
+    ...(showSuggestions ? suggestedClients : [...results, ...createOptions]),
+  ];
 
   const searchStatus = (() => {
     switch (view.type) {
@@ -292,6 +343,25 @@ export const ContactPicker = ({
     }
   })();
 
+  const contactStatus = showSuggestions ? suggestionStatus : searchStatus;
+  const searchField = (
+    <ComboboxInput
+      aria-label={
+        choice === undefined
+          ? ariaLabel
+          : t("workspaces.parties.searchContacts")
+      }
+      aria-invalid={invalid}
+      autoFocus={autoFocus}
+      maxLength={SEARCH_QUERY_MAX_LENGTH}
+      placeholder={placeholder ?? t("workspaces.parties.searchContacts")}
+      ref={inputRef ?? null}
+      showTrigger={false}
+      startAddon={<SearchIcon />}
+      value={query}
+    />
+  );
+
   return (
     <Combobox<ContactResult>
       // The server already filters by `q`; without `items` Base UI's
@@ -306,19 +376,19 @@ export const ContactPicker = ({
       onValueChange={handleValueChange}
       value={null}
     >
-      <ComboboxInput
-        aria-label={ariaLabel}
-        aria-invalid={invalid}
-        autoFocus={autoFocus}
-        maxLength={SEARCH_QUERY_MAX_LENGTH}
-        placeholder={placeholder ?? t("workspaces.parties.searchContacts")}
-        ref={inputRef ?? null}
-        showTrigger={false}
-        startAddon={<SearchIcon />}
-        value={query}
-      />
+      {choice === undefined ? (
+        searchField
+      ) : (
+        <ContactChoiceTrigger chosen={choice.chosen} label={ariaLabel} />
+      )}
       <ComboboxPopup>
+        {choice !== undefined && searchField}
         <ComboboxList>
+          {standingOptions.map((option) => (
+            <ComboboxItem key={option.id} value={option}>
+              <BidiText>{option.displayName}</BidiText>
+            </ComboboxItem>
+          ))}
           {showSuggestions ? (
             suggestedClients.length > 0 && (
               <ComboboxGroup>
@@ -370,7 +440,7 @@ export const ContactPicker = ({
             </>
           )}
         </ComboboxList>
-        {showSuggestions ? suggestionStatus : searchStatus}
+        {standingOptions.length > 0 && !showSuggestions ? null : contactStatus}
       </ComboboxPopup>
     </Combobox>
   );

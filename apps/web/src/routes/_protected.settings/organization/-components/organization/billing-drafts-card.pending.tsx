@@ -1,44 +1,69 @@
 import type { ReactNode } from "react";
 
-import { FieldFace, LabelFace, SwitchFace } from "@stll/ui/control-face";
-import { SettingsPanel } from "@stll/ui/settings";
+import { SwitchFace } from "@stll/ui/control-face";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * The billing drafts card (`BillingDraftsCard`), beside its pending phase:
- * its title and quiet line over the card's controls. The live card puts its
- * switch, client picker and knowledge files in; the pending phase the
- * switch's face, unticked, while the configuration is read.
+ * Billing drafts (`BillingDraftsCard`), beside their pending phase: the
+ * switch's row, then whose guideline files are chosen and the files. The live
+ * section puts its switch, client picker and files in; the pending phase the
+ * switch's face, off, while the configuration is read.
  */
 
-/** The billing drafts card in both phases. */
+/** Names the switch's row (`settingsRowIds`). */
+export const BILLING_DRAFTS_ROW_ID = "ai-billing-drafts";
+
+/** The billing drafts section in both phases. */
 export const BillingDraftsCardFrame = ({
+  action,
   children,
 }: {
-  /** The card's controls under its heading. */
+  /** The way to the skills that hold the files. */
+  action?: ReactNode;
+  /** The section's rows. */
   children: ReactNode;
 }) => (
   <SettingsSectionPending
-    description="settings.organization.billingDrafts.description"
+    action={action}
     title="settings.organization.billingDrafts.title"
   >
-    <SettingsPanel>
-      <div className="flex flex-col gap-4">{children}</div>
-    </SettingsPanel>
+    {children}
   </SettingsSectionPending>
 );
 
-/** The billing drafts card while its configuration is read. */
-export const BillingDraftsControlsPending = () => (
-  <FieldFace layout="inline">
-    <SwitchFace />
-    <LabelFace>
+/** The switch's row in both phases. */
+export const BillingDraftsSwitchFrame = ({
+  children,
+}: {
+  /** The switch, or its face. */
+  children: ReactNode;
+}) => (
+  <SettingsRow
+    description={
+      <PendingText
+        barClassName="w-48"
+        id="settings.organization.billingDrafts.consent"
+      />
+    }
+    id={BILLING_DRAFTS_ROW_ID}
+    interaction="label"
+    title={
       <PendingText
         barClassName="w-32"
-        id="settings.organization.billingDrafts.title"
+        id="settings.organization.billingDrafts.toggle"
       />
-    </LabelFace>
-  </FieldFace>
+    }
+  >
+    {children}
+  </SettingsRow>
+);
+
+/** The section's rows while its configuration is read. */
+export const BillingDraftsControlsPending = () => (
+  <BillingDraftsSwitchFrame>
+    <SwitchFace />
+  </BillingDraftsSwitchFrame>
 );

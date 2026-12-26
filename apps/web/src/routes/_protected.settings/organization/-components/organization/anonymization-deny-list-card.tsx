@@ -52,6 +52,8 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -62,8 +64,6 @@ import {
   AnonymizationEntriesPending,
   AnonymizationEntryRow,
 } from "@/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 import { organizationAnonymizationBlacklistOptions } from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
 
 type OrgAnonymizationBlacklistEntry = {

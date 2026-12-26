@@ -1,78 +1,101 @@
 import type { ReactNode } from "react";
 
 import { SwitchFace } from "@stll/ui/control-face";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
+import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * The row of an AI setting that needs something of the organization's
+ * An AI setting that needs something of the organization's
  * (`AvailableSettingControl`), beside its pending phase: the switch's caption
  * and quiet line at the start, the switch at the end, and why it cannot be
- * turned on under them. The live card puts its `Label` and `Switch` in; the
- * pending phase their faces, off (the setting waits on data).
+ * turned on under them. It saves as soon as it is flipped, so it stands apart
+ * from the rows that wait for the page's save. The live card puts its `Switch`
+ * in; the pending phase its face, off (the setting waits on data). Its full
+ * wording is the page's closed "Details".
  */
 
-/** A setting's texts; `unavailable` says what turning it on needs. */
 export type AvailableSettingCopy = {
+  /** Names the row's caption, line and switch (`settingsRowIds`). */
+  id: string;
+  section: PendingTextKey;
   title: PendingTextKey;
-  description: PendingTextKey;
+  /** The row's one quiet line. */
+  summary: PendingTextKey;
+  /**
+   * What turning it on needs. An administrator can add an AI key on this very
+   * page, so that switch stays and says so; without a decision model there is
+   * nothing to do here, so that one is left out.
+   */
+  whileUnavailable: "explained" | "leftOut";
 };
 
 /** The verification verdicts' copy. */
 export const VERIFICATION_DECISION_MODEL_COPY = {
+  id: "ai-verification-decision-model",
+  section: "settings.organization.verificationDecisionModel.section",
   title: "settings.organization.verificationDecisionModel.title",
-  description: "settings.organization.verificationDecisionModel.description",
+  summary: "settings.organization.verificationDecisionModel.summary",
   unavailable: "settings.organization.verificationDecisionModel.unavailable",
+  whileUnavailable: "leftOut",
 } as const satisfies AvailableSettingCopy & { unavailable: string };
 
 /** The copy of suggested skill wording for changes in the law. */
 export const LAW_SUGGESTIONS_COPY = {
+  id: "ai-law-suggestions",
+  section: "knowledge.sections.skills.title",
   title: "settings.organization.lawSuggestions.title",
-  description: "settings.organization.lawSuggestions.description",
+  summary: "settings.organization.lawSuggestions.summary",
   unavailable: "settings.organization.lawSuggestions.unavailable",
+  whileUnavailable: "explained",
 } as const satisfies AvailableSettingCopy & { unavailable: string };
 
-type AvailableSettingFrameProps = {
-  /** The switch's caption. */
-  label: ReactNode;
-  description: ReactNode;
+type AvailableSettingFrameProps = Pick<
+  AvailableSettingCopy,
+  "id" | "section" | "summary" | "title"
+> & {
   /** The switch. */
   control: ReactNode;
   /** Why the switch cannot be turned on, when it cannot. */
   notice?: ReactNode;
 };
 
-/** The setting's row, in both phases. */
+/** The setting's section, in both phases. */
 export const AvailableSettingFrame = ({
   control,
-  description,
-  label,
+  id,
   notice,
+  section,
+  summary,
+  title,
 }: AvailableSettingFrameProps) => (
-  <SettingsSection>
-    <SettingsRow description={description} footer={notice} title={label}>
+  <SettingsSectionPending title={section}>
+    <SettingsRow
+      description={<PendingText barClassName="w-72 max-w-full" id={summary} />}
+      footer={notice}
+      id={id}
+      interaction="label"
+      title={<PendingText barClassName="w-48" id={title} />}
+    >
       {control}
     </SettingsRow>
-  </SettingsSection>
+  </SettingsSectionPending>
 );
 
-/** The row while the AI configuration is read. */
+/** The section while the AI configuration is read. */
 export const AvailableSettingCardPending = ({
-  description,
+  id,
+  section,
+  summary,
   title,
 }: AvailableSettingCopy) => (
   <AvailableSettingFrame
     control={<SwitchFace />}
-    description={
-      <PendingText barClassName="w-96 max-w-full" id={description} />
-    }
-    label={
-      // The live `Label` with its `text-sm font-medium` caption.
-      <span className="text-foreground inline-flex items-center gap-2 text-sm font-medium sm:text-sm/4">
-        <PendingText barClassName="w-48" id={title} />
-      </span>
-    }
+    id={id}
+    section={section}
+    summary={summary}
+    title={title}
   />
 );

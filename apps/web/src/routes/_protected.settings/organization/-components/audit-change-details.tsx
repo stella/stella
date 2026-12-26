@@ -8,6 +8,8 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@stll/ui/accordion";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ArrowRightIcon } from "@stll/ui/icons";
 import {
   Table,
   TableBody,
@@ -22,78 +24,62 @@ import { cn } from "@stll/ui/utils";
 import type { fetchAuditLogs } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 
 import {
+  auditChangeHighlight,
   auditChangeRows,
   formatAuditValue,
-  formatAuditValueInline,
   isStructuredAuditValue,
 } from "./audit-change-details.logic";
 import type { AuditChangeRow } from "./audit-change-details.logic";
-import { fieldLabel } from "./audit-display-projection";
+import { auditFieldLabelKey, fieldLabel } from "./audit-display-projection";
 
 type AuditChangeDetailsProps = Pick<
   Awaited<ReturnType<typeof fetchAuditLogs>>["items"][number],
   "changes" | "changesStatus"
 >;
 
-/** The first change on one line, with a count of the rest. */
+/** A changed field's name: translated where it has one, else as recorded. */
+const AuditFieldName = ({ field }: { field: string }) => {
+  const t = useTranslations();
+  const label = auditFieldLabelKey(field);
+  return label === null ? <bdi>{fieldLabel(field)}</bdi> : t(label);
+};
+
+type AuditChangeSummaryProps = AuditChangeDetailsProps & { action: string };
+
+/** The closed row's one line about a change; an entry may have none. */
 export const AuditChangeSummary = ({
+  action,
   changes,
   changesStatus,
-}: AuditChangeDetailsProps) => {
+}: AuditChangeSummaryProps) => {
   const t = useTranslations();
-  switch (changesStatus) {
-    case AUDIT_CHANGES_STATUS.unrecognizedResource:
-      return (
-        <TruncatedText className="text-muted-foreground" lines={2}>
-          {t("common.detailsHiddenUnrecognizedResource")}
-        </TruncatedText>
-      );
-    case AUDIT_CHANGES_STATUS.featureUnavailable:
-      return (
-        <TruncatedText className="text-muted-foreground" lines={2}>
-          {t("common.detailsHiddenFeatureUnavailable")}
-        </TruncatedText>
-      );
-    case AUDIT_CHANGES_STATUS.visible: {
-      const rows = auditChangeRows(changes);
-      const [first] = rows;
-      if (first === undefined) {
-        return <span className="text-muted-foreground">-</span>;
-      }
-      const emptyValue = t("settings.organization.auditLogsEmptyValue");
-      const inline = (value: unknown) =>
-        formatAuditValueInline(value) ?? emptyValue;
-      return (
-        <span className="flex min-w-0 items-baseline gap-2">
-          <TruncatedText>
-            {first.field === "" ? null : (
-              <span className="text-muted-foreground">
-                <bdi>{fieldLabel(first.field)}</bdi>:{" "}
-              </span>
-            )}
-            {first.type === "diff" ? (
-              <>
-                <bdi>{inline(first.before)}</bdi> →{" "}
-                <bdi>{inline(first.after)}</bdi>
-              </>
-            ) : (
-              <bdi>{inline(first.value)}</bdi>
-            )}
-          </TruncatedText>
-          {rows.length > 1 ? (
-            <span className="text-muted-foreground shrink-0">
-              {t("settings.organization.auditLogsMoreChanges", {
-                count: rows.length - 1,
-              })}
-            </span>
-          ) : null}
-        </span>
-      );
-    }
-    default:
-      changesStatus satisfies never;
-      return panic("Audit changes require a supported status");
+  const highlight = auditChangeHighlight({ action, changes, changesStatus });
+  if (highlight === null) {
+    return null;
   }
+  const emptyValue = t("settings.organization.auditLogsEmptyValue");
+  return (
+    <span className="flex min-w-0 items-baseline gap-2">
+      <TruncatedText>
+        {t(highlight.label)}: <bdi>{highlight.before ?? emptyValue}</bdi>{" "}
+        <DirectionalIcon
+          className="inline size-3 align-baseline"
+          icon={ArrowRightIcon}
+        />
+        <span className="sr-only">
+          {t("settings.organization.auditLogsChangedTo")}
+        </span>{" "}
+        <bdi>{highlight.after ?? emptyValue}</bdi>
+      </TruncatedText>
+      {highlight.more > 0 && (
+        <span className="shrink-0">
+          {t("settings.organization.auditLogsMoreChanges", {
+            count: highlight.more,
+          })}
+        </span>
+      )}
+    </span>
+  );
 };
 
 /** Every changed field with its value before and after. */
@@ -173,7 +159,7 @@ const DETAIL_CELL_CLASS = "align-top leading-normal whitespace-normal";
 const AuditChangeDetailRow = ({ row }: { row: AuditChangeRow }) => (
   <TableRow>
     <TableCell className={cn(DETAIL_CELL_CLASS, "wrap-anywhere")}>
-      <bdi>{fieldLabel(row.field)}</bdi>
+      <AuditFieldName field={row.field} />
     </TableCell>
     {row.type === "diff" ? (
       <>

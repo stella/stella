@@ -532,11 +532,9 @@
       "example": "Példaszöveg megjelenítése csak az előnézetben",
       "heading": "Szakaszcím",
       "inUse": "Előbb távolítsa el az ezt az elemet használó mentett elrendezést.",
-      "letterhead": "Fejléces papír",
       "letterheadName": "Fejléces papír neve",
       "letterheads": "Fejléces papírok",
       "library": "Dokumentum-elrendezés",
-      "manageDefault": "Szervezeti fejléces papír kezelése",
       "missing": "Egy stílus vagy fejléces papír már nem érhető el. Válasszon másik lehetőséget.",
       "none": "Nincs fejléces papír",
       "organizationDefault": "Alapértelmezettként használat az új szervezeti dokumentumokhoz",
@@ -1034,13 +1032,10 @@
       "title": "A fordítás sikertelen"
     },
     "settings": {
-      "apiKeyLabel": "API-kulcs",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Tárolt kulcs",
-      "description": "Állítson be egy DeepL API-kulcsot a dokumentumfordítás engedélyezéséhez. A Free és a Pro kulcsok egyaránt támogatottak.",
+      "description": "Dokumentumokat fordít. Free és Pro kulccsal is működik.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-fordítás"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Mentve „{fileName}” néven",

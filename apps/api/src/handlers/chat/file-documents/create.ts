@@ -27,6 +27,7 @@ const config = {
   },
   permissions: { chat: ["create"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  // An agent saves through `save_document`, which shares this operation.
   mcp: { type: "internal", reason: "chat_thread_ui" },
   realtime: noResourceSetUpdates(
     "The document write owner announces a new document to its matter.",

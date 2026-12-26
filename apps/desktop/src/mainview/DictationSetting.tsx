@@ -15,6 +15,7 @@ import type {
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -428,9 +429,12 @@ const DictationPage = ({
       return false;
     }
     savingWords.current = true;
-    const saved = await change("dictation_set_custom_words", { words });
-    savingWords.current = false;
-    return saved;
+    return await withCleanup(
+      async () => await change("dictation_set_custom_words", { words }),
+      () => {
+        savingWords.current = false;
+      },
+    );
   };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>

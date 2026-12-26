@@ -75,6 +75,7 @@ import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { createChatFileDocuments } from "@/state/chat-file-save";
 import {
   prependOlderPage,
   readChatThread,
@@ -189,6 +190,14 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
+  const startFileDocuments = () =>
+    createChatFileDocuments({ fetch, source, threadId });
+  const [fileDocuments, setFileDocuments] = useState(startFileDocuments);
+  // In the change's transition, so the files keep what they show until the
+  // new read settles. A matter that closed or was renamed changes it as well.
+  useChangeListener(["documents", "matters"], () => {
+    setFileDocuments(startFileDocuments());
+  });
   const thread = { end, matterId, source, threadId };
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
     const result = await readThread(thread);
@@ -208,6 +217,7 @@ const ThreadVisit = ({
   const [refreshing, startRefresh] = useTransition();
   const reload = () => {
     startRefresh(() => {
+      setFileDocuments(startFileDocuments());
       setLoad(loadThread());
     });
   };
@@ -234,7 +244,7 @@ const ThreadVisit = ({
       shareId={fresh ? shareId : undefined}
     >
       <ThreadMatter value={matterId}>
-        <ThreadSteps value={{ source, threadId, links, fresh }}>
+        <ThreadSteps value={{ source, threadId, links, fileDocuments, fresh }}>
           <Suspense fallback={<Loader style={styles.fill} />}>
             <LoadedThread
               load={load}

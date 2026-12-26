@@ -22,8 +22,9 @@ type VerificationDecisionModelCardProps = {
 /**
  * Whether Anchor Verification asks the decision model for each claim's
  * verdict. Saved as soon as it is flipped. It can be turned on only when the
- * organization has a decision model it can reach; one that was on stays
- * switchable off after its model is gone.
+ * organization has a decision model it can reach, so the section is left out
+ * without one; a switch left on stays, and can be turned off, after its model
+ * is gone.
  */
 export const VerificationDecisionModelCard = ({
   setting,

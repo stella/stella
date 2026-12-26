@@ -1,9 +1,13 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
+
 import {
+  providerDraftsFromStoredProviders,
   rebaseAIConfigDrafts,
   rebaseDecisionModel,
   retainRoleOverridesForProviders,
+  roleOverridesFromStoredModels,
 } from "@/components/ai-config-role-models.logic";
 import type {
   DecisionModelState,
@@ -11,7 +15,10 @@ import type {
   ProviderCredentialDraft,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
-import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import type {
+  OrganizationAIConfig,
+  SavedOrganizationAIConfig,
+} from "@/lib/organization/ai-config-queries";
 
 import { deriveInitialAIConfig } from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
@@ -20,6 +27,11 @@ type UseAIConfigDraftsOptions = {
   config: OrganizationAIConfig | null;
   isReady: boolean;
 };
+
+/** What a save left stored: nothing, or this configuration. */
+export type SavedAIConfigChange =
+  | { type: "removed"; revision: SavedOrganizationAIConfig["revision"] }
+  | { type: "saved"; config: SavedOrganizationAIConfig };
 
 /** Draft state and edit handlers; saving and dirtiness live in `useAIConfigForm`. */
 export const useAIConfigDrafts = ({
@@ -98,6 +110,39 @@ export const useAIConfigDrafts = ({
     setStoredDecision(stored.decision);
   };
 
+  /** Shows what a save stored, with no edits left. */
+  const takeSaved = (sent: SavedAIConfigChange) => {
+    setDecisionState({ kind: "untouched" });
+    switch (sent.type) {
+      case "removed":
+        setBaseRevision(sent.revision);
+        setStoredProviders([]);
+        setProviders([]);
+        setRecoveryAction("keep");
+        setRoleModels({});
+        setSavedRoles({});
+        setStoredDecision(null);
+        return;
+      case "saved": {
+        const saved = providerDraftsFromStoredProviders(sent.config.providers);
+        const savedOverrides = roleOverridesFromStoredModels({
+          overrideModels: sent.config.overrideModels,
+          providers: saved,
+        });
+        setBaseRevision(sent.config.revision);
+        setStoredProviders(saved);
+        setProviders(saved);
+        setRoleModels(savedOverrides);
+        setSavedRoles(savedOverrides);
+        setStoredDecision(sent.config.decision);
+        return;
+      }
+      default:
+        sent satisfies never;
+        panic("Unhandled AI configuration result");
+    }
+  };
+
   const clearFeedback = () => setFeedback({ status: "idle" });
   const changeProviders = (next: ProviderCredentialDraft[]) => {
     setProviders(next);
@@ -139,22 +184,15 @@ export const useAIConfigDrafts = ({
 
   return {
     recoveryAction,
-    setRecoveryAction,
     baseRevision,
-    setBaseRevision,
     rebaseOnto,
+    takeSaved,
     storedProviders,
-    setStoredProviders,
     providers,
-    setProviders,
     roleModels,
-    setRoleModels,
     savedRoles,
-    setSavedRoles,
     decisionState,
-    setDecisionState,
     storedDecision,
-    setStoredDecision,
     feedback,
     setFeedback,
     changeProviders,

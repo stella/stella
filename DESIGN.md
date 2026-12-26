@@ -338,8 +338,10 @@ When a screen needs a look the components lack, add it once here and in
 | Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                                     |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                                      |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                                            |
+| Form field that opens a popover                                    | `PopoverTrigger appearance="field"`                                                                                                                                                                                                |
 | A button that stays pressed                                        | `Toggle`                                                                                                                                                                                                                           |
-| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch), `SettingsPanel` for a form                                                                                                                                 |
+| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch, `control="fill"` for a field), `SettingsPanel` for a form                                                                                                   |
+| The day over its rows in a list that runs by day                   | `ListDayHeading`, in a list whose days are parted by `divide-y`                                                                                                                                                                    |
 | Switch row inside a menu or popover                                | `SwitchField` (`label`, `description`); `Switch size="sm"`                                                                                                                                                                         |
 | Keyboard shortcut                                                  | `Kbd keys={["mod", "K"]}` (platform spelling); `MenuShortcut`, `TooltipPopup shortcut`                                                                                                                                             |
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                                          |
@@ -442,7 +444,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
-- `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
+- `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
@@ -488,6 +490,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
+- `PopoverTrigger` `appearance`: `caption`, `default`, `field`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -508,6 +511,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SelectTrigger` `align`: `center`, `start`
 - `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
+- `SettingsRow` `control`: `end`, `fill`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
 - `SetupActionButton` `kind`: `back`, `primary`, `secondary`

@@ -345,12 +345,9 @@ type CopyButtonElementProps = Omit<
   "aria-label" | "children" | "onClick"
 >;
 
-// The label's width is the action row's to choose (`ActionRowCopyControl`);
-// a standalone copy control always reserves the wider label.
-type CopyFeedbackOptions = Omit<
-  CopyControlFeedbackProps,
-  "control" | "labelWidth"
->;
+// A copy control reserves the wider label unless its host holds that room
+// itself (`ActionRowCopyControl`, `CopyActionSlot`).
+type CopyFeedbackOptions = Omit<CopyControlFeedbackProps, "control">;
 
 type CopyButtonProps = CopyButtonElementProps & CopyFeedbackOptions;
 
@@ -399,6 +396,7 @@ export const CopyControlButton = ({
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
   ...buttonProps
 }: CopyControlButtonProps) => {
   const currentLabel = useCopyControlLabel(control, label);
@@ -407,13 +405,25 @@ export const CopyControlButton = ({
     content,
     control,
     currentLabel,
-    feedback: { icon, iconClassName, iconOnly, label, labelClassName },
+    feedback: {
+      icon,
+      iconClassName,
+      iconOnly,
+      label,
+      labelClassName,
+      labelWidth,
+    },
   });
 };
 
 type CopyControlProps = CopyButtonProps & {
   /** The value the control copies. */
   text: string;
+  /**
+   * What assistive technology calls the control, where several stand on one
+   * page: the visible label with what it copies ("Copy handle").
+   */
+  accessibleLabel?: string | undefined;
 };
 
 /**
@@ -421,22 +431,31 @@ type CopyControlProps = CopyButtonProps & {
  * Copied where the reader pressed it; only a failed copy raises a toast.
  */
 export const CopyControl = ({
+  accessibleLabel,
   icon,
   iconClassName,
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
   text,
   ...buttonProps
 }: CopyControlProps) => {
   const control = useCopyControl({ payload: text });
-  const currentLabel = useCopyControlLabel(control, label);
+  const currentLabel = useCopyControlLabel(control, accessibleLabel ?? label);
   return renderCopyButton({
     buttonProps,
     content: text,
     control,
     currentLabel,
-    feedback: { icon, iconClassName, iconOnly, label, labelClassName },
+    feedback: {
+      icon,
+      iconClassName,
+      iconOnly,
+      label,
+      labelClassName,
+      labelWidth,
+    },
   });
 };
 

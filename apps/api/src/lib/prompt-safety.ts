@@ -309,6 +309,17 @@ export const promptJson = (value: unknown): string =>
     .replaceAll("\u2029", () => String.raw`\u2029`);
 
 /**
+ * {@link promptJson} of a list's first items, for a section that tries several
+ * lengths: each item is written once.
+ */
+export const promptJsonLists = (
+  items: readonly object[],
+): ((shown: number) => string) => {
+  const written = items.map(promptJson);
+  return (shown) => `[${written.slice(0, shown).join(",")}]`;
+};
+
+/**
  * An untrusted name in double quotes, for a sentence that shows it in them.
  * Written as a JSON string, so a double quote or a backslash in the name is
  * escaped and cannot close it. The quotation marks of other conventions

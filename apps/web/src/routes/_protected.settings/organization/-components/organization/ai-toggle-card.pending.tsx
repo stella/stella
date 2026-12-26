@@ -10,9 +10,10 @@ import type { PendingTextKey } from "@/components/pending-text";
  * The AI page's on/off settings (prompt caching, document processing,
  * memory extraction), each beside its pending phase: one row of the page's
  * on/off section (`AIConfigFormLayout`) with the setting's title and its one
- * quiet line, the checkbox at its end. The live row puts its checkbox in the
+ * quiet line, the switch at its end. The live row puts its switch in the
  * toggle slot, named by the row's title (`settingsRowIds(copy.id)`); the
- * pending phase the checkbox's face, unticked (the setting waits on data).
+ * pending phase the switch's face, off (the setting waits on data). Its full
+ * wording is the section's closed "Details".
  */
 
 type AIToggleCardFrameProps = {
@@ -20,7 +21,7 @@ type AIToggleCardFrameProps = {
   id: string;
   title: PendingTextKey;
   description: PendingTextKey;
-  /** The checkbox, or its face. */
+  /** The switch, or its face. */
   toggle: ReactNode;
   /** A failed refetch's line, under the row; none while the read is fine. */
   notice?: ReactNode;
@@ -82,7 +83,7 @@ type AIToggleCardCopy = {
 export const PROMPT_CACHING_CARD = {
   id: "ai-prompt-caching",
   title: "settings.organization.promptCaching.title",
-  description: "settings.organization.promptCaching.description",
+  description: "settings.organization.promptCaching.summary",
 } as const satisfies AIToggleCardCopy;
 
 /** Document processing's copy. */
@@ -96,5 +97,5 @@ export const DOCUMENT_PROCESSING_CARD = {
 export const MEMORY_EXTRACTION_CARD = {
   id: "ai-memory-extraction",
   title: "settings.organization.memoryExtraction.title",
-  description: "settings.organization.memoryExtraction.description",
+  description: "settings.organization.memoryExtraction.summary",
 } as const satisfies AIToggleCardCopy;
