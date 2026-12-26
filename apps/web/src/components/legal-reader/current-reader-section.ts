@@ -1,13 +1,13 @@
 import {
+  flashReaderBlock,
   readerBlockByAnchor,
-  scrollReaderToBlock,
 } from "@stll/decision-reader/reader-landing";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
 import { observeReaderBreadcrumb } from "@/components/legal-reader/reader-breadcrumb-scroll";
 import type { ReaderOutline } from "@/components/legal-reader/reader-outline.logic";
-import { forceReflow } from "@/lib/utils";
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 
 export type ReaderSectionSource = {
   /** The element that holds the text's blocks, once it has mounted. */
@@ -82,10 +82,8 @@ export const useCurrentReaderSection = ({
     if (element === null) {
       return;
     }
-    scrollReaderToBlock(element, viewport);
-    delete element.dataset["highlight"];
-    forceReflow(element);
-    element.dataset["highlight"] = "";
+    showReaderBlock(element, viewport);
+    flashReaderBlock(element);
   };
 
   return { current, jumpBack, parent };

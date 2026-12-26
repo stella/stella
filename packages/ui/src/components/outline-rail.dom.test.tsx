@@ -414,7 +414,7 @@ test("an entry a model wrote is marked in the panel and named so on its tick", a
   ]);
   try {
     const marks = [
-      ...container.querySelectorAll('nav [data-slot="outline-ai-mark"]'),
+      ...container.querySelectorAll('nav [data-slot="heading-ai-mark"]'),
     ];
     expect(marks.map((mark) => mark.textContent)).toEqual(["AI"]);
     // Beside the entry's own control, never inside it.
@@ -424,6 +424,61 @@ test("an entry a model wrote is marked in the panel and named so on its tick", a
         (tick) => tick.getAttribute("aria-label"),
       ),
     ).toEqual(["Reasons", "Costs (AI)"]);
+  } finally {
+    await cleanup(root, container, scrollContainer);
+  }
+});
+
+test("every control of an entry a model wrote says so in its name", async () => {
+  const { container, root, scrollContainer } = await renderItems([
+    { ai: { label: "AI" }, id: "written", label: "Facts", level: 0 },
+    { id: "printed", label: "The contract", level: 1 },
+  ]);
+  try {
+    const names = [...container.querySelectorAll("button")]
+      .map(
+        (control) => control.getAttribute("aria-label") ?? control.textContent,
+      )
+      .filter((name) => name.includes("Facts"));
+    // The tick, the branch control and the entry itself.
+    expect(names.toSorted()).toEqual([
+      "Collapse Facts (AI)",
+      "Facts (AI)",
+      "Facts (AI)",
+    ]);
+  } finally {
+    await cleanup(root, container, scrollContainer);
+  }
+});
+
+test("focus stays on its entry while sections arrive around it", async () => {
+  const court = { id: "court", label: "Reasons", level: 0 };
+  const { container, render, root, scrollContainer } = await renderItems([
+    court,
+  ]);
+  const focused = () =>
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset["outlineEntry"]
+      : undefined;
+  try {
+    for (const selector of [
+      "[data-outline-ticks] button",
+      '[data-outline-entry="court"]',
+    ]) {
+      await act(async () =>
+        container.querySelector<HTMLElement>(selector)?.focus(),
+      );
+    }
+    expect(focused()).toBe("court");
+    const facts = { ai: { label: "AI" }, id: "facts", label: "Facts" };
+    await render([{ ...facts, level: 0 }, court]);
+    expect(focused()).toBe("court");
+    // Now the arriving section is the entry's parent.
+    await render([
+      { ...facts, level: 0 },
+      { ...court, level: 1 },
+    ]);
+    expect(focused()).toBe("court");
   } finally {
     await cleanup(root, container, scrollContainer);
   }

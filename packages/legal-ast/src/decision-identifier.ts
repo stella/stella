@@ -81,6 +81,17 @@ export type DecisionPrimaryReferenceType =
   (typeof DECISION_PRIMARY_REFERENCE_TYPES)[number];
 
 /**
+ * Whether a decision prints this primary reference on its own number line: a
+ * docket, or the reference number an authority prints on its decision. A
+ * reporter or neutral citation is given to the decision from outside it.
+ */
+export const isPrintedPrimaryReference = (
+  type: DecisionPrimaryReferenceType,
+): boolean =>
+  type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER ||
+  type === DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
+
+/**
  * The kinds of identifier that number one issued document, never a case or
  * a file: whoever holds one is that document, whatever its date. A citation
  * by one of these names its document even when the document is dated after

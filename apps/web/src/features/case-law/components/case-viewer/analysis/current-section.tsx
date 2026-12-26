@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { Button } from "@stll/ui/button";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import { ChevronUpIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
 import { useReaderSection } from "@/components/legal-reader/reader-section-provider";
 
 /** The heading a margin note prints, as it is written. */
@@ -16,6 +16,9 @@ const NOTE_HEADING_ATTRIBUTE = "data-note-heading";
 
 /** What the page's floating controls cover at the foot of the notes. */
 const COVERED_FOOT = "0px 0px -15% 0px";
+
+/** How much of a note's heading must show for it to name the section. */
+const WHOLE_HEADING = 0.99;
 
 /**
  * Whether a note beside the text already shows this name. Asked of the
@@ -38,8 +41,8 @@ const useNamedByNote = (
       const watched = new Set<Element>();
       const intersections = new IntersectionObserver(
         (entries) => {
-          for (const { isIntersecting, target } of entries) {
-            if (isIntersecting) {
+          for (const { intersectionRatio, target } of entries) {
+            if (intersectionRatio >= WHOLE_HEADING) {
               visible.add(target);
             } else {
               visible.delete(target);
@@ -47,7 +50,7 @@ const useNamedByNote = (
           }
           emit(visible.size > 0);
         },
-        { rootMargin: COVERED_FOOT, threshold: 0.99 },
+        { rootMargin: COVERED_FOOT, threshold: WHOLE_HEADING },
       );
       const watch = () => {
         const headings = new Set(
@@ -99,6 +102,8 @@ const useNamedByNote = (
 export const CurrentSection = () => {
   const t = useTranslations();
   const { current, jumpBack, parent } = useReaderSection();
+  const parentId = useId();
+  const currentId = useId();
   const [section, setSection] = useState<HTMLElement | null>(null);
   const namedByNote = useNamedByNote(section, current?.label ?? null);
 
@@ -122,7 +127,7 @@ export const CurrentSection = () => {
         {/* The category's colour marks the section on its start edge; the
             reader's sans face for chrome inherits into the button. */}
         <div
-          className="reader-chrome flex border-s-[3px]"
+          className="reader-chrome border-s-[3px]"
           style={{
             borderInlineStartColor:
               current === null
@@ -130,39 +135,58 @@ export const CurrentSection = () => {
                 : `var(${current.color ?? "--border"})`,
           }}
         >
-          <Button
-            className="group/plain flex flex-1"
-            disabled={current === null}
-            disabledReason={t("caseLaw.analysis.noCurrentSection")}
-            onClick={jumpBack}
-            tooltip={
-              current === null ? undefined : t("caseLaw.analysis.backToSection")
-            }
-            variant="plain"
-          >
-            <span className="text-foreground-strong-muted group-hover/plain:text-foreground flex w-full items-center gap-1.5 py-1 ps-2.5 pe-2 text-xs">
-              <span className="min-w-0 flex-1 text-xs">
-                {parent !== null && (
-                  <span className="text-muted-foreground text-2xs block">
-                    {parent.label}
+          {parent !== null && (
+            <div className="text-muted-foreground text-2xs -mb-1 flex items-center gap-1.5 ps-2.5 pe-2 pt-1">
+              <ReaderSectionName
+                ai={parent.ai}
+                control={(content) => (
+                  <span className="flex min-w-0" id={parentId}>
+                    {content}
                   </span>
                 )}
-                <TruncatedText className="font-medium">
-                  {current?.label}
-                  {current?.title !== undefined && ` ${current.title}`}
-                </TruncatedText>
-              </span>
-              <ChevronUpIcon
-                aria-hidden="true"
-                className="text-muted-foreground size-3.5 shrink-0"
-              />
-            </span>
-          </Button>
-          {current?.ai !== undefined && (
-            <span className="text-2xs shrink-0 self-center pe-2">
-              <ReaderAiLabel context="caseLaw" label={current.ai.label} />
-            </span>
+              >
+                <TruncatedText>{parent.label}</TruncatedText>
+              </ReaderSectionName>
+            </div>
           )}
+          <div className="flex">
+            <ReaderSectionName
+              ai={current?.ai}
+              markClassName="me-2 self-center"
+              control={(content) => (
+                <Button
+                  aria-labelledby={
+                    parent === null ? currentId : `${parentId} ${currentId}`
+                  }
+                  className="group/plain flex flex-1"
+                  disabled={current === null}
+                  disabledReason={t("caseLaw.analysis.noCurrentSection")}
+                  onClick={jumpBack}
+                  tooltip={
+                    current === null
+                      ? undefined
+                      : t("caseLaw.analysis.backToSection")
+                  }
+                  variant="plain"
+                >
+                  <span className="text-foreground-strong-muted group-hover/plain:text-foreground flex w-full items-center gap-1.5 py-1 ps-2.5 pe-2 text-xs">
+                    <span className="flex min-w-0 flex-1" id={currentId}>
+                      {content}
+                    </span>
+                    <ChevronUpIcon
+                      aria-hidden="true"
+                      className="text-muted-foreground size-3.5 shrink-0"
+                    />
+                  </span>
+                </Button>
+              )}
+            >
+              <TruncatedText className="font-medium">
+                {current?.label}
+                {current?.title !== undefined && ` ${current.title}`}
+              </TruncatedText>
+            </ReaderSectionName>
+          </div>
         </div>
       </div>
     </div>

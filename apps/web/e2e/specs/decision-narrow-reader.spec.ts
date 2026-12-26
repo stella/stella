@@ -77,6 +77,28 @@ const outlinedDecision = {
   },
 } satisfies DecisionRead;
 
+const FOLDED_HEADING = "Poznámka vydavatele";
+
+/** The same decision under a publisher's heading, which the reader folds. */
+const foldedHeadingDecision = {
+  ...outlinedDecision,
+  documentAst: {
+    ...outlinedDecision.documentAst,
+    blocks: [
+      {
+        id: "publisher",
+        anchorId: "publisher",
+        type: "heading" as const,
+        level: 1,
+        role: "publisher-heading" as const,
+        inlines: [{ type: "text" as const, text: FOLDED_HEADING }],
+        plainText: FOLDED_HEADING,
+      },
+      ...outlinedDecision.documentAst.blocks,
+    ],
+  },
+} satisfies DecisionRead;
+
 /** The same decision under a joined number, with a second document on file. */
 const longNumberDecision = {
   ...outlinedDecision,
@@ -387,6 +409,20 @@ for (const viewport of [
       storageState: { cookies: [], origins: [] },
       locale: "en-US",
       viewport,
+    });
+
+    test("a contents entry inside a folded part opens the part", async ({
+      page,
+    }) => {
+      await openDecision(page, foldedHeadingDecision);
+      const heading = page.locator('[data-anchor="publisher"]');
+      await expect(heading).toBeHidden();
+      await page.locator('[data-slot="reader-contents-button"]').click();
+      await page
+        .getByRole("navigation", { name: messages.statutes.outline })
+        .getByRole("button", { name: FOLDED_HEADING })
+        .click();
+      await expect(heading).toBeInViewport();
     });
 
     test("the contents button opens the list and leaves the number whole", async ({

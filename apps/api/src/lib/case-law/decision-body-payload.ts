@@ -6,8 +6,9 @@ import {
   decisionSupplementDiagnostic,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
-import { isCaseNumberLine } from "@stll/legal-ast/document-ast";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
+import { plainTextOf } from "@stll/legal-ast/document-ast";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
 export const resolveDecisionBodyPayload = async ({
@@ -118,6 +119,18 @@ export const selectedDecisionBodyPayload = async ({
   });
 };
 
+const printedText = (block: Block): string =>
+  block.type === "paragraph"
+    ? plainTextOf(block.inlines).replace(/\s+/gu, " ").trim()
+    : "";
+
+/** Two case number lines with the same words under the same anchor. */
+const repeatsCaseNumberLine = (line: Block, block: Block): boolean =>
+  isCaseNumberLine(line) &&
+  isCaseNumberLine(block) &&
+  line.anchorId === block.anchorId &&
+  printedText(line) === printedText(block);
+
 /** A collection addition either keeps every identity or returns the exact host baseline. */
 export const preserveHostTopMatter = (
   host: ResolvedBody,
@@ -139,11 +152,11 @@ export const preserveHostTopMatter = (
   topMatter.liftedBlockIds = new Set(
     topMatterBlocks(topMatter).map(({ id }) => id),
   );
-  // The decision's own case number line stands once: a copy of it in the
-  // collection repeats its words, and often its anchor.
-  const bodyBlocks = hostBlocks.some(isCaseNumberLine)
-    ? fallback.projection.bodyBlocks.filter((block) => !isCaseNumberLine(block))
-    : fallback.projection.bodyBlocks;
+  // The collection's copy of a case number line the host already prints goes;
+  // a line with other words or another anchor is the publisher's own text.
+  const bodyBlocks = fallback.projection.bodyBlocks.filter(
+    (block) => !hostBlocks.some((line) => repeatsCaseNumberLine(line, block)),
+  );
   const blocks = [...extraTopMatter, ...hostBlocks, ...bodyBlocks];
   const template = fallback.ast ?? host.ast;
   const ast = template === null ? null : { ...template, blocks };

@@ -19,6 +19,7 @@ import {
   type CSSProperties,
   memo,
   type PropsWithChildren,
+  type ReactElement,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -44,6 +45,8 @@ import { POPOVER_SURFACE_CLASS_NAME } from "../lib/popover-surface";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "../review/review-author-avatar";
+import { AttributedName, nameWithAuthor } from "./attributed-name";
+import type { NameAuthor } from "./attributed-name";
 import { DirectionalIcon } from "./directional-icon";
 import {
   reconcileOutlineItems,
@@ -90,7 +93,7 @@ export type OutlineItem = {
   portraitCredit?: string;
   /** A model wrote the entry's words: the translated label that says so. An
    *  entry the document printed carries none. */
-  ai?: { label: string };
+  ai?: NameAuthor;
 };
 
 /** A person an entry is about; `image` null draws their initials. */
@@ -135,7 +138,7 @@ export type OutlineRailProps = {
   formatMetaLabel?: (meta: string) => string;
   /** The mark of an entry with `ai`, from the host's owner of it; its plain
    *  label by default. A stable function: the rows are memoized. */
-  renderAiMark?: (label: string) => ReactNode;
+  renderAiMark?: (label: string) => ReactElement;
   /** A control elsewhere on the page that opens the same panel, placed by the
    *  host (a portal into its top bar) and absent when there is no panel. Focus
    *  moves into the list; Escape or a chosen entry closes it and returns. A
@@ -155,7 +158,7 @@ export type OutlineRailProps = {
   ariaLabel?: string;
 };
 
-type TreeNode = { item: OutlineItem; index: number; children: TreeNode[] };
+type TreeNode = { item: OutlineItem; children: TreeNode[] };
 
 export const OUTLINE_CONTROL_MIN_SIZE = 32;
 const OUTLINE_CONTROL_TARGET_CLASS = cn("relative", TOUCH_TARGET_CLASS);
@@ -196,12 +199,15 @@ const NO_TICK_POSITIONS: TickPositions = {};
 export const outlineEntryText = (item: OutlineItem): string =>
   item.title === undefined ? item.label : `${item.label} ${item.title}`;
 
-/** What a tick is called: it has no room for the mark, so its name says it. */
-const outlineTickName = (item: OutlineItem): string => {
-  const name =
-    item.portraits === undefined ? item.label : outlineEntryText(item);
-  return item.ai === undefined ? name : `${name} (${item.ai.label})`;
-};
+/** The entry's whole name where the mark cannot stand beside it. */
+const outlineEntryName = (item: OutlineItem): string =>
+  nameWithAuthor(outlineEntryText(item), item.ai);
+
+/** What a tick is called: short, unless its people are the entry. */
+const outlineTickName = (item: OutlineItem): string =>
+  item.portraits === undefined
+    ? nameWithAuthor(item.label, item.ai)
+    : outlineEntryName(item);
 
 // A bench can write separately together. A panel row is one line, so it stands
 // for them with a few faces; its text and the tick's card name everyone.
@@ -275,8 +281,8 @@ const tickWidth = (level: number): number => {
 const buildTree = (items: OutlineItem[]): TreeNode[] => {
   const roots: TreeNode[] = [];
   const stack: TreeNode[] = [];
-  for (const [index, item] of items.entries()) {
-    const node: TreeNode = { item, index, children: [] };
+  for (const item of items) {
+    const node: TreeNode = { item, children: [] };
     let parent = stack.at(-1);
     while (parent && parent.item.level >= item.level) {
       stack.pop();
@@ -415,38 +421,45 @@ const OutlineRowView = ({
     {item.portraits !== undefined && (
       <OutlineRowPortraits portraits={item.portraits} />
     )}
-    <CutEntryHint text={outlineEntryText(item)}>
-      <TooltipTrigger
-        render={
-          <button
-            aria-current={isActive ? "true" : undefined}
-            className={cn(
-              "flex min-w-0 flex-1 items-baseline gap-1.5 py-1.5 text-start text-[13px] leading-snug",
-              rowTextClass(isActive, item.emphasis ?? OUTLINE_EMPHASIS.primary),
-            )}
-            onClick={() => onJump(item.id)}
-            type="button"
-            {...{ [ENTRY_ATTRIBUTE]: "" }}
-          />
-        }
-      >
-        {item.title === undefined ? (
-          <TruncatedText hint={false}>{item.label}</TruncatedText>
-        ) : (
-          <>
-            <span className="shrink-0 font-medium">{item.label}</span>
-            <TruncatedText className="font-normal" hint={false}>
-              {item.title}
-            </TruncatedText>
-          </>
-        )}
-      </TooltipTrigger>
-    </CutEntryHint>
-    {item.ai !== undefined && (
-      <span className="text-2xs shrink-0 ps-2" data-slot="outline-ai-mark">
-        {renderAiMark?.(item.ai.label) ?? item.ai.label}
-      </span>
-    )}
+    <AttributedName
+      ai={item.ai}
+      control={(content) => (
+        <CutEntryHint text={outlineEntryName(item)}>
+          <TooltipTrigger
+            render={
+              <button
+                aria-current={isActive ? "true" : undefined}
+                className={cn(
+                  "flex min-w-0 flex-1 items-baseline gap-1.5 py-1.5 text-start text-[13px] leading-snug",
+                  rowTextClass(
+                    isActive,
+                    item.emphasis ?? OUTLINE_EMPHASIS.primary,
+                  ),
+                )}
+                onClick={() => onJump(item.id)}
+                type="button"
+                {...{ [ENTRY_ATTRIBUTE]: item.id }}
+              />
+            }
+          >
+            {content}
+          </TooltipTrigger>
+        </CutEntryHint>
+      )}
+      mark={(label) => renderAiMark?.(label) ?? <span>{label}</span>}
+      markClassName="ps-2"
+    >
+      {item.title === undefined ? (
+        <TruncatedText hint={false}>{item.label}</TruncatedText>
+      ) : (
+        <>
+          <span className="shrink-0 font-medium">{item.label}</span>
+          <TruncatedText className="font-normal" hint={false}>
+            {item.title}
+          </TruncatedText>
+        </>
+      )}
+    </AttributedName>
     {item.meta !== undefined &&
       (metaLabel !== undefined ? (
         <Tooltip>
@@ -550,7 +563,7 @@ const OutlineTreeView = ({
       collapsed.has(node.item.id) &&
       !(activeAncestorIds.has(node.item.id) && !toggled.has(node.item.id));
     return (
-      <li key={`${node.item.id}-${node.index}`}>
+      <li key={node.item.id}>
         <OutlineRow
           hasChildren={hasChildren}
           indent={8 + Math.min(node.item.level, maxLevel) * 12}
@@ -570,7 +583,7 @@ const OutlineTreeView = ({
           toggleLabel={
             hasChildren
               ? (isCollapsed ? labels.expand : labels.collapse)(
-                  outlineEntryText(node.item),
+                  outlineEntryName(node.item),
                 )
               : undefined
           }
@@ -638,6 +651,9 @@ export const OutlineRail = ({
   const navRef = useRef<HTMLElement>(null);
   const [railElement, setRailElement] = useState<HTMLDivElement | null>(null);
   const focusedTickRef = useRef<HTMLButtonElement>(null);
+  // The entry that holds the focus, to give it back when a section arriving
+  // above moves the entry under another parent and so into a new element.
+  const focusedEntryId = useRef<string | null>(null);
   // Hold onJump and the scroll-time resolver in refs so the active-tracking
   // scroll listener reads the latest without re-subscribing. The tick
   // measurement instead depends on resolvePct directly, so ticks recompute
@@ -921,6 +937,16 @@ export const OutlineRail = ({
     (current ?? entries.at(0) ?? navRef.current)?.focus();
   }, [openedByTrigger]);
 
+  useLayoutSyncEffect(() => {
+    const id = focusedEntryId.current;
+    if (id === null || navRef.current?.contains(document.activeElement)) {
+      return;
+    }
+    outlineEntries(panelRef.current)
+      .find((entry) => entry.getAttribute(ENTRY_ATTRIBUTE) === id)
+      ?.focus();
+  }, [tree]);
+
   const cancelOpen = useCallback(() => {
     if (openTimer.current !== null) {
       clearTimeout(openTimer.current);
@@ -1188,6 +1214,7 @@ export const OutlineRail = ({
           // open for as long as focus is inside it, or `inert` would take the
           // focused control away mid-keystroke.
           onBlurCapture={(event) => {
+            focusedEntryId.current = null;
             // Focus leaving the rail from inside the panel closes it the same
             // way leaving from a tick does; moving within the rail keeps it.
             if (!railElement?.contains(event.relatedTarget)) {
@@ -1196,7 +1223,8 @@ export const OutlineRail = ({
             }
             scheduleClose();
           }}
-          onFocusCapture={() => {
+          onFocusCapture={(event) => {
+            focusedEntryId.current = event.target.getAttribute(ENTRY_ATTRIBUTE);
             // Focus that entered by pointer, with no tick focused first, holds
             // the panel open too: a hover alone would lapse on mouse-out.
             openPanel();

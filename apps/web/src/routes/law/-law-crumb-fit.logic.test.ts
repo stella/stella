@@ -87,7 +87,7 @@ describe("fitLawCrumb", () => {
     const width = fc.integer({ min: 0, max: 600 });
     const part = fc.record({ full: width, minimum: width });
     assertProperty(
-      "law-crumb-fit-readable-and-within-row",
+      "never overruns the row or shows an unreadable part",
       fc.property(
         width,
         part,

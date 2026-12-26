@@ -80,7 +80,7 @@ const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
 const { visibleDecisionBlocks, readerSelectionMatches } =
   await import("@stll/legal-ast/case-law-reader");
 const { resolvedDecisionBodyOf } =
-  await import("@/api/handlers/case-law/decisions/body-payload");
+  await import("@/api/lib/case-law/decision-body-payload");
 const { locateCitationSpans } =
   await import("@stll/legal-ast/citation-passage");
 

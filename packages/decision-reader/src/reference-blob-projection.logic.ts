@@ -9,12 +9,10 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import {
-  isCaseNumberLine,
-  parseDocumentAst,
-} from "@stll/legal-ast/document-ast";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";

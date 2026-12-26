@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 
-import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { OutlineRail } from "@stll/ui/outline-rail";
 import type { OutlineRailProps } from "@stll/ui/outline-rail";
 
@@ -13,6 +12,7 @@ import type {
   ReaderSectionSource,
 } from "@/components/legal-reader/current-reader-section";
 import { ReaderContentsButton } from "@/components/legal-reader/reader-contents-button";
+import { sectionAiMark } from "@/components/legal-reader/reader-section-name";
 
 const ReaderSectionContext = createContext<CurrentReaderSection | null>(null);
 
@@ -33,10 +33,6 @@ export const ReaderSectionProvider = ({
 export const useReaderSection = (): CurrentReaderSection =>
   useContext(ReaderSectionContext) ??
   panic("The current section is read outside its provider");
-
-const sectionAiMark = (label: string) => (
-  <ReaderAiLabel context="caseLaw" label={label} />
-);
 
 /**
  * The contents rail, its active entry the section being read. The button in

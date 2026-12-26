@@ -42,13 +42,6 @@ import {
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  preserveHostTopMatter,
-  resolveDecisionBodyPayload,
-  selectedDecisionBodyPayload,
-  withDecisionBodyFulltext,
-  withResolvedDecisionBody,
-} from "@/api/handlers/case-law/decisions/body-payload";
-import {
   isCaseFileCursor,
   listCaseFileDocuments,
 } from "@/api/handlers/case-law/decisions/case-file";
@@ -75,6 +68,13 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import {
+  preserveHostTopMatter,
+  resolveDecisionBodyPayload,
+  selectedDecisionBodyPayload,
+  withDecisionBodyFulltext,
+  withResolvedDecisionBody,
+} from "@/api/lib/case-law/decision-body-payload";
 import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";

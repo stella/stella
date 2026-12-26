@@ -107,6 +107,7 @@
 @source "../../../ui/src/lib/list-row-metric.ts";
 @source "../../../ui/src/lib/overlay-layer.ts";
 @source "../../../ui/src/lib/overlay-motion.ts";
+@source "../../../ui/src/lib/popover-surface.ts";
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
 @source "../../../ui/src/lib/sideways-scroller.ts";

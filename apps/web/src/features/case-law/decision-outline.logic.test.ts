@@ -287,7 +287,7 @@ describe("the contents of a decision with AI notes", () => {
   test("every printed heading stays unmarked, every other entry is marked", () => {
     const anchors = Array.from({ length: 12 }, (_, index) => `b-${index}`);
     assertProperty(
-      "decision-contents-keep-printed-headings",
+      "every printed heading stays unmarked, every other entry is marked",
       fc.property(
         fc.array(fc.boolean(), {
           maxLength: anchors.length,

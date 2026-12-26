@@ -16,8 +16,8 @@ import type {
 import { decisionCaseName } from "@stll/decision-reader/decision-text.logic";
 import { DECISION_TITLE_SEPARATOR } from "@stll/decision-reader/decision-title";
 import {
+  flashReaderBlock,
   READER_BREADCRUMB_CLEARANCE,
-  scrollReaderToBlock,
 } from "@stll/decision-reader/reader-landing";
 import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import {
@@ -72,6 +72,7 @@ import {
   ReaderSectionProvider,
   ReaderSectionRail,
 } from "@/components/legal-reader/reader-section-provider";
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { WebDecisionReader as DecisionText } from "@/components/legal-reader/web-decision-reader";
@@ -150,7 +151,6 @@ import { APIError, isCancellation } from "@/lib/errors/api";
 import { detachedUserAction, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import type { SafeId } from "@/lib/safe-id";
-import { forceReflow } from "@/lib/utils";
 
 import { useUnresolvedCitationTelemetry } from "./paragraph-citation-telemetry";
 import {
@@ -1271,10 +1271,8 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                     if (!el) {
                       return;
                     }
-                    scrollReaderToBlock(el, container);
-                    delete el.dataset["highlight"];
-                    forceReflow(el);
-                    el.dataset["highlight"] = "";
+                    showReaderBlock(el, container);
+                    flashReaderBlock(el);
                   }}
                   resolvePct={(id, container) => {
                     const anchorId = railOutline.anchorById.get(id);

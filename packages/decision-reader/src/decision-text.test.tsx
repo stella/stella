@@ -356,7 +356,7 @@ test("every paragraph the court printed stands on the page once, whatever its ro
     inlines: [{ type: "text" as const, text: wordsOf(role) }],
   });
   assertProperty(
-    "decision-page-shows-every-printed-paragraph-once",
+    "every paragraph the court printed stands on the page once, whatever its role",
     fc.property(
       fc.shuffledSubarray([...PARAGRAPH_ROLES], { minLength: 1 }),
       fc.constantFrom(...DECISION_PRIMARY_REFERENCE_TYPES),

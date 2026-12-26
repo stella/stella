@@ -64,7 +64,7 @@ describe("section signs", () => {
       { maxLength: 8 },
     );
     assertProperty(
-      "kept ranges hold their pieces together and rebuild the text",
+      "a range over a boundary has its pieces in one group, and no text is lost",
       fc.property(pieces, (source) => {
         const text = source.map((piece) => piece.text).join("");
         let end = 0;

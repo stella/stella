@@ -1516,10 +1516,6 @@ export const isHeadMatterBlock = (block: Block): boolean =>
     isApparatusRole(block.role)) ||
   (block.type === "heading" && block.role === "publisher-heading");
 
-/** The line a court prints its case number on, apart from its sentences. */
-export const isCaseNumberLine = (block: Block): boolean =>
-  block.type === "paragraph" && block.role === "case-number";
-
 const furtherEditionsSchema = <T extends v.GenericSchema>(block: T) =>
   v.exactOptional(
     v.pipe(

@@ -1,29 +1,41 @@
 import { readDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
-import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import { decisionBodyTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
+import { resolveDecisionBodyPayload } from "@/api/lib/case-law/decision-body-payload";
 import { readerTextFields } from "@/api/lib/case-law/reader-text-fields";
 
+type DecisionAnnotationTextPieces =
+  | { type: "pieces"; pieces: readonly ReaderTextPiece[] }
+  | { type: "unreadable" };
+
 /**
- * The runs of text the decision reader draws marks in, built from the same
- * inputs the read route hands that reader: the publisher text fields as it
- * projects them, the document's AST, and the plain text where the AST has
- * nothing to show. The reader's own projection builds the runs, so a mark
- * the reader draws is one an agent's listing places, and a mark the reader
- * cannot draw is one the listing reports as orphaned.
+ * The runs of text the decision reader draws marks in. The read route's own
+ * function selects the body, so the plain text is read here exactly where it
+ * joins the reader's text: a mark the reader draws is one an agent's listing
+ * places, and a mark the reader cannot draw is one the listing reports as
+ * orphaned.
  */
-export const decisionAnnotationTextPieces = ({
+export const decisionAnnotationTextPieces = async ({
   ast,
-  fulltext,
   metadata,
+  readFulltext,
 }: {
   ast: DocumentAst | null;
-  fulltext: string | null;
   metadata: Record<string, unknown> | null;
-}): ReaderTextPiece[] =>
-  decisionReaderTextPieces({
-    documentAst: ast,
-    fulltext,
+  readFulltext: () => Promise<string | null>;
+}): Promise<DecisionAnnotationTextPieces> => {
+  const body = await resolveDecisionBodyPayload({
+    ast: hasUsableAst(ast) ? ast : null,
+    readFulltext: async () => ({
+      payload: await readFulltext(),
+      unavailable: false,
+    }),
     textFields: readerTextFields(readDecisionTextMetadata(metadata).textFields),
   });
+  return body.ast === null && body.fulltext === null
+    ? { type: "unreadable" }
+    : { type: "pieces", pieces: decisionBodyTextPieces(body.projection) };
+};

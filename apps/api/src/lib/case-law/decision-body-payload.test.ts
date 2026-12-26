@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   absentDecisionTextFields,
@@ -7,11 +8,12 @@ import {
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
-} from "./body-payload";
+} from "./decision-body-payload";
 
 const fields = absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED);
 const astOf = (
@@ -106,4 +108,63 @@ test("disjoint collection identities survive the serialized boundary unchanged",
   });
   expect(second.ast).toEqual(merged.ast);
   expect(second.bodyBlocks.map(({ id }) => id)).toEqual(["collection-body"]);
+});
+
+type PrintedLine = { anchorId: string; text: string };
+
+const withLines = (
+  ast: DocumentAst,
+  lines: readonly PrintedLine[],
+  prefix: string,
+): DocumentAst => ({
+  ...ast,
+  blocks: [
+    ...ast.blocks,
+    ...lines.map(({ anchorId, text }, index) => ({
+      anchorId,
+      id: `${prefix}-${String(index)}`,
+      inlines: [{ type: "text" as const, text }],
+      plainText: text,
+      role: "case-number" as const,
+      type: "paragraph" as const,
+    })),
+  ],
+});
+
+test("every case number line that differs in words or anchor stays", async () => {
+  const text = fc.constantFrom("1 As 2/2026", "10 Af 4/2025", "Ref 7");
+  // Anchors a and b are the host's, c and d the collection's own.
+  const hostLines = fc.uniqueArray(
+    fc.record({ anchorId: fc.constantFrom("a", "b"), text }),
+    { maxLength: 2, selector: ({ anchorId }) => anchorId },
+  );
+  await assertProperty(
+    "every case number line that differs in words or anchor stays",
+    fc.asyncProperty(
+      hostLines,
+      fc.uniqueArray(fc.record({ anchorId: fc.constantFrom("c", "d"), text }), {
+        maxLength: 2,
+        selector: ({ anchorId }) => anchorId,
+      }),
+      async (host, own) => {
+        const merged = preserveHostTopMatter(
+          await read(withLines(astOf(["host-note"], true), host, "host")),
+          await read(
+            withLines(
+              astOf(["collection-body"], false),
+              [...host, ...own],
+              "collection",
+            ),
+          ),
+        );
+        expect(merged.projection.supplementDiagnostic).toBeNull();
+        const printed = (merged.ast?.blocks ?? []).flatMap((block) =>
+          block.type === "paragraph" && block.role === "case-number"
+            ? [{ anchorId: block.anchorId, text: block.plainText }]
+            : [],
+        );
+        expect(printed).toEqual([...host, ...own]);
+      },
+    ),
+  );
 });

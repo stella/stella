@@ -1,11 +1,12 @@
 import { useTranslations } from "use-intl";
 
-import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
+import { nameWithAuthor } from "@stll/ui/attributed-name";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
 import { useReaderSection } from "@/components/legal-reader/reader-section-provider";
 import { ChromeHeaderSection } from "@/lib/chrome-header-actions";
 
@@ -27,13 +28,20 @@ export const HeaderCurrentSection = () => {
             className="text-muted-foreground size-3.5 shrink-0"
             icon={ChevronRightIcon}
           />
-          <Button
-            className="min-w-0 shrink"
-            data-slot="header-current-section"
-            onClick={jumpBack}
-            size="xs"
-            tooltip={t("caseLaw.analysis.backToSection")}
-            variant="ghost"
+          <ReaderSectionName
+            ai={current.ai}
+            control={(content) => (
+              <Button
+                className="min-w-0 shrink"
+                data-slot="header-current-section"
+                onClick={jumpBack}
+                size="xs"
+                tooltip={t("caseLaw.analysis.backToSection")}
+                variant="ghost"
+              >
+                {content}
+              </Button>
+            )}
           >
             <TruncatedText>
               <bdi>{current.label}</bdi>
@@ -43,18 +51,12 @@ export const HeaderCurrentSection = () => {
                 </bdi>
               )}
             </TruncatedText>
-          </Button>
-          {current.ai !== undefined && (
-            <span className="text-2xs shrink-0">
-              <ReaderAiLabel context="caseLaw" label={current.ai.label} />
-            </span>
-          )}
+          </ReaderSectionName>
         </>
       )}
       {/* Still announced when the row has no room to show the section. */}
       <span aria-live="polite" className="visible sr-only">
-        {current?.label}
-        {current?.ai !== undefined && ` (${current.ai.label})`}
+        {current !== null && nameWithAuthor(current.label, current.ai)}
       </span>
     </ChromeHeaderSection>
   );

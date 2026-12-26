@@ -13,12 +13,9 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
-import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
-import {
-  flashReaderBlock,
-  scrollReaderToBlock,
-} from "@stll/decision-reader/reader-landing";
+import { flashReaderBlock } from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
+import type { NameAuthor } from "@stll/ui/attributed-name";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedPixels } from "@stll/ui/effects-dom";
@@ -35,6 +32,8 @@ import { commentWasEdited } from "@/components/legal-reader/annotations/comment-
 import type { CommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { CitedProvisionExpansion } from "@/components/legal-reader/cited-provision-link";
+import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import {
   type CommentWrite,
   SelectionCommentComposer,
@@ -73,11 +72,13 @@ type AnalysisMarginItemBase = {
 export type AnalysisMarginItem = AnalysisMarginItemBase &
   (
     | {
-        kind: "card" | "annotation";
+        kind: "card";
+        heading: string;
+        /** A model wrote the heading: the mark's translated words. */
+        ai: NameAuthor;
         text: string;
-        /** Set when a model wrote the heading: the mark's translated words. */
-        ai?: { label: string } | undefined;
       }
+    | { kind: "annotation"; heading?: undefined; ai?: undefined; text: string }
     | {
         /**
          * The shape a note takes, shown before any analysis exists: the
@@ -413,7 +414,7 @@ const GutterNotes = ({
     if (!el) {
       return;
     }
-    scrollReaderToBlock(el, sc);
+    showReaderBlock(el, sc);
     flashReaderBlock(el);
   };
 
@@ -704,7 +705,7 @@ const AnalysisNote = ({
   // In the gutter the button's own words are the note's first line, and its
   // hit area covers the whole note. The mark beside a heading is a control
   // of its own, so it stands next to the button, above that area.
-  const operable = (words: string, describedBy?: string): ReactNode =>
+  const operable = (words: ReactNode, describedBy?: string): ReactNode =>
     onJump === undefined ? (
       words
     ) : (
@@ -733,18 +734,21 @@ const AnalysisNote = ({
     >
       {heading && (
         <span className="mb-0.5 flex items-baseline gap-1.5">
-          {/* `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads. */}
-          <span
-            className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
-            data-note-heading={heading}
+          <ReaderSectionName
+            ai={ai}
+            control={(content) => (
+              // `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads.
+              <span
+                className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
+                data-note-heading={heading}
+              >
+                {operable(content, text ? textId : undefined)}
+              </span>
+            )}
+            markClassName="relative z-1"
           >
-            {operable(capitalize(heading), text ? textId : undefined)}
-          </span>
-          {ai !== undefined && (
-            <span className="text-2xs relative z-1 shrink-0">
-              <ReaderAiLabel context="caseLaw" label={ai.label} />
-            </span>
-          )}
+            {capitalize(heading)}
+          </ReaderSectionName>
         </span>
       )}
       {text && (

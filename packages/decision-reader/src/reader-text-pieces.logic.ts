@@ -19,8 +19,8 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
-  isCaseNumberLine,
   isHeadMatterBlock,
   parseDocumentAst,
   PUBLISHER_SUMMARY_ROLES,
@@ -507,12 +507,21 @@ export const decisionReaderTextPieces = (
   decision: ReaderTextDecision,
 ): ReaderTextPiece[] => {
   const ast = parseDocumentAst(decision.documentAst);
-  const projection = decisionBodyContent({
-    ast,
-    fulltext: decision.fulltext,
-    textFields: decision.textFields,
-  });
-  const { topMatter } = projection;
+  return decisionBodyTextPieces(
+    decisionBodyContent({
+      ast,
+      fulltext: decision.fulltext,
+      textFields: decision.textFields,
+    }),
+  );
+};
+
+/** The same runs of a body already selected. */
+export const decisionBodyTextPieces = ({
+  fulltextBlocks,
+  topMatter,
+  visibleBlocks,
+}: ReturnType<typeof decisionBodyContent>): ReaderTextPiece[] => {
   const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
     (source) =>
       source?.type === "text"
@@ -525,8 +534,8 @@ export const decisionReaderTextPieces = (
   return [
     ...supplements,
     // Existing saved selections use the publisher's original block order.
-    ...projection.visibleBlocks.flatMap(readerAnchorPiecesOf),
-    ...projection.fulltextBlocks.flatMap(readerAnchorPiecesOf),
+    ...visibleBlocks.flatMap(readerAnchorPiecesOf),
+    ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };
 

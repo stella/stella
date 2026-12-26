@@ -20,8 +20,9 @@
 
 import { escapeRegExp } from "@stll/text-normalize";
 
+import { isCaseNumberLine } from "./case-number-line.js";
 import type { Block, HeadingBlock, ParagraphBlock } from "./document-ast.js";
-import { isCaseNumberLine, plainTextOf } from "./document-ast.js";
+import { plainTextOf } from "./document-ast.js";
 
 export const CAPTION_LINE_KIND = {
   /** The court's name, or the second line it continues on. */

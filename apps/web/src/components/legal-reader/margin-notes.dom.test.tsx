@@ -406,7 +406,7 @@ describe("a note whose heading a model wrote", () => {
         return element;
       });
       expect(mark.parentElement?.closest("button")).toBeNull();
-      const jump = view.getByRole("button", { name: "Facts" });
+      const jump = view.getByRole("button", { name: "Facts (AI)" });
       const described = jump.getAttribute("aria-describedby");
       expect(
         view.container.querySelector(`[id="${described ?? ""}"]`)?.textContent,

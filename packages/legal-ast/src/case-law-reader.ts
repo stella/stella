@@ -1,11 +1,11 @@
 import { panic } from "better-result";
 
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
+import { isCaseNumberLine } from "./case-number-line.js";
 import {
   type Block,
   type DocumentAst,
   documentParts,
-  isCaseNumberLine,
   type ParagraphBlock,
   parseUsableDocumentAst,
   plainTextOf,

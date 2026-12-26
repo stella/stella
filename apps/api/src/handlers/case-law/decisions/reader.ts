@@ -16,7 +16,6 @@ import {
 import { projectionPieces } from "@stll/legal-ast/projection-digest";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 
-import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
 import {
   attachDecisionProvisionPreviews,
@@ -27,6 +26,7 @@ import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { provisionAnchorSchema } from "@/api/lib/chat/decision-reader-projections";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";

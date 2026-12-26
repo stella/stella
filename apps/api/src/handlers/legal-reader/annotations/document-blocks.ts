@@ -11,7 +11,6 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import {
@@ -143,8 +142,7 @@ const resolveDecision = async (
       storageMode: corpusStorageMode(),
       readTombstones: readCorpusTombstones,
     });
-  // The read route serves the plain text only where the AST has nothing to
-  // show, and the reader then draws its paragraphs.
+  // Read only where the body selection asks for it.
   const readFulltext = async (): Promise<string | null> => {
     const { contentHash, textS3Key } = row;
     if (
@@ -182,21 +180,12 @@ const resolveDecision = async (
         ? { type: "no-blocks" }
         : { type: "blocks", blocks };
     },
-    readTextPieces: async () => {
-      const ast = await readAst();
-      const fulltext = hasUsableAst(ast) ? null : await readFulltext();
-      if (!hasUsableAst(ast) && fulltext === null) {
-        return { type: "unreadable" };
-      }
-      return {
-        type: "pieces",
-        pieces: decisionAnnotationTextPieces({
-          ast,
-          fulltext,
-          metadata: row.metadata,
-        }),
-      };
-    },
+    readTextPieces: async () =>
+      await decisionAnnotationTextPieces({
+        ast: await readAst(),
+        metadata: row.metadata,
+        readFulltext,
+      }),
     resolveHeldAnchors: async (anchors, currentAnchors) =>
       await resolveMovedDecisionAnchors({
         caseLawDb,

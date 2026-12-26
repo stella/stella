@@ -10,13 +10,13 @@ import {
   firstDissentBlock,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { CitationSpan } from "@stll/legal-ast/citation-passage";
 import type { DecisionCaption } from "@stll/legal-ast/decision-caption";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
   hasBlockInlines,
-  isCaseNumberLine,
   parseDocumentAst,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";

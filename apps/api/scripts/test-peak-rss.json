@@ -3733,7 +3733,7 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/case-law/decisions/body-payload.test.ts": {
+    "src/lib/case-law/decision-body-payload.test.ts": {
       "peakMb": 223,
       "baselineMb": 223,
       "source": {

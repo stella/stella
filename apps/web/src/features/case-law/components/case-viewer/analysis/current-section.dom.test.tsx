@@ -31,6 +31,7 @@ const { ChromeHeaderSectionSlot } = await import("@/lib/chrome-header-actions");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { MarginNotes } = await import("@/components/legal-reader/margin-notes");
 const { CurrentSection } = await import("./current-section");
 
 const Providers = ({ children }: { children: ReactNode }) => (
@@ -104,14 +105,27 @@ const reader = (offsets: SectionOffsets, scrollTop: number) => {
   return { container, offsets: current, scrollTo };
 };
 
+/** The same two headings, a model's both, the second inside the first. */
+const nestedOutline = {
+  anchorById: outline.anchorById,
+  items: [
+    { ...heading("first"), ai: { label: "AI" } },
+    { ...heading("second"), ai: { label: "AI" }, level: 1 },
+  ],
+};
+
 /** The notes column's control. */
-const mount = (sectionOffsets: SectionOffsets, scrollTop = 300) => {
+const mount = (
+  sectionOffsets: SectionOffsets,
+  scrollTop = 300,
+  sections = outline,
+) => {
   const { container, offsets, scrollTo } = reader(sectionOffsets, scrollTop);
   const view = render(
     <Providers>
       <ReaderSectionProvider
         content={container}
-        outline={outline}
+        outline={sections}
         viewport={container}
       >
         <CurrentSection />
@@ -148,6 +162,21 @@ describe("the section held above the notes", () => {
       second: READER_BREADCRUMB_CLEARANCE + 100,
     });
     expect(aiMarks(printed.root)).toBe(0);
+  });
+
+  test("unfolds the part that holds the section before landing on it", () => {
+    const { container, control } = mount({
+      first: -400,
+      second: READER_BREADCRUMB_CLEARANCE,
+    });
+    const block =
+      container.querySelector("#second") ?? panic("The text lost a heading");
+    const folded = container.ownerDocument.createElement("div");
+    folded.setAttribute("hidden", "until-found");
+    block.replaceWith(folded);
+    folded.append(block);
+    fireEvent.click(control);
+    expect(block.closest("[hidden]")).toBeNull();
   });
 
   test("clicking the section lands its heading at the top of the text", () => {
@@ -216,12 +245,12 @@ describe("the section above a note that shows the same name", () => {
       this.targets.clear();
       observers.delete(this);
     }
-    see(isIntersecting: boolean) {
+    see(isIntersecting: boolean, ratio = isIntersecting ? 1 : 0) {
       const box = new DOMRect();
       this.report(
         [...this.targets].map((target) => ({
           boundingClientRect: box,
-          intersectionRatio: isIntersecting ? 1 : 0,
+          intersectionRatio: ratio,
           intersectionRect: box,
           isIntersecting,
           rootBounds: null,
@@ -232,10 +261,10 @@ describe("the section above a note that shows the same name", () => {
       );
     }
   }
-  const see = (isIntersecting: boolean) => {
+  const see = (isIntersecting: boolean, ratio?: number) => {
     act(() => {
       for (const observer of observers) {
-        observer.see(isIntersecting);
+        observer.see(isIntersecting, ratio);
       }
     });
   };
@@ -280,6 +309,12 @@ describe("the section above a note that shows the same name", () => {
     expect(line.classList).toContain("opacity-100");
   });
 
+  test("stays while the edge cuts the note that shows it", () => {
+    const line = mountWithNote("section second");
+    see(true, 0.5);
+    expect(line.classList).toContain("opacity-100");
+  });
+
   test("stays beside a note of another name", () => {
     const line = mountWithNote("Section third");
     see(true);
@@ -309,7 +344,7 @@ describe("the section beside the title in the top row", () => {
 
   test("names the section being read and leads back to its start", () => {
     const { scrollTo, view } = mountHeader({ first: -400, second: -20 }, 500);
-    const control = view.getByRole("button", { name: "Section second" });
+    const control = view.getByRole("button", { name: "Section second (AI)" });
     expect(control.closest("header")).not.toBeNull();
     fireEvent.click(control);
     expect(scrollTo).toHaveBeenCalledTimes(1);
@@ -330,6 +365,79 @@ describe("the section beside the title in the top row", () => {
     const { view } = mountHeader({ first: 0, second: 400 }, 0);
     expect(view.queryByRole("button")).toBeNull();
   });
+});
+
+/** A control's name: what labels it, else its words. */
+const spokenName = (control: HTMLElement): string => {
+  const labels = control.getAttribute("aria-labelledby")?.split(" ") ?? [];
+  return labels.length > 0
+    ? labels
+        .map(
+          (id) =>
+            control.ownerDocument.querySelector(`[id="${id}"]`)?.textContent,
+        )
+        .join(" ")
+    : (control.getAttribute("aria-label") ?? control.textContent);
+};
+
+test("no place names a generated heading without its author", () => {
+  const { container } = reader({ first: -400, second: -20 }, 300);
+  const view = render(
+    <Providers>
+      <header>
+        <ChromeHeaderSectionSlot />
+      </header>
+      <ReaderSectionProvider
+        content={container}
+        outline={nestedOutline}
+        viewport={container}
+      >
+        <HeaderCurrentSection />
+        <CurrentSection />
+        <ReaderSectionRail
+          items={nestedOutline.items}
+          labels={{ collapse: String, expand: String }}
+          onJump={() => undefined}
+          resolvePct={(id) => (id === "first" ? 10 : 60)}
+          scrollContainerRef={{ current: container }}
+        />
+        <MarginNotes
+          items={[
+            {
+              accentVar: "--option-violet",
+              ai: { label: "AI" },
+              depth: 0,
+              heading: "Section second",
+              id: "card",
+              kind: "card",
+              startAnchorId: "second",
+              text: "",
+            },
+          ]}
+          placement="inline"
+        />
+      </ReaderSectionProvider>
+    </Providers>,
+  );
+  const named = view.getAllByRole("button", {
+    hidden: true,
+    name: /Section (?:first|second)/u,
+  });
+  // The top row, the margin, and a tick and an entry for each section, with
+  // the control that folds the first.
+  expect(named).toHaveLength(7);
+  for (const control of named) {
+    const name = spokenName(control);
+    expect(name.match(/Section \w+/gu)?.length).toBe(
+      name.match(/\(AI\)/gu)?.length ?? 0,
+    );
+  }
+  // Every text of its own says it too, whatever it stands in.
+  const said = view.container.textContent;
+  expect(said.match(/Section (?:first|second)(?! \(AI\))/gu)).toBeNull();
+  // Two in the margin's section, two in the list, one in the row, one in
+  // the note.
+  expect(aiMarks(view.container)).toBe(6);
 });
 
 test("the rail, the top row and the margin follow one reading of the text", async () => {

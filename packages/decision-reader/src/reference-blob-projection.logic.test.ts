@@ -3,13 +3,13 @@ import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import * as caseLawReader from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import type {
   Block,
   DocumentAst,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
 import {
-  isCaseNumberLine,
   parseDocumentAst,
   tableCellPieceId,
 } from "@stll/legal-ast/document-ast";
