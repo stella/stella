@@ -615,6 +615,10 @@
       "light": "Vzhled: světlý",
       "system": "Vzhled: automaticky"
     },
+    "comments": {
+      "gone": "Tento komentář už v dokumentu není.",
+      "notTold": "Lidem označeným v komentáři se nepodařilo dát vědět."
+    },
     "details": "Podrobnosti",
     "edit": {
       "cancel": "Ponechat stávající režim",

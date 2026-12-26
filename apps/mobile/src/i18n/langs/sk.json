@@ -615,6 +615,10 @@
       "light": "Vzhľad: svetlý",
       "system": "Vzhľad: automaticky"
     },
+    "comments": {
+      "gone": "Tento komentár už v dokumente nie je.",
+      "notTold": "Ľuďom označeným v komentári sa nepodarilo dať vedieť."
+    },
     "details": "Podrobnosti",
     "edit": {
       "cancel": "Ponechať aktuálny režim",

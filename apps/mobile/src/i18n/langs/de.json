@@ -615,6 +615,10 @@
       "light": "Darstellung: hell",
       "system": "Darstellung: automatisch"
     },
+    "comments": {
+      "gone": "Dieser Kommentar ist nicht mehr im Dokument.",
+      "notTold": "Die im Kommentar erwähnten Personen konnten nicht benachrichtigt werden."
+    },
     "details": "Details",
     "edit": {
       "cancel": "Aktuellen Modus beibehalten",

@@ -615,6 +615,10 @@
       "light": "Välimus: hele",
       "system": "Välimus: automaatne"
     },
+    "comments": {
+      "gone": "Seda kommentaari ei ole enam dokumendis.",
+      "notTold": "Kommentaaris mainitud inimesi ei õnnestunud teavitada."
+    },
     "details": "Üksikasjad",
     "edit": {
       "cancel": "Säilita praegune režiim",

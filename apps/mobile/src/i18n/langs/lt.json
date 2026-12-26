@@ -615,6 +615,10 @@
       "light": "Išvaizda: šviesi",
       "system": "Išvaizda: automatinė"
     },
+    "comments": {
+      "gone": "Šio komentaro dokumente nebėra.",
+      "notTold": "Nepavyko pranešti komentare paminėtiems asmenims."
+    },
     "details": "Išsami informacija",
     "edit": {
       "cancel": "Palikti dabartinį režimą",

@@ -615,6 +615,10 @@
       "light": "Megjelenés: világos",
       "system": "Megjelenés: automatikus"
     },
+    "comments": {
+      "gone": "Ez a megjegyzés már nincs a dokumentumban.",
+      "notTold": "A megjegyzésben megemlített személyeket nem sikerült értesíteni."
+    },
     "details": "Részletek",
     "edit": {
       "cancel": "Jelenlegi mód megtartása",

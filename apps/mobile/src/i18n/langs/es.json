@@ -615,6 +615,10 @@
       "light": "Apariencia: clara",
       "system": "Apariencia: automática"
     },
+    "comments": {
+      "gone": "Este comentario ya no está en el documento.",
+      "notTold": "No se pudo avisar a las personas mencionadas en el comentario."
+    },
     "details": "Detalles",
     "edit": {
       "cancel": "Mantener el modo actual",

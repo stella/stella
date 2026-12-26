@@ -1,9 +1,15 @@
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { Result } from "better-result";
 import { IntlProvider } from "use-intl";
 import type { AbstractIntlMessages } from "use-intl";
 
+import {
+  peopleNamedIn,
+  placeOfComment,
+} from "@stll/api-contract/document-comment";
+import type { NamedPerson } from "@stll/api-contract/document-comment";
 import { DocxEditor } from "@stll/folio-react";
 import type { DocxEditorRef } from "@stll/folio-react";
 import ar from "@stll/folio-react/messages/ar";
@@ -28,6 +34,12 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
+import { CommentInput, CommentInputContext } from "./comment-input";
+import type {
+  CommentDrafts,
+  CommentPeople,
+  CommentPeopleWords,
+} from "./comment-people";
 import type { DocumentMode, EditSource } from "./edit-transfer";
 import type { FindRequest, ReportFind } from "./find";
 
@@ -91,6 +103,75 @@ const isNonFatalFolioError = (error: Error): boolean =>
   error.name === "HyphenationDictionaryError" ||
   ("_tag" in error && error._tag === "HyphenationDictionaryError");
 
+const COMMENT_COMPONENTS = { CommentComposerInput: CommentInput } as const;
+
+/** What the app does for the document's comments, across the bridge. */
+export type DocumentCommentHost = {
+  words: CommentPeopleWords;
+  listPeople: () => Promise<CommentPeople>;
+  /** A comment that names people was written in the page. */
+  onNamed: (commentId: number, people: NamedPerson[]) => void;
+  /** The comment to show once the page is up, by its `w14:paraId`. */
+  shown: string | null;
+  /** That comment is on screen, or the document no longer has it. */
+  onPlaced: (found: boolean) => void;
+};
+
+type UseShownCommentOptions = {
+  comments: DocumentCommentHost | null;
+  editor: RefObject<DocxEditorRef | null>;
+  loaded: boolean;
+};
+
+/** Shows the comment the document was opened for, once; answers the attempt to
+ *  make when folio's editor is up. */
+const useShownComment = ({
+  comments,
+  editor,
+  loaded,
+}: UseShownCommentOptions) => {
+  // Asked for once the page is painted, answered once its text can be found.
+  const commentPlaced = useRef(false);
+  const showComment = useLatestCallback(() => {
+    const current = editor.current;
+    if (
+      comments === null ||
+      comments.shown === null ||
+      commentPlaced.current ||
+      !loaded ||
+      current === null
+    ) {
+      return;
+    }
+    if (!current.getEditorRef()?.getView()) {
+      current.ensureEditorView({ focus: false });
+      return;
+    }
+    commentPlaced.current = true;
+    const place = placeOfComment(
+      {
+        anchors: current.getCommentAnchors(),
+        comments: current.getDocument()?.package.document.comments,
+      },
+      comments.shown,
+    );
+    comments.onPlaced(place.type !== "gone");
+    if (place.type === "gone") {
+      return;
+    }
+    if (place.type === "text") {
+      current.highlightPassage({ blockId: place.blockId, text: place.quote });
+    }
+    current.setCommentsPanelOpen(true);
+  });
+  useExternalSyncEffect(() => {
+    if (loaded) {
+      showComment();
+    }
+  }, [loaded, showComment]);
+  return showComment;
+};
+
 /** How long typing pauses before the edits are saved. */
 const SAVE_PAUSE_MS = 1500;
 
@@ -102,6 +183,7 @@ const SAVE_PAUSE_MS = 1500;
 export const DocxPages = ({
   bytes,
   clearance,
+  comments,
   fileName,
   locale,
   zoom,
@@ -116,6 +198,8 @@ export const DocxPages = ({
 }: {
   bytes: Uint8Array;
   clearance: number;
+  /** Null where the document is only read, as in a chat. */
+  comments: DocumentCommentHost | null;
   /** The document's name, which folio gives its editor as accessible name. */
   fileName: string;
   locale: string;
@@ -256,6 +340,9 @@ export const DocxPages = ({
     }
   }, [loaded, query, step, reportFailure]);
 
+  const draftsRef = useRef<CommentDrafts>(new Map());
+  const showComment = useShownComment({ comments, editor, loaded });
+
   const painted = useLatestCallback(() => {
     setLoaded(true);
     readFit();
@@ -346,37 +433,57 @@ export const DocxPages = ({
             user-select: text !important;
           }
         `}</style>
-        <DocxEditor
-          accessibleName={fileName}
-          autoOpenReviewSidebar={false}
-          documentBuffer={bytes}
-          enableWheelZoom={false}
-          initialZoom="fit-width"
-          mode={mode}
-          onFindResultChange={(result) => {
-            if (find.query !== "" && result !== null) {
-              onFound(find, {
-                index: result.currentIndex,
-                total: result.totalCount,
-                truncated: false,
-              });
-            }
-          }}
-          onError={(error: Error) => {
-            if (isNonFatalFolioError(error)) {
-              return;
-            }
-            onFailed(error.message);
-          }}
-          {...(editable ? { onChange: changed } : {})}
-          readOnly={!editable}
-          ref={editor}
-          showHeaderFooterEditing={false}
-          showPrintButton={false}
-          showReviewControls={false}
-          showToolbar={false}
-          showZoomControl={false}
-        />
+        <CommentInputContext
+          value={
+            comments === null
+              ? null
+              : {
+                  draftsRef,
+                  listPeople: comments.listPeople,
+                  words: comments.words,
+                }
+          }
+        >
+          <DocxEditor
+            accessibleName={fileName}
+            {...(comments === null ? {} : { components: COMMENT_COMPONENTS })}
+            onEditorViewReady={showComment}
+            onCommentSubmitted={({ commentId, text }) => {
+              const people = peopleNamedIn(draftsRef.current.values(), text);
+              if (people.length > 0) {
+                comments?.onNamed(commentId, people);
+              }
+            }}
+            autoOpenReviewSidebar={false}
+            documentBuffer={bytes}
+            enableWheelZoom={false}
+            initialZoom="fit-width"
+            mode={mode}
+            onFindResultChange={(result) => {
+              if (find.query !== "" && result !== null) {
+                onFound(find, {
+                  index: result.currentIndex,
+                  total: result.totalCount,
+                  truncated: false,
+                });
+              }
+            }}
+            onError={(error: Error) => {
+              if (isNonFatalFolioError(error)) {
+                return;
+              }
+              onFailed(error.message);
+            }}
+            {...(editable ? { onChange: changed } : {})}
+            readOnly={!editable}
+            ref={editor}
+            showHeaderFooterEditing={false}
+            showPrintButton={false}
+            showReviewControls={false}
+            showToolbar={false}
+            showZoomControl={false}
+          />
+        </CommentInputContext>
       </div>
     </IntlProvider>
   );

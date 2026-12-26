@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { routeForPush } from "./push-route";
 
 describe("where a tapped notification leads", () => {
-  test("a mention in a document opens the document in its matter", () => {
+  test("a mention on a list item opens the item in its matter", () => {
     expect(
       routeForPush({
         stella: {
@@ -16,6 +16,27 @@ describe("where a tapped notification leads", () => {
     ).toEqual({
       params: { entityId: "e1", workspaceId: "w1" },
       pathname: "/matter/[workspaceId]/[entityId]",
+    });
+  });
+
+  test("a mention in a document's comment opens the document at that comment", () => {
+    const mention = (documentCommentId: string | null) =>
+      routeForPush({
+        stella: {
+          documentCommentId,
+          entityId: "d1",
+          entityType: "document",
+          kind: "mention",
+          workspaceId: "w1",
+        },
+      });
+    expect(mention("5A3B1C2D")).toEqual({
+      params: { comment: "5A3B1C2D", entityId: "d1", workspaceId: "w1" },
+      pathname: "/document/[workspaceId]/[entityId]",
+    });
+    expect(mention(null)).toEqual({
+      params: { entityId: "d1", workspaceId: "w1" },
+      pathname: "/document/[workspaceId]/[entityId]",
     });
   });
 

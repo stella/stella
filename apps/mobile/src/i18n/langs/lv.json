@@ -615,6 +615,10 @@
       "light": "Izskats: gaišs",
       "system": "Izskats: automātisks"
     },
+    "comments": {
+      "gone": "Šī komentāra dokumentā vairs nav.",
+      "notTold": "Neizdevās paziņot komentārā pieminētajām personām."
+    },
     "details": "Detalizēta informācija",
     "edit": {
       "cancel": "Saglabāt pašreizējo režīmu",
