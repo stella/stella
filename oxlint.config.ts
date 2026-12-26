@@ -4122,6 +4122,7 @@ const config = {
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
+        "packages/auth-model/src/contract.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",
