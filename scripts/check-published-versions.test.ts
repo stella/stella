@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { compareCodeUnit } from "../packages/collation/src/collation";
+import { runBoundedChild } from "./bounded-child";
 import {
   checkRegistry,
   classifyPackage,
@@ -1031,27 +1032,19 @@ const runLagCli = async ({
     );
     await chmod(fakeGit, 0o755);
     await chmod(fakeNpm, 0o755);
-    const child = Bun.spawn(
-      [
+    const { stdout, stderr, exitCode } = await runBoundedChild({
+      description: "the publish lag check to finish",
+      command: [
         process.execPath,
         fileURLToPath(new URL("check-npm-publish-lag.ts", import.meta.url)),
         ...args,
       ],
-      {
-        env: {
-          ...process.env,
-          PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+      env: {
+        ...process.env,
+        PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       },
-    );
-    const [stdout, stderr, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { stdout, stderr, exit };
+    });
+    return { stdout, stderr, exit: exitCode };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

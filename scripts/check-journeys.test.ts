@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as v from "valibot";
+
+import { withFakeServer, withTestTmpDir } from "@stll/test-kit";
 
 import { CASE_LAW_COVERAGE_CURRENT_WITHIN_MS } from "../apps/api/src/lib/case-law/coverage-freshness";
 import type {
@@ -12,7 +13,9 @@ import type {
   SEARCH_LEGISLATION_PROJECTION,
 } from "../apps/api/src/lib/chat/projections";
 import defaultBusyWindows from "../packages/db-load-gate/src/default-busy-windows.json" with { type: "json" };
+import { runBoundedChild } from "./bounded-child";
 import { DAY_SECONDS } from "./check-npm-publish-lag";
+import { BUN_TEST_TIMEOUT_MS } from "./test-time-limits";
 
 type FoundDecision = Extract<
   v.InferInput<typeof READ_CASE_LAW_DECISION_PROJECTION>["items"][number],
@@ -340,179 +343,197 @@ const assetStatusFor = (scenario: Scenario, attempt: number | undefined) =>
     ? scenario.firstAssetStatus
     : (scenario.assetStatus ?? 200);
 
+/**
+ * The script's own requests are curl's, which no guard in this process sees.
+ * Only loopback is reached directly; anything else goes to a closed local port.
+ */
+const CLOSED_PROXY = "http://127.0.0.1:9";
+const LOOPBACK_ONLY = {
+  ALL_PROXY: CLOSED_PROXY,
+  HTTP_PROXY: CLOSED_PROXY,
+  HTTPS_PROXY: CLOSED_PROXY,
+  NO_PROXY: "127.0.0.1",
+  all_proxy: CLOSED_PROXY,
+  http_proxy: CLOSED_PROXY,
+  https_proxy: CLOSED_PROXY,
+  no_proxy: "127.0.0.1",
+};
+
+/** Just below the test limit, so the guard takes no time from a slow run. */
+const JOURNEYS_HANG_MS = BUN_TEST_TIMEOUT_MS - 300;
+
 type RunOptions = {
   scenario?: Scenario;
   mode?: "web" | "cli" | "desktop" | "search-probe";
   token?: string;
 };
-const run = async ({
-  scenario = {},
-  mode = "web",
-  token = "fixture-token",
-}: RunOptions = {}) => {
-  const work = await mkdtemp(path.join(tmpdir(), "journey-test-"));
+/** Each run has a directory of its own, as a test may run the script twice. */
+const run = async (options: RunOptions = {}) =>
+  await withTestTmpDir(
+    async (directory) => await runIn(directory.path, options),
+    "journey-test",
+  );
+
+const runIn = async (
+  work: string,
+  { scenario = {}, mode = "web", token = "fixture-token" }: RunOptions,
+) => {
   const counts = new Map<string, number>();
   const calls: { name: string; args: unknown }[] = [];
   const searchUrls: string[] = [];
   let initialized = false;
-  const server = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const url = new URL(req.url);
-      const { pathname } = url;
-      counts.set(pathname, (counts.get(pathname) ?? 0) + 1);
-      if (pathname === "/law/cases") {
-        searchUrls.push(`${pathname}${url.search}`);
-      }
-      if (pathname === "/releases") {
-        return Response.json([
-          {
-            tag_name: "v1.0.0",
-            draft: false,
-            prerelease: false,
-            published_at: new Date(
-              Date.now() - (scenario.promotionAgeSeconds ?? 3600) * 1000,
-            ).toISOString(),
-          },
-        ]);
-      }
-      const desktop = desktopFixture({ pathname, scenario });
-      if (desktop !== null) {
-        return desktop;
-      }
-      const redirect = redirectFixture({ pathname, mode: scenario.redirect });
-      if (redirect !== null) {
-        return redirect;
-      }
-      if (req.method === "HEAD") {
-        return new Response(null, {
-          status: assetStatusFor(scenario, counts.get(pathname)),
-        });
-      }
-      if (pathname.startsWith("/cli/")) {
-        expect(req.headers.get("Authorization")).toBe(`Bearer ${token}`);
-        if (scenario.rpc === "wrong-shape") {
-          return Response.json({ unrelated: SENTINEL });
-        }
-        return Response.json(
-          pathname.endsWith("read")
-            ? readFixture(SENTINEL)
-            : { results: [caseHit] },
-        );
-      }
-      if (scenario.delay) {
-        await new Promise<void>((resolve) => {
-          req.signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-      }
-      const status =
-        pathname !== "/mcp" &&
-        counts.get(pathname) === 1 &&
-        scenario.firstStatus
-          ? scenario.firstStatus
-          : (scenario.status ?? 200);
-      if (status !== 200) {
-        return new Response(SENTINEL, { status });
-      }
-      if (pathname !== "/mcp") {
-        return new Response(
-          `${(counts.get(pathname) === 1 ? scenario.firstHtml : undefined) ?? scenario.html ?? WEB_HTML}${SENTINEL}`,
-        );
-      }
+  const serve = async (req: Request) => {
+    const url = new URL(req.url);
+    const { pathname } = url;
+    counts.set(pathname, (counts.get(pathname) ?? 0) + 1);
+    if (pathname === "/law/cases") {
+      searchUrls.push(`${pathname}${url.search}`);
+    }
+    if (pathname === "/releases") {
+      return Response.json([
+        {
+          tag_name: "v1.0.0",
+          draft: false,
+          prerelease: false,
+          published_at: new Date(
+            Date.now() - (scenario.promotionAgeSeconds ?? 3600) * 1000,
+          ).toISOString(),
+        },
+      ]);
+    }
+    const desktop = desktopFixture({ pathname, scenario });
+    if (desktop !== null) {
+      return desktop;
+    }
+    const redirect = redirectFixture({ pathname, mode: scenario.redirect });
+    if (redirect !== null) {
+      return redirect;
+    }
+    if (req.method === "HEAD") {
+      return new Response(null, {
+        status: assetStatusFor(scenario, counts.get(pathname)),
+      });
+    }
+    if (pathname.startsWith("/cli/")) {
       expect(req.headers.get("Authorization")).toBe(`Bearer ${token}`);
-      const body: unknown = await req.json();
-      if (typeof body !== "object" || body === null || !("method" in body)) {
-        return new Response(null, { status: 400 });
+      if (scenario.rpc === "wrong-shape") {
+        return Response.json({ unrelated: SENTINEL });
       }
-      if (body.method !== "initialize" && scenario.session) {
-        if (
-          req.headers.get("Mcp-Session-Id") !== "fixture-session" ||
-          req.headers.get("MCP-Protocol-Version") !== "2025-06-18"
-        ) {
-          return new Response(SENTINEL, { status: 400 });
+      return Response.json(
+        pathname.endsWith("read")
+          ? readFixture(SENTINEL)
+          : { results: [caseHit] },
+      );
+    }
+    if (scenario.delay) {
+      await new Promise<void>((resolve) => {
+        req.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    }
+    const status =
+      pathname !== "/mcp" && counts.get(pathname) === 1 && scenario.firstStatus
+        ? scenario.firstStatus
+        : (scenario.status ?? 200);
+    if (status !== 200) {
+      return new Response(SENTINEL, { status });
+    }
+    if (pathname !== "/mcp") {
+      return new Response(
+        `${(counts.get(pathname) === 1 ? scenario.firstHtml : undefined) ?? scenario.html ?? WEB_HTML}${SENTINEL}`,
+      );
+    }
+    expect(req.headers.get("Authorization")).toBe(`Bearer ${token}`);
+    const body: unknown = await req.json();
+    if (typeof body !== "object" || body === null || !("method" in body)) {
+      return new Response(null, { status: 400 });
+    }
+    if (body.method !== "initialize" && scenario.session) {
+      if (
+        req.headers.get("Mcp-Session-Id") !== "fixture-session" ||
+        req.headers.get("MCP-Protocol-Version") !== "2025-06-18"
+      ) {
+        return new Response(SENTINEL, { status: 400 });
+      }
+      if (body.method === "notifications/initialized") {
+        if (scenario.session === "notification-error") {
+          return new Response(SENTINEL, { status: 503 });
         }
-        if (body.method === "notifications/initialized") {
-          if (scenario.session === "notification-error") {
-            return new Response(SENTINEL, { status: 503 });
-          }
-          initialized = true;
-          return new Response(null, { status: 202 });
-        }
-        if (!initialized) {
-          return new Response(SENTINEL, { status: 400 });
-        }
+        initialized = true;
+        return new Response(null, { status: 202 });
       }
-      if (!("id" in body)) {
-        return new Response(null, { status: 400 });
+      if (!initialized) {
+        return new Response(SENTINEL, { status: 400 });
       }
-      if (scenario.rpc === "malformed") {
-        return new Response(SENTINEL);
-      }
-      if (scenario.rpc === "error" || scenario.rpc === "auth-error") {
-        return Response.json({
-          jsonrpc: "2.0",
-          id: body.id,
-          error: {
-            code: -32_000,
-            message:
-              scenario.rpc === "auth-error"
-                ? `key rejected ${SENTINEL}`
-                : SENTINEL,
-          },
-        });
-      }
-      let result: unknown;
-      if (body.method === "initialize") {
-        result = {
-          protocolVersion: scenario.session ? "2025-06-18" : "2025-11-25",
-          serverInfo: { name: SENTINEL },
-        };
-      } else {
-        if (
-          !("params" in body) ||
-          typeof body.params !== "object" ||
-          body.params === null ||
-          !("name" in body.params) ||
-          !("arguments" in body.params) ||
-          typeof body.params.name !== "string"
-        ) {
-          return new Response(null, { status: 400 });
-        }
-        calls.push({ name: body.params.name, args: body.params.arguments });
-        if (
-          body.params.name === "case_law_coverage" &&
-          scenario.nowEpochAfterCoverage !== undefined
-        ) {
-          await Bun.write(path.join(work, "coverage-served"), "");
-        }
-        result = toolResult({
-          scenario,
-          payload: mcpPayload({
-            name: body.params.name,
-            rpc: scenario.rpc,
-            coverage: scenario.coverage,
-          }),
-        });
-      }
-      const envelope = {
+    }
+    if (!("id" in body)) {
+      return new Response(null, { status: 400 });
+    }
+    if (scenario.rpc === "malformed") {
+      return new Response(SENTINEL);
+    }
+    if (scenario.rpc === "error" || scenario.rpc === "auth-error") {
+      return Response.json({
         jsonrpc: "2.0",
-        id: scenario.rpc === "wrong-id" ? 99 : body.id,
-        result,
+        id: body.id,
+        error: {
+          code: -32_000,
+          message:
+            scenario.rpc === "auth-error"
+              ? `key rejected ${SENTINEL}`
+              : SENTINEL,
+        },
+      });
+    }
+    let result: unknown;
+    if (body.method === "initialize") {
+      result = {
+        protocolVersion: scenario.session ? "2025-06-18" : "2025-11-25",
+        serverInfo: { name: SENTINEL },
       };
-      return scenario.rpc === "sse"
-        ? new Response(
-            `event: message\ndata: ${JSON.stringify(envelope)}\n\n`,
-            { headers: { "content-type": "text/event-stream" } },
-          )
-        : Response.json(envelope, {
-            headers:
-              scenario.session && body.method === "initialize"
-                ? { "Mcp-Session-Id": "fixture-session" }
-                : {},
-          });
-    },
-  });
-  try {
+    } else {
+      if (
+        !("params" in body) ||
+        typeof body.params !== "object" ||
+        body.params === null ||
+        !("name" in body.params) ||
+        !("arguments" in body.params) ||
+        typeof body.params.name !== "string"
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      calls.push({ name: body.params.name, args: body.params.arguments });
+      if (
+        body.params.name === "case_law_coverage" &&
+        scenario.nowEpochAfterCoverage !== undefined
+      ) {
+        await Bun.write(path.join(work, "coverage-served"), "");
+      }
+      result = toolResult({
+        scenario,
+        payload: mcpPayload({
+          name: body.params.name,
+          rpc: scenario.rpc,
+          coverage: scenario.coverage,
+        }),
+      });
+    }
+    const envelope = {
+      jsonrpc: "2.0",
+      id: scenario.rpc === "wrong-id" ? 99 : body.id,
+      result,
+    };
+    return scenario.rpc === "sse"
+      ? new Response(`event: message\ndata: ${JSON.stringify(envelope)}\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        })
+      : Response.json(envelope, {
+          headers:
+            scenario.session && body.method === "initialize"
+              ? { "Mcp-Session-Id": "fixture-session" }
+              : {},
+        });
+  };
+  return await withFakeServer(serve, async ({ baseUrl }) => {
     await Bun.write(path.join(work, "cli-calls"), "");
     await Bun.write(
       path.join(work, "npm"),
@@ -563,8 +584,15 @@ rm -f "$response"
         await chmod(path.join(work, file), 0o755);
       }),
     );
-    const child = Bun.spawn(
-      [
+    const {
+      stdout,
+      stderr,
+      exitCode: exit,
+    } = await runBoundedChild({
+      description: `the ${mode} journeys to finish`,
+      timeoutMs: JOURNEYS_HANG_MS,
+      state: () => `Requests received: ${JSON.stringify([...counts])}`,
+      command: [
         "bash",
         mode === "desktop"
           ? "scripts/check-desktop-release-policy.sh"
@@ -572,69 +600,58 @@ rm -f "$response"
         ...(mode === "cli" ? ["--cli"] : []),
         ...(mode === "search-probe" ? ["--search-probe"] : []),
       ],
-      {
-        cwd: ROOT,
-        env: {
-          ...process.env,
-          PATH: `${work}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-          MCP_CANARY_TOKEN: token,
-          JOURNEY_WEB_URL: server.url.toString().replace(/\/$/u, ""),
-          JOURNEY_MCP_URL: `${server.url.toString()}mcp`,
-          JOURNEY_CLI_URL: server.url.toString().replace(/\/$/u, ""),
-          JOURNEY_RETRY_PAUSE_SECONDS: "0",
-          JOURNEY_SEARCH_SLOT: scenario.searchSlot ?? "0",
-          JOURNEY_PROBE_SLOT: scenario.probeSlot ?? "0",
-          JOURNEY_PROBE_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
-          JOURNEY_PROBE_RUN_SECONDS: scenario.probeRunSeconds ?? "240",
-          // Outside the busy window unless a test moves the clock into it.
-          ...(scenario.nowEpochAfterCoverage === undefined
-            ? {
-                JOURNEY_NOW_EPOCH: String(
-                  scenario.nowEpoch ?? busyWindowStart - 3 * HOUR_SECONDS,
-                ),
-              }
-            : {
-                // Unpinned, so the canary reads the moving clock above.
-                JOURNEY_NOW_EPOCH: "",
-                JOURNEY_TEST_CLOCK_BEFORE: String(scenario.nowEpoch),
-                JOURNEY_TEST_CLOCK_AFTER: String(
-                  scenario.nowEpochAfterCoverage,
-                ),
-                JOURNEY_TEST_COVERAGE_SERVED: path.join(
-                  work,
-                  "coverage-served",
-                ),
-              }),
-          ...(scenario.busyWindowsFile
-            ? { JOURNEY_BUSY_WINDOWS_FILE: scenario.busyWindowsFile }
-            : {}),
-          STELLA_DESKTOP_RETRY_PAUSE_SECONDS: "0",
-          STELLA_DESKTOP_NOW_EPOCH: "1791536400",
-          JOURNEY_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
-          CLI_FIXTURE: path.join(work, "stella"),
-          JOURNEY_RELEASES_API_URL: `${server.url.toString()}releases`,
-          PROMOTION_VERSION: scenario.promotionVersion ?? "10.0.0",
-          CLI_VERSION: scenario.cliVersion ?? "10.0.0",
-          CLI_EXIT: scenario.cliExit ?? "0",
-          CLI_DIAGNOSTIC: scenario.cliDiagnostic ?? "",
-          CLI_CALL_LOG: path.join(work, "cli-calls"),
-          INSTALL_EXIT: scenario.installExit ?? "0",
-          INSTALL_CHECK: path.join(work, "install-check"),
-          GH_REPO: "fixture/repository",
-          FAKE_SERVER: server.url.toString().replace(/\/$/u, ""),
-          STELLA_DESKTOP_DOWNLOAD_BASE_URL: `${server.url.toString()}assets`,
-          STELLA_DESKTOP_RELEASE_API_PATH: "",
-          STELLA_DESKTOP_RELEASE_EXPECTED_TAG: "",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        ...LOOPBACK_ONLY,
+        // No curl settings of the machine.
+        CURL_HOME: work,
+        PATH: `${work}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+        MCP_CANARY_TOKEN: token,
+        JOURNEY_WEB_URL: baseUrl,
+        JOURNEY_MCP_URL: `${baseUrl}/mcp`,
+        JOURNEY_CLI_URL: baseUrl,
+        JOURNEY_RETRY_PAUSE_SECONDS: "0",
+        JOURNEY_SEARCH_SLOT: scenario.searchSlot ?? "0",
+        JOURNEY_PROBE_SLOT: scenario.probeSlot ?? "0",
+        JOURNEY_PROBE_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
+        JOURNEY_PROBE_RUN_SECONDS: scenario.probeRunSeconds ?? "240",
+        // Outside the busy window unless a test moves the clock into it.
+        ...(scenario.nowEpochAfterCoverage === undefined
+          ? {
+              JOURNEY_NOW_EPOCH: String(
+                scenario.nowEpoch ?? busyWindowStart - 3 * HOUR_SECONDS,
+              ),
+            }
+          : {
+              // Unpinned, so the canary reads the moving clock above.
+              JOURNEY_NOW_EPOCH: "",
+              JOURNEY_TEST_CLOCK_BEFORE: String(scenario.nowEpoch),
+              JOURNEY_TEST_CLOCK_AFTER: String(scenario.nowEpochAfterCoverage),
+              JOURNEY_TEST_COVERAGE_SERVED: path.join(work, "coverage-served"),
+            }),
+        ...(scenario.busyWindowsFile
+          ? { JOURNEY_BUSY_WINDOWS_FILE: scenario.busyWindowsFile }
+          : {}),
+        STELLA_DESKTOP_RETRY_PAUSE_SECONDS: "0",
+        STELLA_DESKTOP_NOW_EPOCH: "1791536400",
+        JOURNEY_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
+        CLI_FIXTURE: path.join(work, "stella"),
+        JOURNEY_RELEASES_API_URL: `${baseUrl}/releases`,
+        PROMOTION_VERSION: scenario.promotionVersion ?? "10.0.0",
+        CLI_VERSION: scenario.cliVersion ?? "10.0.0",
+        CLI_EXIT: scenario.cliExit ?? "0",
+        CLI_DIAGNOSTIC: scenario.cliDiagnostic ?? "",
+        CLI_CALL_LOG: path.join(work, "cli-calls"),
+        INSTALL_EXIT: scenario.installExit ?? "0",
+        INSTALL_CHECK: path.join(work, "install-check"),
+        GH_REPO: "fixture/repository",
+        FAKE_SERVER: baseUrl,
+        STELLA_DESKTOP_DOWNLOAD_BASE_URL: `${baseUrl}/assets`,
+        STELLA_DESKTOP_RELEASE_API_PATH: "",
+        STELLA_DESKTOP_RELEASE_EXPECTED_TAG: "",
       },
-    );
-    const [stdout, stderr, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
+    });
     expect(stdout + stderr).not.toContain(SENTINEL);
     expect(stdout + stderr).not.toContain(token || "absent-token");
     if (mode !== "desktop") {
@@ -678,10 +695,7 @@ rm -f "$response"
       cliCalls,
       installClean,
     };
-  } finally {
-    await server.stop(true);
-    await rm(work, { recursive: true, force: true });
-  }
+  });
 };
 
 describe("scheduled read journeys", () => {
@@ -942,16 +956,15 @@ describe("scheduled read journeys", () => {
     });
     test("grants no hold for a time zone the tz database lacks", async () => {
       // Read as UTC, this window would be open at any hour of the run.
-      const dir = await mkdtemp(path.join(tmpdir(), "journey-windows-"));
-      const busyWindowsFile = path.join(dir, "busy-windows.json");
-      await Bun.write(
-        busyWindowsFile,
-        JSON.stringify([
-          { start: "00:00", end: "23:59", timeZone: "Invalid/Zone" },
-        ]),
-      );
-      const elapsed = 45 * MINUTE_SECONDS;
-      try {
+      await withTestTmpDir(async (dir) => {
+        const busyWindowsFile = dir.join("busy-windows.json");
+        await Bun.write(
+          busyWindowsFile,
+          JSON.stringify([
+            { start: "00:00", end: "23:59", timeZone: "Invalid/Zone" },
+          ]),
+        );
+        const elapsed = 45 * MINUTE_SECONDS;
         const result = await run({
           scenario: {
             nowEpoch: busyWindowStart + elapsed,
@@ -964,9 +977,7 @@ describe("scheduled read journeys", () => {
         });
         expect(result.exit).toBe(1);
         fails(result.stdout);
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      });
     });
     test("reads the window when the response arrives, not before the request", async () => {
       // Before the call the hold is 25 minutes; when the answer arrives 30
@@ -1614,21 +1625,18 @@ test("redacts known credential values literally and strips terminal controls", a
     GH_TOKEN: "gh.[+](secret)",
     JOURNEY_DETAIL_SESSION: "session.[+](secret)",
   };
-  const child = Bun.spawn(["jq", "-Rrs", "-f", "scripts/journey-detail.jq"], {
+  const {
+    stdout: output,
+    stderr,
+    exitCode,
+  } = await runBoundedChild({
+    description: "the redaction filter to finish",
+    command: ["jq", "-Rrs", "-f", "scripts/journey-detail.jq"],
     cwd: ROOT,
     env: { ...process.env, ...secrets },
-    stdin: new TextEncoder().encode(
-      `\u001b[31m${Object.values(secrets).join(" ")}\r\nprivate second line`,
-    ),
-    stdout: "pipe",
-    stderr: "pipe",
+    stdin: `\u001b[31m${Object.values(secrets).join(" ")}\r\nprivate second line`,
   });
-  const [output, stderr, exit] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  expect(exit).toBe(0);
+  expect(exitCode).toBe(0);
   expect(stderr).toBe("");
   expect(output.match(/\[REDACTED\]/gu)).toHaveLength(5);
   for (const secret of Object.values(secrets)) {

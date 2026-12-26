@@ -532,7 +532,9 @@
       "scripts/publish-manifest*.ts",
       "scripts/publish-packages.ts"
     ],
-    "Test journey checks": [
+    "Test scheduled read journeys": [
+      "scripts/bounded-child.ts",
+      "scripts/test-time-limits.ts",
       "scripts/check-journeys*",
       "scripts/check-desktop-release-policy.sh",
       "scripts/check-published-versions*",
