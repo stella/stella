@@ -1,39 +1,81 @@
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import { Awareness } from "y-protocols/awareness";
 import type { Doc } from "yjs";
 
+import { FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE } from "@stll/api-contract/folio-collab";
+import { CanonicalCollaborationError } from "@stll/folio-core/controller/canonicalCollaboration";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { sha256Hex } from "@stll/sha256/browser";
 import { createTestState } from "@stll/test-state";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 registerDomEnvironment({ url: "http://localhost:3000/editor" });
 testState.setEnv("VITE_COLLAB_URL", "ws://localhost:3002");
 
+type ProviderOptions = {
+  document: Doc;
+  onAuthenticated: (event: { scope: "readonly" | "read-write" }) => void;
+  onAuthenticationFailed: (event: { reason: string }) => void;
+  onClose: (event: { event: { code: number } }) => void;
+  onStatus: (event: { status: string }) => void;
+  onSynced: (event: { state: boolean }) => void;
+};
+
 /** The room's connection, in sync from the start. */
 class SyncedProvider {
+  static latest: SyncedProvider | null = null;
   readonly awareness: Awareness;
-  readonly isSynced = true;
-  readonly connect = async () => await Promise.resolve();
-  readonly disconnect = () => undefined;
+  readonly connect = mock(async () => await Promise.resolve());
+  readonly disconnect = mock(() => undefined);
   readonly flushPendingUpdates = () => undefined;
+  readonly options: ProviderOptions;
   readonly sendStateless = () => undefined;
-  constructor({ document }: { document: Doc }) {
-    this.awareness = new Awareness(document);
+  isSynced = true;
+  constructor(options: ProviderOptions) {
+    this.options = options;
+    this.awareness = new Awareness(options.document);
+    SyncedProvider.latest = this;
   }
   destroy() {
     this.awareness.destroy();
   }
+  /** The socket reports a close after `disconnect` returned, in this order. */
+  deliverClose(code: number) {
+    this.options.onClose({ event: { code } });
+    this.options.onStatus({ status: "disconnected" });
+    this.isSynced = false;
+  }
 }
+const latestProvider = () =>
+  SyncedProvider.latest ?? panic("No room connection was opened");
+
 await mock.module("@hocuspocus/provider", () => ({
   HocuspocusProvider: SyncedProvider,
   WebSocketStatus: { Connecting: "connecting", Disconnected: "disconnected" },
 }));
 
 const SEED_URL = "https://files.example.test/seed.docx";
+const server: {
+  /** Holds a join back until it resolves. */
+  joinGate: Promise<undefined> | null;
+  joinSignal: AbortSignal | null;
+  joins: number;
+  joinStatus: number;
+  seedReceipts: number;
+  shouldSeed: boolean;
+} = {
+  joinGate: null,
+  joinSignal: null,
+  joins: 0,
+  joinStatus: 200,
+  seedReceipts: 0,
+  shouldSeed: false,
+};
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -43,16 +85,26 @@ globalThis.fetch = Object.assign(
       return new Response(new Uint8Array([1, 2, 3]));
     }
     if (new URL(url).pathname.endsWith("/folio-collab-rooms/join")) {
+      server.joins += 1;
+      server.joinSignal = init?.signal ?? null;
+      await server.joinGate;
+      if (server.joinStatus !== 200) {
+        return Response.json({}, { status: server.joinStatus });
+      }
       return Response.json({
         generation: 1,
         roomId: "room-1",
         roomName: "room-1",
         seedDownloadUrl: SEED_URL,
-        shouldSeed: false,
+        shouldSeed: server.shouldSeed,
         snapshotRecovery: "none",
         token: "token",
         tokenExpiresAt: "2999-01-01T00:00:00.000Z",
       });
+    }
+    if (new URL(url).pathname.endsWith("/snapshot/seed")) {
+      server.seedReceipts += 1;
+      return Response.json({}, { status: 500 });
     }
     throw new TypeError(`Unexpected request: ${url}`);
   },
@@ -74,7 +126,16 @@ const { useFolioCollaborationRoom } =
 
 const messages = await loadLocaleMessages("en");
 
-afterEach(() => cleanup());
+afterEach(() => {
+  restoreRealTimers();
+  cleanup();
+  server.joinGate = null;
+  server.joinSignal = null;
+  server.joins = 0;
+  server.joinStatus = 200;
+  server.seedReceipts = 0;
+  server.shouldSeed = false;
+});
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
@@ -82,7 +143,7 @@ afterAll(async () => {
 
 type RoomState = ReturnType<typeof useFolioCollaborationRoom>;
 
-const openRoom = async () => {
+const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
   const seen: RoomState[] = [];
   const SharedDocument = () => {
     const hasSessionChangesRef = useRef(false);
@@ -114,12 +175,14 @@ const openRoom = async () => {
       <RouterProvider router={router} />
     </IntlProvider>,
   );
-  await screen.findByText("synced");
+  await screen.findByText(openedAs);
   // The page shows a state before its effects have run.
   const room = await waitFor(
     () => seen.at(-1)?.room ?? panic("The document is not in its room"),
   );
   return {
+    provider: latestProvider(),
+    room,
     /** What the editor tells the room is not confirmed yet. */
     report: (batches: number) =>
       room.collaboration.onEvent?.({ type: "pending", batches }),
@@ -151,4 +214,113 @@ test("a shared document with every edit confirmed holds nothing back", async () 
     type: "ran",
     result: "changed",
   });
+});
+
+const stopRoom = (room: NonNullable<RoomState["room"]>) =>
+  room.collaboration.onEvent?.({
+    type: "stopped",
+    error: new CanonicalCollaborationError({
+      reason: "diverged",
+      message: "The room moved on without this editor.",
+    }),
+  });
+
+test("a stopped room stays unavailable when its connection closes afterwards", async () => {
+  const { provider, room } = await openRoom();
+  act(() => stopRoom(room));
+  expect(provider.disconnect).toHaveBeenCalledTimes(1);
+  screen.getByText("unavailable");
+
+  act(() => provider.deliverClose(1000));
+  screen.getByText("unavailable");
+});
+
+test("a stopped room is not joined again by a late generation retry or refusal", async () => {
+  const { provider, room } = await openRoom();
+  act(() => provider.options.onAuthenticated({ scope: "read-write" }));
+  act(() => stopRoom(room));
+  act(() => {
+    provider.deliverClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE);
+    provider.options.onAuthenticationFailed({ reason: "permission-denied" });
+  });
+  // A rejoin starts by disconnecting once more.
+  expect(provider.disconnect).toHaveBeenCalledTimes(1);
+  screen.getByText("unavailable");
+});
+
+const BACKOFF_ROUNDS = 1000;
+
+/** Fires every backoff as it is set; the digest lets pending replies arrive. */
+const passBackoffUntil = async (status: RoomState["status"]) => {
+  for (let round = 0; round < BACKOFF_ROUNDS; round += 1) {
+    if (screen.queryByText(status) !== null) {
+      return;
+    }
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await sha256Hex(new Uint8Array(1));
+    });
+  }
+  panic(`The room never became ${status}`);
+};
+
+test("a room whose seed receipt failed stays unavailable when its connection closes afterwards", async () => {
+  server.shouldSeed = true;
+  const { provider, room } = await openRoom("readOnly");
+  jest.useFakeTimers();
+  act(() => room.collaboration.onEvent?.({ type: "synced", rev: 0 }));
+  await passBackoffUntil("unavailable");
+  expect(server.seedReceipts).toBe(5);
+
+  act(() => provider.deliverClose(1000));
+  screen.getByText("unavailable");
+});
+
+test("a room left behind by its generation is joined and connected again", async () => {
+  const { provider } = await openRoom();
+  act(() => provider.options.onAuthenticated({ scope: "read-write" }));
+  act(() => provider.deliverClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE));
+  expect(provider.disconnect).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(provider.connect).toHaveBeenCalledTimes(1));
+  expect(server.joins).toBe(2);
+  screen.getByText("reconnecting");
+
+  act(() => {
+    provider.options.onAuthenticated({ scope: "read-write" });
+    provider.options.onSynced({ state: true });
+  });
+  screen.getByText("synced");
+});
+
+test("a room that stops while it is joined again gives the join up", async () => {
+  const { provider, room } = await openRoom();
+  const join = Promise.withResolvers<undefined>();
+  server.joinGate = join.promise;
+  act(() => provider.deliverClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE));
+  await waitFor(() => expect(server.joins).toBe(2));
+  expect(server.joinSignal?.aborted).toBe(false);
+  act(() => stopRoom(room));
+  expect(server.joinSignal?.aborted).toBe(true);
+
+  await act(async () => {
+    join.resolve(undefined);
+    await join.promise;
+  });
+  expect(provider.connect).not.toHaveBeenCalled();
+  screen.getByText("unavailable");
+});
+
+test("edits a stopped room never confirmed still hold a session change back", async () => {
+  const { provider, report, room } = await openRoom();
+  act(() => report(1));
+  act(() => stopRoom(room));
+  act(() => provider.deliverClose(1000));
+
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.common.saving);
+  expect(change).not.toHaveBeenCalled();
+
+  act(() => report(0));
+  expect(await outcome).toEqual({ type: "ran", result: "changed" });
 });

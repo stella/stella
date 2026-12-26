@@ -17,11 +17,11 @@ import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
-import { publicationAttempt } from "./folio-publication-attempt";
 import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
-} from "./use-folio-collaboration-room";
+} from "./folio-collaboration-lifecycle";
+import { publicationAttempt } from "./folio-publication-attempt";
 
 type PendingCollaborationPublication = {
   collaboration: FolioCollaborationRoom["collaboration"];
