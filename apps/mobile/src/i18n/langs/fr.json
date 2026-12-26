@@ -54,6 +54,14 @@
     "attachment": "Pièce jointe",
     "attachmentReading": "Préparation…",
     "attachmentUploading": "Envoi…",
+    "background": {
+      "retry": "Réessayer",
+      "running": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
+      "stop": "Arrêter",
+      "stopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "stopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
+      "undelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}"
+    },
     "composerMenu": "Ouvrir le menu des pièces jointes et des outils",
     "composerPlaceholder": "Demander à stella",
     "dictate": "Dicter",

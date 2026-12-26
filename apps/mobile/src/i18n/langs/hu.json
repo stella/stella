@@ -54,6 +54,14 @@
     "attachment": "Melléklet",
     "attachmentReading": "Előkészítés…",
     "attachmentUploading": "Feltöltés…",
+    "background": {
+      "retry": "Újrapróbálás",
+      "running": "{count, plural, one {# háttérfeladat fut} other {# háttérfeladat fut}}",
+      "stop": "Leállítás",
+      "stopFailed": "{count, plural, one {# háttérfeladatot nem sikerült leállítani} other {# háttérfeladatot nem sikerült leállítani}}",
+      "stopping": "{count, plural, one {# háttérfeladat leállítása…} other {# háttérfeladat leállítása…}}",
+      "undelivered": "A számítógépe kapcsolata megszakadt, mielőtt megerősítette volna a leállítást. {count, plural, one {Lehet, hogy ott még fut # háttérfeladat.} other {Lehet, hogy ott még fut # háttérfeladat.}}"
+    },
     "composerMenu": "Mellékletek és eszközök menüjének megnyitása",
     "composerPlaceholder": "Kérdezze a stella alkalmazást",
     "dictate": "Diktálás",

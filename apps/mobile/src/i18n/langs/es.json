@@ -54,6 +54,14 @@
     "attachment": "Adjunto",
     "attachmentReading": "Preparando…",
     "attachmentUploading": "Subiendo…",
+    "background": {
+      "retry": "Reintentar",
+      "running": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
+      "stop": "Detener",
+      "stopFailed": "{count, plural, one {No se pudo detener # tarea en segundo plano} other {No se pudieron detener # tareas en segundo plano} many {No se pudieron detener # tareas en segundo plano}}",
+      "stopping": "{count, plural, one {Deteniendo # tarea en segundo plano…} other {Deteniendo # tareas en segundo plano…} many {Deteniendo # tareas en segundo plano…}}",
+      "undelivered": "Tu ordenador se desconectó antes de confirmar la detención. {count, plural, one {Es posible que # tarea en segundo plano siga en curso allí.} other {Es posible que # tareas en segundo plano sigan en curso allí.} many {Es posible que # tareas en segundo plano sigan en curso allí.}}"
+    },
     "composerMenu": "Abrir el menú de archivos adjuntos y herramientas",
     "composerPlaceholder": "Pregunta a stella",
     "dictate": "Dictar",

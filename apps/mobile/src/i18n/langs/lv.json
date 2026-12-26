@@ -54,6 +54,14 @@
     "attachment": "Pielikums",
     "attachmentReading": "Sagatavo…",
     "attachmentUploading": "Augšupielādē…",
+    "background": {
+      "retry": "Mēģināt vēlreiz",
+      "running": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
+      "stop": "Apturēt",
+      "stopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "stopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
+      "undelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}"
+    },
     "composerMenu": "Atvērt pielikumu un rīku izvēlni",
     "composerPlaceholder": "Jautājiet lietotnei stella",
     "dictate": "Diktēt",
