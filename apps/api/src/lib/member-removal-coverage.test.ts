@@ -100,6 +100,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
+  // A place, model and effort; whose choice it is is a column of its own.
+  "chat_run_on_user_choices.last_run_on",
   // Ref bindings name contacts, documents, matters, properties and sources.
   "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
@@ -687,6 +689,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_run_on_user_choices.user_id":
+    "The person's own preference; current organization membership gates access.",
   "citation_style_user_choices.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":

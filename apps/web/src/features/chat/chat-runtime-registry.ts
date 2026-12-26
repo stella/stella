@@ -1288,6 +1288,7 @@ export const endSharedChatThreadOnDevice = ({
   ]);
   for (const draftKey of draftKeys) {
     draftStore.dropDraftMatters(draftKey);
+    draftStore.dropDraftPlace(draftKey);
     const draft = draftStore.getDraft(draftKey);
     if (draft === null) {
       continue;

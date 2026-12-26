@@ -246,6 +246,13 @@
         "withdrawn": "Ya no hace falta: el agente siguió sin este paso."
       },
       "sessionNotResumed": "El agente de programación de tu ordenador no pudo retomar donde lo había dejado, así que continuó a partir de los mensajes de este chat.",
+      "stateLimitUntil": "Límite alcanzado hasta {time}",
+      "stateNeedsLogin": "Hay que iniciar sesión",
+      "stateNotInstalled": "No instalado",
+      "stateOffline": "Ordenador sin conexión",
+      "stateOrganizationOff": "Desactivado por tu organización",
+      "stateUnavailable": "No disponible por ahora",
+      "stateUnsupported": "Esta versión no es compatible",
       "status": {
         "failed": "Falló",
         "interrupted": "Detenido",
@@ -345,6 +352,14 @@
       "finished": "Ha terminado",
       "needsYou": "Espera su respuesta",
       "openHint": "Abre la conversación"
+    },
+    "runOn": {
+      "checkFailed": "No se ha podido comprobar tu ordenador",
+      "chipLabel": "Se ejecuta en: {place}",
+      "cloud": "Nube",
+      "localPlace": "Tu ordenador, {harness}",
+      "startedInCloud": "Este chat nuevo se ha iniciado en la nube porque {harness} no está disponible en tu ordenador ({state})",
+      "startedInCloudCheckFailed": "Este chat nuevo se ha iniciado en la nube porque no se ha podido comprobar tu ordenador"
     },
     "runsLoadFailed": "No se pudo comprobar qué conversaciones esperan su respuesta.",
     "scanDocument": "Escanear un documento",

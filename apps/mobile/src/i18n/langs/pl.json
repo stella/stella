@@ -246,6 +246,13 @@
         "withdrawn": "Już niepotrzebne: agent kontynuował bez tego kroku."
       },
       "sessionNotResumed": "Agent programistyczny na Twoim komputerze nie mógł wznowić pracy tam, gdzie skończył, dlatego kontynuował na podstawie wiadomości z tego czatu.",
+      "stateLimitUntil": "Limit wyczerpany do {time}",
+      "stateNeedsLogin": "Wymaga zalogowania",
+      "stateNotInstalled": "Nie zainstalowano",
+      "stateOffline": "Komputer offline",
+      "stateOrganizationOff": "Wyłączone przez Twoją organizację",
+      "stateUnavailable": "Chwilowo niedostępne",
+      "stateUnsupported": "Ta wersja nie jest obsługiwana",
       "status": {
         "failed": "Niepowodzenie",
         "interrupted": "Zatrzymano",
@@ -345,6 +352,14 @@
       "finished": "Zakończono",
       "needsYou": "Czeka na Ciebie",
       "openHint": "Otwiera rozmowę"
+    },
+    "runOn": {
+      "checkFailed": "Nie udało się sprawdzić Twojego komputera",
+      "chipLabel": "Gdzie działa: {place}",
+      "cloud": "Chmura",
+      "localPlace": "Twój komputer, {harness}",
+      "startedInCloud": "Nowy czat uruchomiono w chmurze, ponieważ {harness} na Twoim komputerze jest niedostępny ({state})",
+      "startedInCloudCheckFailed": "Nowy czat uruchomiono w chmurze, ponieważ nie udało się sprawdzić Twojego komputera"
     },
     "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",

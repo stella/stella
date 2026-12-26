@@ -246,6 +246,13 @@
         "withdrawn": "Nebereikia: agentas tęsė be šio veiksmo."
       },
       "sessionNotResumed": "Programavimo agentas jūsų kompiuteryje negalėjo grįžti ten, kur sustojo, todėl tęsė darbą remdamasis šio pokalbio žinutėmis.",
+      "stateLimitUntil": "Limitas pasiektas iki {time}",
+      "stateNeedsLogin": "Reikia prisijungti",
+      "stateNotInstalled": "Neįdiegta",
+      "stateOffline": "Kompiuteris neprisijungęs",
+      "stateOrganizationOff": "Išjungė jūsų organizacija",
+      "stateUnavailable": "Šiuo metu nepasiekiama",
+      "stateUnsupported": "Ši versija nepalaikoma",
       "status": {
         "failed": "Nepavyko",
         "interrupted": "Sustabdyta",
@@ -345,6 +352,14 @@
       "finished": "Baigta",
       "needsYou": "Laukia jūsų",
       "openHint": "Atveria pokalbį"
+    },
+    "runOn": {
+      "checkFailed": "Nepavyko patikrinti jūsų kompiuterio",
+      "chipLabel": "Kur veikia: {place}",
+      "cloud": "Debesis",
+      "localPlace": "Jūsų kompiuteris, {harness}",
+      "startedInCloud": "Šis naujas pokalbis pradėtas debesyje, nes {harness} jūsų kompiuteryje nepasiekiamas ({state})",
+      "startedInCloudCheckFailed": "Šis naujas pokalbis pradėtas debesyje, nes nepavyko patikrinti jūsų kompiuterio"
     },
     "runsLoadFailed": "Nepavyko patikrinti, kurie pokalbiai laukia jūsų.",
     "scanDocument": "Nuskenuoti dokumentą",

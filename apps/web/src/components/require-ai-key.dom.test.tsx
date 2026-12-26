@@ -3,7 +3,10 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
 
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type {
+  ChatLocalRunTarget,
+  ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   AI_PROVIDER_CONFIGURATION,
   AI_UNAVAILABLE_REASON,
@@ -21,6 +24,7 @@ import {
   isDisabledControl,
   pressWhenEnabled,
 } from "@/__fixtures__/disabled-control";
+import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
@@ -1190,7 +1194,9 @@ const TURN_TARGETS = {
   computer: {
     models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
-    getRunTarget: () => CODEX_TARGET,
+    awaitRunTarget: async (
+      isAvailable: (target: ChatRunTarget) => Promise<boolean>,
+    ) => ((await isAvailable(CODEX_TARGET)) ? CODEX_TARGET : null),
   },
   /** The chat's stored choice is not read yet. */
   notRead: { ...pinnedToCloud(), models: { state: { type: "loading" } } },
@@ -1233,6 +1239,40 @@ const CanaryComposer = ({
     </LandingLayout>
   );
 };
+
+test("a held send says whether AI or the chat's own choice holds it", async () => {
+  const placeOn = async (target: Parameters<typeof useChatSendGate>[0]) => {
+    const seen = new Map<"gate", ReturnType<typeof useChatSendGate>>();
+    const { queryClient } = renderSurface(() => {
+      seen.set("gate", useChatSendGate(target));
+      return null;
+    });
+    await settle();
+    let place: ChatSendPlace | undefined;
+    await act(async () => {
+      place = await seen.get("gate")?.awaitPlace();
+    });
+    queryClient.clear();
+    cleanup();
+    return place;
+  };
+  // No provider is connected: a cloud turn is held for it.
+  expect(await placeOn(TURN_TARGETS.cloud)).toEqual({
+    type: "held",
+    reason: "ai-unavailable",
+  });
+  expect(await placeOn(TURN_TARGETS.computer)).toEqual({
+    type: "open",
+    runTarget: CODEX_TARGET,
+  });
+  // The choice is not stored, or is another one than was shown.
+  expect(
+    await placeOn({
+      ...TURN_TARGETS.cloud,
+      awaitRunTarget: async () => await Promise.resolve(null),
+    }),
+  ).toEqual({ type: "held", reason: "choice-unsettled" });
+});
 
 const renderCanaryComposer = (target: keyof typeof TURN_TARGETS = "cloud") => {
   const controllers = new Map<"editor", ReturnType<typeof useChatEditor>>();

@@ -6,7 +6,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -151,6 +150,7 @@ import {
   useSuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -307,12 +307,15 @@ export const ChatThreadPage = ({
     composerPlaceholder,
   } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
   const continueInOwnChat = useContinueInOwnChat(threadRef);
-  // Once the server has a message of this chat, its matters are the chat's own.
+  // Once the server has a message of this chat, its matters and place are the
+  // chat's own.
   // Before that the chat may exist for its saved settings alone, with none.
   const serverHasMatters = data.threadExists && data.lastActivityAt !== null;
   useExternalSyncEffect(() => {
     if (serverHasMatters) {
-      useChatDraftStore.getState().dropDraftMatters(threadKey);
+      const { dropDraftMatters, dropDraftPlace } = useChatDraftStore.getState();
+      dropDraftMatters(threadKey);
+      dropDraftPlace(threadKey);
     }
   }, [serverHasMatters, threadKey]);
   const selectedContextMatterIds = resolveChatContextMatterIds(
@@ -335,6 +338,7 @@ export const ChatThreadPage = ({
       threadRef,
       stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
+      holdRead: (client) => holdQueryRead(threadQueryOptions, client),
     }),
   );
   const { getRunTarget } = composerModels;
@@ -344,12 +348,11 @@ export const ChatThreadPage = ({
     getUserContext,
     getContextMatterIds,
     getSendMode,
-    getRunTarget,
     ...(activeSkill ? { getActiveSkill } : {}),
   };
   const chat = useChatThreadRuntime({
     activeOrganizationId,
-    context: chatThreadContext,
+    context: { ...chatThreadContext, getRunTarget },
     data,
     key: threadRef,
   });
@@ -726,10 +729,8 @@ export const ChatThreadPage = ({
         if (newThreadMessage === undefined) {
           return CHAT_SEND_SENT;
         }
-        if (!(await sendGate.ensureAvailable())) {
-          return CHAT_SEND_KEPT;
-        }
-        if (Result.isError(await composerModels.awaitPendingSelection())) {
+        const newThreadTarget = await sendGate.ensureAvailable();
+        if (newThreadTarget === null) {
           return CHAT_SEND_KEPT;
         }
         const newThreadRef: ChatThreadRef =
@@ -750,6 +751,7 @@ export const ChatThreadPage = ({
           files: draft.files,
           html: newThreadMessage,
           queryClient,
+          runTarget: newThreadTarget,
           threadRef: newThreadRef,
         });
         if (handoff.isErr()) {
@@ -775,16 +777,13 @@ export const ChatThreadPage = ({
         }
         return CHAT_SEND_SENT;
       }
-      if (!(await sendGate.ensureAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      // A model just picked in the (+) menu may still be
-      // mid-PATCH: wait for it to settle so the send can
-      // never race onto the thread's previous model. On
-      // failure the hook has already toasted; abort instead
-      // of sending with a model that may not match what the
-      // server has persisted.
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      // A model just picked in the (+) menu may still be mid-PATCH: the gate
+      // waits for it to settle, so the send can never race onto the thread's
+      // previous model. On failure the hook has already toasted; abort
+      // instead of sending with a model that may not match what the server
+      // has persisted.
+      const runTarget = await sendGate.ensureAvailable();
+      if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const message = await buildChatRequestMessage(draft);
@@ -792,7 +791,9 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, destination);
+      return await sendMessage(message.value, destination, {
+        body: { runTarget },
+      });
     },
   );
   const handleSend = useLatestCallback(
@@ -972,7 +973,9 @@ export const ChatThreadPage = ({
                                     composerModels.openDesktopForSend(
                                       destination.intent,
                                     );
-                                    if (!(await sendGate.ensureAvailable())) {
+                                    const runTarget =
+                                      await sendGate.ensureAvailable();
+                                    if (runTarget === null) {
                                       return CHAT_SEND_KEPT;
                                     }
                                     const message =
@@ -987,6 +990,7 @@ export const ChatThreadPage = ({
                                     return await sendMessage(
                                       message.value,
                                       destination,
+                                      { body: { runTarget } },
                                     );
                                   }),
                                   "chat-thread-page.submit",

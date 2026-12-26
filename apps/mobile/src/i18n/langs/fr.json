@@ -246,6 +246,13 @@
         "withdrawn": "Plus nécessaire : l’agent a continué sans cette étape."
       },
       "sessionNotResumed": "L’agent de code de votre ordinateur n’a pas pu reprendre là où il s’était arrêté : il a donc poursuivi à partir des messages de cette conversation.",
+      "stateLimitUntil": "Limite atteinte jusqu’à {time}",
+      "stateNeedsLogin": "Connexion requise",
+      "stateNotInstalled": "Non installé",
+      "stateOffline": "Ordinateur hors ligne",
+      "stateOrganizationOff": "Désactivé par votre organisation",
+      "stateUnavailable": "Indisponible pour le moment",
+      "stateUnsupported": "Cette version n’est pas prise en charge",
       "status": {
         "failed": "Échec",
         "interrupted": "Arrêté",
@@ -345,6 +352,14 @@
       "finished": "Terminé",
       "needsYou": "En attente de votre réponse",
       "openHint": "Ouvre la conversation"
+    },
+    "runOn": {
+      "checkFailed": "Impossible de vérifier votre ordinateur",
+      "chipLabel": "Exécution : {place}",
+      "cloud": "Cloud",
+      "localPlace": "Votre ordinateur, {harness}",
+      "startedInCloud": "Cette nouvelle conversation a démarré dans le cloud, car {harness} n’est pas disponible sur votre ordinateur ({state})",
+      "startedInCloudCheckFailed": "Cette nouvelle conversation a démarré dans le cloud, car votre ordinateur n’a pas pu être vérifié"
     },
     "runsLoadFailed": "Impossible de vérifier quelles conversations attendent votre réponse.",
     "scanDocument": "Numériser un document",

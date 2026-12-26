@@ -232,6 +232,7 @@ import {
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import {
   matchReservedChatCommand,
   runReservedChatCommand,
@@ -1171,7 +1172,7 @@ const documentSendBlock = ({
 
 type OverlayComposerOptions = Omit<
   Parameters<typeof useChatComposerModels>[0],
-  "runOn" | "opensNewChats"
+  "runOn"
 > & {
   activeLegal: ActiveLegalDocument | undefined;
   hasDocxEditSurface: boolean;
@@ -1191,7 +1192,6 @@ const useOverlayComposerModels = ({
   const composer = useChatComposerModels({
     ...options,
     runOn,
-    opensNewChats: runOn === "choice",
   });
   const composerModels = composer.models;
   const readerTargetPending =
@@ -1521,6 +1521,7 @@ const FileChatOverlayInner = ({
       threadRef,
       stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
+      holdRead: (client) => holdQueryRead(threadQueryOptions, client),
       activeLegal,
       hasDocxEditSurface,
     });
@@ -1635,13 +1636,11 @@ const FileChatOverlayInner = ({
       if (isDraftChatFrozen() || readerTargetPending) {
         return CHAT_SEND_KEPT;
       }
-      if (!(await sendGate.ensureAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      // Don't let a model just chosen from the (+) Models submenu race the
-      // send: wait for its PATCH to settle (already toasted on failure) and
-      // abort so the request can't run against the previous thread model.
-      if (Result.isError(await composer.awaitPendingSelection())) {
+      // A model just chosen from the (+) Models submenu never races the
+      // send: the gate waits for its PATCH to settle (already toasted on
+      // failure), so the request can't run against the previous model.
+      const runTarget = await sendGate.ensureAvailable();
+      if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
 
@@ -1684,7 +1683,7 @@ const FileChatOverlayInner = ({
         return CHAT_SEND_KEPT;
       }
       return await sendMessage(message.value, destination, {
-        body: { runTarget: composer.getRunTarget() },
+        body: { runTarget },
       });
     },
   );
@@ -2362,10 +2361,8 @@ const FileChatOverlayInner = ({
     if (isDraftChatFrozen() || readerTargetPending) {
       return CHAT_SEND_KEPT;
     }
-    if (!(await sendGate.ensureAvailable())) {
-      return CHAT_SEND_KEPT;
-    }
-    if (Result.isError(await composer.awaitPendingSelection())) {
+    const runTarget = await sendGate.ensureAvailable();
+    if (runTarget === null) {
       return CHAT_SEND_KEPT;
     }
     const newThreadRef: ChatThreadRef =
@@ -2376,17 +2373,16 @@ const FileChatOverlayInner = ({
             threadId: createChatThreadId(),
             workspaceId,
           };
-    const runTarget = composer.getRunTarget();
     const handoff = await startNewThreadCommandHandoff({
       activeOrganizationId,
       context: {
         ...chatThreadContext,
-        getRunTarget: () => runTarget,
         getSendMode: () => getChatSendMode(newThreadRef),
       },
       files,
       html: message,
       queryClient,
+      runTarget,
       threadRef: newThreadRef,
     });
     if (handoff.isErr()) {
@@ -2796,13 +2792,8 @@ const FileChatOverlayInner = ({
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
-                      if (!(await sendGate.ensureAvailable())) {
-                        return CHAT_SEND_KEPT;
-                      }
-                      // Same model-race guard as the composer send path.
-                      if (
-                        Result.isError(await composer.awaitPendingSelection())
-                      ) {
+                      const runTarget = await sendGate.ensureAvailable();
+                      if (runTarget === null) {
                         return CHAT_SEND_KEPT;
                       }
                       const message = await buildChatRequestMessage(draft);
@@ -2814,7 +2805,7 @@ const FileChatOverlayInner = ({
                         return CHAT_SEND_KEPT;
                       }
                       return await sendMessage(message.value, destination, {
-                        body: { runTarget: composer.getRunTarget() },
+                        body: { runTarget },
                       });
                     }),
                     "file-chat-overlay.submit",

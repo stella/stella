@@ -246,6 +246,13 @@
         "withdrawn": "Už nie je potrebné: agent pokračoval bez tohto kroku."
       },
       "sessionNotResumed": "Programovací agent vo vašom počítači nemohol nadviazať tam, kde skončil, preto pokračoval podľa správ v tomto chate.",
+      "stateLimitUntil": "Limit vyčerpaný do {time}",
+      "stateNeedsLogin": "Vyžaduje prihlásenie",
+      "stateNotInstalled": "Nie je nainštalované",
+      "stateOffline": "Počítač je offline",
+      "stateOrganizationOff": "Vypnuté vašou organizáciou",
+      "stateUnavailable": "Momentálne nedostupné",
+      "stateUnsupported": "Táto verzia nie je podporovaná",
       "status": {
         "failed": "Zlyhalo",
         "interrupted": "Zastavené",
@@ -345,6 +352,14 @@
       "finished": "Dokončené",
       "needsYou": "Čaká na vás",
       "openHint": "Otvorí konverzáciu"
+    },
+    "runOn": {
+      "checkFailed": "Počítač sa nepodarilo skontrolovať",
+      "chipLabel": "Kde beží: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Váš počítač, {harness}",
+      "startedInCloud": "Nový chat sa spustil v cloude, pretože {harness} na vašom počítači nie je k dispozícii ({state})",
+      "startedInCloudCheckFailed": "Nový chat sa spustil v cloude, pretože sa nepodarilo skontrolovať váš počítač"
     },
     "runsLoadFailed": "Nepodarilo sa zistiť, ktoré konverzácie na vás čakajú.",
     "scanDocument": "Naskenovať dokument",

@@ -5,12 +5,15 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  type ChatLastRunOn,
   type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
+  type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
   aiAvailableResponse,
@@ -51,13 +54,15 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { readDraftMatters, useChatDraftStore } =
+const { readDraftMatters, readDraftPlace, useChatDraftStore } =
   await import("@/lib/chat-draft-store");
+const { setChatAnonymized, useChatAnonymizedStore } =
+  await import("@/lib/chat-anonymized-store");
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { useChatWebSearchPreferenceStore } =
   await import("@/lib/chat-web-search-store");
-const { rememberRunTarget, useChatRunOnPreferenceStore } =
-  await import("@/features/chat/run-on-preference-store");
+const { browserStorage } = await import("@/lib/account/browser-storage");
+const { userStorageKey } = await import("@/lib/account/user-scoped-storage");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
@@ -126,17 +131,32 @@ const OFFLINE: ChatLocalRunReadiness = {
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 
-const storedLocalTarget = ({ folder, ...target }: ChatLocalRunTarget) =>
+const IN_CLOUD: ChatRunTarget = { kind: "cloud", approvals: "ask" };
+
+const LAST_ON_CODEX: ChatLastRunOn = {
+  kind: "local",
+  harness: "codex",
+  model: CODEX.model,
+  reasoningEffort: null,
+};
+
+const localTarget = ({ folder, ...target }: ChatLocalRunTarget) =>
   folder === undefined ? target : { ...target, folder };
+const responseTarget = (target: ChatRunTarget) =>
+  target.kind === "local" ? localTarget(target) : target;
 
 /** A thread nobody has written to yet, as the server reads a new chat's draft. */
 const draftThread = ({
-  runTarget,
+  start,
+  lastRunOn,
+  stored,
   exists,
   webSearchAvailable,
   webSearchEnabled,
 }: {
-  runTarget: ChatLocalRunTarget | null;
+  start: ChatRunTarget;
+  lastRunOn: ChatLastRunOn | null;
+  stored: ChatRunTarget | null;
   exists: boolean;
   webSearchAvailable: boolean;
   webSearchEnabled: boolean;
@@ -155,16 +175,18 @@ const draftThread = ({
   model: null,
   olderCursor: null,
   reasoningEffort: null,
-  runTarget:
-    runTarget === null
-      ? { kind: "cloud", approvals: "ask" }
-      : storedLocalTarget(runTarget),
+  runTarget: responseTarget(stored ?? start),
+  runTargetSource: stored === null ? "available" : "chat",
+  lastRunOn,
   threadExists: exists,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,
   webSearchAvailable,
   webSearchEnabled,
 });
+
+/** Where browsers kept the last choice before the server did. */
+const BROWSER_CHOICES_KEY = "stella.chat.runOnPreference";
 
 const ANSWER = "Done on your computer.";
 
@@ -173,12 +195,21 @@ const ANSWER = "Done on your computer.";
  * of the thread returns it, and a send answers with one short turn.
  */
 const serve = ({
+  start = IN_CLOUD,
+  lastRunOn = null,
+  answerReads = async () => await Promise.resolve("read"),
   readiness = READINESS,
   aiAvailability = aiAvailableResponse(),
   webSearchAvailable = false,
   holdTurns = false,
   refusesTurns = false,
 }: {
+  /** Where the server starts a chat that stores no place. */
+  start?: ChatRunTarget | ((threadId: string) => ChatRunTarget);
+  /** The member's last choice, as the server keeps it. */
+  lastRunOn?: ChatLastRunOn | null;
+  /** Holds each read of a chat until it settles, and says how it ends. */
+  answerReads?: () => Promise<"read" | "failed">;
   /** The member's computers as the API reads them at each read. */
   readiness?: ChatLocalRunReadiness | (() => ChatLocalRunReadiness);
   aiAvailability?: OrganizationAIAvailability;
@@ -192,14 +223,19 @@ const serve = ({
   if (!holdTurns) {
     turnsFinish.resolve(undefined);
   }
+  const firstSend = Promise.withResolvers<undefined>();
   const state = {
+    /** Settles with the first turn a client asks for. */
+    sent: firstSend.promise,
     finishTurns: () => {
       turnsFinish.resolve(undefined);
     },
+    stored: null as ChatRunTarget | null,
+    /** What the server was told of the last choice, and each read after it. */
+    choices: [] as unknown[],
     refusesTurns,
     /** The matters of the chat once the server has its first message. */
     takenWithMatters: null as ThreadResponse["contextMatterIds"] | null,
-    stored: null as ChatLocalRunTarget | null,
     /** Whether a write created the draft's row. */
     exists: false,
     webSearchEnabled: false,
@@ -211,12 +247,18 @@ const serve = ({
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
-      const { pathname } = new URL(request.url);
+      const { pathname, searchParams } = new URL(request.url);
       const read = /\/chat\/threads\/([^/]+)\/messages$/u.exec(pathname);
       if (read?.[1] !== undefined) {
         state.threadIds.add(read[1]);
+        state.choices.push(searchParams.get("placeChoice"));
+        if ((await answerReads()) === "failed") {
+          return Response.json({ message: "Not read" }, { status: 503 });
+        }
         const draft = draftThread({
-          runTarget: state.stored,
+          start: typeof start === "function" ? start(read[1]) : start,
+          lastRunOn,
+          stored: state.stored,
           exists: state.exists,
           webSearchAvailable,
           webSearchEnabled: state.webSearchEnabled,
@@ -282,12 +324,14 @@ const serve = ({
         }
         state.exists = true;
         if (patch.output.runTarget !== undefined) {
-          state.stored =
-            patch.output.runTarget.kind === "local"
-              ? patch.output.runTarget
-              : null;
+          state.stored = patch.output.runTarget;
         }
         return Response.json(body);
+      }
+      if (pathname.endsWith("/organization-settings/my-chat-run-on")) {
+        const body: unknown = await request.json();
+        state.choices.push(body);
+        return Response.json({ lastRunOn: null });
       }
       if (pathname.endsWith("/chat/local-runners")) {
         return Response.json(
@@ -297,6 +341,7 @@ const serve = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         state.sends.push(body);
+        firstSend.resolve(undefined);
         if (state.refusesTurns) {
           await turnsFinish.promise;
           return Response.json(
@@ -308,11 +353,13 @@ const serve = ({
           v.object({
             forwardedProps: v.object({
               contextMatterIds: v.array(v.string()),
+              runTarget: v.optional(chatRunTargetSchema),
             }),
           }),
           body,
         );
         if (sent.success) {
+          state.stored = sent.output.forwardedProps.runTarget ?? state.stored;
           state.takenWithMatters =
             sent.output.forwardedProps.contextMatterIds.map((id) =>
               toSafeId<"workspace">(id),
@@ -473,9 +520,11 @@ afterEach(async () => {
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({
     draftMattersByThreadKey: {},
+    draftPlaceByThreadKey: {},
     draftsByThreadKey: {},
   });
-  useChatRunOnPreferenceStore.setState({ byOrganization: {} });
+  browserStorage("local")?.removeItem(userStorageKey(BROWSER_CHOICES_KEY));
+  useChatAnonymizedStore.setState({ sendModes: {} });
   useChatWebSearchPreferenceStore.setState({ enabledPreference: false });
   globalThis.fetch = previousFetch;
   mock.restore();
@@ -644,6 +693,10 @@ const typeDraft = (server: ReturnType<typeof serve>, text: string) => {
   if (threadId === undefined || others.length > 0) {
     throw new Error("Expected the page to read exactly one draft thread");
   }
+  typeInto(threadId, text);
+};
+
+const typeInto = (threadId: string, text: string) => {
   testing.act(() => {
     useChatDraftStore.getState().insertInlineContent(
       getChatThreadKey({
@@ -702,15 +755,9 @@ test("a new chat runs on the member's computer when they choose it, and its firs
     expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
   );
   // The next new chat starts there.
-  expect(
-    useChatRunOnPreferenceStore.getState().byOrganization[
-      user.activeOrganizationId
-    ],
-  ).toEqual({
-    kind: "local",
-    harness: "codex",
-    model: CODEX.model,
-    reasoningEffort: null,
+  expect(server.choices).toContainEqual({
+    lastRunOn: LAST_ON_CODEX,
+    origin: "picked",
   });
   expect(server.unexpected).toEqual([]);
 });
@@ -731,8 +778,7 @@ const sendFirstTurn = async (
 };
 
 test("a new chat opens on the member's last Run on choice, and its first send goes there", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
-  const server = serve();
+  const server = serve({ start: CODEX });
   const client = createClient();
   const { ui } = await openNewChat(client);
 
@@ -740,9 +786,188 @@ test("a new chat opens on the member's last Run on choice, and its first send go
   expect(await sendFirstTurn(server, ui)).toMatchObject({
     forwardedProps: { runTarget: CODEX },
   });
-  // Nothing was written to start there.
+  // The server knows the choice; nothing was written to start there.
+  expect(new Set(server.choices)).toEqual(new Set(["offered"]));
   expect(server.patches).toEqual([]);
   expect(server.unexpected).toEqual([]);
+});
+
+test.each([
+  { place: "the computer", start: CODEX },
+  { place: "the cloud", start: IN_CLOUD },
+])(
+  "a message sent before the page knows where the chat starts waits, and goes to $place",
+  async ({ start }) => {
+    // Only the row's read waits: the one a send makes for its thread page
+    // answers at once, and must not let the message out before the row knows.
+    const rowRead = Promise.withResolvers<"read">();
+    const reads = [rowRead.promise];
+    const server = serve({
+      start,
+      answerReads: async () => await (reads.shift() ?? "read"),
+    });
+    const { ui } = await openNewChat(createClient());
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+    typeDraft(server, "Run the tests");
+    const send = await ui.findByRole("button", {
+      name: messages.chat.sendPrompt,
+    });
+    await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+    await testing.act(async () => {
+      testing.fireEvent.click(send);
+    });
+    // Nothing leaves while the row's read is open.
+    expect(
+      await rejectionOf(
+        settledWithin(server.sent, {
+          timeoutMs: 500,
+          description: "a send before the row's read",
+        }),
+      ),
+    ).toBeInstanceOf(WaitTimeoutError);
+
+    await testing.act(async () => {
+      rowRead.resolve("read");
+      await rowRead.promise;
+    });
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    expect(server.sends.at(0)).toMatchObject({
+      forwardedProps: { runTarget: start },
+    });
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
+test.each([
+  { place: "the computer", start: CODEX, next: IN_CLOUD },
+  { place: "the cloud", start: IN_CLOUD, next: CODEX },
+])(
+  "a message waiting for its chat's start goes to $place that chat starts on, though /new shows another chat meanwhile",
+  async ({ start, next }) => {
+    const firstRead = Promise.withResolvers<"read">();
+    const reads = [firstRead.promise];
+    let waitingId = "";
+    const server = serve({
+      start: (threadId) => (threadId === waitingId ? start : next),
+      answerReads: async () => await (reads.shift() ?? "read"),
+    });
+    const { ui } = await openNewChat(createClient());
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+    waitingId = [...server.threadIds].join(",");
+    typeDraft(server, "Run the tests");
+    const send = await ui.findByRole("button", {
+      name: messages.chat.sendPrompt,
+    });
+    await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+    await testing.act(async () => {
+      testing.fireEvent.click(send);
+    });
+
+    // The next chat starts elsewhere, and its read answers first.
+    typeInto(waitingId, "/new");
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    });
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    await testing.act(async () => {
+      firstRead.resolve("read");
+      await firstRead.promise;
+    });
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    expect(server.sends.at(0)).toMatchObject({
+      threadId: waitingId,
+      forwardedProps: { runTarget: start },
+    });
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
+test("a message whose chat's start could not be read stays in the composer until the chat shows where it runs", async () => {
+  let outcome: "read" | "failed" = "failed";
+  const server = serve({
+    start: CODEX,
+    answerReads: async () => await Promise.resolve(outcome),
+  });
+  const { ui } = await openNewChat(createClient());
+  await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+  typeDraft(server, "Run the tests");
+  const send = await ui.findByRole("button", {
+    name: messages.chat.sendPrompt,
+  });
+  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+  const readsBefore = server.choices.length;
+  await testing.act(async () => {
+    testing.fireEvent.click(send);
+  });
+  await testing.waitFor(() =>
+    expect(server.choices.length).toBeGreaterThan(readsBefore),
+  );
+  await testing.waitFor(() =>
+    expect(
+      isDisabledControl(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      ),
+    ).toBe(false),
+  );
+  expect(server.sends).toEqual([]);
+  expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
+
+  // No place is claimed, least of all the cloud.
+  expect(
+    await ui.findByRole("button", { name: messages.chat.runOn.checkFailed }),
+  ).toBeTruthy();
+  expect(ui.queryByRole("button", { name: CLOUD_LABEL })).toBeNull();
+
+  // The send that reads the place shows it, and does not go there yet.
+  outcome = "read";
+  const sendAgain = async () => {
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    });
+  };
+  await sendAgain();
+  expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+  await testing.waitFor(() =>
+    expect(
+      isDisabledControl(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      ),
+    ).toBe(false),
+  );
+  expect(server.sends).toEqual([]);
+  expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
+
+  await sendAgain();
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { runTarget: CODEX },
+  });
+});
+
+test("a choice only this browser remembered is handed to the server once, before it decides", async () => {
+  const key = userStorageKey(BROWSER_CHOICES_KEY);
+  browserStorage("local")?.setItem(
+    key,
+    JSON.stringify({
+      state: {
+        byOrganization: { [user.activeOrganizationId]: { kind: "cloud" } },
+      },
+      version: 1,
+    }),
+  );
+  const server = serve();
+  const { ui } = await openNewChat(createClient());
+  expect(await ui.findByRole("button", { name: CLOUD_LABEL })).toBeTruthy();
+
+  expect(server.choices.slice(0, 2)).toEqual([
+    { lastRunOn: { kind: "cloud" }, origin: "browser" },
+    "offered",
+  ]);
+  expect(browserStorage("local")?.getItem(key)).toBeNull();
 });
 
 /** The where chip of a new chat that started in the cloud instead of on Codex. */
@@ -752,11 +977,10 @@ const startedInCloudLabel = (state: string) =>
     .replace("{state}", () => state)}`;
 
 test("a new chat whose remembered computer is offline starts in the cloud and says why in the where chip", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
   const open = spyOn(desktopBridge, "openDesktopUrl").mockImplementation(
     () => undefined,
   );
-  const server = serve({ readiness: OFFLINE });
+  const server = serve({ readiness: OFFLINE, lastRunOn: LAST_ON_CODEX });
   const client = createClient();
   const { ui } = await openNewChat(client);
 
@@ -819,10 +1043,12 @@ test.each(NEW_CHAT_PAGES)(
 );
 
 test.each(NEW_CHAT_PAGES)(
-  "$page without a cloud model opens ready to send on the remembered computer",
+  "$page without a cloud model opens ready to send on the computer the server found",
   async ({ open }) => {
-    rememberRunTarget(user.activeOrganizationId, CODEX);
-    const server = serve({ aiAvailability: NO_CLOUD_MODEL });
+    const server = serve({
+      start: CODEX,
+      aiAvailability: NO_CLOUD_MODEL,
+    });
     const { ui } = await open(createClient());
 
     expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
@@ -870,8 +1096,7 @@ const READY_WITH_EFFORTS: ChatLocalRunReadiness = {
 // lands on the thread page at a fresh id, which once ignored the member's
 // last choice and started every such chat in the cloud.
 test("New chat opened from a thread starts on the member's last Run on choice, model and effort included", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX_HIGH);
-  const server = serve({ readiness: READY_WITH_EFFORTS });
+  const server = serve({ start: CODEX_HIGH, readiness: READY_WITH_EFFORTS });
   const client = createClient();
   const { ui } = await openNewChatUrl(client);
 
@@ -887,8 +1112,7 @@ test("New chat opened from a thread starts on the member's last Run on choice, m
 });
 
 test("New chat opened from a thread while the remembered computer is offline starts in the cloud and says why", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
-  const server = serve({ readiness: OFFLINE });
+  const server = serve({ readiness: OFFLINE, lastRunOn: LAST_ON_CODEX });
   const client = createClient();
   const { ui } = await openNewChatUrl(client);
 
@@ -926,9 +1150,8 @@ test("a new chat left on stella cloud sends its first turn without a computer", 
 });
 
 test("a new chat with web search on by default still sends its first turn to the remembered computer", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
   useChatWebSearchPreferenceStore.setState({ enabledPreference: true });
-  const server = serve({ webSearchAvailable: true });
+  const server = serve({ start: CODEX, webSearchAvailable: true });
   const client = createClient();
   const { ui } = await openNewChat(client);
 
@@ -1180,6 +1403,184 @@ test("an open unsent chat shows and sends the matters another view of it chose s
   });
 });
 
+const lastChoiceWrites = (server: ReturnType<typeof serve>) =>
+  server.choices.filter((choice) => typeof choice === "object");
+
+test.each([
+  { chat: "started there", picks: false, leaves: false },
+  { chat: "started there", picks: false, leaves: true },
+  {
+    chat: "was moved there before its start was read",
+    picks: true,
+    leaves: false,
+  },
+  {
+    chat: "was moved there before its start was read",
+    picks: true,
+    leaves: true,
+  },
+])(
+  "a refused first message comes back with its place when the chat $chat (picks: $picks, leaves: $leaves)",
+  async ({ picks, leaves }) => {
+    // The place a chat would start at changes while the message is out.
+    let startNow: ChatRunTarget = picks ? IN_CLOUD : CODEX;
+    let outcome: "read" | "failed" = picks ? "failed" : "read";
+    const server = serve({
+      start: () => startNow,
+      answerReads: async () => await Promise.resolve(outcome),
+      holdTurns: true,
+      refusesTurns: true,
+    });
+    const client = createClient();
+    const { ui, appRouter } = await openNewChat(client, { showsThread: true });
+    if (picks) {
+      const chip = await ui.findByRole("button", {
+        name: messages.chat.runOn.checkFailed,
+      });
+      await testing.act(async () => {
+        testing.fireEvent.click(chip);
+      });
+      const codex = await ui.findByText("Codex");
+      await testing.act(async () => {
+        testing.fireEvent.click(codex);
+      });
+      outcome = "read";
+    }
+    expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+    expect(await sendFirstTurn(server, ui)).toMatchObject({
+      forwardedProps: { runTarget: CODEX },
+    });
+    await testing.waitFor(() =>
+      expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+    );
+    await ui.findByRole("textbox");
+    const chatHref = appRouter.state.location.href;
+    const choicesBefore = lastChoiceWrites(server);
+    startNow = IN_CLOUD;
+    if (leaves) {
+      await testing.act(async () => {
+        await appRouter.navigate({ href: "/elsewhere" });
+      });
+    }
+    await testing.act(async () => server.finishTurns());
+    if (leaves) {
+      await ui.findByRole("button", { name: messages.inspector.openChat });
+    }
+    const readsBefore = server.choices.length;
+    await testing.act(async () => {
+      await client.invalidateQueries({
+        queryKey: chatThreadOptions({
+          activeOrganizationId: user.activeOrganizationId,
+          key: {
+            scope: "global",
+            threadId: toChatThreadId(chatHref.split("/").at(-1) ?? ""),
+          },
+          context: { allowMissingThread: true },
+        }).queryKey,
+      });
+      if (leaves) {
+        await appRouter.navigate({ href: chatHref });
+      }
+    });
+    await testing.waitFor(() =>
+      expect(server.choices.length).toBeGreaterThan(readsBefore),
+    );
+    await testing.waitFor(() => expect(client.isFetching()).toBe(0));
+    await testing.waitFor(() =>
+      expect(ui.getByRole("textbox").textContent).toBe("Run the tests"),
+    );
+    expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+
+    server.refusesTurns = false;
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+    expect(server.sends.at(1)).toMatchObject({
+      forwardedProps: { runTarget: CODEX },
+    });
+    // The refusal and the second send chose nothing for other chats.
+    expect(lastChoiceWrites(server)).toEqual(choicesBefore);
+    const threadKey = threadKeyAt(chatHref);
+    await testing.waitFor(() =>
+      expect(readDraftPlace(threadKey)).toBeUndefined(),
+    );
+  },
+);
+
+test("a place the server stored since a first message was refused is shown and sent, not the one it was sent to", async () => {
+  const server = serve({ start: CODEX, holdTurns: true, refusesTurns: true });
+  const client = createClient();
+  const { ui, appRouter } = await openNewChat(client, { showsThread: true });
+  expect(await sendFirstTurn(server, ui)).toMatchObject({
+    forwardedProps: { runTarget: CODEX },
+  });
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  await ui.findByRole("textbox");
+  const chatHref = appRouter.state.location.href;
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/elsewhere" });
+  });
+  await testing.act(async () => server.finishTurns());
+  await ui.findByRole("button", { name: messages.inspector.openChat });
+  expect(readDraftPlace(threadKeyAt(chatHref))?.runTarget).toEqual(CODEX);
+
+  // The member moved the chat on another device.
+  server.exists = true;
+  server.stored = IN_CLOUD;
+  server.refusesTurns = false;
+  await client.invalidateQueries({
+    queryKey: chatThreadOptions({
+      activeOrganizationId: user.activeOrganizationId,
+      key: {
+        scope: "global",
+        threadId: toChatThreadId(chatHref.split("/").at(-1) ?? ""),
+      },
+      context: { allowMissingThread: true },
+    }).queryKey,
+  });
+  await testing.act(async () => {
+    await appRouter.navigate({ href: chatHref });
+  });
+  expect(await ui.findByRole("button", { name: CLOUD_LABEL })).toBeTruthy();
+  expect(ui.queryByRole("button", { name: CODEX_LABEL })).toBeNull();
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+  expect(server.sends.at(1)).toMatchObject({
+    forwardedProps: { runTarget: IN_CLOUD },
+  });
+});
+
+test("a refused first message sent again anonymized leaves the computer it was to run on", async () => {
+  const server = serve({ start: CODEX, refusesTurns: true });
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(ui.getByRole("textbox").textContent).toBe("Run the tests"),
+  );
+  const threadId = toChatThreadId(
+    appRouter.state.location.pathname.split("/").at(-1) ?? "",
+  );
+  await testing.act(async () => {
+    setChatAnonymized({ scope: "global", threadId }, true);
+  });
+  expect(await ui.findByRole("button", { name: CLOUD_LABEL })).toBeTruthy();
+  server.refusesTurns = false;
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+  expect(server.sends.at(1)).toMatchObject({
+    forwardedProps: { runTarget: IN_CLOUD },
+  });
+});
+
 test("an accepted first message leaves no matters waiting with the draft", async () => {
   const server = serve();
   const { ui, appRouter } = await openNewChat(createClient(), {
@@ -1194,25 +1595,8 @@ test("an accepted first message leaves no matters waiting with the draft", async
   );
 });
 
-test("a remembered model the computer no longer offers says so in the bar", async () => {
-  rememberRunTarget(user.activeOrganizationId, {
-    ...CODEX,
-    model: "gpt-4-codex",
-  });
-  const server = serve();
-  const client = createClient();
-  const { ui } = await openNewChat(client);
-
-  // The model chip says it; the where chip still names the computer.
-  const label = `gpt-4-codex · ${messages.chat.localRun.stateModelUnavailable}`;
-  expect(await ui.findByRole("button", { name: label })).toBeTruthy();
-  expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
-  expect(server.unexpected).toEqual([]);
-});
-
 test("the thread page reads the first send's target while the turn runs", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
-  const server = serve({ holdTurns: true });
+  const server = serve({ start: CODEX, holdTurns: true });
   const client = createClient();
   const { ui, appRouter } = await openNewChat(client);
   await ui.findByRole("button", { name: CODEX_LABEL });

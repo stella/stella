@@ -246,6 +246,13 @@
         "withdrawn": "لم تعد مطلوبة: تابع الوكيل عمله دون هذه الخطوة."
       },
       "sessionNotResumed": "تعذّر على وكيل البرمجة على حاسوبك استئناف العمل من حيث توقف، لذا تابع اعتمادًا على رسائل هذه الدردشة.",
+      "stateLimitUntil": "تم بلوغ الحد حتى {time}",
+      "stateNeedsLogin": "يلزم تسجيل الدخول",
+      "stateNotInstalled": "غير مثبّت",
+      "stateOffline": "الحاسوب غير متصل",
+      "stateOrganizationOff": "أوقفته مؤسستك",
+      "stateUnavailable": "غير متاح حاليًا",
+      "stateUnsupported": "هذا الإصدار غير مدعوم",
       "status": {
         "failed": "فشل",
         "interrupted": "متوقف",
@@ -345,6 +352,14 @@
       "finished": "اكتمل",
       "needsYou": "بانتظارك",
       "openHint": "يفتح المحادثة"
+    },
+    "runOn": {
+      "checkFailed": "تعذّر التحقق من حاسوبك",
+      "chipLabel": "مكان التشغيل: {place}",
+      "cloud": "السحابة",
+      "localPlace": "حاسوبك، {harness}",
+      "startedInCloud": "بدأت هذه الدردشة الجديدة في السحابة لأن {harness} غير متاح على حاسوبك ({state})",
+      "startedInCloudCheckFailed": "بدأت هذه الدردشة الجديدة في السحابة لأنه تعذّر التحقق من حاسوبك"
     },
     "runsLoadFailed": "تعذّر التحقق من المحادثات التي بانتظارك.",
     "scanDocument": "مسح مستند ضوئيًا",

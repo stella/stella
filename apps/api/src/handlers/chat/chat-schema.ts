@@ -50,6 +50,7 @@ import {
 import { chatUserMessageContentSchema } from "@stll/api-contract/chat-message-content";
 import { CHAT_RESUME_LIMITS } from "@stll/api-contract/chat-response-headers";
 import {
+  chatRunPlaceSchema,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -366,6 +367,12 @@ const sendMessageCommonProperties = {
    * take it.
    */
   runTarget: v.exactOptional(chatRunTargetSchema),
+  /**
+   * Where the client shows the chat runs. A chat that has a place of its own
+   * by now, and another one, refuses the message: nobody was shown where it
+   * would go. Absent, that is not checked.
+   */
+  shownPlace: v.exactOptional(chatRunPlaceSchema),
   /** One-shot multi-model consult; never persisted as the thread's sticky target. */
   consult: v.exactOptional(chatConsultRequestSchema),
   userContext: v.exactOptional(userContextSchema),
@@ -427,7 +434,9 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
  * A send as the member queues it: a new user message with everything the send
  * carries except its thread, its run (minted when it is sent) and the
  * history changes a queued message never makes (edit, regenerate, answering
- * a question again).
+ * a question again). `shownPlace` says where the member saw that it goes: once
+ * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
+ * for a chat that moved since, as a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [

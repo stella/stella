@@ -246,6 +246,13 @@
         "withdrawn": "Már nincs rá szükség: az ügynök e lépés nélkül folytatta."
       },
       "sessionNotResumed": "A számítógépén futó kódoló ügynök nem tudta onnan folytatni, ahol abbahagyta, ezért a csevegés üzeneteiből dolgozott tovább.",
+      "stateLimitUntil": "Korlát elérve eddig: {time}",
+      "stateNeedsLogin": "Bejelentkezés szükséges",
+      "stateNotInstalled": "Nincs telepítve",
+      "stateOffline": "A számítógép offline",
+      "stateOrganizationOff": "A szervezete kikapcsolta",
+      "stateUnavailable": "Jelenleg nem érhető el",
+      "stateUnsupported": "Ez a verzió nem támogatott",
       "status": {
         "failed": "Sikertelen",
         "interrupted": "Leállítva",
@@ -345,6 +352,14 @@
       "finished": "Befejeződött",
       "needsYou": "Önre vár",
       "openHint": "Megnyitja a beszélgetést"
+    },
+    "runOn": {
+      "checkFailed": "Nem sikerült ellenőrizni a számítógépét",
+      "chipLabel": "Futás helye: {place}",
+      "cloud": "Felhő",
+      "localPlace": "Az Ön számítógépe, {harness}",
+      "startedInCloud": "Ez az új csevegés a felhőben indult, mert a(z) {harness} nem érhető el a számítógépén ({state})",
+      "startedInCloudCheckFailed": "Ez az új csevegés a felhőben indult, mert nem sikerült ellenőrizni a számítógépét"
     },
     "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",

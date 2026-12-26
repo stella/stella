@@ -601,6 +601,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
+  chat_run_on_user_choices: { type: "exported" },
   citation_style_user_choices: { type: "exported" },
   template_lookup_format_user_defaults: { type: "exported" },
   template_persistence_requests: {

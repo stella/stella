@@ -246,6 +246,13 @@
         "withdrawn": "Vairs nav vajadzīgs: aģents turpināja bez šī soļa."
       },
       "sessionNotResumed": "Programmēšanas aģents jūsu datorā nevarēja atsākt no vietas, kur apstājās, tāpēc tas turpināja darbu, balstoties uz šīs tērzēšanas ziņām.",
+      "stateLimitUntil": "Limits sasniegts līdz {time}",
+      "stateNeedsLogin": "Jāpiesakās",
+      "stateNotInstalled": "Nav instalēts",
+      "stateOffline": "Dators ir bezsaistē",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
+      "stateUnavailable": "Pašlaik nav pieejams",
+      "stateUnsupported": "Šī versija netiek atbalstīta",
       "status": {
         "failed": "Neizdevās",
         "interrupted": "Apturēts",
@@ -345,6 +352,14 @@
       "finished": "Pabeigts",
       "needsYou": "Gaida jūs",
       "openHint": "Atver sarunu"
+    },
+    "runOn": {
+      "checkFailed": "Neizdevās pārbaudīt jūsu datoru",
+      "chipLabel": "Darbojas: {place}",
+      "cloud": "Mākonis",
+      "localPlace": "Jūsu dators, {harness}",
+      "startedInCloud": "Šī jaunā tērzēšana sākās mākonī, jo {harness} jūsu datorā nav pieejams ({state})",
+      "startedInCloudCheckFailed": "Šī jaunā tērzēšana sākās mākonī, jo neizdevās pārbaudīt jūsu datoru"
     },
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",

@@ -246,6 +246,13 @@
         "withdrawn": "Não é mais necessário: o agente continuou sem esta etapa."
       },
       "sessionNotResumed": "O agente de programação do seu computador não conseguiu retomar de onde parou, então continuou a partir das mensagens deste chat.",
+      "stateLimitUntil": "Limite atingido até {time}",
+      "stateNeedsLogin": "É preciso entrar",
+      "stateNotInstalled": "Não instalado",
+      "stateOffline": "Computador offline",
+      "stateOrganizationOff": "Desativado pela sua organização",
+      "stateUnavailable": "Indisponível no momento",
+      "stateUnsupported": "Esta versão não é compatível",
       "status": {
         "failed": "Falhou",
         "interrupted": "Interrompido",
@@ -345,6 +352,14 @@
       "finished": "Concluído",
       "needsYou": "Aguardando você",
       "openHint": "Abre a conversa"
+    },
+    "runOn": {
+      "checkFailed": "Não foi possível verificar seu computador",
+      "chipLabel": "Executa em: {place}",
+      "cloud": "Nuvem",
+      "localPlace": "Seu computador, {harness}",
+      "startedInCloud": "Este novo chat começou na nuvem porque o {harness} não está disponível no seu computador ({state})",
+      "startedInCloudCheckFailed": "Este novo chat começou na nuvem porque não foi possível verificar seu computador"
     },
     "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
     "scanDocument": "Digitalizar um documento",

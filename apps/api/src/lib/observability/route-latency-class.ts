@@ -939,6 +939,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/organization-settings/local-runs": "crud",
   "POST /v1/organization-settings/local-runs/network": "crud",
   "POST /v1/organization-settings/desktop-ai-actions": "crud",
+  "POST /v1/organization-settings/my-chat-run-on": "crud",
   "POST /v1/organization-settings/my-citation-style": "crud",
   "POST /v1/organization-settings/law-suggestions": "crud",
   "POST /v1/organization-settings/practice-jurisdictions": "crud",
