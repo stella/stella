@@ -1249,6 +1249,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
     runId: IDENTIFIER,
     workspaceDir: SIZE,
   },
+  "background.stop": { runId: IDENTIFIER },
   "dictation.warm": { ...SIDECAR_LAUNCH, owner: OPAQUE, idleMs: NUMBER },
   "dictation.cool": { requestId: IDENTIFIER },
   // What the member dictated, and where it goes: its size only.

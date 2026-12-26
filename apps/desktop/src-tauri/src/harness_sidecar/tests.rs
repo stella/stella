@@ -983,6 +983,28 @@ fn a_holder_that_dies_reports_its_background_work_ended() {
 }
 
 #[test]
+fn a_stop_of_background_work_reaches_the_holder_that_reported_it() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    let mut counts = sidecar.watch_background().unwrap();
+    let start = run_start("background-wait");
+    let run_id = start.run_id.clone();
+    let mut waiting = sidecar.start_run(start).unwrap();
+    let _event = next(&mut waiting).await;
+    assert_eq!(background_count(counts.recv().await).count, 2);
+    // A run no holder reported work of is asked of none.
+    sidecar
+      .stop_background("0192f3a0-6b1c-7d2e-8f30-0000000000c3".to_owned())
+      .unwrap();
+    sidecar.stop_background(run_id.clone()).unwrap();
+    let ended = background_count(counts.recv().await);
+    assert_eq!((ended.run_id, ended.count), (run_id, 0));
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
+  });
+}
+
+#[test]
 fn a_background_count_reported_before_the_watcher_reaches_it() {
   let fixture = Fixture::new();
   with_children(async {
@@ -2384,6 +2406,10 @@ mod stand_in {
         if held.runs.get(&run_id).is_some_and(|run| !run.finished) {
           emit(held, &run_id, finished(&run_id, "cancelled", None)).await;
         }
+      }
+      "background.stop" => {
+        let count = json!({ "type": "background.tasks", "runId": run_id, "count": 0 });
+        write(held, &count.to_string()).await;
       }
       "folder.restore" => {
         let request_id = message["requestId"].as_str().unwrap_or_default().to_owned();

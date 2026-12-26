@@ -112,6 +112,11 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   fn site_grants(&self, grants: RunSiteGrants) -> Forwarded;
   fn interrupt(&self, run_id: &str) -> Forwarded;
   fn cancel(&self, run_id: &str) -> Forwarded;
+  /// End what the finished run left running in the background; its count of
+  /// 0 says that it ended.
+  fn stop_background(&self, _run_id: &str) -> Forwarded {
+    Err(NotForwarded)
+  }
   /// A newer MCP token for the run; an older one never follows it. One the
   /// host did not take is not counted as the newest, so it can come again.
   fn token(&self, refresh: RunTokenRefresh) -> Forwarded;

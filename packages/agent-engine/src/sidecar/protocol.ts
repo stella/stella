@@ -74,6 +74,10 @@ import {
  *   for its next turn: on every change, 0 once they end or the next turn
  *   takes the process, and again to each new connection. Not numbered; the
  *   latest count per run is what holds.
+ * - `background.stop` ends the harness process a finished run's completed
+ *   turn kept, and all the work in it. Its answer is the run's next
+ *   `background.tasks` of 0, sent once the process is gone, or at once when
+ *   none is kept for the run. Asking again while it ends changes nothing.
  * - `run.session_lost` says that the harness process a finished run's
  *   completed turn kept could not save that run's session, which it said
  *   only as it exited, after the run's `run.finished`. Not numbered; the
@@ -126,6 +130,7 @@ export const SIDECAR_HOST_MESSAGE = {
   harnessProcessGranted: "harness.process_granted",
   folderRestore: "folder.restore",
   folderDiff: "folder.diff",
+  backgroundStop: "background.stop",
   dictationWarm: "dictation.warm",
   dictationCool: "dictation.cool",
   dictationCleanUp: "dictation.clean_up",
@@ -628,6 +633,11 @@ export const sidecarHostMessageSchema = v.variant("type", [
     type: v.literal(SIDECAR_HOST_MESSAGE.folderDiff),
     requestId: requestIdSchema,
     workspaceDir: absolutePathSchema,
+    runId: runIdSchema,
+  }),
+  /** End what the run's completed turn left running in the background. */
+  v.object({
+    type: v.literal(SIDECAR_HOST_MESSAGE.backgroundStop),
     runId: runIdSchema,
   }),
   /**

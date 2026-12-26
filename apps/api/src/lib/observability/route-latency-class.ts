@@ -191,6 +191,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/chat/skill-availability": "crud",
   "GET /v1/chat/threads": "crud",
   "GET /v1/chat/threads/:threadId/background-tasks": "crud",
+  "POST /v1/chat/threads/:threadId/background-tasks/stop": "crud",
   "GET /v1/chat/threads/:threadId/local-run-steps/:callId/content": "crud",
   "GET /v1/chat/threads/:threadId/file-documents": "crud",
   "GET /v1/chat/threads/:threadId/messages": "crud",

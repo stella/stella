@@ -108,6 +108,11 @@ export default {
           "Reads what a chat's runs left running in the background on the member's computers.",
       },
       {
+        path: "apps/api/src/handlers/chat/threads/stop-background-tasks.ts",
+        reason:
+          "Asks the member's computers to end what a chat's runs left running in the background.",
+      },
+      {
         path: "apps/api/src/handlers/chat/fork/create.ts",
         reason:
           "Copies what the steps of a forked thread's messages stored to the fork, on the owner connection that alone writes it.",

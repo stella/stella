@@ -189,8 +189,10 @@
       "run.token",
       "ack",
       "folder.restore",
-      "folder.diff"
+      "folder.diff",
+      "run.background_stop"
     ],
+    "desktopCapabilities": ["background_stop"],
     "answerLimits": {
       "maxQuestions": 32,
       "maxAnswersPerQuestion": 64,
@@ -230,6 +232,7 @@
             "state": "offline"
           }
         ],
+        "capabilities": ["background_stop"],
         "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
@@ -292,6 +295,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
+        "capabilities": [],
         "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.61-beta.1",
@@ -320,6 +324,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
+        "capabilities": [],
         "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
@@ -1064,6 +1069,10 @@
         "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000a1",
         "linkedFolderId": "0192f3a0-6b1c-7d2e-8f30-0000000000d1",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
+      },
+      {
+        "type": "run.background_stop",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
       }
     ]
   },
@@ -1113,6 +1122,7 @@
       "parsed": {
         "type": "hello",
         "linkedFolders": [],
+        "capabilities": [],
         "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
