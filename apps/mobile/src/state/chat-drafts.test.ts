@@ -243,6 +243,9 @@ test("a fresh conversation moves the next draft to its named thread only on acce
   ]);
 });
 
+const SHARE_OWNERSHIP =
+  "a reply to an earlier send leaves every later share recoverable";
+
 describe("a share opened in a new conversation over one still being sent", () => {
   const scratch = { ...target, threadId: undefined };
   const SHARED = "https://eur-lex.europa.eu/eli/reg/2016/679/oj";
@@ -269,11 +272,9 @@ describe("a share opened in a new conversation over one still being sent", () =>
     return shared;
   };
 
-  const ownership =
-    "a reply to an earlier send leaves every later share recoverable";
-  test(ownership, async () => {
+  test(SHARE_OWNERSHIP, async () => {
     await assertProperty(
-      ownership,
+      SHARE_OWNERSHIP,
       fc.asyncProperty(
         fc.array(
           fc.constantFrom(
