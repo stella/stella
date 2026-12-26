@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-thread-comments",
-  introducedBy: "20261226162614_thread_comments",
+  introducedBy: "20261226203546_thread_comments",
   lifecycle: "pending",
   type: "constraints",
   values: [
