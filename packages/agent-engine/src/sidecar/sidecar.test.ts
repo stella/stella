@@ -1500,6 +1500,12 @@ describe("harness holder over its socket", () => {
         claudeRunStart(client, at, "background_command_waits"),
       stopped: { stoppedTask: "task-serve" },
     },
+    {
+      harness: "Claude Code (sub-agent)",
+      start: (client: Client, at: Place) =>
+        claudeRunStart(client, at, "background_agent"),
+      stopped: { stoppedTask: "task-agent" },
+    },
   ])(
     "a stop of a run's background work ends it and its $harness process, and says 0 only once both are gone",
     async ({ start, stopped }) => {
