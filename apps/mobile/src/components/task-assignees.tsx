@@ -16,16 +16,18 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { CheckIcon, UsersIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
-import { listMatterMembers, setTaskAssignee } from "@/state/tasks";
-import type { MatterMember, TaskDetail } from "@/state/tasks";
+import { listTaskPeople } from "@/state/task-comments";
+import type { TaskPerson } from "@/state/task-comments";
+import { assigneesWithoutAccess, setTaskAssignee } from "@/state/tasks";
+import type { TaskDetail } from "@/state/tasks";
 import { useUiColors } from "@/theme";
 
 type Assignee = { readonly userId: string; readonly name: string | null };
 
 /**
- * Who works on a task, and the matter's members to give it to: a tap on a
- * member assigns or unassigns them at once, as the web's assignee picker
- * does. The members load the first time the list opens. A change in flight
+ * Who works on a task, and the people to give it to, everyone who can open
+ * the matter: a tap on a person assigns or unassigns them at once, as the
+ * web's assignee picker does. The people load the first time the list opens. A change in flight
  * belongs to this component, not to the list, so closing and reopening the
  * list neither drops its result nor lets a second change overlap it.
  */
@@ -51,13 +53,13 @@ export const TaskAssignees = ({
       name: user?.name ?? null,
     })),
   );
-  const [members, setMembers] = useState<Promise<
-    Result<MatterMember[], ApiError>
+  const [people, setPeople] = useState<Promise<
+    Result<TaskPerson[], ApiError>
   > | null>(null);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
   const names = assignees.map((assignee) => assignee.name ?? t("someone"));
-  const toggle = (member: MatterMember, assign: boolean) => {
+  const toggle = (person: Assignee, assign: boolean) => {
     startSaving(async () => {
       setFailure(null);
       const saved = await setTaskAssignee({
@@ -66,7 +68,7 @@ export const TaskAssignees = ({
         matterId,
         source,
         taskId,
-        userId: member.userId,
+        userId: person.userId,
       });
       if (Result.isOk(saved)) {
         // Applied to the list as it is now, which a later change may
@@ -75,11 +77,11 @@ export const TaskAssignees = ({
           assign
             ? [
                 ...current.filter(
-                  (assignee) => assignee.userId !== member.userId,
+                  (assignee) => assignee.userId !== person.userId,
                 ),
-                { userId: member.userId, name: member.user?.name ?? null },
+                { userId: person.userId, name: person.name },
               ]
-            : current.filter((assignee) => assignee.userId !== member.userId),
+            : current.filter((assignee) => assignee.userId !== person.userId),
         );
         changed("tasks");
         return;
@@ -96,25 +98,26 @@ export const TaskAssignees = ({
     <View>
       <TaskFieldRow
         disabled={disabled}
-        expanded={members !== null && !disabled}
+        expanded={people !== null && !disabled}
         icon={UsersIcon}
         label={t("assignedTo")}
         loading={saving}
         onPress={() => {
-          if (members !== null) {
-            setMembers(null);
+          if (people !== null) {
+            setPeople(null);
             return;
           }
-          setMembers(listMatterMembers({ fetch, matterId, source }));
+          setPeople(listTaskPeople({ fetch, matterId, source }));
         }}
         value={names.length === 0 ? t("nobody") : names.join(", ")}
       />
-      {members === null || disabled ? null : (
+      {people === null || disabled ? null : (
         <View className="px-3">
           <Suspense fallback={<Loader />}>
-            <MemberList
+            <PeopleChecklist
               assigned={new Set(assignees.map((assignee) => assignee.userId))}
-              load={members}
+              assignees={assignees}
+              load={people}
               onToggle={toggle}
               saving={saving}
               source={source}
@@ -128,19 +131,23 @@ export const TaskAssignees = ({
 };
 
 /**
- * A matter's members, each with a check when `assigned` holds them; a tap
- * hands the member and the wanted state to `onToggle`.
+ * The people a matter's tasks can go to, each with a check when `assigned`
+ * holds them; a tap hands the person and the wanted state to `onToggle`.
+ * Those of `assignees` who can no longer open the matter come first, so the
+ * task can still be taken from them.
  */
-export const MemberList = ({
+export const PeopleChecklist = ({
   assigned,
+  assignees,
   load,
   onToggle,
   saving,
   source,
 }: {
   assigned: ReadonlySet<string>;
-  load: Promise<Result<MatterMember[], ApiError>>;
-  onToggle: (member: MatterMember, assign: boolean) => void;
+  assignees: readonly Assignee[];
+  load: Promise<Result<TaskPerson[], ApiError>>;
+  onToggle: (person: Assignee, assign: boolean) => void;
   saving: boolean;
   source: AccessTokenSource;
 }) => {
@@ -154,29 +161,43 @@ export const MemberList = ({
       end(source);
       return null;
     }
-    return <Text variant="error">{t("membersFailed")}</Text>;
+    return <Text variant="error">{t("comments.peopleFailed")}</Text>;
   }
 
+  const former = assigneesWithoutAccess(assignees, loaded.value);
+  const rows = [
+    ...former.map((person) => ({ person, hasAccess: false })),
+    ...loaded.value.map((person) => ({ person, hasAccess: true })),
+  ];
   return (
     <View>
-      {loaded.value.map((member) => {
-        const isAssigned = assigned.has(member.userId);
+      {rows.map(({ person, hasAccess }) => {
+        const isAssigned = assigned.has(person.userId);
         return (
           <Button
             accessibilityRole="checkbox"
             accessibilityState={{ checked: isAssigned }}
             disabled={saving}
-            key={member.userId}
+            key={person.userId}
             onPress={() => {
-              onToggle(member, !isAssigned);
+              onToggle(person, !isAssigned);
             }}
             size="row"
             variant="ghost"
           >
             <View className="border-border flex-1 flex-row items-center gap-3 border-b py-2">
-              <Text className="flex-1" numberOfLines={1} variant="rowTitle">
-                {member.user?.name ?? t("someone")}
+              <Text
+                className={
+                  hasAccess ? "flex-1" : "text-muted-foreground flex-1"
+                }
+                numberOfLines={1}
+                variant="rowTitle"
+              >
+                {person.name ?? t("someone")}
               </Text>
+              {hasAccess ? null : (
+                <Text variant="caption">{t("noAccess")}</Text>
+              )}
               {isAssigned ? (
                 <CheckIcon color={ui.foreground} size={18} />
               ) : null}

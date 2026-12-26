@@ -134,6 +134,7 @@
       "aiOutputModerated": "Az AI-szolgáltató moderálta a kimenetet. Fogalmazza át a kérést, vagy válasszon másik modellt.",
       "aiPromptBlocked": "Az AI-szolgáltató letiltotta ezt a kérést. Fogalmazza át, vagy válasszon másik modellt.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
+      "errorAccessEnded": "Megszűnt a hozzáférése a csevegés egyik ügyéhez vagy a számítógépén futó ügynökökhöz, ezért az ügynök leállt. Ha továbbra is szüksége van rá, forduljon egy rendszergazdához.",
       "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
       "errorFailed": "A számítógépén futó ügynök indoklás nélkül befejezte ezt a választ. Próbálja újra.",
       "errorFolderUnavailable": "A csevegéshez csatolt mappa nem érhető el a számítógépén. Ellenőrizze a stella desktopban, majd küldje el újra.",
@@ -218,6 +219,7 @@
         "retrying": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik.",
         "retryingAttempt": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik ({attempt, number}/{maxAttempts, number}. próbálkozás).",
         "signInEnding": "A számítógépén futó kódoló ügynök {from} és {until} között újbóli bejelentkezést fog kérni. Jelentkezzen be előtte a stella desktopban.",
+        "silent": "A számítógépén futó kódoló ügynök egy ideje nem küldött semmit. Lehet, hogy még dolgozik.",
         "skillsUnavailable": "Az Ön készségeit nem sikerült betölteni ehhez az üzenethez, ezért az ügynök nélkülük dolgozott."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Feladat kész",
     "matterTitle": "Ügy",
     "mattersFailed": "Az ügyeit nem sikerült betölteni.",
-    "membersFailed": "Az ügy tagjait nem sikerült betölteni.",
     "name": "Feladat neve",
     "newTask": "Új feladat",
+    "noAccess": "Nincs hozzáférése",
     "nobody": "Nincs hozzárendelve",
     "openMatter": "Ügy megnyitása",
     "pickDescription": "Válasszon feladatot a listából, hogy itt lássa.",

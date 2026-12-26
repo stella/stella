@@ -134,6 +134,7 @@
       "aiOutputModerated": "Poskytovateľ AI výstup zablokoval. Preformulujte požiadavku alebo vyberte iný model.",
       "aiPromptBlocked": "Poskytovateľ AI túto požiadavku zablokoval. Preformulujte ju alebo vyberte iný model.",
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
+      "errorAccessEnded": "Váš prístup k spisu v tomto chate alebo k agentom na vašom počítači sa skončil, takže agent skončil. Ak ho stále potrebujete, obráťte sa na správcu.",
       "errorActionsUnchecked": "Programovací agent vo vašom počítači nemohol niektoré svoje kroky skontrolovať, takže neprebehli. Vyberte inú možnosť v ponuke Oprávnenia, aby sa vás na ne opýtal, a pošlite to znova.",
       "errorFailed": "Agent vo vašom počítači túto odpoveď ukončil bez uvedenia dôvodu. Skúste to znova.",
       "errorFolderUnavailable": "Priečinok prepojený s týmto chatom nie je vo vašom počítači dostupný. Skontrolujte ho v aplikácii stella desktop a potom to odošlite znova.",
@@ -218,6 +219,7 @@
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
         "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
         "signInEnding": "Programovací agent vo vašom počítači bude medzi {from} a {until} vyžadovať nové prihlásenie. Prihláste sa cez aplikáciu stella desktop ešte predtým.",
+        "silent": "Programovací agent vo vašom počítači už nejaký čas nič neposlal. Možno stále pracuje.",
         "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Úloha dokončená",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy sa nepodarilo načítať.",
-    "membersFailed": "Členov spisu sa nepodarilo načítať.",
     "name": "Názov úlohy",
     "newTask": "Nová úloha",
+    "noAccess": "Bez prístupu",
     "nobody": "Nepriradené",
     "openMatter": "Otvoriť spis",
     "pickDescription": "Vyberte úlohu zo zoznamu a zobrazí sa tu.",

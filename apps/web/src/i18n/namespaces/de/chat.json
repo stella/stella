@@ -548,6 +548,7 @@
       "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
+      "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf Agenten auf Ihrem Computer ist beendet, daher wurde der Agent angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
@@ -588,6 +589,7 @@
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
         "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
         "signInEnding": "Der Coding-Agent auf Ihrem Computer verlangt zwischen {from} und {until} eine erneute Anmeldung. Melden Sie sich vorher über stella desktop an.",
+        "silent": "Der Coding-Agent auf Ihrem Computer hat seit einer Weile nichts gesendet. Möglicherweise arbeitet er noch.",
         "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "permissionAboveLimit": "Von Ihrer Organisation nicht erlaubt",

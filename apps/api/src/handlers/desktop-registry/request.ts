@@ -43,7 +43,7 @@ import {
 } from "@/api/lib/business-registries/desktop/request-contract";
 import { revokeDesktopRegistryCredential } from "@/api/lib/business-registries/desktop/revocation";
 import { userIdSchema } from "@/api/lib/custom-schema";
-import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/runtime";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const defaultFormatSourceSchema = v.picklist([

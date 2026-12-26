@@ -134,6 +134,7 @@
       "aiOutputModerated": "DI teikėjas moderavo išvestį. Performuluokite užklausą arba pasirinkite kitą modelį.",
       "aiPromptBlocked": "DI teikėjas užblokavo šią užklausą. Performuluokite ją arba pasirinkite kitą modelį.",
       "aiUnknown": "DI užklausa nepavyko. Bandykite dar kartą.",
+      "errorAccessEnded": "Jūsų prieiga prie šio pokalbio bylos arba prie agentų jūsų kompiuteryje baigėsi, todėl agentas sustojo. Jei jos vis dar reikia, kreipkitės į administratorių.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
       "errorFailed": "Jūsų kompiuterio agentas užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",
@@ -218,6 +219,7 @@
         "retrying": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą.",
         "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number}).",
         "signInEnding": "Programavimo agentas jūsų kompiuteryje paprašys prisijungti iš naujo laikotarpiu nuo {from} iki {until}. Prisijunkite per stella desktop iki to laiko.",
+        "silent": "Programavimo agentas jūsų kompiuteryje jau kurį laiką nieko neatsiuntė. Galbūt jis vis dar dirba.",
         "skillsUnavailable": "Šiai žinutei nepavyko įkelti jūsų įgūdžių, todėl agentas dirbo be jų."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Užduotis atlikta",
     "matterTitle": "Byla",
     "mattersFailed": "Nepavyko įkelti jūsų bylų.",
-    "membersFailed": "Nepavyko įkelti bylos narių.",
     "name": "Užduoties pavadinimas",
     "newTask": "Nauja užduotis",
+    "noAccess": "Neturi prieigos",
     "nobody": "Nepriskirta",
     "openMatter": "Atidaryti bylą",
     "pickDescription": "Pasirinkite užduotį iš sąrašo, kad ją matytumėte čia.",

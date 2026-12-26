@@ -664,6 +664,7 @@
         "@stll/scan-engine": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/skills": "workspace:*",
+        "@stll/spreadsheet": "workspace:*",
         "@stll/ssr-kit": "workspace:^",
         "@stll/stable-stringify": "workspace:*",
         "@stll/start-runtime": "workspace:^",
@@ -2383,9 +2384,9 @@
     "@silurus/ooxml": "0.91.2",
     "@stll/aho-corasick": "2.1.1",
     "@stll/aho-corasick-wasm": "2.1.1",
-    "@stll/anonymize": "4.1.0",
+    "@stll/anonymize": "5.0.1",
     "@stll/anonymize-data": "0.0.10",
-    "@stll/anonymize-wasm": "4.1.0",
+    "@stll/anonymize-wasm": "5.0.1",
     "@stll/docx-core": "0.64.0",
     "@stll/folio-agents": "0.23.6",
     "@stll/folio-core": "0.107.0",
@@ -3725,23 +3726,23 @@
 
     "@stll/analytics-config": ["@stll/analytics-config@workspace:packages/analytics-config"],
 
-    "@stll/anonymize": ["@stll/anonymize@4.1.0", "", { "dependencies": { "@stll/anonymize-data": "^0.0.10" }, "optionalDependencies": { "@stll/anonymize-darwin-arm64": "4.1.0", "@stll/anonymize-darwin-x64": "4.1.0", "@stll/anonymize-linux-arm64-gnu": "4.1.0", "@stll/anonymize-linux-x64-gnu": "4.1.0", "@stll/anonymize-win32-x64-msvc": "4.1.0" }, "bin": { "stella-anonymize-build-native-package": "scripts/build-native-pipeline-package.mjs" } }, "sha512-GYiS1bdYqhRDR6OUHFf/cGvTtxhPqimRaTVfPT7b0MMv8aSQDsP0r69X2xkedEwbsPdm6lOStIETOOWmGKwdTg=="],
+    "@stll/anonymize": ["@stll/anonymize@5.0.1", "", { "dependencies": { "@stll/anonymize-data": "^0.0.10" }, "optionalDependencies": { "@stll/anonymize-darwin-arm64": "5.0.1", "@stll/anonymize-darwin-x64": "5.0.1", "@stll/anonymize-linux-arm64-gnu": "5.0.1", "@stll/anonymize-linux-x64-gnu": "5.0.1", "@stll/anonymize-win32-x64-msvc": "5.0.1" }, "bin": { "stella-anonymize-build-native-package": "scripts/build-native-pipeline-package.mjs" } }, "sha512-5TJ+kE0C3M+U/p43eVboEmTrTcji/6OAwBkJd+Ea/q59VReHR208EVXqZyLbr80oTNJkGSgidJSDrqRfton2Tg=="],
 
     "@stll/anonymize-chat": ["@stll/anonymize-chat@workspace:packages/anonymize-chat"],
 
-    "@stll/anonymize-darwin-arm64": ["@stll/anonymize-darwin-arm64@4.1.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-xqwx2Cr/e4D897/Nkw1wbSZ00MovOJek5iK4sNjYlajJ8OeVuGmmBTKNgVZwj5oWeqauNKdQcypuMgfMNErATQ=="],
+    "@stll/anonymize-darwin-arm64": ["@stll/anonymize-darwin-arm64@5.0.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-UyKW6eAfqC/glbIy6tZ5DE1jtv2N8FRsOEl17P3gS+3tjPY8ht5hPqxbmwuad48sGbapDtmsJqEkNxMl+2PFSg=="],
 
-    "@stll/anonymize-darwin-x64": ["@stll/anonymize-darwin-x64@4.1.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-9BY2CLlhPIhJLNb+ytF4RJ5CJ2JYlWquQYx+x+Smkj1L0KxcZVmI83c2F7e9bB0vxX2Ji+0N8nHzNV1pJd7PWg=="],
+    "@stll/anonymize-darwin-x64": ["@stll/anonymize-darwin-x64@5.0.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-CHYIN8hysXNQuMis+4WrjGQAgHjXcfZ2fzDSOx3QyUzG6EgWyrpwhxP1PnwEvQhCXIlm2m5UxY4MWK7AjhDLvw=="],
 
     "@stll/anonymize-data": ["@stll/anonymize-data@0.0.10", "", {}, "sha512-Z6wxTw0dxpSV3htzWu2ROpy5mqdCBVMyyqVm07myA37w+KTk3AVfGaBlfwDDxj0DpSDyqukFxbc5psgroxZm+Q=="],
 
-    "@stll/anonymize-linux-arm64-gnu": ["@stll/anonymize-linux-arm64-gnu@4.1.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-9xvZs1RWcREt+etC9a3Wah99YM7zKhh/eNw3V3Sfd4hXU8QiNI6YxU0Epu3YjLLT981ry37HTaygzCUynRewOw=="],
+    "@stll/anonymize-linux-arm64-gnu": ["@stll/anonymize-linux-arm64-gnu@5.0.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-tri51tc0BFg+QPPOuxf2Vs3mIVQSnQJorkPMy2T8CLMj6VP3az6rpXYcsWzoixmhLIHnOaGQ9WtZlkhzssWa2g=="],
 
-    "@stll/anonymize-linux-x64-gnu": ["@stll/anonymize-linux-x64-gnu@4.1.0", "", { "os": "linux", "cpu": "x64" }, "sha512-aTRyNVW2OV8OVXSrgbBkvcseNKun2zjB1z1ZHHua7UyzTwmHNQYT4OaeQESIGjuj0ZLuR11yn2WAWmVreeMqeA=="],
+    "@stll/anonymize-linux-x64-gnu": ["@stll/anonymize-linux-x64-gnu@5.0.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-5nHY4YjTmHR8l1c3bqdNxKrjYbWNi1amrQced/Wp1CFgulVU9paFY339UNJ5D+wbCeszH7IEeVWTdJ9ktiDaMw=="],
 
-    "@stll/anonymize-wasm": ["@stll/anonymize-wasm@4.1.0", "", { "dependencies": { "@stll/anonymize-data": "^0.0.10" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-pvjzsBMJfhohBQXAR3yRl7T9q71pfv7ypauQ5vAK6bMipzNhljQWggmDvG6TMVFbPWvnUh0FK1Su0P/nmMeHhw=="],
+    "@stll/anonymize-wasm": ["@stll/anonymize-wasm@5.0.1", "", { "dependencies": { "@stll/anonymize-data": "^0.0.10" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-gQfzCc91A5Mb8C9MDx3U0h5ZzsTEAWoKD5rTt6d9Pfn6ZjywH3UZpCKXBHEIpXTJzmWrTmVkcv390/pD/Hv0SA=="],
 
-    "@stll/anonymize-win32-x64-msvc": ["@stll/anonymize-win32-x64-msvc@4.1.0", "", { "os": "win32", "cpu": "x64" }, "sha512-FdHkT7y4OfDgHDhUJHVVc7/aTu6rylzWt0I9Gc55w2KQGxjjqyBy8SVVtNXgLeyEJzZev/TWAr+TlbbsykFIKg=="],
+    "@stll/anonymize-win32-x64-msvc": ["@stll/anonymize-win32-x64-msvc@5.0.1", "", { "os": "win32", "cpu": "x64" }, "sha512-l0frOTnDyA/shT0TYGFaXGNUjZrYKRgplRR3Y7TkpVG4I0Np5TCFEqWrjPMUfrOzAD3O1jA1yFW5Z7pQzPF02g=="],
 
     "@stll/api": ["@stll/api@workspace:apps/api"],
 

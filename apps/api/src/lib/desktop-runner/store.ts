@@ -12,6 +12,7 @@ import {
   lt,
   max,
   ne,
+  not,
   notExists,
   or,
   type SQL,
@@ -91,6 +92,7 @@ import {
   markFolderRestoreNotesTold,
   mayHaveReachedComputer,
 } from "@/api/lib/desktop-runner/folder-restores";
+import { runReachesItsMattersSql } from "@/api/lib/desktop-runner/run-matters";
 import type {
   MaskedRunMessage,
   SequencedRunMessage,
@@ -732,6 +734,91 @@ export const endRunnersAccess = async (
     });
   return { runIds, holders };
 };
+
+type EndRunsWithoutMattersOptions = {
+  owner: RunOwner;
+  now: Date;
+};
+
+/**
+ * End the open runs of one account that hold a matter the member no longer
+ * reaches, in whatever state each run is. Its other runs and its computers
+ * stay. Returns the runs that ended, and the connected sockets that may hold
+ * them: rung, each cancels them (`session.ts`).
+ */
+export const endRunsWithoutMatters = async (
+  tx: Transaction,
+  { owner, now }: EndRunsWithoutMattersOptions,
+): Promise<{ runIds: string[]; holders: RunHolder[] }> => {
+  const ofOwner = and(
+    eq(runs.userId, owner.userId),
+    eq(runs.organizationId, owner.organizationId),
+  );
+  const open = await tx
+    .select({ runId: runs.runId })
+    .from(runs)
+    .where(
+      and(
+        ofOwner,
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        not(runReachesItsMattersSql()),
+      ),
+    );
+  const runIds = await loseRuns(tx, {
+    ids: open.map(({ runId }) => runId),
+    of: ofOwner,
+    lostReason: "access_removed",
+    now,
+  });
+  return { runIds, holders: await connectedHoldersOf(tx, runIds) };
+};
+
+type BoundRunsOptions = {
+  binding: RunnerBinding;
+  runIds: readonly string[];
+};
+
+/** Those of a socket's runs the API ended as lost. */
+export const readLostRuns = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { binding, runIds }: BoundRunsOptions,
+): Promise<string[]> =>
+  (
+    await db
+      .select({ runId: runs.runId })
+      .from(runs)
+      .where(
+        and(
+          inArray(runs.runId, [...runIds]),
+          boundTo(binding),
+          eq(runs.state, "lost"),
+        ),
+      )
+  ).map(({ runId }) => runId);
+
+/**
+ * Those of a socket's runs that may be given a token now: each is open, and
+ * its member reaches every matter it holds.
+ */
+export const readRunsAllowedToken = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { binding, runIds }: BoundRunsOptions,
+): Promise<ReadonlySet<string>> =>
+  new Set(
+    (
+      await db
+        .select({ runId: runs.runId })
+        .from(runs)
+        .where(
+          and(
+            inArray(runs.runId, [...runIds]),
+            boundTo(binding),
+            inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+            runReachesItsMattersSql(),
+          ),
+        )
+    ).map(({ runId }) => runId),
+  );
 
 /**
  * Whether the runner row still names this socket: it lost its connection
@@ -1886,15 +1973,16 @@ type StartsSendingOptions = SessionOptions & {
 
 type StartsSending =
   | { type: "superseded" }
-  /** The runs still open, each now recorded as delivered. */
+  /** The runs still open and allowed out, each now recorded as delivered. */
   | { type: "current"; open: ReadonlySet<string> };
 
 /**
  * The send boundary of a page of `run.start`s, checked right before its
  * frames go out: whether this socket is still its key's connected one (a
- * relink retires it), and which of the runs are still open. Those runs record
- * that they are delivered, since their computer may be running them from
- * then on; the first record is kept.
+ * relink retires it), and which of the runs are still open with every matter
+ * they hold still reached by their member. Those runs record that they are
+ * delivered, since their computer may be running them from then on; the first
+ * record is kept.
  */
 export const markRunStartsSending = async (
   db: DesktopRunnerDb,
@@ -1923,6 +2011,7 @@ export const markRunStartsSending = async (
         inArray(runs.runId, [...runIds]),
         boundTo(binding),
         inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        runReachesItsMattersSql(),
         exists(
           db
             .select({ one: sql`1` })
@@ -1936,8 +2025,8 @@ export const markRunStartsSending = async (
   if (open.size === runIds.length) {
     return { type: "current", open };
   }
-  // Some start was not marked: its run ended, or this socket is no longer
-  // current; the runner row says which.
+  // Some start was not marked: its run ended or lost a matter, or this socket
+  // is no longer current; the runner row says which.
   const [row] = await db
     .select({ sessionId: runner.sessionId })
     .from(runner)

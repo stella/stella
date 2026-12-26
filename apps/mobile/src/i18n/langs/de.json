@@ -134,6 +134,7 @@
       "aiOutputModerated": "Der KI-Anbieter hat die Ausgabe moderiert. Formulieren Sie die Anfrage um oder wählen Sie ein anderes Modell.",
       "aiPromptBlocked": "Der KI-Anbieter hat diese Anfrage blockiert. Formulieren Sie sie um oder wählen Sie ein anderes Modell.",
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf Agenten auf Ihrem Computer ist beendet, daher wurde der Agent angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
@@ -218,6 +219,7 @@
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
         "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
         "signInEnding": "Der Coding-Agent auf Ihrem Computer verlangt zwischen {from} und {until} eine erneute Anmeldung. Melden Sie sich vorher über stella desktop an.",
+        "silent": "Der Coding-Agent auf Ihrem Computer hat seit einer Weile nichts gesendet. Möglicherweise arbeitet er noch.",
         "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Aufgabe erledigt",
     "matterTitle": "Akte",
     "mattersFailed": "Ihre Akten konnten nicht geladen werden.",
-    "membersFailed": "Die Mitglieder der Akte konnten nicht geladen werden.",
     "name": "Name der Aufgabe",
     "newTask": "Neue Aufgabe",
+    "noAccess": "Kein Zugriff",
     "nobody": "Nicht zugewiesen",
     "openMatter": "Akte öffnen",
     "pickDescription": "Wählen Sie eine Aufgabe aus der Liste, um sie hier zu sehen.",

@@ -53,6 +53,7 @@
       "passportNumber": "Numero di passaporto",
       "person": "Persona",
       "phoneNumber": "Numero di telefono",
+      "referenceNumber": "Numero di riferimento",
       "registrationNumber": "Numero di registrazione",
       "socialSecurityNumber": "Numero di previdenza sociale",
       "taxIdentificationNumber": "Codice fiscale"
@@ -614,7 +615,7 @@
       "accountDeletionOtpExpired": "Il codice di verifica è scaduto. Richiedine uno nuovo.",
       "accountDeletionOtpInvalid": "Codice di verifica non valido.",
       "accountDeletionSoleOwner": "Trasferisci la titolarità o elimina le organizzazioni di cui sei unico titolare prima di eliminare il tuo account.",
-      "accountDeletionTaskReassignmentInvalid": "Controlla ogni riassegnazione di attività attiva. Ogni destinatario deve essere un altro membro della pratica dell’attività e non deve essere già assegnatario.",
+      "accountDeletionTaskReassignmentInvalid": "Controlla ogni riassegnazione di attività attiva. Ogni destinatario deve essere un’altra persona che può aprire la pratica dell’attività e non deve essere già assegnatario.",
       "accountDeletionTaskReassignmentLimitExceeded": "Ci sono troppe attività attive da riassegnare. Completane o riassegnane alcune prima di eliminare il tuo account.",
       "agentRunAnonymizedRefusal": "L’agente legge i documenti così come sono, quindi un messaggio destinato all’agente non può essere anonimizzato. Invialo senza anonimizzazione.",
       "aiConfigDecisionInvalid": "La configurazione del modello decisionale non è valida. Controlla il provider e il modello.",

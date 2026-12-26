@@ -53,6 +53,7 @@
       "passportNumber": "Útlevélszám",
       "person": "Személy",
       "phoneNumber": "Telefonszám",
+      "referenceNumber": "Hivatkozási szám",
       "registrationNumber": "Cégjegyzékszám",
       "socialSecurityNumber": "Társadalombiztosítási szám",
       "taxIdentificationNumber": "Adóazonosító"
@@ -614,7 +615,7 @@
       "accountDeletionOtpExpired": "Az ellenőrző kód lejárt. Kérjen új kódot.",
       "accountDeletionOtpInvalid": "Érvénytelen ellenőrző kód.",
       "accountDeletionSoleOwner": "A fiók törlése előtt adja át a kizárólagos tulajdonában lévő szervezetek tulajdonjogát, vagy törölje őket.",
-      "accountDeletionTaskReassignmentInvalid": "Ellenőrizze minden aktív feladat átadását. Minden célszemélynek az ügy másik, a feladathoz még nem rendelt tagjának kell lennie.",
+      "accountDeletionTaskReassignmentInvalid": "Ellenőrizze minden aktív feladat átadását. Minden célszemélynek olyan másik személynek kell lennie, aki meg tudja nyitni a feladat ügyét, és még nincs a feladathoz rendelve.",
       "accountDeletionTaskReassignmentLimitExceeded": "Túl sok aktív feladatot kell átadni. A fiók törlése előtt fejezzen be vagy adjon át néhány feladatot.",
       "agentRunAnonymizedRefusal": "Az ügynök a dokumentumait eredeti formájukban olvassa, ezért a neki szóló üzenet nem anonimizálható. Küldje el anonimizálás nélkül.",
       "aiConfigDecisionInvalid": "A döntési modell beállítása érvénytelen. Ellenőrizze a szolgáltatót és a modellt.",

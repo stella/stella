@@ -24,6 +24,7 @@ apps/api/src/lib/db/operator-registrations/read.ts
 apps/api/src/lib/deepl/client.ts
 apps/api/src/lib/deepl/deepl.ts
 apps/api/src/lib/deepl/errors.ts
+apps/api/src/lib/desktop-runner/access-ended.ts
 apps/api/src/lib/desktop-runner/app-calls.ts
 apps/api/src/lib/desktop-runner/attachment-links.ts
 apps/api/src/lib/desktop-runner/chunk.ts
@@ -33,8 +34,10 @@ apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
 apps/api/src/lib/desktop-runner/run-access.ts
+apps/api/src/lib/desktop-runner/run-matters.ts
 apps/api/src/lib/desktop-runner/run-output-mask.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
+apps/api/src/lib/desktop-runner/runner-bells.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts
 apps/api/src/lib/desktop-runner/session.ts

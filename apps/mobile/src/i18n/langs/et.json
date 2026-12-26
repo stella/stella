@@ -134,6 +134,7 @@
       "aiOutputModerated": "Tehisintellekti teenusepakkuja modereeris väljundit. Sõnastage taotlus ümber või valige teine mudel.",
       "aiPromptBlocked": "Tehisintellekti teenusepakkuja blokeeris selle taotluse. Sõnastage see ümber või valige teine mudel.",
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
@@ -218,6 +219,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Ülesanne tehtud",
     "matterTitle": "Toimik",
     "mattersFailed": "Teie toimikuid ei õnnestunud laadida.",
-    "membersFailed": "Toimiku liikmeid ei õnnestunud laadida.",
     "name": "Ülesande nimi",
     "newTask": "Uus ülesanne",
+    "noAccess": "Juurdepääs puudub",
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",

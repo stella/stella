@@ -70,6 +70,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -90,6 +91,7 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const dependencies = {
   broadcastSessionEvent: () => undefined,
+  endRunsWithoutAccessSoon: () => undefined,
   broadcastWorkspaceResourceSetUpdated: () => undefined,
   closeSessionConnections: () => undefined,
   revokeWorkspaceSseAccess: async () => {
@@ -565,6 +567,7 @@ if (!databaseUrl || !runPostgresTests) {
 
   for (const kind of [
     "add",
+    "add-by-role",
     "move",
     "contact-create",
     "contact-update",
@@ -597,6 +600,9 @@ if (!databaseUrl || !runPostgresTests) {
           const contactReadAt = new Date("2026-01-01T00:00:00Z");
           const contactWrite =
             kind === "contact-create" || kind === "contact-update";
+          // Reaches the matter through the role alone, so only the
+          // assignment itself tells removal about this matter.
+          const byRole = kind === "add-by-role";
           const recordAuditEvent = createBackgroundAuditRecorder({
             organizationId,
             workspaceId,
@@ -636,20 +642,21 @@ if (!databaseUrl || !runPostgresTests) {
                 id: memberId,
                 organizationId,
                 userId: leaverUserId,
-                role: "member",
+                role: byRole ? "admin" : "member",
                 createdAt: new Date(),
               },
             ]);
             await checkDb.insert(workspaces).values({
               id: workspaceId,
               organizationId,
+              visibility: byRole ? "admins_and_assigned" : null,
               name: "Assignment matter",
               reference: workspaceId,
             });
             await checkDb
               .insert(workspaceMembers)
               .values(
-                (kind === "membership"
+                (kind === "membership" || byRole
                   ? [actorUserId]
                   : [actorUserId, leaverUserId]
                 ).map((userId) => ({ workspaceId, userId })),
@@ -715,7 +722,7 @@ if (!databaseUrl || !runPostgresTests) {
                   }),
                 );
               }
-              if (kind === "add") {
+              if (kind === "add" || byRole) {
                 return await withLostCommitEffects(
                   async () =>
                     await Result.gen(() =>
@@ -785,7 +792,7 @@ if (!databaseUrl || !runPostgresTests) {
               hold: boolean,
             ): Promise<Result<unknown, unknown>> => {
               const safeDb = safe(db, hold);
-              if (!contactWrite && kind !== "membership") {
+              if (!contactWrite && !byRole && kind !== "membership") {
                 return await Result.gen(() =>
                   removeWorkspaceMemberHandler({
                     safeDb,
@@ -859,7 +866,7 @@ if (!databaseUrl || !runPostgresTests) {
                 message:
                   contactWrite || kind === "membership"
                     ? "User is not a member of this organization"
-                    : "User is not a member of this workspace",
+                    : ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
               });
             }
             expect(

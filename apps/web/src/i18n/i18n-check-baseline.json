@@ -54,6 +54,7 @@
     "templates.studio.filledByPerson",
     "workspaces.properties.optionsLabel",
     "workspaces.properties.person",
+    "workspaces.reference",
     "workspaces.views.filter"
   ],
   "duplicateValues": [

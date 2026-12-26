@@ -49,6 +49,7 @@ const DEFAULT_CHAT_ANON_ENTITY_LABEL_VALUES = [
   "social security number",
   "registration number",
   "case number",
+  "reference number",
   "credit card number",
   "passport number",
   "crypto",

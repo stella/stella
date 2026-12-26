@@ -53,6 +53,7 @@
       "passportNumber": "رقم جواز السفر",
       "person": "شخص",
       "phoneNumber": "رقم الهاتف",
+      "referenceNumber": "الرقم المرجعي",
       "registrationNumber": "رقم التسجيل",
       "socialSecurityNumber": "رقم الضمان الاجتماعي",
       "taxIdentificationNumber": "الرقم الضريبي"
@@ -614,7 +615,7 @@
       "accountDeletionOtpExpired": "انتهت صلاحية رمز التحقق. اطلب رمزًا جديدًا.",
       "accountDeletionOtpInvalid": "رمز التحقق غير صالح.",
       "accountDeletionSoleOwner": "انقل ملكية المؤسسات التي تملكها بمفردك أو احذفها قبل حذف حسابك.",
-      "accountDeletionTaskReassignmentInvalid": "راجع إعادة تعيين كل مهمة نشطة. يجب أن يكون كل مستلم عضوًا آخر في الملف القانوني وغير معيّن للمهمة بالفعل.",
+      "accountDeletionTaskReassignmentInvalid": "راجع إعادة تعيين كل مهمة نشطة. يجب أن يكون كل مستلم شخصًا آخر يمكنه فتح الملف القانوني للمهمة وغير معيّن لها بالفعل.",
       "accountDeletionTaskReassignmentLimitExceeded": "يجب إعادة تعيين عدد كبير جدًا من المهام النشطة. أكمل بعض المهام أو أعد تعيينها قبل حذف حسابك.",
       "agentRunAnonymizedRefusal": "يقرأ الوكيل مستنداتك كما هي، لذا لا يمكن تجهيل رسالة موجّهة إليه. أرسلها دون تجهيل.",
       "aiConfigDecisionInvalid": "إعداد نموذج القرار غير صالح. تحقق من المزوّد والنموذج.",

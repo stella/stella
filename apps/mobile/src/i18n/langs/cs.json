@@ -134,6 +134,7 @@
       "aiOutputModerated": "Poskytovatel AI výstup zablokoval. Přeformulujte požadavek nebo zvolte jiný model.",
       "aiPromptBlocked": "Poskytovatel AI tento požadavek zablokoval. Přeformulujte ho nebo zvolte jiný model.",
       "aiUnknown": "Požadavek AI se nezdařil. Zkuste to znovu.",
+      "errorAccessEnded": "Váš přístup ke spisu v tomto chatu nebo k agentům na vašem počítači skončil, takže agent skončil. Pokud ho stále potřebujete, obraťte se na správce.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
       "errorFailed": "Agent ve vašem počítači tuto odpověď ukončil bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji v aplikaci stella desktop a pak to odešlete znovu.",
@@ -218,6 +219,7 @@
         "retrying": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu.",
         "retryingAttempt": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu ({attempt, number}. pokus z {maxAttempts, number}).",
         "signInEnding": "Programovací agent ve vašem počítači bude mezi {from} a {until} vyžadovat nové přihlášení. Přihlaste se přes aplikaci stella desktop ještě předtím.",
+        "silent": "Programovací agent ve vašem počítači už nějakou dobu nic neposlal. Možná stále pracuje.",
         "skillsUnavailable": "Vaše dovednosti se pro tuto zprávu nepodařilo načíst, agent proto pracoval bez nich."
       },
       "output": {
@@ -1393,9 +1395,9 @@
     "markedDone": "Úkol dokončen",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy se nepodařilo načíst.",
-    "membersFailed": "Členy spisu se nepodařilo načíst.",
     "name": "Název úkolu",
     "newTask": "Nový úkol",
+    "noAccess": "Bez přístupu",
     "nobody": "Nepřiřazeno",
     "openMatter": "Otevřít spis",
     "pickDescription": "Vyberte úkol ze seznamu a zobrazí se zde.",

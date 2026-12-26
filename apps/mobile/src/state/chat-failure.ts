@@ -66,6 +66,7 @@ export const CHAT_FAILURE_KEYS = {
   local_runner_relinked: "errorRelinked",
   local_runner_turned_off: "errorTurnedOff",
   local_runner_unlinked: "errorUnlinked",
+  local_runner_access_ended: "errorAccessEnded",
   local_runner_restoring: "errorRestoring",
   local_runner_folder_unavailable: "errorFolderUnavailable",
   local_runner_no_computer: "refusalNoComputer",

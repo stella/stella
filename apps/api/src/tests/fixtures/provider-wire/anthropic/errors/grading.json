@@ -437,6 +437,18 @@
       }
     },
     {
+      "name": "local_runner_access_ended",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_access_ended"
+      },
+      "expected": {
+        "kind": "local_runner_access_ended",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
       "name": "local_runner_restoring",
       "origin": "local-runner",
       "evidence": {
