@@ -487,6 +487,10 @@
     "kind": "priority",
     "qualifier": "Starts the preview TestFlight build or signed update on main after a merge; dispatch only, no secrets."
   },
+  "candidate:.github/workflows/mobile-share-journey.yml/share": {
+    "kind": "ordinary",
+    "qualifier": "Read-only simulator check on the standard GitHub-hosted xcode-27 runner for public repositories. No release credentials, publication or deployment."
+  },
   "candidate:.github/workflows/model-catalog-check.yml/model-catalog-check": {
     "kind": "priority",
     "qualifier": "Publishes refreshed model catalog snapshots as a signed-commit pull request."

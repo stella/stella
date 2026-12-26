@@ -87,6 +87,28 @@ test("raw Bun setup outside the shared install owner needs a listed reason", () 
   ]);
 });
 
+test("the simulator installs only the frozen mobile closure", () => {
+  const file = ".github/workflows/mobile-share-journey.yml";
+  const install =
+    "bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'";
+  const problems = (...commands: string[]) =>
+    workflowCacheProblems(
+      {
+        on: ["pull_request"],
+        jobs: {
+          share: {
+            steps: [{ uses: raw.uses }, ...commands.map((run) => ({ run }))],
+          },
+        },
+      },
+      file,
+    );
+  expect(problems(install)).toEqual([]);
+  expect(problems()).toHaveLength(1);
+  expect(problems(install.replace("@stll/mobile...", "*"))).toHaveLength(1);
+  expect(problems(install, "bun install")).toHaveLength(1);
+});
+
 test("parallel groups cannot hide cache writers from protected jobs", () => {
   const cache = { uses: "actions/cache@fixture", with: { path: "dist" } };
   const workflow = {

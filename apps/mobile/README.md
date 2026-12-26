@@ -89,6 +89,39 @@ edge. Scroll to the end and check that the final line clears the controls.
 Repeat in landscape, at higher zoom and while tracking changes. On both platforms,
 also try a malformed file and confirm the screen offers an exit.
 
+### iOS share and relaunch
+
+Use a dedicated English iPhone simulator with Safari onboarding complete,
+Maestro installed on the host and a free loopback port (49631 below).
+Start the seeded stack and a separate Metro from the repository root.
+
+```sh
+bun run agent:up
+EXPO_PUBLIC_STELLA_DRAFT_PORT=49631 bun run mobile:sim
+```
+
+Sign in to the local stack with the seeded account and leave the global
+draft empty. Keep Metro running. In another terminal, use the simulator
+UDID and the Metro port printed by `mobile:sim`.
+
+```sh
+xcrun simctl list devices booted
+bun run --cwd apps/mobile share:journey "$UDID" "$METRO_PORT" 49631
+```
+
+The runner restarts the development client, sends a synthetic question,
+opens Safari and shares text through **stella Dev → Start**. The local
+fixture holds the chat response until Maestro sees the text in the new
+composer. After acceptance and storage writes, a second cold launch must
+show the same text in a different fresh conversation. The run leaves this
+draft in place. Clear it before repeating. Stop the dedicated Metro after
+the run to resume normal chat sends.
+
+Review `journey.mp4`, `shared.png`, `restored.png` and `trace.json` in the
+printed evidence directory. Expect one send and two bundle loads. This
+exercises the native share extension and draft storage with a synthetic
+chat response. It does not check model execution or server persistence.
+
 Run the native compatibility and repository checks with:
 
 ```sh

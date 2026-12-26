@@ -4,6 +4,7 @@ import {
   chooseSimulator,
   developmentClientUrl,
   deviceArgument,
+  prepareIosBundle,
   serverUrl,
 } from "./sim";
 import type { SimulatorListing } from "./sim";
@@ -90,7 +91,7 @@ describe("another simulator by name", () => {
 
 test("the development client opens the Metro bundle on its port", () => {
   expect(developmentClientUrl(8197)).toBe(
-    "exp+stella://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8197",
+    "exp+stella://?__expo_url=http%3A%2F%2F127.0.0.1%3A8197",
   );
 });
 
@@ -113,4 +114,58 @@ describe("the server the app signs in to", () => {
       "bun run agent:up",
     );
   });
+});
+
+test("iOS readiness requests the advertised bundle and rejects a transform failure", async () => {
+  const requests: string[] = [];
+  let ready = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      requests.push(url.pathname + url.search);
+      if (request.headers.get("expo-platform") === "ios") {
+        return Response.json({
+          launchAsset: { url: new URL("/entry.bundle?platform=ios", url).href },
+        });
+      }
+      return ready
+        ? new Response("app()")
+        : new Response("failed", { status: 500 });
+    },
+  });
+  try {
+    if (server.port === undefined) {
+      expect.unreachable("The fixture needs a TCP port");
+    }
+    expect(await prepareIosBundle(server.port)).toBe(false);
+    ready = true;
+    const launcher = await prepareIosBundle(server.port);
+    if (!launcher) {
+      expect.unreachable("The bundle was ready");
+    }
+    try {
+      const probe = await fetch(launcher.url, { method: "HEAD" });
+      expect(probe.headers.get("content-type")).toContain(
+        "application/expo+json",
+      );
+      const manifest = await fetch(launcher.url);
+      expect(await manifest.json()).toEqual({
+        launchAsset: {
+          url: new URL("/entry.bundle?platform=ios", server.url).href,
+        },
+      });
+    } finally {
+      await launcher.stop(true);
+    }
+    expect(requests).toEqual([
+      "/",
+      "/entry.bundle?platform=ios",
+      "/",
+      "/entry.bundle?platform=ios",
+    ]);
+  } finally {
+    await server.stop(true);
+  }
 });

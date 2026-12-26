@@ -91,10 +91,6 @@ const UNSTORED_BUN_JOBS: Record<string, string> = {
     "runs one dependency-free script from the default branch; installs nothing",
   ".github/workflows/merge-group-hold.yml#merge-group-hold":
     "runs one dependency-free script from the target branch; installs nothing",
-  ".github/workflows/mobile-fingerprint-check.yml#fingerprint":
-    "installs the mobile closure of both the merge result and its base",
-  ".github/workflows/mobile-fingerprint-check.yml#fingerprint-macos":
-    "installs the mobile closure of the merge result on macOS",
   ".github/workflows/pr-lint.yml#pr-body-log-lines":
     "checks the pull request body with one dependency-free script; installs nothing",
   ".github/workflows/refresh-upstream-pins.yml#publish":
@@ -426,6 +422,16 @@ const inPublishChain = (workflow: unknown, job: Record<string, unknown>) =>
         candidate === job && publishingJobNames(workflow).has(name),
     ));
 
+// These PR jobs have no main-branch writer for a mobile-only store.
+// Fingerprinting installs both revisions on Linux and just the head on macOS.
+const MOBILE_INSTALL_COUNTS = new Map([
+  [".github/workflows/mobile-fingerprint-check.yml#fingerprint", 2],
+  [".github/workflows/mobile-fingerprint-check.yml#fingerprint-macos", 1],
+  [".github/workflows/mobile-share-journey.yml#share", 1],
+]);
+const MOBILE_INSTALL =
+  "bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'";
+
 type BunSetupReview = { problems: string[]; exemptions: string[] };
 
 // `file` is the repo-relative workflow or composite action path; without it
@@ -465,7 +471,24 @@ const reviewBunSetup = (
         step["uses"] === "./.github/actions/ci-install",
     )
   ) {
-    if (key !== undefined && key in UNSTORED_BUN_JOBS) {
+    const expected =
+      key === undefined ? undefined : MOBILE_INSTALL_COUNTS.get(key);
+    if (expected !== undefined) {
+      const installs = steps
+        .map((step) => step["run"])
+        .filter(
+          (run) =>
+            typeof run === "string" && /\bbun\s+(?:install|i|add)\b/u.test(run),
+        );
+      if (
+        installs.length !== expected ||
+        installs.some((run) => run !== MOBILE_INSTALL)
+      ) {
+        review.problems.push(
+          `job '${name}': expected ${expected} mobile installs using ${MOBILE_INSTALL}`,
+        );
+      }
+    } else if (key !== undefined && key in UNSTORED_BUN_JOBS) {
       review.exemptions.push(key);
     } else {
       review.problems.push(

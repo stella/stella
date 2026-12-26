@@ -74,11 +74,11 @@ export const NOTIFICATION_KIND_MESSAGE_KEY = {
 
 /** The order kinds are listed in where a person chooses how each reaches
  *  them, on every client. */
-export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] =
-  NOTIFICATION_KINDS.toSorted(
-    (left, right) =>
-      NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
-  );
+export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] = [
+  ...NOTIFICATION_KINDS,
+].sort(
+  (left, right) => NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
+);
 
 /**
  * The entity a notification points at. Closed so a pointer can only name a

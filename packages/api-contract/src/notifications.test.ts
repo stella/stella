@@ -4,6 +4,7 @@ import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KIND,
+  NOTIFICATION_KIND_ORDER,
   NOTIFICATION_KINDS,
 } from "./notifications";
 import type {
@@ -31,6 +32,21 @@ describe("notification kinds", () => {
       Object.values(NOTIFICATION_KIND).toSorted(),
     );
     expect(new Set(NOTIFICATION_KINDS).size).toBe(NOTIFICATION_KINDS.length);
+  });
+
+  test("preference order keeps the declaration order intact", () => {
+    expect(NOTIFICATION_KINDS).toEqual(Object.values(NOTIFICATION_KIND));
+    expect(NOTIFICATION_KIND_ORDER).toEqual([
+      NOTIFICATION_KIND.MENTION,
+      NOTIFICATION_KIND.TASK_ASSIGNED,
+      NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
+      NOTIFICATION_KIND.FLOW_RUN_FAILED,
+      NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
+      NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
+      NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
+      NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
+      NOTIFICATION_KIND.ANNOUNCEMENT,
+    ]);
   });
 
   test("the entity-type list and map name the same values", () => {

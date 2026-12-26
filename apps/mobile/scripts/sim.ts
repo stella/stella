@@ -113,7 +113,7 @@ export const chooseSimulator = (
 
 /** The link that opens a Metro bundle in the development client. */
 export const developmentClientUrl = (metroPort: number) =>
-  `exp+stella://expo-development-client/?url=${encodeURIComponent(`http://localhost:${String(metroPort)}`)}`;
+  `exp+stella://?__expo_url=${encodeURIComponent(`http://127.0.0.1:${String(metroPort)}`)}`;
 
 /** The server the sign-in screen is prefilled with, or why there is none. */
 export const serverUrl = (
@@ -187,9 +187,105 @@ const metroReady = async (
   return await metroReady(port, deadline);
 };
 
+// /status is available before Expo has produced the first iOS manifest or
+// transformed the bundle. Do that work outside the client's launch deadline.
+export const prepareIosBundle = async (port: number) => {
+  const origin = `http://127.0.0.1:${String(port)}`;
+  const signal = AbortSignal.timeout(300_000);
+  const manifest = await fetch(origin, {
+    headers: { accept: "application/expo+json", "expo-platform": "ios" },
+    signal,
+  });
+  const document: unknown = await manifest.json();
+  const result = v.safeParse(
+    v.object({ launchAsset: v.object({ url: v.string() }) }),
+    document,
+  );
+  if (!manifest.ok || !result.success) {
+    return false;
+  }
+  const asset = new URL(result.output.launchAsset.url);
+  const endpoint = new URL(origin);
+  endpoint.pathname = asset.pathname;
+  endpoint.search = asset.search;
+  const bundle = await fetch(endpoint, { signal });
+  if (!bundle.ok || (await bundle.arrayBuffer()).byteLength === 0) {
+    return false;
+  }
+  // The launcher probes with HEAD then GET on each cold launch. Serve the
+  // same Expo manifest immediately, keeping the live JS and assets on Metro.
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      process.stdout.write(`iOS manifest ${request.method}\n`);
+      return Response.json(document, {
+        headers: {
+          "content-type": "application/expo+json",
+          "expo-protocol-version": "0",
+        },
+      });
+    },
+  });
+};
+
 const fail = (message: string) => {
   process.stderr.write(`${message}\n`);
   return 1;
+};
+
+const runShareJourney = async (
+  udid: string,
+  port: number,
+  fixturePort: string,
+) => {
+  let launcher: Bun.Server<undefined> | undefined;
+  try {
+    const prepared = await Result.tryPromise(
+      async () => await prepareIosBundle(port),
+    );
+    if (
+      !Result.isOk(prepared) ||
+      !prepared.value ||
+      prepared.value.port === undefined
+    ) {
+      return fail("Metro did not serve the iOS launch bundle.");
+    }
+    launcher = prepared.value;
+    const launchPort = prepared.value.port;
+    process.stdout.write("Metro served the iOS launch bundle.\n");
+    const signedIn = await runVisibly([
+      "maestro",
+      "--device",
+      udid,
+      "test",
+      "-e",
+      `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(launchPort)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`,
+      "scripts/share-journey/ios/sign-in.yaml",
+    ]);
+    if (signedIn !== 0) {
+      const output = path.join(REPO_ROOT, ".stella-dev/evidence/share/startup");
+      mkdirSync(output, { recursive: true });
+      await runVisibly([
+        "xcrun",
+        "simctl",
+        "io",
+        udid,
+        "screenshot",
+        path.join(output, "sign-in.png"),
+      ]);
+      return signedIn;
+    }
+    return await runVisibly([
+      "bun",
+      "scripts/share-journey/run.ts",
+      udid,
+      String(launchPort),
+      fixturePort,
+    ]);
+  } finally {
+    await launcher?.stop(true);
+  }
 };
 
 /** The value after `--device`, or undefined. */
@@ -246,16 +342,18 @@ const stopRun = async (): Promise<number> => {
   return 0;
 };
 
-const main = async (): Promise<number> => {
+export const runSimulator = async (
+  args: readonly string[],
+  journey?: { server: string; port: string },
+): Promise<number> => {
   if (process.platform !== "darwin") {
     return fail("The iOS simulator runs only on macOS.");
   }
-  const args = process.argv.slice(2);
   if (args[0] === "stop") {
     return await stopRun();
   }
   const server = serverUrl(
-    process.env["STELLA_SERVER_URL"],
+    journey?.server ?? process.env["STELLA_SERVER_URL"],
     readDevRuntime(REPO_ROOT)?.apiUrl ?? null,
   );
   if (Result.isError(server)) {
@@ -285,6 +383,9 @@ const main = async (): Promise<number> => {
     return fail(
       `No ${named ?? "iPhone"} simulator is installed. Add an iOS runtime in Xcode (Settings > Components).`,
     );
+  }
+  if (journey && simulator.booted) {
+    return fail("Use a fresh CI simulator for the share journey.");
   }
   mkdirSync(path.dirname(RUN_PATH), { recursive: true });
   writeFileSync(RUN_PATH, `${JSON.stringify({ pid: process.pid })}\n`);
@@ -329,7 +430,15 @@ const main = async (): Promise<number> => {
     `Starting Metro on port ${String(port)}; the app signs in to ${server.value}.\n`,
   );
   const metro = Bun.spawn(
-    ["bunx", "--bun", "expo", "start", "--dev-client", "--port", String(port)],
+    [
+      ...(journey
+        ? ["node", "node_modules/expo/bin/cli"]
+        : ["bunx", "--bun", "expo"]),
+      "start",
+      "--dev-client",
+      "--port",
+      String(port),
+    ],
     {
       cwd: APP_ROOT,
       env: {
@@ -338,6 +447,7 @@ const main = async (): Promise<number> => {
         // Keeps Expo from prompting; Metro's log still streams here.
         CI: "1",
         EXPO_PUBLIC_STELLA_SERVER_URL: server.value,
+        ...(journey ? { EXPO_PUBLIC_STELLA_DRAFT_PORT: journey.port } : {}),
       },
       stderr: "inherit",
       stdout: "inherit",
@@ -374,6 +484,13 @@ const main = async (): Promise<number> => {
     simulator.udid,
     DEVELOPMENT_IDENTIFIER,
   ]);
+  if (journey) {
+    try {
+      return await runShareJourney(simulator.udid, port, journey.port);
+    } finally {
+      await stop();
+    }
+  }
   const opened = await run([
     "xcrun",
     "simctl",
@@ -398,5 +515,5 @@ const main = async (): Promise<number> => {
 };
 
 if (import.meta.main) {
-  process.exit(await main());
+  process.exit(await runSimulator(process.argv.slice(2)));
 }

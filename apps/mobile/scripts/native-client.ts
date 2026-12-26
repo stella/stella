@@ -115,7 +115,7 @@ const installedBinary = async (
 const recordPath = (platform: NativePlatform, device: string) =>
   path.join(RECORD_DIR, `${platform}-${sha256Hex(device).slice(0, 16)}.json`);
 
-const readRecord = (
+export const readNativeClientRecord = (
   platform: NativePlatform,
   device: string,
 ): NativeClientRecord | null => {
@@ -159,9 +159,22 @@ const build = async (platform: NativePlatform, device: string) => {
     "--clean",
     "--platform",
     platform,
+    ...(platform === "ios" ? ["--no-install"] : []),
   ]);
   if (prebuilt !== 0) {
     return prebuilt;
+  }
+  if (platform === "ios") {
+    // Match the release build. Expo prebuild needs Bun, but the Podfile's
+    // autolinking and the Node path recorded for Xcode need real Node.
+    const installed = await runInApp([
+      "pod",
+      "install",
+      "--project-directory=ios",
+    ]);
+    if (installed !== 0) {
+      return installed;
+    }
   }
   return await runInApp([
     "bunx",
@@ -171,6 +184,7 @@ const build = async (platform: NativePlatform, device: string) => {
     "--device",
     device,
     "--no-bundler",
+    ...(platform === "ios" ? ["--no-install"] : []),
   ]);
 };
 
@@ -191,7 +205,7 @@ const main = async (): Promise<number> => {
   const status = clientStatus(
     fingerprint,
     await installedBinary(platform, device),
-    readRecord(platform, device),
+    readNativeClientRecord(platform, device),
   );
   process.stdout.write(`${platform} development client: ${status}\n`);
   if (status === "compatible") {
