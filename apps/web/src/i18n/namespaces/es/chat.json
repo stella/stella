@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {

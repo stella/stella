@@ -286,7 +286,8 @@
     "lawChange": {
       "affected": "يؤثر التعديل في {count, plural, zero {# مقطع} one {مقطع واحد} two {مقطعين} few {# مقاطع} many {# مقطعًا} other {# مقطع}} من مهارة «<bdi>{skillName}</bdi>»",
       "openSkill": "فتح المهارة",
-      "transitional": "أحكام انتقالية"
+      "transitional": "أحكام انتقالية",
+      "waiting": "ينتظر الاقتراح حاسوب أحد الأعضاء حتى {date}."
     },
     "origin": {
       "manual": "زميل",

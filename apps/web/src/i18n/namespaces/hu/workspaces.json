@@ -286,7 +286,8 @@
     "lawChange": {
       "affected": "A(z) „<bdi>{skillName}</bdi>” készség {count, plural, one {# szövegrészét} other {# szövegrészét}} érinti",
       "openSkill": "Készség megnyitása",
-      "transitional": "Átmeneti rendelkezések"
+      "transitional": "Átmeneti rendelkezések",
+      "waiting": "A javaslat eddig vár egy tag számítógépére: {date}."
     },
     "origin": {
       "manual": "Kolléga",

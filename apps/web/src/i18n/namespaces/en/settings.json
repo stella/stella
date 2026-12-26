@@ -77,6 +77,12 @@
     "expiredTitle": "This link has expired",
     "invalidTitle": "This link is not valid"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "When a law cited in a skill you can edit changes, Claude Code or Codex on your computer writes the suggestion, using your own subscription. It receives the old and new provision and the affected lines of the skill.",
+    "running": "Writing a law change suggestion on your computer",
+    "stopped": "Stopped until tomorrow",
+    "title": "Write law change suggestions on your computer"
+  },
   "notifications": {
     "empty": "No notifications yet",
     "emptyUnread": "No unread notifications",
@@ -1040,10 +1046,11 @@
       "knowhowGroups": "Knowhow groups",
       "knowhowGroupsEmpty": "No groups yet.",
       "lawSuggestions": {
-        "description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. This uses your organization's own AI key.",
+        "description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. It is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
+        "nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
         "summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
         "title": "Suggestions when the law changes",
-        "unavailable": "Add your organization's own AI key first.",
+        "unavailable": "Add your organization's own AI key, or allow AI actions on members' computers.",
         "usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow."
       },
       "legalPractice": "Legal practice",

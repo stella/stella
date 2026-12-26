@@ -77,6 +77,12 @@
     "expiredTitle": "See link on aegunud",
     "invalidTitle": "See link ei kehti"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Kui muutub seadus, millele viidatakse oskuses, mida saate muuta, kirjutab soovituse teie arvutis Claude Code või Codex, kasutades teie enda tellimust. See saab sätte vana ja uue sõnastuse ning oskuse mõjutatud read.",
+    "running": "Teie arvutis kirjutatakse soovitust seaduse muutumise kohta",
+    "stopped": "Peatatud homseni",
+    "title": "Kirjuta seaduse muutumisel soovitused teie arvutis"
+  },
   "notifications": {
     "empty": "Teavitusi veel pole",
     "emptyUnread": "Lugemata teavitusi pole",
@@ -1040,10 +1046,11 @@
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
       "lawSuggestions": {
-        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Selleks kasutatakse teie organisatsiooni enda AI-võtit.",
+        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
+        "nobodyAgreed": "Soovitusi ei kirjutata: teie organisatsioonil pole oma AI-võtit ja ükski liige pole andnud nõusolekut oma arvuti kasutamiseks.",
         "summary": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Midagi ei muutu enne, kui keegi soovituse heaks kiidab.",
         "title": "Soovitused seaduse muutumisel",
-        "unavailable": "Lisage kõigepealt oma organisatsiooni enda AI-võti.",
+        "unavailable": "Lisage oma organisatsiooni enda AI-võti või lubage AI-toimingud liikmete arvutites.",
         "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
       },
       "legalPractice": "Õiguspraktika",

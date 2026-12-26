@@ -77,6 +77,12 @@
     "expiredTitle": "Este enlace ha caducado",
     "invalidTitle": "Este enlace no es válido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Cuando cambia una ley citada en una habilidad que puedes editar, Claude Code o Codex redacta la sugerencia en tu ordenador con tu propia suscripción. Recibe la redacción anterior y la nueva de la disposición y las líneas afectadas de la habilidad.",
+    "running": "Redactando en tu ordenador una sugerencia por un cambio de la ley",
+    "stopped": "Detenido hasta mañana",
+    "title": "Redactar en tu ordenador sugerencias cuando cambia la ley"
+  },
   "notifications": {
     "empty": "Aún no hay notificaciones",
     "emptyUnread": "No hay notificaciones sin leer",
@@ -1040,10 +1046,11 @@
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "lawSuggestions": {
-        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Para ello se usa la clave de IA propia de tu organización.",
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
+        "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerencias cuando cambia la ley",
-        "unavailable": "Añade primero la clave de IA propia de tu organización.",
+        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
       "legalPractice": "Práctica jurídica",

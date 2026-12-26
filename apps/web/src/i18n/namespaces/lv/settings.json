@@ -77,6 +77,12 @@
     "expiredTitle": "Šīs saites derīguma termiņš ir beidzies",
     "invalidTitle": "Šī saite nav derīga"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Kad mainās likums, kas citēts prasmē, kuru varat rediģēt, ieteikumu jūsu datorā uzraksta Claude Code vai Codex, izmantojot jūsu abonementu. Tas saņem tiesību normas veco un jauno redakciju un skartās prasmes rindas.",
+    "running": "Jūsu datorā tiek rakstīts ieteikums par likuma izmaiņām",
+    "stopped": "Apturēts līdz rītdienai",
+    "title": "Rakstīt jūsu datorā ieteikumus, kad mainās likums"
+  },
   "notifications": {
     "empty": "Pagaidām nav paziņojumu",
     "emptyUnread": "Nav neizlasītu paziņojumu",
@@ -1040,10 +1046,11 @@
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "lawSuggestions": {
-        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tam tiek izmantota jūsu organizācijas AI atslēga.",
+        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tas tiek rakstīts tāda dalībnieka datorā, kurš tam piekritis, citādi – ar jūsu organizācijas AI atslēgu.",
+        "nobodyAgreed": "Ieteikumi netiek rakstīti: jūsu organizācijai nav savas AI atslēgas, un neviens dalībnieks nav piekritis sava datora izmantošanai.",
         "summary": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu. Nekas nemainās, kamēr kāds ieteikumu neapstiprina.",
         "title": "Ieteikumi, kad mainās likums",
-        "unavailable": "Vispirms pievienojiet savas organizācijas AI atslēgu.",
+        "unavailable": "Pievienojiet savas organizācijas AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
         "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
       },
       "legalPractice": "Juridiskā prakse",

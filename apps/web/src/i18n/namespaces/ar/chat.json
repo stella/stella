@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "تحتوي المسودة على تعديلات أخرى",
     "takeOverDraftChangedDescription": "انشرها أو تجاهلها أولًا، وإلا استبدلها الاقتراح.",
     "takenOver": "نُقل إلى المسودة",
-    "updateToCurrent": "التحديث إلى النسخة الحالية"
+    "updateToCurrent": "التحديث إلى النسخة الحالية",
+    "writtenInCloudInstead": "كُتب في السحابة لأن أيًّا من أجهزة الأعضاء لم يتولَّه",
+    "writtenOnMemberComputer": "كُتب على حاسوب أحد الأعضاء · {harness}"
   },
   "webSearch": {
     "settings": {

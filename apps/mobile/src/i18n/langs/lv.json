@@ -875,6 +875,12 @@
     "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
     "title": "Tiesu prakse"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Kad mainās likums, kas citēts prasmē, kuru varat rediģēt, ieteikumu jūsu datorā uzraksta Claude Code vai Codex, izmantojot jūsu abonementu. Tas saņem tiesību normas veco un jauno redakciju un skartās prasmes rindas.",
+    "running": "Jūsu datorā tiek rakstīts ieteikums par likuma izmaiņām",
+    "stopped": "Apturēts līdz rītdienai",
+    "title": "Rakstīt jūsu datorā ieteikumus, kad mainās likums"
+  },
   "link": {
     "cancel": "Atcelt",
     "open": "Atvērt",
@@ -1210,6 +1216,8 @@
   },
   "settings": {
     "accountTitle": "Konts",
+    "betaLocalAgents": "Aģenti jūsu datorā",
+    "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
     "deleteAccount": "Dzēst kontu",
     "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
     "dictationBuiltInMicrophone": "Vienmēr izmantot iPhone mikrofonu",

@@ -875,6 +875,12 @@
     "textWithheld": "Podmienky zdroja nedovoľujú tento text tu zobraziť",
     "title": "Judikatúra"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Keď sa zmení zákon citovaný v zručnosti, ktorú môžete upravovať, napíše návrh Claude Code alebo Codex na vašom počítači a využije vaše vlastné predplatné. Dostane pôvodné a nové znenie ustanovenia a dotknuté riadky zručnosti.",
+    "running": "Na vašom počítači vzniká návrh pri zmene zákona",
+    "stopped": "Zastavené do zajtra",
+    "title": "Písať na vašom počítači návrhy pri zmene zákona"
+  },
   "link": {
     "cancel": "Zrušiť",
     "open": "Otvoriť",
@@ -1210,6 +1216,8 @@
   },
   "settings": {
     "accountTitle": "Účet",
+    "betaLocalAgents": "Agenti na vašom počítači",
+    "betaRequiresFeatures": "Najprv zapnite {features}",
     "deleteAccount": "Odstrániť účet",
     "deleteAccountHint": "Otvorí váš účet na webe, kde ho môžete odstrániť aj so všetkým, čo je vaše.",
     "dictationBuiltInMicrophone": "Vždy používať mikrofón iPhonu",

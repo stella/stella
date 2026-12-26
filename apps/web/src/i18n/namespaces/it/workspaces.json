@@ -286,7 +286,8 @@
     "lawChange": {
       "affected": "Riguarda {count, plural, one {# passaggio} many {# passaggi} other {# passaggi}} di «<bdi>{skillName}</bdi>»",
       "openSkill": "Apri skill",
-      "transitional": "Disposizioni transitorie"
+      "transitional": "Disposizioni transitorie",
+      "waiting": "Il suggerimento attende il computer di un membro fino al {date}."
     },
     "origin": {
       "manual": "Collega",

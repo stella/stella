@@ -77,6 +77,12 @@
     "expiredTitle": "Platnosť odkazu vypršala",
     "invalidTitle": "Tento odkaz nie je platný"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Keď sa zmení zákon citovaný v zručnosti, ktorú môžete upravovať, napíše návrh Claude Code alebo Codex na vašom počítači a využije vaše vlastné predplatné. Dostane pôvodné a nové znenie ustanovenia a dotknuté riadky zručnosti.",
+    "running": "Na vašom počítači vzniká návrh pri zmene zákona",
+    "stopped": "Zastavené do zajtra",
+    "title": "Písať na vašom počítači návrhy pri zmene zákona"
+  },
   "notifications": {
     "empty": "Zatiaľ žiadne oznámenia",
     "emptyUnread": "Žiadne neprečítané oznámenia",
@@ -1040,10 +1046,11 @@
       "knowhowGroups": "Skupiny na zdieľanie know-how",
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
       "lawSuggestions": {
-        "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie, najviac päťkrát denne. Nič sa nezmení, kým návrh niekto neschváli. Využíva sa na to vlastný AI kľúč vašej organizácie.",
+        "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie, najviac päťkrát denne. Nič sa nezmení, kým návrh niekto neschváli. Návrh vzniká na počítači člena, ktorý s tým súhlasil, inak pomocou vlastného AI kľúča vašej organizácie.",
+        "nobodyAgreed": "Návrhy nevznikajú: vaša organizácia nemá vlastný AI kľúč a žiadny člen nesúhlasil s použitím svojho počítača.",
         "summary": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie. Nič sa nezmení, kým návrh niekto neschváli.",
         "title": "Návrhy pri zmene zákona",
-        "unavailable": "Najprv pridajte vlastný AI kľúč vašej organizácie.",
+        "unavailable": "Pridajte vlastný AI kľúč vašej organizácie alebo povoľte akcie AI na počítačoch členov.",
         "usedUpToday": "Dnešných {limit} návrhov je vyčerpaných. Ďalšie prídu zajtra."
       },
       "legalPractice": "Právna prax",

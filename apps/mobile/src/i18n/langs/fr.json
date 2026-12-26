@@ -875,6 +875,12 @@
     "textWithheld": "Les conditions de la source ne permettent pas d'afficher ce texte ici",
     "title": "Jurisprudence"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Lorsqu’une loi citée dans une compétence que vous pouvez modifier change, Claude Code ou Codex rédige la suggestion sur votre ordinateur avec votre propre abonnement. Il reçoit l’ancienne et la nouvelle version de la disposition ainsi que les lignes concernées de la compétence.",
+    "running": "Rédaction sur votre ordinateur d’une suggestion liée à un changement de la loi",
+    "stopped": "Arrêté jusqu’à demain",
+    "title": "Rédiger sur votre ordinateur les suggestions en cas de changement de la loi"
+  },
   "link": {
     "cancel": "Annuler",
     "open": "Ouvrir",
@@ -1210,6 +1216,8 @@
   },
   "settings": {
     "accountTitle": "Compte",
+    "betaLocalAgents": "Agents sur votre ordinateur",
+    "betaRequiresFeatures": "Activez d’abord {features}",
     "deleteAccount": "Supprimer le compte",
     "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer avec tout ce qui vous appartient.",
     "dictationBuiltInMicrophone": "Toujours utiliser le micro de l’iPhone",

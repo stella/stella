@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "Der Entwurf enthält andere Änderungen",
     "takeOverDraftChangedDescription": "Veröffentlichen oder verwerfen Sie diese zuerst. Der Vorschlag würde sie überschreiben.",
     "takenOver": "In den Entwurf übernommen",
-    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren",
+    "writtenInCloudInstead": "In der Cloud geschrieben, weil kein Computer eines Mitglieds dies übernommen hat",
+    "writtenOnMemberComputer": "Auf dem Computer eines Mitglieds geschrieben · {harness}"
   },
   "webSearch": {
     "settings": {

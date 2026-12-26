@@ -875,6 +875,12 @@
     "textWithheld": "Šaltinio sąlygos neleidžia čia rodyti šio teksto",
     "title": "Teismų praktika"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Pasikeitus teisės aktui, cituojamam įgūdyje, kurį galite redaguoti, pasiūlymą jūsų kompiuteryje parašo Claude Code arba Codex, naudodamas jūsų prenumeratą. Jis gauna seną ir naują nuostatos redakciją bei paveiktas įgūdžio eilutes.",
+    "running": "Jūsų kompiuteryje rašomas pasiūlymas dėl teisės akto pakeitimo",
+    "stopped": "Sustabdyta iki rytojaus",
+    "title": "Rašyti pasiūlymus pasikeitus teisės aktams jūsų kompiuteryje"
+  },
   "link": {
     "cancel": "Atšaukti",
     "open": "Atidaryti",
@@ -1210,6 +1216,8 @@
   },
   "settings": {
     "accountTitle": "Paskyra",
+    "betaLocalAgents": "Agentai jūsų kompiuteryje",
+    "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
     "deleteAccount": "Ištrinti paskyrą",
     "deleteAccountHint": "Atveria jūsų paskyrą žiniatinklyje, kur galite ją ištrinti kartu su viskuo, kas jūsų.",
     "dictationBuiltInMicrophone": "Visada naudoti iPhone mikrofoną",

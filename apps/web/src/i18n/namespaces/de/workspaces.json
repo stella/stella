@@ -286,7 +286,8 @@
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
       "openSkill": "Skill öffnen",
-      "transitional": "Übergangsbestimmungen"
+      "transitional": "Übergangsbestimmungen",
+      "waiting": "Der Vorschlag wartet bis {date} auf den Computer eines Mitglieds."
     },
     "origin": {
       "manual": "Kollege",

@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
     "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
     "takenOver": "Reprise dans le brouillon",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {

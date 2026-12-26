@@ -875,6 +875,12 @@
     "textWithheld": "Le condizioni della fonte non consentono di mostrare qui questo testo",
     "title": "Giurisprudenza"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando cambia una legge citata in una skill che puoi modificare, Claude Code o Codex scrive il suggerimento sul tuo computer usando il tuo abbonamento. Riceve il testo precedente e quello nuovo della disposizione e le righe interessate della skill.",
+    "running": "Sul tuo computer è in corso la scrittura di un suggerimento per una modifica della legge",
+    "stopped": "Interrotto fino a domani",
+    "title": "Scrivi sul tuo computer i suggerimenti quando cambia la legge"
+  },
   "link": {
     "cancel": "Annulla",
     "open": "Apri",
@@ -1210,6 +1216,8 @@
   },
   "settings": {
     "accountTitle": "Account",
+    "betaLocalAgents": "Agenti sul tuo computer",
+    "betaRequiresFeatures": "Attiva prima {features}",
     "deleteAccount": "Elimina account",
     "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo insieme a tutto ciò che contiene di tuo.",
     "dictationBuiltInMicrophone": "Usa sempre il microfono dell’iPhone",

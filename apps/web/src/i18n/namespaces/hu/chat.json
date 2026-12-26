@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "A piszkozat más módosításokat tartalmaz",
     "takeOverDraftChangedDescription": "Előbb tegye közzé vagy vesse el őket. A javaslat felülírná őket.",
     "takenOver": "Átvéve a piszkozatba",
-    "updateToCurrent": "Frissítés az aktuális változatra"
+    "updateToCurrent": "Frissítés az aktuális változatra",
+    "writtenInCloudInstead": "A felhőben készült, mert egyetlen tag számítógépe sem végezte el",
+    "writtenOnMemberComputer": "Egy tag számítógépén készült · {harness}"
   },
   "webSearch": {
     "settings": {

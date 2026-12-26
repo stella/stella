@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "Mustandis on muid muudatusi",
     "takeOverDraftChangedDescription": "Avaldage need või loobuge neist enne. Ettepanek kirjutaks need üle.",
     "takenOver": "Mustandisse võetud",
-    "updateToCurrent": "Uuenda praegusele versioonile"
+    "updateToCurrent": "Uuenda praegusele versioonile",
+    "writtenInCloudInstead": "Kirjutatud pilves, sest ühegi liikme arvuti ei saanud sellega hakkama",
+    "writtenOnMemberComputer": "Kirjutatud liikme arvutis · {harness}"
   },
   "webSearch": {
     "settings": {

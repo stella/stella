@@ -1396,7 +1396,9 @@
     "takeOverDraftChanged": "O rascunho contém outras alterações",
     "takeOverDraftChangedDescription": "Publique-as ou descarte-as primeiro. A proposta as substituiria.",
     "takenOver": "Levada para o rascunho",
-    "updateToCurrent": "Atualizar para a versão atual"
+    "updateToCurrent": "Atualizar para a versão atual",
+    "writtenInCloudInstead": "Escrita na nuvem, porque nenhum computador de membro a concluiu",
+    "writtenOnMemberComputer": "Escrita no computador de um membro · {harness}"
   },
   "webSearch": {
     "settings": {
