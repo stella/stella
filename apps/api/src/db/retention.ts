@@ -41,6 +41,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "updated_at",
     sweeper: "chat.sweepSubagentRuns",
   },
+  sharepoint_write_runs: {
+    ttlColumn: "finished_at",
+    sweeper: "sharepoint.reconcileWriteRuns",
+  },
   chat_thread_search_documents: {
     boundedBy:
       "One row per chat thread, rewritten after an edit of the thread; cascade-deleted with the thread, whichever deletion takes it.",
@@ -212,6 +216,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
   },
+  chat_file_documents: {
+    boundedBy:
+      "At most one row per chat file and matter; deleting the chat file, the document or the matter cascades it.",
+  },
   waiting_extraction_starts: {
     boundedBy:
       "At most `MAX_WAITING_STARTS_PER_MATTER` rows a matter; each leaves when a run takes it over, its requester may no longer start it or its tries are used up, and matter deletion cascades it.",
@@ -326,6 +334,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  chat_run_on_user_choices: {
+    boundedBy:
+      "One preference row per organization and user, deleted with either.",
   },
   citation_style_user_choices: {
     boundedBy:

@@ -53,7 +53,8 @@
     "rewriting": "Przeredagowywanie tekstu…"
   },
   "aiDisclosure": {
-    "caseLaw": "Podsumowania, notatki i analizy orzeczeń sądowych przygotowane przez AI generuje stella; nie są one zatwierdzone przez sądy i nie odzwierciedlają własnego rozumowania sądów. Stanowią pomoc dla prawników, a rozstrzygającym źródłem pozostaje tekst orzeczenia."
+    "caseLaw": "Podsumowania, notatki i analizy orzeczeń sądowych przygotowane przez AI generuje stella; nie są one zatwierdzone przez sądy i nie odzwierciedlają własnego rozumowania sądów. Stanowią pomoc dla prawników, a rozstrzygającym źródłem pozostaje tekst orzeczenia.",
+    "title": "Tekst napisany przez AI"
   },
   "capabilityActions": {
     "aiMissing": "AI nie jest skonfigurowana.",
@@ -1099,6 +1100,7 @@
       "compare_versions": "Porównywanie wersji",
       "configure_template_fields": "Skonfiguruj pola szablonu",
       "connect_connector": "Prośba o połączenie łącznika",
+      "copy_documents_to_folder": "Kopiowanie oryginalnych plików",
       "counterparty_check": "Weryfikacja kontrahenta",
       "create-document": "Przygotowywanie dokumentu",
       "create_matter_document": "Tworzenie dokumentu",

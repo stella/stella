@@ -1637,6 +1637,11 @@ const SEEDS = {
     "organization_settings_sharepoint_access_policy_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  owed_work_kind_check: noRowSeed(
+    "owed_work",
+    "owed_work_kind_check",
+    `INSERT INTO owed_work (kind, source_id, organization_id, payload, run_at) VALUES ('task_comment_mention', '${ID}', 'org', '{}', now())`,
+  ),
   desktop_runner_runs_lost_reason_check: noRowSeed(
     "desktop_runner_runs",
     "desktop_runner_runs_lost_reason_check",

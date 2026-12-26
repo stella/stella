@@ -12,6 +12,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { RESET_TIME_FORMAT } from "@/components/limit-reset-format";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -24,12 +25,6 @@ import {
   readChatLimitReminder,
   setChatLimitReminder,
 } from "@/state/chat-limit-reminder";
-
-/** The reset time as the web shows it: the day and the minute. */
-const RESET_TIME_FORMAT = {
-  dateStyle: "medium",
-  timeStyle: "short",
-} as const satisfies Intl.DateTimeFormatOptions;
 
 /** What an armed request says will happen at the reset, by its action. */
 const SCHEDULED_KEYS = {

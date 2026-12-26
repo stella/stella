@@ -53,7 +53,8 @@
     "rewriting": "Teksts tiek pārformulēts…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts."
+    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts.",
+    "title": "AI rakstīts teksts"
   },
   "capabilityActions": {
     "aiMissing": "AI nav konfigurēts.",
@@ -1099,6 +1100,7 @@
       "compare_versions": "Versiju salīdzināšana",
       "configure_template_fields": "Konfigurēt veidnes laukus",
       "connect_connector": "Lūdz pievienot savienotāju",
+      "copy_documents_to_folder": "Oriģinālo failu kopēšana",
       "counterparty_check": "Pretpuses pārbaude",
       "create-document": "Dokumenta sagatavošana",
       "create_matter_document": "Dokumenta izveide",

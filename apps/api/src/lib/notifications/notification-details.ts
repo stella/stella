@@ -160,6 +160,12 @@ const detailPlan = async (
               source,
               NOTIFICATION_ENTITY_TYPE.DOCUMENT,
               entityName,
+            )) ??
+            (await pointedName(
+              tx,
+              source,
+              NOTIFICATION_ENTITY_TYPE.TASK,
+              entityName,
             )),
         ],
         [

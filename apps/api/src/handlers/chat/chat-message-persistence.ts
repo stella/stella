@@ -1606,7 +1606,7 @@ const CHAT_TURN_REFUSAL_CODE = {
   "turn-running": CHAT_SEND_QUEUES_INSTEAD_CODE.turnRunning,
 } as const satisfies Record<ChatTurnRefusal, string>;
 
-const refuseChatTurn = (refusal: ChatTurnRefusal): HandlerError<409> =>
+export const refuseChatTurn = (refusal: ChatTurnRefusal): HandlerError<409> =>
   new HandlerError({
     status: 409,
     code: CHAT_TURN_REFUSAL_CODE[refusal],

@@ -44,8 +44,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A part takes about 25 journeys, so that none runs over seven minutes.
-        part: [1, 2, 3, 4, 5]
+        # A part takes about 20 journeys: the slowest runner then stays well
+        # inside its ten minutes.
+        include:
+          - part: 1
+            select: --project=chromium --project=core --shard=1/7
+            services: mail features legal ocr
+          - part: 2
+            select: --project=chromium --project=core --shard=2/7
+            services: mail features legal ocr
+          - part: 3
+            select: --project=chromium --project=core --shard=3/7
+            services: mail features legal ocr
+          - part: 4
+            select: --project=chromium --project=core --shard=4/7
+            services: mail features legal ocr
+          - part: 5
+            select: --project=chromium --project=core --shard=5/7
+            services: mail features legal ocr
+          - part: 6
+            select: --project=chromium --project=core --shard=6/7
+            services: mail features legal ocr
+          - part: 7
+            select: --project=chromium --project=core --shard=7/7
+            services: mail features legal ocr
+          # What needs SharePoint, so that only one part starts it.
+          - part: 8
+            select: --project=core-flagged
+            services: features sharepoint
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -57,7 +83,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -87,7 +113,7 @@ jobs:
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail features legal ocr
+          journey-services: ${{ matrix.services }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -134,7 +160,7 @@ jobs:
         run: >-
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
           bun --filter @stll/web test:e2e:core --
-          --shard=${{ matrix.part }}/${{ strategy.job-total }}
+          ${{ matrix.select }}
           --reporter=list,blob
 
       # Uploaded before the second run, which clears the report directory.
@@ -225,7 +251,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"

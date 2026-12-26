@@ -109,6 +109,9 @@ type CreatePath =
   | `/v1/tasks/${string}`
   | `/v1/workspaces/${string}/contacts`;
 
+/** A POST that creates, and takes a receipt key as the creating PUTs do. */
+type CreatePostPath = `/v1/tasks/${string}/${string}/comments`;
+
 /** One owner per open form. Failed attempts retain their keys even when
  * the user edits another field and then returns to the original values. */
 export const createPutIntent = (createKey: () => string) => {
@@ -293,6 +296,12 @@ export const requestApi = async <TSchema extends v.GenericSchema>({
         readonly intent: PutIntent;
         readonly method: "PUT";
         readonly path: CreatePath;
+        readonly body: Record<string, unknown>;
+      }
+    | {
+        readonly intent: PutIntent;
+        readonly method: "POST";
+        readonly path: CreatePostPath;
         readonly body: Record<string, unknown>;
       }
   )): Promise<Result<v.InferOutput<TSchema>, ApiError>> => {

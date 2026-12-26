@@ -179,6 +179,7 @@
       "azureModelNotEnabled": "Pārbaudiet, vai modeļa izvietojums pastāv atlasītajā Azure resursā un reģionā un vai šai atslēgai ir piekļuve tam.",
       "baseUrl": "Bāzes URL",
       "bedrockModelNotEnabled": "Pārbaudiet modeļa pieejamību atlasītajā AWS reģionā, piekļuvi modelim un savas IAM atļaujas. Iespējojiet modeli vai izvēlieties pieejamu modeli un mēģiniet vēlreiz.",
+      "changedMeanwhile": "AI iestatījumi pa to laiku ir mainījušies. Pārbaudiet tos un saglabājiet vēlreiz.",
       "chooseModelsSubtitle": "Katrai lomai izvēlieties modeli. Cenas atjaunojas labajā pusē.",
       "chooseModelsTitle": "Izvēlieties modeļus",
       "configure": "Konfigurēt",

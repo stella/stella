@@ -35,6 +35,10 @@ export const MEMBER_RUN_QUEUES = [
     module: "apps/api/src/handlers/reports/report-export-queue.ts",
   },
   {
+    queue: "sharepoint-write-runs",
+    module: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
+  },
+  {
     queue: "skill-blind-tests",
     module: "apps/api/src/lib/skill-blind-tests/run-queue.ts",
   },
@@ -254,6 +258,14 @@ export const QUEUE_AUTHORITY = {
     revocationTest:
       "apps/api/src/handlers/reports/report-export-queue.integration.test.ts",
     reason: "An export the requesting member started.",
+  },
+  "sharepoint-write-runs": {
+    authority: "member-run",
+    worker: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
+    revocationTest:
+      "apps/api/src/handlers/sharepoint/write-runs/write-runs.integration.test.ts",
+    reason:
+      "A write to SharePoint the requesting member started, with that member's own Microsoft account.",
   },
   "timer-activity-updates": {
     authority: "org-automation",

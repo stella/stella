@@ -26,6 +26,7 @@
     "./document-ast-text": "./src/document-ast-text.tsx",
     "./fallback-legal-anchors": "./src/fallback-legal-anchors.ts",
     "./headnote-block": "./src/headnote-block.tsx",
+    "./headnote-origin.logic": "./src/headnote-origin.logic.ts",
     "./provision-anchors": "./src/provision-anchors.ts",
     "./printed-wording-date": "./src/printed-wording-date.tsx",
     "./printed-wording-date.logic": "./src/printed-wording-date.logic.ts",

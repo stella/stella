@@ -664,6 +664,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` | `PATCH /v1/sharepoint/links/:workspaceId/:entityId` |
 | `sharepoint.readers.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint readers-list` | `GET /v1/sharepoint/readers/:workspaceId` |
 | `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` | `GET /v1/sharepoint/sites` |
+| `sharepoint.write-runs.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint write-runs-get` | `GET /v1/sharepoint/write-runs/:workspaceId/:runId` |
 
 ## signals
 
@@ -754,6 +755,10 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `tasks.assignees.move` | write | stella:matters_write | — | covered by `save_task` | `POST /v1/tasks/:workspaceId/assignees/move` |
 | `tasks.assignees.remove` | write, destructive | stella:matters_write | — | covered by `save_task` | `DELETE /v1/tasks/:workspaceId/assignees` |
 | `tasks.calendar.list` | read | stella:read | — | covered by `list_tasks` | `POST /v1/tasks/:workspaceId/calendar` |
+| `tasks.comments.create` | write | stella:matters_write | — | generic invoke → `stella capability tasks comments-create` | `POST /v1/tasks/:workspaceId/:taskId/comments` |
+| `tasks.comments.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability tasks comments-delete` | `DELETE /v1/tasks/:workspaceId/:taskId/comments/:commentId` |
+| `tasks.comments.list` | read | stella:read | — | generic invoke → `stella capability tasks comments-list` | `GET /v1/tasks/:workspaceId/:taskId/comments` |
+| `tasks.comments.update` | write | stella:matters_write | — | generic invoke → `stella capability tasks comments-update` | `PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId` |
 | `tasks.create` | write | stella:matters_write | — | curated tool `save_task` | `PUT /v1/tasks/:workspaceId` |
 | `tasks.delete` | write, destructive | stella:matters_write | — | covered by `delete_task` | `DELETE /v1/tasks/:workspaceId/:taskId` |
 | `tasks.entity-links.create` | write | stella:matters_write | — | covered by `save_task` | `POST /v1/tasks/:workspaceId/links` |
@@ -761,6 +766,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `tasks.entity-links.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId/links` |
 | `tasks.get` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId` |
 | `tasks.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks` |
+| `tasks.people.list` | read | stella:read | — | generic invoke → `stella capability tasks people-list` | `GET /v1/tasks/:workspaceId/people` |
 | `tasks.update` | write | stella:matters_write | — | covered by `save_task` | `PATCH /v1/tasks/:workspaceId` |
 
 ## template-packs
@@ -936,7 +942,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 55 |
+| chat_thread_ui | 57 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 31 |
@@ -950,8 +956,8 @@ mechanics, and similar), not gaps in coverage.
 | provider_secret | 49 |
 | public_indexing | 15 |
 | realtime_stream | 11 |
-| search_ui | 27 |
+| search_ui | 28 |
 | session_token_exchange | 27 |
-| ui_navigation_state | 15 |
+| ui_navigation_state | 16 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

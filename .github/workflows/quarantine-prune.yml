@@ -47,7 +47,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -104,7 +104,7 @@ jobs:
       - name: Open or update the removal PR
         id: removal-pr
         if: steps.decision.outputs.outcome == 'write'
-        uses: stella/.github/.github/actions/signed-commit@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/.github/actions/signed-commit@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

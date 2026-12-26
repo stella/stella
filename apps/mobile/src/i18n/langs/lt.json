@@ -246,6 +246,13 @@
         "withdrawn": "Nebereikia: agentas tęsė be šio veiksmo."
       },
       "sessionNotResumed": "Programavimo agentas jūsų kompiuteryje negalėjo grįžti ten, kur sustojo, todėl tęsė darbą remdamasis šio pokalbio žinutėmis.",
+      "stateLimitUntil": "Limitas pasiektas iki {time}",
+      "stateNeedsLogin": "Reikia prisijungti",
+      "stateNotInstalled": "Neįdiegta",
+      "stateOffline": "Kompiuteris neprisijungęs",
+      "stateOrganizationOff": "Išjungė jūsų organizacija",
+      "stateUnavailable": "Šiuo metu nepasiekiama",
+      "stateUnsupported": "Ši versija nepalaikoma",
       "status": {
         "failed": "Nepavyko",
         "interrupted": "Sustabdyta",
@@ -346,6 +353,14 @@
       "needsYou": "Laukia jūsų",
       "openHint": "Atveria pokalbį"
     },
+    "runOn": {
+      "checkFailed": "Nepavyko patikrinti jūsų kompiuterio",
+      "chipLabel": "Kur veikia: {place}",
+      "cloud": "Debesis",
+      "localPlace": "Jūsų kompiuteris, {harness}",
+      "startedInCloud": "Šis naujas pokalbis pradėtas debesyje, nes {harness} jūsų kompiuteryje nepasiekiamas ({state})",
+      "startedInCloudCheckFailed": "Šis naujas pokalbis pradėtas debesyje, nes nepavyko patikrinti jūsų kompiuterio"
+    },
     "runsLoadFailed": "Nepavyko patikrinti, kurie pokalbiai laukia jūsų.",
     "scanDocument": "Nuskenuoti dokumentą",
     "search": "Ieškoti pokalbių",
@@ -377,7 +392,6 @@
       "coworkPlaceholder": "Rašykite žinutę čia",
       "description": "Pasirinkite, ką kiekvienas asmuo gali daryti: skaityti pokalbį arba bendradarbiauti jame ir siųsti žinutes savo vardu. Keisti jo nustatymus ir bendrinti toliau galite tik jūs.",
       "everyoneInMatter": "Visi šioje byloje",
-      "formerMember": "Buvęs narys",
       "leave": "Išeiti",
       "leaveDescription": "Šio pokalbio nebematysite, nebent jis vėl bus bendrinamas su jumis.",
       "leaveFailed": "Nepavyko išeiti iš pokalbio. Bandykite dar kartą.",
@@ -468,6 +482,7 @@
       "compare_versions": "Lyginamos versijos",
       "configure_template_fields": "Konfigūruoti šablono laukus",
       "connect_connector": "Prašoma prijungti jungtį",
+      "copy_documents_to_folder": "Kopijuojami originalūs failai",
       "counterparty_check": "Tikrinama priešinga šalis",
       "create-document": "Ruošiamas dokumentas",
       "create_matter_document": "Kuriamas dokumentas",
@@ -577,7 +592,9 @@
     "uploadFailed": "Nepavyko apdoroti failo"
   },
   "common": {
-    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas."
+    "formerMember": "Buvęs narys",
+    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas.",
+    "save": "Išsaugoti"
   },
   "devicePrivacy": {
     "appLock": "Užrakinti biometriniais duomenimis arba kodu",
@@ -1154,7 +1171,6 @@
     "pdfFailed": "Nepavyko sukurti PDF. Bandykite dar kartą.",
     "removePage": "Pašalinti puslapį {number}",
     "rotatePage": "Pasukti puslapį {number}",
-    "save": "Išsaugoti",
     "saveTitle": "Išsaugoti byloje",
     "share": "Bendrinti",
     "shareFailed": "Nepavyko bendrinti PDF. Bandykite dar kartą.",
@@ -1319,6 +1335,21 @@
     "assignFailed": "Užduoties priskirti nepavyko. Bandykite dar kartą.",
     "assignedTo": "Priskirta",
     "cancel": "Atšaukti",
+    "comments": {
+      "add": "Pridėti komentarą…",
+      "cannotBeUndone": "Šio veiksmo negalima atšaukti.",
+      "comment": "Komentaras",
+      "delete": "Ištrinti komentarą",
+      "deleteFailed": "Komentaras neištrintas. Bandykite dar kartą.",
+      "deleteTitle": "Ištrinti šį komentarą?",
+      "edit": "Redaguoti komentarą",
+      "edited": "Redaguota",
+      "loadFailed": "Komentarai neįkelti.",
+      "noPerson": "Nėra nieko tokiu vardu",
+      "peopleFailed": "Žmonių sąrašas neįkeltas.",
+      "saveFailed": "Komentaras neišsaugotas. Jūsų tekstas liko čia. Bandykite dar kartą.",
+      "title": "Komentarai"
+    },
     "delete": "Ištrinti užduotį",
     "deleteMessage": "Ar tikrai norite ištrinti „{name}“? Šio veiksmo negalima atšaukti.",
     "deleteTitle": "Ištrinti užduotį?",
@@ -1406,7 +1437,6 @@
     "matterTitle": "Byla",
     "newTimer": "Naujas laikmatis",
     "retry": "Bandyti dar kartą",
-    "save": "Išsaugoti",
     "start": "Paleisti",
     "startFailed": "Nepavyko paleisti laikmačio. Bandykite dar kartą.",
     "startTimer": "Paleisti laikmatį",

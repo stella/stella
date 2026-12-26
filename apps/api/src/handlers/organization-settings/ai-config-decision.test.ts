@@ -25,6 +25,7 @@ const resolveDecisionConfig = (
 const stored: OrgDecisionModelConfig = {
   provider: "typesafe",
   apiKey: "stored-key",
+  apiKeyId: "stored-key-id",
   modelId: "jev-1.13",
 };
 
@@ -64,6 +65,8 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "new-key",
+        // The id names the new entry, never the one it replaces.
+        apiKeyId: expect.not.stringMatching(/^stored-key-id$/u),
         modelId: "jev-1.14",
       },
       needsProbe: true,
@@ -81,6 +84,7 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "stored-key",
+        apiKeyId: "stored-key-id",
         modelId: "jev-1.14",
       },
       needsProbe: true,
@@ -135,6 +139,7 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "new-key",
+        apiKeyId: expect.any(String),
         modelId: "jev-1.14",
       },
       needsProbe: true,
@@ -213,6 +218,30 @@ describe("OpenAI decision key ownership", () => {
       decision: openaiDecision,
       needsProbe: true,
       probeConfig: { ...openaiDecision, apiKey: "org-openai" },
+    });
+  });
+  test("a separate key is kept with its id, and tried, in a changed region", () => {
+    const existing = {
+      ...openaiDecision,
+      apiKey: "override",
+      apiKeyId: "override-id",
+    };
+    expect(
+      resolve({
+        input: { ...openaiDecision, region: "global" },
+        existing,
+        providers: [openaiProvider],
+        existingProviders: [openaiProvider],
+      }),
+    ).toEqual({
+      valid: true,
+      decision: { ...existing, region: "global" },
+      needsProbe: true,
+      probeConfig: {
+        ...openaiDecision,
+        region: "global",
+        apiKey: "override",
+      },
     });
   });
   test("a rotated reused key probes even when the decision field is omitted", () => {

@@ -27,6 +27,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useMountEffect } from "@stll/ui/effects";
 import { Kbd } from "@stll/ui/kbd";
 import {
@@ -49,7 +50,6 @@ import {
   SettingsSection,
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
-import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
@@ -1366,12 +1366,9 @@ const DictationModelRow = ({
       }
       id="dictation-model"
       title={
-        <Tooltip>
-          <TooltipFactTrigger>{t("speechModel")}</TooltipFactTrigger>
-          <TooltipPopup className="max-w-72">
-            {t("modelAttribution")}
-          </TooltipPopup>
-        </Tooltip>
+        <DottedDetail detail={t("modelAttribution")} title={t("speechModel")}>
+          {t("speechModel")}
+        </DottedDetail>
       }
     >
       <DictationModelAction

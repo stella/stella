@@ -1,6 +1,6 @@
 {
   "name": "@stll/ui",
-  "version": "0.133.0",
+  "version": "0.134.0",
   "description": "Stella's design system: bidi-aware React primitives built on Base UI, the dockable inspector pane, and the Tailwind v4 theme they are styled with.",
   "keywords": [
     "base-ui",
@@ -120,6 +120,7 @@
     "./dialog": "./src/components/dialog.tsx",
     "./dialog-context": "./src/components/dialog-context.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
+    "./dotted-detail": "./src/components/dotted-detail.tsx",
     "./field": "./src/components/field.tsx",
     "./form": "./src/components/form.tsx",
     "./frame": "./src/components/frame.tsx",
@@ -401,7 +402,7 @@
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
     "@base-ui/react": "catalog:",
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",

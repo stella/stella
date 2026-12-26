@@ -84,6 +84,13 @@ const OWED_WORK_PAYLOADS = {
     workspaceId: resourceIdSchema("workspace"),
     assignmentIds: v.array(resourceIdSchema("taskAssignee")),
   }),
+  task_comment_mention: v.strictObject({
+    /** One write of the comment: an edit that names more people owes its own. */
+    writeId: v.pipe(v.string(), v.uuid()),
+    commentId: resourceIdSchema("comment"),
+    workspaceId: resourceIdSchema("workspace"),
+    userIds: v.array(resourceIdSchema("user")),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;

@@ -246,6 +246,13 @@
         "withdrawn": "Már nincs rá szükség: az ügynök e lépés nélkül folytatta."
       },
       "sessionNotResumed": "A számítógépén futó kódoló ügynök nem tudta onnan folytatni, ahol abbahagyta, ezért a csevegés üzeneteiből dolgozott tovább.",
+      "stateLimitUntil": "Korlát elérve eddig: {time}",
+      "stateNeedsLogin": "Bejelentkezés szükséges",
+      "stateNotInstalled": "Nincs telepítve",
+      "stateOffline": "A számítógép offline",
+      "stateOrganizationOff": "A szervezete kikapcsolta",
+      "stateUnavailable": "Jelenleg nem érhető el",
+      "stateUnsupported": "Ez a verzió nem támogatott",
       "status": {
         "failed": "Sikertelen",
         "interrupted": "Leállítva",
@@ -346,6 +353,14 @@
       "needsYou": "Önre vár",
       "openHint": "Megnyitja a beszélgetést"
     },
+    "runOn": {
+      "checkFailed": "Nem sikerült ellenőrizni a számítógépét",
+      "chipLabel": "Futás helye: {place}",
+      "cloud": "Felhő",
+      "localPlace": "Az Ön számítógépe, {harness}",
+      "startedInCloud": "Ez az új csevegés a felhőben indult, mert a(z) {harness} nem érhető el a számítógépén ({state})",
+      "startedInCloudCheckFailed": "Ez az új csevegés a felhőben indult, mert nem sikerült ellenőrizni a számítógépét"
+    },
     "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",
     "search": "Csevegések keresése",
@@ -377,7 +392,6 @@
       "coworkPlaceholder": "Írja ide az üzenetét",
       "description": "Válassza ki, mit tehet az egyes személyek: olvashatják a csevegést, vagy együtt dolgozhatnak benne, és a saját nevükben küldhetnek üzenetet. A beállításait módosítani és továbbosztani csak Ön tudja.",
       "everyoneInMatter": "Mindenki ebben az ügyben",
-      "formerMember": "Korábbi tag",
       "leave": "Kilépés",
       "leaveDescription": "Ezt a csevegést többé nem látja, amíg újra meg nem osztják Önnel.",
       "leaveFailed": "Nem sikerült kilépni a csevegésből. Próbálja újra.",
@@ -468,6 +482,7 @@
       "compare_versions": "Verziók összehasonlítása",
       "configure_template_fields": "Sablonmezők beállítása",
       "connect_connector": "Csatlakozó csatlakoztatásának kérése",
+      "copy_documents_to_folder": "Eredeti fájlok másolása",
       "counterparty_check": "Szerződő fél ellenőrzése",
       "create-document": "Dokumentum előkészítése",
       "create_matter_document": "Dokumentum létrehozása",
@@ -577,7 +592,9 @@
     "uploadFailed": "A fájl feldolgozása sikertelen"
   },
   "common": {
-    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben."
+    "formerMember": "Korábbi tag",
+    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben.",
+    "save": "Mentés"
   },
   "devicePrivacy": {
     "appLock": "Zárolás biometriával vagy kóddal",
@@ -1154,7 +1171,6 @@
     "pdfFailed": "A PDF-et nem sikerült létrehozni. Próbálja újra.",
     "removePage": "{number}. oldal eltávolítása",
     "rotatePage": "{number}. oldal elforgatása",
-    "save": "Mentés",
     "saveTitle": "Mentés ügybe",
     "share": "Megosztás",
     "shareFailed": "A PDF-et nem sikerült megosztani. Próbálja újra.",
@@ -1319,6 +1335,21 @@
     "assignFailed": "A feladatot nem sikerült kiosztani. Próbálja újra.",
     "assignedTo": "Felelős",
     "cancel": "Mégse",
+    "comments": {
+      "add": "Megjegyzés hozzáadása…",
+      "cannotBeUndone": "Ez a művelet nem vonható vissza.",
+      "comment": "Megjegyzés",
+      "delete": "Megjegyzés törlése",
+      "deleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+      "deleteTitle": "Törli ezt a megjegyzést?",
+      "edit": "Megjegyzés szerkesztése",
+      "edited": "Szerkesztve",
+      "loadFailed": "A megjegyzések nem töltődtek be.",
+      "noPerson": "Nincs ilyen nevű személy",
+      "peopleFailed": "A személyek listája nem töltődött be.",
+      "saveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+      "title": "Megjegyzések"
+    },
     "delete": "Feladat törlése",
     "deleteMessage": "Biztosan törölni szeretné a következőt: „{name}”? Ez a művelet nem vonható vissza.",
     "deleteTitle": "Törli a feladatot?",
@@ -1406,7 +1437,6 @@
     "matterTitle": "Ügy",
     "newTimer": "Új időzítő",
     "retry": "Újra",
-    "save": "Mentés",
     "start": "Indítás",
     "startFailed": "Az időzítőt nem sikerült elindítani. Próbálja újra.",
     "startTimer": "Időzítő indítása",

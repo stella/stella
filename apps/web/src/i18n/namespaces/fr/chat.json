@@ -53,7 +53,8 @@
     "rewriting": "Reformulation du texte…"
   },
   "aiDisclosure": {
-    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi."
+    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi.",
+    "title": "Rédigé par l’IA"
   },
   "capabilityActions": {
     "aiMissing": "L’IA n’est pas configurée.",
@@ -1099,6 +1100,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",

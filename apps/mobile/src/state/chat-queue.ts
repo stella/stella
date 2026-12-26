@@ -8,6 +8,7 @@ import {
   type ChatSendQueuesInsteadCode,
   type QueuedMessageFilesOnRemove,
 } from "@stll/api-contract/chat-queue";
+import type { ChatRunPlace } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner";
 
 import type { Fetch } from "@/connection/http";
@@ -127,6 +128,7 @@ export const queueChatMessage = async ({
   commands,
   fetch,
   newMessageId,
+  shownPlace,
   source,
   ...said
 }: SaidMessage & {
@@ -134,6 +136,8 @@ export const queueChatMessage = async ({
   readonly fetch: QueueRequest["fetch"];
   /** The message's id, unless this is another try of an earlier one. */
   readonly newMessageId: string;
+  /** Where the thread showed that the message goes (`queuedShownPlace`). */
+  readonly shownPlace: ChatRunPlace | undefined;
   readonly source: QueueRequest["source"];
 }): Promise<Result<QueuedChatItem, RequestFailure>> => {
   const command = await sayMessage(said, { commands, newId: newMessageId });
@@ -144,7 +148,7 @@ export const queueChatMessage = async ({
   attempted();
   const queued = await enqueueChatMessage({
     fetch,
-    send: queuedChatSend({ ...said, messageId }),
+    send: queuedChatSend({ ...said, messageId, shownPlace }),
     source,
     threadId: said.threadId,
   });
@@ -270,14 +274,17 @@ export const holdChatQueue = async ({
   threadId,
 }: QueueRequest & { readonly hold: "pause" | "resume" }): Promise<
   Result<unknown, ApiError>
-> =>
-  await requestApi({
+> => {
+  const request = {
     fetch,
-    method: hold === "pause" ? "PUT" : "DELETE",
     path: `${queuePath(threadId)}/hold`,
     schema: doneSchema,
     source,
-  });
+  } as const;
+  return hold === "pause"
+    ? await requestApi({ ...request, method: "PUT" })
+    : await requestApi({ ...request, method: "DELETE" });
+};
 
 const textPartSchema = v.object({
   type: v.literal("text"),

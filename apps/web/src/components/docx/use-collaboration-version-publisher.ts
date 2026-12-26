@@ -17,11 +17,11 @@ import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
-import { publicationAttempt } from "./folio-publication-attempt";
 import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
-} from "./use-folio-collaboration-room";
+} from "./folio-collaboration-lifecycle";
+import { publicationAttempt } from "./folio-publication-attempt";
 
 type PendingCollaborationPublication = {
   collaboration: FolioCollaborationRoom["collaboration"];
@@ -110,7 +110,7 @@ type UseCollaborationVersionPublisherOptions = {
   entityId: string;
   hasSessionChangesRef: RefObject<boolean>;
   /** Runs once a published version is the document's current version. */
-  onPublished: () => void;
+  onPublished: (versionId: string) => void;
   workspaceId: string;
 };
 
@@ -290,7 +290,7 @@ export const useCollaborationVersionPublisher = ({
       notifyUserProblem("docx-collaboration", t("folio.syncing"));
       return false;
     }
-    onPublished();
+    onPublished(publishResult.value.data.versionId);
     return true;
   };
 

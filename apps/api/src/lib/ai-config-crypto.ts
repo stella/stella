@@ -259,6 +259,14 @@ export const decryptAIConfig = async (
   return Result.ok(normalizeOrgAIConfig(parsed.output));
 };
 
+/** Whether the stored configuration can be read, without handing it out. */
+export const isStoredAIConfigReadable = async (
+  organizationId: SafeId<"organization">,
+  ciphertext: Buffer | null,
+  iv: Buffer | null,
+): Promise<boolean> =>
+  (await decryptAIConfig(organizationId, ciphertext, iv)).isOk();
+
 /**
  * Reveal only a recognized provider prefix and the final four characters.
  * The length threshold applies to the secret after the prefix, so a short

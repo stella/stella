@@ -246,6 +246,13 @@
         "withdrawn": "Pole enam vaja: agent jätkas ilma selle sammuta."
       },
       "sessionNotResumed": "Teie arvutis töötav programmeerimisagent ei saanud pooleli jäänud kohast edasi minna, seega jätkas ta selle vestluse sõnumite põhjal.",
+      "stateLimitUntil": "Limiit täis kuni {time}",
+      "stateNeedsLogin": "Vaja sisse logida",
+      "stateNotInstalled": "Pole installitud",
+      "stateOffline": "Arvuti pole võrgus",
+      "stateOrganizationOff": "Teie organisatsioon on selle välja lülitanud",
+      "stateUnavailable": "Praegu pole saadaval",
+      "stateUnsupported": "Seda versiooni ei toetata",
       "status": {
         "failed": "Ebaõnnestus",
         "interrupted": "Peatatud",
@@ -346,6 +353,14 @@
       "needsYou": "Ootab teid",
       "openHint": "Avab vestluse"
     },
+    "runOn": {
+      "checkFailed": "Teie arvutit ei õnnestunud kontrollida",
+      "chipLabel": "Töötab: {place}",
+      "cloud": "Pilv",
+      "localPlace": "Teie arvuti, {harness}",
+      "startedInCloud": "See uus vestlus algas pilves, sest {harness} pole teie arvutis saadaval ({state})",
+      "startedInCloudCheckFailed": "See uus vestlus algas pilves, sest teie arvutit ei õnnestunud kontrollida"
+    },
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",
     "search": "Otsi vestlusi",
@@ -377,7 +392,6 @@
       "coworkPlaceholder": "Kirjutage siia sõnum",
       "description": "Valige, mida iga inimene teha saab: vestlust lugeda või selles kaasa töötada ja saata sõnumeid enda nimel. Selle seadeid muuta ja edasi jagada saate ainult teie.",
       "everyoneInMatter": "Kõik selles toimikus",
-      "formerMember": "Endine liige",
       "leave": "Lahku",
       "leaveDescription": "Te ei näe seda vestlust enam, kui seda teiega uuesti ei jagata.",
       "leaveFailed": "Vestlusest ei õnnestunud lahkuda. Proovi uuesti.",
@@ -468,6 +482,7 @@
       "compare_versions": "Versioonide võrdlemine",
       "configure_template_fields": "Seadista malli väljad",
       "connect_connector": "Konnektori ühendamise palve",
+      "copy_documents_to_folder": "Originaalfailide kopeerimine",
       "counterparty_check": "Vastaspoole kontrollimine",
       "create-document": "Dokumendi ettevalmistamine",
       "create_matter_document": "Dokumendi loomine",
@@ -577,7 +592,9 @@
     "uploadFailed": "Faili töötlemine ebaõnnestus"
   },
   "common": {
-    "previewTruncated": "Täistekst ei ole selles eelvaates saadaval."
+    "formerMember": "Endine liige",
+    "previewTruncated": "Täistekst ei ole selles eelvaates saadaval.",
+    "save": "Salvesta"
   },
   "devicePrivacy": {
     "appLock": "Lukusta biomeetria või pääsukoodiga",
@@ -1154,7 +1171,6 @@
     "pdfFailed": "PDF-i ei õnnestunud luua. Proovige uuesti.",
     "removePage": "Eemalda lehekülg {number}",
     "rotatePage": "Pööra lehekülge {number}",
-    "save": "Salvesta",
     "saveTitle": "Salvesta toimikusse",
     "share": "Jaga",
     "shareFailed": "PDF-i ei õnnestunud jagada. Proovige uuesti.",
@@ -1319,6 +1335,21 @@
     "assignFailed": "Ülesannet ei õnnestunud määrata. Proovige uuesti.",
     "assignedTo": "Määratud",
     "cancel": "Tühista",
+    "comments": {
+      "add": "Lisa kommentaar…",
+      "cannotBeUndone": "Seda toimingut ei saa tagasi võtta.",
+      "comment": "Kommenteeri",
+      "delete": "Kustuta kommentaar",
+      "deleteFailed": "Kommentaari ei kustutatud. Proovige uuesti.",
+      "deleteTitle": "Kas kustutada see kommentaar?",
+      "edit": "Muuda kommentaari",
+      "edited": "Muudetud",
+      "loadFailed": "Kommentaare ei laaditud.",
+      "noPerson": "Sellise nimega inimest ei ole",
+      "peopleFailed": "Inimeste loendit ei laaditud.",
+      "saveFailed": "Kommentaari ei salvestatud. Teie tekst on alles. Proovige uuesti.",
+      "title": "Kommentaarid"
+    },
     "delete": "Kustuta ülesanne",
     "deleteMessage": "Kas olete kindel, et soovite kustutada „{name}“? Seda toimingut ei saa tagasi võtta.",
     "deleteTitle": "Kas kustutada ülesanne?",
@@ -1406,7 +1437,6 @@
     "matterTitle": "Toimik",
     "newTimer": "Uus taimer",
     "retry": "Proovi uuesti",
-    "save": "Salvesta",
     "start": "Käivita",
     "startFailed": "Taimerit ei õnnestunud käivitada. Proovige uuesti.",
     "startTimer": "Käivita taimer",

@@ -246,6 +246,13 @@
         "withdrawn": "لم تعد مطلوبة: تابع الوكيل عمله دون هذه الخطوة."
       },
       "sessionNotResumed": "تعذّر على وكيل البرمجة على حاسوبك استئناف العمل من حيث توقف، لذا تابع اعتمادًا على رسائل هذه الدردشة.",
+      "stateLimitUntil": "تم بلوغ الحد حتى {time}",
+      "stateNeedsLogin": "يلزم تسجيل الدخول",
+      "stateNotInstalled": "غير مثبّت",
+      "stateOffline": "الحاسوب غير متصل",
+      "stateOrganizationOff": "أوقفته مؤسستك",
+      "stateUnavailable": "غير متاح حاليًا",
+      "stateUnsupported": "هذا الإصدار غير مدعوم",
       "status": {
         "failed": "فشل",
         "interrupted": "متوقف",
@@ -346,6 +353,14 @@
       "needsYou": "بانتظارك",
       "openHint": "يفتح المحادثة"
     },
+    "runOn": {
+      "checkFailed": "تعذّر التحقق من حاسوبك",
+      "chipLabel": "مكان التشغيل: {place}",
+      "cloud": "السحابة",
+      "localPlace": "حاسوبك، {harness}",
+      "startedInCloud": "بدأت هذه الدردشة الجديدة في السحابة لأن {harness} غير متاح على حاسوبك ({state})",
+      "startedInCloudCheckFailed": "بدأت هذه الدردشة الجديدة في السحابة لأنه تعذّر التحقق من حاسوبك"
+    },
     "runsLoadFailed": "تعذّر التحقق من المحادثات التي بانتظارك.",
     "scanDocument": "مسح مستند ضوئيًا",
     "search": "البحث في الدردشات",
@@ -377,7 +392,6 @@
       "coworkPlaceholder": "اكتب رسالتك هنا",
       "description": "اختر ما يمكن لكل شخص فعله: الاطلاع على الدردشة، أو التعاون فيها وإرسال رسائل باسمه. أنت وحدك من يمكنه تغيير إعداداتها أو مشاركتها مع آخرين.",
       "everyoneInMatter": "كل من في هذا الملف القانوني",
-      "formerMember": "عضو سابق",
       "leave": "مغادرة",
       "leaveDescription": "لن ترى هذه الدردشة بعد الآن ما لم تتم مشاركتها معك مرة أخرى.",
       "leaveFailed": "تعذّر مغادرة الدردشة. حاول مرة أخرى.",
@@ -468,6 +482,7 @@
       "compare_versions": "مقارنة الإصدارات",
       "configure_template_fields": "ضبط حقول القالب",
       "connect_connector": "طلب ربط موصل",
+      "copy_documents_to_folder": "نسخ الملفات الأصلية",
       "counterparty_check": "التحقق من الطرف المقابل",
       "create-document": "جارٍ تجهيز المستند",
       "create_matter_document": "جارٍ إنشاء المستند",
@@ -577,7 +592,9 @@
     "uploadFailed": "تعذّرت معالجة الملف"
   },
   "common": {
-    "previewTruncated": "النص الكامل غير متاح في هذه المعاينة."
+    "formerMember": "عضو سابق",
+    "previewTruncated": "النص الكامل غير متاح في هذه المعاينة.",
+    "save": "حفظ"
   },
   "devicePrivacy": {
     "appLock": "القفل بالقياسات الحيوية أو رمز المرور",
@@ -1154,7 +1171,6 @@
     "pdfFailed": "تعذّر إنشاء ملف PDF. حاول مرة أخرى.",
     "removePage": "إزالة الصفحة {number}",
     "rotatePage": "تدوير الصفحة {number}",
-    "save": "حفظ",
     "saveTitle": "حفظ في ملف قانوني",
     "share": "مشاركة",
     "shareFailed": "تعذّرت مشاركة ملف PDF. حاول مرة أخرى.",
@@ -1319,6 +1335,21 @@
     "assignFailed": "تعذّر إسناد المهمة. حاول مرة أخرى.",
     "assignedTo": "مُسندة إلى",
     "cancel": "إلغاء",
+    "comments": {
+      "add": "أضف تعليقًا…",
+      "cannotBeUndone": "لا يمكن التراجع عن هذا الإجراء.",
+      "comment": "تعليق",
+      "delete": "حذف التعليق",
+      "deleteFailed": "لم يتم حذف التعليق. حاول مرة أخرى.",
+      "deleteTitle": "حذف هذا التعليق؟",
+      "edit": "تعديل التعليق",
+      "edited": "مُعدَّل",
+      "loadFailed": "لم يتم تحميل التعليقات.",
+      "noPerson": "لا يوجد أحد بهذا الاسم",
+      "peopleFailed": "لم يتم تحميل قائمة الأشخاص.",
+      "saveFailed": "لم يتم حفظ التعليق. لا يزال نصك هنا. حاول مرة أخرى.",
+      "title": "التعليقات"
+    },
     "delete": "حذف المهمة",
     "deleteMessage": "هل أنت متأكد من رغبتك في حذف «{name}»؟ لا يمكن التراجع عن هذا الإجراء.",
     "deleteTitle": "حذف المهمة؟",
@@ -1406,7 +1437,6 @@
     "matterTitle": "الملف القانوني",
     "newTimer": "مؤقت جديد",
     "retry": "إعادة المحاولة",
-    "save": "حفظ",
     "start": "بدء",
     "startFailed": "تعذّر بدء المؤقت. حاول مرة أخرى.",
     "startTimer": "بدء مؤقت",

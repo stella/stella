@@ -116,6 +116,13 @@ test.each([
     ],
   },
   {
+    pathname: "/knowledge/company-formats/ares/99000008",
+    decisions: [
+      { type: "label", labelKey: "navigation.knowledge", to: "/knowledge" },
+      { type: "knowledge-detail", detail: "company" },
+    ],
+  },
+  {
     pathname: "/settings/organization/members",
     decisions: [
       ...ORGANIZATION_SETTINGS_BREADCRUMBS,

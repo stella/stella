@@ -558,6 +558,10 @@ export const AnnotationToolbar = ({
     spans: readonly SelectionAnchor[];
   }) => (
     <SelectionAIActions
+      askCapability="chat"
+      // The page's own explanation runs on stella; without one it is a turn
+      // in the document's chat.
+      explainCapability={onExplain === undefined ? "chat" : "cloudChat"}
       explainOptions={explainOptions}
       explainRefusal={explainRefusal?.(spans)}
       onAsk={() => {

@@ -423,7 +423,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger",
@@ -1062,7 +1061,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
@@ -1218,6 +1216,7 @@
       "GRADIENT_REFERENCE",
       "isDocumentMarkKind"
     ],
+    "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
       "useClockReading",
@@ -1974,8 +1973,12 @@
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
+      "SCROLL_BLOCK_FADE_CLASS",
       "SCROLL_EDGE_FADE_CLASS",
+      "fadeScrollBlock",
       "fadeScrollEdges",
+      "inTransition",
+      "writeScrollBlockFade",
       "writeScrollEdgeFade"
     ],
     "./scroll-to-top": ["ScrollToTop"],
@@ -2156,7 +2159,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
@@ -2744,6 +2746,7 @@
       "xs"
     ],
     "Toggle.variant": ["ghost", "muted", "outline"],
+    "ToggleGroup.appearance": ["strip", "tray"],
     "ToggleGroup.size": [
       "chip",
       "default",

@@ -179,6 +179,7 @@
       "azureModelNotEnabled": "Patikrinkite, ar modelio diegimas yra pasirinktame Azure ištekliuje ir regione ir ar šis raktas turi prieigą prie jo.",
       "baseUrl": "Bazinis URL",
       "bedrockModelNotEnabled": "Patikrinkite modelio prieinamumą pasirinktame AWS regione, prieigą prie modelio ir savo IAM teises. Įjunkite modelį arba pasirinkite prieinamą modelį ir bandykite dar kartą.",
+      "changedMeanwhile": "DI nustatymai per tą laiką pasikeitė. Patikrinkite juos ir išsaugokite dar kartą.",
       "chooseModelsSubtitle": "Kiekvienai rolei pasirinkite modelį. Kainos atnaujinamos dešinėje.",
       "chooseModelsTitle": "Pasirinkite modelius",
       "configure": "Konfigūruoti",

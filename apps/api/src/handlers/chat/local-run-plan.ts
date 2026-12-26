@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import {
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOWEST_APPROVAL_CEILING,
@@ -107,6 +108,30 @@ const refuse = (
   code: (typeof CHAT_LOCAL_RUN_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_REFUSAL],
   message: string,
 ) => Result.err(new HandlerError({ status, code, message }));
+
+/**
+ * Refuses an answer given again that would run on a computer: its agent starts
+ * from a message, and accepting such a turn drops the history the answer
+ * replaces. Asked before the answer is checked against its question, which a
+ * computer's turn would refuse as an answer that does not fit.
+ */
+export const refuseAnswerAgainOnComputer = ({
+  answersAgain,
+  runTarget,
+}: {
+  answersAgain: boolean;
+  runTarget: ChatRunTarget;
+}): Result<void, HandlerError<400>> =>
+  answersAgain && runTarget.kind === CHAT_RUN_TARGET_KIND.local
+    ? Result.err(
+        new HandlerError({
+          status: 400,
+          code: AI_FAILURE_CODES.local_runner_harness_unavailable,
+          message:
+            "A run on your computer cannot start from an answer given again.",
+        }),
+      )
+    : Result.ok(undefined);
 
 /**
  * Check that a turn bound for the member's computer may be asked for at all,

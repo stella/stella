@@ -942,6 +942,7 @@ describe("the runtime a surface shows now", () => {
     await replayFromTruncation({
       chat: shown,
       replay: async () => await Promise.resolve(),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: {
         messageId: again,
@@ -1315,6 +1316,11 @@ describe("endSharedChatThreadOnDevice", () => {
           ref,
           "m-1",
           "rw-1",
+        ),
+        fileDocuments: chatKeys.fileDocuments(
+          activeOrganizationId,
+          "user-1",
+          ref,
         ),
         shares: chatKeys.shares(activeOrganizationId, ref),
         recap: chatKeys.recap(activeOrganizationId, ref, "m-1"),

@@ -14,14 +14,15 @@ type LookupResponse = Awaited<
   ReturnType<(typeof api.contacts)["business-registries"]["get"]>
 >;
 
-type LookupData = Exclude<
+/** What a register answers a lookup with. */
+export type RegistryLookupData = Exclude<
   NonNullable<Extract<LookupResponse, { data: unknown }>["data"]>,
   Response
 >;
 
 /** A single normalized lookup hit (canonical-ID lookup, not name search). */
 export type RegistryHit = NonNullable<
-  Extract<LookupData, { type: "lookup" }>["hit"]
+  Extract<RegistryLookupData, { type: "lookup" }>["hit"]
 >;
 
 /** Canonical company attributes we can drop into a template field. */

@@ -11,7 +11,7 @@ type OpenTemplateState = "loading" | "error" | "ready";
  * edits with it.
  */
 export const useOpenTemplate = (organizationId: string, templateId: string) => {
-  const { data, isLoading, isFetching, isStale, isError, error } =
+  const { data, isLoading, isFetching, isStale, isError, error, refetch } =
     memberKnowledgeSource.useTemplateDetail(organizationId, templateId);
   const detail =
     data && !(data instanceof Response) && "download" in data ? data : null;
@@ -30,5 +30,5 @@ export const useOpenTemplate = (organizationId: string, templateId: string) => {
     return isLoading || isFetching ? "loading" : "error";
   };
 
-  return { detail, error, state: resolveState() };
+  return { detail, error, refetch, state: resolveState() };
 };

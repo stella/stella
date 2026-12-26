@@ -17,6 +17,7 @@ import {
   SIDECAR_PROTOCOL,
   SIDECAR_REJECTIONS,
   SIDECAR_RESTORE_OUTCOMES,
+  SIDECAR_STAGED_FILE_PREFIX,
   sidecarHostMessageSchema,
   sidecarMessageSchema,
 } from "./protocol";
@@ -43,6 +44,7 @@ describe("sidecar protocol fixtures", () => {
       restoreOutcomes: [...SIDECAR_RESTORE_OUTCOMES],
       diffOutcomes: [...SIDECAR_DIFF_OUTCOMES],
       checkpointStoreSuffix: SIDECAR_CHECKPOINT_STORE_SUFFIX,
+      stagedFilePrefix: SIDECAR_STAGED_FILE_PREFIX,
     });
   });
 
