@@ -30,6 +30,7 @@ const { ActionRow } = await import("@stll/ui/action-row");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { documentOfParts } =
   await import("@/components/comments/comment-document.logic");
+const { StickToBottomContext } = await import("@/hooks/use-stick-to-bottom");
 const {
   EarlierVersionComments,
   MessageCommentButton,
@@ -92,11 +93,26 @@ type Shown = {
   sought?: string;
   hasOlder?: boolean;
   loadOlder?: () => void;
+  holdAt?: (element: HTMLElement) => void;
+};
+
+const TRANSCRIPT = {
+  contentRef: () => {},
+  isAtBottom: true,
+  isScrollable: true,
+  scrollElementRef: { current: null },
+  scrollRef: () => {},
+  scrollToBottom: () => {},
 };
 
 const show = (
   answer: Answer,
-  { sought, hasOlder = false, loadOlder = () => {} }: Shown = {},
+  {
+    sought,
+    hasOlder = false,
+    holdAt = () => {},
+    loadOlder = () => {},
+  }: Shown = {},
 ) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -135,28 +151,30 @@ const show = (
               wordEditShortcut: null,
             }}
           >
-            <ThreadCommentsProvider
-              loaded={{
-                messageIds: [QUESTION, ANSWER],
-                hasOlder,
-                isLoadingOlder: false,
-                loadOlder,
-                loadOlderFailed: false,
-              }}
-              sought={sought}
-              stored
-              threadId={THREAD}
-            >
-              <div data-testid="question">
-                <EarlierVersionComments afterMessageId={QUESTION} />
-              </div>
-              <div data-testid="answer">
-                <ActionRow density="default">
-                  <MessageCommentButton messageId={ANSWER} />
-                </ActionRow>
-                <MessageComments messageId={ANSWER} />
-              </div>
-            </ThreadCommentsProvider>
+            <StickToBottomContext value={{ ...TRANSCRIPT, holdAt }}>
+              <ThreadCommentsProvider
+                loaded={{
+                  messageIds: [QUESTION, ANSWER],
+                  hasOlder,
+                  isLoadingOlder: false,
+                  loadOlder,
+                  loadOlderFailed: false,
+                }}
+                sought={sought}
+                stored
+                threadId={THREAD}
+              >
+                <div data-testid="question">
+                  <EarlierVersionComments afterMessageId={QUESTION} />
+                </div>
+                <div data-testid="answer">
+                  <ActionRow density="default">
+                    <MessageCommentButton messageId={ANSWER} />
+                  </ActionRow>
+                  <MessageComments messageId={ANSWER} />
+                </div>
+              </ThreadCommentsProvider>
+            </StickToBottomContext>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -353,4 +371,16 @@ test("where the cut is not in the chat, comments on a replaced answer stand at i
     document.querySelector("[data-chat-comment-sought]")?.textContent,
   ).toContain("Eva Nova");
   expect(asked).toBe(1);
+});
+
+test("a comment a link opens the chat at holds the view, so the transcript's end does not take it back", async () => {
+  const held: (string | null)[] = [];
+  show(chatServer([stored]).answer, {
+    sought: stored.id,
+    holdAt: (element) => {
+      held.push(element.textContent);
+    },
+  });
+  await waitFor(() => expect(held).toHaveLength(1));
+  expect(held.at(0)).toContain("Eva Nova");
 });

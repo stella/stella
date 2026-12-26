@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   attachFollowState,
   decideContentResize,
+  followAfterHold,
   followAfterScroll,
   followAfterScrollToBottomRequest,
   followAfterWheel,
@@ -98,6 +99,17 @@ class TranscriptViewport {
       Math.min(this.maxScrollTop, this.scrollTop + SMOOTH_SCROLL_STEP_PX),
     );
     this.smoothScrollInFlight = this.scrollTop < this.maxScrollTop;
+  }
+
+  /** A link opens the transcript at `scrollTop`; the scroll's own event then
+   *  finds the offset it already read. */
+  hold(scrollTop: number): void {
+    this.smoothScrollInFlight = false;
+    this.scrollTop = Math.min(Math.max(0, scrollTop), this.maxScrollTop);
+    this.apply(followAfterHold(this.metrics));
+    this.apply(
+      followAfterScroll(this.follow, this.metrics, () => this.selecting),
+    );
   }
 
   /** The thread switches: the provider stays, a new viewport mounts. */
@@ -311,6 +323,35 @@ describe("re-arming", () => {
   );
 });
 
+describe("a place a link opened the transcript at", () => {
+  test.each([1200, 4000 - 600])(
+    "stays in view while content grows, from offset %d",
+    (scrollTop) => {
+      const viewport = followingTranscript();
+      viewport.hold(scrollTop);
+      // Following is paused, and the button resumes it.
+      expect(viewport.buttonVisible).toBe(true);
+
+      viewport.resizeContent(300);
+      viewport.resizeContent(900);
+
+      expect(viewport.scrollTop).toBe(scrollTop);
+      expect(viewport.buttonVisible).toBe(true);
+    },
+  );
+
+  test("gives way once the reader returns to the end", () => {
+    const viewport = followingTranscript();
+    viewport.hold(1200);
+
+    viewport.drag(10_000);
+    viewport.resizeContent(200);
+
+    expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+});
+
 describe("a new viewport after a thread switch", () => {
   test("starts pinned and measures scrolls from its own offset, not the previous one", () => {
     const viewport = followingTranscript();
@@ -332,6 +373,7 @@ describe("a new viewport after a thread switch", () => {
 type ViewportEvent =
   | { readonly kind: "drag" | "wheel"; readonly deltaY: number }
   | { readonly kind: "content" | "viewport"; readonly deltaHeight: number }
+  | { readonly kind: "hold"; readonly scrollTop: number }
   | { readonly kind: "select"; readonly on: boolean }
   | { readonly kind: "press" | "step" };
 
@@ -347,6 +389,10 @@ const viewportEvent: fc.Arbitrary<ViewportEvent> = fc.oneof(
   fc.record({
     deltaHeight: fc.integer({ max: 200, min: -200 }),
     kind: fc.constant("viewport" as const),
+  }),
+  fc.record({
+    kind: fc.constant("hold" as const),
+    scrollTop: fc.integer({ max: 6000, min: 0 }),
   }),
   fc.record({ kind: fc.constant("select" as const), on: fc.boolean() }),
   fc.record({ kind: fc.constantFrom("press" as const, "step" as const) }),
@@ -364,7 +410,8 @@ describe("random reading sessions", () => {
           const viewport = new TranscriptViewport(contentHeight, clientHeight);
           // Reference: the reader pauses following by scrolling up (not
           // while selecting) or wheeling up over scrollable content, and
-          // resumes it by landing at the bottom or pressing the button.
+          // resumes it by landing at the bottom or pressing the button. A
+          // link that opens the transcript at a place pauses it too.
           let paused = false;
           const landedAtBottom = () =>
             viewport.maxScrollTop - viewport.scrollTop <=
@@ -385,6 +432,11 @@ describe("random reading sessions", () => {
                 }
                 break;
               }
+              case "hold":
+                viewport.hold(event.scrollTop);
+                paused = true;
+                expect(viewport.isAtBottom).toBe(false);
+                continue;
               case "content": {
                 viewport.resizeContent(event.deltaHeight);
                 const clampedTo = Math.min(before, viewport.maxScrollTop);

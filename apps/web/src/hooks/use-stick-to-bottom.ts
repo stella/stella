@@ -3,12 +3,13 @@ import type { RefCallback, RefObject } from "react";
 
 import { panic } from "better-result";
 
-import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import {
   attachFollowState,
   decideContentResize,
+  followAfterHold,
   followAfterScroll,
   followAfterScrollToBottomRequest,
   followAfterWheel,
@@ -27,6 +28,9 @@ type StickToBottomContextValue = {
   contentRef: RefCallback<HTMLDivElement>;
   isAtBottom: boolean;
   isScrollable: boolean;
+  /** Moves the view to `element` at once and holds it there: a link opened
+   *  the transcript at it, so its end no longer has a claim on the view. */
+  holdAt: (element: HTMLElement) => void;
   scrollToBottom: () => void;
 };
 
@@ -121,6 +125,8 @@ export const useStickToBottom = () => {
   /** Escape state of the attached element; the transitions live in
    *  `use-stick-to-bottom.logic.ts`. */
   const followState = useRef<FollowState>(attachFollowState(0));
+  /** The element that state is of; a hold may come before its listeners. */
+  const followed = useRef<HTMLDivElement | null>(null);
 
   const setIsAtBottom = (value: boolean) => {
     const element = scrollElementRef.current;
@@ -141,6 +147,23 @@ export const useStickToBottom = () => {
     setIsAtBottom(true);
   };
 
+  const applyTransition = useLatestCallback((transition: FollowTransition) => {
+    followState.current = transition.state;
+    if (transition.isAtBottom !== undefined) {
+      setIsAtBottom(transition.isAtBottom);
+    }
+  });
+
+  const holdAt = useLatestCallback((element: HTMLElement) => {
+    element.scrollIntoView({ behavior: "instant", block: "center" });
+    const el = scrollElementRef.current;
+    if (el === null) {
+      return;
+    }
+    followed.current = el;
+    applyTransition(followAfterHold(el));
+  });
+
   useLayoutSyncEffect(() => {
     const el = scrollElement;
     if (!el) {
@@ -148,14 +171,10 @@ export const useStickToBottom = () => {
     }
     // A freshly attached viewport starts pinned, wherever the previous
     // thread's scroll offset happened to be.
-    followState.current = attachFollowState(el.scrollTop);
-
-    const applyTransition = (transition: FollowTransition) => {
-      followState.current = transition.state;
-      if (transition.isAtBottom !== undefined) {
-        setIsAtBottom(transition.isAtBottom);
-      }
-    };
+    if (followed.current !== el) {
+      followed.current = el;
+      followState.current = attachFollowState(el.scrollTop);
+    }
 
     const onScroll = () => {
       applyTransition(
@@ -175,7 +194,7 @@ export const useStickToBottom = () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
     };
-  }, [scrollElement]);
+  }, [applyTransition, scrollElement]);
 
   useLayoutSyncEffect(() => {
     if (!content) {
@@ -225,6 +244,7 @@ export const useStickToBottom = () => {
     contentRef: setContent,
     isAtBottom,
     isScrollable,
+    holdAt,
     scrollToBottom,
   };
 };

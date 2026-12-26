@@ -14,7 +14,11 @@ import type {
   ThreadCommentPlaces,
 } from "@stll/api-contract/comments";
 import { ActionRowButton } from "@stll/ui/action-row";
-import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { MessageSquareIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -32,7 +36,7 @@ import {
 } from "@/features/chat/comments/thread-comments-queries";
 import type { ThreadComment } from "@/features/chat/comments/thread-comments-queries";
 import { usePermissions } from "@/hooks/use-permissions";
-import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
+import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -79,7 +83,8 @@ export const ThreadCommentsProvider = ({
   threadId,
 }: ThreadCommentsProviderProps) => {
   const t = useTranslations();
-  const canComment = usePermissions({ comment: ["create"] }) && stored;
+  const canComment =
+    usePermissions({ chat: ["create"], comment: ["create"] }) && stored;
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const [openOn, setOpenOn] = useKeyedState<string | null>(threadId, null);
   const view: QueryView<ThreadComment[], unknown> = queryView(
@@ -330,11 +335,19 @@ const SoughtComment = ({
   sought: boolean;
 }) => {
   const place = useRef<HTMLLIElement>(null);
+  const transcript = useMaybeStickToBottomContext();
+  const show = useLatestCallback((element: HTMLElement) => {
+    if (transcript === null) {
+      element.scrollIntoView({ block: "center" });
+    } else {
+      transcript.holdAt(element);
+    }
+  });
   useExternalSyncEffect(() => {
     if (sought && place.current !== null) {
-      revealTranscriptElement(place.current);
+      show(place.current);
     }
-  }, [sought]);
+  }, [show, sought]);
   return (
     <li
       className={cn(sought && "bg-accent")}
