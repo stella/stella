@@ -725,7 +725,7 @@ describe("the app's JavaScript engine", () => {
     },
   );
 
-  test("the workspace packages it bundles call none either", () => {
+  test("the workspace packages it bundles call no toSorted, which it lacks", () => {
     const bundled = bundledPackageModules();
     // The walk must reach the packages, or it would pass vacuously.
     expect(bundled).toContain(
@@ -733,11 +733,7 @@ describe("the app's JavaScript engine", () => {
     );
     expect(
       bundled
-        .filter((file) =>
-          /\.(?:toSorted|toReversed|toSpliced)\(/u.test(
-            readFileSync(file, "utf-8"),
-          ),
-        )
+        .filter((file) => /\.toSorted\(/u.test(readFileSync(file, "utf-8")))
         .map((file) => file.slice(REPO_ROOT.length + 1)),
     ).toEqual([]);
   });

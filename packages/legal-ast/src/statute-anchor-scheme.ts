@@ -327,7 +327,7 @@ export const statuteSectionDesignator = (
     book === undefined ? "" : `${book}${separators.bookSeparator}`,
     String(section),
     ...(separators.suffixAfterSuperscript === true
-      ? [...inserted].reverse()
+      ? inserted.toReversed()
       : inserted),
   ].join("");
 };
@@ -351,7 +351,7 @@ export const readStatuteSectionDesignator = (
     String.raw`(?:${regExpEscape(superscriptSeparator)}(?<superscript>\d{1,3}))?`,
   ];
   const pattern = new RegExp(
-    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)${(suffixAfterSuperscript === true ? [...inserted].reverse() : inserted).join("")}$`,
+    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)${(suffixAfterSuperscript === true ? inserted.toReversed() : inserted).join("")}$`,
     "u",
   );
   const groups = pattern.exec(value)?.groups;
