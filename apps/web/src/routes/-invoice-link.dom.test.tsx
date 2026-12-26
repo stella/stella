@@ -125,7 +125,7 @@ const PAYMENT = {
     { label: "Payment reference", value: "202618" },
   ],
   qrSvg: "<svg>120</svg>",
-};
+} satisfies NonNullable<Summary["payment"]>;
 
 const statedFacts = (host: HTMLElement) =>
   Array.from(host.querySelectorAll('[role="term"]'), (term) => [
