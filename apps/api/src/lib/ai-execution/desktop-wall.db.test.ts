@@ -16,6 +16,7 @@ import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kind
 import {
   CHAT_LOCAL_RUN_REFUSAL,
   MEMBER_ACCESS_LOST_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
 } from "@stll/api-contract/refusal-constants";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -3033,7 +3034,7 @@ describe("a power of attorney the member uploaded, within the request's time", (
     );
     expect(settled).toMatchObject({
       status: "rejected",
-      reason: { code: "service_unavailable" },
+      reason: { code: REQUEST_OUT_OF_TIME_CODE },
     });
     expect(upload).toEqual(AVAILABLE);
     await setPolicy("preferred");
