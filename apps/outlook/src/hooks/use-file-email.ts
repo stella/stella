@@ -23,6 +23,7 @@ import {
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 type FiledMessage = {
+  readonly attachedFiles: MessageFile["attachedFiles"];
   readonly result: FiledEmail;
   readonly skippedAttachments: MessageFile["skippedAttachments"];
   readonly source: MessageFile["source"];
@@ -54,7 +55,7 @@ export type FileEmailMessages = {
 };
 
 type SaveArgs = {
-  isCurrent: (itemInstanceKey: string) => boolean;
+  isCurrent: (snapshot: MailSnapshot) => boolean;
   loadLatest: () => Promise<MailSnapshot>;
   snapshot: MailSnapshot;
   workspace: WorkspaceSummary;
@@ -140,6 +141,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
   }: SaveArgs) => {
     const retry = state.type === "error" ? state.retry : null;
     let filedMessage: Omit<FiledMessage, "result"> = retry ?? {
+      attachedFiles: 0,
       skippedAttachments: [],
       source: "mailbox",
       workspace,
@@ -155,7 +157,8 @@ export const useFileEmail = (messages: FileEmailMessages) => {
         const latest = await loadLatest();
         const stillSelected = () =>
           latest.itemInstanceKey === snapshot.itemInstanceKey &&
-          isCurrent(latest.itemInstanceKey);
+          isCurrent(snapshot) &&
+          isCurrent(latest);
         if (!stillSelected()) {
           throw new OutlookError({ message: messages.itemChanged });
         }
@@ -164,6 +167,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
           throw new OutlookError({ message: messages.itemChanged });
         }
         filedMessage = {
+          attachedFiles: message.attachedFiles,
           skippedAttachments: message.skippedAttachments,
           source: message.source,
           workspace,
@@ -182,6 +186,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
         retry:
           error instanceof FinalizePendingError
             ? {
+                attachedFiles: filedMessage.attachedFiles,
                 pending: error.pending,
                 skippedAttachments: filedMessage.skippedAttachments,
                 source: filedMessage.source,
@@ -193,6 +198,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
       return;
     }
     setState({
+      attachedFiles: filedMessage.attachedFiles,
       result: filed.value,
       skippedAttachments: filedMessage.skippedAttachments,
       source: filedMessage.source,

@@ -118,6 +118,42 @@ describe("extractPotentialDates", () => {
     expect(result.filter((m) => m === "Monday")).toHaveLength(1);
   });
 
+  test("keeps every part a date names, in the order of the text", () => {
+    const datesIn = (bodyText: string) =>
+      extractPotentialDates(snapshot({ bodyText }));
+    for (const date of [
+      "8 January",
+      "8 January 2027",
+      "8th of January",
+      "January 8",
+      "January 8, 2027",
+      "Friday, 8 January 2027",
+      "Friday, January 8",
+      "8-10 January",
+      "8 and 9 January",
+      "8 Jan 2027",
+      "January 2027",
+      "8 May",
+      "2027-01-08",
+      "08/01/2027",
+    ]) {
+      expect(datesIn(`Comments follow by ${date}.`)).toEqual([date]);
+    }
+    expect(datesIn("On 12/03, then Monday, then 8 January.")).toEqual([
+      "12/03",
+      "Monday",
+      "8 January",
+    ]);
+  });
+
+  test("does not read the verb may as a month", () => {
+    expect(
+      extractPotentialDates(
+        snapshot({ bodyText: "Clause 8 may apply. You may sign." }),
+      ),
+    ).toEqual([]);
+  });
+
   test("caps at eight signals", () => {
     const body =
       "Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April";

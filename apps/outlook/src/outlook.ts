@@ -190,6 +190,38 @@ export const subscribeComposeFieldChanges = (
   };
 };
 
+/** The id Outlook gives the selected message; a new draft has none. */
+export const selectedItemId = (): string | null =>
+  getCurrentOfficeItem()?.itemId ?? null;
+
+/** Whether two ids name different things; an id Outlook has not given yet
+ *  settles nothing. */
+const idsDiffer = (
+  selected: string | null | undefined,
+  shown: string | null,
+): boolean => !!selected && shown !== null && selected !== shown;
+
+/**
+ * Whether Outlook still has the message of `snapshot` selected. A pinned pane
+ * hears of a switch only through `ItemChanged`, which arrives after the
+ * mailbox already points at the next message. Two new drafts carry no ids, so
+ * only the event tells them apart. With nothing selected there is no other
+ * message to act on by mistake.
+ */
+export const isSelectedMessage = (
+  snapshot: Pick<MailSnapshot, "conversationId" | "itemId" | "mode">,
+): boolean => {
+  const item = getCurrentOfficeItem();
+  if (!item) {
+    return true;
+  }
+  return (
+    getMode(item) === snapshot.mode &&
+    !idsDiffer(item.itemId, snapshot.itemId) &&
+    !idsDiffer(item.conversationId, snapshot.conversationId)
+  );
+};
+
 export const loadMailSnapshot = async (
   itemInstanceKey: string,
 ): Promise<MailSnapshot> => {

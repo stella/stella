@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { subscribeComposeFieldChanges } from "@/outlook";
+import { isSelectedMessage, subscribeComposeFieldChanges } from "@/outlook";
 
 type FakeItemOptions = {
   mode: "compose" | "read";
@@ -81,5 +81,54 @@ describe("subscribeComposeFieldChanges", () => {
     });
     subscribeComposeFieldChanges(() => undefined);
     expect(handlers.size).toBe(0);
+  });
+});
+
+describe("isSelectedMessage", () => {
+  const select = (item: Record<string, unknown> | null) => {
+    Reflect.set(globalThis, "Office", {
+      context: { mailbox: { item } },
+      onReady: async () => await Promise.resolve(),
+    });
+  };
+  const shown = {
+    conversationId: "conversation-1",
+    itemId: "item-1",
+    mode: "read",
+  } as const;
+
+  test("tells the message shown from the one Outlook moved to", () => {
+    select({ conversationId: "conversation-1", itemId: "item-1", subject: "" });
+    expect(isSelectedMessage(shown)).toBe(true);
+    // Another message of the same conversation.
+    select({ conversationId: "conversation-1", itemId: "item-2", subject: "" });
+    expect(isSelectedMessage(shown)).toBe(false);
+  });
+
+  test("tells a message from a reply being written to it", () => {
+    select({
+      conversationId: "conversation-1",
+      subject: { getAsync: () => undefined },
+    });
+    expect(isSelectedMessage(shown)).toBe(false);
+  });
+
+  test("keeps a draft that Outlook has just given its conversation", () => {
+    select({
+      conversationId: "conversation-1",
+      subject: { getAsync: () => undefined },
+    });
+    expect(
+      isSelectedMessage({
+        conversationId: null,
+        itemId: null,
+        mode: "compose",
+      }),
+    ).toBe(true);
+  });
+
+  test("has no other message to mistake it for with nothing selected", () => {
+    select(null);
+    expect(isSelectedMessage(shown)).toBe(true);
   });
 });

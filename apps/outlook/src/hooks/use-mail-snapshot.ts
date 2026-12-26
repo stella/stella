@@ -6,6 +6,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { OutlookError } from "@/lib/outlook-error";
 import {
+  isSelectedMessage,
   loadMailSnapshot,
   subscribeComposeFieldChanges,
   subscribeMailboxItemChanges,
@@ -18,7 +19,8 @@ type MailSnapshotState =
   | { message: string; type: "error" };
 
 type UseMailSnapshot = {
-  isCurrent: (itemInstanceKey: string) => boolean;
+  /** Whether the pane's email is the one Outlook has selected right now. */
+  isCurrent: (snapshot: MailSnapshot) => boolean;
   loadLatest: () => Promise<MailSnapshot>;
   refresh: () => void;
   state: MailSnapshotState;
@@ -97,8 +99,10 @@ export const useMailSnapshot = ({
   }, [load]);
 
   return {
-    isCurrent: (itemInstanceKey) =>
-      itemInstanceKey === `item-${String(itemInstanceSequence.current)}`,
+    isCurrent: (snapshot) =>
+      snapshot.itemInstanceKey ===
+        `item-${String(itemInstanceSequence.current)}` &&
+      isSelectedMessage(snapshot),
     loadLatest: async () => {
       const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
       const sequence = ++loadSequence.current;

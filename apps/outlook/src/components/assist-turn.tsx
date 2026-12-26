@@ -60,11 +60,13 @@ const paragraphs = (text: string): { offset: number; text: string }[] =>
 
 /** One thing the assistant was asked, and what came back. */
 export const AssistTurnView = ({
+  confirmSelected,
   onRetry,
   snapshot,
   t,
   turn,
 }: {
+  confirmSelected: () => boolean;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -82,17 +84,25 @@ export const AssistTurnView = ({
         <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <span className="line-clamp-2 text-pretty">{turn.prompt}</span>
       </Heading>
-      <TurnBody onRetry={onRetry} snapshot={snapshot} t={t} turn={turn} />
+      <TurnBody
+        confirmSelected={confirmSelected}
+        onRetry={onRetry}
+        snapshot={snapshot}
+        t={t}
+        turn={turn}
+      />
     </article>
   );
 };
 
 const TurnBody = ({
+  confirmSelected,
   onRetry,
   snapshot,
   t,
   turn,
 }: {
+  confirmSelected: () => boolean;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -125,6 +135,7 @@ const TurnBody = ({
   if (turn.kind === "draft") {
     return (
       <DraftBody
+        confirmSelected={confirmSelected}
         draft={state.text}
         ranOn={state.ranOn}
         snapshot={snapshot}
@@ -230,11 +241,13 @@ type Placement =
   | { draft: string; message: string; type: "error" };
 
 const DraftBody = ({
+  confirmSelected,
   draft: initialDraft,
   ranOn,
   snapshot,
   t,
 }: {
+  confirmSelected: () => boolean;
   draft: string;
   ranOn: AIRanOn;
   snapshot: MailSnapshot;
@@ -263,7 +276,7 @@ const DraftBody = ({
   const disabledReason = placementDisabledReason();
 
   const place = () => {
-    if (placing || alreadyInBody) {
+    if (placing || alreadyInBody || !confirmSelected()) {
       return;
     }
     setPlacement({ draft, type: "placing" });

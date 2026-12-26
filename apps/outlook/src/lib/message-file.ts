@@ -26,6 +26,8 @@ const messageFileUnsupportedError = (
 const ATTACHMENT_DOWNLOAD_CONCURRENCY = 4;
 
 export type MessageFile = {
+  /** Files attached to the message; an inline image is part of its text. */
+  readonly attachedFiles: number;
   readonly file: File;
   /** Attachments a rebuilt message could not include, by reason. */
   readonly skippedAttachments: readonly string[];
@@ -54,10 +56,14 @@ export const readMessageFile = async (
   if (snapshot.fileSupport.status === "unavailable") {
     throw messageFileUnsupportedError(snapshot.fileSupport.reason);
   }
+  const attachedFiles = listedAttachments(snapshot).filter(
+    (attachment) => !attachment.isInline,
+  ).length;
   const name = emlFileName(snapshot.subject);
   const mime = await dependencies.readMime();
   if (mime !== null) {
     return {
+      attachedFiles,
       file: new File([mime], name, { type: EML_MIME_TYPE }),
       skippedAttachments: [],
       source: "mailbox",
@@ -69,6 +75,7 @@ export const readMessageFile = async (
     operation: dependencies.downloadAttachment,
   });
   return {
+    attachedFiles,
     file: await buildEmlFile({ attachments, snapshot }),
     skippedAttachments: attachments.flatMap((attachment) =>
       attachment.type === "skipped" ? [attachment.reason] : [],

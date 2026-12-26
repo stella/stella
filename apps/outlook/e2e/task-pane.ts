@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import path from "node:path";
 
 /**
@@ -18,12 +18,53 @@ type TaskPaneOptions = {
    *  device lets it remember nothing. */
   start: "first" | "later" | "no-memory";
   width: number;
+  /** Signed in with mail to work on; signed out without it. */
+  session?: Session;
 };
 
-/** Opens the pane signed out, as a person who just added stella sees it. */
+export type SampleMessage = { body: string; id: string; subject: string };
+
+type Session = {
+  /** Answers a call to stella's API, sign-in apart. */
+  answer: (route: Route, pathname: string) => Promise<void>;
+  /** The mailbox, its first message selected. */
+  messages: SampleMessage[];
+};
+
+const CORS = {
+  "access-control-allow-headers": "*",
+  "access-control-allow-methods": "*",
+  "access-control-allow-origin": "*",
+};
+
+/** An answer of stella's API, readable from the pane's origin. */
+export const answerJson = async (route: Route, json: unknown, status = 200) => {
+  await route.fulfill({ headers: CORS, json, status });
+};
+
+/** Outlook moves to another message. `unheard`: the pane has not been told
+ *  yet, as in the moment before Outlook's event reaches it. */
+export const selectMessage = async (
+  page: Page,
+  id: string,
+  event: "heard" | "unheard",
+) => {
+  await page.evaluate((selected) => {
+    document.documentElement.dataset["selected"] = selected;
+    window.dispatchEvent(new Event("test:select-message"));
+  }, id);
+  if (event === "heard") {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("test:item-changed"));
+    });
+  }
+};
+
+/** Opens the pane: signed out, as a person who just added stella sees it, or
+ *  in a `session`. */
 export const openTaskPane = async (
   page: Page,
-  { dialogs, start, width }: TaskPaneOptions,
+  { dialogs, session, start, width }: TaskPaneOptions,
 ) => {
   await page.setViewportSize({ height: 720, width });
   await page.route("**/*", async (route) => {
@@ -53,10 +94,43 @@ export const openTaskPane = async (
       await route.fulfill({ json: { client_id: "sample-client" } });
       return;
     }
+    if (origin === API_ORIGIN && session !== undefined) {
+      if (route.request().method() === "OPTIONS") {
+        await route.fulfill({ headers: CORS, status: 204 });
+        return;
+      }
+      if (pathname === "/token") {
+        await answerJson(route, {
+          access_token: "sample-access",
+          expires_in: 3600,
+          token_type: "Bearer",
+        });
+        return;
+      }
+      await session.answer(route, pathname);
+      return;
+    }
     // Office's own script among them: `installOffice` stands in for it.
     await route.fulfill({ body: "", contentType: "text/javascript" });
   });
-  await page.addInitScript(installOffice, dialogs === "supported");
+  await page.addInitScript(installOffice, {
+    dialogsSupported: dialogs === "supported",
+    messages: session?.messages ?? [],
+  });
+  if (session !== undefined) {
+    await page.addInitScript((api) => {
+      localStorage.setItem(
+        "stella.outlook.grant.v1",
+        JSON.stringify({
+          clientId: "sample-client",
+          issuer: api,
+          refreshToken: "sample-refresh",
+          resource: `${api}/v1`,
+          tokenEndpoint: `${api}/token`,
+        }),
+      );
+    }, API_ORIGIN);
+  }
   if (start === "later") {
     await page.addInitScript(() => {
       localStorage.setItem("stella.outlook.started.v1", "1");
@@ -74,9 +148,11 @@ export const openTaskPane = async (
   await page.goto(`${PANE_ORIGIN}/taskpane.html`);
 };
 
-/** The part of Office the signed-out pane calls. The person closes the
- *  sign-in window as soon as it opens, which Office reports as 12006. */
-const installOffice = (dialogsSupported: boolean) => {
+type OfficeOptions = { dialogsSupported: boolean; messages: SampleMessage[] };
+
+/** The part of Office the pane calls. The person closes the sign-in window as
+ *  soon as it opens, which Office reports as 12006. */
+const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
   const DIALOG_CLOSED = 12_006;
   type Callback = (result: { status: string; value: unknown }) => void;
   const noop = () => undefined;
@@ -93,6 +169,50 @@ const installOffice = (dialogsSupported: boolean) => {
     },
     close: noop,
   };
+  const read = (value: unknown, callback: Callback) => {
+    setTimeout(() => {
+      callback({ status: "succeeded", value });
+    }, 0);
+  };
+  const readItem = ({ body, id, subject }: SampleMessage) => ({
+    attachments: [],
+    body: {
+      getAsync: (_type: string, callback: Callback) => read(body, callback),
+    },
+    cc: [],
+    // Kept on the page, where a test reads what the reply form was given.
+    displayReplyForm: () => {
+      document.documentElement.dataset["repliedTo"] = id;
+    },
+    from: {
+      displayName: "Tomas Berg",
+      emailAddress: "tomas.berg@northstar.example",
+    },
+    getAsFileAsync: (callback: Callback) =>
+      read(btoa(`Subject: ${subject}\r\n\r\n${body}`), callback),
+    itemId: id,
+    subject,
+    to: [],
+  });
+  const [first] = messages;
+  let itemChanged: () => void = noop;
+  const mailbox = {
+    addHandlerAsync: (_type: string, handler: () => void) => {
+      itemChanged = handler;
+    },
+    item: first === undefined ? null : readItem(first),
+    removeHandlerAsync: noop,
+    userProfile: {
+      displayName: "Alex Novak",
+      emailAddress: "alex@lawfirm.example",
+    },
+  };
+  window.addEventListener("test:select-message", () => {
+    const id = document.documentElement.dataset["selected"];
+    const selected = messages.find((message) => message.id === id);
+    mailbox.item = selected === undefined ? null : readItem(selected);
+  });
+  window.addEventListener("test:item-changed", () => itemChanged());
   Object.assign(window, {
     Office: {
       AsyncResultStatus: { Succeeded: "succeeded" },
@@ -103,15 +223,7 @@ const installOffice = (dialogsSupported: boolean) => {
       },
       context: {
         displayLanguage: "en-US",
-        mailbox: {
-          addHandlerAsync: noop,
-          item: null,
-          removeHandlerAsync: noop,
-          userProfile: {
-            displayName: "Alex Novak",
-            emailAddress: "alex@lawfirm.example",
-          },
-        },
+        mailbox,
         requirements: { isSetSupported: () => dialogsSupported },
         ui: {
           displayDialogAsync: (

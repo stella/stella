@@ -78,7 +78,8 @@ const messages = {
     fileNeedsNewerOutlook:
       "This version of Outlook cannot give stella the email's attachments, so stella cannot save it from here. Upload the email to the matter in stella instead. Summaries and drafts still work.",
     fileUnavailable: "Cannot save this email here",
-    filedDescription: "Filed with its attachments",
+    filed: "Filed",
+    filedWithAttachments: "Filed with its attachments",
     filedWithoutSomeAttachments: "Filed without some of its attachments",
     finishSaving: "Finish saving",
     groundedIn: "Answers draw on documents in <matter>{matterName}</matter>",
@@ -88,8 +89,11 @@ const messages = {
     insertIntoReply: "Insert into reply",
     insertedIntoDraft: "Inserted into draft.",
     itemChanged: "The selected email changed. Review it and save again.",
+    itemMovedOn:
+      "Outlook had already moved on to this email, so nothing was done.",
     loadError: "Could not load the Outlook item.",
     loading: "Loading email",
+    loadingMatters: "Loading matters",
     matterLoadError: "Could not load matters",
     matterSearch: "Search matters",
     moreActions: "More actions",
@@ -97,6 +101,7 @@ const messages = {
     noFileColumn:
       "This matter has no file column. Add one in stella, then try again.",
     noMatterResults: "No matters matched.",
+    noMatters: "You have no active matters in stella yet.",
     openSavedEmail: "Open in stella",
     openSource: "Open {title} in stella",
     openStella: "Open stella",
@@ -111,6 +116,7 @@ const messages = {
       "The email was uploaded but stella has not confirmed it yet. Try again to finish saving.",
     savedRebuilt:
       "Outlook could not provide the original message, so it was rebuilt from its fields; inline images are not included.",
+    showMoreMatters: "Show {count, number} more",
     signInCancelled:
       "The sign-in window was closed before signing in finished.",
     signInCta: "Sign in",

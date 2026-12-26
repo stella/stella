@@ -11,9 +11,82 @@ const ATTACHMENT_WORDS = [
   "priloze",
 ] as const;
 
-const DATE_WORD_PATTERN =
-  /\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)\b/giu;
-const NUMERIC_DATE_PATTERN = /\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b/gu;
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+/** Read as months only beside a day or a year: "Sept" alone is no date. */
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sept",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+const RELATIVE_DAYS = ["Today", "Tomorrow"] as const;
+
+/** The spellings of a date word. Lower-case "may" is the verb, as in "clause
+ *  8 may apply", so that one counts only with a capital. */
+const spellings = (words: readonly string[]): string =>
+  words
+    .flatMap((word) => [
+      word,
+      word.toUpperCase(),
+      ...(word === "May" ? [] : [word.toLowerCase()]),
+    ])
+    .join("|");
+
+const GAP = String.raw`[^\S\n]+`;
+const DAY = String.raw`\d{1,2}(?:st|nd|rd|th)?(?!\d)`;
+const DAYS = String.raw`${DAY}(?:[^\S\n]*[-–][^\S\n]*${DAY}|${GAP}(?:and|to)${GAP}${DAY})?`;
+const YEAR = String.raw`\d{4}(?!\d)`;
+const MONTH = String.raw`(?:(?:${spellings(MONTHS)})\b|(?:${spellings(SHORT_MONTHS)})\b\.?)`;
+const WEEKDAY = `(?:${spellings(WEEKDAYS)})`;
+const NUMERIC_DATE = String.raw`\d{4}-\d{1,2}-\d{1,2}\b|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b`;
+
+/**
+ * Dates as a draft writes them, each with every part it names, so the longest
+ * form comes first: "Friday, 8 January 2027", "January 8, 2027", "January
+ * 2027", then a numeric date, and a month or weekday that stands alone.
+ */
+const DATE_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:${WEEKDAY},?${GAP}(?:the${GAP})?)?(?:${[
+      `${DAYS}${GAP}(?:of${GAP})?${MONTH}(?:,?${GAP}${YEAR})?`,
+      `${MONTH}${GAP}${DAYS}(?:,?${GAP}${YEAR})?`,
+      NUMERIC_DATE,
+    ].join("|")})`,
+    String.raw`\b${MONTH}${GAP}${YEAR}`,
+    String.raw`\b(?:${spellings([...MONTHS, ...WEEKDAYS, ...RELATIVE_DAYS])})\b`,
+  ].join("|"),
+  "gu",
+);
 
 const sentenceSplitPattern = /(?<=[.!?])\s+/u;
 
@@ -58,14 +131,9 @@ export const extractQuestions = (snapshot: MailSnapshot): string[] =>
     .filter((sentence) => sentence.endsWith("?"))
     .slice(0, 5);
 
-/** Weekday, month and numeric date words in the text, first eight. */
-const extractDates = (text: string): string[] => {
-  const matches = [
-    ...(text.match(DATE_WORD_PATTERN) ?? []),
-    ...(text.match(NUMERIC_DATE_PATTERN) ?? []),
-  ];
-  return unique(matches.map((match) => match.trim())).slice(0, 8);
-};
+/** The dates the text names, as written and in its order, first eight. */
+const extractDates = (text: string): string[] =>
+  unique(text.match(DATE_PATTERN) ?? []).slice(0, 8);
 
 export const extractPotentialDates = (snapshot: MailSnapshot): string[] =>
   extractDates(snapshot.bodyText);

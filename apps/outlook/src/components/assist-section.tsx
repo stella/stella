@@ -5,7 +5,13 @@ import { Button } from "@stll/ui/components/button";
 import { Textarea } from "@stll/ui/components/textarea";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { AiActionIcon, ArrowUpIcon, InfoIcon } from "@stll/ui/icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPanel,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 
 import { AssistTurnView } from "@/components/assist-turn";
 import { Panel } from "@/components/panel";
@@ -22,6 +28,9 @@ type AssistSectionProps = {
     kind: AssistKind;
     prompt: string;
   }) => void;
+  /** Whether the email in view is still the selected one; asked before a
+   *  draft goes into Outlook. */
+  confirmSelected: () => boolean;
   /** Sends a failed turn's request again. */
   onRetry: (turnId: string) => void;
   snapshot: MailSnapshot;
@@ -35,6 +44,7 @@ type AssistSectionProps = {
  * common asks; results stack underneath, newest first.
  */
 export const AssistSection = ({
+  confirmSelected,
   isBusy,
   matter,
   onAsk,
@@ -71,20 +81,33 @@ export const AssistSection = ({
   return (
     <Panel
       action={
-        <Tooltip>
-          <TooltipTrigger
+        <Popover>
+          <PopoverTrigger
+            openOnHover
             render={
               <Button
                 aria-label={t("aiDataNoticeLabel")}
                 size="icon-xs"
+                // The card carries the name as its title.
+                tooltip=""
                 variant="ghost"
               />
             }
           >
             <InfoIcon />
-          </TooltipTrigger>
-          <TooltipPopup className="max-w-64">{t("aiDataNotice")}</TooltipPopup>
-        </Tooltip>
+          </PopoverTrigger>
+          <PopoverPanel
+            align="end"
+            className="w-72 max-w-(--available-width)"
+            contentClassName="gap-1"
+            padding="md"
+          >
+            <PopoverTitle size="sm">{t("aiDataNoticeLabel")}</PopoverTitle>
+            <PopoverDescription className="text-pretty">
+              {t("aiDataNotice")}
+            </PopoverDescription>
+          </PopoverPanel>
+        </Popover>
       }
       title={t("assistTitle")}
     >
@@ -156,6 +179,7 @@ export const AssistSection = ({
         <div aria-busy={isBusy} className="flex flex-col gap-5 pt-2">
           {turns.map((turn) => (
             <AssistTurnView
+              confirmSelected={confirmSelected}
               key={turn.id}
               onRetry={() => onRetry(turn.id)}
               snapshot={snapshot}

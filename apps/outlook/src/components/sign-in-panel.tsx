@@ -93,7 +93,7 @@ export const SignInPanel = ({
       }
       picture={
         <SetupArrival
-          done={t("filedDescription")}
+          done={t("filedWithAttachments")}
           item={SAMPLE.email}
           matter={SAMPLE.matter}
         />

@@ -6,6 +6,7 @@ import { toSafeId } from "@stll/api-contract/safe-id";
 
 import { FilingSection } from "@/components/filing-section";
 import type { FileEmailState } from "@/hooks/use-file-email";
+import type { WorkspacesState } from "@/hooks/use-workspaces";
 import { translator } from "@/i18n";
 import type { MessageFileSupport, WorkspaceSummary } from "@/types";
 
@@ -23,29 +24,48 @@ const SUGGESTED = matter("workspace-b", "Beta dispute");
 
 const FILEABLE: MessageFileSupport = { source: "mailbox", status: "available" };
 
+const MATTERS = [FILED_TO, SUGGESTED];
+
+type RenderOptions = {
+  fileSupport?: MessageFileSupport;
+  matches?: WorkspaceSummary[];
+  matters?: WorkspacesState;
+  query?: string;
+  target?: WorkspaceSummary | null;
+};
+
 const render = (
   saveState: FileEmailState,
-  fileSupport: MessageFileSupport = FILEABLE,
+  {
+    fileSupport = FILEABLE,
+    matches = MATTERS,
+    matters = { type: "ready", workspaces: MATTERS },
+    query = "",
+    target = SUGGESTED,
+  }: RenderOptions = {},
 ) =>
   renderToStaticMarkup(
     <FilingSection
       fileSupport={fileSupport}
-      matches={[FILED_TO, SUGGESTED]}
+      matches={matches}
+      matters={matters}
       onChoose={() => undefined}
       onFile={() => undefined}
       onQueryChange={() => undefined}
-      query=""
+      onReloadMatters={() => undefined}
+      query={query}
       saveState={saveState}
       t={translator}
-      target={SUGGESTED}
+      target={target}
       targetIsSuggestion
-      workspaceError={null}
     />,
   );
 
 const complete = (
   skippedAttachments: readonly string[],
+  attachedFiles = 1,
 ): Extract<FileEmailState, { type: "complete" }> => ({
+  attachedFiles,
   result: {
     entityId: toSafeId<"entity">("entity-1"),
     fieldId: null,
@@ -66,6 +86,12 @@ describe("FilingSection", () => {
     expect(html).toContain("Filed with its attachments");
   });
 
+  test("names attachments only for an email that has them", () => {
+    const html = render(complete([], 0));
+    expect(html).toContain("Filed");
+    expect(html).not.toContain("attachments");
+  });
+
   test("does not claim attachments it left out were filed", () => {
     const html = render(complete(["logo.png"]));
     expect(html).toContain("Filed without some of its attachments");
@@ -77,6 +103,7 @@ describe("FilingSection", () => {
     const html = render({
       message: "Not confirmed yet.",
       retry: {
+        attachedFiles: 0,
         pending: {
           propertyId: toSafeId<"property">("property-1"),
           uploadId: toSafeId<"pendingUpload">("upload-1"),
@@ -113,7 +140,12 @@ describe("FilingSection", () => {
   test("says why an older Outlook cannot file the email and disables filing", () => {
     const html = render(
       { type: "idle" },
-      { reason: "requirement-unsupported", status: "unavailable" },
+      {
+        fileSupport: {
+          reason: "requirement-unsupported",
+          status: "unavailable",
+        },
+      },
     );
     expect(html).toContain("Cannot save this email here");
     expect(html).toContain("Upload the email to the matter in stella instead");
@@ -124,7 +156,10 @@ describe("FilingSection", () => {
 
   test("asks to retry when Outlook failed to provide the attachments", () => {
     for (const reason of ["api-unavailable", "read-failed"] as const) {
-      const html = render({ type: "idle" }, { reason, status: "unavailable" });
+      const html = render(
+        { type: "idle" },
+        { fileSupport: { reason, status: "unavailable" } },
+      );
       expect(html).toContain("Reopen the add-in and try again");
     }
   });
@@ -132,9 +167,55 @@ describe("FilingSection", () => {
   test("still finishes a stored upload on a host that cannot read attachments", () => {
     const html = render(
       { type: "finalizing", workspace: FILED_TO },
-      { reason: "requirement-unsupported", status: "unavailable" },
+      {
+        fileSupport: {
+          reason: "requirement-unsupported",
+          status: "unavailable",
+        },
+      },
     );
     expect(html).toContain("Finish saving");
     expect(html).not.toContain("Cannot save this email here");
+  });
+
+  test("says what the matter list is waiting for or missing", () => {
+    const NO_MATCH = "No matters matched";
+    const pick = (options: RenderOptions) =>
+      render({ type: "idle" }, { matches: [], target: null, ...options });
+
+    const loading = pick({ matters: { type: "loading" } });
+    expect(loading).toContain("Loading matters");
+    expect(loading).not.toContain(NO_MATCH);
+
+    const none = pick({ matters: { type: "ready", workspaces: [] } });
+    expect(none).toContain("no active matters");
+    expect(none).not.toContain(NO_MATCH);
+
+    const failed = pick({
+      matters: { reason: "Access was withdrawn.", type: "failed" },
+    });
+    expect(failed).toContain("Could not load matters");
+    expect(failed).toContain("Access was withdrawn.");
+    expect(failed).toContain("Try again");
+    expect(failed).not.toContain(NO_MATCH);
+
+    expect(pick({ query: "zeta" })).toContain(NO_MATCH);
+  });
+
+  test("says how many matters the list leaves out", () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      matter(`workspace-${String(index)}`, `Matter no. ${String(index)}.`),
+    );
+    const html = render(
+      { type: "idle" },
+      {
+        matches: many,
+        matters: { type: "ready", workspaces: many },
+        target: null,
+      },
+    );
+    const shown = many.filter(({ name }) => html.includes(name)).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(html).toContain(`Show ${String(many.length - shown)} more`);
   });
 });
