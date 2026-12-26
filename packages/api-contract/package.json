@@ -175,6 +175,8 @@
     "./json-schema-regex": "./src/json-schema-regex.ts",
     "./opaque-cursor": "./src/opaque-cursor.ts",
     "./review-replacements": "./src/review-replacements.ts",
+    "./chat-external": "./src/chat-external.ts",
+    "./clause-body": "./src/clause-body.ts",
     "./chat-docx-suggestions": "./src/chat-docx-suggestions.ts",
     "./chat-file-types": "./src/chat-file-types.ts",
     "./inspector-file-facet": "./src/inspector-file-facet.ts",

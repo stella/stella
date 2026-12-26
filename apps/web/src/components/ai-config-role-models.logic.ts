@@ -578,35 +578,18 @@ export type ModelOption = ModelSelection & {
   value: string;
 };
 
-type StoredAzureDeployments =
-  | {
-      status: "validated";
-      deployments: readonly {
-        name: string;
-        family: AzureFoundryModelFamily;
-        catalogModelId?: string | undefined;
-      }[];
-    }
-  | { status: "needs-validation" };
+type ConfiguredProvider = Extract<
+  OrganizationAIConfig,
+  { configured: true }
+>["providers"][number];
 
-type StoredOpenAICompatibleModels = {
-  status: "validated" | "needs-validation";
-  models: readonly {
-    id: string;
-    toolCalling: OpenAICompatibleToolCalling;
-    replyStart: OpenAICompatibleReplyStart;
-    contextWindowTokens: number;
-  }[];
-};
-
-export type StoredProviderConfig = {
-  anthropicWorkspaceId?: string | undefined;
+// Older settings can omit the region. Unknown providers are filtered when
+// creating drafts, so keep that input open at the compatibility boundary.
+export type StoredProviderConfig = Omit<
+  ConfiguredProvider,
+  "provider" | "region"
+> & {
   provider: string;
-  apiKeyMasked?: string | undefined;
-  apiKeyId?: string | undefined;
-  endpoint?: string | undefined;
-  deployments?: StoredAzureDeployments | undefined;
-  openAICompatibleModels?: StoredOpenAICompatibleModels | undefined;
   region?: string | undefined;
 };
 

@@ -4,6 +4,7 @@ import type {
   DocxEditSnapshot,
   DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
+import type { ExternalChatEditorContext as ActiveExternalContext } from "@stll/api-contract/chat-external";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_ACCESS_TYPE,
@@ -76,16 +77,6 @@ type ActiveLibraryEditionContext = {
 
 type ActiveStatuteContext = {
   documentId: string;
-};
-
-type ActiveExternalContext = {
-  connectorSlug?: string | undefined;
-  provider?: string | undefined;
-  snippet?: string | undefined;
-  sourceToolName?: string | undefined;
-  text?: string | undefined;
-  title: string;
-  url: string;
 };
 
 type ActiveSkillContext = {

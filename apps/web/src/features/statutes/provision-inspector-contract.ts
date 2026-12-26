@@ -1,52 +1,16 @@
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { positiveIntegerSchema } from "@stll/api-contract/domain-schemas";
+import type { ProvisionViewPayload } from "@stll/decision-reader/reader-types";
 import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 
 /** Inspector view kind for one provision of a consolidated statute. */
 export const PROVISION_VIEW = "statute-provision";
 
-/**
- * What the view needs to name the provision and to read about it. Every
- * field is a plain value, so the payload survives the inspector store's
- * structured-clone boundary and can be validated when it comes back.
- */
-export type ProvisionViewPayload = {
-  /** The consolidation the provision was opened from. */
-  documentId: string;
-  /** The work's own identifier, the key its incoming citations are filed under. */
-  eli: string;
-  jurisdiction: string;
-  /** The provision's number, as its citations and history are filed. */
-  anchorId: string;
-  /** Which wording is shown where the text prints the number several times. */
-  wording: ProvisionWordingChoice;
-  /**
-   * The subdivision to land on and flash (`par_90-odst_5`), when the opener
-   * cited one; the heading itself otherwise.
-   */
-  highlightAnchorId?: string | undefined;
-  /** The heading's own text, e.g. `§ 47`. */
-  provisionLabel: string;
-  statuteTitle: string;
-  /** ISO date the consolidation entered into force, or null when unknown. */
-  versionValidFrom: string | null;
-  /**
-   * Consolidations of the work as the opener knew them, and one when it
-   * never read the list. The view reads it and counts from there.
-   */
-  versionCount: number;
-  decisionContext?:
-    | {
-        court: string;
-        caseNumber: string;
-        appliedDocumentId: string;
-      }
-    | undefined;
-};
+export type { ProvisionViewPayload } from "@stll/decision-reader/reader-types";
 
-const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0;
+const nonEmpty = v.pipe(v.string(), v.nonEmpty());
 
 const wordingChoiceSchema = v.variant("type", [
   v.strictObject({ type: v.literal("on_day"), day: apiDateSchema }),
@@ -56,55 +20,32 @@ const wordingChoiceSchema = v.variant("type", [
   }),
 ]) satisfies v.GenericSchema<unknown, ProvisionWordingChoice>;
 
-const isProvisionDecisionContext = (
-  value: unknown,
-): value is NonNullable<ProvisionViewPayload["decisionContext"]> =>
-  typeof value === "object" &&
-  value !== null &&
-  "court" in value &&
-  isNonEmptyString(value.court) &&
-  "caseNumber" in value &&
-  isNonEmptyString(value.caseNumber) &&
-  "appliedDocumentId" in value &&
-  isNonEmptyString(value.appliedDocumentId);
+const provisionSchema = v.object({
+  documentId: nonEmpty,
+  eli: nonEmpty,
+  jurisdiction: nonEmpty,
+  anchorId: nonEmpty,
+  wording: wordingChoiceSchema,
+  highlightAnchorId: v.optional(nonEmpty),
+  provisionLabel: v.string(),
+  statuteTitle: v.string(),
+  versionValidFrom: v.nullable(v.string()),
+  versionCount: positiveIntegerSchema(),
+  decisionContext: v.optional(
+    v.object({
+      court: nonEmpty,
+      caseNumber: nonEmpty,
+      appliedDocumentId: nonEmpty,
+    }),
+  ),
+} satisfies Record<
+  keyof ProvisionViewPayload,
+  v.GenericSchema
+>) satisfies v.GenericSchema<unknown, ProvisionViewPayload>;
 
 export const isProvisionViewPayload = (
   value: unknown,
-): value is ProvisionViewPayload => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  return (
-    (!("decisionContext" in value) ||
-      value.decisionContext === undefined ||
-      isProvisionDecisionContext(value.decisionContext)) &&
-    "documentId" in value &&
-    isNonEmptyString(value.documentId) &&
-    "eli" in value &&
-    isNonEmptyString(value.eli) &&
-    "jurisdiction" in value &&
-    isNonEmptyString(value.jurisdiction) &&
-    "anchorId" in value &&
-    isNonEmptyString(value.anchorId) &&
-    "wording" in value &&
-    v.is(wordingChoiceSchema, value.wording) &&
-    (!("highlightAnchorId" in value) ||
-      value.highlightAnchorId === undefined ||
-      isNonEmptyString(value.highlightAnchorId)) &&
-    "provisionLabel" in value &&
-    typeof value.provisionLabel === "string" &&
-    "statuteTitle" in value &&
-    typeof value.statuteTitle === "string" &&
-    "versionValidFrom" in value &&
-    (value.versionValidFrom === null ||
-      typeof value.versionValidFrom === "string") &&
-    "versionCount" in value &&
-    typeof value.versionCount === "number" &&
-    Number.isInteger(value.versionCount) &&
-    value.versionCount >= 1
-  );
-};
+): value is ProvisionViewPayload => v.is(provisionSchema, value);
 
 type ProvisionTabKey = Pick<
   ProvisionViewPayload,
