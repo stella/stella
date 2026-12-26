@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Peržiūrėti prisijungusius įrenginius",
-    "actionNote": "Mygtukas atidaro Nustatymai › Sauga ties šiuo prisijungimu.",
+    "actionNote": "Mygtukas atidaro Nustatymai › Prisijungimas ties šiuo prisijungimu.",
     "body": "Prie jūsų paskyros ką tik prisijungta iš naujo įrenginio arba naujos vietos.",
     "device": "Įrenginys",
     "deviceName": {
@@ -50,6 +50,7 @@
     "announcement": "Pranešimas",
     "assignedBy": "Priskyrė",
     "chat": "Pokalbis",
+    "commentBy": "Komentaro autorius",
     "item": "Elementas",
     "matter": "Byla",
     "mentionedBy": "Paminėjo",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
+    "comment": "Prie užduoties pridėtas naujas komentaras",
     "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
     "flowRunCompleted": "Darbo eiga baigta",
     "flowRunFailed": "Darbo eiga nepavyko",
@@ -113,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Peržiūrėti saugos nustatymus",
-    "actionNote": "Mygtukas atidaro Nustatymai › Sauga.",
+    "actionNote": "Mygtukas atidaro Nustatymai › Prisijungimas.",
     "guidance": "Jei šį pakeitimą atlikote jūs, nieko daryti nereikia. Jei ne, nedelsdami atidarykite stella ir peržiūrėkite saugos nustatymus.",
     "organizationRoleElevated": {
       "body": "Jūsų vaidmuo organizacijoje {organizationName} buvo pakeistas į {role, select, owner {savininkas} other {administratorius}}.",

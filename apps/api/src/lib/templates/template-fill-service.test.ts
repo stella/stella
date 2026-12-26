@@ -82,9 +82,9 @@ const countedAiFill =
     onAdmission: () => void,
     collaborators: () => AiFillCollaborators | Promise<AiFillCollaborators>,
   ): AiFillAdmission<never> =>
-  async (fill) => {
+  async (fill, weigh) => {
     onAdmission();
-    return await admittedAiFill(collaborators)(fill);
+    return await admittedAiFill(collaborators)(fill, weigh);
   };
 
 // ── DOCX fixture helpers (mirrors patch-template.test.ts / templates.test.ts:

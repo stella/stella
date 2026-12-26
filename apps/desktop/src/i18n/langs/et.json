@@ -278,7 +278,7 @@
     "newEntry": "Uus kanne",
     "nextDay": "Järgmine päev",
     "noMatters": "Toimikuid ei leitud. Proovige teist otsingut.",
-    "notAvailableHint": "Salvestamiseks lülita Tegevus sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid. Selleks on vaja funktsiooni Aeg ja arveldus.",
+    "notAvailableHint": "Salvestamiseks lülita Tegevus sisse rakenduses stella: Seaded › Profiil › Beetafunktsioonid. Selleks on vaja funktsiooni Aeg ja arveldus.",
     "notRecording": "Ei salvestata",
     "openAccessibilitySettings": "Ava ligipääsetavuse seaded",
     "otherAccountHistory": "{days, plural, one {Selles seadmes on alles # salvestatud päev.} other {Selles seadmes on alles # salvestatud päeva.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Võtmehoidja ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
     "activityStoppedKeychainBodyPc": "Selle arvuti paroolihoidla ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
-    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks sisse lülitatud. Lülita see sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid; selleks on vaja funktsiooni Aeg ja arveldus. Salvestatu jääb sellesse arvutisse.",
+    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks sisse lülitatud. Lülita see sisse rakenduses stella: Seaded › Profiil › Beetafunktsioonid; selleks on vaja funktsiooni Aeg ja arveldus. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedNotConfirmedBody": "Rakenduse käivitamisest saati pole rakendusega stella ühendust saadud. Tegevus jätkab salvestamist, kui ühendus tekib.",
     "activityStoppedPolicyBody": "Teie organisatsioon lülitas Tegevuse selles arvutis välja. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedReconnectBody": "Salvestamise jätkamiseks ühendage uuesti oma stella konto.",

@@ -933,6 +933,8 @@
   "notifications.preferences.channel.push": "Push",
   "notifications.preferences.kinds.announcement.description": "When your organization posts an announcement.",
   "notifications.preferences.kinds.announcement.title": "Announcements",
+  "notifications.preferences.kinds.comment.description": "When someone comments on your task or on one you commented on.",
+  "notifications.preferences.kinds.comment.title": "Task comments",
   "notifications.preferences.kinds.flowRunAwaitingApproval.description": "When a workflow is waiting for your approval.",
   "notifications.preferences.kinds.flowRunAwaitingApproval.title": "Approvals",
   "notifications.preferences.kinds.flowRunCompleted.description": "When a workflow you started finishes.",

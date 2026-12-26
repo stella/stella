@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Ši organizacija turi atsinaujinančią prenumeratą. Pirmiausia ją atšaukite skiltyje Planas ir naudojimas, tada ištrinkite organizaciją.",
     "deleteTypeToConfirm": "Norėdami patvirtinti, įveskite {name}.",
     "deleteWithoutAuditArchive": "Kartu su organizacija ištrinamas ir jos veiklos žurnalas, o jūs neturite jo naujausio archyvo. Rekomenduojame pirmiau atsisiųsti archyvą.",
-    "firmSetup": "Kontoros nustatymai",
     "general": "Bendra",
     "leaveDescription": "Prarasite prieigą prie šios organizacijos bylų ir duomenų. Jūsų atviros užduotys joje nebebus priskirtos jums.",
     "leaveOrganization": "Išeiti iš organizacijos",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Išėjote iš organizacijos.",
     "planAndUsage": "Planas ir naudojimas",
-    "timeAndBilling": "Laikas ir atsiskaitymai",
-    "toolsDescription": "Įjunkite arba išjunkite integruotus įrankius visiems šios organizacijos nariams."
+    "toolsDescription": "Kur DI gali ieškoti visiems šios organizacijos nariams."
   },
   "appearance": {
     "calendar": "Kalendorius",
@@ -82,6 +80,7 @@
     "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
       "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
       "flowRunFailed": "Darbo eiga <bdi>{flowName}</bdi> nepavyko",
@@ -102,6 +101,10 @@
         "announcement": {
           "description": "Kai jūsų organizacija paskelbia skelbimą.",
           "title": "Skelbimai"
+        },
+        "comment": {
+          "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
+          "title": "Užduočių komentarai"
         },
         "flowRunAwaitingApproval": {
           "description": "Kai darbo eiga laukia jūsų patvirtinimo.",
@@ -562,7 +565,6 @@
         "title": "Prisijungimo būdai",
         "unavailable": "Norint atsieti prisijungimo būdus, turi būti sukonfigūruotas el. laiškų siuntimas."
       },
-      "timezone": "Laiko juosta",
       "timezoneDescription": "Naudojama pranešimų ir el. laiškų laiko žymoms",
       "timezoneSaved": "Laiko juosta atnaujinta",
       "title": "Paskyra",
@@ -655,8 +657,26 @@
       "writePolicyReadOnly": "Tik skaitymui",
       "writePolicyUpdateError": "Nepavyko atnaujinti rašymo prieigos"
     },
+    "menu": {
+      "billing": "Atsiskaitymai",
+      "keyMissing": "Trūksta tiekėjo rakto",
+      "mattersAndDocuments": "Bylos ir dokumentai",
+      "notSetUp": "Nenustatyta",
+      "numbersAndTypes": "Numeriai ir tipai",
+      "requiredForEveryone": "Privaloma visiems",
+      "search": "Ieškoti nustatymuose",
+      "signIn": "Prisijungimas",
+      "signingIn": "Kaip prisijungiama",
+      "terms": "{count, plural, one {# terminas} few {# terminai} many {# termino} other {# terminų}}",
+      "toolsOn": "Įjungta {on, number} iš {total, number}",
+      "types": "{count, plural, one {# tipas} few {# tipai} many {# tipo} other {# tipų}}",
+      "vocabulary": "Jūsų kontoros žodynas",
+      "whereFilesLive": "Kur laikomi failai",
+      "whoDidWhat": "Kas ką ir kada padarė",
+      "words": "{count, plural, one {# žodis} few {# žodžiai} many {# žodžio} other {# žodžių}}",
+      "yourFirm": "Jūsų kontora"
+    },
     "organization": {
-      "activeMembers": "Aktyvūs nariai",
       "aiClientsAllMembers": "Visi nariai",
       "aiClientsAllMembersHint": "Nariai, kuriems leisite stulpelyje DI asistentai lentelėje aukščiau, apribojus prieigą išsaugos savo ryšius.",
       "aiClientsAllowedMembers": "Tik nariai, kuriems leidžiate",
@@ -678,19 +698,19 @@
         "unsavedSections": "Neišsaugoti pakeitimai: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Visada maskuotinas terminas (pvz., komandos pavadinimas)",
+        "addPlaceholder": "Vardas arba žodis",
         "deleteAction": "Pašalinti terminą",
-        "deleteConfirm": "Pašalinti „{value}“ iš komandos sąrašo? Anonimizavimo sistema jo nebemaskuos automatiškai.",
-        "description": "Tvarkykite visos komandos mastu galiojantį draudžiamų terminų sąrašą, kurį anonimizavimo procesas visada užmaskuos, ir importuokite pradinį sąrašą iš CSV, TXT arba JSON failo.",
-        "emptyState": "Komandos lygmens terminų dar nėra. Pridėkite aukščiau arba importuokite sąrašą.",
-        "entriesHeading": "Komandos terminai ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (po vieną eilutėje) arba JSON",
+        "deleteConfirm": "Pašalinti „{value}“? Komandai tai nebebus visada anonimizuojama.",
+        "emptyState": "Sąrašas dar tuščias.",
+        "importFiles": "Importuojami failai",
+        "importHint": "TXT, kurio kiekvienoje eilutėje yra vienas vardas arba žodis. CSV su stulpeliais canonical, label ir variants, kur kelis variantus skiria |. JSON su tais pačiais laukais.",
         "importParseError": "Nepavyko perskaityti failo. Naudokite CSV, TXT arba JSON.",
         "importSuccessToast": "{count, plural, one {Importuotas # terminas.} few {Importuoti # terminai.} many {Importuota # termino.} other {Importuota # terminų.}}",
-        "labelPickerAriaLabel": "Atitikmens žyma",
-        "labelPickerEmpty": "Tinkamo tipo nėra.",
-        "labelPickerPlaceholder": "Tipas",
-        "termAddedToast": "„{value}“ pridėtas į komandos sąrašą.",
+        "labelPickerAriaLabel": "Duomenų rūšis",
+        "labelPickerEmpty": "Nėra tinkamos duomenų rūšies.",
+        "listDescription": "Vardai ir žodžiai, kuriuos stella paslepia visai komandai, kai tekstas anonimizuojamas.",
+        "listTitle": "Visada anonimizuojama",
+        "termAddedToast": "„{value}“ nuo šiol visada bus anonimizuojama visai komandai.",
         "title": "Anonimizavimas"
       },
       "auditLogs": "Veiklos žurnalas",
@@ -704,7 +724,6 @@
       "auditLogsAllActions": "Visi veiksmai",
       "auditLogsAnyone": "Bet kas",
       "auditLogsBefore": "Prieš",
-      "auditLogsChangedTo": "pakeista į",
       "auditLogsCopyEntryId": "Kopijuoti įrašo ID",
       "auditLogsDeletedResource": "ištrintas {kind}",
       "auditLogsEmpty": "Veiklos kol kas nėra.",
@@ -992,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {Pašalinti # žodį?} few {Pašalinti # žodžius?} many {Pašalinti # žodžio?} other {Pašalinti # žodžių?}}",
         "deleteWord": "Pašalinti {word}",
         "deletedToast": "{count, plural, one {Pašalintas # žodis.} few {Pašalinti # žodžiai.} many {Pašalinta # žodžio.} other {Pašalinta # žodžių.}}",
-        "description": "Žodžiai ir pavadinimai, kuriuos visos komandos diktavimas turi rašyti teisingai, pavyzdžiui, klientų pavadinimai ar kita kalba vartojami angliški terminai. stella naudoja tuos, kurių reikia konkrečiam diktavimui, todėl sąrašas gali būti ilgas.",
+        "description": "Žodžiai ir pavadinimai, kuriuos visų diktavimas turi rašyti teisingai, pavyzdžiui, klientų pavadinimai.",
         "empty": "Pridėkite žodį aukščiau arba kelis iš sąrašo ar failo.",
         "export": "Eksportuoti sąrašą",
         "exportFileName": "diktavimo-zodziai.txt",
@@ -1025,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Pridėti dokumento tipą (pvz., darbo sutartį)",
         "deleteFailed": "Nepavyko ištrinti dokumento tipo",
-        "description": "Nustatykite dokumentų tipus, kuriuos peržiūri jūsų organizacija. Peržiūros vadovai taikomi šiems tipams, o DI klasifikatorius pagal juos suskirsto dokumentus.",
+        "description": "stella skirsto dokumentus į šiuos tipus, o peržiūros vadovai taikomi jiems.",
         "empty": "Dokumentų tipų dar nėra",
         "labelAria": "Dokumento tipo pavadinimas",
         "reorder": "Keisti dokumento tipo eilės tvarką",
@@ -1050,8 +1069,6 @@
       "logo": "Logotipas",
       "logoInvalid": "Pasirinkite iki 5 MB dydžio PNG, JPEG arba WebP paveikslėlį.",
       "matterNumbering": "Bylų numeravimas",
-      "matterNumberingDescription": "Nustatykite, kaip generuojami naujų bylų numeriai",
-      "membersDescription": "Tvarkykite, kas turi prieigą prie šios organizacijos, ir laukiančius kvietimus",
       "memoryExtraction": {
         "description": "Kai įjungta, stella fone peržiūri apibendrintus pokalbius ir siūlo atminties įrašus, kuriuos žmogus turi patvirtinti, kol jie nepaveikė asistento. Tai veikia naudojant jūsų komandos pačios DI teikėjo raktą, todėl palikite išjungtą, nebent norite, kad šis fone vykstantis DI naudojimas būtų apmokestinamas jūsų raktui.",
         "summary": "Iš ankstesnių pokalbių siūlo atminties įrašus, kuriuos patvirtina žmogus. Apmokestinama jūsų pačių teikėjo raktui.",
@@ -1234,7 +1251,7 @@
           "spValuesRail": "Reikšmių kopijavimas į Google",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes į Google"
         },
-        "intro": "Nariai prisijungia paskyra, kurią valdo jūsų tapatybės teikėjas. Išjungus paskyrą teikėjo pusėje, nauji prisijungimai per SSO blokuojami; naudojant automatinį narių valdymą (SCIM), teikėjas narį taip pat pašalina iš organizacijos. Kol nereikalaujate SSO, esami prisijungimo būdai lieka pasiekiami.",
+        "intro": "Nariai prisijungia paskyra, kurią valdo jūsų tapatybės teikėjas.",
         "oidc": {
           "connectIntro": "Iš užregistruotos programos nukopijuokite išdavėjo URL, kliento ID ir kliento slaptąjį raktą.",
           "connectRail": "Teikėjo duomenų įvedimas",
@@ -1375,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "Su autentifikavimo programėle: {enrolled, number}, per SSO: {ssoIdentity, number}, nenustatyta: {notSetUp, number}",
         "enablerNotCovered": "Pirmiausia nustatykite dviejų veiksnių autentifikavimą savo paskyrai arba prisijunkite per savo organizacijos SSO.",
-        "intro": "Paprašykite visų narių patvirtinti prisijungimus autentifikavimo programėle.",
-        "notSetUpOptional": "Šie nariai neturi autentifikavimo programėlės ir neprisijungia per SSO. Jei pareikalausite dviejų veiksnių autentifikavimo, jie jį nustatys kito apsilankymo metu.",
-        "notSetUpRequired": "Šie nariai nustato autentifikavimo programėlę prieš galėdami naudotis organizacija.",
         "notSetUpTitle": "Dar nenustatyta",
         "notSetUpTooMany": "Nenustačiusių narių: {count, number}. Jų per daug, kad būtų galima išvardyti čia.",
         "require": "Reikalauti dviejų veiksnių autentifikavimo",
@@ -1395,7 +1409,6 @@
         "title": "Dviejų veiksnių autentifikavimas"
       },
       "uploadLogo": "Įkelti logotipą",
-      "usage": "Naudojimas",
       "usageCheckoutProviderUnavailable": "Mokėjimo paslaugų teikėjas nepasiekiamas atsiskaityti internetu.",
       "usageDescription": "Šios organizacijos naudojimo limitai ir teisės būsena",
       "usageEmptyDescription": "Sukonfigūruokite naudojimo teisę, kad šiai organizacijai būtų įjungtos matuojamos DI funkcijos.",
@@ -1442,6 +1455,28 @@
         "unavailable": "Šiai organizacijai nėra prieinamo sprendimų modelio.",
         "updated": "Tikrinimo nustatymas atnaujintas"
       }
+    },
+    "words": {
+      "audit": "Audito žurnalas",
+      "bankAccount": "Banko sąskaita",
+      "closeAccount": "Uždaryti paskyrą",
+      "darkMode": "Tamsusis režimas",
+      "export": "Duomenų eksportas",
+      "inLibrary": "Bibliotekoje.",
+      "inUserMenu": "Meniu po jūsų vardu.",
+      "invitation": "Kvietimas",
+      "limit": "Naudojimo limitas",
+      "microphone": "Mikrofonas",
+      "noPassword": "„stella“ nėra slaptažodžio, kurį būtų galima keisti. Prisijungimo būdą rasite puslapyje „Prisijungimas“.",
+      "price": "Kaina",
+      "prices": "Kainos",
+      "roles": "Rolės",
+      "rounding": "Apvalinimas",
+      "sessions": "Seansai",
+      "subscription": "Prenumerata",
+      "twoStep": "Dviejų veiksmų patvirtinimas",
+      "vatNumber": "PVM kodas",
+      "webAddress": "Žiniatinklio adresas"
     }
   }
 }

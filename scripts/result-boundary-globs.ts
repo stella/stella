@@ -236,6 +236,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/inbox/**/*.{ts,tsx}",
   "apps/web/src/components/legal-reader/**/*.{ts,tsx}",
   "apps/web/src/components/letterhead/**/*.{ts,tsx}",
+  "apps/web/src/i18n/generated/**/*.ts",
   "packages/markdown-editor/src/**/*.{ts,tsx}",
   "apps/web/src/components/oauth-consent/**/*.{ts,tsx}",
   "apps/web/src/components/organization/**/*.{ts,tsx}",

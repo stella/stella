@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Diese Organisation hat ein Abonnement, das sich verlängert. Kündigen Sie es zuerst unter Tarif und Nutzung und löschen Sie dann die Organisation.",
     "deleteTypeToConfirm": "Geben Sie zur Bestätigung {name} ein.",
     "deleteWithoutAuditArchive": "Mit der Organisation wird auch ihr Aktivitätsprotokoll gelöscht, und Sie haben kein aktuelles Archiv davon. Wir empfehlen, das Archiv zuerst herunterzuladen.",
-    "firmSetup": "Kanzleieinstellungen",
     "general": "Allgemein",
     "leaveDescription": "Sie verlieren den Zugriff auf die Akten und Daten dieser Organisation. Ihre offenen Aufgaben dort sind Ihnen dann nicht mehr zugewiesen.",
     "leaveOrganization": "Organisation verlassen",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Sie haben die Organisation verlassen.",
     "planAndUsage": "Tarif und Nutzung",
-    "timeAndBilling": "Zeit und Abrechnung",
-    "toolsDescription": "Aktivieren oder deaktivieren Sie integrierte Werkzeuge für alle in dieser Organisation."
+    "toolsDescription": "Wo die KI für alle in dieser Organisation nachschlagen kann."
   },
   "appearance": {
     "calendar": "Kalender",
@@ -82,6 +80,7 @@
     "emptyUnread": "Keine ungelesenen Benachrichtigungen",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
       "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
@@ -102,6 +101,10 @@
         "announcement": {
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
+        },
+        "comment": {
+          "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
+          "title": "Kommentare zu Aufgaben"
         },
         "flowRunAwaitingApproval": {
           "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
@@ -562,7 +565,6 @@
         "title": "Anmeldemethoden",
         "unavailable": "Der E-Mail-Versand muss eingerichtet sein, damit Anmeldemethoden getrennt werden können."
       },
-      "timezone": "Zeitzone",
       "timezoneDescription": "Wird für Zeitstempel in Benachrichtigungen und E-Mails verwendet",
       "timezoneSaved": "Zeitzone aktualisiert",
       "title": "Konto",
@@ -655,8 +657,26 @@
       "writePolicyReadOnly": "Nur Lesen",
       "writePolicyUpdateError": "Schreibzugriff konnte nicht aktualisiert werden"
     },
+    "menu": {
+      "billing": "Abrechnung",
+      "keyMissing": "Anbieterschlüssel fehlt",
+      "mattersAndDocuments": "Akten und Dokumente",
+      "notSetUp": "Nicht eingerichtet",
+      "numbersAndTypes": "Nummern und Arten",
+      "requiredForEveryone": "Für alle verpflichtend",
+      "search": "Einstellungen durchsuchen",
+      "signIn": "Anmeldung",
+      "signingIn": "Anmelden",
+      "terms": "{count, plural, one {# Begriff} other {# Begriffe}}",
+      "toolsOn": "{on, number} von {total, number} eingeschaltet",
+      "types": "{count, plural, one {# Art} other {# Arten}}",
+      "vocabulary": "Wortschatz Ihrer Kanzlei",
+      "whereFilesLive": "Wo Dateien liegen",
+      "whoDidWhat": "Wer wann was getan hat",
+      "words": "{count, plural, one {# Wort} other {# Wörter}}",
+      "yourFirm": "Ihre Kanzlei"
+    },
     "organization": {
-      "activeMembers": "Aktive Mitglieder",
       "aiClientsAllMembers": "Alle Mitglieder",
       "aiClientsAllMembersHint": "Mitglieder, denen Sie es in der Spalte KI-Assistenten der Tabelle oben erlauben, behalten ihre Verbindungen, wenn Sie den Zugriff beschränken.",
       "aiClientsAllowedMembers": "Nur Mitglieder, denen Sie es erlauben",
@@ -678,19 +698,19 @@
         "unsavedSections": "Ungespeicherte Änderungen: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Immer zu maskierender Begriff (z. B. Teamname)",
+        "addPlaceholder": "Name oder Wort",
         "deleteAction": "Begriff löschen",
-        "deleteConfirm": "„{value}“ aus der teamweiten Sperrliste entfernen? Die Anonymisierung wird den Begriff dann nicht mehr immer unkenntlich machen.",
-        "description": "Verwalten Sie die teamweite Sperrliste der Begriffe, die die Anonymisierungs-Pipeline immer maskiert, und importieren Sie eine Startliste aus CSV, TXT oder JSON.",
-        "emptyState": "Noch keine teamweiten Begriffe. Fügen Sie oben einen hinzu oder importieren Sie eine Liste.",
-        "entriesHeading": "Teamweite Begriffe ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (eine pro Zeile) oder JSON",
+        "deleteConfirm": "„{value}“ entfernen? Der Begriff wird für das Team dann nicht mehr immer anonymisiert.",
+        "emptyState": "Die Liste ist noch leer.",
+        "importFiles": "Dateien für den Import",
+        "importHint": "TXT mit einem Namen oder Wort pro Zeile. CSV mit den Spalten canonical, label und variants, wobei ein | mehrere Varianten trennt. JSON mit denselben Feldern.",
         "importParseError": "Diese Datei konnte nicht gelesen werden. Verwenden Sie CSV, TXT oder JSON.",
         "importSuccessToast": "{count, plural, one {# Begriff} other {# Begriffe}} importiert.",
-        "labelPickerAriaLabel": "Trefferbezeichnung",
-        "labelPickerEmpty": "Kein passender Typ.",
-        "labelPickerPlaceholder": "Typ",
-        "termAddedToast": "„{value}“ wurde zur teamweiten Sperrliste hinzugefügt.",
+        "labelPickerAriaLabel": "Art der Angabe",
+        "labelPickerEmpty": "Keine passende Art der Angabe.",
+        "listDescription": "Namen und Wörter, die stella beim Anonymisieren für das ganze Team unkenntlich macht.",
+        "listTitle": "Immer anonymisiert",
+        "termAddedToast": "„{value}“ wird jetzt für das ganze Team immer anonymisiert.",
         "title": "Anonymisierung"
       },
       "auditLogs": "Aktivitätsprotokoll",
@@ -704,7 +724,6 @@
       "auditLogsAllActions": "Alle Aktionen",
       "auditLogsAnyone": "Alle Personen",
       "auditLogsBefore": "Vorher",
-      "auditLogsChangedTo": "geändert in",
       "auditLogsCopyEntryId": "Eintrags-ID kopieren",
       "auditLogsDeletedResource": "gelöschte Ressource: {kind}",
       "auditLogsEmpty": "Noch keine Aktivität.",
@@ -992,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {# Wort entfernen?} other {# Wörter entfernen?}}",
         "deleteWord": "{word} entfernen",
         "deletedToast": "{count, plural, one {# Wort entfernt.} other {# Wörter entfernt.}}",
-        "description": "Wörter und Namen, die das Diktat des ganzen Teams richtig schreiben soll, etwa Namen von Mandanten oder englische Begriffe in einer anderen Sprache. stella nutzt jeweils die, die ein Diktat braucht, daher darf die Liste lang sein.",
+        "description": "Wörter und Namen, die das Diktat bei allen richtig schreiben soll, etwa Namen von Mandanten.",
         "empty": "Fügen Sie oben ein Wort hinzu, oder mehrere aus einer Liste oder Datei.",
         "export": "Liste exportieren",
         "exportFileName": "diktat-woerter.txt",
@@ -1025,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Dokumentart hinzufügen (z. B. Arbeitsvertrag)",
         "deleteFailed": "Dokumentart konnte nicht gelöscht werden",
-        "description": "Legen Sie die Dokumentarten fest, die Ihre Organisation prüft. Playbooks werden diesen zugeordnet; der KI-Klassifikator sortiert Dokumente entsprechend ein.",
+        "description": "stella ordnet Dokumente diesen Arten zu; Playbooks gelten für sie.",
         "empty": "Noch keine Dokumenttypen",
         "labelAria": "Name der Dokumentart",
         "reorder": "Dokumentart neu anordnen",
@@ -1050,8 +1069,6 @@
       "logo": "Logo",
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
       "matterNumbering": "Aktennummerierung",
-      "matterNumberingDescription": "Konfigurieren Sie, wie neue Aktenzeichen erzeugt werden",
-      "membersDescription": "Verwalten Sie, wer Zugriff auf diese Organisation hat, sowie ausstehende Einladungen",
       "memoryExtraction": {
         "description": "Wenn aktiviert, prüft stella zusammengefasste Chatverläufe im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
         "summary": "Schlägt aus früheren Chats Erinnerungen vor, die eine Person bestätigt. Wird über Ihren eigenen Anbieterschlüssel abgerechnet.",
@@ -1234,7 +1251,7 @@
           "spValuesRail": "Werte in Google übernehmen",
           "spValuesTitle": "Werte von stella in Google übernehmen"
         },
-        "intro": "Mitglieder melden sich mit einem Konto an, das Ihr Identitätsanbieter verwaltet. Wird ein Konto beim Anbieter deaktiviert, sind keine neuen SSO-Anmeldungen mehr möglich; mit automatischer Mitgliederverwaltung (SCIM) entfernt der Anbieter das Mitglied zudem aus der Organisation. Solange Sie SSO nicht erzwingen, bleiben die bisherigen Anmeldemethoden verfügbar.",
+        "intro": "Mitglieder melden sich mit einem Konto an, das Ihr Identitätsanbieter verwaltet.",
         "oidc": {
           "connectIntro": "Kopieren Sie die Issuer-URL, die Client-ID und das Client-Secret aus der registrierten Anwendung.",
           "connectRail": "Anbieterdaten eingeben",
@@ -1375,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "{enrolled, number} mit Authenticator-App, {ssoIdentity, number} über SSO, {notSetUp, number} nicht eingerichtet",
         "enablerNotCovered": "Richten Sie zuerst die Zwei-Faktor-Authentifizierung für Ihr eigenes Konto ein oder melden Sie sich über das SSO Ihrer Organisation an.",
-        "intro": "Verlangen Sie von allen Mitgliedern, Anmeldungen mit einer Authenticator-App zu bestätigen.",
-        "notSetUpOptional": "Diese Mitglieder haben weder eine Authenticator-App noch eine SSO-Anmeldung. Wenn Sie die Zwei-Faktor-Authentifizierung verlangen, richten sie sie beim nächsten Besuch ein.",
-        "notSetUpRequired": "Diese Mitglieder richten eine Authenticator-App ein, bevor sie die Organisation nutzen können.",
         "notSetUpTitle": "Noch nicht eingerichtet",
         "notSetUpTooMany": "Mitglieder ohne Einrichtung: {count, number}. Es sind zu viele, um sie hier aufzulisten.",
         "require": "Zwei-Faktor-Authentifizierung verlangen",
@@ -1395,7 +1409,6 @@
         "title": "Zwei-Faktor-Authentifizierung"
       },
       "uploadLogo": "Logo hochladen",
-      "usage": "Nutzung",
       "usageCheckoutProviderUnavailable": "Der Zahlungsanbieter steht für die Online-Zahlung nicht zur Verfügung.",
       "usageDescription": "Nutzungslimits und Berechtigungsstatus für diese Organisation",
       "usageEmptyDescription": "Konfigurieren Sie eine Nutzungsberechtigung, um gemessene KI-Funktionen für diese Organisation zu aktivieren.",
@@ -1442,6 +1455,28 @@
         "unavailable": "Für diese Organisation ist kein Entscheidungsmodell verfügbar.",
         "updated": "Prüfeinstellung aktualisiert"
       }
+    },
+    "words": {
+      "audit": "Audit-Protokoll",
+      "bankAccount": "Bankkonto",
+      "closeAccount": "Konto schließen",
+      "darkMode": "Dunkelmodus",
+      "export": "Datenexport",
+      "inLibrary": "In der Bibliothek.",
+      "inUserMenu": "Im Menü unter Ihrem Namen.",
+      "invitation": "Einladung",
+      "limit": "Nutzungslimit",
+      "microphone": "Mikrofon",
+      "noPassword": "In stella gibt es kein Passwort zu ändern. Wie Sie sich anmelden, steht auf der Seite „Anmeldung“.",
+      "price": "Preis",
+      "prices": "Preise",
+      "roles": "Rollen",
+      "rounding": "Rundung",
+      "sessions": "Sitzungen",
+      "subscription": "Abonnement",
+      "twoStep": "Bestätigung in zwei Schritten",
+      "vatNumber": "USt-IdNr.",
+      "webAddress": "Webadresse"
     }
   }
 }

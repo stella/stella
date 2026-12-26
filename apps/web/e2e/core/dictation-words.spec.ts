@@ -24,11 +24,6 @@ test(
       >(request, WORDS_PATH);
       return list.items.map(({ term }) => term).toSorted();
     };
-    const open = async () => {
-      await page.goto("/settings/organization/dictation", {
-        waitUntil: "commit",
-      });
-    };
     const saved = async (
       method: "POST" | "DELETE",
       act: () => Promise<void>,
@@ -52,8 +47,12 @@ test(
       { exact: true },
     );
 
-    // 1. One word, typed in.
-    await open();
+    // 1. One word, typed in. The AI page says that there is none yet, and its
+    // row opens the list.
+    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    await page
+      .getByRole("link", { name: /^Dictation\s*0 words$/u })
+      .click(ready);
     await expect(empty).toBeVisible(ready);
     await page
       .getByRole("textbox", { name: "Add a word or name", exact: true })

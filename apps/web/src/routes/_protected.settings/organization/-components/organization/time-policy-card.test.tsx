@@ -99,14 +99,14 @@ describe("time policy editing permissions", () => {
   );
 
   test.each(["owner", "admin"])(
-    "%s can edit policy and sees the save action",
+    "%s can edit policy, with nothing to save yet",
     async (role) => {
       const markup = await renderPolicy({ role, locale: "en" });
 
       for (const control of controlTags(markup)) {
         expect(control).not.toContain('disabled=""');
       }
-      expect(markup).toContain(en.common.saveChanges);
+      expect(markup).not.toContain(en.common.saveChanges);
     },
   );
 
@@ -125,6 +125,5 @@ describe("time policy editing permissions", () => {
       expect(markup).toContain(ar.settings.organization.timePolicy[key]);
       expect(markup).not.toContain(en.settings.organization.timePolicy[key]);
     }
-    expect(markup).toContain(ar.common.saveChanges);
   });
 });

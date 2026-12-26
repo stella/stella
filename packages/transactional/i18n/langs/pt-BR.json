@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Revisar dispositivos conectados",
-    "actionNote": "O botão abre Configurações › Segurança neste acesso.",
+    "actionNote": "O botão abre Configurações › Login neste acesso.",
     "body": "Alguém acabou de entrar na sua conta a partir de um novo dispositivo ou local.",
     "device": "Dispositivo",
     "deviceName": {
@@ -50,6 +50,7 @@
     "announcement": "Comunicado",
     "assignedBy": "Atribuída por",
     "chat": "Chat",
+    "commentBy": "Comentário de",
     "item": "Item",
     "matter": "Caso",
     "mentionedBy": "Mencionado por",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Sua organização publicou um comunicado",
+    "comment": "Há um novo comentário em uma tarefa",
     "flowRunAwaitingApproval": "Um fluxo de trabalho aguarda sua aprovação",
     "flowRunCompleted": "Um fluxo de trabalho foi concluído",
     "flowRunFailed": "Um fluxo de trabalho falhou",
@@ -113,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Revisar configurações de segurança",
-    "actionNote": "O botão abre Configurações › Segurança.",
+    "actionNote": "O botão abre Configurações › Login.",
     "guidance": "Se você fez esta alteração, não precisa fazer nada. Caso contrário, abra o stella e revise suas configurações de segurança imediatamente.",
     "organizationRoleElevated": {
       "body": "Sua função em {organizationName} foi alterada para {role, select, owner {proprietário} other {administrador}}.",

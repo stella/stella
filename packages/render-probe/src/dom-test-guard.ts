@@ -56,6 +56,11 @@ import type {
 
 export type { StormStimulus } from "./storm-ledger";
 
+declare global {
+  /** Whether React expects updates inside `act()`; React reads it by name. */
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
 /** The e2e watch's limits; a DOM test has the same causal budget. */
 export const DOM_STORM_LIMITS = {
   bucketCapacity: 120,
@@ -373,6 +378,19 @@ const watchTurns = (runtime: Runtime, state: TestState) => {
   runtime.onNextTurn(onTurn);
 };
 
+// While the guard waits, no test code runs that could wrap an update in
+// act(), so React must not ask for it. Testing Library's `waitFor` clears the
+// flag for the same reason. The test body keeps the flag it set.
+const outsideActEnvironment = async <T>(wait: () => Promise<T>): Promise<T> => {
+  const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    return await wait();
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
+};
+
 // Turns until the tree has been idle for `IDLE_TURNS` turns in a row, at most
 // `maxTurns`; turns are sequential by nature, each observing the previous.
 // A quiet tree costs three setImmediate turns.
@@ -508,7 +526,9 @@ const settleTest = async (runtime: Runtime) => {
   state.settling = true;
   // Even a test that has not committed yet waits: its first render may be
   // queued for the next turn.
-  const quiet = await waitQuiet(runtime, state, SETTLE_TURNS);
+  const quiet = await outsideActEnvironment(
+    async () => await waitQuiet(runtime, state, SETTLE_TURNS),
+  );
   runtime.current = undefined;
   runtime.settledTests += 1;
   if (runtime.couplingError !== undefined) {

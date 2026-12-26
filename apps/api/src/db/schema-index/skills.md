@@ -89,81 +89,81 @@ agent_skill_proposals.created_at          timestamptz         default,not null  
 agent_skill_proposals.updated_at          timestamptz         default,not null  skills.ts:345  The database advances this write base on every update.
 ```
 
-## agent_skill_comments · `agentSkillComments` · skills.ts:402
+## agent_skill_comments · `agentSkillComments` · skills.ts:415
 
 A comment anchored to a character range of one revision (or of a proposal's body when `proposalId` is set).
 
 ```text
-agent_skill_comments.id               pUuid               pk,not null       skills.ts:405
-agent_skill_comments.organization_id  safeOrganizationId  fk,not null       skills.ts:406
-agent_skill_comments.skill_id         safeUuid            fk,not null       skills.ts:409
-agent_skill_comments.revision_id      safeUuid            fk,not null       skills.ts:412
-agent_skill_comments.proposal_id      safeUuid            fk,null           skills.ts:415
-agent_skill_comments.range_start      integer             not null          skills.ts:419
-agent_skill_comments.range_end        integer             not null          skills.ts:420
-agent_skill_comments.anchor_text      text                not null          skills.ts:421
-agent_skill_comments.body             text                not null          skills.ts:422
-agent_skill_comments.author_id        text                fk,null           skills.ts:423
-agent_skill_comments.resolved_at      timestamptz         null              skills.ts:426
-agent_skill_comments.resolved_by      text                fk,null           skills.ts:427
-agent_skill_comments.created_at       timestamptz         default,not null  skills.ts:430
+agent_skill_comments.id               pUuid               pk,not null       skills.ts:418
+agent_skill_comments.organization_id  safeOrganizationId  fk,not null       skills.ts:419
+agent_skill_comments.skill_id         safeUuid            fk,not null       skills.ts:422
+agent_skill_comments.revision_id      safeUuid            fk,not null       skills.ts:425
+agent_skill_comments.proposal_id      safeUuid            fk,null           skills.ts:428
+agent_skill_comments.range_start      integer             not null          skills.ts:432
+agent_skill_comments.range_end        integer             not null          skills.ts:433
+agent_skill_comments.anchor_text      text                not null          skills.ts:434
+agent_skill_comments.body             text                not null          skills.ts:435
+agent_skill_comments.author_id        text                fk,null           skills.ts:436
+agent_skill_comments.resolved_at      timestamptz         null              skills.ts:439
+agent_skill_comments.resolved_by      text                fk,null           skills.ts:440
+agent_skill_comments.created_at       timestamptz         default,not null  skills.ts:443
 ```
 
-## agent_skill_original_cleanup_requests · `agentSkillOriginalCleanupRequests` · skills.ts:460 · rls
+## agent_skill_original_cleanup_requests · `agentSkillOriginalCleanupRequests` · skills.ts:473 · rls
 
 Skill file originals to erase from object storage: recorded by triggers on `agent_skill_resources` in the transaction that deletes a row or drops its original,…
 
 ```text
-agent_skill_original_cleanup_requests.id               pUuid               pk,default,not null  skills.ts:463
-agent_skill_original_cleanup_requests.organization_id  safeOrganizationId  not null             skills.ts:466
-agent_skill_original_cleanup_requests.s3_keys          text                array,not null       skills.ts:467
-agent_skill_original_cleanup_requests.attempts         integer             default,not null     skills.ts:469  Erasures that failed; each one backs the next try off.
-agent_skill_original_cleanup_requests.next_attempt_at  timestamptz         default,not null     skills.ts:471  When the cleanup task may next try.
-agent_skill_original_cleanup_requests.last_error       text                null                 skills.ts:473  Why the last attempt did not erase the objects.
-agent_skill_original_cleanup_requests.created_at       timestamptz         default,not null     skills.ts:474
+agent_skill_original_cleanup_requests.id               pUuid               pk,default,not null  skills.ts:476
+agent_skill_original_cleanup_requests.organization_id  safeOrganizationId  not null             skills.ts:479
+agent_skill_original_cleanup_requests.s3_keys          text                array,not null       skills.ts:480
+agent_skill_original_cleanup_requests.attempts         integer             default,not null     skills.ts:482  Erasures that failed; each one backs the next try off.
+agent_skill_original_cleanup_requests.next_attempt_at  timestamptz         default,not null     skills.ts:484  When the cleanup task may next try.
+agent_skill_original_cleanup_requests.last_error       text                null                 skills.ts:486  Why the last attempt did not erase the objects.
+agent_skill_original_cleanup_requests.created_at       timestamptz         default,not null     skills.ts:487
 ```
 
-## agent_skill_citations · `agentSkillCitations` · skills.ts:546 · rls
+## agent_skill_citations · `agentSkillCitations` · skills.ts:559 · rls
 
 The citations of the active body only.
 
 ```text
-agent_skill_citations.id               uuid                pk,default,not null  skills.ts:549
-agent_skill_citations.organization_id  safeOrganizationId  fk,not null          skills.ts:550
-agent_skill_citations.skill_id         safeUuid            fk,not null          skills.ts:551
-agent_skill_citations.revision_id      safeUuid            fk,not null          skills.ts:552
-agent_skill_citations.country          varchar             not null             skills.ts:553
-agent_skill_citations.eli              varchar             not null             skills.ts:554
-agent_skill_citations.anchor           text                not null             skills.ts:555
-agent_skill_citations.provision        text                not null             skills.ts:556
-agent_skill_citations.passage          text                not null             skills.ts:557
-agent_skill_citations.document_id      safeUuid            not null             skills.ts:558
-agent_skill_citations.kind             text                not null             skills.ts:559
-agent_skill_citations.applied_version  date                null                 skills.ts:560
-agent_skill_citations.snapshot_hash    varchar             null                 skills.ts:561
-agent_skill_citations.snapshot_text    text                null                 skills.ts:562
+agent_skill_citations.id               uuid                pk,default,not null  skills.ts:562
+agent_skill_citations.organization_id  safeOrganizationId  fk,not null          skills.ts:563
+agent_skill_citations.skill_id         safeUuid            fk,not null          skills.ts:564
+agent_skill_citations.revision_id      safeUuid            fk,not null          skills.ts:565
+agent_skill_citations.country          varchar             not null             skills.ts:566
+agent_skill_citations.eli              varchar             not null             skills.ts:567
+agent_skill_citations.anchor           text                not null             skills.ts:568
+agent_skill_citations.provision        text                not null             skills.ts:569
+agent_skill_citations.passage          text                not null             skills.ts:570
+agent_skill_citations.document_id      safeUuid            not null             skills.ts:571
+agent_skill_citations.kind             text                not null             skills.ts:572
+agent_skill_citations.applied_version  date                null                 skills.ts:573
+agent_skill_citations.snapshot_hash    varchar             null                 skills.ts:574
+agent_skill_citations.snapshot_text    text                null                 skills.ts:575
 ```
 
-## agent_skill_law_call_days · `agentSkillLawCallDays` · skills.ts:600 · rls
+## agent_skill_law_call_days · `agentSkillLawCallDays` · skills.ts:613 · rls
 
 The latest UTC day an organization's law suggestions started model calls on, and how many.
 
 ```text
-agent_skill_law_call_days.organization_id  safeOrganizationId  pk,fk,not null  skills.ts:603
-agent_skill_law_call_days.day              date                not null        skills.ts:606
-agent_skill_law_call_days.started_calls    integer             not null        skills.ts:607
+agent_skill_law_call_days.organization_id  safeOrganizationId  pk,fk,not null  skills.ts:616
+agent_skill_law_call_days.day              date                not null        skills.ts:619
+agent_skill_law_call_days.started_calls    integer             not null        skills.ts:620
 ```
 
-## agent_skill_law_jobs · `agentSkillLawJobs` · skills.ts:630 · rls
+## agent_skill_law_jobs · `agentSkillLawJobs` · skills.ts:643 · rls
 
 A signal waits for its draft, then only dated proposals need a wake-up.
 
 ```text
-agent_skill_law_jobs.signal_id        safeUuid            pk,fk,not null    skills.ts:633
-agent_skill_law_jobs.organization_id  safeOrganizationId  fk,not null       skills.ts:634
-agent_skill_law_jobs.skill_id         safeUuid            fk,not null       skills.ts:635
-agent_skill_law_jobs.citation_id      uuid                not null          skills.ts:636
-agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:637
-agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:641
-agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:642
+agent_skill_law_jobs.signal_id        safeUuid            pk,fk,not null    skills.ts:646
+agent_skill_law_jobs.organization_id  safeOrganizationId  fk,not null       skills.ts:647
+agent_skill_law_jobs.skill_id         safeUuid            fk,not null       skills.ts:648
+agent_skill_law_jobs.citation_id      uuid                not null          skills.ts:649
+agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:650
+agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:654
+agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:655
 ```

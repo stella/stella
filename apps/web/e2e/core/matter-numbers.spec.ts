@@ -89,6 +89,12 @@ test(
       digits,
       "the page shows the digits that were saved",
     ).toHaveText("5", ready);
+    // The page that leads here names the numbering that was saved.
+    await page.goto("/settings/organization/matters", { waitUntil: "commit" });
+    await page
+      .getByRole("link", { name: /^Matter numbering.*Year \/ Sequential/u })
+      .click(ready);
+    await expect(digits).toHaveText("5", ready);
     // A colleague without the right leaves the firm's numbering alone.
     expectRefused({
       call: "a colleague's change of the numbering",

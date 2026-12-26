@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Sprawdź zalogowane urządzenia",
-    "actionNote": "Przycisk otwiera Ustawienia › Bezpieczeństwo przy tym logowaniu.",
+    "actionNote": "Przycisk otwiera Ustawienia › Logowanie przy tym logowaniu.",
     "body": "Na Twoje konto właśnie zalogowano się z nowego urządzenia lub nowej lokalizacji.",
     "device": "Urządzenie",
     "deviceName": {
@@ -50,6 +50,7 @@
     "announcement": "Ogłoszenie",
     "assignedBy": "Przypisane przez",
     "chat": "Czat",
+    "commentBy": "Autor komentarza",
     "item": "Element",
     "matter": "Sprawa",
     "mentionedBy": "Wspomniane przez",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
+    "comment": "Do zadania dodano nowy komentarz",
     "flowRunAwaitingApproval": "Przepływ pracy czeka na Twoje zatwierdzenie",
     "flowRunCompleted": "Przepływ pracy został zakończony",
     "flowRunFailed": "Przepływ pracy nie powiódł się",
@@ -113,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Sprawdź ustawienia bezpieczeństwa",
-    "actionNote": "Przycisk otwiera Ustawienia › Bezpieczeństwo.",
+    "actionNote": "Przycisk otwiera Ustawienia › Logowanie.",
     "guidance": "Jeśli to Ty wprowadziłeś tę zmianę, nie musisz nic robić. Jeśli nie, otwórz aplikację stella i natychmiast sprawdź ustawienia bezpieczeństwa.",
     "organizationRoleElevated": {
       "body": "Twoja rola w organizacji {organizationName} została zmieniona na: {role, select, owner {właściciel} other {administrator}}.",

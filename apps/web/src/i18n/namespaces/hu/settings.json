@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Ennek a szervezetnek megújuló előfizetése van. Először mondja le a Csomag és használat oldalon, majd törölje a szervezetet.",
     "deleteTypeToConfirm": "A megerősítéshez írja be: {name}.",
     "deleteWithoutAuditArchive": "A szervezettel együtt a tevékenységnaplója is törlődik, és nincs róla friss archívuma. Javasoljuk, hogy előbb töltse le az archívumot.",
-    "firmSetup": "Iroda beállításai",
     "general": "Általános",
     "leaveDescription": "Elveszíti a hozzáférést a szervezet ügyeihez és adataihoz. Az ott nyitva maradt feladatainak többé nem Ön lesz a felelőse.",
     "leaveOrganization": "Kilépés a szervezetből",
@@ -39,8 +38,7 @@
     "organizationId": "Azonosító",
     "organizationLeft": "Kilépett a szervezetből.",
     "planAndUsage": "Csomag és használat",
-    "timeAndBilling": "Idő és számlázás",
-    "toolsDescription": "Engedélyezze vagy tiltsa le a beépített eszközöket a szervezet minden tagja számára."
+    "toolsDescription": "Ahol az AI a szervezet minden tagja számára kereshet."
   },
   "appearance": {
     "calendar": "Naptár",
@@ -82,6 +80,7 @@
     "emptyUnread": "Nincsenek olvasatlan értesítések",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
       "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
       "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
       "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
@@ -102,6 +101,10 @@
         "announcement": {
           "description": "Amikor a szervezete közleményt tesz közzé.",
           "title": "Közlemények"
+        },
+        "comment": {
+          "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
+          "title": "Megjegyzések feladatokhoz"
         },
         "flowRunAwaitingApproval": {
           "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
@@ -562,7 +565,6 @@
         "title": "Bejelentkezési módok",
         "unavailable": "A bejelentkezési módok leválasztásához be kell állítani az e-mail-küldést."
       },
-      "timezone": "Időzóna",
       "timezoneDescription": "Az értesítések és e-mailek időbélyegeihez használjuk",
       "timezoneSaved": "Időzóna frissítve",
       "title": "Fiók",
@@ -655,8 +657,26 @@
       "writePolicyReadOnly": "Csak olvasható",
       "writePolicyUpdateError": "Nem sikerült frissíteni az írási jogosultságot"
     },
+    "menu": {
+      "billing": "Számlázás",
+      "keyMissing": "Hiányzik a szolgáltatói kulcs",
+      "mattersAndDocuments": "Ügyek és dokumentumok",
+      "notSetUp": "Nincs beállítva",
+      "numbersAndTypes": "Számok és típusok",
+      "requiredForEveryone": "Mindenkinek kötelező",
+      "search": "Keresés a beállításokban",
+      "signIn": "Bejelentkezés",
+      "signingIn": "Belépés",
+      "terms": "{count, plural, one {# kifejezés} other {# kifejezés}}",
+      "toolsOn": "{on, number}/{total, number} bekapcsolva",
+      "types": "{count, plural, one {# típus} other {# típus}}",
+      "vocabulary": "Az Ön irodájának szókincse",
+      "whereFilesLive": "Hol vannak a fájlok",
+      "whoDidWhat": "Ki, mit és mikor tett",
+      "words": "{count, plural, one {# szó} other {# szó}}",
+      "yourFirm": "Az Ön irodája"
+    },
     "organization": {
-      "activeMembers": "Aktív tagok",
       "aiClientsAllMembers": "Minden tag",
       "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
       "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
@@ -678,19 +698,19 @@
         "unsavedSections": "Nem mentett módosítások: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Mindig maszkolandó kifejezés (pl. csapat neve)",
+        "addPlaceholder": "Név vagy szó",
         "deleteAction": "Kifejezés törlése",
-        "deleteConfirm": "Eltávolítja a(z) „{value}” kifejezést a csapat tiltólistájáról? Az anonimizálás ezután nem fogja mindig elrejteni.",
-        "description": "Kezelje a csapatszintű tiltólistát: kifejezések, amelyeket az anonimizáló folyamat mindig maszkol. Importálja a kezdő listát CSV, TXT vagy JSON fájlból.",
-        "emptyState": "Még nincsenek csapatszintű kifejezések. Adjon hozzá fent egyet, vagy importáljon listát.",
-        "entriesHeading": "Csapatszintű kifejezések ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (soronként egy) vagy JSON",
+        "deleteConfirm": "Eltávolítja: „{value}”? A csapat számára ezután nem lesz mindig anonimizálva.",
+        "emptyState": "A lista még üres.",
+        "importFiles": "Importálható fájlok",
+        "importHint": "TXT, soronként egy névvel vagy szóval. CSV canonical, label és variants oszlopokkal, ahol több változatot | választ el. JSON ugyanezekkel a mezőkkel.",
         "importParseError": "Nem sikerült olvasni a fájlt. Használjon CSV-t, TXT-t vagy JSON-t.",
         "importSuccessToast": "{count, plural, one {# kifejezés} other {# kifejezés}} importálva.",
-        "labelPickerAriaLabel": "Találat címkéje",
-        "labelPickerEmpty": "Nincs egyező típus.",
-        "labelPickerPlaceholder": "Típus",
-        "termAddedToast": "„{value}” hozzáadva a csapat tiltólistájához.",
+        "labelPickerAriaLabel": "Adat fajtája",
+        "labelPickerEmpty": "Nincs megfelelő adatfajta.",
+        "listDescription": "Nevek és szavak, amelyeket a stella szöveg anonimizálásakor az egész csapat számára elrejt.",
+        "listTitle": "Mindig anonimizálva",
+        "termAddedToast": "„{value}” mostantól az egész csapat számára mindig anonimizálva lesz.",
         "title": "Anonimizálás"
       },
       "auditLogs": "Tevékenységnapló",
@@ -704,7 +724,6 @@
       "auditLogsAllActions": "Minden művelet",
       "auditLogsAnyone": "Bárki",
       "auditLogsBefore": "Előtte",
-      "auditLogsChangedTo": "erre módosítva:",
       "auditLogsCopyEntryId": "Bejegyzés azonosítójának másolása",
       "auditLogsDeletedResource": "törölt {kind}",
       "auditLogsEmpty": "Még nincs tevékenység.",
@@ -992,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {# szó eltávolítása?} other {# szó eltávolítása?}}",
         "deleteWord": "{word} eltávolítása",
         "deletedToast": "{count, plural, one {# szó eltávolítva.} other {# szó eltávolítva.}}",
-        "description": "Szavak és nevek, amelyeket az egész csapat diktálásának helyesen kell írnia, például ügyfélnevek vagy más nyelvben használt angol kifejezések. A stella mindig azokat használja, amelyekre az adott diktálásnak szüksége van, így a lista hosszú is lehet.",
+        "description": "Szavak és nevek, amelyeket mindenki diktálásának helyesen kell írnia, például ügyfélnevek.",
         "empty": "Adjon hozzá fent egy szót, vagy egyszerre többet egy listából vagy fájlból.",
         "export": "Lista exportálása",
         "exportFileName": "diktalasi-szavak.txt",
@@ -1025,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Dokumentumtípus hozzáadása (pl. munkaszerződés)",
         "deleteFailed": "Nem sikerült törölni a dokumentumtípust",
-        "description": "Határozza meg a szervezet által felülvizsgált dokumentumtípusokat. A playbookok ezekre vonatkoznak, az AI-osztályozó pedig ezekbe sorolja a dokumentumokat.",
+        "description": "A stella ezekbe a típusokba sorolja a dokumentumokat, és a playbookok ezekre vonatkoznak.",
         "empty": "Még nincsenek dokumentumtípusok",
         "labelAria": "Dokumentumtípus neve",
         "reorder": "Dokumentumtípus átrendezése",
@@ -1050,8 +1069,6 @@
       "logo": "Logó",
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
       "matterNumbering": "Ügyszámozás",
-      "matterNumberingDescription": "Beállíthatja, hogyan generálódjanak az új ügyek hivatkozási számai",
-      "membersDescription": "Kezelje, kik férhetnek hozzá ehhez a szervezethez, és a függőben lévő meghívókat",
       "memoryExtraction": {
         "description": "Ha be van kapcsolva, a stella a háttérben áttekinti az összefoglalt csevegéseket, és memóriabejegyzéseket javasol, amelyeket egy embernek meg kell erősítenie, mielőtt befolyásolnák az asszisztenst. Ez a csapata saját AI-szolgáltatói kulcsával fut, ezért hagyja kikapcsolva, hacsak nem szeretné, hogy ezt a háttérben zajló AI-használatot az Ön kulcsára számlázzák.",
         "summary": "Korábbi csevegésekből javasol emlékeket, amelyeket egy személy hagy jóvá. A saját szolgáltatói kulcsára számlázva.",
@@ -1234,7 +1251,7 @@
           "spValuesRail": "Értékek másolása a Google-ba",
           "spValuesTitle": "Másolja át a stella értékeit a Google-ba"
         },
-        "intro": "A tagok az Ön identitásszolgáltatója által kezelt fiókkal jelentkeznek be. Ha egy fiókot a szolgáltatónál inaktiválnak, azzal már nem lehet SSO-n keresztül bejelentkezni; automatikus tagkezelés (SCIM) esetén a szolgáltató a tagot el is távolítja a szervezetből. Amíg nem teszi kötelezővé az SSO-t, a meglévő bejelentkezési módok továbbra is elérhetők.",
+        "intro": "A tagok az Ön identitásszolgáltatója által kezelt fiókkal jelentkeznek be.",
         "oidc": {
           "connectIntro": "Másolja ki a regisztrált alkalmazásból a kibocsátó URL-címét, az ügyfél-azonosítót és a titkos ügyfélkódot.",
           "connectRail": "Szolgáltatói adatok megadása",
@@ -1375,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "Hitelesítő alkalmazással: {enrolled, number}, SSO-val: {ssoIdentity, number}, beállítás nélkül: {notSetUp, number}",
         "enablerNotCovered": "Először állítsa be a kétlépcsős hitelesítést a saját fiókjában, vagy jelentkezzen be a szervezete SSO-ján keresztül.",
-        "intro": "Kérje meg az összes tagot, hogy bejelentkezéseit hitelesítő alkalmazással erősítse meg.",
-        "notSetUpOptional": "Ezeknek a tagoknak nincs hitelesítő alkalmazásuk és SSO-bejelentkezésük sem. Ha előírja a kétlépcsős hitelesítést, a következő látogatáskor beállítják.",
-        "notSetUpRequired": "Ezek a tagok beállítanak egy hitelesítő alkalmazást, mielőtt használhatnák a szervezetet.",
         "notSetUpTitle": "Még nincs beállítva",
         "notSetUpTooMany": "Beállítás nélküli tagok: {count, number}. Túl sokan vannak ahhoz, hogy itt felsoroljuk őket.",
         "require": "Kétlépcsős hitelesítés előírása",
@@ -1395,7 +1409,6 @@
         "title": "Kétlépcsős hitelesítés"
       },
       "uploadLogo": "Logó feltöltése",
-      "usage": "Használat",
       "usageCheckoutProviderUnavailable": "A fizetési szolgáltató nem érhető el az online fizetéshez.",
       "usageDescription": "Használati korlátok és jogosultsági állapot ehhez a szervezethez",
       "usageEmptyDescription": "Állíts be használati jogosultságot, hogy a szervezet használhassa a mért AI-funkciókat.",
@@ -1442,6 +1455,28 @@
         "unavailable": "Ennek a szervezetnek nincs elérhető döntési modellje.",
         "updated": "Az ellenőrzési beállítás frissült"
       }
+    },
+    "words": {
+      "audit": "Auditnapló",
+      "bankAccount": "Bankszámla",
+      "closeAccount": "Fiók megszüntetése",
+      "darkMode": "Sötét mód",
+      "export": "Adatexportálás",
+      "inLibrary": "A Könyvtárban.",
+      "inUserMenu": "A neve alatti menüben.",
+      "invitation": "Meghívó",
+      "limit": "Használati korlát",
+      "microphone": "Mikrofon",
+      "noPassword": "A stella alkalmazásban nincs módosítható jelszó. A bejelentkezés módját a Bejelentkezés oldalon találja.",
+      "price": "Ár",
+      "prices": "Árak",
+      "roles": "Szerepkörök",
+      "rounding": "Kerekítés",
+      "sessions": "Munkamenetek",
+      "subscription": "Előfizetés",
+      "twoStep": "Kétlépcsős azonosítás",
+      "vatNumber": "Adószám",
+      "webAddress": "Webcím"
     }
   }
 }

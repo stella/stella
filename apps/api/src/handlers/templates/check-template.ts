@@ -175,21 +175,24 @@ const invalidMarkerFindings = (
 
 type MarkerCoverageOptions = {
   markerNames: readonly string[];
+  /** Every path the document reads: value markers, conditions and repeats. */
+  documentPaths: readonly string[];
   manifestFields: TemplateManifest["fields"];
 };
 
 // Markers in the document with no manifest field entry, and manifest fields
-// whose marker appears nowhere. A dotted marker (sellers.name) counts as
+// the document reads nowhere. A dotted marker (sellers.name) counts as
 // covered by a manifest entry for its root (the array/object field).
-// Unplaced fields are a warning only: they may deliberately feed conditions,
-// formulas, or optionsFrom.
+// Unplaced fields are a warning only: they may deliberately feed formulas or
+// optionsFrom.
 const markerCoverageFindings = ({
   markerNames,
+  documentPaths,
   manifestFields,
 }: MarkerCoverageOptions): TemplateCheckFinding[] => {
   const findings: TemplateCheckFinding[] = [];
   const manifestPaths = new Set(manifestFields.map((field) => field.path));
-  const markerSet = new Set(markerNames);
+  const placedPaths = new Set(documentPaths);
 
   for (const name of markerNames) {
     if (!manifestPaths.has(name) && !manifestPaths.has(rootOf(name))) {
@@ -203,8 +206,8 @@ const markerCoverageFindings = ({
 
   for (const field of manifestFields) {
     const placed =
-      markerSet.has(field.path) ||
-      markerNames.some((name) => name.startsWith(`${field.path}.`));
+      placedPaths.has(field.path) ||
+      documentPaths.some((path) => path.startsWith(`${field.path}.`));
     if (!placed) {
       findings.push({
         code: "unplacedField",
@@ -402,7 +405,15 @@ export const buildTemplateCheckFindings = ({
   const findings: TemplateCheckFinding[] = [
     ...structureFindings(discovered),
     ...invalidMarkerFindings(paragraphs),
-    ...markerCoverageFindings({ markerNames, manifestFields }),
+    ...markerCoverageFindings({
+      markerNames,
+      documentPaths: [
+        ...markerNames,
+        ...discovered.conditionPaths,
+        ...discovered.fields.map((field) => field.path),
+      ],
+      manifestFields,
+    }),
     ...clauseSlotFindings({ clauseSlots, clauseLinks }),
     ...fieldMetadataFindings(manifestFields),
     ...expressionReferenceFindings({

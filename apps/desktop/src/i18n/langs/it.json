@@ -278,7 +278,7 @@
     "newEntry": "Nuova voce",
     "nextDay": "Giorno successivo",
     "noMatters": "Nessuna pratica trovata. Prova un’altra ricerca.",
-    "notAvailableHint": "Per registrare, attiva Attività in stella in Impostazioni › Account › Funzionalità beta. Richiede Tempi e fatturazione.",
+    "notAvailableHint": "Per registrare, attiva Attività in stella in Impostazioni › Profilo › Funzionalità beta. Richiede Tempi e fatturazione.",
     "notRecording": "Registrazione ferma",
     "openAccessibilitySettings": "Apri le impostazioni di Accessibilità",
     "otherAccountHistory": "{days, plural, one {# giorno salvato resta su questo dispositivo.} other {# giorni salvati restano su questo dispositivo.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Il Portachiavi non ha risposto in tempo. Attività riprende a registrare non appena risponde.",
     "activityStoppedKeychainBodyPc": "L’archivio delle password di questo computer non ha risposto in tempo. Attività riprende a registrare non appena risponde.",
-    "activityStoppedNotAvailableBody": "Attività non è attivata per questo account. Attivala in stella in Impostazioni › Account › Funzionalità beta; richiede Tempi e fatturazione. Ciò che è stato registrato resta su questo computer.",
+    "activityStoppedNotAvailableBody": "Attività non è attivata per questo account. Attivala in stella in Impostazioni › Profilo › Funzionalità beta; richiede Tempi e fatturazione. Ciò che è stato registrato resta su questo computer.",
     "activityStoppedNotConfirmedBody": "stella non è stata raggiungibile dall’avvio dell’app. Attività riprende a registrare non appena possibile.",
     "activityStoppedPolicyBody": "Il tuo studio ha disattivato Attività su questo computer. Ciò che è stato registrato resta su questo computer.",
     "activityStoppedReconnectBody": "Riconnettiti al tuo account stella per continuare a registrare.",

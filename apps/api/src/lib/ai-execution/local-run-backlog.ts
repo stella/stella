@@ -35,11 +35,8 @@ export const NOT_YET_OWNED_KINDS = [
   "list-verification.start",
   "playbooks.derive-ask",
   "properties.preview",
-  "report-export.background",
-  "report-export.start",
   "skill-blind-tests.background",
   "skill-blind-tests.start",
-  "templates.fill",
   "workflow.background",
   "workflow.start",
 ] as const;
@@ -78,6 +75,7 @@ const CLOUD_ONLY_DECISIONS = [
   "case-law.citation-check",
   "case-law.research-answers",
   "lists.verification.verdict",
+  // Only in a chat turn, and where the decision model alone may answer.
   "template.condition",
   "workflow.table-batch",
 ] as const;

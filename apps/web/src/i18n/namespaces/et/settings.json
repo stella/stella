@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Sellel organisatsioonil on uuenev tellimus. Tühistage see esmalt jaotises Pakett ja kasutus, seejärel kustutage organisatsioon.",
     "deleteTypeToConfirm": "Kinnitamiseks sisestage {name}.",
     "deleteWithoutAuditArchive": "Koos organisatsiooniga kustutatakse ka selle tegevuslogi ja teil pole sellest ajakohast arhiivi. Soovitame arhiivi kõigepealt alla laadida.",
-    "firmSetup": "Büroo seadistamine",
     "general": "Üldine",
     "leaveDescription": "Kaotate juurdepääsu selle organisatsiooni toimikutele ja andmetele. Teie avatud ülesanded seal ei ole enam teile määratud.",
     "leaveOrganization": "Lahku organisatsioonist",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Olete organisatsioonist lahkunud.",
     "planAndUsage": "Pakett ja kasutus",
-    "timeAndBilling": "Aeg ja arveldus",
-    "toolsDescription": "Lubage või keelake sisseehitatud tööriistad kõigile selles organisatsioonis."
+    "toolsDescription": "Kust tehisintellekt saab kõigi selle organisatsiooni inimeste jaoks teavet otsida."
   },
   "appearance": {
     "calendar": "Kalender",
@@ -82,6 +80,7 @@
     "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
       "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
       "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
       "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
@@ -102,6 +101,10 @@
         "announcement": {
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
+        },
+        "comment": {
+          "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
+          "title": "Ülesannete kommentaarid"
         },
         "flowRunAwaitingApproval": {
           "description": "Kui töövoog ootab teie kinnitust.",
@@ -562,7 +565,6 @@
         "title": "Sisselogimisviisid",
         "unavailable": "Sisselogimisviiside ühenduse katkestamiseks peab e-posti saatmine olema seadistatud."
       },
-      "timezone": "Ajavöönd",
       "timezoneDescription": "Kasutatakse teadete ja e-kirjade ajatemplite jaoks",
       "timezoneSaved": "Ajavöönd uuendatud",
       "title": "Konto",
@@ -655,8 +657,26 @@
       "writePolicyReadOnly": "Ainult lugemiseks",
       "writePolicyUpdateError": "Kirjutamisõiguse värskendamine ebaõnnestus"
     },
+    "menu": {
+      "billing": "Arveldus",
+      "keyMissing": "Teenusepakkuja võti puudub",
+      "mattersAndDocuments": "Toimikud ja dokumendid",
+      "notSetUp": "Seadistamata",
+      "numbersAndTypes": "Numbrid ja liigid",
+      "requiredForEveryone": "Kõigile kohustuslik",
+      "search": "Otsi seadetest",
+      "signIn": "Sisselogimine",
+      "signingIn": "Sisselogimise reeglid",
+      "terms": "{count, plural, one {# termin} other {# terminit}}",
+      "toolsOn": "{on, number}/{total, number} sees",
+      "types": "{count, plural, one {# liik} other {# liiki}}",
+      "vocabulary": "Teie büroo sõnavara",
+      "whereFilesLive": "Kus failid asuvad",
+      "whoDidWhat": "Kes mida ja millal tegi",
+      "words": "{count, plural, one {# sõna} other {# sõna}}",
+      "yourFirm": "Teie büroo"
+    },
     "organization": {
-      "activeMembers": "Aktiivsed liikmed",
       "aiClientsAllMembers": "Kõik liikmed",
       "aiClientsAllMembersHint": "Liikmed, kellele lubate ülaltoodud tabeli veerus AI-assistendid, säilitavad ühendused ka siis, kui juurdepääsu piirate.",
       "aiClientsAllowedMembers": "Ainult liikmed, kellele lubate",
@@ -678,19 +698,19 @@
         "unsavedSections": "Salvestamata muudatused: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Termin, mida alati maskeerida (nt meeskonna nimi)",
+        "addPlaceholder": "Nimi või sõna",
         "deleteAction": "Kustuta termin",
-        "deleteConfirm": "Kas eemaldada „{value}“ meeskonna keelduloendist? Anonümiseerimine ei varja seda enam automaatselt.",
-        "description": "Hallake meeskonnaülest keelduloendit, mida anonüümimise konveier alati maskeerib, ja importige algusloend CSV-, TXT- või JSON-failist.",
-        "emptyState": "Meeskonnaüleseid termineid pole veel. Lisage üks ülal või importige loend.",
-        "entriesHeading": "Meeskonnaülesed terminid ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (üks rea kohta) või JSON",
+        "deleteConfirm": "Kas eemaldada „{value}“? Seda ei anonüümita enam meeskonna jaoks alati.",
+        "emptyState": "Loend on veel tühi.",
+        "importFiles": "Imporditavad failid",
+        "importHint": "TXT, kus igal real on üks nimi või sõna. CSV veergudega canonical, label ja variants, kus mitut varianti eraldab |. JSON samade väljadega.",
         "importParseError": "Faili ei õnnestunud lugeda. Kasutage CSV-, TXT- või JSON-vormingut.",
         "importSuccessToast": "Imporditud {count, plural, one {# termin} other {# terminit}}.",
-        "labelPickerAriaLabel": "Vaste silt",
-        "labelPickerEmpty": "Sobivat tüüpi pole.",
-        "labelPickerPlaceholder": "Tüüp",
-        "termAddedToast": "„{value}“ lisati meeskonna keelduloendisse.",
+        "labelPickerAriaLabel": "Andmete liik",
+        "labelPickerEmpty": "Sobivat andmete liiki pole.",
+        "listDescription": "Nimed ja sõnad, mille stella teksti anonüümimisel kogu meeskonna jaoks peidab.",
+        "listTitle": "Alati anonüümitud",
+        "termAddedToast": "„{value}“ anonüümitakse nüüd alati kogu meeskonna jaoks.",
         "title": "Anonüümimine"
       },
       "auditLogs": "Tegevuslogi",
@@ -704,7 +724,6 @@
       "auditLogsAllActions": "Kõik toimingud",
       "auditLogsAnyone": "Kõik",
       "auditLogsBefore": "Enne",
-      "auditLogsChangedTo": "muudetud väärtuseks",
       "auditLogsCopyEntryId": "Kopeeri kirje ID",
       "auditLogsDeletedResource": "kustutatud {kind}",
       "auditLogsEmpty": "Tegevusi veel pole.",
@@ -992,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {Kas eemaldada # sõna?} other {Kas eemaldada # sõna?}}",
         "deleteWord": "Eemalda {word}",
         "deletedToast": "{count, plural, one {Eemaldati # sõna.} other {Eemaldati # sõna.}}",
-        "description": "Sõnad ja nimed, mida kogu meeskonna dikteerimine peab õigesti kirjutama, näiteks klientide nimed või teises keeles kasutatavad ingliskeelsed terminid. stella kasutab neist neid, mida konkreetne dikteerimine vajab, seega võib loend olla pikk.",
+        "description": "Sõnad ja nimed, mida kõigi dikteerimine peab õigesti kirjutama, näiteks klientide nimed.",
         "empty": "Lisage sõna ülal või lisage mitu loendist või failist.",
         "export": "Ekspordi loend",
         "exportFileName": "dikteerimise-sonad.txt",
@@ -1025,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Lisa dokumendiliik (nt tööleping)",
         "deleteFailed": "Dokumendiliigi kustutamine nurjus",
-        "description": "Määrake dokumendiliigid, mida teie organisatsioon üle vaatab. Playbookid rakenduvad neile ning tehisintellekti klassifikaator liigitab dokumendid nende alusel.",
+        "description": "stella liigitab dokumendid nende liikide järgi ja playbookid rakenduvad neile.",
         "empty": "Dokumenditüüpe veel pole",
         "labelAria": "Dokumendiliigi nimi",
         "reorder": "Muuda dokumendiliigi järjestust",
@@ -1050,8 +1069,6 @@
       "logo": "Logo",
       "logoInvalid": "Valige kuni 5 MB suurune PNG-, JPEG- või WebP-pilt.",
       "matterNumbering": "Toimikute nummerdamine",
-      "matterNumberingDescription": "Seadistage, kuidas uute toimikute viitenumbreid genereeritakse",
-      "membersDescription": "Halda, kellel on juurdepääs sellele organisatsioonile, ja ootel kutseid",
       "memoryExtraction": {
         "description": "Kui see on sisse lülitatud, vaatab stella taustal kokkuvõtlikke vestlusi ja pakub mälukirjeid, mille inimene peab kinnitama, enne kui need assistenti mõjutavad. See kasutab teie meeskonna enda AI-teenusepakkuja võtit, seega jätke see välja, kui te ei soovi, et see taustal toimuv AI-kasutus arvestataks teie võtmele.",
         "summary": "Pakub varasematest vestlustest mälukirjeid, mille kinnitab inimene. Kasutus arvestatakse teie enda teenusepakkuja võtmele.",
@@ -1234,7 +1251,7 @@
           "spValuesRail": "Väärtuste kopeerimine Google'isse",
           "spValuesTitle": "Kopeerige rakenduse stella väärtused Google'isse"
         },
-        "intro": "Liikmed logivad sisse kontoga, mida haldab teie identiteedipakkuja. Kui konto pakkuja juures inaktiveeritakse, ei saa sellega enam SSO kaudu sisse logida; liikmete automaatse halduse (SCIM) korral eemaldab pakkuja liikme ka organisatsioonist. Kuni te SSO-d ei nõua, jäävad senised sisselogimisviisid kasutatavaks.",
+        "intro": "Liikmed logivad sisse kontoga, mida haldab teie identiteedipakkuja.",
         "oidc": {
           "connectIntro": "Kopeerige registreeritud rakendusest väljaandja URL, kliendi ID ja kliendi saladus.",
           "connectRail": "Pakkuja andmete sisestamine",
@@ -1375,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "Autentimisrakendusega: {enrolled, number}, SSO kaudu: {ssoIdentity, number}, seadistamata: {notSetUp, number}",
         "enablerNotCovered": "Seadistage esmalt kaheastmeline autentimine oma kontole või logige sisse oma organisatsiooni SSO kaudu.",
-        "intro": "Paluge kõigil liikmetel kinnitada sisselogimised autentimisrakendusega.",
-        "notSetUpOptional": "Neil liikmetel pole autentimisrakendust ega SSO sisselogimist. Kui nõuate kaheastmelist autentimist, seadistavad nad selle järgmisel külastusel.",
-        "notSetUpRequired": "Need liikmed seadistavad autentimisrakenduse enne, kui saavad organisatsiooni kasutada.",
         "notSetUpTitle": "Veel seadistamata",
         "notSetUpTooMany": "Seadistamata liikmeid: {count, number}. Neid on liiga palju, et siin loetleda.",
         "require": "Nõua kaheastmelist autentimist",
@@ -1395,7 +1409,6 @@
         "title": "Kaheastmeline autentimine"
       },
       "uploadLogo": "Laadi logo üles",
-      "usage": "Kasutus",
       "usageCheckoutProviderUnavailable": "Makseteenuse pakkuja pole veebimakseks saadaval.",
       "usageDescription": "Selle organisatsiooni kasutuslimiidid ja õiguse olek",
       "usageEmptyDescription": "Seadista kasutusõigus, et lubada selles organisatsioonis mõõdetud AI-funktsioonid.",
@@ -1442,6 +1455,28 @@
         "unavailable": "Sellel organisatsioonil pole ühtegi otsustusmudelit saadaval.",
         "updated": "Kontrollimise seadistus on uuendatud"
       }
+    },
+    "words": {
+      "audit": "Auditilogi",
+      "bankAccount": "Pangakonto",
+      "closeAccount": "Sulge konto",
+      "darkMode": "Tume režiim",
+      "export": "Andmete eksport",
+      "inLibrary": "Raamatukogus.",
+      "inUserMenu": "Teie nime all olevas menüüs.",
+      "invitation": "Kutse",
+      "limit": "Kasutuslimiit",
+      "microphone": "Mikrofon",
+      "noPassword": "Rakenduses stella ei ole parooli, mida muuta. Sisselogimise viisi leiate lehelt Sisselogimine.",
+      "price": "Hind",
+      "prices": "Hinnad",
+      "roles": "Rollid",
+      "rounding": "Ümardamine",
+      "sessions": "Seansid",
+      "subscription": "Tellimus",
+      "twoStep": "Kaheetapiline kinnitamine",
+      "vatNumber": "KMKR number",
+      "webAddress": "Veebiaadress"
     }
   }
 }

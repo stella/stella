@@ -51,6 +51,7 @@ import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
+import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   copyStepContents,
   readVisibleStepContent,
@@ -1903,9 +1904,7 @@ test("a fork copies what its copied steps stored, each owned by the fork's own m
       writer: { type: "run", owner, runId },
       stepKey: step.stepKey,
       kind: "command",
-      totalBytes: Buffer.byteLength(text),
-      text,
-      storedBytes: Buffer.byteLength(text),
+      content: maskStepText({ text, totalBytes: Buffer.byteLength(text) }),
     });
   }
   // The image a step viewed is a chat file of the source thread.
@@ -1991,9 +1990,7 @@ test("a fork whose step content did not copy says so, and the same request again
     writer: { type: "run", owner, runId },
     stepKey: step.stepKey,
     kind: "command",
-    totalBytes: 6,
-    text: "3 pass",
-    storedBytes: 6,
+    content: maskStepText({ text: "3 pass", totalBytes: 6 }),
   });
   const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   seededThreadIds.push(newThreadId);

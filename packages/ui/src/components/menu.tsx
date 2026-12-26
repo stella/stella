@@ -234,7 +234,24 @@ const MenuCheckboxItem = ({
   </MenuPrimitive.CheckboxItem>
 );
 
-const MenuRadioGroup = (props: MenuPrimitive.RadioGroup.Props) => (
+// Spelled out because `RadioGroup.Props` is generic only from Base UI 1.10, and
+// the peer range starts at 1.7. Use `RadioGroup.Props<Value>` once it moves.
+type MenuRadioGroupProps<Value> = Omit<
+  MenuPrimitive.RadioGroup.Props,
+  "defaultValue" | "onValueChange" | "value"
+> & {
+  defaultValue?: Value | undefined;
+  onValueChange?:
+    | ((
+        value: Value,
+        eventDetails: MenuPrimitive.RadioGroup.ChangeEventDetails,
+      ) => void)
+    | undefined;
+  value?: Value | undefined;
+};
+
+/** `onValueChange` receives the type of `value`: give every item one of them. */
+const MenuRadioGroup = <Value,>(props: MenuRadioGroupProps<Value>) => (
   <MenuPrimitive.RadioGroup data-slot="menu-radio-group" {...props} />
 );
 

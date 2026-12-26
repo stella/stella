@@ -121,7 +121,10 @@ testPostgresWriteWorkflow(
             refused: input(missing),
             refusal: {
               code: 400,
-              response: { message: "Report template not found." },
+              response: {
+                code: "template_not_found",
+                message: "Report template not found.",
+              },
             },
             retry: input(templateId),
             seededIds: [viewId, templateId, missing],

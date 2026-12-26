@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Revisar dispositivos con sesión iniciada",
-    "actionNote": "El botón abre Configuración › Seguridad en este inicio de sesión.",
+    "actionNote": "El botón abre Configuración › Inicio de sesión en este inicio de sesión.",
     "body": "Se ha iniciado sesión en tu cuenta desde un nuevo dispositivo o ubicación.",
     "device": "Dispositivo",
     "deviceName": {
@@ -50,6 +50,7 @@
     "announcement": "Anuncio",
     "assignedBy": "Asignada por",
     "chat": "Chat",
+    "commentBy": "Comentario de",
     "item": "Elemento",
     "matter": "Asunto",
     "mentionedBy": "Mencionado por",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Tu organización ha publicado un anuncio",
+    "comment": "Hay un comentario nuevo en una tarea",
     "flowRunAwaitingApproval": "Un flujo de trabajo espera tu aprobación",
     "flowRunCompleted": "Un flujo de trabajo ha finalizado",
     "flowRunFailed": "Un flujo de trabajo ha fallado",
@@ -113,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Revisar configuración de seguridad",
-    "actionNote": "El botón abre Configuración › Seguridad.",
+    "actionNote": "El botón abre Configuración › Inicio de sesión.",
     "guidance": "Si realizaste este cambio, no necesitas hacer nada. Si no fuiste tú, abre stella y revisa de inmediato tu configuración de seguridad.",
     "organizationRoleElevated": {
       "body": "Tu rol en {organizationName} cambió a {role, select, owner {propietario} other {administrador}}.",

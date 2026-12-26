@@ -25,7 +25,7 @@ type Messages = {
   };
   "newDeviceLogin": {
     "action": "Review signed-in devices";
-    "actionNote": "The button opens Settings › Security at this sign-in.";
+    "actionNote": "The button opens Settings › Sign-in at this sign-in.";
     "body": "Someone just signed in to your account from a new device or location.";
     "device": "Device";
     "deviceName": {
@@ -53,6 +53,7 @@ type Messages = {
     "announcement": "Announcement";
     "assignedBy": "Assigned by";
     "chat": "Chat";
+    "commentBy": "Comment by";
     "item": "Item";
     "matter": "Matter";
     "mentionedBy": "Mentioned by";
@@ -95,6 +96,7 @@ type Messages = {
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
+    "comment": "There is a new comment on a task";
     "flowRunAwaitingApproval": "A workflow is waiting for your approval";
     "flowRunCompleted": "A workflow finished";
     "flowRunFailed": "A workflow failed";
@@ -116,7 +118,7 @@ type Messages = {
   };
   "securityAlert": {
     "action": "Review security settings";
-    "actionNote": "The button opens Settings › Security.";
+    "actionNote": "The button opens Settings › Sign-in.";
     "guidance": "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
     "organizationRoleElevated": {
       "body": "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";

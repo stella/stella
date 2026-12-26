@@ -77,6 +77,7 @@
     "category": "Categoria",
     "categoryName": "Nome categoria",
     "changeColor": "Cambia colore",
+    "changedTo": "modificato in",
     "chooseAction": "Scegli un’azione da confermare.",
     "chooseFile": "Scegli file",
     "citations": "Citazioni",
@@ -487,6 +488,11 @@
     "scrollToBottom": "Scorri in fondo",
     "scrollToTop": "Torna su",
     "search": "Cerca…",
+    "searchFinds": {
+      "countries": "Gli altri paesi si trovano con la ricerca.",
+      "languages": "Le altre lingue si trovano con la ricerca.",
+      "timeZones": "Gli altri fusi orari si trovano con la ricerca."
+    },
     "searchIn": "Cerca in",
     "searchMembers": "Cerca membri…",
     "selectAMatter": "Seleziona una pratica",
@@ -676,7 +682,7 @@
       "invoiceBuyerNameMissing": "Manca il nome del cliente.",
       "invoiceBuyerVatIdMissing": "Una fattura in inversione contabile richiede la partita IVA del cliente.",
       "invoiceExemptionReasonMissing": "Ogni riga esente deve indicare la base giuridica della sua esenzione.",
-      "invoiceNumberSeriesMissing": "Configura una serie di numerazione predefinita in Serie di numerazione, nelle impostazioni dell’organizzazione, poi emetti la fattura.",
+      "invoiceNumberSeriesMissing": "Configura una serie di numerazione predefinita nelle impostazioni di fatturazione, poi emetti la fattura.",
       "invoiceOriginalMissing": "Una nota di credito deve fare riferimento alla fattura emessa che rettifica.",
       "invoiceSellerAddressMissing": "Il profilo emittente deve avere un indirizzo completo: via, città e paese.",
       "invoiceSellerLogoUnreadable": "Non è possibile leggere il logo del profilo emittente. Caricalo di nuovo o rimuovilo dal profilo emittente.",

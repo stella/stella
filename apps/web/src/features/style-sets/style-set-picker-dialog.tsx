@@ -201,7 +201,9 @@ const StyleSetPickerDialogBody = ({
             />
           </Field>
           <div className="space-y-2">
-            <p className="text-sm font-medium">{t("styleSets.title")}</p>
+            <p className="text-sm font-medium">
+              {t("knowledge.library.kinds.styles.title")}
+            </p>
             <div className="max-h-64 space-y-2 overflow-y-auto">
               <StyleChoice
                 description={t("styleSets.stellaDescription")}

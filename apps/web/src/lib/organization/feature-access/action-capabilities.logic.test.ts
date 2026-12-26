@@ -23,24 +23,27 @@ import type {
 } from "./action-capabilities.logic";
 
 const cases = {
-  ai: { reason: "aiMissing", route: "/settings/organization/ai" },
-  chat: { reason: "aiMissing", route: "/settings/organization/ai" },
-  cloudChat: { reason: "aiMissing", route: "/settings/organization/ai" },
-  deepl: { reason: "deeplMissing", route: "/settings/organization/ai" },
+  ai: { reason: "aiMissing", route: "/settings/organization/models" },
+  chat: { reason: "aiMissing", route: "/settings/organization/models" },
+  cloudChat: { reason: "aiMissing", route: "/settings/organization/models" },
+  deepl: { reason: "deeplMissing", route: "/settings/organization/models" },
   translation: {
     reason: "translationMissing",
-    route: "/settings/organization/ai",
+    route: "/settings/organization/models",
   },
-  ocr: { reason: "ocrUnavailable", route: "/settings/organization/ai" },
+  ocr: { reason: "ocrUnavailable", route: "/settings/organization/models" },
   desktop: {
     reason: "desktopUnavailable",
     route: "/settings/account/connections",
   },
   verification: {
     reason: "featureUnavailable",
-    route: "/settings/account/beta",
+    route: "/settings/account/profile",
   },
-  legalLists: { reason: "featureUnavailable", route: "/settings/account/beta" },
+  legalLists: {
+    reason: "featureUnavailable",
+    route: "/settings/account/profile",
+  },
 } as const satisfies Record<
   Capability,
   { reason: CapabilityReason; route: CapabilitySettingsRoute }
@@ -175,7 +178,7 @@ describe("a new chat", () => {
     ({
       type: "unavailable",
       reason,
-      settingsLink: "/settings/organization/ai",
+      settingsLink: "/settings/organization/models",
     }) as const satisfies ChatAvailability;
   const computers = {
     ready: { computer: { status: "ready" }, chat: opens },
@@ -238,7 +241,7 @@ test("OCR admits live and batched deployments and keeps the status for the actio
         ? {
             type: "unavailable",
             reason: "ocrUnavailable",
-            settingsLink: "/settings/organization/ai",
+            settingsLink: "/settings/organization/models",
           }
         : { type: "available" },
     );

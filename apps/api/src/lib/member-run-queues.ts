@@ -273,6 +273,13 @@ export const QUEUE_AUTHORITY = {
     reason:
       "Brings a person's own registered phones in step with their own timers; the job names only the person and organization whose timers changed, and matter names are read under the person's current membership before anything is sent.",
   },
+  "skill-law-suggestions": {
+    authority: "org-automation",
+    worker: "apps/api/src/lib/agent-skills/law-suggestion-queue.ts",
+    executors: ["apps/api/src/lib/agent-skills/law-proposals.ts"],
+    reason:
+      "Drafts the organization's own proposal for a skill whose cited law changed, with its own AI key; nobody asked for it, and it is admitted and metered as a member who may edit the skill when it runs.",
+  },
   "style-set-package-cleanup": {
     authority: "org-automation",
     worker: "apps/api/src/lib/style-set-package-cleanup-queue.ts",

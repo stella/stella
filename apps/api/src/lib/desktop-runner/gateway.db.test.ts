@@ -191,6 +191,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -963,6 +964,45 @@ describe("run messages", () => {
       reason: DESKTOP_RUNNER_CLOSE.sequenceGap.reason,
     });
     expect((await storedSeqs(runId)).map(({ seq }) => seq)).toEqual([1, 2]);
+  });
+
+  test("a credential in a run's text is masked before it is stored, across two messages too", async () => {
+    const { runId, desktop } = await acceptedRun(first);
+    const { github, openai } = CREDENTIALS;
+    desktop.send(textEvent(runId, 1, `Found ${openai} in .env. `));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 1 });
+    // The second message ends inside a token: it is stored, and
+    // acknowledged, once the third shows where the token ends.
+    desktop.send(textEvent(runId, 2, `The other is ${github.slice(0, 12)}`));
+    desktop.send(textEvent(runId, 3, `${github.slice(12)} here.`));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 2 });
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 3 });
+    const deltas = (await storedSeqs(runId)).map(({ message }) =>
+      message.type === "run.event" ? message.chunk["delta"] : null,
+    );
+    expect(deltas).toEqual([
+      "Found [redacted-secret] in .env. ",
+      "The other is ",
+      "[redacted-secret] here.",
+    ]);
+    await desktop.close();
+  });
+
+  test("a message kept back when the socket closes is sent and stored again", async () => {
+    const { runId, desktop, desktopId } = await acceptedRun(first);
+    const { npm } = CREDENTIALS;
+    desktop.send(textEvent(runId, 1, "Working. "));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 1 });
+    desktop.send(textEvent(runId, 2, `token ${npm.slice(0, 9)}`));
+    await desktop.close();
+    const again = await openDesktop(first, desktopId);
+    await again.hello([{ runId, lastSeq: 2 }]);
+    again.send(textEvent(runId, 2, `token ${npm.slice(0, 9)}`));
+    again.send(textEvent(runId, 3, `${npm.slice(9)} set.`));
+    expect(await again.receive("ack")).toMatchObject({ runId, seq: 2 });
+    expect(await again.receive("ack")).toMatchObject({ runId, seq: 3 });
+    expect(JSON.stringify(await storedSeqs(runId))).not.toContain(npm.slice(9));
+    await again.close();
   });
 
   test("a run's background count is stored and announced, and forgotten when its computer says hello again", async () => {

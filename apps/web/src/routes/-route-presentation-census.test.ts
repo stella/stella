@@ -44,6 +44,15 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The matter layout owns the selected view title.",
       fields: ["title"],
     },
+    "/_protected/settings/account/beta": {
+      reason: "Redirects to the previews on the profile page.",
+    },
+    "/_protected/settings/organization/connections": {
+      reason: "Redirects to the SharePoint settings page.",
+    },
+    "/_protected/settings/organization/number-series": {
+      reason: "Redirects to the number series on the billing page.",
+    },
     "/_protected/settings/organization/catalogue": {
       reason: "Redirects to Knowledge tools.",
     },
@@ -340,7 +349,7 @@ function findMissingRoutePresentation({
     if (
       !exemptsAll &&
       !exemptFields?.includes("breadcrumb") &&
-      !/presentation: routePresentation(?:WithSearch(?:Origin|View))?\(/u.test(
+      !/presentation: (?:settingsPresentation|routePresentation(?:WithSearch(?:Origin|View))?)\(/u.test(
         source,
       )
     ) {

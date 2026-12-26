@@ -49,7 +49,7 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
+import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.sharepoint.pending";
 
 /** The product name typed to confirm turning SharePoint off. */
 const DISABLE_CONFIRMATION = "SharePoint";

@@ -29,6 +29,11 @@ import {
  * undecided, which the form renders as "not decided" rather than a false.
  */
 
+/** The decisions of a call no computer owns, which nothing refuses. */
+const decidedConditions = async (
+  options: Parameters<typeof decideTemplateConditions>[0],
+) => (await decideTemplateConditions(options)).unwrap();
+
 const CONSUMER_PROMPT = "Is this a consumer contract?";
 const ARBITRATION_PROMPT = "Does the agreement carry an arbitration clause?";
 
@@ -102,7 +107,7 @@ const refusing = (status: number): DecisionModel => {
 };
 
 const decide = async (client: DecisionModel | null) =>
-  await decideTemplateConditions({
+  await decidedConditions({
     fields,
     values,
     orgAIConfig: null,
@@ -175,7 +180,7 @@ describe("decideTemplateConditions request", () => {
   });
 
   test("a template with no AI-decided condition reaches no model", async () => {
-    const decided = await decideTemplateConditions({
+    const decided = await decidedConditions({
       fields: [{ path: "is_signed", inputType: "boolean" }],
       values,
       orgAIConfig: null,
@@ -227,7 +232,7 @@ describe("decideTemplateConditions answers", () => {
 
   test("a single generative call settles all open preview conditions", async () => {
     let calls = 0;
-    const preview = await decideTemplateConditions({
+    const preview = await decidedConditions({
       fields,
       values,
       orgAIConfig: null,
@@ -305,7 +310,7 @@ describe("decideTemplateConditions answers", () => {
   });
 
   test("a supplied false wins and is omitted from the model's questions", async () => {
-    const decided = await decideTemplateConditions({
+    const decided = await decidedConditions({
       fields,
       values: { ...values, is_consumer: false },
       orgAIConfig: null,
@@ -344,7 +349,7 @@ describe("decideTemplateConditions answers", () => {
   });
 
   test("nested supplied booleans need no model", async () => {
-    const decided = await decideTemplateConditions({
+    const decided = await decidedConditions({
       fields: [
         {
           path: "client.is_consumer",
@@ -374,7 +379,7 @@ describe("decideTemplateConditions answers", () => {
   });
 
   test("supplied strings use the fill engine's condition truthiness", async () => {
-    const decided = await decideTemplateConditions({
+    const decided = await decidedConditions({
       fields,
       values: {
         party_name: "Acme s.r.o.",
@@ -562,7 +567,7 @@ describe("templateDecideConditionsLogic access", () => {
         abortSignal,
       }) =>
         Result.ok(
-          await decideTemplateConditions({
+          await decidedConditions({
             fields: plannedFields,
             values: plannedValues,
             abortSignal,
@@ -765,7 +770,7 @@ test("condition preview reports an incomplete state before reading an excessive 
 });
 
 test("mixed preview conditions reserve tools only for the referenced methodology", async () => {
-  const result = await decideTemplateConditions({
+  const result = await decidedConditions({
     fields: [
       {
         path: "ordinary",
@@ -819,7 +824,7 @@ test("preview catalog failure preserves supplied decisions without starting a mo
     );
   };
   let generationCalls = 0;
-  const result = await decideTemplateConditions({
+  const result = await decidedConditions({
     fields: [
       {
         path: "supplied",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   keepPreviousData,
@@ -11,7 +11,6 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { documentNamePatternProblem } from "@stll/api-contract/document-name";
 import { Button } from "@stll/ui/button";
 import { useDebouncedValue } from "@stll/ui/effects";
-import { Field, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 import {
   Select,
@@ -20,10 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { SwitchField } from "@stll/ui/switch";
+import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
+import { Switch } from "@stll/ui/switch";
 
 import { DocumentNamePatternField } from "@/components/document-name-pattern-field";
-import { MatterNumberPreview } from "@/components/matter-number-preview.pending";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
@@ -39,20 +38,17 @@ import {
   organizationSettingsKeys,
   organizationSettingsOptions,
 } from "@/queries/organization-settings";
+import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
+import {
+  MATTER_NUMBER_PRESETS,
+  matterNumberPreset,
+} from "@/routes/_protected.settings/organization/-components/organization/matter-number-presets.logic";
 import {
   MatterNumberingCardFrame,
   MatterNumberingCardPending,
-  MatterNumberPreviewPending,
+  NextMatterNumberPending,
+  NextMatterNumberRow,
 } from "@/routes/_protected.settings/organization/-components/organization/matter-numbering-card.pending";
-
-const PATTERN_PRESETS = [
-  { value: "{SEQ}", key: "sequential" as const },
-  { value: "{YYYY}/{SEQ}", key: "yearSequential" as const },
-  {
-    value: "{YYYY}-{MM}/{SEQ}",
-    key: "yearMonthSequential" as const,
-  },
-] as const;
 
 const PADDING_OPTIONS = [2, 3, 4, 5, 6] as const;
 
@@ -126,6 +122,7 @@ const MatterNumberingCardBody = ({
   settings: MatterNumberingSettings;
 }) => {
   const t = useTranslations();
+  const id = useId();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
 
@@ -138,8 +135,7 @@ const MatterNumberingCardBody = ({
   const namePatternProblem =
     namePattern === "" ? null : documentNamePatternProblem(namePattern);
   const [customChosen, setCustomChosen] = useState(false);
-  const isCustom =
-    customChosen || !PATTERN_PRESETS.some((preset) => preset.value === pattern);
+  const isCustom = customChosen || matterNumberPreset(pattern) === undefined;
   const debouncedPattern = useDebouncedValue(pattern, 300);
   const debouncedPadding = useDebouncedValue(padding, 300);
   const previewQuery = useResourceQuery({
@@ -244,32 +240,46 @@ const MatterNumberingCardBody = ({
     }),
   };
   const unchanged = Object.keys(update).length === 0;
-  const saveDisabledReason = () => {
-    if (saving) {
-      return t("common.saving");
-    }
-    return namePatternProblem === null
-      ? t("common.noChangesToSave")
-      : t("organization.documentNaming.invalid");
-  };
+  const shownIds = settingsRowIds(`${id}-shown`);
+  const patternIds = settingsRowIds(`${id}-pattern`);
+  const customIds = settingsRowIds(`${id}-custom`);
+  const digitsIds = settingsRowIds(`${id}-digits`);
 
   return (
-    <MatterNumberingCardFrame
-      numberingToggle={
-        <SwitchField
-          checked={settings.matterNumberingEnabled}
+    <>
+      <MatterNumberingCardFrame
+        documentNaming={
+          <DocumentNamePatternField
+            disabled={saving}
+            onChange={setNamePattern}
+            problem={namePatternProblem}
+            value={namePattern}
+          />
+        }
+      >
+        <SettingsRow
           description={t("organization.matterNumber.showInTitleDescription")}
-          disabled={numberingToggle.isPending}
-          disabledReason={t("common.saving")}
-          label={t("organization.matterNumber.showInTitle")}
-          onCheckedChange={(checked) => {
-            numberingToggle.mutate(checked);
-          }}
-        />
-      }
-      pattern={
-        <Field>
-          <FieldLabel>{t("organization.matterNumber.pattern")}</FieldLabel>
+          id={`${id}-shown`}
+          interaction="label"
+          title={t("organization.matterNumber.showInTitle")}
+        >
+          <Switch
+            aria-describedby={shownIds.description}
+            aria-labelledby={shownIds.label}
+            checked={settings.matterNumberingEnabled}
+            disabled={numberingToggle.isPending}
+            disabledReason={t("common.saving")}
+            id={shownIds.control}
+            onCheckedChange={(checked) => {
+              numberingToggle.mutate(checked);
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow
+          control="fill"
+          id={`${id}-pattern`}
+          title={t("organization.matterNumber.pattern")}
+        >
           <Select
             disabled={saving}
             onValueChange={(val) => {
@@ -287,12 +297,15 @@ const MatterNumberingCardBody = ({
             }}
             value={selectedPreset}
           >
-            <SelectTrigger>
+            <SelectTrigger
+              aria-labelledby={patternIds.label}
+              className="w-72 max-sm:w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectPopup alignItemWithTrigger={false}>
               {[
-                ...PATTERN_PRESETS.map((p) => (
+                ...MATTER_NUMBER_PRESETS.map((p) => (
                   <SelectItem key={p.value} value={p.value}>
                     {t(`organization.matterNumber.presets.${p.key}`)}
                   </SelectItem>
@@ -303,13 +316,20 @@ const MatterNumberingCardBody = ({
               ]}
             </SelectPopup>
           </Select>
-        </Field>
-      }
-      customPattern={
-        isCustom && (
-          <Field>
+        </SettingsRow>
+        {isCustom && (
+          <SettingsRow
+            control="fill"
+            depth="nested"
+            description={t("organization.matterNumber.tokenHelp")}
+            id={`${id}-custom`}
+            title={t("common.custom")}
+          >
             <Input
+              aria-describedby={customIds.description}
               aria-label={t("organization.matterNumber.pattern")}
+              className="w-72 max-sm:w-full"
+              dir="ltr"
               disabled={saving}
               onChange={(e) => {
                 // Typing a preset's own pattern keeps the field open.
@@ -319,15 +339,14 @@ const MatterNumberingCardBody = ({
               placeholder="{YYYY}/{SEQ}"
               value={pattern}
             />
-            <p className="text-muted-foreground text-xs">
-              {t("organization.matterNumber.tokenHelp")}
-            </p>
-          </Field>
-        )
-      }
-      padding={
-        <Field>
-          <FieldLabel>{t("organization.matterNumber.padding")}</FieldLabel>
+          </SettingsRow>
+        )}
+        <SettingsRow
+          control="fill"
+          description={t("organization.matterNumber.paddingDescription")}
+          id={`${id}-digits`}
+          title={t("organization.matterNumber.padding")}
+        >
           <Select
             disabled={saving}
             onValueChange={(val) => {
@@ -337,7 +356,11 @@ const MatterNumberingCardBody = ({
             }}
             value={String(padding)}
           >
-            <SelectTrigger>
+            <SelectTrigger
+              aria-describedby={digitsIds.description}
+              aria-labelledby={digitsIds.label}
+              className="w-72 max-sm:w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectPopup alignItemWithTrigger={false}>
@@ -348,47 +371,37 @@ const MatterNumberingCardBody = ({
               ))}
             </SelectPopup>
           </Select>
-          <p className="text-muted-foreground text-xs">
-            {t("organization.matterNumber.paddingDescription")}
-          </p>
-        </Field>
-      }
-      preview={
-        <>
-          {previewView.type === "pending" ? (
-            <MatterNumberPreviewPending />
-          ) : (
-            preview && (
-              <MatterNumberPreview
-                label={t("organization.matterNumber.nextPreview")}
-              >
+        </SettingsRow>
+        {(previewView.type === "pending" || preview) && (
+          <NextMatterNumberRow>
+            {previewView.type === "pending" ? (
+              <NextMatterNumberPending />
+            ) : (
+              <span className="text-sm tabular-nums" dir="ltr">
                 {preview}
-              </MatterNumberPreview>
-            )
-          )}
-          <SettledQueryViewFeedback view={previewView} />
-        </>
-      }
-      documentNaming={
-        <DocumentNamePatternField
-          disabled={saving}
-          onChange={setNamePattern}
-          problem={namePatternProblem}
-          value={namePattern}
-        />
-      }
-      save={
-        <Button
-          className="self-start"
-          disabled={saving || unchanged || namePatternProblem !== null}
-          disabledReason={saveDisabledReason()}
-          loading={saving}
-          onClick={() => updateMutation.mutate(update)}
-          size="sm"
-        >
-          {t("common.saveChanges")}
-        </Button>
-      }
-    />
+              </span>
+            )}
+          </NextMatterNumberRow>
+        )}
+      </MatterNumberingCardFrame>
+      <SettledQueryViewFeedback view={previewView} />
+      {(!unchanged || saving) && (
+        <SettingsSaveBar status={t("common.unsavedChanges")}>
+          <Button
+            disabled={saving || namePatternProblem !== null}
+            disabledReason={
+              saving
+                ? t("common.saving")
+                : t("organization.documentNaming.invalid")
+            }
+            loading={saving}
+            onClick={() => updateMutation.mutate(update)}
+            size="sm"
+          >
+            {t("common.saveChanges")}
+          </Button>
+        </SettingsSaveBar>
+      )}
+    </>
   );
 };

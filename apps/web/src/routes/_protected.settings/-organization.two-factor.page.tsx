@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { TWO_FACTOR_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/two-factor-policy";
@@ -18,7 +13,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
-  fetchOrgTwoFactorSettings,
+  orgTwoFactorSettingsOptions,
   saveOrgTwoFactorRequirement,
   TWO_FACTOR_SETTINGS_QUERY_KEY,
 } from "@/features/two-factor/two-factor-policy-api";
@@ -26,7 +21,6 @@ import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { OrganizationTwoFactorPageShell } from "./-organization.two-factor.pending";
 
@@ -43,18 +37,7 @@ export const OrganizationTwoFactorPage = () => {
   const queryClient = useQueryClient();
   const ids = settingsRowIds(REQUIRE_ROW_ID);
 
-  const view = queryView(
-    useQuery(
-      resourceQueryOptions(
-        queryOptions({
-          queryKey: TWO_FACTOR_SETTINGS_QUERY_KEY,
-          queryFn: async ({ signal }) =>
-            await fetchOrgTwoFactorSettings(signal),
-        }),
-        { type: "independent" },
-      ),
-    ),
-  );
+  const view = queryView(useQuery(orgTwoFactorSettingsOptions()));
 
   const saveRequirement = resourceMutation({
     mutation: "saveOrganizationTwoFactorPolicy",
@@ -133,11 +116,6 @@ export const OrganizationTwoFactorPage = () => {
       </SettingsSection>
       {settings.memberCounts.not_set_up > 0 && (
         <SettingsSection
-          description={
-            settings.requirement === "required"
-              ? t("settings.organization.twoFactor.notSetUpRequired")
-              : t("settings.organization.twoFactor.notSetUpOptional")
-          }
           title={t("settings.organization.twoFactor.notSetUpTitle")}
         >
           {settings.membersNotSetUp === null ? (
