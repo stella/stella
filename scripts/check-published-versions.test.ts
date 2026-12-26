@@ -378,7 +378,9 @@ const run = async ({
       bumpedAt,
       now: NOW,
       registry: server.url.toString(),
-      timeoutMs: 50,
+      // Only a held answer meets the limit: a real answer on a busy machine
+      // can take longer than 50 ms.
+      timeoutMs: delay ? 50 : 2000,
     });
     expect(requests).toEqual(["/%40stll%2Ffixture/latest"]);
     expect(JSON.stringify(result)).not.toContain(SENTINEL);
