@@ -15,7 +15,6 @@ import {
   folioCollabFlushResponseSchema,
   folioCollabSnapshotCounterSchema,
 } from "@stll/api-contract/folio-collab";
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
 import { FetchBoundaryError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -60,6 +59,8 @@ import type {
   RoomSocket,
 } from "./folio-collaboration-lifecycle";
 import { advanceFolioCollaborationMutationRevision } from "./folio-collaboration-mutations";
+import { createRejoinBackoff } from "./folio-collaboration-rejoin-backoff";
+import type { RejoinBackoff } from "./folio-collaboration-rejoin-backoff";
 import {
   completeFolioSeedReceipt,
   FolioCollaborationSeedPreparingError,
@@ -90,8 +91,6 @@ const FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS = 5 * 60 * 1000;
 const SEED_DOCUMENT_DOWNLOAD_TIMEOUT_MS = 10_000;
 const COLLAB_FLUSH_TIMEOUT_MS = 10_000;
 const COLLAB_API_TIMEOUT_MS = 10_000;
-const GENERATION_REJOIN_RETRY_DELAY_MS = 1000;
-const GENERATION_REJOIN_MAX_RETRY_DELAY_MS = 10_000;
 // Peers receive the server-derived color; the local cursor is never rendered.
 const LOCAL_AWARENESS_PLACEHOLDER_COLOR = "#000000";
 const flushResponseSchema = v.pipe(
@@ -323,6 +322,8 @@ export const useFolioCollaborationRoom = ({
   );
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const pendingGenerationJoin = useRef<{
+    /** The new connection goes on with the rejoins that led to it. */
+    rejoinBackoff: RejoinBackoff;
     targetKey: string;
     response: JoinedFolioCollaborationRoom;
   } | null>(null);
@@ -382,6 +383,16 @@ export const useFolioCollaborationRoom = ({
       return undefined;
     }
 
+    const cachedJoin =
+      pendingGenerationJoin.current?.targetKey === targetKey
+        ? pendingGenerationJoin.current
+        : null;
+    pendingGenerationJoin.current = null;
+    const rejoinBackoff =
+      cachedJoin?.rejoinBackoff ??
+      createRejoinBackoff({
+        now: () => Temporal.Now.instant().epochMilliseconds,
+      });
     let lifecycle: RoomLifecycle = ROOM_PREPARING;
     let provider: HocuspocusProvider | null = null;
     let collaborationDocument: Yjs.Doc | null = null;
@@ -403,6 +414,9 @@ export const useFolioCollaborationRoom = ({
         return next;
       }
       lifecycle = next;
+      if (next.phase === "synced") {
+        rejoinBackoff.reset();
+      }
       const shown = publicRoomState(next);
       if (shown !== null) {
         setState(shown);
@@ -431,10 +445,8 @@ export const useFolioCollaborationRoom = ({
 
     detached(
       (async () => {
-        const cachedJoin = pendingGenerationJoin.current;
-        pendingGenerationJoin.current = null;
         const data =
-          cachedJoin?.targetKey === targetKey
+          cachedJoin !== null
             ? cachedJoin.response
             : (
                 await waitForFolioCollaborationSeed({
@@ -530,11 +542,14 @@ export const useFolioCollaborationRoom = ({
           activeProvider.disconnect();
           const rejoin = new Promise<void>((resolve, reject) => {
             let reportedFailure = false;
-            let retryDelayMs = GENERATION_REJOIN_RETRY_DELAY_MS;
-            const waitForRetry = async () => {
+            const waitForTurn = async () => {
+              const waitMs = rejoinBackoff.remainingMs();
+              if (waitMs === 0) {
+                return Result.ok(undefined);
+              }
               const waited = await Result.tryPromise({
                 try: async () =>
-                  await sleep(retryDelayMs, {
+                  await sleep(waitMs, {
                     signal: generationRejoinAbortController.signal,
                   }),
                 catch: (cause) => cause,
@@ -548,14 +563,24 @@ export const useFolioCollaborationRoom = ({
                   return waited;
                 }
               }
-              retryDelayMs = backoffDelay(1, {
-                baseMs: retryDelayMs,
-                maxMs: GENERATION_REJOIN_MAX_RETRY_DELAY_MS,
-              });
               return Result.ok(undefined);
             };
             const runAttempt = () => {
               const attempt = (async () => {
+                const waited = await waitForTurn();
+                if (Result.isError(waited)) {
+                  reject(
+                    new CollaborationGenerationRejoinError({
+                      cause: waited.error,
+                      message: "Collaboration generation retry failed.",
+                    }),
+                  );
+                  return;
+                }
+                if (isOver()) {
+                  resolve();
+                  return;
+                }
                 const rejoinResult = await Result.tryPromise({
                   try: async () =>
                     v.parse(
@@ -569,6 +594,7 @@ export const useFolioCollaborationRoom = ({
                     ),
                   catch: (cause) => cause,
                 });
+                rejoinBackoff.answered();
                 if (isOver()) {
                   resolve();
                   return;
@@ -596,21 +622,7 @@ export const useFolioCollaborationRoom = ({
                     resolve();
                     return;
                   }
-                  const waited = await waitForRetry();
-                  if (Result.isError(waited)) {
-                    reject(
-                      new CollaborationGenerationRejoinError({
-                        cause: waited.error,
-                        message: "Collaboration generation retry failed.",
-                      }),
-                    );
-                    return;
-                  }
-                  if (isOver()) {
-                    resolve();
-                  } else {
-                    runAttempt();
-                  }
+                  runAttempt();
                   return;
                 }
 
@@ -630,6 +642,7 @@ export const useFolioCollaborationRoom = ({
                 ) {
                   seedReceiptAbortController.abort();
                   pendingGenerationJoin.current = {
+                    rejoinBackoff,
                     targetKey,
                     response: rejoined,
                   };

@@ -3,7 +3,7 @@
  * for, so what `connect` and `disconnect` do to a socket is the library's own.
  */
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { Doc, encodeStateAsUpdate } from "yjs";
 
 import {
@@ -14,6 +14,8 @@ import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { sha256Hex } from "@stll/sha256/browser";
 import { createTestState } from "@stll/test-state";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -39,7 +41,10 @@ type Server = {
   authentication: "accepted" | "refused" | "unanswered";
   /** Keeps a socket this side closed from reporting it, as a slow peer does. */
   holdsClose: boolean;
+  /** What the test let pass so far on its fake clock. */
+  elapsedMs: number;
   joins: number;
+  joinedAt: number[];
   generation: number;
   joinStatus: number;
   /** What the next receipt is answered with, and what holds from then on. */
@@ -49,16 +54,21 @@ type Server = {
   } | null;
   receipts: string[];
   shouldSeed: boolean;
+  /** How many more connections it turns away after their join, and how. */
+  turnsAway: { by: "close" | "refusal"; times: number };
 };
 const newServer = (): Server => ({
   authentication: "accepted",
   holdsClose: false,
+  elapsedMs: 0,
   joins: 0,
+  joinedAt: [],
   generation: 1,
   joinStatus: 200,
   receiptAnswer: null,
   receipts: [],
   shouldSeed: false,
+  turnsAway: { by: "close", times: 0 },
 });
 let server = newServer();
 
@@ -117,6 +127,19 @@ class RoomSocket {
   }
   send(message: Uint8Array) {
     const [type, detail] = message.subarray(wireString(ROOM_NAME).length);
+    if (type === MESSAGE.auth && server.turnsAway.times > 0) {
+      server.turnsAway.times -= 1;
+      if (server.turnsAway.by === "close") {
+        this.finishClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE);
+      } else {
+        this.reply(
+          MESSAGE.auth,
+          PERMISSION_DENIED,
+          ...wireString("permission-denied"),
+        );
+      }
+      return;
+    }
     if (type === MESSAGE.auth) {
       this.authenticated = server.authentication === "accepted";
       if (server.authentication !== "unanswered") {
@@ -173,6 +196,7 @@ globalThis.fetch = Object.assign(
     const { pathname } = new URL(request.url);
     if (pathname.endsWith("/folio-collab-rooms/join")) {
       server.joins += 1;
+      server.joinedAt.push(server.elapsedMs);
       return server.joinStatus === 200
         ? Response.json({
             generation: server.generation,
@@ -212,6 +236,7 @@ const { useFolioCollaborationRoom } =
 const messages = await loadLocaleMessages("en");
 
 afterEach(() => {
+  restoreRealTimers();
   cleanup();
   RoomSocket.opened = [];
   server = newServer();
@@ -325,4 +350,62 @@ test("a document synced before its grant is shown only as the grant allows", asy
     ),
   );
   screen.getByText("readOnly");
+});
+
+const CLOCK_STEP_MS = 100;
+const CLOCK_STEPS = 200;
+
+/** The digest lets pending replies arrive. */
+const passClockStep = async () => {
+  server.elapsedMs += CLOCK_STEP_MS;
+  jest.advanceTimersByTime(CLOCK_STEP_MS);
+  await sha256Hex(new Uint8Array(1));
+};
+
+const passTimeUntil = async (isReached: () => boolean) => {
+  for (let step = 0; step < CLOCK_STEPS; step += 1) {
+    if (isReached()) {
+      return;
+    }
+    await act(passClockStep);
+  }
+  panic("The room never got there");
+};
+
+const openSyncedDocument = async () => {
+  await openDocument();
+  await screen.findByText("synced");
+};
+
+const expectJoinsToKeepApart = async (by: Server["turnsAway"]["by"]) => {
+  jest.useFakeTimers();
+  server.turnsAway = { by, times: 3 };
+  act(() =>
+    latestSocket().finishClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE),
+  );
+  await passTimeUntil(
+    () => server.joins === 5 && screen.queryByText("synced") !== null,
+  );
+  const [, first = 0, second = 0, third = 0, fourth = 0] = server.joinedAt;
+  expect(second - first).toBeGreaterThanOrEqual(1000);
+  expect(third - second).toBeGreaterThanOrEqual(2000);
+  expect(fourth - third).toBeGreaterThanOrEqual(4000);
+
+  // That connection synced, so the next rejoin does not wait.
+  const closedAt = server.elapsedMs;
+  act(() =>
+    latestSocket().finishClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE),
+  );
+  await passTimeUntil(() => server.joins === 6);
+  expect((server.joinedAt.at(-1) ?? 0) - closedAt).toBeLessThan(1000);
+};
+
+test("joins whose connection is closed again keep apart until one syncs", async () => {
+  await openSyncedDocument();
+  await expectJoinsToKeepApart("close");
+});
+
+test("joins whose connection is refused again keep apart until one syncs", async () => {
+  await openSyncedDocument();
+  await expectJoinsToKeepApart("refusal");
 });
