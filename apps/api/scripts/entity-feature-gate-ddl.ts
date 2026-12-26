@@ -282,10 +282,7 @@ const triggerPiece = (
 };
 
 const normalizeSql = (sql: string): string =>
-  sql
-    .replace(/\s+/gu, " ")
-    .replace(/;?\s*$/u, "")
-    .trim();
+  sql.replace(/\s+/gu, " ").trim().replace(/;$/u, "").trim();
 
 const routineState = (
   stored: string | undefined,
