@@ -12,12 +12,14 @@ import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import {
   isDisabledControl,
   pressWhenEnabled,
 } from "@/__fixtures__/disabled-control";
 import { personContact } from "@/__fixtures__/person-contact";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
+import type { CountryCode } from "@/lib/jurisdictions";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/contacts/a" });
@@ -81,6 +83,10 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { organizationKeys } = await import("@/lib/organization/queries");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
 const { HourlyRateRows } =
@@ -107,6 +113,17 @@ const { toSafeId } = await import("@/lib/safe-id");
 const ORGANIZATION = toSafeId<"organization">("contact-editor-org");
 const A = toSafeId<"contact">("00000000-0000-4000-8000-000000000001");
 const B = toSafeId<"contact">("00000000-0000-4000-8000-000000000002");
+
+const READER = {
+  activeOrganizationId: ORGANIZATION,
+  email: "reader@example.test",
+  id: "reader",
+  image: null,
+  name: "Reader",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 
 const SAVED = { id: A, updatedAt: "2026-01-02T00:00:00.000Z" };
 const savedAnswer = () => Response.json(SAVED);
@@ -142,6 +159,7 @@ const mountPage = async (
   children: () => ReactNode,
   client: Client,
   role: OrganizationRoleName = "member",
+  practice: CountryCode = "CZ",
 ) => {
   const remountDeps = contactRoute.options.remountDeps;
   if (!remountDeps) {
@@ -149,6 +167,16 @@ const mountPage = async (
   }
   client.setQueryData(rootKeys.role, role);
   client.setQueryData(organizationKeys.byOrganization(ORGANIZATION), null);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: READER.id,
+    }),
+    {
+      ...citationCheckSettings("hidden"),
+      practiceJurisdictions: [{ countryCode: practice, isPrimary: true }],
+    },
+  );
   let organizationId = ORGANIZATION;
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -173,7 +201,9 @@ const mountPage = async (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <router.RouterProvider router={appRouter} />
+          <AuthenticatedUserProvider user={READER}>
+            <router.RouterProvider router={appRouter} />
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -1451,6 +1481,95 @@ test("two quick data-box additions build on refreshed detail while lists refetch
   });
   await testing.waitFor(() => expect(client.isMutating()).toBe(0));
   unsubscribe();
+  client.clear();
+});
+
+const DATA_BOX = messages.contacts.communication.dataBoxPlaceholder;
+
+const CommunicationPage = () => {
+  const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+  return <ContactCommunicationEditor contact={data} />;
+};
+
+const withDataBoxes = (...ids: string[]): ContactData => ({
+  ...contact(A, null),
+  metadata: {
+    version: 1,
+    dataBoxes: ids.map((id, index) => ({ id, isPrimary: index === 0 })),
+    customFields: [],
+  },
+});
+
+const mountCommunication = async (data: ContactData, practice: CountryCode) => {
+  const client = createClient();
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  serverContacts.set(A, data);
+  const { view } = await mountPage(
+    CommunicationPage,
+    client,
+    "member",
+    practice,
+  );
+  return { client, view };
+};
+
+/** What the section's add menu names, once it is open. */
+const addMenuNames = async (view: ReturnType<typeof testing.render>) => {
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.common.add }),
+  );
+  await view.findByRole("menu");
+  return view.getAllByRole("menuitem").map((item) => item.textContent);
+};
+
+test.each([
+  { practice: "CZ", saved: [], offered: true },
+  { practice: "DE", saved: [], offered: false },
+  { practice: "DE", saved: ["abc1234"], offered: true },
+] as const)(
+  "a data box is offered in $practice with $saved.length saved: $offered",
+  async ({ offered, practice, saved }) => {
+    const { client, view } = await mountCommunication(
+      withDataBoxes(...saved),
+      practice,
+    );
+    for (const id of saved) {
+      expect(view.getByText(id)).toBeDefined();
+    }
+    const names = await addMenuNames(view);
+    expect(names).toContain(messages.common.email);
+    expect(names.includes(DATA_BOX)).toBe(offered);
+    view.unmount();
+    client.clear();
+  },
+);
+
+test("a data box outside its countries stays until its removal is saved, and an open form after it", async () => {
+  const { client, view } = await mountCommunication(
+    withDataBoxes("abc1234"),
+    "DE",
+  );
+  await openDataBoxForm(view);
+  testing.fireEvent.change(view.getByPlaceholderText(DATA_BOX), {
+    target: { value: "def5678" },
+  });
+  testing.fireEvent.click(view.getByRole("button", { name: "Remove abc1234" }));
+  const removal = await nextPost();
+  expect(removal.body).toEqual({ metadata: { dataBoxes: [] } });
+  expect(view.getByText("abc1234")).toBeDefined();
+
+  serverContacts.set(A, withDataBoxes());
+  await testing.act(async () => removal.response.resolve(savedAnswer()));
+  await testing.waitFor(() =>
+    expect(view.queryByText("abc1234") === null).toBe(true),
+  );
+  // The person is still typing another one.
+  expect(view.getByPlaceholderText(DATA_BOX)).toHaveProperty(
+    "value",
+    "def5678",
+  );
+  expect(await addMenuNames(view)).not.toContain(DATA_BOX);
+  view.unmount();
   client.clear();
 });
 
