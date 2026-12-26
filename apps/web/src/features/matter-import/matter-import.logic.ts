@@ -145,6 +145,20 @@ export type MatterResult = MatterRow &
     | { status: "created"; workspaceId: string }
   );
 
+/** Package links must resolve by stable source key even if matters are sorted,
+ * skipped, or already confirmed in a restored report. */
+export const linkedDestinationsReady = (
+  rows: readonly (MatterPreview | MatterResult)[],
+  records: readonly { matterId: string }[],
+) => {
+  const targets = new Set(
+    rows
+      .filter((row) => row.status === "ready" || row.status === "created")
+      .map((row) => row.sourceId),
+  );
+  return records.every((record) => targets.has(record.matterId));
+};
+
 type PreviewOptions = {
   rows: string[][];
   sourceIds?: string[];

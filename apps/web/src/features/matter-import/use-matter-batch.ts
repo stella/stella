@@ -18,7 +18,10 @@ import {
   runMatterImport,
 } from "./matter-import.logic";
 
-export const useMatterBatch = (preview: MatterPreview[]) => {
+export const useMatterBatch = (
+  preview: MatterPreview[],
+  reviewLinked: (completed: MatterResult[]) => Promise<void>,
+) => {
   const once = useSingleFlight();
   const queryClient = useQueryClient();
   const batch = useRef<AbortController | null>(null);
@@ -45,6 +48,9 @@ export const useMatterBatch = (preview: MatterPreview[]) => {
       onProgress: setProgress,
     });
     await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
+    if (!controller.signal.aborted) {
+      await reviewLinked(completed);
+    }
     setResults(completed);
 
     setProgress(null);
