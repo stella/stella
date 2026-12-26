@@ -94,17 +94,28 @@ const refusal =
     Response.json({ message: "Signal moved on" }, { status });
 const accepted: Answer = () => Response.json(signal);
 
+type ShowCardOptions = {
+  onChanged?: () => Promise<void>;
+  shown?: InboxSignal;
+};
+
 /** The card with the answers its decisions get, in order. */
 const showCard = (
   answers: readonly Answer[],
-  { onChanged }: { onChanged?: () => Promise<void> } = {},
+  { onChanged, shown = signal }: ShowCardOptions = {},
 ) => {
   const keys: (string | null)[] = [];
+  const dismissals: unknown[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request ? input : new Request(input, init);
-      if (!new URL(request.url).pathname.endsWith("/acceptances")) {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/dismissals")) {
+        dismissals.push(await request.json());
+        return Response.json(shown);
+      }
+      if (!pathname.endsWith("/acceptances")) {
         return await Promise.resolve(Response.json({}));
       }
       const answer = answers.at(keys.length) ?? accepted;
@@ -140,7 +151,7 @@ const showCard = (
           >
             <SignalCard
               organizationId={ORGANIZATION}
-              signal={signal}
+              signal={shown}
               {...(onChanged && { onChanged })}
             />
           </AuthenticatedUserProvider>
@@ -150,6 +161,7 @@ const showCard = (
   );
   const view = render(card);
   return {
+    dismissals,
     keys,
     /** The list drops the card and shows it again. */
     mountAgain: () => {
@@ -241,3 +253,30 @@ test.each([400, 404, 409])(
     }
   },
 );
+
+test("a request is dismissed with the reason written for it", async () => {
+  const card = showCard([], {
+    shown: {
+      ...signal,
+      suggestions: [{ kind: SUGGESTION_KIND.PROMOTE_TO_WORKSPACE }],
+    },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.dismiss }),
+  );
+  const reason = await screen.findByRole("textbox", {
+    name: messages.inbox.dismissReason,
+  });
+  fireEvent.change(reason, { target: { value: "Answered by phone" } });
+  // The card's own button and the popover's: the last one sends.
+  const send = screen
+    .getAllByRole("button", { hidden: true, name: messages.common.dismiss })
+    .at(-1);
+  expect(send).toBeDefined();
+  if (send) {
+    fireEvent.click(send);
+  }
+  await waitFor(() =>
+    expect(card.dismissals).toEqual([{ reason: "Answered by phone" }]),
+  );
+});
