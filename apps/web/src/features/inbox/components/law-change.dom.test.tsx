@@ -40,6 +40,7 @@ const wording = {
 const showChange = (
   evidence: Extract<SignalEvidence, { kind: typeof SIGNAL_KIND.LAW_CHANGE }>,
   locale: "en" | "ar",
+  waitsForComputerUntil: string | null = null,
 ) => {
   const router = createRouter({
     routeTree: createRootRoute(),
@@ -56,7 +57,10 @@ const showChange = (
         <RouterContextProvider router={router}>
           <div dir={locale === "ar" ? "rtl" : "ltr"}>
             <LawChangeSummary evidence={evidence} />
-            <LawChangeEvidence evidence={evidence} />
+            <LawChangeEvidence
+              evidence={evidence}
+              waitsForComputerUntil={waitsForComputerUntil}
+            />
           </div>
         </RouterContextProvider>
       </FormattingProvider>
@@ -77,6 +81,18 @@ test("a dated change shows both wordings, the civil date, the transition and a l
       .getByRole("link", { name: en.inbox.lawChange.openSkill })
       .getAttribute("href"),
   ).toBe(`/knowledge/tools/skills/${wording.skillId}`);
+});
+
+test("a suggestion that waits for a computer says until when, in the reader's time", () => {
+  const waiting = showChange(wording, "en", "2026-11-04T08:00:00.000Z");
+  // What joins the day and the time differs between runtimes.
+  expect(waiting.container.textContent).toMatch(
+    /The suggestion is waiting for a member's computer until Nov 4, 2026\D+12:00/u,
+  );
+  cleanup();
+  expect(showChange(wording, "en").container.textContent).not.toContain(
+    "is waiting for",
+  );
 });
 
 test("undated evidence omits unavailable rows and isolates a skill name in Arabic", () => {

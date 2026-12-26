@@ -118,6 +118,12 @@ const LazyNewChatMenuItem = lazy(async () => {
   return { default: module.NewChatMenuItem };
 });
 
+const LazyLawSuggestionRunNotice = lazy(async () => {
+  const module =
+    await import("@/features/law-suggestions/law-suggestion-run-notice");
+  return { default: module.LawSuggestionRunNotice };
+});
+
 // Visual shell for the inspector rail while the panel chunk is
 // loading. Mirrors the real rail's chrome (top toggle, bottom
 // "new chat") so the rail doesn't render as an empty strip during
@@ -345,6 +351,9 @@ const ProtectedAppFrameInner = ({
                 <QuickEntry />
                 <CreateMatterDialog />
                 <MakeSkillReviewDialog />
+                <Suspense fallback={null}>
+                  <LazyLawSuggestionRunNotice />
+                </Suspense>
                 <AttachedTemplateUploadDialog />
                 <DocumentReferenceUploadDialog />
                 <ExactDuplicateUploadDialog />
