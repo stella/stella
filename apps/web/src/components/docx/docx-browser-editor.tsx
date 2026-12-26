@@ -43,6 +43,7 @@ import {
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import type { SharepointDocumentRef } from "@/features/sharepoint/sharepoint-queries";
 import { SharepointEditorNotice } from "@/features/sharepoint/sync/sharepoint-conflict-dialog";
 import {
@@ -69,6 +70,7 @@ import { useReportDocxDocument } from "./docx-document-status-store";
 import { resolveDocxDocumentStatus } from "./docx-document-status.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { docxEditorHostKey } from "./docx-editor-host.logic";
+import { KeptDocumentNotice } from "./kept-document-notice";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
@@ -86,6 +88,7 @@ import { useDocxOpenTiming } from "./use-docx-open-timing";
 import { useDocxPreviewFile } from "./use-docx-preview-file";
 import { useDocxSessionEnding } from "./use-docx-session-ending";
 import { useDocxEditSession } from "./use-docx-session-finish";
+import type { DocxSessionLeave } from "./use-docx-session-leave";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
 import { activeDraft } from "./use-edit-session.logic";
@@ -184,6 +187,16 @@ const givenEditorOptions = (
   ...(initialScrollTop === undefined ? {} : { initialScrollTop }),
   ...(onScrollTopChange === undefined ? {} : { onScrollTopChange }),
 });
+
+/** Tells the pane whether the document holds work it must not drop. */
+const useHeldOpenReport = (
+  isHeldOpen: boolean,
+  onUnlockedChange: DocxBrowserEditorProps["onUnlockedChange"],
+) => {
+  useExternalSyncEffect(() => {
+    onUnlockedChange?.(isHeldOpen);
+  }, [isHeldOpen, onUnlockedChange]);
+};
 
 const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const {
@@ -342,9 +355,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
 
-  useExternalSyncEffect(() => {
-    onUnlockedChange?.(isUnlocked);
-  }, [isUnlocked, onUnlockedChange]);
+  // Unsent text is still open in its pane: the pane asks before it goes.
+  useHeldOpenReport(
+    isUnlocked || collaborationRuntime.hasUnsentText,
+    onUnlockedChange,
+  );
 
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
@@ -371,7 +386,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  const handleFinalize = useDocxSessionEnding({
+  const { handleFinalize, ...leaving } = useDocxSessionEnding({
     autosave,
     collaboration: collaborationRuntime,
     editSession,
@@ -444,12 +459,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         view={view.editorView}
         {...evidence.dialog}
       />
-      {editSession.conflict && (
-        <DraftConflictDialog {...editSession.conflict} />
-      )}
       <DocxEditorNotices
+        conflict={editSession.conflict}
         document={props}
         editSession={state}
+        leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
@@ -847,17 +861,24 @@ const DraftConflictDialog = ({
 };
 
 type DocxEditorNoticesProps = {
+  conflict: ReturnType<typeof useDocxEditSession>["conflict"];
   document: SharepointDocumentRef & { sharepoint: SharepointPublishSync };
   editSession: EditSessionState;
+  leaving: Pick<DocxSessionLeave, "keptDocument" | "leaveQuestion">;
   onReopen: () => void;
 };
 
 const DocxEditorNotices = ({
+  conflict,
   document: { workspaceId, entityId, sharepoint },
   editSession,
+  leaving: { keptDocument, leaveQuestion },
   onReopen,
 }: DocxEditorNoticesProps) => (
   <>
+    {conflict && <DraftConflictDialog {...conflict} />}
+    {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}
+    <UnsavedWorkDialog blocker={leaveQuestion} />
     {editSession.status === "released" && (
       <EditSessionReleasedNotice
         reasons={releasedReasons(editSession)}

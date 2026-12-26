@@ -11,6 +11,12 @@ const SEED_RECEIPT_MAX_ATTEMPTS = 5;
 const SEED_RECEIPT_RETRY_BASE_MS = 1000;
 const SEED_RECEIPT_RETRY_MAX_MS = 10_000;
 
+const seedRetryDelayMs = (attempt: number) =>
+  backoffDelay(attempt + 1, {
+    baseMs: SEED_RECEIPT_RETRY_BASE_MS,
+    maxMs: SEED_RECEIPT_RETRY_MAX_MS,
+  });
+
 type CompleteFolioSeedReceiptOptions = {
   snapshotBytes: Uint8Array;
   acknowledge: (snapshotSha256Hex: string) => Promise<void>;
@@ -64,13 +70,7 @@ export const completeFolioSeedReceipt = async ({
     }
     onRetry(receipt.error);
     const waited = await Result.tryPromise({
-      try: async () =>
-        await wait(
-          backoffDelay(attempt + 1, {
-            baseMs: SEED_RECEIPT_RETRY_BASE_MS,
-            maxMs: SEED_RECEIPT_RETRY_MAX_MS,
-          }),
-        ),
+      try: async () => await wait(seedRetryDelayMs(attempt)),
       catch: (cause) => cause,
     });
     if (Result.isError(waited)) {
@@ -88,8 +88,16 @@ export class FolioCollaborationSeedPreparingError extends TaggedError(
 
 const SEED_JOIN_MAX_ATTEMPTS = 8;
 
+/** How long the joins of one opener span at least: the last one is not waited after. */
+export const SEED_JOIN_WAIT_MS = Array.from(
+  { length: SEED_JOIN_MAX_ATTEMPTS - 1 },
+  (_, attempt) => seedRetryDelayMs(attempt),
+).reduce((total, delayMs) => total + delayMs, 0);
+
 type WaitForFolioCollaborationSeedOptions<T> = {
   join: () => Promise<T>;
+  /** The join that made this very editor the one the room waits for. */
+  ownClaim?: () => T | null;
   signal: AbortSignal;
   wait?: (delayMs: number) => Promise<void>;
 };
@@ -97,6 +105,7 @@ type WaitForFolioCollaborationSeedOptions<T> = {
 /** A seed claim is temporary preparation; competing openers wait without a visible error. */
 export const waitForFolioCollaborationSeed = async <T>({
   join,
+  ownClaim = () => null,
   signal,
   wait = async (delayMs) => await sleep(delayMs, { signal }),
 }: WaitForFolioCollaborationSeedOptions<T>) => {
@@ -107,19 +116,19 @@ export const waitForFolioCollaborationSeed = async <T>({
     });
     if (
       Result.isOk(joined) ||
-      !(joined.error instanceof FolioCollaborationSeedPreparingError) ||
-      attempt === SEED_JOIN_MAX_ATTEMPTS - 1
+      !(joined.error instanceof FolioCollaborationSeedPreparingError)
     ) {
       return joined;
     }
+    const claimed = ownClaim();
+    if (claimed !== null) {
+      return Result.ok(claimed);
+    }
+    if (attempt === SEED_JOIN_MAX_ATTEMPTS - 1) {
+      return joined;
+    }
     const waited = await Result.tryPromise({
-      try: async () =>
-        await wait(
-          backoffDelay(attempt + 1, {
-            baseMs: SEED_RECEIPT_RETRY_BASE_MS,
-            maxMs: SEED_RECEIPT_RETRY_MAX_MS,
-          }),
-        ),
+      try: async () => await wait(seedRetryDelayMs(attempt)),
       catch: (cause) => cause,
     });
     if (Result.isError(waited)) {

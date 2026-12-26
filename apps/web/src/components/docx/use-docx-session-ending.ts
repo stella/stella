@@ -4,13 +4,13 @@ import type { DocxEditorRef } from "@stll/folio-react";
 
 import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import { useDocxSessionEvents } from "./use-docx-session-events";
-import { useDocxSessionFinish } from "./use-docx-session-finish";
-import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
+import { useDocxSessionLeave } from "./use-docx-session-leave";
 
+type LeaveOptions = Parameters<typeof useDocxSessionLeave>[0];
 type ActionsOptions = Parameters<typeof useDocxBrowserEditorActions>[0];
 
 type UseDocxSessionEndingOptions = Omit<
-  UseDocxSessionFinishOptions,
+  LeaveOptions,
   | "editSession"
   | "editorRef"
   | "entityId"
@@ -18,14 +18,14 @@ type UseDocxSessionEndingOptions = Omit<
   | "finishAfterCheckpoints"
   | "onClose"
 > & {
-  autosave: Pick<UseDocxSessionFinishOptions, "finishAfterCheckpoints"> &
+  autosave: Pick<LeaveOptions, "finishAfterCheckpoints"> &
     Pick<ActionsOptions, "flushPendingChanges">;
-  editSession: UseDocxSessionFinishOptions["editSession"] &
+  editSession: LeaveOptions["editSession"] &
     ActionsOptions["editSession"] &
     Parameters<typeof useDocxSessionEvents>[0];
   editorRef: RefObject<DocxEditorRef | null>;
   /** The editor's own props: which document it shows and who may act on it. */
-  host: Pick<UseDocxSessionFinishOptions, "entityId" | "fieldId" | "onClose"> &
+  host: Pick<LeaveOptions, "entityId" | "fieldId" | "onClose"> &
     Partial<
       Pick<ActionsOptions, "actionsKey" | "actionsMapRef" | "actionsRef">
     > &
@@ -41,7 +41,7 @@ export const useDocxSessionEnding = ({
   ...session
 }: UseDocxSessionEndingOptions) => {
   const { collaboration, editSession, editorRef } = session;
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, ...leaving } = useDocxSessionLeave({
     ...session,
     entityId: host.entityId,
     fieldId: host.fieldId,
@@ -63,5 +63,5 @@ export const useDocxSessionEnding = ({
     requestEditMode,
   });
 
-  return handleFinalize;
+  return { handleFinalize, ...leaving };
 };

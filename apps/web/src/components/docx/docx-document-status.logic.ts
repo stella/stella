@@ -37,6 +37,7 @@ type RoomStatus = Extract<
 >["status"];
 
 const STATUS_BY_ROOM = {
+  kept: "viewOnly",
   readOnly: "viewOnly",
   reconnecting: "reconnecting",
   synced: "saved",
