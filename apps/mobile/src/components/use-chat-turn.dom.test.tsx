@@ -297,16 +297,21 @@ test.each([
       turn().send({ files: [], text: "Run now" }, () => undefined, "as-thread");
     });
     const controller = await stream.promise;
-    await act(async () => {
+    const saySilent = (id: number, localRunNotices: readonly unknown[]) => {
       const silent = {
         type: "TEXT_MESSAGE_START",
         messageId: "answer",
         role: "assistant",
-        metadata: { localRunNotices: [], localRunSilence: "silent" },
+        metadata: { localRunNotices, localRunSilence: "silent" },
       };
       controller.enqueue(
-        new TextEncoder().encode(`id: 1\ndata: ${JSON.stringify(silent)}\n\n`),
+        new TextEncoder().encode(
+          `id: ${String(id)}\ndata: ${JSON.stringify(silent)}\n\n`,
+        ),
       );
+    };
+    await act(async () => {
+      saySilent(1, []);
     });
     expect(turn().live?.answer.localRunSilent).toBe(true);
 
@@ -321,5 +326,28 @@ test.each([
       localRunSilent: false,
       status: "streaming",
     });
+    if (lose === "break") {
+      return;
+    }
+
+    // Already on its way when Stop was pressed: its notices still count.
+    const notice = { kind: "config_warning" };
+    await act(async () => {
+      saySilent(2, [notice]);
+    });
+    expect(turn().live?.answer).toMatchObject({
+      localRunNotices: [notice],
+      localRunSilent: false,
+      status: "streaming",
+    });
+
+    // A stop the server did not take leaves the run as it was.
+    await act(async () => {
+      unanswered.resolve(new Response(null, { status: 503 }));
+    });
+    await act(async () => {
+      saySilent(3, [notice]);
+    });
+    expect(turn().live?.answer.localRunSilent).toBe(true);
   },
 );

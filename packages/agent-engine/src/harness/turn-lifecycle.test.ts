@@ -401,6 +401,12 @@ describe("a harness that goes silent", () => {
         }),
       (lifecycle) => lifecycle.emit(RETRY),
       (lifecycle) => {
+        // Bookkeeping and a warning during a retry leave it on.
+        lifecycle.emit(RETRY);
+        lifecycle.heard();
+        lifecycle.emit({ type: "notice", notice: { kind: "config_warning" } });
+      },
+      (lifecycle) => {
         void lifecycle.interrupt(async () => await new Promise(() => {}));
       },
       (lifecycle) =>

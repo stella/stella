@@ -282,6 +282,18 @@ describe("an agent that goes silent", () => {
     from: "2026-12-27T10:00:00.000Z",
     until: "2026-12-28T10:00:00.000Z",
   } as const satisfies ChatLocalRunNotice;
+  /** What a run had sent when its agent was first said to be silent. */
+  const throughSilence = (chunks: readonly StreamChunk[]) =>
+    chunks.slice(
+      0,
+      chunks.findIndex(
+        (chunk) =>
+          chunk.type === EventType.CUSTOM &&
+          chunk.name === DESKTOP_RUNNER_NOTICE_EVENT &&
+          isRecord(chunk.value) &&
+          chunk.value["kind"] === "silent",
+      ) + 1,
+    );
   const opening: HarnessEvent[] = [
     started,
     { type: "notice", notice: signInEnding },
@@ -382,16 +394,7 @@ describe("an agent that goes silent", () => {
 
     // Every chunk up to the silence, as a computer that then died sent them.
     const all = await harnessChunks([...opening, ...ending]);
-    const upToSilence = all.slice(
-      0,
-      all.findIndex(
-        (chunk) =>
-          chunk.type === EventType.CUSTOM &&
-          chunk.name === DESKTOP_RUNNER_NOTICE_EVENT &&
-          isRecord(chunk.value) &&
-          chunk.value["kind"] === "silent",
-      ) + 1,
-    );
+    const upToSilence = throughSilence(all);
     expect(silences(await uninterruptedRead(upToSilence)).at(-1)).toBe(false);
 
     const computer = createComputer();
@@ -404,11 +407,8 @@ describe("an agent that goes silent", () => {
   });
 
   test("the silence ends when its computer goes away", async () => {
-    const all = await harnessChunks([...opening]);
     const computer = createComputer();
-    computer.events(
-      all.slice(0, -1).filter((chunk) => chunk.type !== EventType.RUN_ERROR),
-    );
+    computer.events(throughSilence(await harnessChunks([...opening])));
     const chunks: StreamChunk[] = [];
     for await (const chunk of localSource(computer)(
       new AbortController().signal,

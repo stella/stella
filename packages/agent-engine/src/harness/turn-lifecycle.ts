@@ -472,14 +472,19 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     ) {
       return;
     }
-    const cancelNotice = startAwakeTimer({
-      clock: this.clock,
-      durationMs: this.silentNoticeMs,
-      onElapsed: () => {
-        this.saidSilent = true;
-        this.saySilence("silent");
-      },
-    });
+    // The chat already says that a retry is on, also while the harness writes
+    // something else meanwhile. Progress ended the retry before this runs.
+    const cancelNotice =
+      this.cancelRetryStall === null
+        ? startAwakeTimer({
+            clock: this.clock,
+            durationMs: this.silentNoticeMs,
+            onElapsed: () => {
+              this.saidSilent = true;
+              this.saySilence("silent");
+            },
+          })
+        : null;
     const cancelFailure = startAwakeTimer({
       clock: this.clock,
       durationMs: this.silenceMs,
@@ -495,7 +500,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       },
     });
     this.cancelSilence = () => {
-      cancelNotice();
+      cancelNotice?.();
       cancelFailure();
     };
   }
