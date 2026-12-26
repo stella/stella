@@ -45,23 +45,25 @@ type StoredComment = {
  */
 const storedComments = (
   comments: ParsedComments | undefined,
-): StoredComment[] =>
-  (comments === undefined ? [] : comments).map(
-    ({ author, content, date, id }) => ({
-      author,
-      date: date ?? null,
-      id,
-      paraId: content.findLast((paragraph) => paragraph.paraId)?.paraId ?? null,
-      text: content
-        .map((paragraph) =>
-          paragraph.content
-            .flatMap((part) => (part.type === "run" ? part.content : []))
-            .map((part) => (part.type === "text" ? part.text : ""))
-            .join(""),
-        )
-        .join("\n"),
-    }),
-  );
+): StoredComment[] => {
+  if (comments === undefined) {
+    return [];
+  }
+  return comments.map(({ author, content, date, id }) => ({
+    author,
+    date: date ?? null,
+    id,
+    paraId: content.findLast((paragraph) => paragraph.paraId)?.paraId ?? null,
+    text: content
+      .map((paragraph) =>
+        paragraph.content
+          .flatMap((part) => (part.type === "run" ? part.content : []))
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join(""),
+      )
+      .join("\n"),
+  }));
+};
 
 /** Whether two files hold the same comment; an edit gives a key to one that
  *  had none, so what it says and who wrote it when count as well. */
