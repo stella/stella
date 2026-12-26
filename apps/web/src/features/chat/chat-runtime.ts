@@ -226,6 +226,8 @@ export type ChatSendMessageOptions = {
 export type ChatRouteHandoff = {
   /** Whether the server took the message's turn, once it answered. */
   accepted: Promise<ChatSendAcceptance>;
+  /** The matters the message was sent with, where the surface has a choice. */
+  contextMatterIds: readonly string[] | undefined;
   message: ChatRouteHandoffMessage;
 };
 
@@ -3212,6 +3214,8 @@ export const createChatRuntime = ({
       });
     },
     startRouteHandoffMessage: async (message, options) => {
+      // Only read: a start refused below leaves the running turn as it is.
+      const contextMatterIds = readContext("queued").getContextMatterIds?.();
       const { acceptance, answer } = listenForSendAcceptance();
       const started = startClientSend({ acceptance, message, options });
       if (started.status === "not_started") {
@@ -3222,7 +3226,7 @@ export const createChatRuntime = ({
         started.stream.catch(captureRuntimeError),
         "chat-queries.stream",
       );
-      routeHandoff = { accepted, message };
+      routeHandoff = { accepted, contextMatterIds, message };
       return Result.ok(started);
     },
     takeRouteHandoff: () => {

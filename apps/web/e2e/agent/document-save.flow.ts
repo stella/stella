@@ -139,6 +139,19 @@ export const verifyDocumentSave = async ({
       .getByRole("button", { exact: true, name: "Close" })
       .click(ready);
   };
+  const waitForFinish = async () =>
+    await page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/desktop-edit-sessions/") &&
+        response.url().endsWith("/finalize"),
+      ready,
+    );
+  /** Leaves the editor; the page has the answer to its save before it goes on. */
+  const saveBy = async (leave: () => Promise<void>) => {
+    const [finished] = await Promise.all([waitForFinish(), leave()]);
+    expect(finished.ok()).toBe(true);
+  };
   const openInInspector = async () => {
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
       waitUntil: "domcontentloaded",
@@ -167,15 +180,7 @@ export const verifyDocumentSave = async ({
   await paragraph.click();
   await expect(editor()).toBeVisible(ready);
   if (surface === "unchanged") {
-    const released = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes("/desktop-edit-sessions/") &&
-        response.url().endsWith("/finalize"),
-      ready,
-    );
-    await closePanel();
-    expect((await released).ok()).toBe(true);
+    await saveBy(closePanel);
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
@@ -340,17 +345,10 @@ export const verifyDocumentSave = async ({
     ).toBeVisible(ready);
   }
   const leaveDocument = async () => {
-    const [finalized] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes("/desktop-edit-sessions/") &&
-          response.url().endsWith("/finalize"),
-        ready,
-      ),
-      page.locator(`a[href="/workspaces/${workspace.id}"]`).click(),
-    ]);
-    expect(finalized.ok()).toBe(true);
+    await saveBy(
+      async () =>
+        await page.locator(`a[href="/workspaces/${workspace.id}"]`).click(),
+    );
     await expect(page).toHaveURL(({ pathname }) => {
       const prefix = `/workspaces/${workspace.id}/`;
       return (
@@ -367,13 +365,17 @@ export const verifyDocumentSave = async ({
       await leaveDocument();
     } else {
       if (surface === "switchFile") {
-        await page
-          .getByRole("button", { exact: true, name: secondFile })
-          .filter({ hasText: secondFile })
-          .click(ready);
+        await saveBy(
+          async () =>
+            await page
+              .getByRole("button", { exact: true, name: secondFile })
+              .filter({ hasText: secondFile })
+              .click(ready),
+        );
         await expect(paragraph).toBeVisible(ready);
       } else {
-        await closePanel();
+        // A finish whose reply is lost has no response; the repeated one has.
+        await saveBy(closePanel);
       }
       await expect(edited()).toBeHidden(ready);
     }

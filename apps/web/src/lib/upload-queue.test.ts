@@ -606,6 +606,20 @@ describe("retryFailed", () => {
     ).toBe("retryable");
   });
 
+  test.each([
+    ["action_feature_disabled", "permanent"],
+    ["action_admission_lease_lost", "retryable"],
+  ] as const)(
+    "%s, answered as 503, is %s, as the refusal says",
+    (code, disposition) => {
+      expect(
+        uploadFailureDisposition(
+          toAPIError({ status: 503, value: { code, message: "Refused" } }),
+        ),
+      ).toBe(disposition);
+    },
+  );
+
   test("is ignored while a batch is still running", async () => {
     const uploader = new ScriptedUploader();
     const { queue } = harness(uploader, 5);
