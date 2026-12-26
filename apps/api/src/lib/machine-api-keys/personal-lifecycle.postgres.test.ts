@@ -492,8 +492,11 @@ if (!databaseUrl || !runPostgres) {
               enabledKeys,
             );
             expect(keys.find(({ id }) => id === keyId)?.enabled).toBe(false);
-            const ends = await firstDb
+            // The original and, after a rotation, its one replacement.
+            expect(keys).toHaveLength(enabledKeys + 1);
+            const records = await firstDb
               .select({
+                action: auditLogs.action,
                 keyId: auditLogs.resourceId,
                 metadata: auditLogs.metadata,
               })
@@ -505,15 +508,26 @@ if (!databaseUrl || !runPostgres) {
                     auditLogs.resourceType,
                     AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
                   ),
-                  eq(auditLogs.action, AUDIT_ACTION.DELETE),
                 ),
               );
-            expect(ends).toEqual([
-              {
-                keyId,
-                metadata: expect.objectContaining({ reason: endedAs }),
-              },
-            ]);
+            // One creation for each key, and one end for the original.
+            expect(records).toHaveLength(keys.length + 1);
+            expect(
+              records.map((record) => ({
+                action: record.action,
+                keyId: record.keyId,
+                reason: record.metadata?.["reason"] ?? null,
+              })),
+            ).toEqual(
+              expect.arrayContaining([
+                ...keys.map(({ id }) => ({
+                  action: AUDIT_ACTION.CREATE,
+                  keyId: id,
+                  reason: null,
+                })),
+                { action: AUDIT_ACTION.DELETE, keyId, reason: endedAs },
+              ]),
+            );
           } finally {
             await firstDb
               .delete(apikey)
