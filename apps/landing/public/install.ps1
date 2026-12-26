@@ -27,16 +27,22 @@ function Save-ReleaseAsset([string]$Url, [string]$Destination) {
 }
 
 function Set-StellaUserPath {
+    [CmdletBinding(SupportsShouldProcess)]
     param([string]$Directory)
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
     try {
         # Preserve references such as %USERPROFILE% instead of expanding them into the stored value.
-        $userPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $userPath = if ($key) { [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { '' }
         $entries = @($userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\', '/') })
         if ($entries -notcontains $Directory.TrimEnd('\', '/')) {
-            $key.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            if ($PSCmdlet.ShouldProcess('HKCU\Environment\Path', "Add $Directory")) {
+                $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+                try {
+                    $key.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                } finally { $key.Dispose() }
+            }
         }
-    } finally { $key.Dispose() }
+    } finally { if ($key) { $key.Dispose() } }
 }
 
 $platform = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription

@@ -1865,6 +1865,7 @@ export const OUTPUT_RULES = {
     scopeRule(facts, "windows_scripts_required", ({ p }) =>
       bool(
         p([
+          "**/*.ps1",
           "packages/scripts/*",
           "scripts/ci-install*.ts",
           "package.json",
