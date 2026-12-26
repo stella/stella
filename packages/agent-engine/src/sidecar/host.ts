@@ -332,6 +332,8 @@ export type SidecarHostOptions = {
    * desktop's `harness.process_granted` before the run or probe fails.
    */
   processGrantTimeoutMs: number;
+  /** How long a kept process waits for the chat's next turn. */
+  liveSessionIdleMs?: number;
   /** The browser tools each run gets; `null` without a browser bridge. */
   browser: LocalBrowserMcp | null;
 };
@@ -1775,7 +1777,7 @@ export class SidecarHost {
       idle: setTimeout(() => {
         this.options.log("ended a chat's background work at the idle limit");
         this.track(this.endLive(entry));
-      }, LIVE_SESSION_IDLE_MS),
+      }, this.options.liveSessionIdleMs ?? LIVE_SESSION_IDLE_MS),
     };
     this.live.set(workspaceDir, entry);
     this.options.log("kept a harness process for its background work");
