@@ -685,6 +685,51 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
     });
   });
 
+  test("a notification leads to its comment, and goes with it", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: fixture.matter });
+      await share(fixture, thread, "colleague");
+      await runOwed(fixture);
+      const answer = await write(fixture, "colleague", thread, plain("Tady"));
+      written(answer);
+      await runOwed(fixture);
+      const { id: commentId } = v.parse(
+        v.object({ id: v.string() }),
+        answer.value,
+      );
+      const shown = async () => {
+        const { value } = await call(
+          listNotifications,
+          fixture,
+          "owner",
+          "/v1/notifications",
+          { query: {} },
+        );
+        const { items } = v.parse(
+          v.object({
+            items: v.array(
+              v.object({
+                commentId: v.nullable(v.string()),
+                entityId: v.nullable(v.string()),
+              }),
+            ),
+          }),
+          value,
+        );
+        return items;
+      };
+      expect(await shown()).toEqual([{ commentId, entityId: thread.threadId }]);
+      await call(
+        deleteThreadComment,
+        fixture,
+        "colleague",
+        "/v1/chat/threads/:threadId/comments/:commentId",
+        { params: { threadId: thread.threadId, commentId } },
+      );
+      expect(await shown()).toEqual([]);
+    });
+  });
+
   test("a former participant is neither told nor shown anything", async () => {
     await withFixture(async (fixture) => {
       const thread = await seedThread(fixture, { workspaceId: fixture.matter });
@@ -861,7 +906,7 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
       await fixture.db.insert(legalHolds).values({
         id: createSafeId<"legalHold">(),
         organizationId: fixture.organizationId,
-        scopeType: "workspace",
+        scopeType: "matter",
         workspaceId: fixture.matter,
         reason: "Court ordered preservation",
         placedBy: fixture.people.owner,
@@ -989,19 +1034,22 @@ describe.skipIf(!runPostgresTests)("comments in a chat", () => {
                 .set({ contextMatterIds: pinned })
                 .where(eq(chatThreads.id, thread.threadId));
               if (shared !== "none") {
+                const row = {
+                  threadId: thread.threadId,
+                  organizationId: fixture.organizationId,
+                  role: "view" as const,
+                  invitedByUserId: fixture.people.owner,
+                };
                 await fixture.db.insert(chatThreadShares).values(
-                  (shared === "member"
-                    ? [fixture.people.colleague, fixture.people.bystander]
-                    : [null]
-                  ).map((userId) => ({
-                    threadId: thread.threadId,
-                    organizationId: fixture.organizationId,
-                    targetKind: shared,
-                    userId,
-                    workspaceId: userId === null ? workspaceId : null,
-                    role: "view" as const,
-                    invitedByUserId: fixture.people.owner,
-                  })),
+                  shared === "member"
+                    ? [fixture.people.colleague, fixture.people.bystander].map(
+                        (userId) => ({
+                          ...row,
+                          targetKind: "member" as const,
+                          userId,
+                        }),
+                      )
+                    : [{ ...row, targetKind: "matter" as const, workspaceId }],
                 );
               }
               const listed = await fixture.db.transaction(

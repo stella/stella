@@ -520,6 +520,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-thread-comments",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-time-entry-submitted-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -2843,6 +2848,25 @@
     ]
   },
   {
+    "id": "indexes-thread-comments",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "comments_thread_id_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (thread_id, id)"
+      },
+      {
+        "name": "comments_message_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (message_id, thread_id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-time-entries-approval-queue-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -3657,6 +3681,11 @@
   },
   {
     "id": "repairs-system-audit-changed-ids-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-thread-comments",
     "lifecycle": "pending",
     "type": "repairs"
   },

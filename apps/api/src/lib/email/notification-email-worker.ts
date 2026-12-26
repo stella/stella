@@ -297,6 +297,7 @@ export const createNotificationEmailDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          commentId: notifications.commentId,
         })
         .from(notifications)
         .where(

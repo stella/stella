@@ -4,31 +4,33 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## comments · `comments` · comments.ts:29 · rls
+## comments · `comments` · comments.ts:36 · rls
 
-A colleague's comment on a task or list item.
+A colleague's comment on a task or list item, or on one message of a chat thread.
 
 ```text
-comments.{...entityFeatureGateColumns()}  spread                             comments.ts:32
-comments.id                               pUuid            pk,not null       comments.ts:33
-comments.workspace_id                     safeWorkspaceId  fk,not null       comments.ts:35  Matter of the commented item.
-comments.entity_id                        safeUuid         fk,not null       comments.ts:37  The task or list item the comment is on; deleted with it.
-comments.body                             varchar          not null          comments.ts:39  What the author wrote, as plain text.
-comments.author_id                        text             fk,null           comments.ts:41  Who wrote it; null once their account is deleted.
-comments.created_at                       timestamptz      default,not null  comments.ts:44
-comments.edited_at                        timestamptz      null              comments.ts:46  When the author last changed the body; null if they never did.
+comments.{...entityFeatureGateColumns()}  spread                             comments.ts:39
+comments.id                               pUuid            pk,not null       comments.ts:40
+comments.workspace_id                     safeWorkspaceId  fk,null           comments.ts:46  Matter of the commented item.
+comments.entity_id                        safeUuid         fk,null           comments.ts:48  The task or list item the comment is on; deleted with it.
+comments.thread_id                        safeUuid         fk,null           comments.ts:50  The chat thread of the message the comment is on.
+comments.message_id                       safeUuid         fk,null           comments.ts:52  The chat message the comment is on; deleted with it.
+comments.body                             varchar          not null          comments.ts:54  What the author wrote, as plain text.
+comments.author_id                        text             fk,null           comments.ts:56  Who wrote it; null once their account is deleted.
+comments.created_at                       timestamptz      default,not null  comments.ts:59
+comments.edited_at                        timestamptz      null              comments.ts:61  When the author last changed the body; null if they never did.
 ```
 
-## comment_mentions · `commentMentions` · comments.ts:84 · rls
+## comment_mentions · `commentMentions` · comments.ts:113 · rls
 
 One person named in a comment, and where: `body` from `start` to `end` (UTF-16 offsets) is the written `@Name`.
 
 ```text
-comment_mentions.{...entityFeatureGateColumns()}  spread                        comments.ts:87
-comment_mentions.id                               pUuid            pk,not null  comments.ts:88
-comment_mentions.workspace_id                     safeWorkspaceId  fk,not null  comments.ts:90  Matter of the comment, so tenant filters need no join.
-comment_mentions.comment_id                       safeUuid         fk,not null  comments.ts:92  The comment that names the person; deleted with it.
-comment_mentions.user_id                          text             fk,not null  comments.ts:94  The person named.
-comment_mentions.start                            integer          not null     comments.ts:98
-comment_mentions.end                              integer          not null     comments.ts:99
+comment_mentions.{...entityFeatureGateColumns()}  spread                        comments.ts:116
+comment_mentions.id                               pUuid            pk,not null  comments.ts:117
+comment_mentions.workspace_id                     safeWorkspaceId  fk,null      comments.ts:122  Matter of the comment, so tenant filters need no join; null for a comment in a chat thread, as on the comment itself.
+comment_mentions.comment_id                       safeUuid         fk,not null  comments.ts:124  The comment that names the person; deleted with it.
+comment_mentions.user_id                          text             fk,not null  comments.ts:126  The person named.
+comment_mentions.start                            integer          not null     comments.ts:130
+comment_mentions.end                              integer          not null     comments.ts:131
 ```

@@ -23,6 +23,7 @@ export type PushNotificationPointer = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  commentId: string | null;
   details: NotificationDetails;
 };
 
@@ -63,5 +64,6 @@ export const buildMobilePushPayload = ({
     workspaceId: notification.workspaceId,
     entityType: notification.entityType,
     entityId: notification.entityId,
+    commentId: notification.commentId,
   },
 });

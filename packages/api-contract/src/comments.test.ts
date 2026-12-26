@@ -1,6 +1,11 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { commentContent, commentParts } from "./comments";
+import {
+  commentContent,
+  commentParts,
+  sharedByComment,
+  threadCommentsByMessage,
+} from "./comments";
 import type { CommentPart } from "./comments";
 
 const person = (userId: string, name: string): CommentPart => ({
@@ -45,4 +50,40 @@ test("a name stored with a space at its end keeps its mention inside the comment
   ]);
   expect(body).toBe("Ask @Eva");
   expect(mentions).toEqual([{ userId: "a", start: 4, end: 8 }]);
+});
+
+describe("comments in a chat", () => {
+  const NAMED = {
+    body: "@Eva Nova and @Jan Novy, @Eva Nova",
+    mentions: [
+      { userId: "eva", start: 0, end: 9 },
+      { userId: "jan", start: 14, end: 23 },
+      { userId: "eva", start: 25, end: 34 },
+    ],
+  };
+
+  test("sending shares the chat with those named who cannot open it, each once", () => {
+    expect(sharedByComment(NAMED, new Set(["jan"]))).toEqual({
+      names: ["Eva Nova"],
+      userIds: ["eva"],
+    });
+    expect(sharedByComment(NAMED, new Set(["eva", "jan"])).userIds).toEqual([]);
+  });
+
+  test("each message gets its own comments, in the order written", () => {
+    const comments = [
+      { id: "1", messageId: "a" },
+      { id: "2", messageId: "b" },
+      { id: "3", messageId: "a" },
+      { id: "4", messageId: null },
+    ];
+    const ids = [...threadCommentsByMessage(comments)].map(([on, said]) => [
+      on,
+      said.map(({ id }) => id),
+    ]);
+    expect(ids).toEqual([
+      ["a", ["1", "3"]],
+      ["b", ["2"]],
+    ]);
+  });
 });

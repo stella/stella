@@ -1313,6 +1313,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skills": { type: "replay" },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    type: "replay",
+  },
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    type: "replay",
+  },
   "POST /v1/skills/:skillId/comments": { type: "replay" },
   "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {

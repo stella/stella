@@ -102,6 +102,7 @@ export { default as constraints_sharepoint_push_attempt_create_constraints } fro
 export { default as constraints_skill_law_proposals } from "./online-migration-entries/constraints-skill-law-proposals";
 export { default as constraints_skill_law_signals } from "./online-migration-entries/constraints-skill-law-signals";
 export { default as constraints_system_audit_changed_ids_constraints } from "./online-migration-entries/constraints-system-audit-changed-ids-constraints";
+export { default as constraints_thread_comments } from "./online-migration-entries/constraints-thread-comments";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
 export { default as constraints_user_locale_constraints } from "./online-migration-entries/constraints-user-locale-constraints";
@@ -257,6 +258,7 @@ export { default as indexes_sharepoint_push_attempt_create_idx } from "./online-
 export { default as indexes_soft_law_search } from "./online-migration-entries/indexes-soft-law-search";
 export { default as indexes_style_sets_deletion_cleanup_idx } from "./online-migration-entries/indexes-style-sets-deletion-cleanup-idx";
 export { default as indexes_templates_org_pack_template_uidx } from "./online-migration-entries/indexes-templates-org-pack-template-uidx";
+export { default as indexes_thread_comments } from "./online-migration-entries/indexes-thread-comments";
 export { default as indexes_time_entries_approval_queue_idx } from "./online-migration-entries/indexes-time-entries-approval-queue-idx";
 export { default as indexes_time_entries_one_active_timer_per_user_idx } from "./online-migration-entries/indexes-time-entries-one-active-timer-per-user-idx";
 export { default as indexes_time_entries_org_status_date_id_idx } from "./online-migration-entries/indexes-time-entries-org-status-date-id-idx";
@@ -403,6 +405,7 @@ export { default as repairs_sharepoint_push_attempt_create_constraint_validation
 export { default as repairs_skill_law_proposals } from "./online-migration-entries/repairs-skill-law-proposals";
 export { default as repairs_skill_law_signals } from "./online-migration-entries/repairs-skill-law-signals";
 export { default as repairs_system_audit_changed_ids_constraint_validation } from "./online-migration-entries/repairs-system-audit-changed-ids-constraint-validation";
+export { default as repairs_thread_comments } from "./online-migration-entries/repairs-thread-comments";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";
 export { default as repairs_user_locale_constraint_validation } from "./online-migration-entries/repairs-user-locale-constraint-validation";

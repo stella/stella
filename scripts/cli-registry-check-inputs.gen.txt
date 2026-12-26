@@ -65,6 +65,7 @@ apps/api/src/lib/entities/comments/audience.ts
 apps/api/src/lib/entities/comments/mention-work.ts
 apps/api/src/lib/entities/comments/mentions.ts
 apps/api/src/lib/entities/comments/people.ts
+apps/api/src/lib/entities/comments/read.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
 apps/api/src/lib/extraction-runs/phase.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts

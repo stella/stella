@@ -76,3 +76,39 @@ export const commentContent = <TUserId extends string>(
     })),
   };
 };
+
+/** The comments of each message, in the order they were written. */
+export const threadCommentsByMessage = <
+  Comment extends { messageId: string | null },
+>(
+  comments: readonly Comment[],
+): ReadonlyMap<string, readonly Comment[]> => {
+  const byMessage = new Map<string, Comment[]>();
+  for (const comment of comments) {
+    if (comment.messageId === null) {
+      continue;
+    }
+    const onMessage = byMessage.get(comment.messageId);
+    if (onMessage === undefined) {
+      byMessage.set(comment.messageId, [comment]);
+    } else {
+      onMessage.push(comment);
+    }
+  }
+  return byMessage;
+};
+
+/** Whom sending `content` also shares the chat with: those it names who
+ *  cannot open the chat yet, each once. */
+export const sharedByComment = (
+  content: CommentContent,
+  readerIds: ReadonlySet<string>,
+): { names: string[]; userIds: string[] } => {
+  const named = new Map<string, string>();
+  for (const part of commentParts(content)) {
+    if (part.type === "person" && !readerIds.has(part.userId)) {
+      named.set(part.userId, part.name);
+    }
+  }
+  return { names: [...named.values()], userIds: [...named.keys()] };
+};

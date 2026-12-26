@@ -88,6 +88,8 @@ const FIXTURE_SESSION = `INSERT INTO "session" (id, token, user_id, expires_at, 
 const FIXTURE_CHAT_THREAD = `INSERT INTO chat_threads (id, user_id, title, organization_id) VALUES ('${ID}', 'user', 'Thread', 'org')`;
 /** A current-format message on the fixture thread. */
 const FIXTURE_CHAT_MESSAGE = `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb)`;
+/** A comment on the fixture message. */
+const FIXTURE_THREAD_COMMENT = `INSERT INTO comments (id, thread_id, message_id, author_id, body) VALUES ('${ID_3}', '${ID}', '${ID_2}', 'user', 'Checked')`;
 const FIXTURE_CASE_LAW_SOURCE = `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`;
 /** A decision of the fixture source. */
 const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`;
@@ -2273,6 +2275,29 @@ const SEEDS = {
     "notifications",
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+  ),
+  comments_message_fk: noRowSeed(
+    "comments",
+    "comments_message_fk",
+    FIXTURE_THREAD_COMMENT,
+    { parents: withFixtureMessage },
+  ),
+  comments_parent_check: noRowSeed(
+    "comments",
+    "comments_parent_check",
+    FIXTURE_THREAD_COMMENT,
+    { parents: withFixtureMessage },
+  ),
+  comment_mentions_comment_id_fk: noRowSeed(
+    "comment_mentions",
+    "comment_mentions_comment_id_fk",
+    `INSERT INTO comment_mentions (id, comment_id, user_id, start, "end") VALUES ('${ID}', '${ID_3}', 'user', 0, 4)`,
+    {
+      parents: async (client) => {
+        await withFixtureMessage(client);
+        await client.unsafe(FIXTURE_THREAD_COMMENT);
+      },
+    },
   ),
   notifications_entity_type_check: noRowSeed(
     "notifications",
