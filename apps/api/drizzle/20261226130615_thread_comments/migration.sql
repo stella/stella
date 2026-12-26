@@ -8,13 +8,19 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- naming the message it was about. Such a row names no matter, so the matter
 -- policies never admit it; its own policies follow who may read the thread.
 -- Every existing row keeps its matter and item.
+-- Every read and write of a running task names the matter it works in, so a row without one never reaches it.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "comments" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
+-- The parent check below leaves this null only where the matter is null too, and those rows never reach a running task.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "comments" ALTER COLUMN "entity_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "comments" ADD COLUMN "thread_id" uuid;--> statement-breakpoint
 ALTER TABLE "comments" ADD COLUMN "message_id" uuid;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_thread_fk" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_parent_check"
   CHECK (("workspace_id" IS NOT NULL AND "entity_id" IS NOT NULL AND "thread_id" IS NULL AND "message_id" IS NULL) OR ("workspace_id" IS NULL AND "entity_id" IS NULL AND "thread_id" IS NOT NULL AND "message_id" IS NOT NULL)) NOT VALID;--> statement-breakpoint
+-- A running task reads mentions by their matter, and replaces only those of a comment it found by its matter.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "comment_mentions" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 -- The existing pair with the matter is not checked for a row without one.
 ALTER TABLE "comment_mentions" ADD CONSTRAINT "comment_mentions_comment_id_fk" FOREIGN KEY ("comment_id") REFERENCES "comments"("id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
