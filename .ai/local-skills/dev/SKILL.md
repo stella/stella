@@ -36,7 +36,10 @@ and a retry joins a runner that is still starting. The runner is
 
 `bun run agent:status` prints the live URLs; `bun run agent:down` stops the
 stack (volumes and data survive). Leave it running while you iterate; the API
-and web servers reload on save. `bun run agent:reset` recreates a worktree's
+and web servers reload on save. After two hours without an open page, an
+API call or an `agent:` command, it stops by itself and `agent:up`
+brings it back with its data; `bun run agent:up -- --keep-running` keeps it
+until `agent:down`. `bun run agent:reset` recreates a worktree's
 database from the seed alone (it refuses the root checkout's stack).
 
 If `up` fails, read the tail it prints and `.stella-dev/runner.log`; fix the

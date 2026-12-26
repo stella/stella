@@ -113,6 +113,7 @@
         "src/scripts/*.ts",
         "src/dev/register-local-microsoft.ts",
         "src/dev/register-mock-ai.ts",
+        "src/dev/register-stack-use.ts",
         "src/lib/__fixtures__/*.ts",
         "src/handlers/case-law/seed-court-weights.ts",
         "src/handlers/case-law/ingestion/adapters/health-check.ts",

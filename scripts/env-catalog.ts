@@ -1792,6 +1792,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "PUBLIC_DOCUMENT_URLS",
   // Session ownership is passed from agent:up to its detached dev runner.
   "STELLA_DEV_SESSION_ID",
+  // A stack from agent:up counts its use, so an idle one stops.
+  "STELLA_DEV_STOP_UNUSED",
+  "STELLA_DEV_USE_ROOT",
   // ci-result evaluates each independently scoped suite in folded jobs.
   "FOLDED_SUITES",
   // The step passes the plan's outputs to scripts/ci/evaluate-outcome.sh.

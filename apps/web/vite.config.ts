@@ -22,6 +22,7 @@ import stllAhoCorasickWasm from "@stll/aho-corasick-wasm/vite";
 import stllAnonymizeWasm from "@stll/anonymize-wasm/vite";
 import { STELLA_LOGO_FILE_NAME } from "@stll/api-contract/stella-logo";
 import stllRegexSetWasm from "@stll/regex-set-wasm/vite";
+import { stackUseRoot } from "@stll/scripts/src/dev-stack-use";
 import {
   REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE,
   REACT_COMPILER_OPTIONS,
@@ -39,6 +40,7 @@ import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { precompiledMessagesPlugin } from "./scripts/precompiled-messages-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
+import { stackUsePlugin } from "./scripts/stack-use-plugin.ts";
 import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
@@ -456,7 +458,9 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
   const zipModules = docxZipModules();
   const shouldAnalyze = mode === ANALYZE_MODE || process.env["ANALYZE"] === "1";
   const devApiProxyTarget = process.env["DEV_API_PROXY_TARGET"];
+  const useRoot = stackUseRoot();
   const plugins: PluginOption[] = [
+    ...(useRoot === undefined ? [] : [stackUsePlugin({ rootDir: useRoot })]),
     stllAhoCorasickWasm(),
     stllRegexSetWasm(),
     serverPackageImportsPlugin(),
