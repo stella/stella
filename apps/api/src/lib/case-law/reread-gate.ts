@@ -126,13 +126,13 @@ function kept(
       kept(v, isRecord(next) ? next[k] : undefined, changes, key || k),
     );
   }
-  if (typeof old !== "string" || !old.trim()) {
+  if (typeof old !== "string" || !old.replace(Stream.gaps, "")) {
     return typeof old === "string";
   }
   const category = key === "category" || key === "kategorieRozhodnuti";
   if (key === "judge" && normalizeCzechJudgeName(old) === next) {
     changes.add("judge_signature_normalized");
-  } else if (category && old.replace(/\s+/gu, " ") === next) {
+  } else if (category && old.replace(Stream.gaps, " ") === next) {
     changes.add("metadata_spacing_normalized");
   } else if (
     key === "ustavniStiznost" &&
@@ -183,8 +183,7 @@ class DocumentStream extends Stream {
   ) {
     super();
     const stored = mode === "stored";
-    const compact = (s: string) =>
-      s.trim().replace(/\s+/gu, () => (stored ? "" : " "));
+    const compact = (s: string) => Stream.compact(s, stored);
     const body = ({ plainText, inlines }: TableCell) => {
       const rendered = render(inlines, this) && compact(plainTextOf(inlines));
       if (rendered !== compact(plainText)) {
@@ -331,25 +330,28 @@ function compare(
     letter(i) &&
     (gaps.has(i) || !letter(i - 1)) &&
     (gaps.has(i + 1) || !letter(i + 1));
-  const closes = (i: number) => /[.,;:!?)\]}“”‘’»›"']/u.test(text.charAt(i));
-  const opens = (i: number) => /[([{„‚“‘«‹"']/u.test(text.charAt(i));
-  const keptGap = (i: number) =>
-    !i || i === text.length || (gaps.has(i) && doc.gap(i));
+  const punctuation = (offset: number, step: 1 | -1) => {
+    const marks = step === 1 ? /[.,;:!?)\]}“”‘’»›"']/u : /[([{„‚“‘«‹"']/u;
+    for (let i = offset; marks.test(text.charAt(step === 1 ? i : i - 1));) {
+      i += step;
+      if (!i || i === text.length || gaps.has(i)) {
+        return !i || i === text.length || doc.gap(i);
+      }
+    }
+    return false;
+  };
   for (const i of gaps.union(doc.spaces)) {
     if (!i || i === text.length || doc.gap(i) === gaps.has(i)) {
       continue;
     }
-    const closing = closes(i) && (keptGap(i + 1) || closes(i + 1));
-    const opening = opens(i - 1) && (keptGap(i - 1) || opens(i - 2));
-    if (gaps.has(i) && (closing || opening)) {
+    if (gaps.has(i) && (punctuation(i, 1) || punctuation(i, -1))) {
       continue;
     }
     const fold = page.letterGaps.has(i) && !edges.has(i);
-    if (fold && isolated(i - 1) && isolated(i)) {
-      changes.add("letter_spacing_normalized");
-    } else {
+    if (!fold || !isolated(i - 1) || !isolated(i)) {
       return fail("original_word_boundary_mismatch", i);
     }
+    changes.add("letter_spacing_normalized");
   }
   return structure();
   function structure() {

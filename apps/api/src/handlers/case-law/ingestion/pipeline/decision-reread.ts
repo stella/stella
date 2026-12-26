@@ -13,6 +13,7 @@ import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipelin
 import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
+import { Stream } from "@/api/lib/case-law/reread-original-extract";
 import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
 import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
@@ -120,7 +121,7 @@ const matchesCorpus = (
     if (marker?.match(/\d+/u)?.at(0) !== number?.toString()) {
       return false;
     }
-    visible += (marker ?? "") + block.plainText.replace(/\s+/gu, "");
+    visible += (marker ?? "") + block.plainText.replace(Stream.gaps, "");
   }
   const expectedSections = decisionSections({ fulltext: text });
   return (

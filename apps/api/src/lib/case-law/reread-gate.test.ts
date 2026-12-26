@@ -689,6 +689,91 @@ for (const mib of [1, 4]) {
   });
 }
 
+const check = (before: string, after: string, permitted: boolean) => {
+  const input = pair(`<p>${before}</p>`, [paragraph(before)]);
+  allow(input);
+  const blocks = [paragraph(after)];
+  if (permitted) {
+    allow({ ...input, newDoc: { ...input.newDoc, blocks } });
+  } else {
+    refuse(input, { blocks });
+  }
+};
+
+describe("source spacing", () => {
+  for (const [before, after, permitted] of [
+    ["12 ..34", "12..34", false],
+    ["§ 1 ..2", "§ 1..2", false],
+    ["21 Cdo 1375 ..98", "21 Cdo 1375..98", false],
+    ['alpha ."beta"', 'alpha."beta"', false],
+    ['alpha "" beta', 'alpha""beta', false],
+    ["12(( 34", "12((34", false],
+    ["12 34", "12\uFEFF34", false],
+    ["word .", "word.", true],
+    ["word ).", "word).", true],
+    ["( word", "(word", true],
+  ] as const) {
+    test(`${before} → ${JSON.stringify(after).replaceAll("\uFEFF", "<U+FEFF>")}`, () => {
+      check(before, after, permitted);
+    });
+  }
+
+  test("case-law-reread-punctuation-runs", () => {
+    const closing = `.,;:!?)]}“”‘’»›"'`;
+    const opening = `([{„‚“‘«‹"'`;
+    const run = (chars: string) =>
+      fc
+        .array(fc.constantFrom(...Array.from(chars)), {
+          minLength: 2,
+          maxLength: 32,
+        })
+        .map((parts) => parts.join(""));
+    assertProperty(
+      "case-law-reread-punctuation-runs",
+      fc.property(
+        run(closing),
+        run(opening),
+        run(
+          Array.from(opening)
+            .filter((mark) => closing.includes(mark))
+            .join(""),
+        ),
+        (end, start, quotes) => {
+          for (const marks of [end, quotes]) {
+            check(`12 ${marks}34`, `12${marks}34`, false);
+            check(`12 ${marks} 34`, `12${marks} 34`, true);
+          }
+          for (const marks of [start, quotes]) {
+            check(`12${marks} 34`, `12${marks}34`, false);
+            check(`12 ${marks} 34`, `12 ${marks}34`, true);
+          }
+          check(`12 ${quotes} 34`, `12${quotes}34`, false);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+
+  test("format characters retain their source positions in both text representations", () => {
+    for (let code = 0; code <= 0xff_ff; code++) {
+      const mark = String.fromCodePoint(code);
+      if (!/\p{Cf}/u.test(mark)) {
+        continue;
+      }
+      const value = `12${mark}34`;
+      check("12 34", value, false);
+      check(value, `123${mark}4`, false);
+      const input = pair("<p>12 34</p>", [paragraph("12 34")]);
+      refuse(input, {
+        blocks: [{ ...paragraph(value), inlines: [text("12 34")] }],
+      });
+      refuse(input, {
+        blocks: [{ ...paragraph("12 34"), inlines: [text(value)] }],
+      });
+    }
+  });
+});
+
 describe("stored subsequence and source gaps", () => {
   for (const kind of [
     "suffix",
@@ -754,20 +839,6 @@ describe("stored subsequence and source gaps", () => {
                 break;
               }
               case "punctuation": {
-                const check = (
-                  before: string,
-                  after: string,
-                  permitted: boolean,
-                ) => {
-                  const input = pair(`<p>${before}</p>`, [paragraph(before)]);
-                  allow(input);
-                  const blocks = [paragraph(after)];
-                  if (permitted) {
-                    allow({ ...input, newDoc: { ...input.newDoc, blocks } });
-                  } else {
-                    refuse(input, { blocks });
-                  }
-                };
                 for (const mark of `.,;:!?)]}“”‘’»›"'`) {
                   for (const tail of ["", " text", ")", "a", right, "/", "("]) {
                     check(

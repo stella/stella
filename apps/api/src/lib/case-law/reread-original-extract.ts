@@ -5,7 +5,11 @@ import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 import { letterSpacingJoins } from "@stll/text-normalize";
 
+// Unicode White_Space excludes the byte order mark that JavaScript \s consumes.
 export class Stream {
+  static readonly gaps = /\p{White_Space}+/gu;
+  static readonly compact = (s: string, stored = false) =>
+    s.replace(Stream.gaps, () => (stored ? "" : " ")).replace(/^ | $/gu, "");
   text = "";
   spaces = new Set<number>();
   edges = new Set<number>();
@@ -19,16 +23,14 @@ export class Stream {
   letterGaps = new Set<number>();
   add(value: string, source = false) {
     const joins = new Set(source ? letterSpacingJoins(value) : []);
-
     let cursor = 0;
-    for (const { index, 0: gap } of value.matchAll(/\s+/gu)) {
+    for (const { index, 0: gap } of value.matchAll(Stream.gaps)) {
       this.text += value.slice(cursor, index);
       this.spaces.add(this.text.length);
-      const next = index + gap.length;
+      cursor = index + gap.length;
       if (gap === " " && joins.has(index)) {
         this.letterGaps.add(this.text.length);
       }
-      cursor = next;
     }
     this.text += value.slice(cursor);
   }
@@ -77,7 +79,6 @@ function visit(nodes: AnyNode[], out: Stream, depth = 0): boolean {
     if (name === "a" && attribs["href"]) {
       out.mark("link", start, attribs["href"]);
     }
-
     if (attribs["role"] === "doc-footnote") {
       out.mark("note", start, attribs["id"]);
     }
@@ -103,7 +104,7 @@ const navigation =
 const citation =
   "Citace rozhodnutí Nejvyššího soudu by měla obsahovat formu rozhodnutí, označení soudu, datum rozhodnutí, spisovou značku, případně údaj o uveřejnění ve Sbírce soudních rozhodnutí a stanovisek a odkaz na zdroj. Vzor: usnesení Nejvyššího soudu ze dne 11. 11. 2001, sp. zn. 21 Cdo 123/2001, uveřejněné pod č. 11/2003 Sbírky soudních rozhodnutí a stanovisek, část ";
 
-const compact = (s: string) => s.replace(/\s+/gu, " ").trim();
+const { compact } = Stream;
 function parsePage(html: string, part: number) {
   const $ = load(html);
   $("script,style,template,[hidden],noscript").remove();
@@ -230,9 +231,6 @@ export function extractRereadOriginal(rawBytes: Uint8Array) {
       ? [data.parts.print, data.parts.detail]
       : [data.printHtml, data.webHtml];
   });
-  if (result.isErr()) {
-    return null;
-  }
-  const pages = result.value.map(parsePage);
-  return pages.every((page) => page !== null) ? pages : null;
+  const pages = result.isOk() ? result.value.map(parsePage) : null;
+  return pages?.every((page) => page !== null) ? pages : null;
 }

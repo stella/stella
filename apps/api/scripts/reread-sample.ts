@@ -98,6 +98,7 @@ const kinds = [
   "double",
   "swap",
   "join",
+  "joinWords",
   "split",
   "moveBoundary",
   "case",
@@ -144,6 +145,10 @@ function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
     blocks: change(
       value.slice(0, target.index) + toggled + value.slice(target.index + 1),
     ),
+  };
+  yield {
+    kind: "joinWords",
+    blocks: change(value.replace(/(\p{L}) (\p{L})/u, "$1$2")),
   };
   yield { kind: "delete", blocks: blocks.toSpliced(i, 1) };
   yield { kind: "double", blocks: blocks.toSpliced(i, 0, b) };
