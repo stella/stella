@@ -1866,6 +1866,12 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - &setup_bun_package_json
+        name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
       - name: Detect Python tooling changes
         id: python-tools
         env:
@@ -1886,12 +1892,6 @@ jobs:
         if: steps.python-tools.outputs.changed == 'true'
         timeout-minutes: 5
         run: bash scripts/retry.sh bash tools/python/check.sh
-
-      - &setup_bun_package_json
-        name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
 
       # Parser versions must advance whenever an adapter's parser inputs
       # change. The guard needs no dependency installation.
