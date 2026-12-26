@@ -9,8 +9,9 @@ defaults:
 # update when this commit's native fingerprint matches the variant's latest
 # TestFlight build, or a new TestFlight build first when it does not.
 #
-# Preview releases itself: after a merge, the last job starts the preview
-# release the plan names, so internal testers run every merge. Nothing here
+# Preview releases itself: after a merge, once this commit's bundles start in
+# the app's engine, the last job starts the preview release the plan names, so
+# internal testers run every merge. Nothing here
 # builds, publishes or holds a secret; it only dispatches Release Mobile iOS
 # or Publish Mobile Update on main, which hold the signing secrets in their
 # own environments. Production stays a manual, reviewed release, and the job
@@ -168,9 +169,46 @@ jobs:
           done
           bun scripts/release-plan.ts "$RUNNER_TEMP/plan" "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
+  # Before a preview reaches a phone, this commit's bundles start in the
+  # engine the app ships (apps/mobile/scripts/bundle-start.ts).
+  bundle-start:
+    name: Bundles start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        uses: ./.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts"]'
+
+      - name: Export both phone bundles
+        working-directory: apps/mobile
+        env:
+          APP_VARIANT: preview
+          EXPO_NO_BUNDLE_SPLITTING: "1"
+        run: bunx --bun expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/dist"
+
+      - name: Start them in the app's engine
+        uses: ./.github/actions/mobile-bundle-start
+        with:
+          dist: ${{ runner.temp }}/dist
+
   release-preview:
     name: Release preview
-    needs: plan
+    needs: [plan, bundle-start]
     # Merges only; a manual run of the plan just reports.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

@@ -5307,6 +5307,11 @@ jobs:
       - name: Bundle Android, iOS, and web
         run: bun --filter @stll/mobile build
 
+      - name: Start the phone bundles in the app's engine
+        uses: $/.github/actions/mobile-bundle-start
+        with:
+          dist: apps/mobile/dist
+
       - name: Configure the Android project
         if: needs.ci-plan.outputs.android_configure_required == 'true'
         timeout-minutes: 10
