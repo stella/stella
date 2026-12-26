@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { compareReviewFindingOrder } from "@stll/api-contract/document-review-order";
@@ -10,6 +10,7 @@ import {
   READ_DOCUMENT_REVIEW_PROJECTION,
   START_DOCUMENT_REVIEW_PROJECTION,
 } from "@/api/lib/chat/document-review-projections";
+import type { StoredReviewFix } from "@/api/lib/document-review/contract";
 import { readDocumentReviewRunDetail } from "@/api/lib/document-review/read-run-detail";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -196,6 +197,23 @@ export const handleStartDocumentReviewTool: TypedMcpToolHandler<
   );
 };
 
+/** The change a fix proposes. The hash guarding a whole-paragraph fix belongs
+ *  to the staged suggestion and says nothing to a reader of the review. */
+const readableFix = (fix: StoredReviewFix) => {
+  switch (fix.kind) {
+    case "replaceParagraphs":
+      return { kind: fix.kind, replacements: [...fix.replacements] };
+    case "replaceBlock":
+      return { kind: fix.kind, blockId: fix.blockId, text: fix.text };
+    case "replaceInBlock":
+    case "insertAfterBlock":
+      return fix;
+    default:
+      fix satisfies never;
+      return panic(`Unhandled fix: ${String(fix)}`);
+  }
+};
+
 export const handleReadDocumentReviewTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_DOCUMENT_REVIEW_PROJECTION>
 > = async ({ args, context }) => {
@@ -267,13 +285,7 @@ export const handleReadDocumentReviewTool: TypedMcpToolHandler<
               ? finding.explanation.text
               : null),
           recommendation: finding.recommendation ?? null,
-          fix:
-            finding.fix?.kind === "replaceParagraphs"
-              ? {
-                  kind: finding.fix.kind,
-                  replacements: [...finding.fix.replacements],
-                }
-              : finding.fix,
+          fix: finding.fix === null ? null : readableFix(finding.fix),
         })),
     }),
   );

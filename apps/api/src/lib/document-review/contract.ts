@@ -106,12 +106,39 @@ export type DocxFolioCitation = {
   text: string;
 };
 
+/** A cited block as the edit built on it needs it: with the content hash of
+ *  the reading that cited it, `null` for a block the editor cannot rewrite. */
+export type ReviewFixAnchor = DocxFolioCitation & {
+  blockContentHash: string | null;
+};
+
 /**
- * The one-click redline a finding carries, derived from its delta.
+ * The one-click redline a finding carries, derived from its delta. Replacing a
+ * whole paragraph names the content it replaces: unlike a find-and-replace,
+ * nothing else in the edit would notice that the paragraph has changed.
  * Matches the folio editor's AI-edit op vocabulary (`packages/folio` ai-edits/types.ts).
  */
 export type GroundedReviewFix =
   | ({ kind: "replaceInBlock" } & ReviewReplacement)
   | { kind: "replaceParagraphs"; replacements: readonly ReviewReplacement[] }
-  | { kind: "replaceBlock"; blockId: string; text: string }
+  | {
+      kind: "replaceBlock";
+      blockId: string;
+      text: string;
+      blockContentHash: string;
+    }
   | { kind: "insertAfterBlock"; blockId: string; text: string };
+
+/**
+ * A fix as a finding row holds it. Findings are kept for as long as their
+ * document, and those written before whole-paragraph fixes named the content
+ * they replace stay readable; such a fix is shown but never staged.
+ */
+export type StoredReviewFix =
+  | GroundedReviewFix
+  | {
+      kind: "replaceBlock";
+      blockId: string;
+      text: string;
+      blockContentHash?: never;
+    };

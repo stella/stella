@@ -19,7 +19,7 @@ import {
   readReviewReplacements,
   REVIEW_REPLACEMENTS,
 } from "@stll/api-contract/review-replacements";
-import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
+import type { FolioGuardedDocumentOperation } from "@stll/folio-core/server";
 
 import { documentReviewFindings, docxSuggestions } from "@/api/db/schema";
 import type { DocxSuggestionSeverity } from "@/api/db/schema";
@@ -63,7 +63,7 @@ const AREA_MAX_LENGTH = 128;
 const suggestionOperation = (
   fix: Exclude<GroundedReviewFix, { kind: "replaceParagraphs" }>,
   id: string,
-): FolioAIEditOperation => {
+): FolioGuardedDocumentOperation => {
   switch (fix.kind) {
     case "replaceInBlock":
       return {
@@ -74,7 +74,13 @@ const suggestionOperation = (
         replace: fix.replace,
       };
     case "replaceBlock":
-      return { id, type: "replaceBlock", blockId: fix.blockId, text: fix.text };
+      return {
+        id,
+        type: "replaceBlock",
+        blockId: fix.blockId,
+        text: fix.text,
+        precondition: { blockContentHash: fix.blockContentHash },
+      };
     case "insertAfterBlock":
       return {
         id,
@@ -197,10 +203,13 @@ export const stageReviewFixSuggestions = async ({
     if (fix === null) {
       continue;
     }
-    // Older runs could store a whole clause against just the first citation.
+    // Older runs could store a whole clause against just the first citation, or
+    // without the content it replaces, which nothing here can recover: hashing
+    // the paragraph as it is now would vouch for a text the review never read.
     if (
       fix.kind === "replaceBlock" &&
-      citations.some(({ blockId }) => blockId !== fix.blockId)
+      (fix.blockContentHash === undefined ||
+        citations.some(({ blockId }) => blockId !== fix.blockId))
     ) {
       continue;
     }

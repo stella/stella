@@ -21,7 +21,14 @@ import {
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { DOCX_SUGGESTIONS_PENDING_MAX } from "@stll/api-contract";
+import { readReviewReplacements } from "@stll/api-contract/review-replacements";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { createDocx, createEmptyDocument } from "@stll/folio-core";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  FolioDocxReviewer,
+  parseBlockGuardedFolioDocumentOperationBatch,
+} from "@stll/folio-core/server";
 
 import {
   documentReviewFindingDecisions,
@@ -39,6 +46,8 @@ import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { GroundedReviewFix } from "@/api/lib/document-review/contract";
+import type { ReviewDelta } from "@/api/lib/document-review/review-delta";
 import { REVIEW_FIX_STAGING } from "@/api/lib/document-review/review-suggestion-staging";
 import type {
   DocumentReviewFindingPayload,
@@ -341,16 +350,192 @@ afterAll(async () => {
   }
 });
 
+/** The reviewed clauses, in document order, under ids that outlive an edit. */
+const CLAUSES = [
+  { blockId: "00000001", text: "4.1 Send invoices by email." },
+  { blockId: "00000002", text: "4.2 Payment is due in 60 days." },
+] as const;
+const REWORDED = [
+  "4.1 The supplier bills quarterly.",
+  "4.2 The parties settle accounts at year end.",
+];
+
+const openContract = async (texts: readonly string[]) => {
+  const document = createEmptyDocument();
+  document.package.document.content = CLAUSES.map(({ blockId }, index) => ({
+    type: "paragraph",
+    paraId: blockId,
+    formatting: { styleId: "Normal" },
+    content: [
+      {
+        type: "run",
+        formatting: {},
+        content: [{ type: "text", text: texts[index] ?? panic("No clause") }],
+      },
+    ],
+  }));
+  return await FolioDocxReviewer.fromBuffer(await createDocx(document));
+};
+
+const contractText = (reviewer: FolioDocxReviewer) =>
+  reviewer.getContent().map(({ text }) => text);
+
+/** Accepts a stored proposal with nothing but what its row says. */
+const applyStored = (reviewer: FolioDocxReviewer, opPayload: unknown) =>
+  reviewer.applyDocumentOperations(
+    parseBlockGuardedFolioDocumentOperationBatch({
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: readReviewReplacements(opPayload) ?? [opPayload],
+    }),
+    { undefinedReferences: "refuse" },
+  );
+
+type FixCase = {
+  delta: ReviewDelta;
+  cited: readonly (typeof CLAUSES)[number][];
+  proposedText: string;
+  accepted: readonly string[];
+  /** The contract after accepting the proposal over reworded clauses. */
+  acceptedAfterRewording: readonly string[];
+};
+
+const FIX_CASES = {
+  replaceInBlock: {
+    delta: {
+      kind: "parameter",
+      target: {
+        text: "60 days",
+        value: 60,
+        unit: "days",
+        citation: CLAUSES[1],
+      },
+      standard: {
+        text: "30 days",
+        value: 30,
+        unit: "days",
+        citation: { blockId: "standard", text: "Payment is due in 30 days." },
+      },
+    },
+    cited: [CLAUSES[1]],
+    proposedText: "30 days",
+    accepted: [CLAUSES[0].text, "4.2 Payment is due in 30 days."],
+    acceptedAfterRewording: REWORDED,
+  },
+  replaceParagraphs: {
+    delta: { kind: "language" },
+    cited: CLAUSES,
+    proposedText: "4.1 Send invoices by post.\n4.2 Payment is due in 30 days.",
+    accepted: ["4.1 Send invoices by post.", "4.2 Payment is due in 30 days."],
+    acceptedAfterRewording: REWORDED,
+  },
+  replaceBlock: {
+    delta: { kind: "language" },
+    cited: [CLAUSES[1]],
+    proposedText: "4.2 Pay every invoice within 30 days.",
+    accepted: [CLAUSES[0].text, "4.2 Pay every invoice within 30 days."],
+    acceptedAfterRewording: REWORDED,
+  },
+  // An addition replaces no wording, so newer wording around it stands.
+  insertAfterBlock: {
+    delta: {
+      kind: "presence",
+      term: "Interest",
+      inTarget: false,
+      inStandard: true,
+    },
+    cited: [CLAUSES[1]],
+    proposedText: "Interest accrues on late payment.",
+    accepted: [
+      ...CLAUSES.map(({ text }) => text),
+      "Interest accrues on late payment.",
+    ],
+    acceptedAfterRewording: [...REWORDED, "Interest accrues on late payment."],
+  },
+} as const satisfies Record<GroundedReviewFix["kind"], FixCase>;
+
+describe("every kind of fix, from the reading to the accepted edit", () => {
+  test.each(Object.entries(FIX_CASES))(
+    "%s applies to the text it was read from and never over newer text",
+    async (kind, { delta, cited, proposedText, accepted, ...stale }) => {
+      const reviewed = await openContract(CLAUSES.map(({ text }) => text));
+      const { anchors } = reviewed.snapshot();
+      const fix = buildGroundedReviewFix({
+        delta,
+        targetAnchors: cited.map((clause) => ({
+          ...clause,
+          blockContentHash:
+            anchors[clause.blockId]?.contentHash ?? panic("Unread clause"),
+        })),
+        proposedText,
+        supportingEvidenceVerified: true,
+        targetLanguage: "EN-GB",
+      });
+      expect(fix?.kind).toBe(kind);
+
+      const target = reviewTarget();
+      const runId = await seedRunningRun(target, 1);
+      const findingId = await seedFinding(runId, target, {
+        finding: {
+          ...payloadWithoutFix.finding,
+          issue: "Payment terms",
+          verdict: "deviation",
+          citations: [...cited],
+          delta,
+          fix,
+        },
+      });
+      expect(await finalize(runId, target, 1)).toMatchObject({
+        type: "completed",
+        staged: 1,
+      });
+      const [staged] = await suggestionsFor(findingId);
+
+      expect(applyStored(reviewed, staged?.opPayload).skipped).toEqual([]);
+      expect(contractText(reviewed)).toEqual([...accepted]);
+
+      const reworded = await openContract(REWORDED);
+      applyStored(reworded, staged?.opPayload);
+      expect(contractText(reworded)).toEqual([...stale.acceptedAfterRewording]);
+    },
+  );
+});
+
 describe("review fixes staged as folio suggestions", () => {
+  // The review no longer holds the text it read, and today's text is not it.
+  test("does not stage a whole-paragraph fix recorded without its content hash", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        citations: [CLAUSES[1]],
+        fix: {
+          kind: "replaceBlock",
+          blockId: CLAUSES[1].blockId,
+          text: "4.2 Pay every invoice within 30 days.",
+        },
+      },
+    });
+    expect(await finalize(runId, target, 1)).toMatchObject({
+      type: "completed",
+      committed: 1,
+      staged: 0,
+    });
+    expect(await suggestionsFor(findingId)).toHaveLength(0);
+  });
+
   test("queues only the changed paragraph of a numbered clause", async () => {
     const target = reviewTarget();
     const runId = await seedRunningRun(target, 1);
     const invoices = "4.1 Send invoices by email.";
     const payment = "4.2 Payment is due in 60 days.";
     const proposed = "4.2 Payment is due in 30 days.";
+    const blockContentHash = "a".repeat(32);
     const citations = [
-      { blockId: "para-1", text: invoices },
-      { blockId: "para-2", text: payment },
+      { blockId: "para-1", text: invoices, blockContentHash },
+      { blockId: "para-2", text: payment, blockContentHash },
     ];
     const delta = { kind: "language" } as const;
     const findingId = await seedFinding(runId, target, {
@@ -388,9 +573,10 @@ describe("review fixes staged as folio suggestions", () => {
     const payment = "4.2 Payment is due in 60 days.";
     const updatedInvoices = "4.1 Send invoices by post.";
     const updatedPayment = "4.2 Payment is due in 30 days.";
+    const blockContentHash = "a".repeat(32);
     const citations = [
-      { blockId: "para-2", text: payment },
-      { blockId: "para-1", text: invoices },
+      { blockId: "para-2", text: payment, blockContentHash },
+      { blockId: "para-1", text: invoices, blockContentHash },
     ];
     const delta = { kind: "language" } as const;
     const findingId = await seedFinding(runId, target, {
@@ -448,6 +634,7 @@ describe("review fixes staged as folio suggestions", () => {
           kind: "replaceBlock",
           blockId: "para-1",
           text: "Pay all invoices within 30 days.",
+          blockContentHash: "a".repeat(32),
         },
       },
     });

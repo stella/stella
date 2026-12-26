@@ -7,7 +7,7 @@ import {
   passthroughId,
   projectionBranch,
 } from "@/api/lib/chat/projection-schema";
-import type { GroundedReviewFix } from "@/api/lib/document-review/contract";
+import type { StoredReviewFix } from "@/api/lib/document-review/contract";
 import {
   DOCUMENT_REVIEW_RUN_ERROR_CODES,
   DOCUMENT_REVIEW_RUN_STATUSES,
@@ -60,7 +60,7 @@ const fix = v.variant("kind", [
       text: contentText(),
     }),
   ),
-]) satisfies v.GenericSchema<GroundedReviewFix>;
+]) satisfies v.GenericSchema<StoredReviewFix>;
 
 export const READ_DOCUMENT_REVIEW_PROJECTION = v.strictObject({
   ...reviewIdentity,

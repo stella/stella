@@ -183,6 +183,7 @@ describe("resolveClauseAnswerShapes", () => {
     fileFieldId: toSafeId<"field">("docx_field"),
     fileId: "docx",
     simplifiedName: "F0",
+    paragraphHashes: new Map(),
     blocks: [],
   } as const satisfies PreparedDocxFile;
   const pdf = {
@@ -291,6 +292,7 @@ describe("a request over its model's budget", () => {
     fileFieldId: toSafeId<"field">("field-1"),
     fileId: "file-1",
     simplifiedName: "F0",
+    paragraphHashes: new Map(),
     blocks: texts.map((text, index) => ({
       id: `seq-${String(index)}`,
       kind: "paragraph",

@@ -14,8 +14,8 @@ import { panic } from "better-result";
 import type { ReviewReplacement } from "@stll/api-contract/review-replacements";
 
 import type {
-  DocxFolioCitation,
   GroundedReviewFix,
+  ReviewFixAnchor,
 } from "@/api/lib/document-review/contract";
 import type { ReviewDelta } from "@/api/lib/document-review/review-delta";
 import { foreignLanguageOf } from "@/api/lib/document-review/target-language";
@@ -34,7 +34,7 @@ type BuildGroundedReviewFixArgs = {
   supportingEvidenceVerified: boolean;
   /** Verified target citations, in the order the engine cited them. Only
    *  insertions use the first citation as their semantic anchor. */
-  targetAnchors: readonly DocxFolioCitation[];
+  targetAnchors: readonly ReviewFixAnchor[];
   /** The language the document is written in, resolved once per review. An
    *  edit in another language is a translation, not an edit, and this
    *  boundary never produces one. */
@@ -143,7 +143,7 @@ const paragraphReplacements = (
 };
 
 const buildLanguageFix = (
-  anchors: readonly DocxFolioCitation[],
+  anchors: readonly ReviewFixAnchor[],
   text: string,
   targetLanguage: ReviewTargetLanguage,
 ): GroundedReviewFix | null => {
@@ -163,7 +163,10 @@ const buildLanguageFix = (
   }
   const first = anchors.at(0);
   if (blocks.size === 1 && first) {
-    return { kind: "replaceBlock", blockId: first.blockId, text };
+    const { blockId, blockContentHash } = first;
+    return blockContentHash === null
+      ? null
+      : { kind: "replaceBlock", blockId, text, blockContentHash };
   }
   const replacements = paragraphReplacements(
     blocks,

@@ -38,6 +38,7 @@ const docxFile = {
   fileFieldId: docxFieldId,
   fileId: "docx",
   simplifiedName: "F0",
+  paragraphHashes: new Map(),
   blocks: [
     {
       id: "b1",

@@ -25,13 +25,11 @@ import type {
   AskOutcome,
   DocxFolioCitation,
 } from "@/api/lib/document-review/review-extract";
-import type {
-  ReviewFinding,
-  ReviewFix,
-} from "@/api/lib/document-review/review-finding-types";
+import type { ReviewFinding } from "@/api/lib/document-review/review-finding-types";
 import { resolveReviewTargetLanguage } from "@/api/lib/document-review/target-language";
 import type { ReviewTargetLanguage } from "@/api/lib/document-review/target-language";
 import { buildGroundedReviewFix } from "@/api/lib/grounded-review-fix";
+import type { GroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import type {
@@ -62,7 +60,7 @@ import {
 // downstream — the row, the fix, the export — sees one finding shape.
 import type { VerdictTier } from "@/api/lib/workflow/verdict-tiers";
 
-export type { ReviewFinding, ReviewFix };
+export type { ReviewFinding };
 
 type AiGradingDeps = {
   abortSignal: AbortSignal;
@@ -138,10 +136,10 @@ const buildTierFix = ({
   targetLanguage,
 }: {
   verdict: VerdictTier | null;
-  citations: readonly DocxFolioCitation[];
+  citations: readonly ReviewFixAnchor[];
   ideal: string | undefined;
   targetLanguage: ReviewTargetLanguage;
-}): ReviewFix | null => {
+}): GroundedReviewFix | null => {
   if (verdict !== "deviation") {
     return null;
   }
@@ -509,7 +507,7 @@ const gradeReferenceStandards = async ({
 
 type ProjectGradingArgs = {
   grading: GradingOutcome;
-  citations: readonly DocxFolioCitation[];
+  citations: readonly ReviewFixAnchor[];
   ideal: string | undefined;
   targetLanguage: ReviewTargetLanguage;
 };
@@ -776,16 +774,20 @@ const projectFinding = ({
   // Persisted findings keep the folio-only citation shape used by the
   // inspector. The ephemeral extractor also retains PDF citations, which
   // chat consumers read directly before this compatibility projection.
-  const citations = arrayOrEmpty(extraction?.citations)
-    .filter((citation) => citation.kind === "docx-folio")
-    .map(({ blockId, text }): DocxFolioCitation => ({ blockId, text }));
+  const anchors = arrayOrEmpty(extraction?.citations).filter(
+    (citation) => citation.kind === "docx-folio",
+  );
+  const citations = anchors.map(({ blockId, text }): DocxFolioCitation => ({
+    blockId,
+    text,
+  }));
   const grading =
     decided.get(position.sourceId) ??
     modelVerdicts.get(position.sourceId) ??
     UNGRADED_VERDICT;
   const { verdict, rationale, matchedRef, fix } = projectGrading({
     grading,
-    citations,
+    citations: anchors,
     ideal: tiers?.ideal,
     targetLanguage,
   });
