@@ -18,7 +18,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ScanSearchIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -52,6 +51,7 @@ import {
   getEntityFileDownloadRenditions,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
+import type { DownloadVariant } from "@/components/inspector/file-download-service.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -93,6 +93,7 @@ import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
+import { DocumentZoomControls } from "@/routes/_protected.workspaces/-components/document-zoom-controls";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -102,6 +103,7 @@ import {
   DocumentPageFrame,
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
+import { DocumentFileActions } from "./-components/document/document-file-actions";
 import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
 
 const routeApi = getRouteApi(
@@ -595,12 +597,14 @@ function RouteComponentInner({
     entityData: entity,
     fieldId,
   });
-  const downloadActiveFile = () => {
+  const downloadActiveFile = (
+    variant: DownloadVariant = getPrimaryDownloadVariant(downloadRenditions),
+  ) => {
     detached(
       downloadTabFile({
         fieldId,
         fileName: activeFileLabel,
-        variant: getPrimaryDownloadVariant(downloadRenditions),
+        variant,
         workspaceId,
         onError: (message, error) => {
           notifyUserError(error, message);
@@ -934,42 +938,19 @@ function RouteComponentInner({
                   scaleOffset={scaleOffset}
                   slot={DOCX_EDITOR_SLOT.main}
                 />
-                {/* The toolbar's controls read route state, so they stay
-                        in this subtree and are published into the hosted
-                        editor's action bar. */}
+                <DocumentFileActions
+                  canTranslate={canCreateEntity}
+                  document={docxDocument}
+                  downloadRenditions={downloadRenditions}
+                  entityVersionKey={entity.currentVersionId}
+                  onDownload={downloadActiveFile}
+                  onReview={reviewOnScreen ? null : openReview}
+                  viewId={viewId}
+                />
+                {/* The zoom is the route's, so it stays in this subtree and
+                    is published into the hosted editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <PdfViewerControls
-                    currentPage={pageNumber}
-                    downloadRenditions={downloadRenditions}
-                    extraControls={
-                      <>
-                        <TranslateDocumentDialog
-                          disabled={!canCreateEntity}
-                          entityId={entityId}
-                          entityVersionKey={entity.currentVersionId}
-                          fieldId={fieldId}
-                          isDocx
-                          viewId={viewId}
-                          workspaceId={workspaceId}
-                        />
-                        {!reviewOnScreen && (
-                          <Button
-                            className="ms-1"
-                            onClick={openReview}
-                            size="sm"
-                            variant="outline"
-                          >
-                            <ScanSearchIcon className="me-1 size-3.5" />
-                            {t("inspector.review.title")}
-                          </Button>
-                        )}
-                      </>
-                    }
-                    fieldId={fieldId}
-                    file={activeFile}
-                    variant="inline"
-                    workspaceId={workspaceId}
-                  />
+                  <DocumentZoomControls />
                 </DocxEditorActionBar>
               </VersionDropZone>
             );
@@ -984,7 +965,7 @@ function RouteComponentInner({
               >
                 <RecoverableViewerBoundary
                   key={fieldId}
-                  onDownload={downloadActiveFile}
+                  onDownload={() => downloadActiveFile()}
                   pending={<DocxLoadingShell />}
                   surface="document-office"
                 >
@@ -1022,7 +1003,7 @@ function RouteComponentInner({
               >
                 <RecoverableViewerBoundary
                   key={fieldId}
-                  onDownload={downloadActiveFile}
+                  onDownload={() => downloadActiveFile()}
                   pending={<DocxLoadingShell scaleOffset={scaleOffset} />}
                   surface="document-docx"
                 >
@@ -1055,7 +1036,7 @@ function RouteComponentInner({
                 initialScaleOffset={scaleOffset}
                 startPage={pageNumber}
                 surface="document-pdf"
-                onDownload={downloadActiveFile}
+                onDownload={() => downloadActiveFile()}
                 fallback={{
                   // The viewer's own page placeholder, which the page's
                   // loading view drew first; the page organizer lays out

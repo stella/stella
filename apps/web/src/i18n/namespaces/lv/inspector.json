@@ -422,7 +422,6 @@
       "unreadParts": "{count, plural, zero {Neizdevās nolasīt # dokumenta daļas, tāpēc to apgalvojumi netika pārbaudīti.} one {Neizdevās nolasīt # dokumenta daļu, tāpēc tās apgalvojumi netika pārbaudīti.} other {Neizdevās nolasīt # dokumenta daļas, tāpēc to apgalvojumi netika pārbaudīti.}}"
     },
     "save": {
-      "failed": "Nav saglabāts",
       "failedTitle": "Jūsu izmaiņas netika saglabātas"
     },
     "scope": {
