@@ -3355,7 +3355,9 @@ describe("opening an invoice link", () => {
         }
         const opened = await post(server, "view", { token });
         expect(opened.status).toBe(200);
-        expect(await opened.json()).toMatchObject({ buyer: "Example Client" });
+        expect(await opened.json()).toMatchObject({
+          buyer: { value: "Example Client" },
+        });
         for (const file of ["pdf", "e_invoice"]) {
           const downloaded = await post(server, "download", { token, file });
           expect(downloaded.status).toBe(200);
