@@ -17,6 +17,7 @@ const SNAPSHOT: MailSnapshot = {
   bodyText: "Can you review the agreement?",
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
@@ -73,30 +74,10 @@ const harness = () => {
 };
 
 describe("createAssistTurns", () => {
-  test("joins a repeated request to the one still running", async () => {
-    const { assist, sent, settle, turns } = harness();
-    assist.ask(SUMMARY);
-    assist.ask(SUMMARY);
-    expect(sent).toHaveLength(1);
-    expect(turns()).toHaveLength(1);
-
-    await settle(0, {
-      sources: [],
-      text: "A summary.",
-      ranOn: CLOUD,
-      type: "ready",
-    });
-    expect(turns().at(0)?.state.type).toBe("ready");
-
-    assist.ask(SUMMARY);
-    expect(sent).toHaveLength(2);
-    expect(turns()).toHaveLength(2);
-  });
-
   test("runs different requests side by side", () => {
     const { assist, sent, turns } = harness();
-    assist.ask(SUMMARY);
-    assist.ask({
+    void assist.ask(SUMMARY);
+    void assist.ask({
       ...SUMMARY,
       instruction: "Is there a deadline?",
       kind: "answer",
@@ -108,14 +89,14 @@ describe("createAssistTurns", () => {
 
   test("releases a request that failed, so it can be sent again", async () => {
     const { assist, sent, settle, turns } = harness();
-    assist.ask(SUMMARY);
+    void assist.ask(SUMMARY);
     await settle(0, new Error("network"));
     expect(turns().at(0)?.state).toEqual({
       message: "stella could not answer.",
       type: "error",
     });
 
-    assist.ask(SUMMARY);
+    void assist.ask(SUMMARY);
     expect(sent).toHaveLength(2);
   });
 
@@ -127,14 +108,20 @@ describe("createAssistTurns", () => {
       kind: "answer",
       prompt: "Who signs?",
     };
-    assist.ask(question);
+    void assist.ask(question);
     await settle(0, { message: "Timed out.", type: "error" });
     const failed = turns().at(0);
     expect(failed?.state.type).toBe("error");
 
     const current = { ...SNAPSHOT, bodyText: "Updated body." };
-    assist.retry(failed?.id ?? "", { snapshot: current, workspaceId: "w1" });
-    assist.retry(failed?.id ?? "", { snapshot: current, workspaceId: "w1" });
+    void assist.retry(failed?.id ?? "", {
+      snapshot: current,
+      workspaceId: "w1",
+    });
+    void assist.retry(failed?.id ?? "", {
+      snapshot: current,
+      workspaceId: "w1",
+    });
     expect(sent).toHaveLength(2);
     expect(sent.at(1)).toEqual({
       instruction: "Who signs?",

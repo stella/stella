@@ -196,6 +196,7 @@ import listChatThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import updateChatThreadReadState from "@/api/handlers/chat/threads/read-state/update";
 import renameChatThread from "@/api/handlers/chat/threads/rename";
+import { createStopBackgroundTasks } from "@/api/handlers/chat/threads/stop-background-tasks";
 import updateChatThread from "@/api/handlers/chat/threads/update";
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
@@ -1215,6 +1216,7 @@ const undoControl = () =>
 const readLocalFilesUndo = createReadLocalFilesUndo({ control: undoControl });
 const undoLocalFiles = createUndoLocalFiles({ control: undoControl });
 const readBackgroundTasks = createReadBackgroundTasks({ control: undoControl });
+const stopBackgroundTasks = createStopBackgroundTasks({ control: undoControl });
 const readLocalRunStepContent = createLocalRunStepContent({
   control: undoControl,
 });
@@ -3956,7 +3958,25 @@ const isolationCases: IsolationCase[] = [
     expectDenied: (result) => {
       expect(getStatusCode(result)).toBe(404);
     },
-    expectPositive: (result) => expect(result).toEqual({ count: 0 }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
+  },
+  {
+    // Another member's chat reads as missing, so its work is not stopped.
+    name: "chat background tasks stop",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(stopBackgroundTasks, workspaceA, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(stopBackgroundTasks, sameUserWorkspaceB, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    expectDenied: (result) => {
+      expect(getStatusCode(result)).toBe(404);
+    },
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
   },
   {
     // A step of another member's chat reads as missing with its chat; its

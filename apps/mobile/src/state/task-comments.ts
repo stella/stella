@@ -1,105 +1,44 @@
-import { Result } from "better-result";
+import type { Result } from "better-result";
 import * as v from "valibot";
 
-import type { CommentContent } from "@stll/api-contract/comments";
 import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
 import type { NotificationMuteState } from "@stll/api-contract/notifications";
-import { pushEach } from "@stll/collections";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
-import type { ApiError, PutIntent } from "@/state/api-request";
+import type { ApiError } from "@/state/api-request";
+import { commentPersonEntries } from "@/state/comments";
+import type { CommentPerson } from "@/state/comments";
 
-const taskCommentSchema = v.object({
-  id: v.pipe(v.string(), v.minLength(1)),
-  authorId: v.nullable(v.string()),
-  authorImage: v.nullish(v.string()),
-  authorName: v.nullish(v.string()),
-  body: v.string(),
-  createdAt: v.string(),
-  editedAt: v.nullable(v.string()),
-  mentions: v.array(
-    v.object({ userId: v.string(), start: v.number(), end: v.number() }),
-  ),
-  mine: v.boolean(),
+const taskPeopleSchema = v.object({
+  people: v.array(v.object(commentPersonEntries)),
 });
 
 const taskMuteSchema = v.object({
   muteState: v.picklist(Object.values(NOTIFICATION_MUTE_STATE)),
 });
 
-const taskCommentsPageSchema = v.object({
-  items: v.array(taskCommentSchema),
-  nextCursor: v.nullable(v.string()),
-});
-
-const taskPeopleSchema = v.object({
-  people: v.array(
-    v.object({
-      userId: v.string(),
-      name: v.string(),
-      email: v.string(),
-      image: v.nullish(v.string()),
-    }),
-  ),
-});
-
-const writtenCommentSchema = v.object({ id: v.string() });
-
-export type TaskComment = v.InferOutput<typeof taskCommentSchema>;
-export type TaskPerson = v.InferOutput<
-  typeof taskPeopleSchema
->["people"][number];
-
-export type TaskCommentsTarget = {
-  readonly fetch: Fetch;
-  readonly matterId: string;
-  readonly source: AccessTokenSource;
-  readonly taskId: string;
-};
-
-type TaskRef = Pick<TaskCommentsTarget, "matterId" | "taskId">;
+type TaskRef = { readonly matterId: string; readonly taskId: string };
 
 const taskPath = ({ matterId, taskId }: TaskRef) =>
   `/v1/tasks/${encodeURIComponent(matterId)}/${encodeURIComponent(taskId)}` as const;
 
-const commentsPath = (task: TaskRef) => `${taskPath(task)}/comments` as const;
+export const taskCommentsPath = (task: TaskRef) =>
+  `${taskPath(task)}/comments` as const;
 const mutePath = (task: TaskRef) => `${taskPath(task)}/mute-state` as const;
 
-/** A task's whole conversation, oldest first. */
-export const readTaskComments = async ({
-  fetch,
-  source,
-  ...task
-}: TaskCommentsTarget): Promise<Result<TaskComment[], ApiError>> =>
-  await Result.gen(async function* () {
-    const comments: TaskComment[] = [];
-    let cursor: string | null = null;
-    do {
-      const query: string =
-        cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-      const page: v.InferOutput<typeof taskCommentsPageSchema> =
-        yield* Result.await(
-          requestApi({
-            fetch,
-            path: `${commentsPath(task)}${query}`,
-            schema: taskCommentsPageSchema,
-            source,
-          }),
-        );
-      pushEach(comments, page.items);
-      cursor = page.nextCursor;
-    } while (cursor !== null);
-    return Result.ok(comments);
-  });
+type TaskMuteTarget = TaskRef & {
+  readonly fetch: Fetch;
+  readonly source: AccessTokenSource;
+};
 
 /** Whether the person silenced a task. */
 export const readTaskMuteState = async ({
   fetch,
   source,
   ...task
-}: TaskCommentsTarget): Promise<Result<NotificationMuteState, ApiError>> =>
+}: TaskMuteTarget): Promise<Result<NotificationMuteState, ApiError>> =>
   Result.map(
     await requestApi({
       fetch,
@@ -112,7 +51,7 @@ export const readTaskMuteState = async ({
 
 /** Silences a task for the person, or lets its news reach them again. */
 export const setTaskMuteState = async (
-  { fetch, source, ...task }: TaskCommentsTarget,
+  { fetch, source, ...task }: TaskMuteTarget,
   muteState: NotificationMuteState,
 ): Promise<Result<unknown, ApiError>> =>
   await requestApi({
@@ -129,9 +68,11 @@ export const listTaskPeople = async ({
   fetch,
   matterId,
   source,
-}: Omit<TaskCommentsTarget, "taskId">): Promise<
-  Result<TaskPerson[], ApiError>
-> =>
+}: {
+  readonly fetch: Fetch;
+  readonly matterId: string;
+  readonly source: AccessTokenSource;
+}): Promise<Result<CommentPerson[], ApiError>> =>
   (
     await requestApi({
       fetch,
@@ -140,43 +81,3 @@ export const listTaskPeople = async ({
       source,
     })
   ).map(({ people }) => people);
-
-/** Sends a new comment once, however often it is tried again. */
-export const createTaskComment = async (
-  { fetch, source, ...task }: TaskCommentsTarget,
-  { content, intent }: { content: CommentContent; intent: PutIntent },
-): Promise<Result<unknown, ApiError>> =>
-  await requestApi({
-    body: { ...content },
-    fetch,
-    intent,
-    method: "POST",
-    path: commentsPath(task),
-    schema: writtenCommentSchema,
-    source,
-  });
-
-export const updateTaskComment = async (
-  { fetch, source, ...task }: TaskCommentsTarget,
-  { commentId, content }: { commentId: string; content: CommentContent },
-): Promise<Result<unknown, ApiError>> =>
-  await requestApi({
-    body: content,
-    fetch,
-    method: "PATCH",
-    path: `${commentsPath(task)}/${encodeURIComponent(commentId)}`,
-    schema: writtenCommentSchema,
-    source,
-  });
-
-export const deleteTaskComment = async (
-  { fetch, source, ...task }: TaskCommentsTarget,
-  commentId: string,
-): Promise<Result<unknown, ApiError>> =>
-  await requestApi({
-    fetch,
-    method: "DELETE",
-    path: `${commentsPath(task)}/${encodeURIComponent(commentId)}`,
-    schema: writtenCommentSchema,
-    source,
-  });

@@ -1,8 +1,14 @@
 import type { Href } from "expo-router";
 import * as v from "valibot";
 
+import { documentCommentKey } from "@stll/api-contract/document-comment";
+
+import type { NotificationSummary } from "@/state/notifications";
+
 const pointerEntries = {
   commentId: v.nullish(v.string()),
+  documentCommentId: v.nullish(v.string()),
+  documentPropertyId: v.nullish(v.string()),
   entityId: v.nullish(v.string()),
   entityType: v.nullish(v.string()),
   workspaceId: v.nullish(v.string()),
@@ -24,12 +30,14 @@ type NotificationPointer = v.InferOutput<
 >;
 
 /**
- * Where a notification leads: the chat it points at, or the item it points at
- * in its matter, at the comment it tells of, else the matter; null for one
- * that points at nothing.
+ * Where a pointer leads: the chat, the document or the item it names, in its
+ * matter, each at the comment it tells of, else the matter; null for one that
+ * names nothing.
  */
-export const routeForNotification = ({
+const routeForPointer = ({
   commentId,
+  documentCommentId,
+  documentPropertyId,
   entityId,
   entityType,
   workspaceId,
@@ -43,10 +51,13 @@ export const routeForNotification = ({
     // A matter's chat reads only within its matter.
     return {
       pathname: "/thread/[threadId]",
-      params:
-        workspaceId === null || workspaceId === undefined
-          ? { threadId: entityId }
-          : { matterId: workspaceId, threadId: entityId },
+      params: {
+        ...(workspaceId === null || workspaceId === undefined
+          ? {}
+          : { matterId: workspaceId }),
+        ...(commentId === null || commentId === undefined ? {} : { commentId }),
+        threadId: entityId,
+      },
     };
   }
   if (workspaceId === null || workspaceId === undefined) {
@@ -65,8 +76,38 @@ export const routeForNotification = ({
           : { commentId, entityId, workspaceId },
     };
   }
+  if (
+    entityType === "document" &&
+    entityId !== null &&
+    entityId !== undefined
+  ) {
+    return {
+      pathname: "/document/[workspaceId]/[entityId]",
+      params: {
+        ...(documentCommentId ? { comment: documentCommentId } : {}),
+        entityId,
+        ...(documentPropertyId ? { file: documentPropertyId } : {}),
+        workspaceId,
+      },
+    };
+  }
   return { pathname: "/matter/[workspaceId]", params: { workspaceId } };
 };
+
+/** Where a row of the notifications list leads; null for one that leads nowhere. */
+export const routeForNotification = ({
+  documentComment,
+  item,
+  ...pointer
+}: NotificationSummary): Href | null =>
+  item.status === "unavailable"
+    ? null
+    : routeForPointer({
+        ...pointer,
+        documentCommentId:
+          documentComment === null ? null : documentCommentKey(documentComment),
+        documentPropertyId: documentComment?.propertyId,
+      });
 
 /**
  * What a tapped push opens, and the notification it told of. Data the app
@@ -82,7 +123,7 @@ export const openedPush = (
   }
   const { notificationId, ...pointer } = parsed.output.stella;
   return {
-    href: routeForNotification(pointer) ?? "/",
+    href: routeForPointer(pointer) ?? "/",
     notificationId: notificationId ?? null,
   };
 };

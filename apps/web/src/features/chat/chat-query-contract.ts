@@ -347,6 +347,31 @@ export const chatKeys = {
     ...chatKeys.queues(activeOrganizationId, userId),
     threadId,
   ],
+  /** People's comments in every chat of the reader, for one refresh. */
+  commentLists: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "comments",
+  ],
+  /** People's comments in one thread, whose `mine` is the reader's own. */
+  comments: (
+    activeOrganizationId: string,
+    userId: string,
+    threadId: string,
+  ) => [...chatKeys.commentLists(activeOrganizationId, userId), threadId],
+  /** Whom the reader can name in a comment in one thread. */
+  commentPeople: (
+    activeOrganizationId: string,
+    userId: string,
+    threadId: string,
+  ) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "comment-people",
+    threadId,
+  ],
   /** Every stored step of one thread, as a fork's copy completes them. */
   localRunStepOutputs: ({
     activeOrganizationId,
@@ -583,6 +608,7 @@ export const CHAT_KEY_SCOPE = {
   groupedThreads: "collection",
   backgroundTaskCounts: "collection",
   queues: "collection",
+  commentLists: "collection",
   browserSiteGrants: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
@@ -602,6 +628,8 @@ export const CHAT_KEY_SCOPE = {
   localFilesUndo: "thread",
   backgroundTasks: "thread",
   queue: "thread",
+  comments: "thread",
+  commentPeople: "thread",
   localRunStepOutputs: "thread",
   localRunStepOutput: "thread",
   answerSnapshot: "thread",
@@ -611,6 +639,8 @@ export const CHAT_KEY_SCOPE = {
 const PER_USER_THREAD_QUERY_SEGMENTS: ReadonlySet<unknown> = new Set([
   "answer",
   "background-tasks",
+  "comment-people",
+  "comments",
   "local-files-undo",
   "local-run-step-output",
   "queue",

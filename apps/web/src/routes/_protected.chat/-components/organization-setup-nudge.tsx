@@ -99,7 +99,7 @@ const AISetupLine = ({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-muted-foreground min-w-0 flex-1">{t(message)}</p>
       <Button
-        render={<Link to="/settings/organization/ai" />}
+        render={<Link to="/settings/organization/models" />}
         size="sm"
         variant="outline"
       >

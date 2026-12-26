@@ -33,7 +33,11 @@ export const moneyArea = {
       ],
     },
     [tags.billingSettings]: {
-      screens: ["/admin/number-series", "/settings/organization/number-series"],
+      screens: [
+        "/admin/number-series",
+        "/settings/organization/number-series",
+        "/settings/organization/billing",
+      ],
     },
     [tags.invoiceClientLink]: { screens: ["/invoice-link"] },
     [tags.draftInvoiceEdit]: {

@@ -4,7 +4,10 @@ import {
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
-import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
+import type {
+  DocumentCommentRef,
+  NotificationMetadataValue,
+} from "@stll/api-contract/notifications";
 
 import {
   entityFeatureGateChecks,
@@ -73,11 +76,14 @@ export const notifications = p.pgTable(
      * is deleted: `ON DELETE SET NULL` keeps matter deletion unblocked and
      * leaves the row as a linkless message rather than removing the history.
      * While set, the recipient must still be able to access the matter for
-     * the row to be read or marked read (`notificationPolicies`).
+     * the row to be read or marked read, and a pointer to a chat asks for the
+     * chat itself (`notificationPolicies`).
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "set null" },
+      {
+        onDelete: "set null",
+      },
     ),
     kind: p.text({ enum: NOTIFICATION_KINDS }).notNull(),
     /** Exactly the ICU parameters this kind's message renders. */
@@ -91,6 +97,11 @@ export const notifications = p.pgTable(
     commentId: safeUuid<"comment">("comment_id").references(() => comments.id, {
       onDelete: "cascade",
     }),
+    /**
+     * The comment of the document pointed at; null where the notification is
+     * not about one.
+     */
+    documentComment: jsonb("document_comment").$type<DocumentCommentRef>(),
     idempotencyKey: p.text("idempotency_key").notNull(),
     /**
      * Whether the row shows in its recipient's inbox. False when they turned

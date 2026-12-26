@@ -37,6 +37,13 @@ const notificationSchema = v.object({
   entityId: v.nullable(v.string()),
   workspaceId: v.nullable(v.string()),
   commentId: v.nullable(v.string()),
+  documentComment: v.nullable(
+    v.object({
+      date: v.nullable(v.string()),
+      paraId: v.string(),
+      propertyId: v.string(),
+    }),
+  ),
   readAt: v.nullable(v.string()),
   createdAt: v.string(),
   item: itemSchema,

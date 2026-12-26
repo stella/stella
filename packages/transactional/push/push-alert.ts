@@ -14,6 +14,8 @@ import type { SupportedLang } from "../i18n/translate";
 const PUSH_ALERT_KEYS = {
   [NOTIFICATION_KIND.MENTION]: "pushAlert.mention",
   [NOTIFICATION_KIND.COMMENT]: "pushAlert.comment",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "pushAlert.chatComment",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "pushAlert.chatShared",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "reportExportStatus.completedSubject",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportStatus.failedSubject",

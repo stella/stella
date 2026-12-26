@@ -5,12 +5,19 @@ import { Button } from "@stll/ui/components/button";
 import { Textarea } from "@stll/ui/components/textarea";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { AiActionIcon, ArrowUpIcon, InfoIcon } from "@stll/ui/icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPanel,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 
 import { AssistTurnView } from "@/components/assist-turn";
 import { Panel } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import type { AssistKind, AssistTurn } from "@/hooks/assist-turns.logic";
+import type { RunOnMessage } from "@/hooks/message-actions.logic";
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 type AssistSectionProps = {
@@ -20,10 +27,13 @@ type AssistSectionProps = {
   onAsk: (args: {
     instruction: string;
     kind: AssistKind;
+    /** Called once the request is on its way; not at all when refused. */
+    onAsked: () => void;
     prompt: string;
-  }) => void;
+  }) => Promise<void>;
   /** Sends a failed turn's request again. */
-  onRetry: (turnId: string) => void;
+  onRetry: (turn: AssistTurn) => Promise<void>;
+  runOnMessage: RunOnMessage;
   snapshot: MailSnapshot;
   t: Translate;
   turns: AssistTurn[];
@@ -39,6 +49,7 @@ export const AssistSection = ({
   matter,
   onAsk,
   onRetry,
+  runOnMessage,
   snapshot,
   t,
   turns,
@@ -47,44 +58,59 @@ export const AssistSection = ({
   const typed = text.trim();
   const hasBody = snapshot.bodyText.trim().length > 0;
 
-  const submit = (kind: AssistKind) => {
+  const submit = async (kind: AssistKind) => {
     if (kind === "summary") {
-      onAsk({ instruction: "", kind, prompt: t("summarize") });
-      return;
-    }
-    if (kind === "draft") {
-      onAsk({
-        instruction: typed || t("draftDefaultIntent"),
+      await onAsk({
+        instruction: "",
         kind,
-        prompt: typed || t("draftReply"),
+        onAsked: () => undefined,
+        prompt: t("summarize"),
       });
-      setText("");
       return;
     }
-    if (typed.length === 0) {
+    if (kind === "answer" && typed.length === 0) {
       return;
     }
-    onAsk({ instruction: typed, kind, prompt: typed });
-    setText("");
+    const isDraft = kind === "draft";
+    await onAsk({
+      instruction: typed || (isDraft ? t("draftDefaultIntent") : ""),
+      kind,
+      // What was not asked stays in the box, and so does what was typed since.
+      onAsked: () => setText((current) => (current === text ? "" : current)),
+      prompt: typed || (isDraft ? t("draftReply") : ""),
+    });
   };
 
   return (
     <Panel
       action={
-        <Tooltip>
-          <TooltipTrigger
+        <Popover>
+          <PopoverTrigger
+            openOnHover
             render={
               <Button
                 aria-label={t("aiDataNoticeLabel")}
                 size="icon-xs"
+                // The card carries the name as its title.
+                tooltip=""
                 variant="ghost"
               />
             }
           >
             <InfoIcon />
-          </TooltipTrigger>
-          <TooltipPopup className="max-w-64">{t("aiDataNotice")}</TooltipPopup>
-        </Tooltip>
+          </PopoverTrigger>
+          <PopoverPanel
+            align="end"
+            className="w-72 max-w-(--available-width)"
+            contentClassName="gap-1"
+            padding="md"
+          >
+            <PopoverTitle size="sm">{t("aiDataNoticeLabel")}</PopoverTitle>
+            <PopoverDescription className="text-pretty">
+              {t("aiDataNotice")}
+            </PopoverDescription>
+          </PopoverPanel>
+        </Popover>
       }
       title={t("assistTitle")}
     >
@@ -94,13 +120,21 @@ export const AssistSection = ({
             <Button
               disabled={!hasBody}
               disabledReason={t("noBodyToSummarize")}
-              onClick={() => submit("summary")}
+              onClick={() => {
+                void submit("summary");
+              }}
               size="xs"
               variant="ghost"
             >
               {t("summarize")}
             </Button>
-            <Button onClick={() => submit("draft")} size="xs" variant="ghost">
+            <Button
+              onClick={() => {
+                void submit("draft");
+              }}
+              size="xs"
+              variant="ghost"
+            >
               <AiActionIcon />
               {t("draftReply")}
             </Button>
@@ -121,7 +155,7 @@ export const AssistSection = ({
                 !event.nativeEvent.isComposing
               ) {
                 event.preventDefault();
-                submit("answer");
+                void submit("answer");
               }
             }}
             placeholder={t("askPlaceholder")}
@@ -134,7 +168,9 @@ export const AssistSection = ({
             aria-label={t("ask")}
             disabled={typed.length === 0}
             disabledReason={t("enterQuestion")}
-            onClick={() => submit("answer")}
+            onClick={() => {
+              void submit("answer");
+            }}
             size="icon-round"
             variant="composer"
           >
@@ -157,7 +193,10 @@ export const AssistSection = ({
           {turns.map((turn) => (
             <AssistTurnView
               key={turn.id}
-              onRetry={() => onRetry(turn.id)}
+              onRetry={() => {
+                void onRetry(turn);
+              }}
+              runOnMessage={runOnMessage}
               snapshot={snapshot}
               t={t}
               turn={turn}

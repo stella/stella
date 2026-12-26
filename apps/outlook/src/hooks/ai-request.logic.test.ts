@@ -21,6 +21,7 @@ const snapshot = {
   bodyText: "a".repeat(OUTLOOK_AI_INPUT_MAX_CHARS),
   cc: [],
   conversationId: null,
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,

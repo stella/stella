@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
@@ -14,14 +15,23 @@ import { MailContext } from "@/components/mail-context";
 import { Notice } from "@/components/notice";
 import type { Translate } from "@/components/panel";
 import { SignInPanel } from "@/components/sign-in-panel";
+import { assistRequestName } from "@/hooks/assist-turns.logic";
+import { createMessageActions } from "@/hooks/message-actions.logic";
+import type {
+  RunOnMessage,
+  SelectionReport,
+} from "@/hooks/message-actions.logic";
 import { useAssist } from "@/hooks/use-assist";
 import { useFileEmail } from "@/hooks/use-file-email";
 import { useMailSnapshot } from "@/hooks/use-mail-snapshot";
 import { useOutlookAuth } from "@/hooks/use-outlook-auth";
 import { useWorkspaceSelection } from "@/hooks/use-workspace-selection";
 import { useWorkspaces } from "@/hooks/use-workspaces";
+import type { WorkspacesState } from "@/hooks/use-workspaces";
 import type { PaneStart } from "@/lib/first-start";
-import type { MailSnapshot } from "@/types";
+import { compareSelectedMessage, selectedItemId } from "@/outlook";
+import type { SelectedItem } from "@/outlook";
+import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 /** `leaving` once the sign-in screen is on view, for as long as the pane is
  *  open: signing out later is not a first start. */
@@ -75,6 +85,38 @@ export const App = ({ start }: { start: PaneStart }) => {
   );
 };
 
+/** A press on an email Outlook no longer had as shown: it did nothing, and the
+ *  pane says so on the email it then read. */
+type MissedPress =
+  | { itemInstanceKey: string; type: "edited" | "unreadable" }
+  | { itemId: string | null; itemInstanceKey: string; type: "moved" };
+
+const missedPressMessage = (
+  missedPress: MissedPress | null,
+  snapshot: MailSnapshot,
+): "draftChanged" | "itemMovedOn" | "outlookSilent" | null => {
+  if (missedPress === null) {
+    return null;
+  }
+  const isSameInstance =
+    missedPress.itemInstanceKey === snapshot.itemInstanceKey;
+  switch (missedPress.type) {
+    case "edited":
+      return isSameInstance ? "draftChanged" : null;
+    case "unreadable":
+      return isSameInstance ? "outlookSilent" : null;
+    case "moved":
+      // Outlook's own report of the switch gives the message a new instance.
+      return isSameInstance ||
+        (missedPress.itemId !== null && missedPress.itemId === snapshot.itemId)
+        ? "itemMovedOn"
+        : null;
+    default:
+      missedPress satisfies never;
+      return panic("Unknown missed press");
+  }
+};
+
 const AuthedApp = ({
   onSignOut,
   t,
@@ -83,20 +125,59 @@ const AuthedApp = ({
   t: Translate;
 }) => {
   const {
-    isCurrent,
+    isShown,
     loadLatest,
     refresh,
+    reread,
     state: loadState,
   } = useMailSnapshot({ errorFallback: t("loadError") });
-  const { error: workspaceError, workspaces } = useWorkspaces(
-    t("matterLoadError"),
-  );
+  const matters = useWorkspaces();
+  const [missedPress, setMissedPress] = useState<MissedPress | null>(null);
+
+  const [messageActions] = useState(createMessageActions);
+
+  const reportSelection = (
+    selection: SelectionReport,
+    { itemInstanceKey }: MailSnapshot,
+  ) => {
+    switch (selection) {
+      case "same":
+        setMissedPress(null);
+        return;
+      case "edited":
+        // Most likely the same draft, edited: its answers and drafts stay.
+        setMissedPress({ itemInstanceKey, type: "edited" });
+        reread();
+        return;
+      case "unreadable":
+        setMissedPress({ itemInstanceKey, type: "unreadable" });
+        return;
+      case "other":
+        setMissedPress({
+          itemId: selectedItemId(),
+          itemInstanceKey: refresh(),
+          type: "moved",
+        });
+        return;
+      default:
+        selection satisfies never;
+        panic("Unknown selection report");
+    }
+  };
 
   const snapshot = loadState.type === "ready" ? loadState.snapshot : null;
+  const missedMessage =
+    snapshot === null ? null : missedPressMessage(missedPress, snapshot);
 
   return (
     <div className="min-h-dvh">
-      <AppHeader onRefresh={refresh} onSignOut={onSignOut} />
+      <AppHeader
+        onRefresh={() => {
+          refresh();
+          matters.reload();
+        }}
+        onSignOut={onSignOut}
+      />
       <div className="flex flex-col gap-6 px-3 pt-1 pb-6">
         {loadState.type === "loading" ? <PaneSkeleton t={t} /> : null}
         {loadState.type === "error" ? (
@@ -104,15 +185,32 @@ const AuthedApp = ({
             {loadState.message}
           </Notice>
         ) : null}
+        {missedMessage === null ? null : (
+          <p
+            className="text-muted-foreground px-1 text-xs text-pretty"
+            role="status"
+          >
+            {t(missedMessage)}
+          </p>
+        )}
         {snapshot ? (
           <MessageApp
-            isCurrent={isCurrent}
             key={snapshot.itemInstanceKey}
             loadLatest={loadLatest}
+            matters={matters.state}
+            onReloadMatters={matters.reload}
+            runOnMessage={async (name, action) =>
+              await messageActions.run({
+                action,
+                compare: compareSelectedMessage,
+                isShown,
+                name,
+                report: (selection) => reportSelection(selection, snapshot),
+                snapshot,
+              })
+            }
             snapshot={snapshot}
             t={t}
-            workspaceError={workspaceError}
-            workspaces={workspaces}
           />
         ) : null}
       </div>
@@ -135,21 +233,25 @@ const PaneSkeleton = ({ t }: { t: Translate }) => (
   </div>
 );
 
+const NO_WORKSPACES: WorkspaceSummary[] = [];
+
 const MessageApp = ({
-  isCurrent,
-  snapshot,
   loadLatest,
+  matters,
+  onReloadMatters,
+  runOnMessage,
+  snapshot,
   t,
-  workspaceError,
-  workspaces,
 }: {
-  isCurrent: (itemInstanceKey: string) => boolean;
+  loadLatest: (selected: SelectedItem) => Promise<MailSnapshot>;
+  matters: WorkspacesState;
+  onReloadMatters: () => void;
+  runOnMessage: RunOnMessage;
   snapshot: MailSnapshot;
-  loadLatest: () => Promise<MailSnapshot>;
   t: Translate;
-  workspaceError: string | null;
-  workspaces: ReturnType<typeof useWorkspaces>["workspaces"];
 }) => {
+  const workspaces =
+    matters.type === "ready" ? matters.workspaces : NO_WORKSPACES;
   const {
     filteredWorkspaces,
     query,
@@ -170,11 +272,12 @@ const MessageApp = ({
     attachmentError: t("attachmentReadError"),
     attachmentRequirement: t("fileNeedsNewerOutlook"),
     errorFallback: t("saveErrorFallback"),
-    itemChanged: t("itemChanged"),
     noFileColumn: t("noFileColumn"),
     notFinalized: t("saveNotFinalized"),
     tooLarge: t("emailTooLarge"),
   });
+
+  const workspaceId = target?.id ?? null;
 
   return (
     <>
@@ -182,16 +285,13 @@ const MessageApp = ({
       <FilingSection
         fileSupport={snapshot.fileSupport}
         matches={filteredWorkspaces}
+        matters={matters}
         onChoose={setSelectedWorkspaceId}
         onFile={(workspace) =>
-          fileEmail.save({
-            isCurrent,
-            loadLatest,
-            snapshot,
-            workspace,
-          })
+          fileEmail.save({ loadLatest, runOnMessage, workspace })
         }
         onQueryChange={setQuery}
+        onReloadMatters={onReloadMatters}
         query={query}
         saveState={fileEmail.state}
         t={t}
@@ -199,23 +299,26 @@ const MessageApp = ({
         targetIsSuggestion={
           selectedWorkspace === null && suggestedWorkspace !== null
         }
-        workspaceError={workspaceError}
       />
       <AssistSection
         isBusy={assist.isBusy}
         matter={target}
-        onAsk={({ instruction, kind, prompt }) =>
-          assist.ask({
-            instruction,
-            kind,
-            prompt,
-            snapshot,
-            workspaceId: target?.id ?? null,
-          })
-        }
-        onRetry={(turnId) =>
-          assist.retry(turnId, { snapshot, workspaceId: target?.id ?? null })
-        }
+        onAsk={async ({ onAsked, ...request }) => {
+          await runOnMessage(
+            assistRequestName({ ...request, workspaceId }),
+            async () => {
+              onAsked();
+              await assist.ask({ ...request, snapshot, workspaceId });
+            },
+          );
+        }}
+        onRetry={async (turn) => {
+          await runOnMessage(
+            assistRequestName({ ...turn, workspaceId }),
+            async () => await assist.retry(turn.id, { snapshot, workspaceId }),
+          );
+        }}
+        runOnMessage={runOnMessage}
         snapshot={snapshot}
         t={t}
         turns={assist.turns}

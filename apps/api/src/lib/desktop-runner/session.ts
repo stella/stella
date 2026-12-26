@@ -235,6 +235,11 @@ type SessionState = {
   queuedDelivery: Promise<void> | null;
   /** The last queued command this socket has sent. */
   deliveredThrough: number;
+  /**
+   * The background stops this socket sent, each by its run and as it was
+   * asked; one asked again after its time ran out is sent again.
+   */
+  readonly sentBackgroundStops: Map<string, string>;
   /** Whether `hello` made this socket the desktop's current one. */
   claimed: boolean;
   heard: boolean;
@@ -643,6 +648,38 @@ const deliverRestores = async (state: SessionState, resendSent: boolean) => {
   }
 };
 
+/**
+ * Send the stops the member asked for of what finished runs left running in
+ * the background. Only those the computer can still answer in time go out: a
+ * member told that a stop failed is not surprised by it later.
+ */
+const sendBackgroundStops = (
+  state: SessionState,
+  stops: Readonly<Record<string, string>>,
+) => {
+  for (const runId of state.sentBackgroundStops.keys()) {
+    if (!(runId in stops)) {
+      state.sentBackgroundStops.delete(runId);
+    }
+  }
+  for (const [runId, askedAt] of Object.entries(stops)) {
+    if (state.sentBackgroundStops.get(runId) === askedAt) {
+      continue;
+    }
+    const sent = send(state, {
+      type: DESKTOP_RUNNER_SERVER_MESSAGE.runBackgroundStop,
+      runId,
+    });
+    if (sent === "closed") {
+      return;
+    }
+    state.sentBackgroundStops.set(runId, askedAt);
+    if (sent === "backpressure") {
+      state.backpressured = true;
+    }
+  }
+};
+
 type DeliverOptions = {
   /** A new socket also sends again the restores sent to an earlier one. */
   resendSent: boolean;
@@ -677,7 +714,8 @@ const deliverPending = async (
 };
 
 /**
- * One page of the socket's queue: read, composed (tokens minted), then
+ * One page of the socket's queue, after the background stops read with it:
+ * read, composed (tokens minted), then
  * checked at the send boundary and written with nothing awaited in between,
  * so a relink that retires this socket's key, ends a run, or takes a matter
  * of a run from its member, lands before the check and nothing of it goes out.
@@ -699,9 +737,15 @@ const deliverPage = async (
     sessionId: state.sessionId,
     afterId: state.deliveredThrough,
     limit: COMMAND_PAGE_SIZE,
+    now: state.context.now(),
   });
   if (pending.type === "superseded") {
     await closeNotCurrent(state);
+    return "done";
+  }
+  sendBackgroundStops(state, pending.backgroundStops);
+  if (state.backpressured) {
+    // The commands are read again once the socket drains.
     return "done";
   }
   const composed: {
@@ -1333,6 +1377,7 @@ export const createRunnerSession = ({
     tokens: new Map(),
     outputMask: createRunOutputMask(),
     pendingDiffs: new Map(),
+    sentBackgroundStops: new Map(),
     timeouts: [],
     intervals: [],
   };

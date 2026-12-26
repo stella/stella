@@ -54,6 +54,17 @@
     "attachment": "Anhang",
     "attachmentReading": "Wird vorbereitet…",
     "attachmentUploading": "Wird hochgeladen…",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
+      "mentionNotReader": "Erwähnt werden kann nur, wer diesen Chat bereits öffnen kann. Entfernen Sie den Namen und versuchen Sie es erneut.",
+      "messageGone": "Diese Nachricht ist nicht mehr im Chat.",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Nur Menschen sehen das.",
+      "reply": "Antworten",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composerMenu": "Menü für Anhänge und Werkzeuge öffnen",
     "composerPlaceholder": "stella fragen",
     "dictate": "Diktieren",
@@ -617,6 +628,10 @@
       "light": "Darstellung: hell",
       "system": "Darstellung: automatisch"
     },
+    "comments": {
+      "gone": "Dieser Kommentar ist nicht mehr im Dokument.",
+      "notTold": "Die im Kommentar erwähnten Personen konnten nicht benachrichtigt werden."
+    },
     "details": "Details",
     "edit": {
       "cancel": "Aktuellen Modus beibehalten",
@@ -1059,6 +1074,8 @@
     "empty": "Noch keine Benachrichtigungen",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
+      "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
@@ -1088,6 +1105,14 @@
         "announcement": {
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
+        },
+        "chatComment": {
+          "description": "Wenn jemand in Ihrem Chat oder nach Ihrem Kommentar in einem geteilten Chat kommentiert.",
+          "title": "Kommentare in Chats"
+        },
+        "chatShared": {
+          "description": "Wenn jemand einen Chat namentlich mit Ihnen teilt.",
+          "title": "Mit Ihnen geteilte Chats"
         },
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",

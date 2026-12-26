@@ -278,7 +278,7 @@
     "newEntry": "Nouvelle saisie",
     "nextDay": "Jour suivant",
     "noMatters": "Aucun dossier trouvé. Essayez une autre recherche.",
-    "notAvailableHint": "Pour enregistrer, activez Activité dans stella, sous Paramètres › Compte › Fonctionnalités bêta. Elle nécessite Temps et facturation.",
+    "notAvailableHint": "Pour enregistrer, activez Activité dans stella, sous Paramètres › Profil › Fonctionnalités bêta. Elle nécessite Temps et facturation.",
     "notRecording": "Pas d’enregistrement",
     "openAccessibilitySettings": "Ouvrir les réglages d’accessibilité",
     "otherAccountHistory": "{days, plural, one {# jour enregistré reste sur cet appareil.} other {# jours enregistrés restent sur cet appareil.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Le trousseau n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
     "activityStoppedKeychainBodyPc": "Le coffre à mots de passe de cet ordinateur n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
-    "activityStoppedNotAvailableBody": "Activité n’est pas activée pour ce compte. Activez-la dans stella, sous Paramètres › Compte › Fonctionnalités bêta ; elle nécessite Temps et facturation. Les enregistrements effectués restent sur cet ordinateur.",
+    "activityStoppedNotAvailableBody": "Activité n’est pas activée pour ce compte. Activez-la dans stella, sous Paramètres › Profil › Fonctionnalités bêta ; elle nécessite Temps et facturation. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedNotConfirmedBody": "stella n’a pas pu être joint depuis le démarrage de l’application. Activité reprendra l’enregistrement dès que possible.",
     "activityStoppedPolicyBody": "Votre organisation a désactivé Activité sur cet ordinateur. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedReconnectBody": "Reconnectez-vous à votre compte stella pour continuer l’enregistrement.",

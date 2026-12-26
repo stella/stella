@@ -32,6 +32,8 @@ const payload: MobilePushPayload = {
     entityType: "entity",
     entityId: "entity-1",
     commentId: null,
+    documentCommentId: null,
+    documentPropertyId: null,
   },
 };
 

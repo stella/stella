@@ -21,7 +21,7 @@ import { commentContent, commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import { Button } from "@stll/ui/button";
-import { useLatestCallback, useMountLayoutEffect } from "@stll/ui/effects";
+import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -64,6 +64,12 @@ type PickerState = {
   choose: (person: CommentPerson) => void;
 };
 
+export type CommentConsequence = {
+  heading: string;
+  explanation: string;
+  submitLabel: string;
+};
+
 type CommentBoxProps = {
   people: CommentPeople;
   /** Names the box, and stands in it while it is empty. */
@@ -71,7 +77,17 @@ type CommentBoxProps = {
   submitLabel: string;
   /** The written comment being changed; a new one otherwise. */
   initial?: CommentContent;
-  onCancel?: () => void;
+  /** Someone pressed a button to write here, so the box takes the focus. */
+  asked?: boolean | undefined;
+  onCancel?: (() => void) | undefined;
+  /** A quiet line in the box: who sees what is written. */
+  footnote?: string | undefined;
+  /**
+   * What sending `content` also does, when it does more than comment: shown
+   * above the buttons, and the send button is named after it.
+   */
+  consequence?:
+    ((content: CommentContent) => CommentConsequence | null) | undefined;
   /** The words stay in the box until this settles without an error. */
   onSubmit: (content: CommentContent) => Promise<Result<void, unknown>>;
 };
@@ -85,7 +101,10 @@ export const CommentBox = ({
   label,
   submitLabel,
   initial,
+  asked = false,
   onCancel,
+  footnote,
+  consequence: consequenceOf,
   onSubmit,
 }: CommentBoxProps) => {
   const t = useTranslations();
@@ -100,6 +119,7 @@ export const CommentBox = ({
   const people = view.type === "items" ? view.items.people : [];
   const shown = peopleMatching(people, picker?.query ?? "");
   const empty = content.body === "";
+  const consequence = consequenceOf?.(content) ?? null;
 
   const openPicker = useLatestCallback((next: PickerState) => {
     setPicker(next);
@@ -131,6 +151,8 @@ export const CommentBox = ({
     }
     return false;
   });
+  const takesFocus = initial !== undefined || asked;
+  const [openedByPress] = useState(takesFocus);
   // Built once per box: options that change every render re-apply to the view.
   const [options] = useState(() => ({
     content:
@@ -175,7 +197,7 @@ export const CommentBox = ({
     // A box opened by a press takes the next key, so its editor exists before
     // the press ends. One on the page from the start is also rendered on the
     // server, where there is no editor.
-    immediatelyRender: initial !== undefined,
+    immediatelyRender: openedByPress,
     content: options.content,
     extensions: options.extensions,
     editorProps: options.editorProps,
@@ -183,11 +205,11 @@ export const CommentBox = ({
       setContent(commentContent(partsOfDocument(current.getJSON()))),
   });
 
-  useMountLayoutEffect(() => {
-    if (initial !== undefined) {
+  useLayoutSyncEffect(() => {
+    if (takesFocus) {
       editor.commands.focus("end");
     }
-  });
+  }, [editor, takesFocus]);
 
   const submission = useBlockingSubmission({
     validate: () => !empty,
@@ -255,7 +277,20 @@ export const CommentBox = ({
               <ScrollArea className="h-auto max-h-60">{peopleList}</ScrollArea>
             </div>
           )}
-          <div className="flex justify-end gap-1 p-1.5">
+          {consequence !== null && (
+            <div className="px-2.5 pt-2 text-xs" role="status">
+              <p className="font-medium">{consequence.heading}</p>
+              <p className="text-muted-foreground mt-0.5">
+                {consequence.explanation}
+              </p>
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-1 p-1.5">
+            {footnote !== undefined && (
+              <p className="text-muted-foreground text-2xs me-auto ps-1">
+                {footnote}
+              </p>
+            )}
             {onCancel !== undefined && (
               <Button
                 onClick={onCancel}
@@ -274,7 +309,7 @@ export const CommentBox = ({
               size="xs"
               type="submit"
             >
-              {submitLabel}
+              {consequence?.submitLabel ?? submitLabel}
             </Button>
           </div>
           {picker !== null && !isMobile && (
