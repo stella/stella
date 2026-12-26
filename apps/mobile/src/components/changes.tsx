@@ -13,6 +13,7 @@ import {
  * row here, or, for chats, from another device the event stream names.
  */
 export type ChangeKind =
+  | "chatBackgroundTasks"
   | "chats"
   | "chatQueues"
   | "chatShares"
@@ -40,6 +41,7 @@ type ChangeListener = {
 const ChangesContext = createContext<Changes | null>(null);
 
 const NONE: Readonly<Record<ChangeKind, number>> = {
+  chatBackgroundTasks: 0,
   chats: 0,
   chatQueues: 0,
   chatShares: 0,

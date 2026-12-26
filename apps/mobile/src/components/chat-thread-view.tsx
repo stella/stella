@@ -28,6 +28,7 @@ import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
+import { ChatBackgroundTasks } from "@/components/chat-background-tasks";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
 import { ChatInputCard, compiledDocuments } from "@/components/chat-input-card";
@@ -867,6 +868,9 @@ const ThreadBottom = ({
             source={source}
             threadId={threadId}
           />
+        ) : null}
+        {seat.type === "owner" && !turn.busy && !waiting ? (
+          <ChatBackgroundTasks source={source} threadId={threadId} />
         ) : null}
         <ChatQueueList
           commands={commands}
