@@ -209,6 +209,29 @@ impl DesktopSession {
       .under(&self.session_token)
   }
 
+  /// Starts over on the same copy with what the server says of the session;
+  /// answers to requests sent before no longer count.
+  fn reopen(&mut self, remote: &OpenFileRemoteSession) {
+    self.generation = uuid::Uuid::new_v4();
+    self.checkpoint_in_flight = false;
+    self.finalize_in_flight = false;
+    self.pending_remote_close = None;
+    self.base_version_number = remote.base_version_number;
+    self.file_type = remote.file_type;
+    self.upload_copy = None;
+    self.last_checkpoint_at = remote.last_checkpoint_at.clone();
+    self.last_error = None;
+    self.editor_state = EditorState::Unknown;
+    self.local_open_seen = false;
+    self.closed_recheck_count = 0;
+    self.changed_during_remote_save = false;
+    self.pending_finalize = false;
+    self.retry_notice_shown = false;
+    self.session_token = remote.session_token.clone();
+    self.status = SessionStatus::Ready;
+    self.takeover_detected = false;
+  }
+
   fn to_persisted(&self) -> PersistedDesktopSession {
     PersistedDesktopSession {
       editor_state: self.editor_state,
@@ -1414,27 +1437,10 @@ impl SessionManager {
       // Update session fields, then extract what we need before dropping the borrow
       let (file_path, session_id, file_name) = {
         let session = self.sessions.get_mut(&eid).unwrap();
-        session.generation = uuid::Uuid::new_v4();
-        session.checkpoint_in_flight = false;
-        session.finalize_in_flight = false;
-        session.pending_remote_close = None;
         session.api_base_url = normalize_api_base_url(&request.api_base_url);
-        session.base_version_number = remote.base_version_number;
-        session.file_type = file_type;
         session.file_name = managed_file_name;
         session.file_path = file_path;
-        session.upload_copy = None;
-        session.last_checkpoint_at = remote.last_checkpoint_at.clone();
-        session.last_error = None;
-        session.editor_state = EditorState::Unknown;
-        session.local_open_seen = false;
-        session.closed_recheck_count = 0;
-        session.changed_during_remote_save = false;
-        session.pending_finalize = false;
-        session.retry_notice_shown = false;
-        session.session_token = remote.session_token.clone();
-        session.status = SessionStatus::Ready;
-        session.takeover_detected = false;
+        session.reopen(remote);
         (
           session.file_path.clone(),
           session.id.clone(),
