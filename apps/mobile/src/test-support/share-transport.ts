@@ -21,7 +21,7 @@ export const sendToFixture =
       ...input,
       fetch: async (url, init) => {
         if (
-          new URL(url).pathname !== "/v1/chat" ||
+          !url.endsWith("/v1/chat") ||
           init.method !== "POST" ||
           init.body === undefined
         ) {
