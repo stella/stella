@@ -28,6 +28,7 @@
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
       "refusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et approuvez-la à nouveau.",
         "invalidEntry": "Ajoutez une description et vérifiez la date de travail, puis approuvez la saisie.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut approuver cette saisie.",
         "notFound": "Cette saisie n’existe plus. Actualisez la liste.",
@@ -39,6 +40,7 @@
       "returnComment": "Motif du renvoi",
       "returnCommentRequired": "Indiquez le motif du renvoi de la saisie de temps.",
       "returnRefusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et renvoyez-la à nouveau.",
         "invalidEntry": "Vérifiez la date de travail de la saisie, puis renvoyez-la.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut renvoyer cette saisie.",
         "notFound": "Cette saisie n’existe plus et ne peut donc pas être renvoyée. Actualisez la liste.",
@@ -431,6 +433,7 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "changed": "Cette saisie a changé. Vérifiez-la et réessayez.",
       "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",

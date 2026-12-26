@@ -1,13 +1,18 @@
 import { useMemo, useState } from "react";
 
 import {
+  useQueryClient,
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
+import { BILLING_STATUS } from "@stll/api-contract";
+import type {
+  TimeEntry,
+  TimeEntrySuggestion,
+} from "@stll/api-contract/time-entry-types";
 import { Temporal } from "@stll/time";
 import {
   AlertDialog,
@@ -42,6 +47,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { isVersionConflict } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
@@ -55,6 +61,7 @@ import {
   timeEntrySuggestionsOptions,
   timeEntrySummaryOptions,
 } from "@/lib/workspaces/queries/time-entries";
+import type { SeenTimeEntry } from "@/lib/workspaces/time-entries-api";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { TimeSuggestionsLane } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/time-suggestions-lane";
 
@@ -77,11 +84,43 @@ type DayDialog =
   /** The values the form opened with: a live update must not look edited. */
   | {
       type: "edit";
-      id: string;
+      seen: SeenTimeEntry;
       opened: ManualTimeEntryValues;
+      /** What the person had changed when the entry was read again. */
+      kept?: Partial<ManualTimeEntryValues>;
       recorded: RecordedDay;
     }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
+
+type DayEntry = Pick<
+  TimeEntry,
+  | "id"
+  | "updatedAt"
+  | "dateWorked"
+  | "durationMinutes"
+  | "narrative"
+  | "narrativeLanguage"
+  | "billable"
+  | "timezoneId"
+>;
+
+const editDialogOf = (
+  entry: DayEntry,
+): Extract<DayDialog, { type: "edit" }> => ({
+  type: "edit",
+  seen: { id: entry.id, updatedAt: entry.updatedAt },
+  opened: {
+    dateWorked: entry.dateWorked,
+    durationMinutes: entry.durationMinutes,
+    narrative: entry.narrative,
+    narrativeLanguage: entry.narrativeLanguage,
+    billable: entry.billable,
+  },
+  recorded: {
+    dateWorked: entry.dateWorked,
+    timezoneId: entry.timezoneId,
+  },
+});
 
 export const PersonalTimesheetDay = ({
   workspaceId,
@@ -93,20 +132,25 @@ export const PersonalTimesheetDay = ({
   const timezoneId = Temporal.Now.timeZoneId();
   const userId = useAuthenticatedUser().id;
   const [dialog, setDialog] = useState<DayDialog>({ type: "closed" });
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Counts the entries read again under an open form, which starts afresh.
+  const [revision, setRevision] = useState(0);
+  const [deleting, setDeleting] = useState<{
+    seen: SeenTimeEntry;
+    narrative: string;
+  } | null>(null);
+  const queryClient = useQueryClient();
   const [busySuggestions, setBusySuggestions] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const canCreate = usePermissions({ timeEntry: ["create"] });
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   const canDelete = usePermissions({ timeEntry: ["delete"] });
-  const entriesQuery = useSuspenseInfiniteQuery(
-    timeEntriesInfiniteOptions(workspaceId, userId, {
-      dateFrom: date,
-      dateTo: date,
-      scope: "me",
-    }),
-  );
+  const entriesOptions = timeEntriesInfiniteOptions(workspaceId, userId, {
+    dateFrom: date,
+    dateTo: date,
+    scope: "me",
+  });
+  const entriesQuery = useSuspenseInfiniteQuery(entriesOptions);
   const { data: summary } = useSuspenseQuery(
     timeEntrySummaryOptions(workspaceId, userId, date, date),
   );
@@ -119,13 +163,13 @@ export const PersonalTimesheetDay = ({
   );
   const editingEntry =
     dialog.type === "edit"
-      ? entries.find((entry) => entry.id === dialog.id)
+      ? entries.find((entry) => entry.id === dialog.seen.id)
       : undefined;
 
   const createEntry = useCreateTimeEntry();
   const submitGuard = useSingleFlight();
   const updateEntry = useUpdateTimeEntry(
-    dialog.type === "edit" ? dialog.id : null,
+    dialog.type === "edit" ? dialog.seen.id : null,
   );
   const deleteEntry = useDeleteTimeEntry();
   const decideSuggestion = useDecideTimeSuggestion();
@@ -198,6 +242,27 @@ export const PersonalTimesheetDay = ({
     }
   };
 
+  /** The entry changed under the form: its new values, and what was typed. */
+  const reopenEdit = (
+    edit: Extract<DayDialog, { type: "edit" }>,
+    values: ManualTimeEntryValues,
+  ) => {
+    // The refusal read the day again before it reached the form.
+    const current = queryClient
+      .getQueryData(entriesOptions.queryKey)
+      ?.pages.flatMap(({ items }) => items)
+      .find(({ id }) => id === edit.seen.id);
+    if (current?.status !== BILLING_STATUS.DRAFT) {
+      setDialog({ type: "closed" });
+      return;
+    }
+    setDialog({
+      ...editDialogOf(current),
+      kept: changedTimeEntryValues(edit.opened, values),
+    });
+    setRevision((count) => count + 1);
+  };
+
   const submit = async (values: ManualTimeEntryValues) => {
     try {
       if (dialog.type === "edit") {
@@ -205,7 +270,7 @@ export const PersonalTimesheetDay = ({
         if (Object.keys(changed).length > 0) {
           await updateEntry.mutateAsync({
             workspaceId,
-            id: dialog.id,
+            seen: dialog.seen,
             timezoneId,
             ...changed,
           });
@@ -224,6 +289,10 @@ export const PersonalTimesheetDay = ({
       if (isTimeEntryRateRequired(error)) {
         return Result.err(error);
       }
+      if (dialog.type === "edit" && isVersionConflict(error)) {
+        reopenEdit(dialog, values);
+        return undefined;
+      }
       if (isPanic(error)) {
         return panic("The timesheet dialog could not submit", error);
       }
@@ -238,7 +307,6 @@ export const PersonalTimesheetDay = ({
     createEntry.isPending ||
     updateEntry.isPending ||
     decideSuggestion.isPending;
-  const deletingEntry = entries.find((entry) => entry.id === deletingId);
   const dialogTitle = (() => {
     switch (dialog.type) {
       case "edit":
@@ -335,23 +403,7 @@ export const PersonalTimesheetDay = ({
                           entry.narrative,
                         )}
                         className="size-11"
-                        onClick={() =>
-                          setDialog({
-                            type: "edit",
-                            id: entry.id,
-                            opened: {
-                              dateWorked: entry.dateWorked,
-                              durationMinutes: entry.durationMinutes,
-                              narrative: entry.narrative,
-                              narrativeLanguage: entry.narrativeLanguage,
-                              billable: entry.billable,
-                            },
-                            recorded: {
-                              dateWorked: entry.dateWorked,
-                              timezoneId: entry.timezoneId,
-                            },
-                          })
-                        }
+                        onClick={() => setDialog(editDialogOf(entry))}
                         size="icon"
                         variant="ghost"
                       >
@@ -369,7 +421,12 @@ export const PersonalTimesheetDay = ({
                         className="size-11"
                         disabled={deleteEntry.isPending}
                         disabledReason={tCommon("deleting")}
-                        onClick={() => setDeletingId(entry.id)}
+                        onClick={() =>
+                          setDeleting({
+                            seen: { id: entry.id, updatedAt: entry.updatedAt },
+                            narrative: entry.narrative,
+                          })
+                        }
                         size="icon"
                         variant="destructive-ghost"
                       >
@@ -455,6 +512,8 @@ export const PersonalTimesheetDay = ({
               timezoneId={timezoneId}
               dateLocked={dialog.type === "accept"}
               defaultValues={formDefaults}
+              editedValues={dialog.type === "edit" ? dialog.kept : undefined}
+              key={revision}
               onCancel={() => setDialog({ type: "closed" })}
               onSubmit={submitOnce}
               pending={pending}
@@ -469,17 +528,17 @@ export const PersonalTimesheetDay = ({
       <AlertDialog
         onOpenChange={(open) => {
           if (!open) {
-            setDeletingId(null);
+            setDeleting(null);
           }
         }}
-        open={deletingId !== null}
+        open={deleting !== null}
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{tCommon("delete")}</AlertDialogTitle>
             <AlertDialogDescription>
               {tCommon("deleteConfirmDescription", {
-                name: timeEntryNarrativeExcerpt(deletingEntry?.narrative ?? ""),
+                name: timeEntryNarrativeExcerpt(deleting?.narrative ?? ""),
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -488,19 +547,28 @@ export const PersonalTimesheetDay = ({
               {tCommon("cancel")}
             </AlertDialogClose>
             <Button
-              disabled={!deletingId || deleteEntry.isPending}
+              disabled={deleting === null || deleteEntry.isPending}
               disabledReason={
                 deleteEntry.isPending
                   ? tCommon("deleting")
                   : tCommon("selectTimeEntry")
               }
               onClick={() => {
-                if (!deletingId) {
+                if (deleting === null) {
                   return;
                 }
                 deleteEntry.mutate(
-                  { workspaceId, id: deletingId },
-                  { onSuccess: () => setDeletingId(null) },
+                  { workspaceId, seen: deleting.seen },
+                  {
+                    onSuccess: () => setDeleting(null),
+                    // The question was about the old entry, and the write has
+                    // said why it was refused.
+                    onError: (error) => {
+                      if (isVersionConflict(error)) {
+                        setDeleting(null);
+                      }
+                    },
+                  },
                 );
               }}
               variant="destructive"

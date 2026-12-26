@@ -28,6 +28,7 @@
       "myTime": "Môj čas",
       "pending": "{count, plural, one {# záznam na schválenie} few {# záznamy na schválenie} many {# záznamu na schválenie} other {# záznamov na schválenie}}",
       "refusals": {
+        "changed": "Záznam sa medzitým zmenil. Pozrite si ho a schváľte ho znova.",
         "invalidEntry": "Doplňte popis a skontrolujte dátum práce, potom záznam schváľte.",
         "notApprover": "Záznam môže schváliť len jeho priradený schvaľovateľ alebo správca.",
         "notFound": "Tento záznam už neexistuje. Obnovte zoznam.",
@@ -39,6 +40,7 @@
       "returnComment": "Dôvod vrátenia",
       "returnCommentRequired": "Zadajte dôvod vrátenia časového záznamu.",
       "returnRefusals": {
+        "changed": "Záznam sa medzitým zmenil. Pozrite si ho a vráťte ho znova.",
         "invalidEntry": "Skontrolujte dátum práce pri zázname a potom ho vráťte.",
         "notApprover": "Záznam môže vrátiť len jeho priradený schvaľovateľ alebo správca.",
         "notFound": "Tento záznam už neexistuje, a preto ho nemožno vrátiť. Obnovte zoznam.",
@@ -431,6 +433,7 @@
       "title": "Číselné rady"
     },
     "quickEntry": {
+      "changed": "Záznam sa medzitým zmenil. Pozrite si ho a skúste to znova.",
       "editWindowLimit": "Čas možno zaznamenať najviac {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} spätne, najskôr k dátumu {date}. So starším dátumom sa obráťte na správcu.",
       "entrySaved": "Časový záznam uložený",
       "expenseSaved": "Výdavok uložený",

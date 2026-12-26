@@ -28,6 +28,7 @@
       "myTime": "Minu aeg",
       "pending": "{count, plural, one {# kanne kinnitamiseks} other {# kannet kinnitamiseks}}",
       "refusals": {
+        "changed": "Kanne on muutunud. Vaadake see üle ja kinnitage uuesti.",
         "invalidEntry": "Lisage kirjeldus ja kontrollige töö kuupäeva, seejärel kinnitage kanne.",
         "notApprover": "Seda kannet saab kinnitada ainult määratud kinnitaja või administraator.",
         "notFound": "Seda kannet enam ei ole. Värskendage loendit.",
@@ -39,6 +40,7 @@
       "returnComment": "Tagastamise põhjus",
       "returnCommentRequired": "Sisestage ajakirje tagastamise põhjus.",
       "returnRefusals": {
+        "changed": "Kanne on muutunud. Vaadake see üle ja tagastage uuesti.",
         "invalidEntry": "Kontrollige kande töö kuupäeva ja tagastage see seejärel.",
         "notApprover": "Seda kannet saab tagastada ainult määratud kinnitaja või administraator.",
         "notFound": "Seda kannet enam ei ole, seega ei saa seda tagastada. Värskendage loendit.",
@@ -431,6 +433,7 @@
       "title": "Numbriseeriad"
     },
     "quickEntry": {
+      "changed": "Kanne on muutunud. Vaadake see üle ja proovige uuesti.",
       "editWindowLimit": "Aega saab märkida kuni {days, plural, one {# päev} other {# päeva}} tagasi, varaseim kuupäev on {date}. Varasema kuupäeva korral pöörduge administraatori poole.",
       "entrySaved": "Aja kanne salvestatud",
       "expenseSaved": "Kulu salvestatud",

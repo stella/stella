@@ -28,6 +28,7 @@
       "myTime": "Meine Zeit",
       "pending": "{count, plural, one {# Eintrag zur Freigabe} other {# Einträge zur Freigabe}}",
       "refusals": {
+        "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und genehmigen Sie ihn erneut.",
         "invalidEntry": "Ergänzen Sie eine Beschreibung, prüfen Sie das Arbeitsdatum und geben Sie den Eintrag dann frei.",
         "notApprover": "Nur die zuständige freigebende Person oder ein Administrator kann diesen Eintrag freigeben.",
         "notFound": "Dieser Eintrag existiert nicht mehr. Aktualisieren Sie die Liste.",
@@ -39,6 +40,7 @@
       "returnComment": "Grund für Rückgabe",
       "returnCommentRequired": "Geben Sie einen Grund für die Rückgabe des Zeiteintrags ein.",
       "returnRefusals": {
+        "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und geben Sie ihn erneut zurück.",
         "invalidEntry": "Prüfen Sie das Arbeitsdatum des Eintrags und geben Sie ihn dann zurück.",
         "notApprover": "Nur die zuständige freigebende Person oder ein Administrator kann diesen Eintrag zurückgeben.",
         "notFound": "Dieser Eintrag existiert nicht mehr und kann nicht zurückgegeben werden. Aktualisieren Sie die Liste.",
@@ -431,6 +433,7 @@
       "title": "Nummernkreise"
     },
     "quickEntry": {
+      "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und versuchen Sie es erneut.",
       "editWindowLimit": "Zeit kann höchstens {days, plural, one {# Tag} other {# Tage}} rückwirkend erfasst werden, frühestens für den {date}. Wenden Sie sich für ältere Daten an einen Administrator.",
       "entrySaved": "Zeiteintrag gespeichert",
       "expenseSaved": "Ausgabe gespeichert",

@@ -60,6 +60,11 @@ type ExpenseFormProps = {
   /** The zone the caller sends with the expense: the API reads "today" in it. */
   timezoneId: string;
   defaultValues?: Partial<ExpenseFormValues>;
+  /**
+   * What the person had already changed when the expense was read again; it
+   * stays in the form, over the new values, and counts as not saved.
+   */
+  editedValues?: Partial<ExpenseFormValues> | undefined;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
   /** The same expense is still being saved, by a form closed since. */
   busy?: boolean;
@@ -117,6 +122,7 @@ export const ExpenseForm = ({
   workspaceId,
   timezoneId,
   defaultValues,
+  editedValues,
   onSubmit,
   busy = false,
   onCancel,
@@ -126,7 +132,8 @@ export const ExpenseForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const fieldId = useId();
-  const initialCurrency = defaultValues?.currency ?? DEFAULT_CURRENCY;
+  const initial = { ...defaultValues, ...editedValues };
+  const initialCurrency = initial.currency ?? DEFAULT_CURRENCY;
 
   const schema = v.pipe(
     v.strictObject({
@@ -199,15 +206,15 @@ export const ExpenseForm = ({
       schema,
       submitValues: "schema-output",
       defaultValues: {
-        matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? day.today,
+        matterId: initial.matterId ?? "",
+        dateIncurred: initial.dateIncurred ?? day.today,
         currency: initialCurrency,
-        category: defaultValues?.category ?? "other",
-        description: defaultValues?.description ?? "",
-        billable: defaultValues?.billable ?? true,
-        markup: defaultValues?.markup ?? 0,
+        category: initial.category ?? "other",
+        description: initial.description ?? "",
+        billable: initial.billable ?? true,
+        markup: initial.markup ?? 0,
         amountInputValue: initialAmount({
-          amount: defaultValues?.amount,
+          amount: initial.amount,
           currency: initialCurrency,
           locale,
         }),
@@ -225,7 +232,7 @@ export const ExpenseForm = ({
   const currentCurrency = useSelector(form.store, (s) => s.values.currency);
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
-    dirty: !state.isDefaultValue,
+    dirty: editedValues !== undefined || !state.isDefaultValue,
   }));
 
   return (

@@ -129,6 +129,21 @@ export const serveTimeEntries = ({
     if (index === -1 || current === undefined) {
       return Response.json({ code: "not_found" }, { status: 404 });
     }
+    const isStale =
+      "expectedUpdatedAt" in body &&
+      body["expectedUpdatedAt"] !== current.updatedAt;
+    const isPastDraft =
+      body["expectedStatus"] === "draft" && current.status !== "draft";
+    if (isStale || isPastDraft) {
+      return Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      );
+    }
+    if (request.method === "DELETE") {
+      entries.splice(index, 1);
+      return Response.json({ deleted: true });
+    }
     entries[index] = {
       ...current,
       billable: typeof body["billable"] === "boolean" ? body["billable"] : current.billable,

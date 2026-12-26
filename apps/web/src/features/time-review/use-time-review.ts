@@ -27,6 +27,7 @@ const REFUSAL_KEYS = {
   unpriced: "billing.approval.refusals.unpriced",
   time_period_locked: "billing.globalTimer.periodLocked",
   invalid_entry: "billing.approval.refusals.invalidEntry",
+  version_conflict: "billing.approval.refusals.changed",
 } as const satisfies Record<TimeApprovalRefusal, TranslationKey>;
 
 // A return reports only these, in its own words.
@@ -38,6 +39,7 @@ const RETURN_REFUSAL_KEYS = {
   running_timer: "billing.approval.returnRefusals.runningTimer",
   time_period_locked: "billing.approval.returnRefusals.timePeriodLocked",
   invalid_entry: "billing.approval.returnRefusals.invalidEntry",
+  version_conflict: "billing.approval.returnRefusals.changed",
 } as const satisfies Record<TimeReturnRefusal, TranslationKey>;
 
 const isRefusal = (code: string | undefined): code is TimeApprovalRefusal =>
@@ -146,7 +148,13 @@ export const useTimeReview = () => {
         ),
       ),
     );
-    uncheck(ids);
+    // What was refused stays checked beside its reason, so the next press on
+    // the main button still acts on this choice and never on the whole list.
+    uncheck(
+      outcome.batch.results.flatMap(({ id, status }) =>
+        status === "refused" ? [] : [id],
+      ),
+    );
   };
 
   // The API takes a bounded batch; a larger selection goes out in batches,
@@ -166,7 +174,11 @@ export const useTimeReview = () => {
     ) {
       const batch = targets
         .slice(start, start + TIME_ENTRIES_APPROVAL_BATCH_MAX)
-        .map(({ id, workspaceId }) => ({ id, workspaceId }));
+        .map(({ id, updatedAt, workspaceId }) => ({
+          id,
+          updatedAt,
+          workspaceId,
+        }));
       const ids = batch.map(({ id }) => id);
       requests.push(pending.track(ids, settle(ids, send(batch), refusalText)));
     }

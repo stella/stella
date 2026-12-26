@@ -66,6 +66,7 @@ type TimeApprovalsPageProps = {
 
 const reviewRowOf = (item: TimeApprovalItem): ReviewRowWithPerson => ({
   id: item.id,
+  updatedAt: item.updatedAt,
   workspaceId: item.workspaceId,
   timekeeperId: item.userId,
   timekeeperName: item.timekeeperName,

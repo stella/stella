@@ -78,6 +78,7 @@ const submitted = (
     returnedAt: null,
     returnedByUserId: null,
     returnComment: null,
+    updatedAt: null,
     ...overrides,
   }) satisfies TimeApprovalItem;
 
@@ -299,7 +300,7 @@ describe("approving time by person", () => {
         const approval = calls.find(
           ({ path }) => path === "/time-entries/approve",
         );
-        expect(approval?.body).toEqual({ ids: ["adam-1", "adam-2"] });
+        expect(approval?.body).toMatchObject({ ids: ["adam-1", "adam-2"] });
         expect(await personSection("Beata Kral")).toBeTruthy();
         expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
         if (reply === "lost") {
@@ -338,7 +339,7 @@ describe("approving time by person", () => {
     await waitFor(() => {
       expect(
         calls.find(({ path }) => path === "/time-entries/approve")?.body,
-      ).toEqual({
+      ).toMatchObject({
         ids: ["adam-1"],
       });
     });
@@ -467,6 +468,7 @@ describe("approving time by person", () => {
           )?.body,
         ).toEqual({
           ids: ["adam-1"],
+          expectedVersions: [{ id: "adam-1", updatedAt: null }],
           comment: "Split the call from the drafting",
         });
         expect(screen.getByText("Narrative adam-2")).toBeTruthy();
@@ -542,7 +544,14 @@ describe("approving time by person", () => {
       ({ path }) => path === "/time-entries/approval-queue/return",
     );
     expect(returns.map(({ body }) => body)).toEqual([
-      { ids: ["adam-1", "adam-3"], comment: "Add the hearing reference" },
+      {
+        ids: ["adam-1", "adam-3"],
+        expectedVersions: [
+          { id: "adam-1", updatedAt: null },
+          { id: "adam-3", updatedAt: null },
+        ],
+        comment: "Add the hearing reference",
+      },
     ]);
     expect(calls.some(({ path }) => path === "/time-entries/approve")).toBe(
       false,

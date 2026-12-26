@@ -28,6 +28,7 @@
       "myTime": "Mano laikas",
       "pending": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
       "refusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir patvirtinkite jį iš naujo.",
         "invalidEntry": "Pridėkite aprašymą ir patikrinkite darbo datą, tada patvirtinkite įrašą.",
         "notApprover": "Šį įrašą gali patvirtinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra. Atnaujinkite sąrašą.",
@@ -39,6 +40,7 @@
       "returnComment": "Grąžinimo priežastis",
       "returnCommentRequired": "Įveskite darbo laiko įrašo grąžinimo priežastį.",
       "returnRefusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir grąžinkite jį iš naujo.",
         "invalidEntry": "Patikrinkite įrašo darbo datą ir tada jį grąžinkite.",
         "notApprover": "Šį įrašą gali grąžinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra, todėl jo grąžinti negalima. Atnaujinkite sąrašą.",
@@ -431,6 +433,7 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "changed": "Įrašas pasikeitė. Peržiūrėkite ir bandykite dar kartą.",
       "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",

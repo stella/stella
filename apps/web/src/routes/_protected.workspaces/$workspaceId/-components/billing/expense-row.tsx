@@ -10,12 +10,13 @@ import { cn } from "@stll/ui/utils";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { usePermissions } from "@/hooks/use-permissions";
-import { describeUserError } from "@/lib/errors/user-toast";
+import { writtenUnlessChanged } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import type { SeenExpense } from "@/lib/workspaces/mutations/expenses";
 
 import { ExpenseRowFrame } from "./expense-row.pending";
 
-type Expense = {
-  id: string;
+type Expense = SeenExpense & {
   dateIncurred: string;
   amount: number;
   currency: string;
@@ -31,8 +32,8 @@ type Expense = {
 type ExpenseRowProps = {
   expense: Expense;
   matterName: string;
-  onEdit: (id: string) => void;
-  onDelete: (id: string) => Promise<unknown>;
+  onEdit: () => void;
+  onDelete: (seen: SeenExpense) => Promise<unknown>;
 };
 
 type ExpenseStatusStyleKey = "draft" | "approved" | "billed" | "written_off";
@@ -86,7 +87,7 @@ export const ExpenseRow = ({
             <Button
               aria-label={t("common.edit")}
               className="size-7"
-              onClick={() => onEdit(expense.id)}
+              onClick={onEdit}
               size="icon"
               variant="ghost"
             >
@@ -104,7 +105,16 @@ export const ExpenseRow = ({
                 describeUserError(error, t("errors.actionFailed"))
               }
               onConfirm={async () => {
-                await onDelete(expense.id);
+                const outcome = await writtenUnlessChanged(
+                  async () => await onDelete(expense),
+                );
+                if (outcome === "changed") {
+                  // The question was about the old values; the row shows the new.
+                  notifyUserProblem(
+                    "expected",
+                    t("billing.quickEntry.changed"),
+                  );
+                }
                 return "done";
               }}
               title={t("common.deleteNamedTitle", {

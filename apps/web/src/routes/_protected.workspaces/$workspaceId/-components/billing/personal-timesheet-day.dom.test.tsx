@@ -247,3 +247,71 @@ test("an entry on a closed day opens locked, with the reason", async () => {
   });
   expect(writes).toEqual([]);
 });
+
+const CHANGED_AT = "2026-10-09T10:00:00.000Z";
+
+test("an entry changed under the form comes back with its new values and what was typed", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    narrative: "Review lease schedule and annex",
+    updatedAt: CHANGED_AT,
+  });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await save(form);
+    await screen.findByDisplayValue("Review lease schedule and annex");
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.changed }],
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
+  expect(entries.at(0)?.durationMinutes).toBe(30);
+
+  await save(within(screen.getByRole("dialog")));
+  await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+  expect(writes.map(({ body }) => body)).toMatchObject([
+    { expectedUpdatedAt: null, durationMinutes: 45 },
+    { expectedUpdatedAt: CHANGED_AT, durationMinutes: 45 },
+  ]);
+  expect(writes.at(1)?.body).not.toHaveProperty("narrative");
+});
+
+test("an entry handed in meanwhile is not deleted, and the question about it closes", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", {
+      name: `${messages.common.delete}: Review lease schedule`,
+    }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    status: "submitted",
+    updatedAt: CHANGED_AT,
+  });
+  await pressWhenEnabled(() =>
+    dialog.getByRole("button", { name: messages.common.delete }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(writes).toMatchObject([
+    {
+      method: "DELETE",
+      body: { expectedStatus: "draft", expectedUpdatedAt: null },
+    },
+  ]);
+  expect(entries).toHaveLength(1);
+});

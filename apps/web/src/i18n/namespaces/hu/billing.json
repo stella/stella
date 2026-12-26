@@ -28,6 +28,7 @@
       "myTime": "Saját idő",
       "pending": "{count, plural, one {# jóváhagyandó bejegyzés} other {# jóváhagyandó bejegyzés}}",
       "refusals": {
+        "changed": "A bejegyzés megváltozott. Nézze meg, és hagyja jóvá újra.",
         "invalidEntry": "Adjon meg leírást, ellenőrizze a munkavégzés dátumát, majd hagyja jóvá a bejegyzést.",
         "notApprover": "Ezt a bejegyzést csak a kijelölt jóváhagyó vagy egy rendszergazda hagyhatja jóvá.",
         "notFound": "Ez a bejegyzés már nem létezik. Frissítse a listát.",
@@ -39,6 +40,7 @@
       "returnComment": "Visszaküldés oka",
       "returnCommentRequired": "Adja meg az időbejegyzés visszaküldésének okát.",
       "returnRefusals": {
+        "changed": "A bejegyzés megváltozott. Nézze meg, és küldje vissza újra.",
         "invalidEntry": "Ellenőrizze a bejegyzés munkavégzési dátumát, majd küldje vissza.",
         "notApprover": "Ezt a bejegyzést csak a kijelölt jóváhagyó vagy egy rendszergazda küldheti vissza.",
         "notFound": "Ez a bejegyzés már nem létezik, ezért nem küldhető vissza. Frissítse a listát.",
@@ -431,6 +433,7 @@
       "title": "Számsorozatok"
     },
     "quickEntry": {
+      "changed": "A bejegyzés megváltozott. Nézze meg, és próbálja újra.",
       "editWindowLimit": "Idő legfeljebb {days, plural, one {# nappal} other {# nappal}} visszamenőleg rögzíthető (legkorábbi dátum: {date}). Korábbi dátum esetén forduljon a rendszergazdához.",
       "entrySaved": "Időbejegyzés mentve",
       "expenseSaved": "Költség mentve",

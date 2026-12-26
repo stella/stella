@@ -112,7 +112,26 @@ const seedTimeEntries = async ({
         events: await readEvents(tx),
       };
     });
+  /** `updatedAt` as the lists give it to whoever reads the entry now. */
+  const versionOf = async (id: typeof entryId) => {
+    const [row] = await db
+      .select({ updatedAt: timeEntries.updatedAt })
+      .from(timeEntries)
+      .where(eq(timeEntries.id, id));
+    return row?.updatedAt?.toISOString() ?? null;
+  };
+  const setStatus = async (
+    id: typeof entryId,
+    status: typeof timeEntries.$inferInsert.status,
+  ) => {
+    await db
+      .update(timeEntries)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(timeEntries.id, id));
+  };
   return {
+    versionOf,
+    setStatus,
     db,
     organizationId,
     workspaceId,

@@ -239,9 +239,10 @@ const cases = [
     method: "DELETE",
     path: "/time-entries/matter",
     response: { deleted: true },
-    body: { id: "entry" },
+    body: { id: "entry", expectedUpdatedAt: null, expectedStatus: "draft" },
     idempotencyKey: null,
-    send: async () => await deleteTimeEntry("matter", "entry"),
+    send: async () =>
+      await deleteTimeEntry("matter", { id: "entry", updatedAt: null }),
   },
   {
     name: "suggestion decision",
@@ -304,7 +305,10 @@ test.each([
       ),
     { preconnect: originalFetch.preconnect },
   );
-  const outcome = await deleteTimeEntry("matter", "entry").then(
+  const outcome = await deleteTimeEntry("matter", {
+    id: "entry",
+    updatedAt: null,
+  }).then(
     () => "deleted",
     (error: unknown) =>
       APIError.is(error) && error.status === answer.status

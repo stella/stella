@@ -112,6 +112,7 @@ const draftEntry = (overrides: Partial<ClientEntry> = {}): ClientEntry =>
     source: "manual",
     timerStartedAt: null,
     returnComment: null,
+    updatedAt: null,
     ...overrides,
   }) satisfies ClientEntry;
 
@@ -398,6 +399,12 @@ const serveWeek = ({
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
       });
+    }
+    if (body["expectedUpdatedAt"] !== current.updatedAt) {
+      return Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      );
     }
     const destination = [LEASE_MATTER, SUPPLY_MATTER].find(
       ({ id }) => id === body["moveToWorkspaceId"],
@@ -1300,9 +1307,63 @@ describe("my week", () => {
     // Only the changed field is sent, so nothing saved elsewhere is undone.
     expect(patch?.body).toEqual({
       id: toSafeId<"timeEntry">("entry-1"),
+      expectedUpdatedAt: null,
       timezoneId: "UTC",
       durationMinutes: 45,
     });
+  });
+
+  test("a draft changed under the dialog comes back with its new values and what was typed", async () => {
+    const entries = [draftEntry()];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const minutes = () =>
+      within(screen.getByRole("dialog")).getByLabelText(
+        messages.billing.minutes,
+      );
+    await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(minutes(), { target: { value: "45" } });
+    });
+    const changedAt = "2026-10-20T10:00:00.000Z";
+    entries[0] = draftEntry({
+      narrative: "Review lease annex",
+      updatedAt: changedAt,
+    });
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+
+    expect(await screen.findByDisplayValue("Review lease annex")).toBeTruthy();
+    expect(minutes()).toHaveProperty("value", "45");
+    expect(entries.at(0)?.durationMinutes).toBe(30);
+
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+    expect(
+      calls.flatMap(({ body, method }) => (method === "PATCH" ? [body] : [])),
+    ).toEqual([
+      {
+        id: "entry-1",
+        expectedUpdatedAt: null,
+        timezoneId: "UTC",
+        durationMinutes: 45,
+      },
+      {
+        id: "entry-1",
+        expectedUpdatedAt: changedAt,
+        timezoneId: "UTC",
+        durationMinutes: 45,
+      },
+    ]);
   });
 
   test("editing a non-billable entry keeps it non-billable", async () => {

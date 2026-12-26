@@ -46,6 +46,11 @@ type ManualTimeEntryFormProps = {
   /** The zone the caller sends with the day picked here. */
   timezoneId: string;
   defaultValues: ManualTimeEntryValues;
+  /**
+   * What the person had already changed when the entry was read again; it
+   * stays in the form, over the new values, and counts as not saved.
+   */
+  editedValues?: Partial<ManualTimeEntryValues> | undefined;
   /** A matter picker outside the form must guard changes that remount it. */
   dirtyRef?: Ref<boolean>;
   /** The day is fixed by the caller (a suggestion belongs to its day). */
@@ -123,6 +128,7 @@ export const ManualTimeEntryForm = ({
   recordedDay,
   timezoneId,
   defaultValues,
+  editedValues,
   dirtyRef,
   dateLocked = false,
   autofocusDuration = false,
@@ -142,15 +148,16 @@ export const ManualTimeEntryForm = ({
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
   const dates = useTimeEntryDates({ timezoneId, recordedDay });
-  const [dateWorked, setDateWorked] = useState(defaultValues.dateWorked);
+  const initial = { ...defaultValues, ...editedValues };
+  const [dateWorked, setDateWorked] = useState(initial.dateWorked);
   const [durationMinutes, setDurationMinutes] = useState(
-    defaultValues.durationMinutes,
+    initial.durationMinutes,
   );
-  const [narrative, setNarrative] = useState(defaultValues.narrative);
+  const [narrative, setNarrative] = useState(initial.narrative);
   const [narrativeLanguage, setNarrativeLanguage] = useState(
-    defaultValues.narrativeLanguage,
+    initial.narrativeLanguage,
   );
-  const [billable, setBillable] = useState(defaultValues.billable);
+  const [billable, setBillable] = useState(initial.billable);
 
   const dateRefusal = dates.refusalOf(dateWorked);
 

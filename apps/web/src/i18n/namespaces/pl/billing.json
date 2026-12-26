@@ -28,6 +28,7 @@
       "myTime": "Mój czas",
       "pending": "{count, plural, one {# wpis do zatwierdzenia} few {# wpisy do zatwierdzenia} many {# wpisów do zatwierdzenia} other {# wpisu do zatwierdzenia}}",
       "refusals": {
+        "changed": "Ten wpis się zmienił. Sprawdź go i zatwierdź ponownie.",
         "invalidEntry": "Dodaj opis i sprawdź datę pracy, a potem zatwierdź wpis.",
         "notApprover": "Ten wpis może zatwierdzić tylko przypisany zatwierdzający lub administrator.",
         "notFound": "Ten wpis już nie istnieje. Odśwież listę.",
@@ -39,6 +40,7 @@
       "returnComment": "Powód zwrotu",
       "returnCommentRequired": "Proszę podać powód zwrotu wpisu czasu pracy.",
       "returnRefusals": {
+        "changed": "Ten wpis się zmienił. Sprawdź go i zwróć ponownie.",
         "invalidEntry": "Sprawdź datę pracy we wpisie, a potem go zwróć.",
         "notApprover": "Ten wpis może zwrócić tylko przypisany zatwierdzający lub administrator.",
         "notFound": "Ten wpis już nie istnieje, więc nie można go zwrócić. Odśwież listę.",
@@ -431,6 +433,7 @@
       "title": "Serie numeracji"
     },
     "quickEntry": {
+      "changed": "Ten wpis się zmienił. Sprawdź go i spróbuj ponownie.",
       "editWindowLimit": "Czas można rejestrować maksymalnie {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wstecz (najwcześniejsza data: {date}). W sprawie wcześniejszych dat skontaktuj się z administratorem.",
       "entrySaved": "Wpis czasu zapisany",
       "expenseSaved": "Wydatek zapisany",

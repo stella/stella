@@ -20,6 +20,7 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { isVersionConflict } from "@/lib/errors/api";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { useUpdateExpense } from "@/lib/workspaces/mutations/expenses";
@@ -160,6 +161,7 @@ const reviewRowOf =
   (workspaceId: string) =>
   (entry: TimeEntryItem): TimeReviewRowData => ({
     id: entry.id,
+    updatedAt: entry.updatedAt,
     workspaceId,
     timekeeperName: entry.userName,
     matterName: null,
@@ -255,20 +257,28 @@ const ExpenseApprovals = ({
   const updateExpense = useUpdateExpense();
   const pending = usePendingRows();
 
-  const requestStatus = async (id: string, status: "draft" | "approved") => {
+  const requestStatus = async (
+    { id, updatedAt }: ExpenseItem,
+    status: "draft" | "approved",
+  ) => {
     const outcome = await updateExpense
-      .mutateAsync({ workspaceId, id, status })
+      .mutateAsync({ workspaceId, seen: { id, updatedAt }, status })
       .then(() => ({ type: "updated" as const }))
       .catch((error: unknown) => ({ type: "failed" as const, error }));
     if (outcome.type === "failed") {
-      itemErrors.show([id], { [id]: itemErrors.errorText(outcome.error) });
+      itemErrors.show([id], {
+        [id]:
+          status === "draft" && isVersionConflict(outcome.error)
+            ? itemErrors.returnRefusalText("version_conflict")
+            : itemErrors.errorText(outcome.error),
+      });
       return;
     }
     itemErrors.show([id], {});
   };
-  const setStatus = (id: string, status: "draft" | "approved") =>
+  const setStatus = (expense: ExpenseItem, status: "draft" | "approved") =>
     detached(
-      pending.track([id], requestStatus(id, status)),
+      pending.track([expense.id], requestStatus(expense, status)),
       "matter-approval.update-expense",
     );
 
@@ -295,7 +305,7 @@ const ExpenseApprovals = ({
           {expense.status === "draft" ? (
             <Button
               loading={pending.has(expense.id)}
-              onClick={() => setStatus(expense.id, "approved")}
+              onClick={() => setStatus(expense, "approved")}
               size="sm"
             >
               {t("billing.approve")}
@@ -303,7 +313,7 @@ const ExpenseApprovals = ({
           ) : (
             <Button
               loading={pending.has(expense.id)}
-              onClick={() => setStatus(expense.id, "draft")}
+              onClick={() => setStatus(expense, "draft")}
               size="sm"
               variant="outline"
             >

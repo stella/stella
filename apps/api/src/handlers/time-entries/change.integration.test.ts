@@ -189,7 +189,10 @@ const CHANGED = {
 
 /** Everything an edit may set, and everything it derives from what it read. */
 type GuardedColumn =
-  | Exclude<keyof UpdateTimeEntryHandlerProps["body"], "id">
+  | Exclude<
+      keyof UpdateTimeEntryHandlerProps["body"],
+      "id" | "expectedUpdatedAt"
+    >
   | "billedMinutes"
   | "currency"
   | "rateAtEntry"

@@ -52,6 +52,7 @@ type PersonalTimeEntry = Pick<
   | "status"
   | "timerStartedAt"
   | "timezoneId"
+  | "updatedAt"
 >;
 
 type PersonalTimeEntryPage = {
@@ -192,6 +193,7 @@ const listPersonalTimeEntries = async ({
         status,
         timerStartedAt,
         timezoneId,
+        updatedAt,
       }) => ({
         userId,
         activityCode,
@@ -205,6 +207,7 @@ const listPersonalTimeEntries = async ({
         status,
         timerStartedAt,
         timezoneId,
+        updatedAt,
       }),
     ),
     nextCursor: page.nextCursor,

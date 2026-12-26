@@ -28,6 +28,7 @@
       "myTime": "Mi tiempo",
       "pending": "{count, plural, one {# registro por aprobar} other {# registros por aprobar} many {# registros por aprobar}}",
       "refusals": {
+        "changed": "Este registro ha cambiado. Revísalo y apruébalo de nuevo.",
         "invalidEntry": "Añada una descripción y revise la fecha de trabajo; después apruebe el registro.",
         "notApprover": "Solo el aprobador asignado o un administrador puede aprobar este registro.",
         "notFound": "Este registro ya no existe. Actualice la lista.",
@@ -39,6 +40,7 @@
       "returnComment": "Motivo de devolución",
       "returnCommentRequired": "Indique el motivo de la devolución del registro de tiempo.",
       "returnRefusals": {
+        "changed": "Este registro ha cambiado. Revísalo y devuélvelo de nuevo.",
         "invalidEntry": "Revise la fecha de trabajo del registro y después devuélvalo.",
         "notApprover": "Solo el aprobador asignado o un administrador puede devolver este registro.",
         "notFound": "Este registro ya no existe, por lo que no se puede devolver. Actualice la lista.",
@@ -431,6 +433,7 @@
       "title": "Series de numeración"
     },
     "quickEntry": {
+      "changed": "Este registro ha cambiado. Revísalo e inténtalo de nuevo.",
       "editWindowLimit": "Puedes registrar tiempo de hasta {days, plural, one {# día} many {# días} other {# días}} atrás, desde el {date}. Para fechas anteriores, consulta a un administrador.",
       "entrySaved": "Registro de tiempo guardado",
       "expenseSaved": "Gasto guardado",
