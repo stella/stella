@@ -2933,6 +2933,22 @@ test("every bounded-install implementation and fixture selects Windows", () => {
   }
 });
 
+test("every file the Windows script job runs selects it", () => {
+  const command = readFileSync("scripts/ci/test-windows-scripts.ps1", "utf-8");
+  const files = command
+    .split(/\s+/u)
+    .filter((argument) => argument.endsWith(".ts"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    ...files.map((name) => name.replace(".test.ts", ".ts")),
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];

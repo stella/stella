@@ -63,9 +63,10 @@ export type FakeStep =
    * Start a long-lived process, as an agent's command does, and log its pid.
    * `in: "own_group"` starts it in a process group of its own, as Codex runs
    * commands; `in: "orphan"` starts it in the background of a shell that
-   * exits at once, as `command &` does.
+   * exits at once, as `command &` does; `in: "own_session"` starts it in a
+   * session of its own, as a daemon leaves its terminal.
    */
-  | { spawn: readonly string[]; in?: "own_group" | "orphan" }
+  | { spawn: readonly string[]; in?: SpawnPlacement }
   | { raw: string }
   | { sleep: number }
   /**
@@ -1398,6 +1399,11 @@ export const FAKE_SCENARIOS = {
     { spawn: ["/bin/sleep", "600"], in: "orphan" },
     // Signals a process ignores stay ignored across exec.
     { spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"] },
+    {
+      spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"],
+      in: "own_group",
+    },
+    { spawn: ["/bin/sleep", "600"], in: "own_session" },
     { notify: "fake/ready", params: {} },
   ],
   async_question: [
@@ -2198,10 +2204,12 @@ const refusesParams = (method: string, params: unknown) => {
   return schema !== undefined && !v.is(schema, params);
 };
 
+type SpawnPlacement = "own_group" | "orphan" | "own_session";
+
 /** Start `argv` the way `placement` says; its pid. */
 const spawnLongLived = async (
   argv: readonly string[],
-  placement: "own_group" | "orphan" | undefined,
+  placement: SpawnPlacement | undefined,
 ) => {
   const quiet = {
     stdin: "ignore",
@@ -2216,6 +2224,8 @@ const spawnLongLived = async (
         ["perl", "-e", "setpgrp(0, 0); exec @ARGV", ...argv],
         quiet,
       ).pid;
+    case "own_session":
+      return Bun.spawn([...argv], { ...quiet, detached: true }).pid;
     case "orphan": {
       const shell = Bun.spawn(
         [
