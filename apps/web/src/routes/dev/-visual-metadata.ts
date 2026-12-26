@@ -108,6 +108,8 @@ export const visualRegistry = {
   "chat-status": { label: "Chat status motion", layout: "plain" },
   "chat-citation-chips": { label: "Chat citation chips", layout: "plain" },
   "button-label": { label: "Button labels", layout: "plain" },
+  "duration-input": { label: "Duration field languages", layout: "plain" },
+  "decision-button": { label: "Approval decisions", layout: "plain" },
   "sortable-head": { label: "Sortable table heads", layout: "plain" },
   "menu-commits": { label: "Menu commits", layout: "plain" },
   "storm-watch": { label: "Storm watch loops", layout: "plain" },

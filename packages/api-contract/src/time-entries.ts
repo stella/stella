@@ -239,6 +239,7 @@ const parsePersonalSummary = (
     input.scope !== "personal" ||
     !isInteger(input.billedMinutes) ||
     !isInteger(input.entryCount) ||
+    !isNullableString(input["latestDateWorked"]) ||
     !isInteger(input.totalMinutes)
   ) {
     return null;
@@ -246,6 +247,7 @@ const parsePersonalSummary = (
   return {
     billedMinutes: input.billedMinutes,
     entryCount: input.entryCount,
+    latestDateWorked: input["latestDateWorked"],
     scope: "personal",
     totalMinutes: input.totalMinutes,
   };

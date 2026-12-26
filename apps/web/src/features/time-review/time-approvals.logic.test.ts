@@ -4,6 +4,7 @@ import { cents } from "@stll/money";
 
 import {
   groupForReview,
+  loggedTimeReason,
   type ReviewRowWithPerson,
 } from "./time-approvals.logic";
 
@@ -80,4 +81,24 @@ describe("grouping time for review", () => {
       { currency: "EUR", amount: 20_000 },
     ]);
   });
+});
+
+describe("why billed time differs from logged time", () => {
+  test.each([
+    { logged: 60, billed: 60, unit: 15, reason: null },
+    { logged: 75, billed: 90, unit: 30, reason: "rounded_up" },
+    { logged: 75, billed: 80, unit: 30, reason: "changed" },
+    { logged: 75, billed: 60, unit: 30, reason: "changed" },
+    { logged: 75, billed: 90, unit: null, reason: "changed" },
+  ] as const)(
+    "$logged logged, $billed billed, unit $unit",
+    ({ billed, logged, reason, unit }) => {
+      expect(
+        loggedTimeReason(
+          { billedMinutes: billed, durationMinutes: logged },
+          unit,
+        ),
+      ).toBe(reason);
+    },
+  );
 });

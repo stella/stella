@@ -17,17 +17,27 @@ import {
   invoicesInfiniteOptions,
 } from "@/lib/workspaces/queries/invoices";
 import { routeSearchSchema } from "@/route-search-params";
+import { routePresentation } from "@/routes/-route-presentation";
 
 import { InvoicesPage } from "./-invoices.page";
 import { InvoicesPending } from "./-invoices.pending";
 
 const searchSchema = routeSearchSchema({
   documentType: v.optional(v.picklist(NUMBER_SERIES_DOCUMENT_TYPES)),
+  /** Opens the form for a new advance invoice. */
+  advance: v.optional(v.literal("new")),
 });
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invoices",
 )({
+  staticData: {
+    presentation: routePresentation({
+      type: "label",
+      labelKey: "common.invoices",
+      to: "/workspaces/$workspaceId/invoices",
+    }),
+  },
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({
     documentType: search.documentType ?? null,
@@ -65,27 +75,31 @@ export const Route = createFileRoute(
     if (grant === null) {
       return;
     }
-    detached(
-      prefetchNonCriticalInfiniteQuery(
-        context.queryClient,
-        invoicesInfiniteOptions(grant, {
-          workspaceId: params.workspaceId,
-          limit: INVOICES_PAGE_SIZE,
-          documentType: deps.documentType,
-        }),
-        (error: unknown) => {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "workspaces.workspaceId.invoices.loader:failure",
-            scope: {
-              type: "request",
-              method: "GET",
-              routeTemplate: "/_protected/workspaces/$workspaceId/invoices",
-            },
-          });
-        },
-      ),
-      "invoices.prefetch",
-    );
+    // The page leads with every invoice's outstanding amount, whichever type
+    // the list below is filtered to.
+    for (const documentType of new Set([null, deps.documentType])) {
+      detached(
+        prefetchNonCriticalInfiniteQuery(
+          context.queryClient,
+          invoicesInfiniteOptions(grant, {
+            workspaceId: params.workspaceId,
+            limit: INVOICES_PAGE_SIZE,
+            documentType,
+          }),
+          (error: unknown) => {
+            getAnalytics().captureError(error, {
+              fingerprintKey: "workspaces.workspaceId.invoices.loader:failure",
+              scope: {
+                type: "request",
+                method: "GET",
+                routeTemplate: "/_protected/workspaces/$workspaceId/invoices",
+              },
+            });
+          },
+        ),
+        "invoices.prefetch",
+      );
+    }
   },
   component: InvoicesPage,
   pendingComponent: InvoicesPending,

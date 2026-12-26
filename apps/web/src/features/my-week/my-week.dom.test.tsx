@@ -503,6 +503,7 @@ const serveWeek = ({
           entryCount: rows.length,
           totalMinutes: rows.reduce((sum, row) => sum + row.durationMinutes, 0),
           billedMinutes: rows.reduce((sum, row) => sum + row.billedMinutes, 0),
+          latestDateWorked: null,
         } satisfies TimeEntrySummary);
       }
       const start =
@@ -1621,8 +1622,18 @@ describe("my week", () => {
         reader.subscribe(() => undefined),
       );
       const toasts = spyOn(stellaToast, "add");
-      const empty = { entryCount: 0, totalMinutes: 0, billedMinutes: 0 };
-      const draft = { entryCount: 1, totalMinutes: 30, billedMinutes: 30 };
+      const empty = {
+        entryCount: 0,
+        totalMinutes: 0,
+        billedMinutes: 0,
+        latestDateWorked: null,
+      };
+      const draft = {
+        ...empty,
+        entryCount: 1,
+        totalMinutes: 30,
+        billedMinutes: 30,
+      };
       try {
         await waitFor(() => {
           expect(source.getCurrentResult().data).toEqual(draft);

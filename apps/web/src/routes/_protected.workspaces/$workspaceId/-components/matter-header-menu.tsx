@@ -17,6 +17,7 @@ import {
 } from "@/components/workspaces/matter-context-menu";
 import type { MatterTarget } from "@/components/workspaces/matter-context-menu";
 import { detached } from "@/lib/detached";
+import { MatterBillingMenuItems } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-billing-menu-items";
 
 type MatterHeaderMenuProps = {
   matter: MatterTarget;
@@ -53,6 +54,7 @@ export const MatterHeaderMenu = ({
           }
         />
         <MenuPopup align="end">
+          <MatterBillingMenuItems />
           <MenuItem onClick={onOpenInfo}>
             <InfoIcon />
             {t("workspaces.matterInfo")}

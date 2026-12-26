@@ -13,6 +13,7 @@ import type {
 import { Temporal } from "@stll/time";
 
 import { MEDIUM_DATE } from "@/components/billing/format-plain-date";
+import { monthOf } from "@/components/billing/month.logic";
 
 import type { ReportSearch } from "./report-search.logic";
 
@@ -86,11 +87,8 @@ export const reportRange = (
       return { from: from.toString(), to: from.add({ days: 6 }).toString() };
     }
     case "month": {
-      const from = day.with({ day: 1 });
-      return {
-        from: from.toString(),
-        to: from.add({ months: 1 }).subtract({ days: 1 }).toString(),
-      };
+      const { start, end } = monthOf(date);
+      return { from: start, to: end };
     }
     default:
       period satisfies never;

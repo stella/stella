@@ -349,12 +349,12 @@ const ReaderAnswerActions = ({
                 label: t("common.delete"),
                 icon: <Trash2Icon aria-hidden="true" />,
                 variant: "destructive",
-                disabled: busy,
                 onClick: () => setDeleting(true),
               },
             ]
           : []
       }
+      disabledReason={busy ? busyReason : undefined}
       label={t("common.actions")}
     >
       <DestructiveConfirm
@@ -400,10 +400,7 @@ const ReaderAnswerActions = ({
                 )
               }
             />
-            <EntityActionsButton
-              align="start"
-              disabledReason={busy ? busyReason : undefined}
-            />
+            <EntityActionsButton align="start" />
           </>
         )}
       </div>

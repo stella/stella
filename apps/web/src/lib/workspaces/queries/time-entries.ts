@@ -1,9 +1,8 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { TimeEntrySource, TimeEntryStatus } from "@stll/api-contract";
-import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { pushEach } from "@stll/collections";
 
 import { visitCursorPages } from "@/lib/infinite-query";
@@ -39,31 +38,10 @@ type TimeEntriesListKey = {
   hasActiveTimer?: boolean | undefined;
 };
 
-type PersonalTimeEntry = Pick<
-  TimeEntry,
-  | "userId"
-  | "activityCode"
-  | "billable"
-  | "dateWorked"
-  | "durationMinutes"
-  | "id"
-  | "narrative"
-  | "narrativeLanguage"
-  | "source"
-  | "status"
-  | "timerStartedAt"
-  | "timezoneId"
-  | "updatedAt"
->;
-
-type PersonalTimeEntryPage = {
-  items: PersonalTimeEntry[];
-  nextCursor: string | null;
-};
-
 type PersonalTimeEntrySummary = {
   billedMinutes: number;
   entryCount: number;
+  latestDateWorked: string | null;
   totalMinutes: number;
 };
 
@@ -160,61 +138,6 @@ const listTimeEntries = async ({
     signal,
   });
 
-type ListPersonalTimeEntriesOptions = {
-  cursor: string | undefined;
-  filters: TimeEntriesFilters;
-  signal: AbortSignal | undefined;
-  workspaceId: string;
-};
-
-const listPersonalTimeEntries = async ({
-  cursor,
-  filters,
-  signal,
-  workspaceId,
-}: ListPersonalTimeEntriesOptions): Promise<PersonalTimeEntryPage> => {
-  const page = await listTimeEntries({
-    workspaceId,
-    filters,
-    ...(cursor !== undefined && { cursor }),
-    ...(signal !== undefined && { signal }),
-  });
-  return {
-    items: page.items.map(
-      ({
-        userId,
-        activityCode,
-        billable,
-        dateWorked,
-        durationMinutes,
-        id,
-        narrative,
-        narrativeLanguage,
-        source,
-        status,
-        timerStartedAt,
-        timezoneId,
-        updatedAt,
-      }) => ({
-        userId,
-        activityCode,
-        billable,
-        dateWorked,
-        durationMinutes,
-        id,
-        narrative,
-        narrativeLanguage,
-        source,
-        status,
-        timerStartedAt,
-        timezoneId,
-        updatedAt,
-      }),
-    ),
-    nextCursor: page.nextCursor,
-  };
-};
-
 export const timeEntriesOptions = (
   workspaceId: string,
   userId: string,
@@ -262,33 +185,6 @@ export const timeEntryOptions = (workspaceId: string, id: string) =>
     },
   );
 
-export const timeEntriesInfiniteOptions = (
-  workspaceId: string,
-  userId: string,
-  filters: TimeEntriesFilters & { scope: "me" },
-) =>
-  resourceQueryOptions(
-    infiniteQueryOptions({
-      queryKey: [
-        ...timeEntriesKeys.list(workspaceId, userId, filters),
-        "infinite",
-      ],
-      initialPageParam: "",
-      queryFn: async ({ pageParam, signal }) =>
-        await listPersonalTimeEntries({
-          workspaceId,
-          filters,
-          cursor: pageParam.length > 0 ? pageParam : undefined,
-          signal,
-        }),
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
-    }),
-    {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
-      scope: { type: "workspace", workspaceId },
-    },
-  );
-
 export const timeEntrySummaryOptions = (
   workspaceId: string,
   userId: string,
@@ -311,6 +207,7 @@ export const timeEntrySummaryOptions = (
           entryCount: summary.entryCount,
           totalMinutes: summary.totalMinutes,
           billedMinutes: summary.billedMinutes,
+          latestDateWorked: summary.latestDateWorked,
         } satisfies PersonalTimeEntrySummary;
       },
     }),

@@ -1,9 +1,8 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
-import { Heading } from "@stll/ui/heading";
-import { DownloadIcon, PlusIcon } from "@stll/ui/icons";
-import { ScrollArea } from "@stll/ui/scroll-area";
+import { ButtonFace, SelectTriggerFace } from "@stll/ui/control-face";
+import { DownloadIcon } from "@stll/ui/icons";
+import { ListSurface } from "@stll/ui/list-shell";
 import {
   Table,
   TableBody,
@@ -15,94 +14,93 @@ import {
 } from "@stll/ui/table-shell";
 import { cn } from "@stll/ui/utils";
 
+import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
+import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-export const InvoicesShell = ({
-  actions,
-  children,
-}: {
-  actions: ReactNode;
-  children: ReactNode;
-}) => (
-  <div className="flex h-full flex-col">
-    {/* The actions wrap under the title on a phone instead of running past
-        the screen's edge. */}
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-      <Heading level={1} variant="label">
-        <PendingText id="common.invoices" />
-      </Heading>
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
-    </header>
-    <ScrollArea className="flex-1">
-      <div className="p-4">{children}</div>
-    </ScrollArea>
-  </div>
-);
+import {
+  BillingCreateFace,
+  BillingLeadPending,
+  BillingPageShell,
+} from "./-components/billing/billing-page.pending";
+
+export const InvoicesShell = (
+  props: Pick<
+    ComponentProps<typeof BillingPageShell>,
+    "actions" | "children" | "create" | "viewSwitch"
+  >,
+) => <BillingPageShell {...props} title="common.invoices" />;
 
 type InvoiceColumn = {
   id: string;
   header: Parameters<typeof PendingText>[0]["id"];
   bar: string;
   align?: "start" | "end";
+  className?: string;
   numeric?: boolean;
   tone?: "muted";
-  wrap?: boolean;
 };
 
+/** The columns, each leaving where the page has no room for it, so the table
+ *  never scrolls sideways. */
 export const INVOICE_COLUMNS = [
   {
     id: "invoiceNumber",
     header: "billing.invoices.invoiceNumber",
-    bar: "h-5 w-24",
+    bar: "w-24",
+    className: "whitespace-normal",
   },
-  { id: "status", header: "common.status", bar: "h-5 w-16 rounded-md" },
+  {
+    id: "status",
+    header: "common.status",
+    bar: "w-16",
+    className: "@max-xl/collection-toolbar:hidden",
+  },
   {
     id: "invoiceDate",
     header: "billing.invoices.invoiceDate",
+    align: "start",
     numeric: true,
-    bar: "h-5 w-20",
+    tone: "muted",
+    bar: "w-20",
+    className: "@max-2xl/collection-toolbar:hidden",
   },
   {
     id: "dueDate",
     header: "billing.invoices.dueDate",
+    align: "start",
     numeric: true,
     tone: "muted",
-    bar: "h-5 w-20",
+    bar: "w-20",
+    className: "@max-xl/collection-toolbar:hidden",
   },
   {
     id: "totalAmount",
     header: "billing.invoices.totalAmount",
     align: "end",
     numeric: true,
-    bar: "ms-auto h-5 w-20",
-  },
-  {
-    id: "reference",
-    header: "common.reference",
-    tone: "muted",
-    wrap: true,
-    bar: "h-5 w-16",
+    bar: "ms-auto w-20",
   },
 ] as const satisfies readonly InvoiceColumn[];
 
 export const InvoicesTableShell = ({ children }: { children: ReactNode }) => (
-  <div className="min-w-0 rounded-lg border">
-    <ScrollArea className="h-auto">
-      <Table inset="card" scroll="parent">
-        <TableHeader surface="muted">
-          <TableRow>
-            {INVOICE_COLUMNS.map((column: InvoiceColumn) => (
-              <TableHead align={column.align} key={column.id}>
-                <PendingText id={column.header} />
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>{children}</TableBody>
-      </Table>
-    </ScrollArea>
-  </div>
+  <Table inset="card" scroll="parent">
+    <TableHeader>
+      <TableRow>
+        {INVOICE_COLUMNS.map((column: InvoiceColumn) => (
+          <TableHead
+            align={column.align}
+            className={column.className}
+            key={column.id}
+          >
+            <PendingText id={column.header} />
+          </TableHead>
+        ))}
+      </TableRow>
+    </TableHeader>
+    <TableBody>{children}</TableBody>
+  </Table>
 );
 
 export const InvoiceCell = ({
@@ -114,35 +112,60 @@ export const InvoiceCell = ({
 }) => (
   <TableCellFace
     align={column.align}
-    className={cn(column.wrap && "whitespace-normal")}
+    className={cn("h-14", column.className)}
     numeric={column.numeric}
     tone={column.tone}
   >
-    {column.wrap ? <span className="leading-5">{children}</span> : children}
+    {children}
   </TableCellFace>
 );
 
 export const InvoicesTableSkeleton = () => (
   <InvoicesTableShell>
-    <TableSkeletonRows columns={INVOICE_COLUMNS} count={8} />
+    <TableSkeletonRows
+      columns={INVOICE_COLUMNS}
+      count={3}
+      rowClassName="h-14"
+    />
   </InvoicesTableShell>
 );
 
-export const InvoicesPending = framePendingView(() => (
-  <InvoicesShell
-    actions={
-      <>
-        <ButtonFace size="sm" variant="outline">
+export const InvoicesBodySkeleton = () => (
+  <>
+    <BillingLeadPending detail={false} />
+    <ListSurface>
+      <InvoicesTableSkeleton />
+    </ListSurface>
+  </>
+);
+
+export const InvoicesPending = framePendingView(() => {
+  const queryClient = usePendingCache();
+  const canCreate =
+    queryClient !== null &&
+    cachedRoleGrants(queryClient, { invoice: ["create"] });
+  return (
+    <InvoicesShell
+      actions={
+        <ButtonFace size="sm" variant="ghost">
           <DownloadIcon className="size-3.5" />
-          <PendingText id="clauses.export" />
+          <span className="@max-4xl/collection-toolbar:hidden">
+            <PendingText id="clauses.export" />
+          </span>
         </ButtonFace>
-        <ButtonFace size="sm" variant="outline">
-          <PlusIcon className="size-4" />
-          <PendingText id="billing.invoices.createInvoice" />
-        </ButtonFace>
-      </>
-    }
-  >
-    <InvoicesTableSkeleton />
-  </InvoicesShell>
-));
+      }
+      create={
+        canCreate && (
+          <BillingCreateFace label="billing.invoices.createInvoice" />
+        )
+      }
+      viewSwitch={
+        <SelectTriggerFace className="w-auto max-w-56 min-w-0" size="sm">
+          <PendingText id="billing.invoices.allDocuments" />
+        </SelectTriggerFace>
+      }
+    >
+      <InvoicesBodySkeleton />
+    </InvoicesShell>
+  );
+});

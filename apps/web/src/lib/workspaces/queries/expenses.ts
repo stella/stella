@@ -3,9 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ExpenseCategory, TimeEntryStatus } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
-import type { Temporal } from "@stll/time";
 
-import { startOfWeek } from "@/i18n/week";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { visitCursorPages } from "@/lib/infinite-query";
@@ -121,35 +119,3 @@ export const expensesOptions = (
       scope: { type: "workspace", workspaceId },
     },
   );
-
-export type ExpensesWeekRange = {
-  monday: Temporal.PlainDate;
-  sunday: Temporal.PlainDate;
-  dateFrom: string;
-  dateTo: string;
-};
-
-/**
- * Monday-Sunday week containing `referenceDate`, per the locale's first
- * weekday. Shared by the expenses route's `loader` (which prefetches
- * `expensesOptions` for the current week) and the page component's date
- * range state, so both derive an identical `expensesOptions` cache key on a
- * cold navigation instead of the component's mount-time fetch racing an
- * unprimed cache. The loader and component derive their reference day from
- * the same local calendar clock unless a midnight boundary falls between the
- * two calls, in which case the component's key simply differs and refetches
- * once.
- */
-export const getExpensesWeekRange = (
-  referenceDate: Date | Temporal.PlainDate,
-  locale: string,
-): ExpensesWeekRange => {
-  const monday = startOfWeek(referenceDate, locale);
-  const sunday = monday.add({ days: 6 });
-  return {
-    monday,
-    sunday,
-    dateFrom: monday.toString(),
-    dateTo: sunday.toString(),
-  };
-};

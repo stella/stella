@@ -22,6 +22,7 @@ import {
 } from "@stll/ui/table-shell";
 import { cn } from "@stll/ui/utils";
 
+import { MONTH_AND_YEAR } from "@/components/billing/month.logic";
 import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending";
 import { todayIn } from "@/components/billing/work-week.logic";
 import { PendingDate, PendingText } from "@/components/pending-text";
@@ -49,13 +50,6 @@ import {
 
 /** More columns than a week or a month has take the page's whole width. */
 const WIDE_COLUMN_COUNT = 8;
-
-/** A month as the navigator names it. */
-export const REPORT_MONTH = {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-} as const satisfies Intl.DateTimeFormatOptions;
 
 /** A column's heading when it is one date; a week names both of its ends. */
 export const REPORT_COLUMN_DATE = {
@@ -377,7 +371,7 @@ const ReportNavigatorFace = ({
       range={
         <ButtonFace size="sm" variant="ghost">
           {period === "month" ? (
-            <PendingDate date={from} options={REPORT_MONTH} />
+            <PendingDate date={from} options={MONTH_AND_YEAR} />
           ) : (
             <>
               <PendingDate date={from} />

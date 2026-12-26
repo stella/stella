@@ -1,0 +1,74 @@
+import type { InvoiceStatus } from "@stll/api-contract";
+
+import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
+
+import { totalsByCurrency } from "./entry-days.logic";
+import { invoiceTakesPayments } from "./invoice-payments.logic";
+
+type InvoiceBalance = {
+  currency: string;
+  documentType: InvoiceDocumentType;
+  /** This matter's part of the total; the whole of it on the matter's own
+   *  invoice. */
+  matterShare: number;
+  outstandingAmount: number;
+  status: InvoiceStatus;
+  totalAmount: number;
+};
+
+/** Whether the client still owes on the invoice. */
+const isOwed = ({
+  documentType,
+  outstandingAmount,
+  status,
+}: Pick<InvoiceBalance, "documentType" | "outstandingAmount" | "status">) =>
+  invoiceTakesPayments(status) &&
+  documentType !== "credit_note" &&
+  outstandingAmount > 0;
+
+/** Whether the client still owes on the invoice after the day it was due. */
+export const isOverdue = (
+  invoice: Pick<
+    InvoiceBalance,
+    "documentType" | "outstandingAmount" | "status"
+  > & {
+    dueDate: string | null;
+  },
+  today: string,
+): boolean =>
+  invoice.dueDate !== null && invoice.dueDate < today && isOwed(invoice);
+
+type MatterOutstanding =
+  | { type: "known"; amounts: { currency: string; amount: number }[] }
+  | { type: "unknown" };
+
+/**
+ * What clients still owe on the matter's issued invoices, one amount per
+ * currency. Drafts and void invoices are not owed, and what a credit note
+ * leaves open is owed to the client instead.
+ *
+ * Payments are recorded on whole invoices, so how much of a partly billed
+ * matter is still owed cannot be told where one invoice covers several
+ * matters; nor can a sum be, while invoices are still to be loaded.
+ */
+export const matterOutstanding = (
+  invoices: readonly InvoiceBalance[],
+  { complete }: { complete: boolean },
+): MatterOutstanding => {
+  if (!complete) {
+    return { type: "unknown" };
+  }
+  const owed = invoices.filter(isOwed);
+  if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
+    return { type: "unknown" };
+  }
+  return {
+    type: "known",
+    amounts: totalsByCurrency(
+      owed.map(({ currency, outstandingAmount }) => ({
+        currency,
+        amount: outstandingAmount,
+      })),
+    ),
+  };
+};
