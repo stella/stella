@@ -2,8 +2,6 @@ import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-
 import { schedulerJobs } from "@/api/db/schema";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
@@ -38,7 +36,7 @@ const withWatchJob = async (
     watch: (
       at: string,
       ring: (signalId: SafeId<"signal">) => Promise<void>,
-    ) => Promise<string[]>,
+    ) => Promise<unknown>,
   ) => Promise<void>,
 ) => {
   const id = `test.lawDraftRings.${Bun.randomUUIDv7()}`;
@@ -56,11 +54,11 @@ const withWatchJob = async (
     ) ?? panic("The watch's job row is missing");
   try {
     // Every run reads the row afresh, as a run on another instance does, and
-    // answers with the events it logged.
+    // answers with the events it logged, or with the error that failed it.
     await run(async (at, ring) => {
       const spies = [spyOn(logger, "info"), spyOn(logger, "error")];
       try {
-        await ringWaitingLawDrafts({
+        const settled = await ringWaitingLawDrafts({
           db,
           job: await storedJob(),
           logger,
@@ -68,6 +66,9 @@ const withWatchJob = async (
           ring,
           runId: createSafeId<"schedulerJobRun">(),
         });
+        if (settled.isErr()) {
+          return settled.error.cause;
+        }
         return spies.flatMap(({ mock }) =>
           mock.calls.flatMap(([event, attributes]) =>
             event === RUNG_EVENT
@@ -170,9 +171,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             new Error("NOPERM No permissions to access a key"),
           ]) {
             expect(
-              await rejectionOf(
-                watch(DRAFT_START, async () => await Promise.reject(error)),
-              ),
+              await watch(DRAFT_START, async () => await Promise.reject(error)),
             ).toBe(error);
           }
         });

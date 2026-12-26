@@ -86,13 +86,16 @@ type RingDueLawSuggestionsResult =
  * says how many. An organization's next draft is rung only once a worker took
  * this one, so however many it has, one of them waits in the queue at a time.
  * A queue the store's access list refuses is refused for every draft, so the
- * first refusal ends the rings; the drafts stay due for the next watch.
+ * first refusal ends the rings; the drafts stay due for the next watch. Any
+ * other error ends them too and is returned.
  */
 export const ringDueLawSuggestions = async ({
   db,
   now,
   ring = ringLawSuggestion,
-}: RingDueLawSuggestionsOptions): Promise<RingDueLawSuggestionsResult> => {
+}: RingDueLawSuggestionsOptions): Promise<
+  Result<RingDueLawSuggestionsResult, unknown>
+> => {
   const due = await withAggregateTransaction(db, async (tx) => {
     await dropUnwantedDrafts(tx, "all");
     return await tx
@@ -117,11 +120,15 @@ export const ringDueLawSuggestions = async ({
       continue;
     }
     if (!isRedisGrantMissingError(sent.error)) {
-      throw sent.error;
+      return Result.err(sent.error);
     }
-    return { outcome: "waiting_for_queue_access", rung, error: sent.error };
+    return Result.ok({
+      outcome: "waiting_for_queue_access",
+      rung,
+      error: sent.error,
+    });
   }
-  return { outcome: "rung", rung: due.length };
+  return Result.ok({ outcome: "rung", rung: due.length });
 };
 
 /**

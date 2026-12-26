@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   and,
   asc,
@@ -369,7 +369,7 @@ export const runSkillLawWatch: SchedulerTask = async ({
   })();
   if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
     logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
-    return;
+    return Result.ok();
   }
   signal.throwIfAborted();
   const result = await watchSkillLawChanges(db);
@@ -380,5 +380,5 @@ export const runSkillLawWatch: SchedulerTask = async ({
   const outcome = await runDueSkillLawPublication({ db, now });
   logger.info("scheduler.skill_law_publication", { outcome });
   signal.throwIfAborted();
-  await ringWaitingLawDrafts({ db, job, logger, now, runId });
+  return await ringWaitingLawDrafts({ db, job, logger, now, runId });
 };

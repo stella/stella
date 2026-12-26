@@ -37,7 +37,7 @@ const AFTER_MIDNIGHT = "2098-02-02T00:00:30Z";
 /** What one watch rings, kept instead of sent. */
 const rungBy = async (db: GatedTestDb, at = DRAFT_START) => {
   const signalIds: SafeId<"signal">[] = [];
-  await ringDueLawSuggestions({
+  const rings = await ringDueLawSuggestions({
     db,
     now: new Date(at),
     ring: async (signalId) => {
@@ -45,6 +45,7 @@ const rungBy = async (db: GatedTestDb, at = DRAFT_START) => {
       await Promise.resolve();
     },
   });
+  rings.unwrap();
   return signalIds;
 };
 

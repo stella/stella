@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -9,7 +9,11 @@ import { ringDueLawSuggestions } from "@/api/lib/agent-skills/law-suggestion-que
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  type SchedulerTaskContext,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 /** The job payload field that holds when a lasting refusal was last reported. */
@@ -65,17 +69,28 @@ const storeRefusal = async (
  * when it starts and once a day while it lasts, not by every run. Any other
  * error fails the run.
  */
-export const ringWaitingLawDrafts = async (context: RingContext) => {
+export const ringWaitingLawDrafts = async (
+  context: RingContext,
+): Promise<Result<void, SchedulerTaskFailure>> => {
   const { db, job, logger, now, ring } = context;
   const stored = v.safeParse(refusalSchema, job.payload?.[REFUSAL_KEY]);
   const reportedAt = stored.success
     ? Temporal.Instant.from(stored.output.reportedAt).epochMilliseconds
     : null;
-  const result = await ringDueLawSuggestions({
+  const rings = await ringDueLawSuggestions({
     db,
     now,
     ...(ring === undefined ? {} : { ring }),
   });
+  if (rings.isErr()) {
+    return Result.err(
+      new SchedulerTaskFailure({
+        message: "Waiting law drafts could not be rung",
+        cause: schedulerFailureCause(rings.error),
+      }),
+    );
+  }
+  const result = rings.value;
   logger.info("scheduler.skill_law_drafts_rung", {
     outcome: result.outcome,
     rung: result.rung,
@@ -88,7 +103,7 @@ export const ringWaitingLawDrafts = async (context: RingContext) => {
       await storeRefusal(context, { reportedAt: now.toISOString() });
       observeFailure(result.error, { sink: QUEUE_REFUSED_SINK });
     }
-    return;
+    return Result.ok();
   }
   // Without a due draft the run did not ask the queue anything.
   if (reportedAt !== null && result.rung > 0) {
@@ -97,4 +112,5 @@ export const ringWaitingLawDrafts = async (context: RingContext) => {
     });
     await storeRefusal(context, null);
   }
+  return Result.ok();
 };
