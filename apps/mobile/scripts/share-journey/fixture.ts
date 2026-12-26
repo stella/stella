@@ -26,6 +26,7 @@ export const startFixture = (port: number) => {
   const ready = Promise.withResolvers<boolean>();
   const held = Promise.withResolvers<boolean>();
   const accepted = Promise.withResolvers<boolean>();
+  const relaunched = Promise.withResolvers<boolean>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -49,6 +50,9 @@ export const startFixture = (port: number) => {
       if (pathname === "/ready") {
         if (phase === "boot") {
           phase = "ready";
+        }
+        if (phase === "accepted") {
+          relaunched.resolve(true);
         }
         ready.resolve(true);
         record("bundle loaded");
@@ -105,6 +109,8 @@ export const startFixture = (port: number) => {
     ready: ready.promise,
     held: held.promise,
     accepted: accepted.promise,
+    relaunched: relaunched.promise,
+    sends: () => sends,
     release() {
       if (phase !== "held" || sends !== 1) {
         panic("Expected one pending send before sharing");
