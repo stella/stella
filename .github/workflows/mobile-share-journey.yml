@@ -71,7 +71,9 @@ jobs:
 
       - name: Install mobile dependencies
         timeout-minutes: 10
-        run: bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'
+        uses: ./.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/mobile...","--filter","!stella"]'
 
       - name: Build, sign in, share and relaunch
         id: journey
@@ -97,7 +99,10 @@ jobs:
             cp "$file" "$RUNNER_TEMP/share-evidence/"
             remaining=$((remaining - bytes))
             if [[ "$file" == */trace.json ]]; then
-              jq '{ios, fingerprint, lastStep, sends, restored, events}' "$file"
+              bun -e '
+                const {ios, fingerprint, lastStep, sends, restored, events} = await Bun.file(process.argv[1]).json();
+                console.log(JSON.stringify({ios, fingerprint, lastStep, sends, restored, events}));
+              ' "$file"
             fi
           done
 
