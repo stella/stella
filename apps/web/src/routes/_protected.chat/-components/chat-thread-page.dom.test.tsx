@@ -864,15 +864,16 @@ test("a chat whose comments and people cannot be read stays readable and answers
         return await served(request);
       }
       refused.push(read[1]);
-      return Response.json({ message: "Unavailable" }, { status: 500 });
+      // A refusal the reads do not try again.
+      return Response.json({ message: "Refused" }, { status: 409 });
     },
     { preconnect: previousFetch.preconnect },
   );
   const ui = await openThreadPage(createClient());
-  await ui.findByText(messages.tasks.commentsLoadFailed);
   draftPrompt("Which clauses does the lease cover?");
   await send(ui, 1);
   await ui.findByText(ANSWER);
+  await ui.findByText(messages.tasks.commentsLoadFailed);
 
   // Opening the box asks whom it can name; that read fails too.
   const [comment] = await ui.findAllByRole("button", {
