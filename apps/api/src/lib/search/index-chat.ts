@@ -43,14 +43,15 @@ type ChatIndexDatabase = Pick<typeof rootDb, "execute" | "select">;
 
 /**
  * How one rebuild reaches the database. Each step runs in its own transaction
- * and holds the thread's row against a deletion from its first statement, so
+ * and holds the thread's row against a deletion before it reads or writes, so
  * it takes the row and the documents in the deletion's order. A refresh yields
  * to a document of a later thread time. A repair writes for one revision of
  * the thread's mark: behind every other repair of the thread, and only while
  * the mark still holds that revision. So the last edit's repair writes last,
  * whatever the clocks of the servers said. An edit takes no part in this
  * order: a plain update of the thread never waits for a step, and one that
- * locks the thread's row waits for the step under way, not for the rebuild.
+ * locks the thread's row waits for the step under way, not for the rebuild or
+ * for another repair queued behind it.
  */
 type ChatIndexRun = {
   type: "refresh" | "repair";
@@ -88,14 +89,16 @@ const repairRun = (
   type: "repair",
   step: async (threadId, work) =>
     await withAggregateTransaction(database, async (tx) => {
-      if (!(await lockChatThreadForSearchOnTx({ threadId, tx }))) {
-        return { status: "superseded" };
-      }
+      // The wait for another repair comes before the thread's row, so a
+      // waiting repair holds nothing an edit of the thread asks for.
       await withAggregateLock({
         aggregate: "chatThreadSearchRebuild",
         id: threadId,
         tx,
       });
+      if (!(await lockChatThreadForSearchOnTx({ threadId, tx }))) {
+        return { status: "superseded" };
+      }
       const current = await tx
         .select({ revision: searchProjectionRepairQueue.revision })
         .from(searchProjectionRepairQueue)

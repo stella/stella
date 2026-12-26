@@ -5394,6 +5394,38 @@ export const lockMonitoredContacts = async ({
     .limit(contactIds.length)
     .for("no key update");
 
+const contactRowsSchema = v.array(v.object({ id: v.string() }));
+
+type ContactsForSearchLockOptions = {
+  /** Distinct, and bounded by the caller's batch. */
+  contactIds: readonly SafeId<"contact">[];
+  tx: Pick<Transaction, "execute">;
+};
+
+/**
+ * Keep the contacts of a batch while their search documents are written, in
+ * the ID order a bulk deletion takes them. A deletion holds the contact before
+ * its cascade reaches those documents, so a writer that starts here meets it
+ * at the contact and never at a document. Answers the contacts that remain.
+ */
+export const lockContactsForSearchOnTx = async ({
+  contactIds,
+  tx,
+}: ContactsForSearchLockOptions): Promise<ReadonlySet<string>> => {
+  const rows = v.parse(
+    contactRowsSchema,
+    executedRows(
+      await tx.execute(sql`
+        SELECT id FROM ${contacts}
+        WHERE ${inArray(contacts.id, [...contactIds])}
+        ORDER BY ${contacts.id}
+        FOR KEY SHARE
+      `),
+    ),
+  );
+  return new Set(rows.map(({ id }) => id));
+};
+
 type MatterCreationClientLockOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;

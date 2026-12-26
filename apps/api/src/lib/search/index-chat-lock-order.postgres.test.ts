@@ -8,8 +8,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
@@ -39,6 +37,7 @@ import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repa
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { observedTransaction } from "@/api/tests/helpers/observed-transaction";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   type InterleavingToken,
@@ -205,37 +204,16 @@ const prepareRebuild = async ({
   }
 };
 
-/** Runs `after` with the text of each statement a rebuild step has executed. */
+/** The rebuild's database: `after` runs behind each statement of its steps. */
 const observedDatabase = (
   { db }: Client,
   after: (statement: string) => Promise<void>,
-): RebuildDatabase => {
-  const dialect = new PgDialect();
-  const observed = (tx: Transaction) =>
-    new Proxy(tx, {
-      get: (target, property) => {
-        if (property === "execute") {
-          return async (query: SQL) => {
-            const rows = await target.execute(query);
-            await after(dialect.sqlToQuery(query).sql);
-            return rows;
-          };
-        }
-        const value: unknown = Reflect.get(target, property, target);
-        if (typeof value !== "function") {
-          return value;
-        }
-        return (...args: readonly unknown[]) => {
-          const result: unknown = Reflect.apply(value, target, args);
-          return result;
-        };
-      },
-    });
-  return {
-    transaction: async (run) =>
-      await db.transaction(async (tx) => await run(observed(tx))),
-  };
-};
+): RebuildDatabase => ({
+  transaction: async (run) =>
+    await db.transaction(
+      async (tx) => await run(observedTransaction(tx, after)),
+    ),
+});
 
 const REMOVALS = ["chat deletion", "message removal"] as const;
 
@@ -476,6 +454,104 @@ if (!databaseUrl || !runPostgresTests) {
         });
       },
     );
+
+    test("a repair queued behind another holds nothing a turn waits for", async () => {
+      await withScene(async (scene, setup, openClient) => {
+        await seedChat(setup, scene);
+        const first = openClient();
+        const second = openClient();
+        const turn = openClient();
+        const observer = openClient();
+        const paused = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        const turnDone = Promise.withResolvers<undefined>();
+        const stepping = observedDatabase(first, async (statement) => {
+          if (statement.includes("INSERT INTO chat_message_search_documents")) {
+            paused.resolve(undefined);
+            await release.promise;
+          }
+        });
+        let released = false;
+        const runFirst = await prepareRebuild({
+          database: {
+            // Between two steps the first repair holds nothing; its next step
+            // stays away until the turn is through.
+            transaction: async (run) => {
+              if (released) {
+                await turnDone.promise;
+              }
+              return await stepping.transaction(run);
+            },
+          },
+          rebuild: "repair",
+          scene,
+          setup,
+        });
+        const marks = await setup.db
+          .select({ revision: searchProjectionRepairQueue.revision })
+          .from(searchProjectionRepairQueue)
+          .where(eq(searchProjectionRepairQueue.sourceId, scene.threadId));
+        const { revision } = marks.at(0) ?? panic("The chat was not marked");
+        const firstPid = await pidOf(first);
+        const secondPid = await pidOf(second);
+        const turnPid = await pidOf(turn);
+        const pending: Promise<void>[] = [runFirst()];
+        try {
+          await withTimeout(async () => await paused.promise, {
+            label: "the first repair to write its documents",
+            timeoutMs: BARRIER_TIMEOUT_MS,
+          });
+          pending.push(
+            repairChatThreadSearchDocument(
+              { kind: "chat-thread", revision, sourceId: scene.threadId },
+              second.db,
+            ),
+          );
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: secondPid,
+            holdingPid: firstPid,
+          });
+          // A row lock gives its transaction an id; the queue lock does not.
+          const queued = await observer.db.execute<{ xid: string | null }>(
+            sql`SELECT backend_xid::text AS xid FROM pg_stat_activity WHERE pid = ${secondPid}`,
+          );
+          expect([...queued]).toEqual([{ xid: null }]);
+          const taken = turn.db.transaction(
+            async (tx) =>
+              await lockChatThreadForTurnOnTx({
+                threadId: scene.threadId,
+                tx,
+              }),
+          );
+          pending.push(
+            taken.then((locked) => {
+              expect(locked).toBe(true);
+              return undefined;
+            }),
+          );
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: turnPid,
+            holdingPid: firstPid,
+          });
+          released = true;
+          release.resolve(undefined);
+          await withTimeout(async () => await taken, {
+            label: "the turn to go through after the step under way",
+            timeoutMs: BARRIER_TIMEOUT_MS,
+          });
+        } finally {
+          released = true;
+          release.resolve(undefined);
+          turnDone.resolve(undefined);
+          await Promise.allSettled(pending);
+        }
+        await Promise.all(pending);
+        expect(await documentCounts(setup, scene)).toEqual({
+          messages: 2,
+          threads: 1,
+        });
+      });
+    });
 
     test.each(REBUILDS)(
       "a %s that waited for the chat's deletion ends without an error or a document",
