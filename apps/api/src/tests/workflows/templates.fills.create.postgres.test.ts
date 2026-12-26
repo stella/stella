@@ -15,15 +15,11 @@ import {
   notice,
   readNotice,
   refusal,
+  type StoredFill,
   values,
   withPostgresTemplateFill,
 } from "@/api/tests/helpers/template-fill-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-
-type StoredFill = Extract<
-  Awaited<ReturnType<typeof create.handler>>,
-  { fieldId: unknown }
->;
 
 testPostgresWriteWorkflow(
   create,

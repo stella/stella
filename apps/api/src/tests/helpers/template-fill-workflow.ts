@@ -22,6 +22,7 @@ import {
   templates,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import type create from "@/api/handlers/templates/fills/create";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
@@ -126,6 +127,12 @@ export const readNotice = async (bytes: Uint8Array) => {
   }
   return stories;
 };
+
+/** What saving a fill into a matter answers. */
+export type StoredFill = Extract<
+  Awaited<ReturnType<typeof create.handler>>,
+  { fieldId: unknown }
+>;
 
 export const noticeDelivery = (
   owner: { organizationId: string; userId: string },
