@@ -1301,7 +1301,7 @@ const documentCallMethods = (db: DesktopRunnerDb, now: () => Date) => {
       options: WithoutNow<Parameters<typeof openDocumentCall>[1]>,
     ) =>
       await guarded(
-        async () => await openDocumentCall(db, { ...options, now: now() }),
+        async () => await openDocumentCall(db, { ...options, now }),
       ),
     readDocumentCall: async (options: Parameters<typeof readDocumentCall>[1]) =>
       await guarded(async () => await readDocumentCall(db, options)),
@@ -1326,7 +1326,7 @@ const documentCallMethods = (db: DesktopRunnerDb, now: () => Date) => {
       options: WithoutNow<Parameters<typeof claimDocumentCall>[1]>,
     ) =>
       await guarded(
-        async () => await claimDocumentCall(db, { ...options, now: now() }),
+        async () => await claimDocumentCall(db, { ...options, now }),
       ),
     declineDocumentCall: async (
       options: Parameters<typeof declineDocumentCall>[1],

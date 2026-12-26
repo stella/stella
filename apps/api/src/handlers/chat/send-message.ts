@@ -3885,6 +3885,7 @@ export const createSendMessage = (
             await openDocumentForLocalRun({
               activeFile: boundActiveFile,
               matterStatus: (matterId) => workspaceStatusById.get(matterId),
+              runWorkspaceIds: toolWorkspaceIds,
               safeDb,
               sendMode: body.sendMode,
               workspaceId,

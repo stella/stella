@@ -680,11 +680,12 @@ const sendWithOpen = async (
   {
     attached = [],
     editApplyMode,
+    pinned,
     snapshot,
     threadId = newThreadId(),
   }: Pick<
     NonNullable<Parameters<typeof firstSend>[2]>,
-    "attached" | "editApplyMode"
+    "attached" | "editApplyMode" | "pinned"
   > & {
     /** The text the open editor sends along. */
     snapshot?: NonNullable<ChatSendRequest["activeFile"]>["docxEditSnapshot"];
@@ -696,6 +697,7 @@ const sendWithOpen = async (
     firstSend(threadId, runTarget, {
       attached,
       ...(editApplyMode === undefined ? {} : { editApplyMode }),
+      ...(pinned === undefined ? {} : { pinned }),
       opened: {
         entityId: document.entityId,
         fileFieldId: document.fieldId,
@@ -798,6 +800,27 @@ describe("a document open beside a chat bound for the member's computer", () => 
       const { result } = await sendWithOpen(document, CODEX, AUTOMATIC);
       expect(result).toBeInstanceOf(Response);
       expect(changeable).toEqual([offeredFor(document)]);
+    });
+
+    test("is changeable only when the run's own matters include the document's", async () => {
+      const document = await stored({
+        fileName: "Lease.docx",
+        mimeType: DOCX_MIME_TYPE,
+      });
+      const offeredWith = async (pinned: SafeId<"workspace">[]) => {
+        changeable.length = 0;
+        const { result } = await sendWithOpen(document, CODEX, {
+          ...AUTOMATIC,
+          pinned,
+        });
+        expect(result).toBeInstanceOf(Response);
+        return [...changeable];
+      };
+      expect(await offeredWith([ids.wsA2])).toEqual([null]);
+      expect(await offeredWith([ids.wsA1, ids.wsA2])).toEqual([
+        offeredFor(document),
+      ]);
+      expect(await offeredWith([])).toEqual([offeredFor(document)]);
     });
 
     test("pulls no newer version of a linked document, as a cloud turn does", async () => {

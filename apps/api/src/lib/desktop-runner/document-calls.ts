@@ -138,7 +138,8 @@ type OpenDocumentCallOptions = {
    * decided on: the change is then asked for anew.
    */
   decidedCallId: string | null;
-  now: Date;
+  /** Read once the run is held, however long that took. */
+  now: () => Date;
 };
 
 export type OpenedDocumentCall =
@@ -178,14 +179,15 @@ export const openDocumentCall = async (
     if (run === undefined || parseDocument(run.document) === null) {
       return { type: "no_document" };
     }
+    const at = now();
     const latest = (
       await tx
         .select({
           id: calls.id,
           state: calls.state,
-          claimable: sql<boolean>`${inClaimTime(now)}`,
+          claimable: sql<boolean>`${inClaimTime(at)}`,
           claimedAt: calls.claimedAt,
-          leftBehind: sql<boolean>`coalesce(${isLeftBehind(now)}, false)`,
+          leftBehind: sql<boolean>`coalesce(${isLeftBehind(at)}, false)`,
         })
         .from(calls)
         .where(
@@ -200,7 +202,7 @@ export const openDocumentCall = async (
     ).at(0);
     if (latest?.state === "open" && !latest.claimable) {
       // The task that waited on it is gone, and no page can claim it now.
-      await closeOpenCall(tx, { callId: latest.id, now });
+      await closeOpenCall(tx, { callId: latest.id, now: at });
     } else if (
       latest?.state === "claimed" &&
       latest.leftBehind &&
@@ -236,7 +238,7 @@ export const openDocumentCall = async (
       argumentsEncrypted: sealed.ciphertext,
       argumentsIv: sealed.iv,
       state: "open",
-      createdAt: now,
+      createdAt: at,
     });
     return { type: "opened", callId };
   });
@@ -368,7 +370,8 @@ const argumentsSchema = v.record(v.string(), v.unknown());
 
 /**
  * Give an open call to one page. A page whose claim was lost on the way asks
- * again with the same claim id and gets the same call.
+ * again with the same claim id and gets the same call. Whether the call's time
+ * is over is asked once the run is held, however long the page waited for it.
  */
 export const claimDocumentCall = async (
   db: DesktopRunnerDb,
@@ -379,7 +382,7 @@ export const claimDocumentCall = async (
     claimId,
     document,
     now,
-  }: DocumentCallPage & { document: ChatLocalRunDocument; now: Date },
+  }: DocumentCallPage & { document: ChatLocalRunDocument; now: () => Date },
 ): Promise<ClaimedDocumentCall> => {
   const owned = await readOwnedCall(db, { owner, threadId, callId });
   if (owned === null) {
@@ -399,13 +402,14 @@ export const claimDocumentCall = async (
     if (going.length === 0) {
       return null;
     }
+    const at = now();
     await transitionLifecycle({
       tx,
       spec: DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS,
       id: callId,
       moves: { state: { from: ["open"], to: "claimed" } },
-      guard: inClaimTime(now),
-      set: { claimId, claimedAt: now },
+      guard: inClaimTime(at),
+      set: { claimId, claimedAt: at },
       recordTransitionAuditEvent: skipCallAudit,
     });
     // This page's claim, whether taken now or by a request whose reply it lost.

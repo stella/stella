@@ -118,7 +118,7 @@ const open = async (
     toolName: TOOL,
     args: ARGS,
     decidedCallId,
-    now: at,
+    now: () => at,
   });
 
 const openedId = async (runId: string) => {
@@ -160,7 +160,7 @@ const seedAskedRun = async (runOwner: RunOwner) => {
     toolName: TOOL,
     args: ARGS,
     decidedCallId: null,
-    now: now(),
+    now,
   });
   expect(opened.type).toBe("opened");
   return runId;
@@ -172,24 +172,22 @@ describe("a run's change to its open document", () => {
     expect(await listOpenDocumentCalls(db, { runId, now: now() })).toEqual([
       callId,
     ]);
-    expect(
-      await claimDocumentCall(db, { ...page, document, now: now() }),
-    ).toEqual({
+    expect(await claimDocumentCall(db, { ...page, document, now })).toEqual({
       type: "claimed",
       runId,
       toolName: TOOL,
       args: ARGS,
     });
     // The same page asks again after a lost reply; a second tab gets nothing.
-    expect(
-      (await claimDocumentCall(db, { ...page, document, now: now() })).type,
-    ).toBe("claimed");
+    expect((await claimDocumentCall(db, { ...page, document, now })).type).toBe(
+      "claimed",
+    );
     const otherTab = { ...page, claimId: Bun.randomUUIDv7() };
-    expect(
-      await claimDocumentCall(db, { ...otherTab, document, now: now() }),
-    ).toEqual({
-      type: "unavailable",
-    });
+    expect(await claimDocumentCall(db, { ...otherTab, document, now })).toEqual(
+      {
+        type: "unavailable",
+      },
+    );
     const answer = { result: RESULT, suggestionIds: [], now: now() };
     expect(await answerDocumentCall(db, { ...otherTab, ...answer })).toEqual({
       type: "not_found",
@@ -209,7 +207,7 @@ describe("a run's change to its open document", () => {
   test("a call is refused to every other member, chat and document", async () => {
     const { runId, callId, document, page } = await seedCall();
     const elsewhere = await seedRun();
-    const claim = { ...page, document, now: now() };
+    const claim = { ...page, document, now };
     expect(await claimDocumentCall(db, { ...claim, owner: colleague })).toEqual(
       {
         type: "not_found",
@@ -240,7 +238,7 @@ describe("a run's change to its open document", () => {
     const { runId, callId, document, page } = await seedCall();
     const strangers = [colleague, elsewhereOwner];
     for (const stranger of strangers) {
-      const claim = { ...page, owner: stranger, document, now: now() };
+      const claim = { ...page, owner: stranger, document, now };
       expect(await claimDocumentCall(db, claim)).toEqual({ type: "not_found" });
       expect(
         await declineDocumentCall(db, {
@@ -257,7 +255,7 @@ describe("a run's change to its open document", () => {
     const taken = await claimDocumentCall(db, {
       ...page,
       document,
-      now: now(),
+      now,
     });
     expect(taken.type).toBe("claimed");
     for (const stranger of strangers) {
@@ -286,9 +284,7 @@ describe("a run's change to its open document", () => {
       commandKey: Bun.randomUUIDv7(),
       payload: {},
     });
-    expect(
-      await claimDocumentCall(db, { ...page, document, now: now() }),
-    ).toEqual({
+    expect(await claimDocumentCall(db, { ...page, document, now })).toEqual({
       type: "unavailable",
     });
     expect(await open(runId)).toEqual({ type: "no_document" });
@@ -302,7 +298,7 @@ describe("a run's change to its open document", () => {
     );
     expect(await listOpenDocumentCalls(db, { runId, now: late })).toEqual([]);
     expect(
-      await claimDocumentCall(db, { ...page, document, now: late }),
+      await claimDocumentCall(db, { ...page, document, now: () => late }),
     ).toEqual({
       type: "unavailable",
     });
@@ -315,7 +311,7 @@ describe("a run's change to its open document", () => {
 
   test("a claimed call takes its answer after the run ended", async () => {
     const { runId, callId, document, page } = await seedCall();
-    await claimDocumentCall(db, { ...page, document, now: now() });
+    await claimDocumentCall(db, { ...page, document, now });
     await closeUnclaimedDocumentCall(db, { callId, now: now() });
     await testDb
       .update(desktopRunnerRuns)
@@ -334,7 +330,7 @@ describe("a run's change to its open document", () => {
 
   test("a change is asked for anew only once its suggestions are decided", async () => {
     const { runId, callId, document, page } = await seedCall();
-    await claimDocumentCall(db, { ...page, document, now: now() });
+    await claimDocumentCall(db, { ...page, document, now });
     await answerDocumentCall(db, {
       ...page,
       result: RESULT,
@@ -350,7 +346,7 @@ describe("a run's change to its open document", () => {
 
   test("a call its page left behind ends only after every try of that page, and is then asked for anew", async () => {
     const { runId, callId, document, page } = await seedCall();
-    await claimDocumentCall(db, { ...page, document, now: now() });
+    await claimDocumentCall(db, { ...page, document, now });
     const early = new Date(
       clock.now() + CHAT_LOCAL_RUN_DOCUMENT_CALL_LEFT_BEHIND_MS - 1000,
     );
@@ -383,7 +379,7 @@ describe("a run's change to its open document", () => {
   test("names what the run's calls placed in its chat, to its member only", async () => {
     const { runId, threadId, document, page } = await seedCall();
     const suggestionIds = [Bun.randomUUIDv7()];
-    await claimDocumentCall(db, { ...page, document, now: now() });
+    await claimDocumentCall(db, { ...page, document, now });
     await answerDocumentCall(db, {
       ...page,
       result: RESULT,
@@ -408,7 +404,7 @@ describe("a run's change to its open document", () => {
         toolName: TOOL,
         args: { operations: [{ type: "deleteBlock", text }] },
         decidedCallId: null,
-        now: now(),
+        now,
       });
     const tokens = ["a", "b"].map((digit) => `ghp_${digit.repeat(36)}`);
     expect(new Set(tokens.map(sanitizeOutputCredentials)).size).toBe(1);
@@ -458,7 +454,7 @@ describe("a run's change to its open document", () => {
       toolName: "t".repeat(200),
       args,
       decidedCallId: null,
-      now: now(),
+      now,
     }).then(
       () => panic("The call was stored"),
       (error: unknown) => error,
@@ -484,7 +480,7 @@ describe("a run's change to its open document", () => {
 
   test("stored rows hold no text of the document", async () => {
     const { runId, document, page } = await seedCall();
-    await claimDocumentCall(db, { ...page, document, now: now() });
+    await claimDocumentCall(db, { ...page, document, now });
     await answerDocumentCall(db, {
       ...page,
       result: RESULT,
@@ -545,7 +541,7 @@ describe("a run's change to its open document", () => {
                 callId: id,
                 claimId,
                 document,
-                now: now(),
+                now,
               });
               if (claimed.type === "claimed") {
                 executedBy.add(claimId);

@@ -12,6 +12,8 @@ import { readRunDocumentAccess } from "@/api/lib/desktop-runner/run-document-acc
 type OpenDocumentForLocalRunOptions = {
   activeFile: IncomingActiveFile | undefined;
   matterStatus: (workspaceId: SafeId<"workspace">) => string | undefined;
+  /** The matters the run's tools reach. */
+  runWorkspaceIds: readonly SafeId<"workspace">[];
   safeDb: SafeDb;
   sendMode: ChatSendMode;
   workspaceId: SafeId<"workspace"> | null;
@@ -21,11 +23,13 @@ type OpenDocumentForLocalRunOptions = {
  * The document a turn's run on the computer may suggest changes to: the saved
  * Word document whose editor sent its text with the message, in its current
  * version. An anonymized turn gets none, since its run reads placeholders the
- * document does not contain.
+ * document does not contain, and so does one whose chat is pinned to other
+ * matters than the document's, since its tools reach only those.
  */
 export const openDocumentForLocalRun = async ({
   activeFile,
   matterStatus,
+  runWorkspaceIds,
   safeDb,
   sendMode,
   workspaceId,
@@ -35,6 +39,7 @@ export const openDocumentForLocalRun = async ({
   if (
     sendMode === CHAT_SEND_MODE.anonymized ||
     workspaceId === null ||
+    !runWorkspaceIds.includes(workspaceId) ||
     activeFile?.supportsDocxEdits !== true ||
     activeFile.docxEditSnapshot === undefined ||
     activeFile.fileFieldId === undefined
