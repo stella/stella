@@ -236,6 +236,9 @@ const retain = async (written: WriteCorpusResult, expires: Date) => {
       priorNormalizedS3Key: written.sectionsKey,
       priorAstS3Key: written.astKey,
       priorSnapshot: {
+        decisionState: JSON.stringify({
+          row: { contentHash: written.contentHash },
+        }),
         textS3Key: written.textKey,
         normalizedS3Key: written.sectionsKey,
         astS3Key: written.astKey,

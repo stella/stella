@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -14,6 +14,7 @@ import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipe
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
+import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
@@ -97,22 +98,33 @@ export const finishPendingReplacement = async (
   });
 
 type Update = Awaited<ReturnType<typeof describeRowUpdateTx>>;
-type CheckedDocument = VerifiedReplacement["gate"]["preconditions"]["newDoc"];
+type Allowed = Extract<VerifiedReplacement["gate"], { type: "allow" }>;
 
 const matchesCorpus = (
   plan: DecisionRowWrite["plan"],
   set: Update["set"],
-  newDoc: CheckedDocument,
+  gate: Allowed,
 ) => {
+  const { newDoc } = gate.preconditions;
   const { corpusPayload } = plan;
   const { ast, text, sections } = corpusPayload;
-  if (text === null) {
+  if (text === null || !ast || !hasDocumentBlocks(ast)) {
     return false;
+  }
+  // Fulltext stores the bodies. Check the printed characters independently
+  // with the number fields and punctuation witnessed on the retained page.
+  let visible = "";
+  for (const [index, block] of ast.blocks.entries()) {
+    const marker = gate.markers.get(index);
+    const number = block.type === "paragraph" ? block.number : undefined;
+    if (marker?.match(/\d+/u)?.at(0) !== number?.toString()) {
+      return false;
+    }
+    visible += (marker ?? "") + block.plainText.replace(/\s+/gu, "");
   }
   const expectedSections = decisionSections({ fulltext: text });
   return (
-    ast !== null &&
-    hasDocumentBlocks(ast) &&
+    sha256Hex(visible) === gate.visibleHash &&
     isDeepStrictEqual(ast.blocks, newDoc.blocks) &&
     text ===
       ast.blocks
@@ -144,11 +156,12 @@ const matchesWrittenPayload = (
     persistedDecisionDate,
   }: DecisionRowWrite,
   set: Update["set"],
-  newDoc: CheckedDocument,
+  gate: Allowed,
 ) => {
+  const { newDoc } = gate.preconditions;
   const { docketColumns } = plan;
   return (
-    matchesCorpus(plan, set, newDoc) &&
+    matchesCorpus(plan, set, gate) &&
     (!newDoc.textFields ||
       isDeepStrictEqual(result.textFields, newDoc.textFields)) &&
     docketColumns.caseNumber === newDoc.caseNumber &&
@@ -189,8 +202,16 @@ export const admitReplacementTx = async (
   ) {
     return null;
   }
+  // The main assignment, review extraction, mirror settlement and database
+  // triggers all update this row. Bind every assignment to its schema column
+  // and keep the whole preimage so later writes need no parallel field list.
+  const columns = getColumns(decisions) satisfies Record<
+    keyof typeof set,
+    unknown
+  >;
   const [row] = await tx
     .select({
+      decisionState: sql<string>`${decisionStateSql(columns)}`,
       source: caseLawSources.adapterKey,
       sourceHash: decisions.sourceHash,
       parsedSourceRawS3Key: decisions.parsedSourceRawS3Key,
@@ -258,12 +279,13 @@ export const admitReplacementTx = async (
       await settleReplacementTx(tx, item, { state: "unchanged" });
       return null;
     case "allow":
-      if (!matchesWrittenPayload(write, set, gate.preconditions.newDoc)) {
+      if (!matchesWrittenPayload(write, set, gate)) {
         return null;
       }
       break;
   }
   return {
+    decisionState: row.decisionState,
     textS3Key,
     normalizedS3Key,
     astS3Key,

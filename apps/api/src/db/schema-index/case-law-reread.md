@@ -4,37 +4,37 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_reread_runs · `caseLawRereadRuns` · case-law-reread.ts:90 · rls
+## case_law_reread_runs · `caseLawRereadRuns` · case-law-reread.ts:92 · rls
 
 A sealed, fixed-list re-read run for one case-law source.
 
 ```text
-case_law_reread_runs.id            safeUuid     pk,not null       case-law-reread.ts:93
-case_law_reread_runs.source_id     safeUuid     fk,not null       case-law-reread.ts:95   Source whose stored decisions this run re-reads.
-case_law_reread_runs.stop_after    integer      null              case-law-reread.ts:99   Optional cap on processed items before an explicit restart is required.
-case_law_reread_runs.status        varchar      default,not null  case-law-reread.ts:101  Run lifecycle state: active, paused, or completed.
-case_law_reread_runs.listed_count  integer      not null          case-law-reread.ts:106  Total number of items written into this run before sealing.
-case_law_reread_runs.sealed_at     timestamptz  null              case-law-reread.ts:108  Timestamp when the run list was sealed against membership changes.
-case_law_reread_runs.created_at    timestamptz  default,not null  case-law-reread.ts:109
+case_law_reread_runs.id            safeUuid     pk,not null       case-law-reread.ts:95
+case_law_reread_runs.source_id     safeUuid     fk,not null       case-law-reread.ts:97   Source whose stored decisions this run re-reads.
+case_law_reread_runs.stop_after    integer      null              case-law-reread.ts:101  Optional cap on processed items before an explicit restart is required.
+case_law_reread_runs.status        varchar      default,not null  case-law-reread.ts:103  Run lifecycle state: active, paused, or completed.
+case_law_reread_runs.listed_count  integer      not null          case-law-reread.ts:108  Total number of items written into this run before sealing.
+case_law_reread_runs.sealed_at     timestamptz  null              case-law-reread.ts:110  Timestamp when the run list was sealed against membership changes.
+case_law_reread_runs.created_at    timestamptz  default,not null  case-law-reread.ts:111
 ```
 
-## case_law_reread_items · `caseLawRereadItems` · case-law-reread.ts:137 · rls
+## case_law_reread_items · `caseLawRereadItems` · case-law-reread.ts:139 · rls
 
 One listed decision in a sealed re-read run.
 
 ```text
-case_law_reread_items.run_id                   safeUuid     fk,not null       case-law-reread.ts:141  Owning re-read run; deleting the whole run cascades to its items.
-case_law_reread_items.seq                      integer      not null          case-law-reread.ts:145  Deterministic 1-based position within the run.
-case_law_reread_items.decision_id              safeUuid     not null          case-law-reread.ts:147  Listed decision id; intentionally unreferenced so deletion does not cascade.
-case_law_reread_items.state                    varchar      default,not null  case-law-reread.ts:149  Current outcome state of this item.
-case_law_reread_items.refusal_reason           varchar      null              case-law-reread.ts:154  Machine-readable refusal reason when `state = 'refused'`.
-case_law_reread_items.lease_until              timestamptz  null              case-law-reread.ts:156  Lease expiry while a worker is actively processing a pending item.
-case_law_reread_items.prior_state              jsonb        null              case-law-reread.ts:158  Replaced row's addresses and metadata; cleared on erasure, withdrawal, or expiry.
-case_law_reread_items.prior_text_s3_key        text         null              case-law-reread.ts:160  Held prior text object key (indexed for corpus cleaner holds).
-case_law_reread_items.prior_normalized_s3_key  text         null              case-law-reread.ts:162  Held prior normalized sections object key (indexed for corpus cleaner holds).
-case_law_reread_items.prior_ast_s3_key         text         null              case-law-reread.ts:164  Held prior AST object key (indexed for corpus cleaner holds).
-case_law_reread_items.prior_expires_at         timestamptz  null              case-law-reread.ts:166  Retention deadline after which `prior_state` is cleared.
-case_law_reread_items.prior_cleared_at         timestamptz  null              case-law-reread.ts:168  When `prior_state` was cleared.
-case_law_reread_items.prior_clear_reason       varchar      null              case-law-reread.ts:170  Why `prior_state` was cleared.
-case_law_reread_items.completed_at             timestamptz  null              case-law-reread.ts:175  When this item left the `pending` state.
+case_law_reread_items.run_id                   safeUuid     fk,not null       case-law-reread.ts:143  Owning re-read run; deleting the whole run cascades to its items.
+case_law_reread_items.seq                      integer      not null          case-law-reread.ts:147  Deterministic 1-based position within the run.
+case_law_reread_items.decision_id              safeUuid     not null          case-law-reread.ts:149  Listed decision id; intentionally unreferenced so deletion does not cascade.
+case_law_reread_items.state                    varchar      default,not null  case-law-reread.ts:151  Current outcome state of this item.
+case_law_reread_items.refusal_reason           varchar      null              case-law-reread.ts:156  Machine-readable refusal reason when `state = 'refused'`.
+case_law_reread_items.lease_until              timestamptz  null              case-law-reread.ts:158  Lease expiry while a worker is actively processing a pending item.
+case_law_reread_items.prior_state              jsonb        null              case-law-reread.ts:160  Replaced row and related records; cleared on erasure, withdrawal, or expiry.
+case_law_reread_items.prior_text_s3_key        text         null              case-law-reread.ts:162  Held prior text object key (indexed for corpus cleaner holds).
+case_law_reread_items.prior_normalized_s3_key  text         null              case-law-reread.ts:164  Held prior normalized sections object key (indexed for corpus cleaner holds).
+case_law_reread_items.prior_ast_s3_key         text         null              case-law-reread.ts:166  Held prior AST object key (indexed for corpus cleaner holds).
+case_law_reread_items.prior_expires_at         timestamptz  null              case-law-reread.ts:168  Retention deadline after which `prior_state` is cleared.
+case_law_reread_items.prior_cleared_at         timestamptz  null              case-law-reread.ts:170  When `prior_state` was cleared.
+case_law_reread_items.prior_clear_reason       varchar      null              case-law-reread.ts:172  Why `prior_state` was cleared.
+case_law_reread_items.completed_at             timestamptz  null              case-law-reread.ts:177  When this item left the `pending` state.
 ```

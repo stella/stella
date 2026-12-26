@@ -176,11 +176,11 @@ describe("positions in the stored original", () => {
           const formula = "ČESKÁ REPUBLIKA";
           const line = `Návrh ${n}`;
           const input = pair(
-            `<p>${line}</p><p>${formula}<br>${title}</p><p>${n}.Plnění</p>`,
+            `<p>${line}</p><p>${formula}<br>${title}</p><p>${n}. Plnění</p>`,
             [
               paragraph(line),
               heading(`${formula.slice(cut)} ${title}`),
-              paragraph(`${n}.Plnění`, "end"),
+              paragraph(`${n}. Plnění`, "end"),
             ],
           );
           const blocks: Block[] = [
@@ -267,7 +267,7 @@ describe("positions in the stored original", () => {
             ...table([[String(n)]]),
             role: "related-proceedings",
           };
-          const blocks = [note, heading(title), paragraph(`Návrh: ${n}`)];
+          const blocks = [note, heading(title), paragraph(`Návrh : ${n}`)];
           const input = {
             ...pair(body, blocks),
             rawBytes: bytes(
@@ -440,7 +440,7 @@ describe("positions in the stored original", () => {
     }
   });
 
-  test("only attested single letters and spaces before punctuation may close up", () => {
+  test("only attested single letters may close up", () => {
     for (const [original, changed] of [
       ["Codes A B C apply", "Codes ABC apply"],
       ["strana A i B souhlasí", "strana AiB souhlasí"],
@@ -449,6 +449,7 @@ describe("positions in the stored original", () => {
       ["A B  C D", "ABCD"],
       ["no&#8203;tax", "notax"],
       ["ČESKÁ REPUBLIKA OSŘ", "česká republika osř"],
+      ["Order :", "Order:"],
       ["12 :", "12:"],
       ["12 <span>:</span>", "12:"],
       ["&amp;nbsp;", " "],
@@ -473,10 +474,11 @@ describe("positions in the stored original", () => {
       ["R O Z S U D E K", "ROZSUDEK"],
       ["A B C D apply", "ABCD apply"],
       ["text  A B C D  here", "text ABCD here"],
-      ["Order :", "Order:"],
       ["&amp;nbsp;", "&nbsp;"],
     ] as const) {
-      const input = pair(`<p>${raw}</p>`, [paragraph(raw)]);
+      const input = pair(`<p>${raw}</p>`, [
+        paragraph(raw.replace("&amp;", "&")),
+      ]);
       allow({
         ...input,
         newDoc: { ...input.newDoc, blocks: [paragraph(plain)] },
@@ -688,3 +690,209 @@ for (const mib of [1, 4]) {
     ).toBe("refuse");
   });
 }
+
+describe("stored subsequence and source gaps", () => {
+  for (const kind of [
+    "suffix",
+    "replacement",
+    "block join",
+    "inline split",
+    "decimal",
+    "punctuation",
+  ] as const) {
+    test(kind, () => {
+      assertProperty(
+        `case-law-reread-${kind.replace(" ", "-")}`,
+        fc.property(
+          fc.integer({ min: 12, max: 99 }),
+          fc.integer({ min: 34, max: 99 }),
+          (a, b) => {
+            const left = String(a);
+            const right = String(b);
+            const parts = [paragraph(left), paragraph(right, "r")] as const;
+            const html = `<p>${a}</p><p>${b}</p>`;
+            switch (kind) {
+              case "suffix":
+              case "replacement": {
+                const input = pair(html, [...parts]);
+                const blocks =
+                  kind === "suffix"
+                    ? [...parts, paragraph("56", "s")]
+                    : [paragraph("x"), parts[1]];
+                expect(
+                  evaluateRereadGate({
+                    ...input,
+                    oldRow: { ...input.oldRow, blocks },
+                  }),
+                ).toMatchObject({
+                  type: "refuse",
+                  reason: "stored_text_not_in_original",
+                });
+                break;
+              }
+              case "block join": {
+                const input = pair(html, [paragraph(`${a} ${b}`)]);
+                allow(input);
+                refuse(input, { blocks: [paragraph(left + right)] });
+                break;
+              }
+              case "inline split": {
+                for (const tag of ["a", "span", "b", "i", "em", "strong"]) {
+                  const input = pair(
+                    `<p>${a}<${tag} href="#x">${b}</${tag}>56</p>`,
+                    [paragraph(`${left + right}56`)],
+                  );
+                  allow(input);
+                  refuse(input, { blocks: [...parts, paragraph("56", "s")] });
+                  refuse(input, { blocks: [paragraph(`${a} ${b} 56`)] });
+                }
+                break;
+              }
+              case "decimal": {
+                const value = `${a}.${b}`;
+                refuse(pair(`<p>${value}</p>`, [paragraph(value)]), {
+                  blocks: [{ ...paragraph(right), number: a }],
+                });
+                break;
+              }
+              case "punctuation":
+                refuse(pair(`<p>Text : ${a}</p>`, [paragraph(`Text : ${a}`)]), {
+                  blocks: [paragraph(`Text: ${a}`)],
+                });
+            }
+          },
+        ),
+        { numRuns: 6 },
+      );
+    });
+  }
+
+  test("repairs preserve intervening evidence and both endpoints", () => {
+    assertProperty(
+      "case-law-reread-omissions",
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 0, max: 11 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        (cuts) => {
+          const first = "abcdefg";
+          const last = "uvwxyzš";
+          const omit = (s: string, offset: number) =>
+            Array.from(s)
+              .filter((_, i) => !cuts.includes(offset + i))
+              .join("");
+          const link: ParagraphBlock = {
+            ...paragraph("odkaz", "l"),
+            inlines: [{ type: "link", href: "#x", children: [text("odkaz")] }],
+          };
+          const title = heading("Výrok");
+          const line = paragraph("Soud rozhodl", "line");
+          const end = paragraph(last, "end");
+          const lead = paragraph(first);
+          const fee = paragraph("Částka", "fee");
+          const blocks = [lead, title, line, link, fee, end];
+          const input = pair(
+            `<p>${first}</p><p>Výrok</p><p>Soud rozhodl</p><p><a href="#x">odkaz</a></p><p>Částka</p><p>${last}</p>`,
+            blocks,
+          );
+          const repaired = {
+            ...input,
+            oldRow: {
+              ...input.oldRow,
+              blocks: [
+                paragraph(omit(first, 0)),
+                title,
+                line,
+                link,
+                fee,
+                paragraph(omit(last, 7), "end"),
+              ],
+            },
+          };
+          allow(repaired);
+          const numbered = { ...paragraph("Výsledek", "n"), number: 12 };
+          const numberedPair = pair(
+            `<p>${first}</p><p>12. Výsledek</p><p>${last}</p>`,
+            [lead, numbered, end],
+          );
+          const numberedRepair = {
+            ...numberedPair,
+            oldRow: {
+              ...numberedPair.oldRow,
+              blocks: [
+                paragraph(omit(first, 0)),
+                numbered,
+                paragraph(omit(last, 7), "end"),
+              ],
+            },
+          };
+          allow(numberedRepair);
+          refuse(numberedRepair, {
+            blocks: [lead, { ...numbered, number: 13 }, end],
+          });
+          const withNote = {
+            ...repaired,
+            rawBytes: bytes(
+              page(
+                `<p>${first}</p><p>Výrok</p><p>Soud rozhodl</p><p><a href="#x">odkaz</a></p><p>Částka</p><p>${last}</p><table><tr><td>12</td><td>34</td></tr></table><p role="doc-footnote" id="1">1 splatná</p><span hidden>Odklad</span>`,
+              ),
+            ),
+          };
+          const cells = table([["12", "34"]]);
+          const note: ParagraphBlock = {
+            ...paragraph("1 splatná", "n"),
+            note: { type: "footnote", label: "1", noteId: "1" },
+          };
+          const extended = {
+            ...withNote,
+            oldRow: {
+              ...repaired.oldRow,
+              blocks: [...repaired.oldRow.blocks, cells, note],
+            },
+            newDoc: { ...input.newDoc, blocks: [...blocks, cells, note] },
+          };
+          allow(extended);
+          refuse(extended, {
+            blocks: [...blocks, table([["34", "12"]]), note],
+          });
+          refuse(extended, {
+            blocks: [...blocks, cells, paragraph(note.plainText)],
+          });
+          refuse(extended, {
+            blocks: [...extended.newDoc.blocks, paragraph("Odklad")],
+          });
+          for (const damage of [
+            [paragraph(blocks.map((b) => b.plainText).join(" "))],
+            blocks.with(1, paragraph(title.plainText)),
+            blocks.with(3, paragraph(link.plainText)),
+            blocks.toSpliced(1, 1),
+            blocks.toSpliced(1, 0, title),
+            blocks.with(1, line).with(2, title),
+            blocks.toSpliced(3, 2, {
+              ...link,
+              plainText: "odkaz Částka",
+              inlines: [...link.inlines, text(" Částka")],
+            }),
+            blocks.toSpliced(
+              2,
+              1,
+              paragraph("So"),
+              paragraph("ud rozhodl", "s"),
+            ),
+            blocks.toSpliced(1, 2, heading("Výrok Soud"), paragraph("rozhodl")),
+            blocks.with(2, paragraph("Soudrozhodl")),
+            blocks.with(2, paragraph("So ud rozhodl")),
+            blocks.with(2, paragraph("soud rozhodl")),
+            blocks.with(2, { ...line, number: 12 }),
+            blocks.with(0, paragraph(first.slice(1))),
+            blocks.with(5, paragraph(last.slice(0, -1))),
+          ]) {
+            refuse(repaired, { blocks: damage });
+          }
+        },
+      ),
+      { numRuns: 24, examples: [[[3, 10]], [[6]], [[0, 2, 4, 7, 9, 11]]] },
+    );
+  });
+});

@@ -12,7 +12,10 @@ export class Stream {
   breaks = new Set<number>();
   marks: [kind: string, start: number, end: number, target: string][] = [];
   headings = new Map<number, number>();
-  markerEnds = new Set<number>();
+  markers = new Map<number, string>();
+  gap(i: number) {
+    return this.spaces.has(i) || this.edges.has(i) || this.breaks.has(i);
+  }
   letterGaps = new Set<number>();
   add(value: string, source = false) {
     const joins = new Set(source ? letterSpacingJoins(value) : []);
@@ -35,7 +38,7 @@ export class Stream {
 }
 
 const blockTags =
-  /^(?:p|div|center|li|ul|ol|tr|td|th|table|hr|blockquote|pre|h[1-6]|a)$/u;
+  /^(?:p|div|center|li|ul|ol|tr|td|th|table|hr|blockquote|pre|h[1-6])$/u;
 const markTags = new Map([
   ["sup", "call"],
   ["td", "cell"],

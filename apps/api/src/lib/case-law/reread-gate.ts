@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+
+import { pushEach } from "@stll/collections";
 import {
   isCzechOpeningFormula,
   normalizeCzechJudgeName,
@@ -61,7 +64,6 @@ type Preconditions = Omit<EvaluateRereadGateInput, "rawBytes"> & {
 };
 type Change =
   | "letter_spacing_normalized"
-  | "space_before_punctuation_removed"
   | "paragraph_marker_separated"
   | "publisher_note_table"
   | "stored_text_repaired"
@@ -75,6 +77,7 @@ type Refusal =
   | "unknown_page_furniture"
   | "decision_not_live"
   | "missing_old_corpus_keys"
+  | "stored_text_not_in_original"
   | "original_text_mismatch"
   | "original_word_boundary_mismatch"
   | "paragraph_number_mismatch"
@@ -90,7 +93,12 @@ export type RereadGateDecision = {
   readonly preconditions: Preconditions;
   readonly furniture: readonly Furniture[];
 } & (
-  | { readonly type: "allow"; readonly diffClasses: readonly Change[] }
+  | {
+      readonly type: "allow";
+      readonly diffClasses: readonly Change[];
+      readonly markers: ReadonlyMap<number, string>;
+      readonly visibleHash: string;
+    }
   | { readonly type: "unchanged" }
   | {
       readonly type: "refuse";
@@ -168,16 +176,24 @@ class DocumentStream extends Stream {
   formulae = new Map<number, number>();
   failure?: Refusal;
   failurePosition = 0;
-  constructor(blocks: readonly Block[], source: Stream, publisher: boolean) {
+  constructor(
+    blocks: readonly Block[],
+    source: Stream,
+    mode: "stored" | "publisher" | "body",
+  ) {
     super();
-    const compact = (s: string) => s.trim().replace(/\s+/gu, " ");
+    const stored = mode === "stored";
+    const compact = (s: string) =>
+      s.trim().replace(/\s+/gu, () => (stored ? "" : " "));
     const body = ({ plainText, inlines }: TableCell) => {
       const rendered = render(inlines, this) && compact(plainTextOf(inlines));
       if (rendered !== compact(plainText)) {
         this.failure = "inline_mismatch";
       }
     };
-    for (const block of blocks) {
+    let scanned = 0;
+    let matched = 0;
+    for (const [index, block] of blocks.entries()) {
       const start = this.text.length;
       this.failurePosition = this.failure ? this.failurePosition : start;
       if (block.type === "image") {
@@ -205,21 +221,39 @@ class DocumentStream extends Stream {
         this.mark("table", start);
         if (
           lines.join("\n") !== block.plainText ||
-          note !== (publisher && !start)
+          (!stored && note !== (mode === "publisher" && !start))
         ) {
           this.failure = "table_mismatch";
         }
       } else {
         if (block.type === "paragraph" && block.number !== undefined) {
           const n = block.number;
-          const marker = [`[${n}]`, `(${n})`, `${n}.`, `${n})`].find((m) =>
-            source.text.startsWith(m, start),
-          );
+          // Stored offsets can lag the page after earlier omissions.
+          while (scanned < (stored ? start : 0)) {
+            matched =
+              source.text.indexOf(this.text.charAt(scanned++), matched) + 1;
+            if (!matched) {
+              this.failure = "stored_text_not_in_original";
+              return;
+            }
+          }
+          const forms = [`[${n}]`, `(${n})`, `${n}.`, `${n})`];
+          let at = stored ? matched : start;
+          const matches = (m: string) =>
+            source.text.startsWith(m, at) && source.gap(at + m.length);
+          const limit = stored ? source.text.length : start;
+          while (at < limit && !forms.some(matches)) {
+            at++;
+          }
+          const marker = forms.find(matches);
           if (!marker) {
             this.failure = "paragraph_number_mismatch";
           } else {
             this.add(marker);
-            this.markerEnds.add(this.text.length);
+            scanned = this.text.length;
+            matched = at + marker.length;
+            this.markers.set(index, marker);
+            this.spaces.add(this.text.length);
           }
         }
         body(block);
@@ -250,88 +284,92 @@ function compare(
   changes: Set<Change>,
 ) {
   const fail = (reason: Refusal, position: number) => ({ reason, position });
-  if (doc.failure) {
-    return fail(doc.failure, doc.failurePosition);
+  for (const stream of [prior, doc]) {
+    if (stream.failure) {
+      return fail(stream.failure, stream.failurePosition);
+    }
   }
   const { text } = page;
-  function common(other: string) {
+  if (text !== doc.text) {
     let i = 0;
-    while (i < text.length && text[i] === other[i]) {
+    while (i < text.length && text[i] === doc.text[i]) {
       i++;
     }
-    return i;
+    return fail("original_text_mismatch", i);
   }
-  if (text !== doc.text) {
-    return fail("original_text_mismatch", common(doc.text));
+  // A cut can fall anywhere between the earliest prefix and the latest
+  // suffix. Require every source witness in that interval.
+  const left = new Uint32Array(prior.text.length + 1);
+  const right = new Uint32Array(left.length);
+  let position = 0;
+  for (let i = 0; i < prior.text.length; i++) {
+    position = text.indexOf(prior.text.charAt(i), position);
+    if (position < 0) {
+      return fail("stored_text_not_in_original", i);
+    }
+    left[i + 1] = ++position;
+  }
+  position = text.length;
+  right[prior.text.length] = position;
+  for (let i = prior.text.length - 1; i >= 0; i--) {
+    position = text.lastIndexOf(prior.text.charAt(i), position - 1);
+    right[i] = position;
+  }
+  const before = (i: number) => left[i] ?? panic("Invalid prefix offset");
+  const after = (i: number) => right[i] ?? panic("Invalid suffix offset");
+  if (prior.text !== text) {
+    changes.add("stored_text_repaired");
   }
   const edges = page.edges.union(page.breaks);
-  const boundaries = doc.edges.union(doc.breaks);
-  for (const i of boundaries) {
+  for (const i of doc.edges.union(doc.breaks)) {
     if (i && !edges.has(i)) {
       return fail("paragraph_flattened", i);
     }
   }
-  function spacing() {
-    const visible = (i: number) =>
-      i > 0 && i < text.length && !doc.markerEnds.has(i);
-    for (const i of doc.spaces.difference(page.spaces)) {
-      if (visible(i) && !edges.has(i)) {
-        return fail("original_word_boundary_mismatch", i);
-      }
+  const gaps = page.spaces.union(edges);
+  const letter = (i: number) => /\p{L}/u.test(text.charAt(i));
+  const isolated = (i: number) =>
+    letter(i) &&
+    (gaps.has(i) || !letter(i - 1)) &&
+    (gaps.has(i + 1) || !letter(i + 1));
+  for (const i of gaps.union(doc.spaces)) {
+    if (!i || i === text.length || doc.gap(i) === gaps.has(i)) {
+      continue;
     }
-    const letter = (i: number) => /\p{L}/u.test(text.charAt(i));
-    const gap = (i: number) => page.spaces.has(i) || edges.has(i);
-    const isolated = (i: number) =>
-      letter(i) && (gap(i) || !letter(i - 1)) && (gap(i + 1) || !letter(i + 1));
-    for (const i of page.spaces.difference(doc.spaces)) {
-      if (!visible(i) || boundaries.has(i)) {
-        continue;
-      }
-      if (/[^\p{N}][.,;:!?]/u.test(text.slice(i - 1, i + 1))) {
-        changes.add("space_before_punctuation_removed");
-      } else if (page.letterGaps.has(i) && isolated(i - 1) && isolated(i)) {
-        changes.add("letter_spacing_normalized");
-      } else {
-        return fail("original_word_boundary_mismatch", i);
-      }
+    const fold = page.letterGaps.has(i) && !edges.has(i);
+    if (fold && isolated(i - 1) && isolated(i)) {
+      changes.add("letter_spacing_normalized");
+    } else {
+      return fail("original_word_boundary_mismatch", i);
     }
-    if (doc.markerEnds.size) {
-      changes.add("paragraph_marker_separated");
-    }
-    return null;
   }
-  return spacing() ?? structure();
+  return structure();
   function structure() {
     for (const [i, end] of page.headings) {
       if (doc.headings.get(i) !== end) {
         return fail("heading_lost", i);
       }
     }
-    const delta = text.length - prior.text.length;
-    let suffix = prior.text.length;
-    const prefix = prior.text === text ? text.length + 1 : common(prior.text);
-    if (prior.text !== text) {
-      changes.add("stored_text_repaired");
-
-      while (
-        suffix > prefix &&
-        prior.text[suffix - 1] === text[suffix + delta - 1]
-      ) {
-        suffix--;
+    // One link must cover even the widest possible placement of its text.
+    const links = new Map<number, (typeof doc.marks)[number]>();
+    for (const mark of doc.marks) {
+      if (mark[0] === "link") {
+        for (let i = mark[1]; i < mark[2]; i++) {
+          links.set(i, mark);
+        }
       }
     }
-    function align(i: number) {
-      if (i < prefix) {
-        return i;
+    const anchors = prior.marks.filter(([kind]) => kind === "link");
+    for (const [, a, b, target] of anchors) {
+      const link = a < b ? links.get(before(a + 1) - 1) : undefined;
+      const covers =
+        link !== undefined && link[2] > after(b - 1) && link[1] >= before(a);
+      if (!covers || link[3] !== target || link[2] > after(b)) {
+        return fail("inline_mismatch", before(a));
       }
-      return i > suffix ? i + delta : undefined;
-    }
-    const links = new Set(doc.marks.map((m) => JSON.stringify(m)));
-    for (const [kind, a, b, target] of prior.marks) {
-      links.add(JSON.stringify([kind, align(a), align(b), target]));
     }
     const required = page.marks.filter(
-      (m) => m[0] !== "link" || links.has(JSON.stringify(m)),
+      ([kind, start]) => kind !== "link" || links.has(start),
     );
     for (const [index, m] of required.entries()) {
       if (!Bun.deepEquals(m, doc.marks[index])) {
@@ -342,22 +380,30 @@ function compare(
     if (extra) {
       return fail("inline_mismatch", extra[1]);
     }
-    for (const old of [...prior.edges, ...prior.breaks]) {
-      const i = align(old);
-      if (i === undefined || !i || !edges.has(i) || doc.edges.has(i)) {
-        continue;
+    const cuts = prior.edges.union(prior.breaks);
+    cuts.delete(0);
+    cuts.delete(prior.text.length);
+    for (const old of cuts) {
+      if (after(old - 1) >= before(old + 1) - 1) {
+        return fail("paragraph_flattened", before(old));
       }
-      if (prior.edges.has(old) || !doc.breaks.has(i)) {
-        return fail("paragraph_flattened", i);
+      for (let i = before(old); i <= after(old); i++) {
+        const keptBreak = doc.breaks.has(i) && !prior.edges.has(old);
+        if (edges.has(i) && !doc.edges.has(i) && !keptBreak) {
+          return fail("paragraph_flattened", i);
+        }
       }
     }
     return headings();
     function headings() {
       for (const [old, last] of prior.headings) {
-        const i = old === prefix && prefix > 0 ? old : align(old);
-        const end = last === suffix ? last + delta : align(last);
-        if (i === undefined || end === undefined) {
-          continue;
+        let i = before(old);
+        let end = after(last);
+        while (i < after(old) && !edges.has(i)) {
+          i++;
+        }
+        while (end > before(last) && !edges.has(end)) {
+          end--;
         }
         let cursor = i;
         let split = false;
@@ -387,8 +433,8 @@ export function evaluateRereadGate({
   ...input
 }: EvaluateRereadGateInput): RereadGateDecision {
   const { source, oldRow, newDoc, rawKey } = input;
-  const preconditions = { ...input, rawHash: sha256Hex(rawBytes) };
   const furniture: Furniture[] = [];
+  const preconditions = { ...input, rawHash: sha256Hex(rawBytes) };
   const evidence = { preconditions, furniture };
   const refuse = (reason: Refusal, position = 0): RereadGateDecision => ({
     type: "refuse",
@@ -430,22 +476,24 @@ export function evaluateRereadGate({
     return refuse("metadata_key_lost");
   }
   const pages = extractRereadOriginal(rawBytes);
-  if (!pages) {
+  const print = pages?.at(0);
+  if (!pages || !print) {
     return refuse("unknown_page_furniture");
   }
-
+  let markers = new Map<number, string>();
   for (const [part, { page, publisher, furniture: items }] of pages.entries()) {
-    for (const item of items) {
-      furniture.push(item);
-    }
+    pushEach(furniture, items);
     if (publisher) {
       changes.add("publisher_note_table");
     }
     // The print note is part of the AST. The detail template has its own independent note.
-    const skip = part > 0 && pages.at(0)?.publisher === true;
-    const read = (list: readonly Block[]) =>
-      new DocumentStream(skip ? list.slice(1) : list, page, !part && publisher);
-    const mismatch = compare(page, read(oldRow.blocks), read(blocks), changes);
+    const skip = part > 0 && print.publisher;
+    const body = (list: readonly Block[]) => (skip ? list.slice(1) : list);
+    const mode = !part && publisher ? "publisher" : "body";
+    const next = new DocumentStream(body(blocks), page, mode);
+    const old = new DocumentStream(body(oldRow.blocks), page, "stored");
+    markers = part ? markers : next.markers;
+    const mismatch = compare(page, old, next, changes);
     if (mismatch) {
       return refuse(mismatch.reason, mismatch.position);
     }
@@ -454,6 +502,10 @@ export function evaluateRereadGate({
   if (identical && Bun.deepEquals(prior, [blocks, metadata])) {
     return { type: "unchanged", ...evidence };
   }
-  changes.add("original_aligned");
-  return { type: "allow", ...evidence, diffClasses: [...changes] };
+  if (markers.size) {
+    changes.add("paragraph_marker_separated");
+  }
+  const visibleHash = sha256Hex(print.page.text);
+  const diffClasses = [...changes.add("original_aligned")];
+  return { type: "allow", ...evidence, markers, visibleHash, diffClasses };
 }

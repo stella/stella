@@ -64,6 +64,7 @@ const buildPriorState = (
   sourceRawS3Key: string,
   contentHash: string,
 ): CaseLawRereadPriorState => ({
+  decisionState: JSON.stringify({ row: { contentHash } }),
   textS3Key: keys.textKey,
   normalizedS3Key: keys.sectionsKey,
   astS3Key: keys.astKey,

@@ -82,6 +82,7 @@ if (!runPostgresTests || !databaseUrl) {
       });
 
       const v0Snap: CaseLawRereadPriorState = {
+        decisionState: JSON.stringify({ row: { contentHash: v0Hash } }),
         textS3Key: v0Keys.textKey,
         normalizedS3Key: v0Keys.sectionsKey,
         astS3Key: v0Keys.astKey,
@@ -111,6 +112,7 @@ if (!runPostgresTests || !databaseUrl) {
       });
       const v1Snap: CaseLawRereadPriorState = {
         ...v0Snap,
+        decisionState: JSON.stringify({ row: { contentHash: v1Hash } }),
         textS3Key: v1Keys.textKey,
         normalizedS3Key: v1Keys.sectionsKey,
         astS3Key: v1Keys.astKey,
@@ -149,27 +151,32 @@ if (!runPostgresTests || !databaseUrl) {
               astS3Key: v2Keys.astKey,
             })
             .where(eq(caseLawDecisions.id, decisionId));
-          // Seed an elapsed deadline at settlement. Later edits to it must fail.
+          // Both clocks use the same transaction timestamp. Deadlines are
+          // immutable, so seed the two ages when the items first settle.
           await tx
             .update(caseLawRereadItems)
             .set({
               state: "done",
-              completedAt: sql`now() - interval '31 days'`,
+              completedAt: sql`now() - interval '30 days 1 hour'`,
               priorSnapshot: v0Snap,
               priorTextS3Key: v0Keys.textKey,
               priorNormalizedS3Key: v0Keys.sectionsKey,
               priorAstS3Key: v0Keys.astKey,
-              priorExpiresAt: sql`now() - interval '1 day'`,
+              priorExpiresAt: sql`now() - interval '1 hour'`,
             })
             .where(eq(caseLawRereadItems.runId, run1));
-          await settleRereadItemTx(tx, {
-            runId: run2,
-            seq: 1,
-            outcome: {
+          await tx
+            .update(caseLawRereadItems)
+            .set({
               state: "done",
+              completedAt: sql`now() - interval '29 days 23 hours'`,
               priorSnapshot: v1Snap,
-            },
-          });
+              priorTextS3Key: v1Keys.textKey,
+              priorNormalizedS3Key: v1Keys.sectionsKey,
+              priorAstS3Key: v1Keys.astKey,
+              priorExpiresAt: sql`now() + interval '1 hour'`,
+            })
+            .where(eq(caseLawRereadItems.runId, run2));
         });
 
         // Both v0 and v1 stay held by isCorpusObjectInUseTx while live.
@@ -188,6 +195,24 @@ if (!runPostgresTests || !databaseUrl) {
           maxBatches: 2,
         });
         expect(sweep.expired).toBe(1);
+        const snapshots = await db
+          .select({
+            runId: caseLawRereadItems.runId,
+            snapshot: caseLawRereadItems.priorSnapshot,
+            reason: caseLawRereadItems.priorClearReason,
+          })
+          .from(caseLawRereadItems)
+          .where(inArray(caseLawRereadItems.runId, [run1, run2]));
+        expect(snapshots).toContainEqual({
+          runId: run1,
+          snapshot: null,
+          reason: "expired",
+        });
+        expect(snapshots).toContainEqual({
+          runId: run2,
+          snapshot: v1Snap,
+          reason: null,
+        });
 
         const [v0AfterExpiry, v1AfterExpiry] = await scopedDb(async (tx) => [
           await isCorpusObjectInUseTx(tx, v0Keys.textKey),

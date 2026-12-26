@@ -34,7 +34,7 @@ const parseNsDecisionHtml = guardParser(parseUnchecked);
 export const replacementFixture = (
   sourceId: SafeId<"caseLawSource">,
   scopedDb: ScopedDb,
-  previousText = "Soud žalobu odmítl.",
+  previousText = "Soud žalobu zamít.",
 ) => {
   const decisionId = createSafeId<"caseLawDecision">();
   const court =

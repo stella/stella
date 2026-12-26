@@ -7,8 +7,10 @@ import {
   expectTypeOf,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, getColumns, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+
+import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -29,6 +31,7 @@ import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipe
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
+import { currentRowSql } from "@/api/lib/case-law/saved-decision-state";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { replacementFixture } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -170,6 +173,76 @@ describe("stored replacement admission", () => {
     ).unwrap();
     expect(await snapshotTables(row.id)).toEqual(after);
     expect(await itemFor(options.item.runId)).toEqual(item);
+  });
+
+  test("the previous row can be rebuilt for every column changed by replacement", async () => {
+    const { row, gateInput, protect, prepare } = replacementFixture(
+      sourceId,
+      scopedDb,
+    );
+    await db.insert(caseLawDecisions).values({
+      ...row,
+      sourceUrl: `${row.sourceUrl}/archive`,
+      documentUrl: `${row.documentUrl}/print`,
+      sourceObservationOrder: 9_007_199_254_740_993n,
+      sourceObservedAt: sql`'2026-01-01 10:00:00.123456+00'`,
+    });
+    const options = await protect();
+    const input = {
+      ...options.input,
+      sheetNumber: toPlainText("28").unwrap(),
+      metadata: { ...options.input.metadata, revision: 3 },
+    };
+    const gate = evaluateRereadGate({
+      ...gateInput,
+      newDoc: {
+        ...gateInput.newDoc,
+        sheetNumber: input.sheetNumber,
+        metadata: prepare(input).metadata,
+      },
+    });
+    expect(gate.type).toBe("allow");
+    const allColumns = currentRowSql(getColumns(caseLawDecisions));
+    const [before] = await db
+      .select({ original: sql<string>`${allColumns}::text` })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, row.id));
+    if (!before) {
+      panic("Missing original decision");
+    }
+    const result = await processStoredDecision(
+      { ...options, gate, input, observationOrder: 9_007_199_254_740_994n },
+      contract,
+    );
+    expect(result.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const [after] = await db
+      .select({
+        sheetNumber: caseLawDecisions.sheetNumber,
+        metadata: caseLawDecisions.metadata,
+        sourceUrl: caseLawDecisions.sourceUrl,
+        documentUrl: caseLawDecisions.documentUrl,
+        differences: sql<string[]>`ARRAY(
+          SELECT key FROM jsonb_each(${before.original}::text::jsonb)
+          WHERE value IS DISTINCT FROM (
+            ${allColumns} ||
+            ((${caseLawRereadItems.priorSnapshot}->>'decisionState')::jsonb -> 'row')
+          ) -> key
+        )`,
+      })
+      .from(caseLawDecisions)
+      .innerJoin(
+        caseLawRereadItems,
+        eq(caseLawRereadItems.decisionId, caseLawDecisions.id),
+      )
+      .where(eq(caseLawRereadItems.runId, options.item.runId));
+    if (!after) {
+      panic("Missing replacement");
+    }
+    expect(after.sheetNumber).toBe(input.sheetNumber);
+    expect(after.metadata).not.toEqual(row.metadata);
+    expect(after.sourceUrl).toBe(row.sourceUrl);
+    expect(after.documentUrl).toBe(row.documentUrl);
+    expect(after.differences).toEqual([]);
   });
 
   test("identical blocks and metadata settle without updating the decision", async () => {

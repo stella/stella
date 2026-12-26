@@ -51,15 +51,17 @@ export type CaseLawRereadPriorClearReason =
   (typeof CASE_LAW_REREAD_PRIOR_CLEAR_REASONS)[number];
 
 /**
- * Snapshot of the replaced row's object addresses and metadata, kept on the
+ * Snapshot of the replaced row, including any inline payload, kept on the
  * re-read item until retention expires or the decision is erased, withdrawn,
- * retired, or removed. Holds addresses only, never document text.
+ * retired, or removed.
  *
  * Requires all three corpus object addresses (`textS3Key`, `normalizedS3Key`,
  * `astS3Key`); inline-only decisions have none and are refused before the
  * write.
  */
 export type CaseLawRereadPriorState = {
+  /** PostgreSQL JSON text preserves timestamp precision and 64-bit counters. */
+  decisionState: string;
   textS3Key: string;
   normalizedS3Key: string;
   astS3Key: string;
@@ -154,7 +156,7 @@ export const caseLawRereadItems = p.pgTable(
     refusalReason: p.varchar("refusal_reason", { length: 64 }),
     /** Lease expiry while a worker is actively processing a pending item. */
     leaseUntil: timestamptz("lease_until"),
-    /** Replaced row's addresses and metadata; cleared on erasure, withdrawal, or expiry. */
+    /** Replaced row and related records; cleared on erasure, withdrawal, or expiry. */
     priorSnapshot: jsonb("prior_state").$type<CaseLawRereadPriorState>(),
     /** Held prior text object key (indexed for corpus cleaner holds). */
     priorTextS3Key: p.text("prior_text_s3_key"),

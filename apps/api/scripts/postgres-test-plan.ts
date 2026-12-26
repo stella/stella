@@ -40,6 +40,8 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     // A worker must see only its own enqueue when claiming the next due key.
     "src/lib/case-law/citation-key-reopen-drain.postgres.test.ts",
     "src/lib/case-law/maintenance-lane-queue.postgres.test.ts",
+    // Both suites sweep every expired decision snapshot in the database.
+    "src/lib/case-law/reread-seam.postgres.test.ts",
     "src/lib/case-law/reread-store.postgres.test.ts",
     "src/lib/case-law/sitemap-removal-refresh.postgres.test.ts",
     "src/lib/document-processing-retry.postgres.test.ts",
