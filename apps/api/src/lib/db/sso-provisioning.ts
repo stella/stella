@@ -182,6 +182,14 @@ export const provisionSsoMemberOnSignIn = async (
     return outcome;
   });
 
+/**
+ * Only account deletion removes a request without the organization lock: that
+ * account gets neither a membership nor a new request.
+ */
+const REQUEST_REMOVED_OUTCOME = {
+  status: "invite_only",
+} as const satisfies SsoProvisioningOutcome;
+
 const provisionSsoMemberOnSignInLocked = async (
   db: SsoProvisioningTx,
   params: {
@@ -242,8 +250,11 @@ const provisionSsoMemberOnSignInLocked = async (
       ? "admin_approval"
       : "seat_limit_reached";
 
-  const existingPending = await db
-    .select({ id: organizationSsoPendingMember.id })
+  const existingRequest = await db
+    .select({
+      id: organizationSsoPendingMember.id,
+      status: organizationSsoPendingMember.status,
+    })
     .from(organizationSsoPendingMember)
     .where(
       and(
@@ -253,12 +264,23 @@ const provisionSsoMemberOnSignInLocked = async (
     )
     .limit(1);
 
-  const existingId = existingPending.at(0)?.id;
-  if (existingId !== undefined) {
+  const existing = existingRequest.at(0);
+  if (existing?.status === "approved") {
+    // An approved request is settled. Whoever is no longer a member asks with
+    // a new one, so a late review of the old request finds nothing to act on.
+    // audit: skip - SSO sign-in lifecycle event recorded at auth boundary
+    const settled = await db
+      .delete(organizationSsoPendingMember)
+      .where(eq(organizationSsoPendingMember.id, existing.id))
+      .returning({ id: organizationSsoPendingMember.id });
+    if (settled.length === 0) {
+      return REQUEST_REMOVED_OUTCOME;
+    }
+  } else if (existing !== undefined) {
     const changed = await transition({
       tx: db,
       spec: SSO_PENDING_MEMBER_TRANSITIONS,
-      id: existingId,
+      id: existing.id,
       options: {
         from: ["pending", "rejected"],
         to: "pending",
@@ -273,9 +295,9 @@ const provisionSsoMemberOnSignInLocked = async (
       recordTransitionAuditEvent: noopTransitionAudit,
     });
     if (changed.type === "stale") {
-      return { status: "already_member" };
+      return REQUEST_REMOVED_OUTCOME;
     }
-    return { status: "pending", pendingId: existingId, reason };
+    return { status: "pending", pendingId: existing.id, reason };
   }
 
   const pendingId = Bun.randomUUIDv7();
