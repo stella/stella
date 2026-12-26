@@ -10,6 +10,10 @@ import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Trash2Icon } from "@stll/ui/icons";
 
+import {
+  StyleSetDefaultBadge,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { useLetterheadStatus } from "@/components/letterhead/use-letterhead-status";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
@@ -28,13 +32,9 @@ import {
   notifyUserProblem,
 } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
-import {
-  StyleSetDefaultBadge,
-  StyleSetRow,
-} from "@/routes/knowledge/-member/styles.pending";
 
 type ChangeLetterhead =
   | { type: "upload"; file: File; revision: string }

@@ -7,12 +7,12 @@ import { useTranslations } from "use-intl";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 
 import type {
   SectionFeedback,

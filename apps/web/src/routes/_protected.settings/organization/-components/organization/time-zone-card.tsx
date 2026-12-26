@@ -8,6 +8,8 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -21,8 +23,6 @@ import {
   OrganizationTimeZoneCardPending,
   OrganizationTimeZoneRow,
 } from "@/routes/_protected.settings/organization/-components/organization/time-zone-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const OrganizationTimeZoneCard = () => {
   const t = useTranslations();

@@ -28,6 +28,12 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
+import {
+  StyleSetDefaultBadge,
+  StyleSetList,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
@@ -38,13 +44,7 @@ import { isDocxFile } from "@/lib/consts";
 import { APIError } from "@/lib/errors/api";
 import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
-import { OrganizationLetterheadRow } from "@/routes/knowledge/-member/organization-letterhead-row";
-import {
-  StyleSetDefaultBadge,
-  StyleSetList,
-  StyleSetRow,
-  StyleSetSection,
-} from "@/routes/knowledge/-member/styles.pending";
+import { StyleSetSection } from "@/routes/knowledge/-member/styles.pending";
 
 type NamedItem = { id: string; name: string };
 type Removal = NamedItem & { type: "letterhead" | "design" };

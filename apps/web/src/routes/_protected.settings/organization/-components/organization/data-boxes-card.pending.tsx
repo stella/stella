@@ -6,9 +6,9 @@ import { SettingsRow } from "@stll/ui/settings";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
-import { countryFeatureOffered } from "@/lib/country-feature.logic";
 import type { CountryCode } from "@/lib/jurisdictions";
 import { cachedPracticeJurisdictions } from "@/lib/organization/cached-permissions.logic";
+import { countryFeatureOffered } from "@/lib/organization/country-feature.logic";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*

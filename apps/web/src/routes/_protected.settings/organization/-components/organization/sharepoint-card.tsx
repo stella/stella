@@ -46,10 +46,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 /** The product name typed to confirm turning SharePoint off. */
 const DISABLE_CONFIRMATION = "SharePoint";

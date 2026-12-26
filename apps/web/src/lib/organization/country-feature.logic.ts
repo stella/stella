@@ -26,4 +26,4 @@ export const countryFeatureOffered = ({
 }: CountryFeatureOptions): boolean =>
   records === "some" ||
   records === "unread" ||
-  (practice ?? []).some(({ countryCode }) => countries.includes(countryCode));
+  practice?.some(({ countryCode }) => countries.includes(countryCode)) === true;

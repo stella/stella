@@ -28,7 +28,7 @@ const { AuthenticatedUserProvider } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { OrganizationLetterheadRow } =
-  await import("@/routes/knowledge/-member/organization-letterhead-row");
+  await import("@/components/letterhead/organization-letterhead-row");
 const { StyleSetPickerDialog } =
   await import("@/features/style-sets/style-set-picker-dialog");
 

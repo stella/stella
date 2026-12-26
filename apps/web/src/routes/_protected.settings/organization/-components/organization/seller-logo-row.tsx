@@ -12,9 +12,9 @@ import type { TranslationKey } from "@/i18n/types";
 import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   SELLER_LOGO_ACCEPT,

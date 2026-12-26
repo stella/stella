@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
-import { OrganizationLetterheadRowFrame } from "@/routes/knowledge/-member/organization-letterhead-row";
-import { StyleSetList } from "@/routes/knowledge/-member/styles.pending";
+import { OrganizationLetterheadRowFrame } from "@/components/letterhead/organization-letterhead-row";
+import { StyleSetList } from "@/components/letterhead/style-set-list.pending";
 
 const inertAction = () => panic("The stationery preview is read-only");
 

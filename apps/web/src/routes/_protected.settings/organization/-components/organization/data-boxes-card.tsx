@@ -18,10 +18,12 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { countryFeatureOffered } from "@/lib/country-feature.logic";
-import type { CountryFeatureRecords } from "@/lib/country-feature.logic";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
+import { countryFeatureOffered } from "@/lib/organization/country-feature.logic";
+import type { CountryFeatureRecords } from "@/lib/organization/country-feature.logic";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { allCorrespondenceQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -34,8 +36,6 @@ import {
   OrganizationDataBoxesCardPending,
   OrganizationDataBoxesSectionFrame,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 import { organizationDataBoxesOptions } from "@/routes/_protected.settings/organization/-queries/organization-data-boxes";
 
 type DataBoxesView = QueryView<OrganizationDataBoxesResponse, Error>;

@@ -194,7 +194,7 @@ const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
 const { OrganizationLetterheadRow } =
-  await import("@/routes/knowledge/-member/organization-letterhead-row");
+  await import("@/components/letterhead/organization-letterhead-row");
 const { AnonymizationDenyListCard } =
   await import("./anonymization-deny-list-card");
 const { DocumentTypesCard } = await import("./document-types-card");

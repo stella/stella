@@ -34,6 +34,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { StyleSetRow } from "@/components/letterhead/style-set-list.pending";
 import { StyleSetEditorDialog } from "@/features/style-sets/style-set-editor-dialog";
 import type { StyleSetEditorTarget } from "@/features/style-sets/style-set-editor-types";
 import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
@@ -62,7 +63,6 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { DocumentDesignLibrary } from "@/routes/knowledge/-member/document-design-library";
 import {
-  StyleSetRow,
   StyleSetsPending,
   StyleSetsShell,
 } from "@/routes/knowledge/-member/styles.pending";
