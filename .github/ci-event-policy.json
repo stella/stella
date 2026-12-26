@@ -275,6 +275,7 @@
     "ci.yml/dependency-review": "pr-fast",
     "ci.yml/dependency-audit": "pr-fast",
     "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast",
+    "refresh-rust.yml/refresh": "main",
     "refresh-upstream-pins.yml/resolve": "pr-fast",
     "refresh-upstream-pins.yml/regenerate": "pr-fast",
     "refresh-upstream-pins.yml/publish": "main"
