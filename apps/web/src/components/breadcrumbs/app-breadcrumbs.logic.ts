@@ -93,12 +93,15 @@ const sectionBreadcrumbs = (
   });
 
 /**
- * Whether the trail's deepest crumb is the matter itself, so the header
- * stands for the matter. A document opened inside it is the deeper crumb
- * then, and the matter's own actions (pin, matter info, upload) leave the
- * header to that document's.
+ * Whether the header stands for the matter: the trail's deepest record is the
+ * matter itself. A crumb that only names one of its pages (Timesheets,
+ * Invoices) is no record of its own. A document opened inside the matter is
+ * the deeper record, and the matter's own actions (pin, matter info, upload)
+ * leave the header to that document's.
  */
 export const trailEndsAtMatter = (matches: readonly BreadcrumbMatch[]) => {
-  const deepest = declaredBreadcrumbs(matches).at(-1)?.decision;
+  const deepest = declaredBreadcrumbs(matches).findLast(
+    ({ decision }) => decision.type !== "label",
+  )?.decision;
   return deepest?.type === "entity" && deepest.entity === "matter";
 };

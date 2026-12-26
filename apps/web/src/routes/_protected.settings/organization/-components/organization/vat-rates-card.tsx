@@ -265,17 +265,16 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
             actions={[
               {
                 label: t("common.edit"),
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "edit", rate }),
               },
               {
                 label: t("common.archive"),
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "archive", rate }),
                 separatorBefore: true,
                 variant: "destructive",
               },
             ]}
+            disabledReason={mutation.isPending ? t("common.saving") : undefined}
             key={rate.id}
             label={t("common.actions")}
             render={<ListItem className="relative" surface="pressable" />}
@@ -302,11 +301,7 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
               <span className="text-sm font-medium">
                 <VatRatePercentage rateBps={rate.rateBps} />
               </span>
-              <EntityActionsButton
-                disabledReason={
-                  mutation.isPending ? t("common.saving") : undefined
-                }
-              />
+              <EntityActionsButton />
             </ListItemActions>
           </EntityActions>
         ))}

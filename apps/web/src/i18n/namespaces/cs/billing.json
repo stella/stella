@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Schválit # záznam} few {Schválit # záznamy} many {Schválit # záznamu} other {Schválit všech # záznamů}}",
       "approveSelected": "Schválit {count, plural, one {# vybraný záznam} few {# vybrané záznamy} many {# vybraného záznamu} other {# vybraných záznamů}}",
       "billedTotal": "Účtováno {duration}",
+      "changedFrom": "{field}, předtím: <bdi>{value}</bdi>",
       "choiceLeft": "Vybrané záznamy už v tomto seznamu nejsou.",
-      "empty": "Ve spisu nic nečeká na schválení.",
+      "empty": "Ve spisu nic nečeká na schválení",
       "emptyWeek": "Tento týden nečeká nic na schválení. Odeslaný čas se zobrazí zde.",
       "everyone": "Všichni",
       "failed": "Změnu se nepodařilo uložit. Zkuste to znovu.",
+      "goOnWithChange": "Pokračovat s novou verzí",
+      "loggedDuration": "Zaznamenáno {duration}",
       "myTime": "Můj čas",
       "pending": "{count, plural, one {# záznam ke schválení} few {# záznamy ke schválení} many {# záznamu ke schválení} other {# záznamů ke schválení}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Vyfakturovaný nebo odepsaný čas nelze vrátit jeho autorovi."
       },
       "returnSelected": "Vrátit {count, plural, one {# vybraný záznam} few {# vybrané záznamy} many {# vybraného záznamu} other {# vybraných záznamů}}",
+      "roundedUpFrom": "Zaokrouhleno z {duration}",
       "selectEntry": "Vybrat záznam",
       "timeEntries": "Časové záznamy",
       "title": "Schvalování"
@@ -106,6 +110,7 @@
     "enterNarrative": "Nejprve zadejte popis.",
     "enterNarrativeName": "Zadejte název tohoto popisu.",
     "expenses": {
+      "addExpense": "Přidat výdaj",
       "categories": {
         "courier": "Kurýr",
         "expert_witness": "Znalec",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Výdaj ve výši {amount} bude smazán. Tuto akci nelze vrátit zpět.",
       "deleteExpense": "Smazat výdaj",
       "descriptionPlaceholder": "Popište výdaj…",
+      "editExpense": "Upravit výdaj",
       "invoiceDescription": "Popis na faktuře",
-      "markup": "Přirážka (%)",
-      "noExpenses": "Za toto období žádné výdaje"
+      "markup": "Přirážka (%)"
     },
     "exportLEDES": "Uložit LEDES",
     "exportPDF": "Uložit PDF",
@@ -290,6 +295,10 @@
       "markSent": "Označit jako odeslanou",
       "newAdvance": "Nová zálohová faktura",
       "noEntries": "K této faktuře nejsou přiřazeny žádné záznamy",
+      "noNumberYet": "Zatím bez čísla",
+      "nothingOutstanding": "Nic k úhradě",
+      "overdue": "Po splatnosti",
+      "overdueCount": "{count, plural, one {# faktura po splatnosti} few {# faktury po splatnosti} many {# faktury po splatnosti} other {# faktur po splatnosti}}",
       "paidAt": "Zaplaceno dne",
       "payments": {
         "amountTooHigh": "Částka převyšuje zbývající dlužnou částku {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Označit jako nefakturovatelné",
     "matterRequired": "Vyberte prosím spis",
     "minutes": "Minuty",
+    "month": {
+      "addExpenseOn": "Přidat výdaj: {date}",
+      "closed": "Uzavřený měsíc",
+      "expensesDescription": "Zaznamenávejte, co jste v tomto spisu zaplatili, třeba soudní poplatky nebo cestovné, a vyfakturujte to klientovi",
+      "lastExpense": "Poslední výdaj {date}",
+      "lastLogged": "Poslední záznam {date}",
+      "logTimeOn": "Zaznamenat čas: {date}",
+      "loggedByYou": "Váš zaznamenaný čas",
+      "noExpenses": "V tomto měsíci nejsou žádné výdaje",
+      "noTime": "V tomto měsíci není zaznamenaný žádný čas",
+      "notBillable": "{amount} nefakturovatelné",
+      "timeDescription": "Zaznamenávejte čas strávený na tomto spisu, ať na faktuře nic nechybí",
+      "tooOld": "Příliš starý na úpravy"
+    },
     "moveEntryHint": "Uložením se záznam přesune do tohoto spisu a ocení se podle jeho sazeb.",
     "narrative": "Popis",
     "narrativePlaceholder": "Popište provedenou práci…",
     "noActiveTimer": "Žádný aktivní časovač",
-    "noEntries": "Žádné časové záznamy za toto období",
+    "noEntries": "V tento den není zaznamenaný žádný čas",
     "nonBillable": "Nefakturovatelné",
     "numberSeries": {
       "add": "Přidat číselnou řadu",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# akce} few {# akce} other {# akcí} many {# akce}}",
       "activeVsLogged": "Aktivita {active} · Vykázáno {logged}",
+      "activityTitle": "Návrhy z <detail>vaší aktivity</detail>",
       "alreadyCovered": "Již pokryto zaznamenaným časem",
       "engagedTime": "{duration} skutečné aktivity",
       "keyboardHint": "Enter přijme, E upraví před přijetím, Delete zamítne",
+      "noneThisDay": "Pro tento den nejsou žádné návrhy.",
+      "nothingRecorded": "Nic se nezaznamená, dokud návrh nepřijmete.",
+      "onlyYou": "Vidíte je jen vy",
       "privacyNote": "Vidíte je jen vy. Nic se nezaznamená, dokud návrh nepřijmete.",
       "title": "Návrhy z vaší aktivity",
       "unnamedRecord": "Záznam ve spisu"
     },
+    "timeAndExpenses": "Čas a výdaje",
     "timeEntry": {
       "checkRate": "Zkontrolujte hodinovou sazbu a měnu."
     },

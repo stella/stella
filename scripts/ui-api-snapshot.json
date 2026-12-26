@@ -1773,7 +1773,8 @@
       "ListGroupTitle",
       "ListGroupTitlePending",
       "ListItemMedia",
-      "ListItemSkeleton"
+      "ListItemSkeleton",
+      "ListSurface"
     ],
     "./loader": ["Loader", "LoaderState"],
     "./matter-colors": [

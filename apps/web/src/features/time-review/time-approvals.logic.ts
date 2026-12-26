@@ -1,8 +1,24 @@
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract";
+import { roundToBillingIncrement } from "@stll/api-contract/billing";
 import { compareByLocale } from "@stll/collation";
 import { type CentsAmount, timeEntryAmount } from "@stll/money";
 
-import type { TimeReviewRowData } from "@/features/time-review/time-review-row";
+import type { TimeEntryReviewTarget } from "@/lib/workspaces/mutations/time-entries";
+
+/** What a reviewer sees of one entry, whichever list it came from. */
+export type TimeReviewRowData = TimeEntryReviewTarget & {
+  timekeeperName: string | null;
+  matterName: string | null;
+  dateWorked: string;
+  durationMinutes: number;
+  billedMinutes: number;
+  rateAtEntry: CentsAmount | null;
+  currency: string;
+  billable: boolean;
+  noCharge: boolean;
+  narrative: string;
+  returnComment: string | null;
+};
 
 export type ReviewRowWithPerson = TimeReviewRowData & {
   timekeeperId: string | null;
@@ -17,6 +33,11 @@ export type PersonReview = {
   days: { date: string; rows: ReviewRowWithPerson[] }[];
 };
 
+type LoggedAndBilled = Pick<
+  TimeReviewRowData,
+  "billedMinutes" | "durationMinutes"
+>;
+
 /**
  * What a row would bill: nothing to price for unpriced or non-billable time,
  * which never reaches an invoice, and zero for no-charge time.
@@ -27,6 +48,25 @@ export const reviewAmount = (row: TimeReviewRowData): CentsAmount | null =>
   !row.billable
     ? null
     : timeEntryAmount({ ...row, rateAtEntry: row.rateAtEntry });
+
+/**
+ * Why a row bills other minutes than were logged: the organization's billing
+ * unit rounded them up, or someone changed them. Null while the two agree.
+ */
+export const loggedTimeReason = (
+  { billedMinutes, durationMinutes }: LoggedAndBilled,
+  /** Null while the unit is not known. */
+  billingUnitMinutes: number | null,
+): "rounded_up" | "changed" | null => {
+  if (billedMinutes === durationMinutes) {
+    return null;
+  }
+  return billingUnitMinutes !== null &&
+    roundToBillingIncrement(durationMinutes, billingUnitMinutes) ===
+      billedMinutes
+    ? "rounded_up"
+    : "changed";
+};
 
 const totalsOf = (rows: readonly ReviewRowWithPerson[]) => {
   let billedMinutes = 0;

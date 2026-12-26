@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useRender } from "@base-ui/react/use-render";
 import { panic } from "better-result";
 
+import { useKeyedState } from "../effects/effects";
 import { EllipsisIcon } from "../icons";
 import { nativeContextMenuReason } from "../lib/native-context-menu";
 import { actionRowControlClass, useActionRowDensity } from "./action-row";
@@ -39,6 +40,7 @@ export type EntityAction = ContextMenuAction;
 
 type EntityActionsContextValue = {
   actions: readonly EntityAction[];
+  disabledReason: string | undefined;
   heading: ReactNode;
   label: string;
 };
@@ -54,6 +56,12 @@ export type EntityActionsProps = {
   /** The object, which becomes the right-click target. It may render an
    *  `EntityActionsButton` anywhere inside. */
   children: ReactNode;
+  /**
+   * Why none of the actions can run now (the object is busy). The "…" button
+   * is disabled and says so, right-click and the context-menu key open
+   * nothing, and a list that is already open closes and runs nothing more.
+   */
+  disabledReason?: string | undefined;
   /** A line above the actions in both menus, such as when a message was
    *  sent. It is a label, not an action. */
   heading?: ReactNode;
@@ -128,6 +136,14 @@ const claimEvent = (event: Event): boolean => {
   ownedEvents.add(event);
   return true;
 };
+
+const disableAction = (action: EntityAction): EntityAction => ({
+  ...action,
+  disabled: true,
+  ...(action.submenu === undefined
+    ? {}
+    : { submenu: action.submenu.map(disableAction) }),
+});
 
 const EntityActionItems = ({
   actions,
@@ -242,25 +258,33 @@ export const ContextMenuSurface = ({
 };
 
 export const EntityActions = ({
-  actions,
+  actions: offered,
   children,
+  disabledReason,
   heading,
   label,
   render,
 }: EntityActionsProps) => {
-  const [open, setOpen] = useState(false);
+  // A closing popup still takes clicks while it fades out.
+  const actions = useMemo(
+    () => (disabledReason === undefined ? offered : offered.map(disableAction)),
+    [disabledReason, offered],
+  );
+  const isBusy = disabledReason !== undefined;
+  // A list closed by the object becoming busy does not come back on its own.
+  const [open, setOpen] = useKeyedState(isBusy, false);
   const [hasOpened, setHasOpened] = useState(false);
   const [anchor, setAnchor] = useState<CursorAnchor | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const context = useMemo<EntityActionsContextValue>(
-    () => ({ actions, heading, label }),
-    [actions, heading, label],
+    () => ({ actions, disabledReason, heading, label }),
+    [actions, disabledReason, heading, label],
   );
   const hasActions = actions.length > 0;
 
   const target = (
     <ContextMenuSurface
-      disabled={!hasActions}
+      disabled={isBusy || !hasActions}
       onOpenContextMenu={({ anchor: nextAnchor, returnFocus: nextFocus }) => {
         returnFocus.current = nextFocus;
         setHasOpened(true);
@@ -308,11 +332,6 @@ export const EntityActions = ({
 export type EntityActionsButtonProps = {
   /** Popup alignment against the button. */
   align?: "center" | "end" | "start";
-  /**
-   * Why none of the actions can run now (the object is busy): the button is
-   * disabled and says so, instead of opening a list of greyed-out items.
-   */
-  disabledReason?: string | undefined;
   ref?: Ref<HTMLButtonElement>;
   /** Popup side against the button. */
   side?: "bottom" | "left" | "right" | "top";
@@ -327,18 +346,22 @@ export type EntityActionsButtonProps = {
  */
 export const EntityActionsButton = ({
   align = "end",
-  disabledReason,
   ref,
   side = "bottom",
   size = "xs",
 }: EntityActionsButtonProps) => {
   const context = use(EntityActionsContext);
+  const [open, setOpen] = useKeyedState(
+    context?.disabledReason !== undefined,
+    false,
+  );
   const rowDensity = useActionRowDensity();
   if (context === null) {
     panic(
       "EntityActionsButton renders inside EntityActions, which owns the list it opens",
     );
   }
+  const { disabledReason } = context;
   if (context.actions.length === 0) {
     return null;
   }
@@ -348,7 +371,7 @@ export const EntityActionsButton = ({
     className = actionRowControlClass(rowDensity);
   }
   return (
-    <Menu>
+    <Menu onOpenChange={setOpen} open={open}>
       <MenuTrigger
         ref={ref}
         render={

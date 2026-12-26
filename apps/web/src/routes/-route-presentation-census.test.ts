@@ -166,8 +166,8 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The correspondence viewer owns its dynamic presentation.",
     },
     "/_protected/workspaces/$workspaceId/expenses": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
+      reason: "The matter layout owns the document title.",
+      fields: ["title"],
     },
     "/_protected/workspaces/$workspaceId/invoices/$invoiceId": {
       reason: "The invoice editor owns its dynamic presentation.",
@@ -183,8 +183,8 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The report viewer owns its dynamic presentation.",
     },
     "/_protected/workspaces/$workspaceId/timesheets": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
+      reason: "The matter layout owns the document title.",
+      fields: ["title"],
     },
     "/_protected/workspaces/$workspaceId/workflows": {
       reason:

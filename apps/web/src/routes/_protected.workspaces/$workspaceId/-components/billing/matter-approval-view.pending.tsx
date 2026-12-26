@@ -2,45 +2,30 @@ import type { ReactNode } from "react";
 
 import { Heading } from "@stll/ui/heading";
 
+import { EntryRows } from "@/components/billing/entry-row.pending";
 import { PendingText } from "@/components/pending-text";
 import { TimeReviewRowSkeleton } from "@/features/time-review/time-review-row.pending";
 
-export const MatterTimeApprovalLayout = ({
-  actions,
-  children,
-  title,
-}: {
-  actions?: ReactNode;
-  children: ReactNode;
-  title: ReactNode;
-}) => (
-  <section className="flex flex-col gap-3">
-    <div className="flex min-h-9 items-center justify-between gap-3">
-      <Heading level={2} variant="label">
-        {title}
-      </Heading>
-      {actions}
-    </div>
-    {children}
-  </section>
+import { BillingLeadPending, BillingSection } from "./billing-page.pending";
+
+/** Parts the approved work, which may still be returned, from what waits. */
+export const ApprovedBand = ({ children }: { children: ReactNode }) => (
+  <div className="bg-muted/50 border-y px-4 py-2 first:border-t-0">
+    <Heading level={4} tone="muted" variant="note">
+      {children}
+    </Heading>
+  </div>
 );
 
-export const MatterTimeApprovalRows = ({
-  children,
-}: {
-  children: ReactNode;
-}) => <ul className="flex flex-col gap-3">{children}</ul>;
-
 export const MatterApprovalSkeleton = () => (
-  <div aria-hidden="true">
-    <MatterTimeApprovalLayout
-      title={<PendingText id="billing.approval.timeEntries" />}
-    >
-      <MatterTimeApprovalRows>
-        <TimeReviewRowSkeleton />
-        <TimeReviewRowSkeleton />
-        <TimeReviewRowSkeleton />
-      </MatterTimeApprovalRows>
-    </MatterTimeApprovalLayout>
+  <div aria-hidden="true" className="flex flex-col gap-6">
+    <BillingLeadPending detail={false} />
+    <BillingSection title={<PendingText id="billing.approval.timeEntries" />}>
+      <EntryRows>
+        <TimeReviewRowSkeleton frame="plain" />
+        <TimeReviewRowSkeleton frame="plain" />
+        <TimeReviewRowSkeleton frame="plain" />
+      </EntryRows>
+    </BillingSection>
   </div>
 );

@@ -157,7 +157,20 @@ test("the header stands for the matter on its own pages, not under a document", 
     },
   };
 
+  const timesheets = {
+    routeId: "/_protected/workspaces/$workspaceId/timesheets",
+    staticData: {
+      presentation: routePresentation({
+        type: "label",
+        labelKey: "billing.timeAndExpenses",
+        to: "/workspaces/$workspaceId/timesheets",
+      }),
+    },
+  };
+
   expect(trailEndsAtMatter([matterMatch, matterIndex])).toBe(true);
+  expect(trailEndsAtMatter([matterMatch, timesheets])).toBe(true);
+  expect(trailEndsAtMatter([timesheets])).toBe(false);
   expect(trailEndsAtMatter([matterMatch, document])).toBe(false);
   expect(trailEndsAtMatter([])).toBe(false);
 });

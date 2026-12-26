@@ -76,6 +76,30 @@ test.each([
     ],
   },
   {
+    pathname: "/workspaces/matter-id/timesheets",
+    decisions: [
+      { type: "label", labelKey: "common.matters", to: "/workspaces" },
+      { type: "entity", entity: "matter" },
+      {
+        type: "label",
+        labelKey: "billing.timeAndExpenses",
+        to: "/workspaces/$workspaceId/timesheets",
+      },
+    ],
+  },
+  {
+    pathname: "/workspaces/matter-id/invoices/invoice-id",
+    decisions: [
+      { type: "label", labelKey: "common.matters", to: "/workspaces" },
+      { type: "entity", entity: "matter" },
+      {
+        type: "label",
+        labelKey: "common.invoices",
+        to: "/workspaces/$workspaceId/invoices",
+      },
+    ],
+  },
+  {
     pathname: "/workspaces/matter-id/view-id/document",
     decisions: [
       { type: "label", labelKey: "common.matters", to: "/workspaces" },

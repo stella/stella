@@ -481,16 +481,17 @@ export function ContactDetailPage() {
       />
       <ContactDetailShell
         header={
-          <EntityActions actions={menuActions} label={t("common.actions")}>
+          <EntityActions
+            actions={menuActions}
+            disabledReason={
+              deleteContact.isPending ? t("common.deleting") : undefined
+            }
+            label={t("common.actions")}
+          >
             <ContactDetailHeader
               actions={
                 <>
-                  <EntityActionsButton
-                    disabledReason={
-                      deleteContact.isPending ? t("common.deleting") : undefined
-                    }
-                    size="sm"
-                  />
+                  <EntityActionsButton size="sm" />
                   {canCreateInvoice && contact.clientMatters.length > 0 && (
                     <Button
                       onClick={() => setInvoiceComposerOpen(true)}

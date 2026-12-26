@@ -322,6 +322,10 @@ function ActiveMatterRoute() {
     from: "/_protected/workspaces/$workspaceId/timesheets",
     shouldThrow: false,
   });
+  const expensesMatch = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    shouldThrow: false,
+  });
   const invoicesMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices",
     shouldThrow: false,
@@ -333,13 +337,13 @@ function ActiveMatterRoute() {
   // The right-side inspector pane (file viewers + chat tabs) is
   // mounted at the protected layout level (`_protected.tsx`) so
   // its mount survives matter→matter switches without flinching.
-  // Timesheets, invoices, and a correspondence message bypass the
+  // Timesheets, expenses, invoices, and a correspondence message bypass the
   // WorkspaceDropZone (they have their own layouts), but the inspector
   // pane is still available everywhere inside a workspace. The matter's
   // correspondence list is a view, so it sits in the drop zone like the
   // other views.
   const content =
-    timesheetsMatch || invoicesMatch || correspondenceMatch ? (
+    timesheetsMatch || expensesMatch || invoicesMatch || correspondenceMatch ? (
       <Outlet />
     ) : (
       <WorkspaceDropZone workspaceId={workspaceId}>
