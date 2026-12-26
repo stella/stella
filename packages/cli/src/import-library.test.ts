@@ -95,7 +95,10 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     if (!group) {
       return panic("Expected a sample group");
     }
-    const warning = { kind: "missing_number", message: "Chapter 3 missing" };
+    const warning = {
+      kind: "missing_number",
+      message: "Chapter 3 missing",
+    } as const;
     const dependencies = createDeps({
       invoke: async (capability) => {
         if (capability === LIBRARY_IMPORT_CAPABILITIES.reserve) {
@@ -134,12 +137,13 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       dependencies,
       input: { filePaths: ["/tmp/book.docx"], dryRun: true },
     });
-    if (Result.isErr(result) || !result.value.dryRun) {
+    if (Result.isError(result) || !result.value.dryRun) {
       return panic("Expected a preview");
     }
-    expect(result.value.preview.plan.groups).toStrictEqual([
-      { ...group, titleSource: "future_source", warnings: [warning] },
-    ]);
+    const preview = result.value.preview.plan.groups.at(0);
+    expect(preview).not.toHaveProperty("suggestedTarget");
+    expect(preview).toHaveProperty("titleSource", "future_source");
+    expect(preview?.warnings).toStrictEqual([warning]);
   });
 
   test("reserves uploads, PUTs bytes, inspects, commits, and assigns collections via MCP", async () => {

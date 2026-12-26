@@ -70,6 +70,6 @@ test("every registry annotation survives CLI parsing unchanged", async () => {
   const entries = v.parse(v.array(v.object({ cli: v.unknown() })), snapshot);
   expect(entries.length).toBeGreaterThan(0);
   for (const { cli } of entries) {
-    expect(v.parse(schema, cli)).toStrictEqual(cli);
+    expect(cli).toStrictEqual(v.parse(schema, cli));
   }
 });
