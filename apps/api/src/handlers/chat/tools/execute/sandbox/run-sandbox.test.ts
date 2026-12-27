@@ -1084,37 +1084,34 @@ describe("runSandbox", () => {
     await whenSandboxAdmissionQueued("third");
 
     const refused: string[] = [];
-    const wait = async (concurrencyKey: string) => {
+    const wait = async (concurrencyKey: string, maxQueueWaitMs: number) => {
       const result = await runSandbox({
         concurrencyKey,
         source: "return 1;",
         registry: baseRegistry,
-        limits: { maxQueueWaitMs: 2000 },
+        limits: { maxQueueWaitMs },
       });
       refused.push(concurrencyKey);
       return result.isErr() && result.error.reason;
     };
-    const waitsTwice = wait("waits-twice");
-    await whenSandboxAdmissionQueued("waits-twice");
-    const waitsOnce = wait("waits-once");
-    await whenSandboxAdmissionQueued("waits-once");
-    // The third user takes the slot this frees, so the first wait goes on in
-    // the process's queue. It began first, so it ends first; a limit that
-    // started again there would end last.
+    const waitsTwice = wait("waits-twice", 3500);
+    // Its user's slot stays taken, so its refusal says that 1500 ms are over.
+    const waitsForUser = await wait("other", 1500);
     const refusedBefore = readWorkPoolMetrics()["chat-script"].refusedBusy;
+    // The third user takes the slot this frees, so the first wait goes on in
+    // the process's queue with 2000 ms left. The late one has 2750 ms: it ends
+    // last, unless the first got its 3500 ms again.
     gate.release("mine");
-    await mine;
-    // The user's own queue is empty now, so this is the process's.
-    await whenSandboxAdmissionQueued("waits-twice");
-    const reasons = await Promise.all([waitsTwice, waitsOnce]);
+    const waitsLate = wait("waits-late", 2750);
+    const reasons = await Promise.all([waitsTwice, waitsLate]);
     const refusedInPool =
       readWorkPoolMetrics()["chat-script"].refusedBusy - refusedBefore;
     // Released before the assertions, so a failure leaves no slot held.
     await gate.whenStarted("third");
     gate.release("other");
     gate.release("third");
-    expect(reasons).toEqual(["busy", "busy"]);
-    expect(refused).toEqual(["waits-twice", "waits-once"]);
+    expect([waitsForUser, ...reasons]).toEqual(["busy", "busy", "busy"]);
+    expect(refused).toEqual(["other", "waits-twice", "waits-late"]);
     // Operators see both as a lack of capacity, not as cancelled scripts.
     expect(refusedInPool).toBe(2);
     for (const held of [mine, other, third]) {

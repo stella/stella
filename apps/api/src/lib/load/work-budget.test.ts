@@ -91,7 +91,9 @@ test("a request can shorten the budget's wait but not lengthen it", async () => 
     expect(budget.stats().queued).toBe(3);
     jest.advanceTimersByTime(1);
     expect(budget.stats().queued).toBe(2);
-    jest.advanceTimersByTime(60);
+    jest.advanceTimersByTime(59);
+    expect(budget.stats().queued).toBe(2);
+    jest.advanceTimersByTime(1);
     expect(budget.stats().queued).toBe(0);
     await Promise.all(waits);
     expect(refused).toEqual(["shorter: busy", "longer: busy", "same: busy"]);
