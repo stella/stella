@@ -60,7 +60,7 @@ export const useShownDocument = ({
  */
 export const useOpeningScrollTop = (
   savedScrollTop: number | undefined,
-  onScrollTopChange?: ((top: number) => void) | undefined,
+  onScrollTopChange?: (top: number) => void,
 ) => {
   const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
   const lastScroll = useRef<number | undefined>(undefined);
