@@ -30,13 +30,13 @@ export const PublicLawSearchFace = ({
   });
   return (
     <FormFace
-      className="mx-auto max-w-2xl"
+      className="mx-auto max-w-2xl group-data-[law-list]/results:w-full group-data-[law-list]/results:max-w-none"
       density="compact"
       layout="inline"
       role="search"
     >
       <InputFace
-        className="h-11 min-h-11 min-w-64 flex-1"
+        className="h-11 min-h-11 min-w-64 flex-1 group-data-[law-list]/results:min-w-0"
         icon={<SearchIcon />}
       >
         {query.length > 0 ? (
