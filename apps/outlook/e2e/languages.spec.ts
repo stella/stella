@@ -87,6 +87,18 @@ for (const locale of UI_LOCALES) {
     await expect(page.getByText(words.suggestedMatter)).toBeVisible();
     await expect(page.getByText(words.answersUse)).toBeVisible();
     expect(await outsideThePane(page)).toEqual([]);
+    // A hint of two lines would open the pane with a taller box.
+    const hintLines = await page
+      .getByRole("textbox", { name: words.askLabel })
+      .evaluate((box) => {
+        const { lineHeight, paddingBottom, paddingTop } = getComputedStyle(box);
+        const padding =
+          Number.parseFloat(paddingTop) + Number.parseFloat(paddingBottom);
+        return Math.round(
+          (box.scrollHeight - padding) / Number.parseFloat(lineHeight),
+        );
+      });
+    expect(hintLines).toBe(1);
 
     await page.getByRole("button", { name: words.moreActions }).click();
     await expect(

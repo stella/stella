@@ -87,7 +87,7 @@
     "signInDenied": "Nie przyznano dostępu. Zaloguj się ponownie i zezwól na dostęp.",
     "signInFailedDescription": "stella nie mogła dokończyć logowania. Spróbuj ponownie za chwilę.",
     "signInOutsideOutlook": "Aby się zalogować, otwórz aplikację stella z Outlooka.",
-    "signInReason": "Załączniki trafiają tam razem z wiadomością, a odpowiedzi czerpią z dokumentów sprawy.",
+    "signInReason": "Załączniki też tam trafiają, a odpowiedzi czerpią z dokumentów sprawy.",
     "signInTerms": "Kontynuując, akceptujesz nasze <terms>Warunki korzystania z usługi</terms>.",
     "signInTitle": "Zapisuj wiadomości od razu w sprawie",
     "signOut": "Wyloguj się",

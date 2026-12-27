@@ -87,7 +87,7 @@
     "signInDenied": "No se ha concedido el acceso. Inicia sesión de nuevo y permite el acceso.",
     "signInFailedDescription": "stella no ha podido completar el inicio de sesión. Inténtalo de nuevo en un momento.",
     "signInOutsideOutlook": "Abre stella desde Outlook para iniciar sesión.",
-    "signInReason": "Los adjuntos también se guardan, y las respuestas se basan en los documentos del asunto.",
+    "signInReason": "Con sus adjuntos. Las respuestas se basan en los documentos del asunto.",
     "signInTerms": "Al continuar, aceptas nuestros <terms>Términos de servicio</terms>.",
     "signInTitle": "Archiva cada correo en su asunto",
     "signOut": "Cerrar sesión",
