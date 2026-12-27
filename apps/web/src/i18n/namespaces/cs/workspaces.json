@@ -779,6 +779,7 @@
         "title": "Odebrat odkazy na vzory Wordu?",
         "unknownLocation": "Umístění vzoru: adresa, kterou stella nedokáže ověřit"
       },
+      "changedElsewhere": "Někdo jiný tento soubor mezitím změnil. Váš text se neuložil, ale zůstal tady. Než soubor zavřete nebo stránku znovu načtete, zkopírujte si ho.",
       "changedMeanwhile": "Někdo jiný tento soubor mezitím uložil. Váš text zůstal zachován a je porovnán s novou verzí. Chcete-li ji nahradit, uložte jej znovu.",
       "checkingFiles": "Kontrola souborů…",
       "desktopEdit": {

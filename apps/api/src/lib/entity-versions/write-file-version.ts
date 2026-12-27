@@ -543,23 +543,22 @@ type FindDocumentFileFieldOptions = {
   entityVersionId: SafeId<"entityVersion">;
 };
 
-type FindOpenedFileOptions = {
+type ReadOpenedFileOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   openedFieldId: SafeId<"field">;
 };
 
-/**
- * The file now standing in the column of the opened one. Field ids are new in
- * every version, so an older one still names its column.
- */
-const findOpenedFileField = async <TField extends RevisionFileField>(
-  candidates: readonly TField[],
-  { tx, workspaceId, entityId, openedFieldId }: FindOpenedFileOptions,
-): Promise<TField | undefined> => {
-  const opened = await tx
-    .select({ propertyId: fields.propertyId })
+/** The file someone opened, by its field in whichever version they read. */
+const readOpenedFile = async ({
+  tx,
+  workspaceId,
+  entityId,
+  openedFieldId,
+}: ReadOpenedFileOptions) =>
+  await tx
+    .select({ propertyId: fields.propertyId, content: fields.content })
     .from(fields)
     .innerJoin(
       entityVersions,
@@ -577,11 +576,15 @@ const findOpenedFileField = async <TField extends RevisionFileField>(
     )
     .limit(1)
     .then((rows) => rows.at(0));
-  return candidates.find(
-    ({ content, propertyId }) =>
-      content.type === "file" && propertyId === opened?.propertyId,
-  );
-};
+
+/**
+ * Whether two fields hold one stored file. A new version copies the files it
+ * does not replace under new field ids, so those cannot tell.
+ */
+const holdsSameFile = (
+  one: RevisionFileField["content"] | undefined,
+  other: RevisionFileField["content"] | undefined,
+) => one?.type === "file" && other?.type === "file" && one.id === other.id;
 
 /** The document's own file among the version's fields. */
 const findDocumentFileField = async <TField extends RevisionFileField>(
@@ -855,6 +858,15 @@ export const writeFileVersion = async ({
     };
   }
 
+  const openedFile =
+    writePolicy.type === "replace-opened-file"
+      ? await readOpenedFile({
+          tx,
+          workspaceId,
+          entityId,
+          openedFieldId: writePolicy.openedFieldId,
+        })
+      : undefined;
   const findReplacedFile = async () => {
     if (targetsFileProperty) {
       return fieldSourceVersion.fields.find((candidate) =>
@@ -862,12 +874,10 @@ export const writeFileVersion = async ({
       );
     }
     return writePolicy.type === "replace-opened-file"
-      ? await findOpenedFileField(fieldSourceVersion.fields, {
-          tx,
-          workspaceId,
-          entityId,
-          openedFieldId: writePolicy.openedFieldId,
-        })
+      ? fieldSourceVersion.fields.find(
+          ({ content, propertyId }) =>
+            content.type === "file" && propertyId === openedFile?.propertyId,
+        )
       : await findDocumentFileField(fieldSourceVersion.fields, {
           tx,
           workspaceId,
@@ -901,7 +911,7 @@ export const writeFileVersion = async ({
   // After the repeated save above: its own first attempt moved the file on.
   if (
     writePolicy.type === "replace-opened-file" &&
-    fileField?.id !== writePolicy.openedFieldId
+    !holdsSameFile(openedFile?.content, fileField?.content)
   ) {
     return { status: "current-version-changed" };
   }

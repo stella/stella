@@ -779,6 +779,7 @@
         "title": "Remover links para modelos do Word?",
         "unknownLocation": "Local do modelo: um endereço que a stella não consegue verificar"
       },
+      "changedElsewhere": "Outra pessoa alterou este arquivo enquanto você o editava. Seu texto não foi salvo, mas continua aqui. Copie-o antes de fechar ou recarregar.",
       "changedMeanwhile": "Outra pessoa salvou este arquivo enquanto você o editava. Seu texto foi mantido e é comparado com a nova versão. Salve novamente para substituí-la.",
       "checkingFiles": "Verificando arquivos…",
       "desktopEdit": {

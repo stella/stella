@@ -197,6 +197,7 @@ testRefusesStaleWrite(
         });
         await verify({
           read,
+          countWrites: async () => (await read()).texts.length,
           open: currentFieldId,
           write: async (text, readAs) => await save({ text, readAs }),
         });
@@ -217,17 +218,24 @@ testRefusesStaleWrite(
           "fresh save",
         ]);
 
-        // An edit of the document's second file replaces that file alone.
-        await save({
-          text: "Before the exhibit",
-          readAs: await currentFieldId(),
-        });
-        await exhibit.save({
-          text: "Delivery note, signed.",
-          readAs: await exhibit.currentFieldId(),
-        });
+        // Two people edit the document's two files, both opened before either
+        // saves: each save replaces its own file and leaves the other.
+        const openedDocument = await currentFieldId();
+        const openedExhibit = await exhibit.currentFieldId();
+        const landed = [
+          await save({ text: "Beside the exhibit", readAs: openedDocument }),
+          await exhibit.save({
+            text: "Delivery note, signed.",
+            readAs: openedExhibit,
+          }),
+        ].map((answer) => unwrapStatus(answer));
+        deepStrictEqual(
+          landed.map(({ code }) => code),
+          [undefined, undefined],
+          JSON.stringify(landed),
+        );
         strictEqual((await exhibit.read()).current, "Delivery note, signed.");
-        strictEqual((await read()).current, "Before the exhibit");
+        strictEqual((await read()).current, "Beside the exhibit");
       } finally {
         workers.mockRestore();
         store.stop();

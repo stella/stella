@@ -14,6 +14,8 @@ type Answer = Parameters<typeof unwrapStatus>[0];
 type StaleWriteScenario<Reading> = {
   /** Everything the replacement could overwrite. */
   read: () => Promise<unknown>;
+  /** How many writes the record has kept: its versions, or its audit events. */
+  countWrites: () => Promise<number>;
   /** The token a person opening the record now would hold. */
   open: () => Promise<Reading>;
   /** A person's save: a value of their own, from the reading they opened. */
@@ -43,6 +45,7 @@ const lands = async (
  */
 const verifyStaleWrite = async <Reading>({
   read,
+  countWrites,
   open,
   write,
 }: StaleWriteScenario<Reading>) => {
@@ -61,10 +64,12 @@ const verifyStaleWrite = async <Reading>({
     "a save from the newer reading must be stored",
   );
   const shared = await open();
+  const count = await countWrites();
   await storesOneOfTwo([
     write("one of two", shared),
     write("two of two", shared),
   ]);
+  strictEqual(await countWrites(), count + 1, "one of two saves must be kept");
 };
 
 /**

@@ -779,6 +779,7 @@
         "title": "Pašalinti „Word“ šablonų saitus?",
         "unknownLocation": "Šablono vieta: adresas, kurio stella negali patikrinti"
       },
+      "changedElsewhere": "Kažkas kitas pakeitė šį failą, kol jį redagavote. Jūsų tekstas neišsaugotas, bet tebėra čia. Nukopijuokite jį prieš uždarydami arba įkeldami puslapį iš naujo.",
       "changedMeanwhile": "Kažkas kitas išsaugojo šį failą, kol jį redagavote. Jūsų tekstas išliko ir yra palygintas su nauja versija. Norėdami ją pakeisti, išsaugokite dar kartą.",
       "checkingFiles": "Tikrinami failai…",
       "desktopEdit": {

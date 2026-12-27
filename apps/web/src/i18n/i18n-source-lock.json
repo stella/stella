@@ -8626,6 +8626,7 @@
   "workspaces.files.attachedTemplateUpload.ruleLabel": "Security rule:",
   "workspaces.files.attachedTemplateUpload.title": "Remove Word template links?",
   "workspaces.files.attachedTemplateUpload.unknownLocation": "Template location: an address stella cannot verify",
+  "workspaces.files.changedElsewhere": "Someone else changed this file while you were editing. Your text was not saved and is still here. Copy it before you close or reload.",
   "workspaces.files.changedMeanwhile": "Someone else saved this file while you were editing. Your text is kept and shown against the new version. Save again to replace it.",
   "workspaces.files.checkingFiles": "Checking files…",
   "workspaces.files.desktopEdit.accountRequiredTitle": "Connect stella desktop to your account",

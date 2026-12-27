@@ -4,6 +4,10 @@ import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -59,6 +63,7 @@ const requests: {
   answer: ReturnType<typeof Promise.withResolvers<Response>>;
 }[] = [];
 let publishedText = "Server text";
+let theirMimeType: string = MARKDOWN_MIME_TYPE;
 /** The document after someone else saved it, as a refused save reads it. */
 const entityAnswer = () =>
   ({
@@ -79,7 +84,7 @@ const entityAnswer = () =>
           version: 1,
           id: "their-file",
           fileName: "original.md",
-          mimeType: "text/markdown",
+          mimeType: theirMimeType,
           sizeBytes: 10,
           sha256Hex: "",
           encrypted: false,
@@ -142,8 +147,12 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
-  await import("./markdown-drafts");
+const {
+  dropMarkdownDraft,
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+  markdownDraft,
+} = await import("./markdown-drafts");
 const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { pageWorkUnderWay } = await import("@/lib/account/page-work");
@@ -361,6 +370,8 @@ afterEach(async () => {
   await act(async () => cleanup());
   requests.length = 0;
   publishedText = "Server text";
+  theirMimeType = MARKDOWN_MIME_TYPE;
+  dropMarkdownDraft("their-field");
   storageFails = false;
   useInspectorTabsStore.setState({ tabs: [], activeId: null });
   localArea().clear();
@@ -733,6 +744,45 @@ test("a refused save keeps the text, compared with the file someone else saved",
   expect(requests.at(1)?.expectedFieldId).toBe("their-field");
   expect(await requests.at(1)?.file.text()).toBe("Draft B");
 });
+
+test.each(["a draft of its own", "another format"])(
+  "a refused save leaves the text where it is when the newer file has %s",
+  async (obstacle) => {
+    const view = await mount();
+    if (obstacle === "another format") {
+      theirMimeType = PDF_MIME_TYPE;
+    } else {
+      keepMarkdownDraft("their-field", "Draft over theirs");
+    }
+    edit(view.container, "Draft B");
+    await advance(400);
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+    restoreRealTimersWithPendingRequest();
+    await act(async () => {
+      requests.at(0)?.answer.resolve(
+        Response.json(
+          {
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            message: "Document changed while you were editing.",
+          },
+          { status: 409 },
+        ),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
+      ).toBe(false),
+    );
+
+    expect(useInspectorTabsStore.getState().tabs.at(0)?.id).toBe("field");
+    expect(markdownDraft("field")).toBe("Draft B");
+    expect(markdownDraft("their-field")).toBe(
+      obstacle === "another format" ? undefined : "Draft over theirs",
+    );
+  },
+);
 
 test("a save without a connection is sent at once instead of waiting", async () => {
   const view = await mount();

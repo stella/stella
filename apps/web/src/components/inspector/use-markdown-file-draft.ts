@@ -10,7 +10,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { stellaToast } from "@stll/ui/toast";
@@ -20,6 +19,7 @@ import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import {
   carryMarkdownDraft,
   dropMarkdownDraft,
+  hasMarkdownDraft,
   keepMarkdownDraft,
   markdownDraft,
   useMarkdownDraft,
@@ -28,9 +28,10 @@ import {
 import { duringPageWork } from "@/lib/account/page-work";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { nativeFilePreviewKind } from "@/lib/files/preview-kind";
 import { filesKeys, textFileOptions } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
@@ -76,6 +77,8 @@ type CarryRefusedDraftOptions = {
 /**
  * Moves the tab to the file someone else saved and keeps the refused text as
  * a draft over it. The next save then replaces a file its author has seen.
+ * The text stays where it is when the newer file has a draft of its own or is
+ * no longer Markdown.
  */
 const carryRefusedDraft = async ({
   draft,
@@ -99,6 +102,8 @@ const carryRefusedDraft = async ({
   if (
     current?.content.type !== "file" ||
     current.id === draft.fieldId ||
+    hasMarkdownDraft(current.id) ||
+    nativeFilePreviewKind(current.content) !== "markdown" ||
     !tabs.some(({ id }) => id === draft.fieldId)
   ) {
     return false;
@@ -197,13 +202,15 @@ export const useMarkdownFileDraft = ({
       ]);
     },
     onError: async (error, variables) => {
-      if (
-        APIError.is(error) &&
-        error.code === API_VERSION_CONFLICT_ERROR_CODE &&
-        (await carryRefusedDraft({ draft: variables, queryClient }))
-      ) {
+      if (isVersionConflict(error)) {
+        const isCarried = await carryRefusedDraft({
+          draft: variables,
+          queryClient,
+        });
         stellaToast.add({
-          title: t("workspaces.files.changedMeanwhile"),
+          title: isCarried
+            ? t("workspaces.files.changedMeanwhile")
+            : t("workspaces.files.changedElsewhere"),
           type: "warning",
         });
         return;
