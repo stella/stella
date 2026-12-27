@@ -338,18 +338,21 @@ const endRunOnFailure = async <T>(
   work: () => Promise<T>,
   end: () => Promise<void>,
 ): Promise<T> => {
+  const working = work();
   const worked = await Result.tryPromise({
-    try: work,
+    try: async () => await working,
     catch: (cause) => cause,
   });
-  if (worked.isOk()) {
-    return worked.value;
+  if (worked.isErr()) {
+    const ended = await Result.tryPromise({
+      try: end,
+      catch: (cause) => cause,
+    });
+    if (ended.isErr()) {
+      observeFailure(ended.error, { sink: RUN_END_FAILED });
+    }
   }
-  const ended = await Result.tryPromise({ try: end, catch: (cause) => cause });
-  if (ended.isErr()) {
-    observeFailure(ended.error, { sink: RUN_END_FAILED });
-  }
-  throw worked.error;
+  return await working;
 };
 
 /** Use live membership and the same binding reach as interactive review. */
