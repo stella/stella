@@ -8,12 +8,18 @@ ALTER TABLE public.properties ADD COLUMN updated_at timestamptz NOT NULL DEFAULT
 -- timestamp, reuses it, or has an older clock must invalidate the old reading.
 CREATE FUNCTION public.advance_editor_version() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  previous_version timestamptz := OLD.updated_at;
 BEGIN
-  IF OLD.updated_at IS NULL THEN
+  -- Tasks created before their first timestamp use created_at on read.
+  IF previous_version IS NULL AND TG_TABLE_NAME = 'entities' THEN
+    previous_version := OLD.created_at;
+  END IF;
+  IF previous_version IS NULL THEN
     NEW.updated_at := coalesce(NEW.updated_at, clock_timestamp());
-  ELSIF NEW.updated_at IS NULL OR date_trunc('milliseconds', NEW.updated_at) <= date_trunc('milliseconds', OLD.updated_at) THEN
+  ELSIF NEW.updated_at IS NULL OR date_trunc('milliseconds', NEW.updated_at) <= date_trunc('milliseconds', previous_version) THEN
     NEW.updated_at := greatest(date_trunc('milliseconds', clock_timestamp()),
-                               date_trunc('milliseconds', OLD.updated_at) + interval '1 millisecond');
+                               date_trunc('milliseconds', previous_version) + interval '1 millisecond');
   END IF;
   RETURN NEW;
 END;
