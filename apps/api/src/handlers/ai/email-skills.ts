@@ -12,16 +12,16 @@ import {
   joinSkillMenu,
 } from "@stll/api-contract/skill-menu";
 import { sha256Hex } from "@stll/sha256/bun";
-import { listSkillResources, readSkillRequiredTools } from "@stll/skills";
+import { listSkillResources } from "@stll/skills";
 
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import {
   ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
-  type AvailableChatSkill,
   CHAT_SKILL_SOURCE,
-  listAvailableChatSkillMetadata,
+  type ChatSkillChoice,
+  listChatSkillChoices,
 } from "@/api/lib/agent-skills/skills";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -55,14 +55,14 @@ const config = {
  * first, since a skill with tools stays out of reach whatever it reads.
  */
 export const emailSkillNeed = ({
-  metadata,
+  requiresTools,
   readsMore,
 }: {
-  metadata: AvailableChatSkill["metadata"];
+  requiresTools: boolean;
   /** It has files, or more instructions than one request carries. */
   readsMore: boolean;
 }): OutlookAISkill["needs"] => {
-  if (readSkillRequiredTools(metadata).length > 0) {
+  if (requiresTools) {
     return OUTLOOK_AI_SKILL_NEED.tools;
   }
   return readsMore ? OUTLOOK_AI_SKILL_NEED.files : null;
@@ -76,12 +76,12 @@ type SelectionScope = {
 
 /** The skills in the order of the chat's own menu. */
 export const toEmailSkills = (
-  skills: readonly AvailableChatSkill[],
+  skills: readonly ChatSkillChoice[],
   readingMore: ReadonlySet<string>,
   selection: SelectionScope,
 ): OutlookAISkill[] => {
   const builtIn: OutlookAISkill[] = [];
-  const installed: Extract<AvailableChatSkill, { source: "installed" }>[] = [];
+  const installed: Extract<ChatSkillChoice, { source: "installed" }>[] = [];
   for (const skill of skills) {
     if (skill.source === CHAT_SKILL_SOURCE.installed) {
       installed.push(skill);
@@ -119,7 +119,7 @@ export const toEmailSkills = (
 };
 
 const toEmailSkill = (
-  skill: AvailableChatSkill,
+  skill: ChatSkillChoice,
   readsMore: boolean,
   { organizationId, userId, workspaceId }: SelectionScope,
 ): OutlookAISkill => ({
@@ -140,7 +140,7 @@ const toEmailSkill = (
   installedId: skill.source === CHAT_SKILL_SOURCE.installed ? skill.id : null,
   description: skill.description,
   name: skill.displayName,
-  needs: emailSkillNeed({ metadata: skill.metadata, readsMore }),
+  needs: emailSkillNeed({ requiresTools: skill.requiresTools, readsMore }),
   slug: skill.name,
 });
 
@@ -164,7 +164,7 @@ const listEmailSkills = createSafeRootHandler(
       }),
     );
     const skills = yield* Result.await(
-      listAvailableChatSkillMetadata({
+      listChatSkillChoices({
         bindingScope,
         forActiveSkill: query.purpose === "chat",
         organizationId: session.activeOrganizationId,

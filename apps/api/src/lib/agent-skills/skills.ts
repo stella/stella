@@ -415,13 +415,10 @@ const resolveInstalledActiveSkill = async ({
 
 export const listAvailableChatSkillMetadata = async ({
   bindingScope,
-  forActiveSkill = false,
   organizationId,
   safeDb,
   userId,
-}: ChatSkillContext & { forActiveSkill?: boolean }): Promise<
-  Result<AvailableChatSkill[], SafeDbError>
-> => {
+}: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> => {
   const rows = await safeDb((tx) =>
     tx
       .select({
@@ -454,10 +451,46 @@ export const listAvailableChatSkillMetadata = async ({
     return Result.err(rows.error);
   }
 
-  const skills = resolveSkillPrecedence(rows.value);
+  return Result.ok(resolveSkillPrecedence(rows.value));
+};
+
+// A person can explicitly choose a manual skill. Give the picker just its
+// display and selection data, never a catalog for the model.
+const chatSkillChoice = (skill: AvailableChatSkill) => {
+  const display = {
+    name: skill.name,
+    displayName: skill.displayName,
+    description: skill.description,
+    requiresTools: readSkillRequiredTools(skill.metadata).length > 0,
+  };
+  return skill.source === CHAT_SKILL_SOURCE.installed
+    ? ({
+        ...display,
+        source: skill.source,
+        id: skill.id,
+        command: skill.command,
+        scope: skill.scope,
+      } as const)
+    : ({ ...display, source: skill.source } as const);
+};
+
+export type ChatSkillChoice = ReturnType<typeof chatSkillChoice>;
+
+export const listChatSkillChoices = async ({
+  forActiveSkill,
+  ...context
+}: ChatSkillContext & { forActiveSkill: boolean }): Promise<
+  Result<ChatSkillChoice[], SafeDbError>
+> => {
+  const available = await listAvailableChatSkillMetadata(context);
+  if (Result.isError(available)) {
+    return Result.err(available.error);
+  }
+  const skills = available.value.map(chatSkillChoice);
   if (!forActiveSkill) {
     return Result.ok(skills);
   }
+  const { organizationId, safeDb, userId } = context;
   // An active built-in is selected by name. Like resolveActiveSkillContext,
   // check shadowing before applying the matter binding. An installed row
   // outside this matter must neither be selected nor stand in for a built-in.

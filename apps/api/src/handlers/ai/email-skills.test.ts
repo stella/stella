@@ -1,48 +1,36 @@
 import { describe, expect, test } from "bun:test";
 
 import { emailSkillNeed, toEmailSkills } from "@/api/handlers/ai/email-skills";
-import type { AvailableChatSkill } from "@/api/lib/agent-skills/skills";
+import type { ChatSkillChoice } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
-
-const WITH_TOOLS = { "stella-required-tools": "save_playbook" };
 
 const installed = ({
   command = null,
   id,
-  metadata = {},
   name,
   scope,
 }: {
   command?: string | null;
   id: string;
-  metadata?: Record<string, string>;
   name: string;
   scope: "private" | "team";
-}): AvailableChatSkill => ({
+}): ChatSkillChoice => ({
   command,
-  compatibility: null,
   description: `What ${name} does.`,
   displayName: name.toUpperCase(),
   id: toSafeId<"agentSkill">(id),
-  invocation: "manual",
-  license: null,
-  metadata,
+  requiresTools: false,
   name,
   scope,
   source: "installed",
-  version: null,
 });
 
-const builtIn: AvailableChatSkill = {
-  compatibility: null,
+const builtIn: ChatSkillChoice = {
   description: "What shipped does.",
   displayName: "Shipped",
-  invocation: "auto",
-  license: null,
-  metadata: WITH_TOOLS,
+  requiresTools: true,
   name: "playbook-builder",
   source: "built-in",
-  version: null,
 };
 
 const selection = {
@@ -118,7 +106,7 @@ describe("the add-in's skills", () => {
   });
 
   test("a skill with tools and files names the tools", () => {
-    expect(emailSkillNeed({ metadata: WITH_TOOLS, readsMore: true })).toBe(
+    expect(emailSkillNeed({ requiresTools: true, readsMore: true })).toBe(
       "tools",
     );
   });
