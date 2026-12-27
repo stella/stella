@@ -26,10 +26,8 @@ import {
   skillBuilds,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -331,8 +329,9 @@ const requireEditableSkill = async (
   }: Pick<CreateSkillBuildOptions, "memberRole" | "owner"> & {
     skillId: SafeId<"agentSkill">;
   },
-): Promise<Result<void, HandlerError>> => {
-  const skill = await loadVisibleSkill(tx, {
+): Promise<Result<string, HandlerError>> => {
+  const skill = await readSkillFolder(tx, {
+    state: "draft",
     organizationId: owner.organizationId,
     skillId,
   });
@@ -341,11 +340,11 @@ const requireEditableSkill = async (
   }
   return canManageSkill({
     memberRole,
-    skill: skill.value,
+    skill: skill.value.skill,
     spends: "update",
     userId: owner.userId,
   })
-    ? Result.ok()
+    ? Result.ok(skill.value.skill.contentHash)
     : Result.err(
         new HandlerError({
           status: 403,
@@ -368,6 +367,7 @@ export const createSkillBuild = async (
   const { build, interfaceLanguage, memberRole, owner, recordAuditEvent } =
     options;
   const skillId = build.mode === "own_files" ? build.skillId : null;
+  let checkBasis: string | null = null;
   if (skillId !== null) {
     const editable = await requireEditableSkill(tx, {
       memberRole,
@@ -377,6 +377,7 @@ export const createSkillBuild = async (
     if (Result.isError(editable)) {
       return Result.err(editable.error);
     }
+    checkBasis = editable.value;
     const recorded = await findOwnFilesBuild(tx, { owner, skillId });
     if (recorded !== null) {
       return await repeatOwnFilesBuild(tx, { ...options, recorded });
@@ -412,6 +413,7 @@ export const createSkillBuild = async (
       mode: build.mode,
       ...(await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })),
       ...givenChanges(build.changes),
+      checkBasis,
       ...checkDate(build.changes),
     })
     .onConflictDoNothing()
@@ -533,6 +535,7 @@ const RELOCATION_PROBLEM_MESSAGE = {
 } as const satisfies Record<SkillBuildRelocationProblem, string>;
 
 type SkillBuildWrite = SkillBuildReader & {
+  keepsEarlierChecks?: boolean;
   changes: SkillBuildChanges;
   recordAuditEvent: AuditRecorder;
   /** Applied to the stored proposal and its checks together. */
@@ -603,13 +606,15 @@ const rememberCheck = async (
   }: { editor: SkillBuildOwner; event: Parameters<AuditRecorder>[1] },
   recordAuditEvent: AuditRecorder,
 ) => {
-  if (build.skillId !== null && build.checkedAt !== null) {
+  if (build.skillId !== null) {
+    const cleared = build.checkedAt === null;
     await tx
       .update(agentSkills)
       .set({
         updatedBy: editor.userId,
         citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
-        citationsCheckedHash: sql`${agentSkills.contentHash}`,
+        citationsCheckedHash: cleared ? null : build.checkBasis,
+        citationsCheckedBuildId: cleared ? null : build.id,
       })
       .from(skillBuilds)
       .where(
@@ -617,7 +622,9 @@ const rememberCheck = async (
           eq(skillBuilds.id, build.id),
           eq(agentSkills.id, build.skillId),
           eq(agentSkills.organizationId, editor.organizationId),
-          sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
+          cleared
+            ? eq(agentSkills.citationsCheckedBuildId, build.id)
+            : sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
         ),
       );
   }
@@ -629,6 +636,7 @@ export const writeLockedSkillBuild = async (
   tx: Transaction,
   {
     changes,
+    keepsEarlierChecks = false,
     locked,
     owner,
     recordAuditEvent,
@@ -667,7 +675,7 @@ export const writeLockedSkillBuild = async (
     .set({
       ...changes,
       ...relocated,
-      ...checkDate(changes),
+      ...(keepsEarlierChecks ? {} : checkDate(changes)),
       ...(sources === null ? {} : { sources: sources.value }),
       ...(threadId === undefined ? {} : { threadId }),
       updatedAt: nextUpdatedAt,
@@ -684,7 +692,7 @@ export const writeLockedSkillBuild = async (
       skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
   } satisfies Parameters<AuditRecorder>[1];
-  if (changes.checks === undefined) {
+  if (changes.checks === undefined || keepsEarlierChecks) {
     await recordAuditEvent(tx, event);
   } else {
     await rememberCheck(
@@ -710,6 +718,7 @@ const SKILL_LINK_SINK = failureSink({
  * The write base stays: neither the page nor the chat writes this field.
  */
 export const linkSavedSkillToBuild = async ({
+  copyVersion,
   interfaceLanguage,
   owner,
   recordAuditEvent,
@@ -721,6 +730,7 @@ export const linkSavedSkillToBuild = async ({
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
+  copyVersion?: string;
   skillId: SafeId<"agentSkill">;
   threadId: SafeId<"chatThread">;
 }): Promise<void> => {
@@ -728,10 +738,24 @@ export const linkSavedSkillToBuild = async ({
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
       return Result.err(chatNotFound());
     }
+    // A concurrent save must not attach old checks to the newer text.
+    const folder = await readSkillFolder(tx, {
+      skillId,
+      organizationId: owner.organizationId,
+      state: "draft",
+    });
+    if (Result.isError(folder)) {
+      return Result.err(folder.error);
+    }
+    const checkBasis =
+      folder.value.copyVersion === copyVersion
+        ? folder.value.skill.contentHash
+        : null;
     const [build] = await tx
       .insert(skillBuilds)
       .values({
         ...owner,
+        checkBasis,
         threadId,
         skillId,
         mode: "stella",
@@ -739,7 +763,7 @@ export const linkSavedSkillToBuild = async ({
       })
       .onConflictDoUpdate({
         target: skillBuilds.threadId,
-        set: { skillId },
+        set: { skillId, checkBasis },
         setWhere: sql`${ownedBy(owner)} AND ${skillBuilds.skillId} IS NULL`,
       })
       .returning();

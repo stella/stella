@@ -285,6 +285,7 @@ const UNPROJECTED_SKILL_BUILD_COLUMNS = [
   // `updatedAt` is what a change is based on; the start date decides nothing.
   "createdAt",
   // The skill page dates the result. The tool works from the checks themselves.
+  "checkBasis",
   "checkedAt",
 ] as const satisfies readonly (keyof SkillBuildRow)[];
 
@@ -407,6 +408,10 @@ export const createSkillBuildTool = ({
               readWithdrawnCopies,
               interfaceLanguage,
               changes: changes.value,
+              // A new check for one file cannot renew the other files.
+              keepsEarlierChecks: stored.checks.some(
+                ({ path }) => !input.checks?.some((file) => file.path === path),
+              ),
               expectedUpdatedAt: input.basedOn,
               id: stored.id,
               owner,

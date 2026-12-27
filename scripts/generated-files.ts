@@ -101,6 +101,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
@@ -757,6 +758,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
@@ -894,6 +896,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",

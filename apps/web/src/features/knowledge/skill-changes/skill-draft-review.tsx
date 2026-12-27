@@ -19,8 +19,10 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { ChangedToArrow } from "@/components/changed-to-arrow";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
+import { fitsInlineComparison } from "@/components/skill-changes/compare-file-client";
 import { compareLines } from "@/components/skill-changes/compare-file.logic";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
+import { isLargeFile } from "@/components/skill-changes/skill-changes.logic";
 import { SkillFileChangeBadge } from "@/components/skill-publishing/skill-change-row";
 import {
   SKILL_FIELD_LABEL,
@@ -113,7 +115,17 @@ export const SkillDraftReview = ({
             "skill-review.take-published",
           )
       : undefined;
-  const [byLine, setByLine] = useState(false);
+  const [requestedByLine, setByLine] = useState(false);
+  // Long rewrites go straight to the virtualized comparison, which already
+  // handles background work and asks before opening very large files.
+  const byLine =
+    requestedByLine ||
+    files.some(
+      (file) =>
+        file.key === SKILL_FILE_NAME &&
+        file.content.type === "text" &&
+        (!fitsInlineComparison(file.content.chars) || isLargeFile(file)),
+    );
   return (
     <>
       <SkillReviewHeader name={review.name} origin={origin} skillId={skillId}>

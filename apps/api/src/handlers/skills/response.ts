@@ -159,6 +159,7 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   // A read answers with the opaque `copyVersion` this count is part of.
   "copyWrites",
   // Only the citation summary reads these. A prior hash stays private.
+  "citationsCheckedBuildId",
   "citationsCheckedAt",
   "citationsCheckedHash",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];

@@ -301,6 +301,7 @@ type EditedSkillOverviewProps = Omit<
 > & {
   editedBody: string;
   canEditContent: boolean;
+  canEditIcon: boolean;
   /** Whether the draft differs from what is published. */
   changed: boolean;
   filled: boolean;
@@ -313,6 +314,7 @@ type EditedSkillOverviewProps = Omit<
 const EditedSkillOverview = ({
   editedBody,
   canEditContent,
+  canEditIcon,
   changed,
   filled,
   onChangeIcon,
@@ -336,7 +338,7 @@ const EditedSkillOverview = ({
       enabled={skill.enabled}
       icon={icon}
       name={name}
-      onChangeIcon={canEditContent ? onChangeIcon : null}
+      onChangeIcon={canEditIcon ? onChangeIcon : null}
       onUse={() => onUse(skill)}
       published={publication === "published"}
       scope={scope}
@@ -1706,6 +1708,7 @@ export function SkillEditor({
           boundClientId={detail.data.boundClientId}
           boundWorkspaceId={detail.data.boundWorkspaceId}
           canEditContent={canEditContent}
+          canEditIcon={access !== "none"}
           command={command}
           commandError={commandError}
           enabled={enabled}
@@ -1749,6 +1752,7 @@ export function SkillEditor({
         >
           <EditedSkillOverview
             canEditContent={canEditContent}
+            canEditIcon={access !== "none"}
             canViewRecord={canViewMonitor}
             changed={changes !== null}
             editedBody={bodyContent}

@@ -446,13 +446,13 @@ describe("what a skill's readers learn", () => {
       .from(agentSkills)
       .where(eq(agentSkills.id, skillId));
     const build = await start(createSafeId<"chatThread">(), editor);
-    await storeChecks(build.id, { skillId });
+    await storeChecks(build.id, { skillId, checkBasis: skill?.hash ?? null });
     const updated = (
       await scopedQuery(
         [],
         ids.orgA,
-        (tx) =>
-          writeBuild(testTransaction(tx), {
+        async (tx) =>
+          await writeBuild(testTransaction(tx), {
             changes: { checks: [check("checked")] },
             id: build.id,
             owner: editor,
@@ -465,8 +465,11 @@ describe("what a skill's readers learn", () => {
     ).unwrap();
     const readCheck = async () => succeeded(await citationState(skillId)).check;
     const before = await readCheck();
-    expect(before?.currentContentHash).toBe(skill?.hash);
-    expect(before?.checkedAt).toEqual(expect.any(String));
+    if (!before) {
+      return panic("Expected a dated citation check");
+    }
+    expect(before.currentContentHash).toBe(skill?.hash);
+    expect(before.checkedAt).toEqual(expect.any(String));
     succeeded(
       await patch(
         { id: build.id, updatedAt: updated.updatedAt.toISOString() },
@@ -480,7 +483,7 @@ describe("what a skill's readers learn", () => {
       .set({ contentHash: "e".repeat(64) })
       .where(eq(agentSkills.id, skillId));
     expect(await readCheck()).toEqual({
-      checkedAt: before?.checkedAt,
+      checkedAt: before.checkedAt,
       currentContentHash: null,
     });
   });

@@ -104,6 +104,9 @@ export const agentSkills = p.pgTable(
     // draft's count it names the copy a client read (`copy-version.ts`).
     copyWrites: p.integer("copy_writes").notNull().default(1),
     // A check follows one copy, independently of edits to settings.
+    citationsCheckedBuildId: safeUuid<"skillBuild">(
+      "citations_checked_build_id",
+    ),
     citationsCheckedAt: timestamptz("citations_checked_at"),
     citationsCheckedHash: p.varchar("citations_checked_hash", { length: 64 }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),

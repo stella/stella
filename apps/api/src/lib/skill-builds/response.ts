@@ -12,6 +12,7 @@ const UNPROJECTED_SKILL_BUILD_COLUMNS = [
   "organizationId",
   "userId",
   // Carried to the skill when a checked build is first saved.
+  "checkBasis",
   "checkedAt",
 ] as const satisfies readonly (keyof SkillBuildRow)[];
 

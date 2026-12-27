@@ -9,11 +9,13 @@ describe("getToolDetailPayload", () => {
     const payload = getToolDetailPayload(
       skillEntry({
         chatSkillId: "skill-team",
+        skillIcon: "lease",
         installedSkillId: null,
       }),
       "org-1",
     );
 
+    expect(payload.iconHint.skillIcon).toBe("lease");
     expect(payload.activeSkill).toEqual({
       skillDisplayName: "Review Skill",
       skillId: "skill-team",

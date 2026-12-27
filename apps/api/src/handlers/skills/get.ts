@@ -63,6 +63,7 @@ const UNANSWERED_AGENT_SKILL_COLUMNS = [
   // The opaque `copyVersion` carries this count.
   "copyWrites",
   // Only the citation summary reads these. A prior hash stays private.
+  "citationsCheckedBuildId",
   "citationsCheckedAt",
   "citationsCheckedHash",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];

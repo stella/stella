@@ -25,6 +25,7 @@ type SkillSettingsPanelProps = {
   boundClientId: string | null;
   boundWorkspaceId: string | null;
   canEditContent: boolean;
+  canEditIcon: boolean;
   command: string;
   commandError: string | null;
   enabled: boolean;
@@ -51,6 +52,7 @@ export const SkillSettingsPanel = ({
   boundClientId,
   boundWorkspaceId,
   canEditContent,
+  canEditIcon,
   command,
   commandError,
   enabled,
@@ -96,7 +98,7 @@ export const SkillSettingsPanel = ({
             <div className="w-full sm:w-72">{name}</div>
           </SettingsRow>
           <SettingsRow title={tSettings("icon")}>
-            {canEditContent ? (
+            {canEditIcon ? (
               <SkillIconPicker
                 icon={icon}
                 onPick={onChangeIcon}
