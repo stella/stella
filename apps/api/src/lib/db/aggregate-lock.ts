@@ -5625,6 +5625,9 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   tx,
 }: LockChatThreadsOptions): Promise<void> => {
   const ids = [...new Set(threadIds)];
+  if (ids.length === 0) {
+    return;
+  }
   for (const threadId of ids) {
     assertChatRowBeforeMatterRows(tx, threadId);
   }
@@ -5663,6 +5666,9 @@ export const lockChatThreadsNoWaitOnTx = async ({
     .from(chatThreads)
     .where(inArray(chatThreads.id, threadIds))
     .for("update", { noWait: true });
+  if (locked.length === 0) {
+    return;
+  }
   await tx
     .select({ id: chatSubagentRuns.id })
     .from(chatSubagentRuns)
