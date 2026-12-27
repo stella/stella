@@ -26,6 +26,7 @@ type Selection =
 type Menu = {
   skills: readonly OutlookAISkill[];
   unavailable: readonly { skillId: string }[];
+  unavailableHere: readonly { skillId: string }[];
 };
 
 /** A link supplies no skill name, instructions, or permission to run it. */
@@ -49,7 +50,7 @@ export const resolveChatLink = async (
   );
   if (
     !entry ||
-    menu.value.unavailable.some(
+    [...menu.value.unavailable, ...menu.value.unavailableHere].some(
       ({ skillId }) => skillId === (entry.installedId ?? entry.slug),
     )
   ) {

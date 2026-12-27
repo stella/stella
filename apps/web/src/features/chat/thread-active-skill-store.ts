@@ -99,20 +99,40 @@ export const useThreadActiveSkillStore = create<ThreadActiveSkillStore>()(
 
 followStorageOwner(useThreadActiveSkillStore);
 
+const selectionKey = (threadKey: string, organizationId: string) =>
+  `${organizationId}:${threadKey}`;
+
 export const setThreadActiveSkill = (
   threadRef: ChatThreadRef,
   skill: ActiveSkillChatContext,
+  organizationId?: string,
 ): void => {
+  const threadKey = getChatThreadKey(threadRef);
   useThreadActiveSkillStore
     .getState()
-    .setSkill(getChatThreadKey(threadRef), skill);
+    .setSkill(
+      organizationId === undefined
+        ? threadKey
+        : selectionKey(threadKey, organizationId),
+      skill,
+    );
 };
+
+/** Linked selections belong to the organization that authorized them. */
+export const readThreadActiveSkill = (
+  skills: PersistedThreadActiveSkillState["skills"],
+  threadKey: string,
+  organizationId: string,
+) => skills[selectionKey(threadKey, organizationId)] ?? skills[threadKey];
 
 export const useThreadActiveSkill = (
   threadRef: ChatThreadRef,
+  organizationId: string,
 ): ActiveSkillChatContext | undefined => {
   const threadKey = getChatThreadKey(threadRef);
-  return useThreadActiveSkillStore((state) => state.skills[threadKey]);
+  return useThreadActiveSkillStore((state) =>
+    readThreadActiveSkill(state.skills, threadKey, organizationId),
+  );
 };
 
 /** A persisted thread always wins over a cached draft selection. */

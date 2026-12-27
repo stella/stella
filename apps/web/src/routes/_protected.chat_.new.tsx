@@ -14,6 +14,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { chatUnavailableSkillsOptions } from "@/lib/knowledge/queries";
 import { pageTitle } from "@/lib/page-title";
+import { toSafeId } from "@/lib/safe-id";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 
@@ -33,20 +34,34 @@ export const Route = createFileRoute("/_protected/chat_/new")({
       if (deps.skill === undefined && deps.matter === undefined) {
         return null;
       }
-      return await resolveChatLink(deps, async (workspaceId) => {
-        const { user, queryClient } = context;
+      const { user, queryClient } = context;
+      const selection = await resolveChatLink(deps, async (workspaceId) => {
+        const matter =
+          workspaceId === null
+            ? {}
+            : { workspaceId: toSafeId<"workspace">(workspaceId) };
         const { skills } = unwrapApiResponse(
           await api.ai["email-skills"].get({
-            query: workspaceId === null ? {} : { workspaceId },
+            query: { ...matter, purpose: "chat" },
             fetch: { signal: abortController.signal },
           }),
         );
-        const { unavailable } = await queryClient.query({
-          ...chatUnavailableSkillsOptions(user.activeOrganizationId, user.id),
+        const { unavailable, unavailableHere } = await queryClient.query({
+          ...chatUnavailableSkillsOptions(user.activeOrganizationId, user.id, {
+            ...matter,
+            anonymized: false,
+            browserExtension: false,
+            webSearch: false,
+          }),
           staleTime: 0,
         });
-        return { skills, unavailable };
+        return { skills, unavailable, unavailableHere };
       });
+      return {
+        selection,
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      };
     },
   },
   head: () => ({
@@ -64,7 +79,14 @@ export const Route = createFileRoute("/_protected/chat_/new")({
 // (ssr: false, null pendingComponent) shows nothing, leaving cold
 // direct loads of /chat/new on a blank page.
 function NewChatNavigator() {
-  const selection = Route.useLoaderData();
+  const link = Route.useLoaderData();
+  const user = Route.useRouteContext({ select: (ctx) => ctx.user });
+  const selection =
+    link === null ||
+    (link.organizationId === user.activeOrganizationId &&
+      link.userId === user.id)
+      ? link?.selection
+      : { type: "unavailable" as const };
   const t = useTranslations("knowledge.agentSkills.create");
   const navigate = useNavigate();
   const didRedirectRef = useRef(false);
@@ -84,6 +106,7 @@ function NewChatNavigator() {
           ? { scope: "global", threadId }
           : { scope: "workspace", threadId, workspaceId },
         selection.activeSkill,
+        user.activeOrganizationId,
       );
     } else if (selection?.type === "unavailable") {
       notifyUserProblem("expected", t("linkedChatUnavailable"));

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import { chatThreadOptions } from "@/features/chat/queries";
 import {
+  readThreadActiveSkill,
   resolveThreadActiveSkill,
   setThreadActiveSkill,
   useThreadActiveSkillStore,
@@ -31,6 +32,15 @@ beforeEach(() => {
 });
 
 describe("thread active skill store", () => {
+  test("a linked draft cannot restore its skill in another organization", () => {
+    const thread = globalThread("linked");
+    setThreadActiveSkill(thread, SKILL, "first");
+    const { skills } = mergeStored(useThreadActiveSkillStore.getState());
+    const key = getChatThreadKey(thread);
+    expect(readThreadActiveSkill(skills, key, "first")).toEqual(SKILL);
+    expect(readThreadActiveSkill(skills, key, "other")).toBeUndefined();
+  });
+
   test("keeps a valid stored skill and drops corrupt entries", () => {
     const { skills } = mergeStored({
       skills: {

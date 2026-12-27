@@ -117,6 +117,19 @@ describe("the skills the add-in lists", () => {
     expect((await listed(ids.wsA1))?.has("of-the-matter")).toBe(true);
   });
 
+  test("archived matters allow email reads but cannot start a chat", async () => {
+    const read = async (purpose?: "chat") => {
+      const result = await listEmailSkills.handler({
+        ...context(),
+        getWorkspaceAccess: async (id) => ({ id, status: "archived" }),
+        query: { workspaceId: ids.wsA1, ...(purpose ? { purpose } : {}) },
+      });
+      return "skills" in result;
+    };
+    expect(await read()).toBe(true);
+    expect(await read("chat")).toBe(false);
+  });
+
   test("do not open for a matter the person cannot open", async () => {
     expect(await listed(ids.wsB1)).toBeNull();
     expect(await listed(toSafeId<"workspace">(Bun.randomUUIDv7()))).toBeNull();

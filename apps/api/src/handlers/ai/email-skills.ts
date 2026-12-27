@@ -42,6 +42,7 @@ const config = {
   /** The matter the pane shows: skills bound to it or its client join in. */
   query: v.object({
     workspaceId: v.optional(resourceIdSchema("workspace")),
+    purpose: v.optional(v.literal("chat")),
   }),
   aggregateMutation: {
     type: "independent",
@@ -150,7 +151,11 @@ const toEmailSkill = (
 const listEmailSkills = createSafeRootHandler(
   config,
   async function* ({ getWorkspaceAccess, query, safeDb, session, user }) {
-    const workspaceId = yield* resolveEmailWorkspace(query, getWorkspaceAccess);
+    const workspaceId = yield* resolveEmailWorkspace(
+      query,
+      getWorkspaceAccess,
+      query.purpose,
+    );
     const bindingScope = yield* Result.await(
       resolveSkillBindingScope({
         homeWorkspaceId: workspaceId,
