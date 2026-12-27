@@ -368,6 +368,7 @@ export const ExpenseForm = ({
                   labelledBy={`${fieldId}-date-label`}
                   onChange={(value) => field.handleChange(value ?? "")}
                   value={field.state.value}
+                  variant="field"
                 />
               )}
             </form.Field>

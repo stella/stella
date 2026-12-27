@@ -248,6 +248,7 @@ const ClientInvoiceSelection = ({
                 setPeriodStart(day);
               }
             }}
+            variant="field"
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -265,6 +266,7 @@ const ClientInvoiceSelection = ({
                 setPeriodEnd(day);
               }
             }}
+            variant="field"
           />
         </div>
         {currency !== undefined && currencies.length > 1 && (

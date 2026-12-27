@@ -1449,6 +1449,7 @@ const CreateRateEntryForm = ({
                     labelledBy={`${datesId}-from`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value ?? today}
+                    variant="field"
                   />
                 )}
               </form.Field>
@@ -1465,6 +1466,7 @@ const CreateRateEntryForm = ({
                     labelledBy={`${datesId}-to`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
+                    variant="field"
                   />
                 )}
               </form.Field>

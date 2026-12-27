@@ -725,6 +725,7 @@ const TaskDetailPanelContent = ({
                   ? task.dueDate
                   : chosen.workingTargetDate
               }
+              variant="field"
             />
           </MetadataRow>
 
@@ -779,6 +780,7 @@ const TaskDetailPanelContent = ({
                       ? workflow.hardDeadlineDate
                       : chosen.hardDeadline.hardDeadlineDate
                   }
+                  variant="field"
                 />
               </MetadataRow>
 

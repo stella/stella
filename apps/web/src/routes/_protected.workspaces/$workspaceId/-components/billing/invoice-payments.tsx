@@ -565,6 +565,7 @@ const RecordPaymentForm = ({
                       }
                     }}
                     value={field.state.value ?? sentDay ?? today}
+                    variant="field"
                   />
                 </Field>
               )}

@@ -1553,6 +1553,7 @@ const DetailsStep = ({
                   onInvoiceDate(value ?? prefill.invoiceDate)
                 }
                 value={invoiceDate}
+                variant="field"
               />
             </div>
             <div className="flex flex-col gap-1.5">
