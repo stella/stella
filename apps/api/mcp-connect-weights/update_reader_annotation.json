@@ -2,8 +2,8 @@
   "name": "update_reader_annotation",
   "nameChars": 24,
   "descriptionChars": 116,
-  "inputSchemaChars": 1645,
-  "totalChars": 1785,
-  "estimatedTokens": 733,
-  "modelVisibleTokens": 733
+  "inputSchemaChars": 1624,
+  "totalChars": 1764,
+  "estimatedTokens": 724,
+  "modelVisibleTokens": 724
 }

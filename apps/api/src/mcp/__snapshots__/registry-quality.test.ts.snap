@@ -5827,7 +5827,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
         },
         "task_id": {
@@ -5838,7 +5837,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Required on creation."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -7193,7 +7192,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "Copy updatedAt from list_reader_annotations."
         },
         "annotation_id": {
@@ -14955,7 +14953,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
         },
         "task_id": {
@@ -14966,7 +14963,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Required on creation."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -16234,7 +16231,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "Copy updatedAt from list_reader_annotations."
         },
         "annotation_id": {

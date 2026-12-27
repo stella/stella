@@ -946,9 +946,7 @@
       "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
       "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "list_audit_log.date_to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-      "save_task.expected_updated_at": "the task update timestamp from the last read, an ISO date-time compared exactly on edit",
-      "update_reader_annotation.expected_updated_at": "the annotation update timestamp from the last read, an ISO date-time compared exactly on edit"
+      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date"
     },
     "outputIdNames": {
       "advanceInvoiceId": "the advance invoice a deduction draws on",

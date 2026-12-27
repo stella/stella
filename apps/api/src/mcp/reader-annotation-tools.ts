@@ -702,7 +702,7 @@ const updateArgsSchema = nullAsAbsent(
   v.strictObject({
     expected_updated_at: v.optional(
       v.pipe(
-        expectedUpdatedAtSchema,
+        v.string(),
         v.description("Copy updatedAt from list_reader_annotations."),
       ),
     ),
@@ -749,7 +749,7 @@ const handleUpdateTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
   const expectedUpdatedAt = parsed.output.expected_updated_at;
-  if (expectedUpdatedAt === undefined) {
+  if (!v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
     return structuredErrorResult({
       code: "validation_error",
       message: "Pass expected_updated_at from the version you read.",
@@ -757,7 +757,8 @@ const handleUpdateTool: TypedMcpToolHandler<
       issues: [
         {
           path: "expected_updated_at",
-          message: "Missing expected_updated_at",
+          message:
+            "Copy the original updatedAt timestamp into expected_updated_at.",
           reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         },
       ],

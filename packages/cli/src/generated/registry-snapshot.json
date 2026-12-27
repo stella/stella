@@ -12564,7 +12564,6 @@
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
         },
         "task_id": {
@@ -12575,7 +12574,7 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Required on creation."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -14529,7 +14528,6 @@
       "properties": {
         "expected_updated_at": {
           "type": "string",
-          "format": "date-time",
           "description": "Copy updatedAt from list_reader_annotations."
         },
         "annotation_id": {

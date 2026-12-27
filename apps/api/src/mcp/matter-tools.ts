@@ -1925,7 +1925,7 @@ const saveTaskArgsSchema = nullAsAbsent(
     v.strictObject({
       expected_updated_at: v.optional(
         v.pipe(
-          expectedUpdatedAtSchema,
+          v.string(),
           v.description(
             "When changing task fields copy detail.updatedAt from a full list_tasks read.",
           ),
@@ -1934,7 +1934,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
-      matter_id: v.optional(uuidInputSchema("Required on creation.")),
+      matter_id: v.optional(uuidInputSchema("Matter ID required on creation.")),
       name: v.optional(
         v.pipe(
           taskNameSchema,
@@ -2459,7 +2459,8 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
-  if (hasTaskUpdate && input.expected_updated_at === undefined) {
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (hasTaskUpdate && !v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
     return errorResult(
       "Read the task with list_tasks first and pass detail.updatedAt as expected_updated_at.",
     );
@@ -2473,9 +2474,7 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         recordAuditEvent,
         body: {
           taskId,
-          ...(input.expected_updated_at === undefined
-            ? {}
-            : { expectedUpdatedAt: input.expected_updated_at }),
+          ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
