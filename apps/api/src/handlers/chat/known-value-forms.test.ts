@@ -20,7 +20,12 @@ import {
   prepareTextForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import { readTextOf } from "@/api/lib/anonymization/same-value";
+import {
+  readTextOf,
+  spelledRangesIn,
+  valueKey,
+  valueSpellingsOf,
+} from "@/api/lib/anonymization/same-value";
 import type { TextRange } from "@/api/lib/anonymization/same-value";
 import { toSafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
@@ -795,8 +800,8 @@ const corpusOf = (prefix: string): string[] =>
       }),
   );
 
-/** The people the detector alone finds in `text`, and the text it leaves. */
-const detectedIn = async (text: string) => {
+/** What the detector alone finds in `text`, and the text it leaves. */
+const detect = async (text: string) => {
   const boundary = createBoundary();
   const { fields, redactionMap } = Result.unwrap(
     await anonymizeTextFields({
@@ -816,28 +821,61 @@ const detectedIn = async (text: string) => {
     people: [...redactionMap].flatMap(([placeholder, original]) =>
       placeholder.startsWith("[PERSON_") ? [original] : [],
     ),
+    values: [...redactionMap.values()].filter((value) =>
+      /[\p{L}\p{N}]/u.test(value),
+    ),
   };
 };
 
-type Search = (text: string, people: readonly string[]) => TextRange[];
+const detections = new Map<string, ReturnType<typeof detect>>();
 
-const searchForms: Search = (text, people) =>
-  namePlacesIn(readTextOf(text), knownNamesOf(people));
+/** `detect`, once for each text. */
+const detectedIn = async (text: string): ReturnType<typeof detect> => {
+  const known = detections.get(text);
+  if (known !== undefined) {
+    return await known;
+  }
+  const detection = detect(text);
+  detections.set(text, detection);
+  return await detection;
+};
+
+type Search = {
+  /** What the detector found that the search starts from. */
+  from: "people" | "values";
+  rangesIn: (text: string, found: readonly string[]) => TextRange[];
+};
+
+const FORMS: Search = {
+  from: "people",
+  rangesIn: (text, people) =>
+    namePlacesIn(readTextOf(text), knownNamesOf(people)),
+};
+
+const SPELLINGS: Search = {
+  from: "values",
+  rangesIn: (text, values) => {
+    const spellings = valueSpellingsOf(values);
+    return spellings === undefined
+      ? []
+      : spelledRangesIn(readTextOf(text), spellings);
+  },
+};
 
 const wordsIn = (text: string): string[] => text.match(/\p{L}+/gu) ?? [];
 
 /** The words `search` takes in `texts` that the detector left, and how many
- *  people the detector found. */
+ *  values it started from. */
 const addedWords = async (texts: readonly string[], search: Search) => {
   const added: string[] = [];
   let detected = 0;
   for (const text of texts) {
     // await-in-loop: each text is a thread of its own.
-    const { left, people } = await detectedIn(text);
-    const written = new Set(people);
-    detected += people.length;
+    const { left, [search.from]: found } = await detectedIn(text);
+    const written = new Set(found);
+    detected += found.length;
     for (const segment of left) {
-      for (const { end, start } of search(segment, people)) {
+      for (const { end, start } of search.rangesIn(segment, found)) {
         const place = segment.slice(start, end);
         if (!written.has(place)) {
           added.push(...wordsIn(place));
@@ -884,7 +922,7 @@ describe("the forms of the names in a publisher's text", () => {
   for (const language of NAME_FORM_LANGUAGES) {
     const { all, ordinary, people, prefix } = ADDED_WORD_CEILINGS[language];
     test(`${language}: take few words the detector leaves`, async () => {
-      const measured = await measure(corpusOf(prefix), searchForms);
+      const measured = await measure(corpusOf(prefix), FORMS);
 
       expect(measured.words).toBeGreaterThan(15_000);
       expect(measured.detected).toBeGreaterThan(people);
@@ -893,13 +931,58 @@ describe("the forms of the names in a publisher's text", () => {
     });
 
     test(`${language}: are counted where a search takes too many`, async () => {
-      const measured = await measure(corpusOf(prefix), (text) =>
-        [...text.matchAll(/\p{Lu}\p{L}+/gu)].map(({ 0: word, index }) => ({
-          end: index + word.length,
-          start: index,
-        })),
-      );
+      const measured = await measure(corpusOf(prefix), {
+        from: "people",
+        rangesIn: (text) =>
+          [...text.matchAll(/\p{Lu}\p{L}+/gu)].map(({ 0: word, index }) => ({
+            end: index + word.length,
+            start: index,
+          })),
+      });
 
+      expect(measured.all).toBeGreaterThan(all);
+      expect(measured.ordinary).toBeGreaterThan(ordinary);
+    });
+  }
+});
+
+/** The same for the values of every kind, found in another spelling. `values`
+ *  is the least the detector finds in the texts. */
+const SPELLED_WORD_CEILINGS = {
+  cs: { all: 0.1, ordinary: 0.05, values: 2000 },
+  sk: { all: 1.3, ordinary: 1, values: 850 },
+  pl: { all: 0.25, ordinary: 0.2, values: 2200 },
+  de: { all: 0.1, ordinary: 0.1, values: 850 },
+} as const satisfies Record<
+  NameFormLanguage,
+  { all: number; ordinary: number; values: number }
+>;
+
+describe("the spellings of the values in a publisher's text", () => {
+  for (const language of NAME_FORM_LANGUAGES) {
+    const { all, ordinary, values } = SPELLED_WORD_CEILINGS[language];
+    const { prefix } = ADDED_WORD_CEILINGS[language];
+    test(`${language}: take few words the detector leaves`, async () => {
+      const measured = await measure(corpusOf(prefix), SPELLINGS);
+
+      expect(measured.detected).toBeGreaterThan(values);
+      expect(measured.all).toBeLessThan(all);
+      expect(measured.ordinary).toBeLessThan(ordinary);
+    });
+
+    test(`${language}: are counted where small letters start any value`, async () => {
+      const measured = await measure(corpusOf(prefix), {
+        from: "values",
+        rangesIn: (text, found) => {
+          const spellings = valueSpellingsOf(found);
+          return spellings === undefined
+            ? []
+            : spelledRangesIn(readTextOf(text), {
+                ...spellings,
+                startingSmall: new Set(found.map(valueKey)),
+              });
+        },
+      });
       expect(measured.all).toBeGreaterThan(all);
       expect(measured.ordinary).toBeGreaterThan(ordinary);
     });
