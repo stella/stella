@@ -440,6 +440,41 @@ describe("clause body publication", () => {
       expect(save.result.current.body).toEqual(B);
     },
   );
+  test("Keep checks the pinned revision even when both writers chose the same words", async () => {
+    const save = mountSave({ readHead: async () => C });
+    await save.change(B);
+    act(() => save.rerender({ initialBody: B }));
+    act(() => save.rerender({ initialBody: C }));
+    const { outcome } = await save.start(async () =>
+      save.result.current.keepMine(),
+    );
+    expect(save.requests).toHaveLength(1);
+    expect(save.requests[0]?.write).toEqual({
+      body: B,
+      expectedBody: B,
+      expectedUpdatedAt: updatedAt,
+    });
+    await save.settle(0, outcome, CONFLICT);
+    expect(await outcome).toBe(false);
+    expect(save.result.current.body).toEqual(B);
+    expect(save.result.current.conflict).toEqual({
+      status: "choice",
+      head: revision(C),
+    });
+    await save.tick();
+    expect(save.requests).toHaveLength(1);
+  });
+  test("Use the saved text adopts the latest delivery during a choice", async () => {
+    const save = mountSave();
+    await save.change(B);
+    act(() => save.rerender({ initialBody: REMOTE }));
+    act(() => save.rerender({ initialBody: C }));
+    act(() => save.result.current.takeTheirs());
+    expect(save.result.current.body).toEqual(C);
+    expect(save.result.current.dirty).toBe(false);
+    await save.tick();
+    expect(save.requests).toHaveLength(0);
+  });
   test("409 refetches the head and offers a recoverable choice", async () => {
     const read = Promise.withResolvers<ClauseParagraph[]>();
     const reading = Promise.withResolvers<undefined>();

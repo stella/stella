@@ -38,7 +38,8 @@ export type ClauseBodyWrite = {
 };
 
 type BodyConflict =
-  { status: "none" } | { status: "choice"; head: ClauseRevision };
+  | { status: "none" }
+  | { status: "choice"; head: ClauseRevision; latest?: ClauseRevision };
 type ClauseBodySaveOptions = {
   initialHead: ClauseRevision;
   version: ClauseVersion;
@@ -213,11 +214,14 @@ const useClauseBodyTransport = ({
     reconcile(head);
   });
   const write = useLatestCallback(
-    async (next: ClauseParagraph[], snapshotVersion?: boolean) => {
+    async (
+      next: ClauseParagraph[],
+      snapshotVersion = false,
+      base = getPersisted(),
+    ) => {
       if (hasConflict()) {
         return false;
       }
-      const base = getPersisted();
       const result = await Result.tryPromise(async () =>
         mutation.mutateAsync({
           body: next,
@@ -260,6 +264,7 @@ const useClauseReconciliation = (
   ) => {
     // Keep a pending choice bound to the revision that raised it.
     if (conflictRef.current.status === "choice") {
+      update({ ...conflictRef.current, latest: head });
       return;
     }
     const base = version.read();
@@ -443,16 +448,19 @@ export const useClauseBodySave = ({
     if (conflictRef.current.status !== "choice") {
       return true;
     }
-    version.acknowledge(conflictRef.current.head);
+    const pinned = conflictRef.current.head;
+    debouncedSave.cancel();
     clearConflict();
-    return flush();
+    // Even identical text must check that this is still the chosen revision.
+    const captured = live.current.body;
+    return enqueue(async () => write(captured, false, pinned));
   };
   const takeTheirs = () => {
     if (conflictRef.current.status !== "choice") {
       return;
     }
     debouncedSave.cancel();
-    adopt(conflictRef.current.head, true);
+    adopt(conflictRef.current.latest ?? conflictRef.current.head, true);
   };
   return {
     body,
