@@ -684,7 +684,51 @@ const ownTurn: FakeStep[] = [
   ...ownTurnStarts,
 ];
 
+const finalReply = agentMessage("m-final", "The lease expires in May.", {
+  phase: "final_answer",
+});
+const summaryOf = (...items: object[]): FakeStep => ({
+  notify: "turn/completed",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turn: { ...turn("completed"), itemsView: "summary", items },
+  },
+});
+
 export const FAKE_SCENARIOS = {
+  summary_no_answer: [
+    ...freshTurn(),
+    summaryOf(
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+      agentMessage("m-blank", "  "),
+      command("m-tool", "completed"),
+    ),
+  ],
+  summary_only: [...freshTurn(), summaryOf(finalReply)],
+  summary_repeated: [
+    ...freshTurn(),
+    item("completed", finalReply),
+    summaryOf(finalReply),
+  ],
+  summary_partial: [
+    ...freshTurn(),
+    textDelta(finalReply.id, "The lease"),
+    summaryOf(finalReply),
+  ],
+  summary_mixed: [
+    ...freshTurn(),
+    summaryOf(
+      finalReply,
+      agentMessage("m-alt", "Another message."),
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+    ),
+  ],
+  summary_unphased: [
+    ...freshTurn(),
+    summaryOf(agentMessage("m-legacy", finalReply.text)),
+  ],
   /**
    * A subagent still at work when the turn completes ends between turns;
    * then a turn that cannot have read its report, and one that has.
