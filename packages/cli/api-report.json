@@ -450,6 +450,7 @@
         "./capabilities/signals.dismissals.create.json",
         "./capabilities/signals.get.json",
         "./capabilities/signals.list.json",
+        "./capabilities/signals.reopenings.create.json",
         "./capabilities/signals.requests.create.json",
         "./capabilities/signals.snoozes.create.json",
         "./capabilities/skills.commands.list.json",
