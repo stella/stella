@@ -226,17 +226,22 @@ type ReplaceStoredStyleSetOptions = {
   enqueueCleanup?: typeof enqueueStyleSetPackageCleanup | undefined;
 };
 
-export const replaceStoredStyleSet = async ({
+type CheckReplaceableOptions = Pick<
+  ReplaceStoredStyleSetOptions,
+  "safeDb" | "organizationId" | "styleSetId" | "expectedUpdatedAt"
+> & { enqueueCleanup: typeof enqueueStyleSetPackageCleanup };
+
+/**
+ * Refuses a replacement before its package is stored; the locked read of the
+ * write decides.
+ */
+const checkReplaceable = async ({
   safeDb,
   organizationId,
   styleSetId,
-  replacementName,
-  file,
   expectedUpdatedAt,
-  editorId,
-  recordAuditEvent,
-  enqueueCleanup = enqueueStyleSetPackageCleanup,
-}: ReplaceStoredStyleSetOptions) =>
+  enqueueCleanup,
+}: CheckReplaceableOptions) =>
   await Result.gen(async function* () {
     const existing = yield* Result.await(
       safeDb(async (tx) => {
@@ -259,11 +264,14 @@ export const replaceStoredStyleSet = async ({
     );
     if (!existing) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Style set not found" }),
+        new HandlerError({
+          status: 404,
+          code: "style_set_not_found",
+          message: "Style set not found",
+        }),
       );
     }
 
-    // Refused before the package is stored; the locked read below decides.
     const outdated = assertUnchangedSince({
       storedUpdatedAt: existing.updatedAt,
       expectedUpdatedAt,
@@ -299,10 +307,35 @@ export const replaceStoredStyleSet = async ({
       return Result.err(
         new HandlerError({
           status: 409,
+          code: "style_set_cleanup_pending",
           message: "Previous style set cleanup is still pending",
         }),
       );
     }
+    return Result.ok();
+  });
+
+export const replaceStoredStyleSet = async ({
+  safeDb,
+  organizationId,
+  styleSetId,
+  replacementName,
+  file,
+  expectedUpdatedAt,
+  editorId,
+  recordAuditEvent,
+  enqueueCleanup = enqueueStyleSetPackageCleanup,
+}: ReplaceStoredStyleSetOptions) =>
+  await Result.gen(async function* () {
+    yield* Result.await(
+      checkReplaceable({
+        safeDb,
+        organizationId,
+        styleSetId,
+        expectedUpdatedAt,
+        enqueueCleanup,
+      }),
+    );
 
     const s3Key = buildStyleSetKey({ organizationId, styleSetId });
     yield* Result.await(claimPackageCleanup(s3Key, styleSetId, enqueueCleanup));
@@ -412,7 +445,11 @@ export const replaceStoredStyleSet = async ({
     }
     if (!replaced) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Style set not found" }),
+        new HandlerError({
+          status: 404,
+          code: "style_set_not_found",
+          message: "Style set not found",
+        }),
       );
     }
     if (replaced.type === "cleanup-pending") {

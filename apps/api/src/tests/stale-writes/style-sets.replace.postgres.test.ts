@@ -26,9 +26,10 @@ testRefusesStaleWrite(
     await withStoredStyleSet(
       databaseUrl,
       new Uint8Array(await packageOf("Original")),
-      async ({ id, context, read, open, finishCleanup }) => {
+      async ({ id, context, read, countWrites, open, finishCleanup }) => {
         await verify({
           read,
+          countWrites,
           open,
           write: async (text, expectedUpdatedAt) => {
             const answer = await replace.handler(

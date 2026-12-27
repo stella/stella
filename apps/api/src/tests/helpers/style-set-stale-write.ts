@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { styleSets } from "@/api/db/schema";
+import { auditLogs, styleSets } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -19,6 +19,7 @@ type StyleSetFixture = {
   id: SafeId<"styleSet">;
   context: EntityWorkflow["context"];
   read: () => Promise<{ name: string; s3Key: string; updatedAt: Date }>;
+  countWrites: () => Promise<number>;
   open: () => Promise<string>;
   /** Drops the claim on the previous package, as its cleanup worker does. */
   finishCleanup: () => Promise<void>;
@@ -70,6 +71,8 @@ export const withStoredStyleSet = async (
           id,
           context,
           read,
+          countWrites: async () =>
+            await db.$count(auditLogs, eq(auditLogs.resourceId, id)),
           open: async () => (await read()).updatedAt.toISOString(),
           finishCleanup: async () => {
             await db
