@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { reducesSkillAccess } from "@stll/api-contract/skill-access";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -105,9 +106,10 @@ const ShareContent = ({
     useQuery(organizationGroupsOptions({ organizationId, userId })),
   );
   const admin = view.type === "items" && view.items.canAdmin;
+  const reviewing = admin && (first || !changes.every(reducesSkillAccess));
   const preview = useQuery({
     ...sharingOptions(organizationId, userId, skillId),
-    enabled: admin,
+    enabled: reviewing,
   });
   const review = queryView(preview);
   const save = useSaveSkillAccess(skillId);
@@ -116,23 +118,25 @@ const ShareContent = ({
     paths: string[];
   }>();
   const id = toSafeId<"agentSkill">(skillId);
-  const reviewId = preview.data?.reviewId;
+  const reviewId = reviewing ? preview.data?.reviewId : null;
   const accepted =
     consent && consent.reviewId === reviewId ? consent.paths : [];
   const ready =
     admin &&
-    !preview.isFetching &&
-    [review, view, organization, groups].every(
+    (!reviewing || !preview.isFetching) &&
+    [view, organization, groups, ...(reviewing ? [review] : [])].every(
       (item) => item.type === "items" && item.refetchError === undefined,
     );
-  const needsReview = preview.data?.files.some(
-    (file) => file.status !== "clean" && !accepted.includes(file.path),
-  );
+  const needsReview =
+    reviewing &&
+    preview.data?.files.some(
+      (file) => file.status !== "clean" && !accepted.includes(file.path),
+    );
   const disabledReason = needsReview
     ? t("knowledge.agentSkills.share.failed")
     : t("knowledge.agentSkills.accessAdd");
   const confirm = () => {
-    if (!ready || !reviewId || needsReview || !changes.length) {
+    if (!ready || reviewId === undefined || needsReview || !changes.length) {
       return;
     }
     save.mutate(
@@ -145,7 +149,9 @@ const ShareContent = ({
         onError: (error) => {
           notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
           setConsent(undefined);
-          detached(preview.refetch(), "skill-share.review");
+          if (reviewing) {
+            detached(preview.refetch(), "skill-share.review");
+          }
           detached(access.refetch(), "skill-share.access");
         },
       },
@@ -162,8 +168,8 @@ const ShareContent = ({
         <SettledQueryViewFeedback view={view} />
         <SettledQueryViewFeedback view={organization} />
         <SettledQueryViewFeedback view={groups} />
-        {admin && <SettledQueryViewFeedback view={review} />}
-        {[view, organization, groups, ...(admin ? [review] : [])].some(
+        {reviewing && <SettledQueryViewFeedback view={review} />}
+        {[view, organization, groups, ...(reviewing ? [review] : [])].some(
           (item) => item.type === "pending",
         ) && <SkillAccessPending mode="skill" />}
         {view.type === "items" &&
@@ -263,7 +269,7 @@ const ShareContent = ({
               </SkillAccessRow>
             </>
           )}
-        {admin && review.type === "items" && (
+        {reviewing && review.type === "items" && (
           <SkillAccessFiles
             key={review.items.reviewId}
             review={review.items}

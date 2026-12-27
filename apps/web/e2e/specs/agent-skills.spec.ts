@@ -124,21 +124,40 @@ const showAccess = async (page: Page) => {
   await page
     .getByRole("button", { name: "Who has access", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Share /u })).toBeVisible();
 };
 
-const saveAccess = async (page: Page, skillId: string) => {
+const saveAccess = async (
+  page: Page,
+  skillId: string,
+  change: "grant" | "remove" = "grant",
+) => {
+  const dialog = page.getByRole("dialog", { name: /^Share /u });
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  if (change === "grant") {
+    const review = dialog.getByRole("button", { name: "Review", exact: true });
+    await expect(review).toHaveCount(5);
+    for (let index = 0; index < 5; index += 1) {
+      await review.first().click();
+      await dialog
+        .getByRole("button", { name: "Share as it is", exact: true })
+        .nth(index)
+        .click();
+    }
+  } else {
+    await expect(
+      dialog.getByRole("button", { name: "Review", exact: true }),
+    ).toHaveCount(0);
+  }
+  await expect(save).toBeEnabled();
   const changed = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith(`/v1/skills/${skillId}/share`),
   );
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  await save.click();
   expect((await changed).ok()).toBe(true);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: /^Share /u })).toHaveCount(0);
 };
 
 test(
@@ -371,8 +390,9 @@ test(
           .click();
         await expect(
           memberPage
-            .getByText("Name", { exact: true })
-            .locator("xpath=following-sibling::div[1]"),
+            .getByRole("listitem")
+            .filter({ has: memberPage.getByText("Name", { exact: true }) })
+            .getByText(teamSkillName, { exact: true }),
         ).toHaveText(teamSkillName);
         await expect(memberName).toHaveCount(0);
         await expect(
@@ -393,6 +413,7 @@ test(
         });
         const openAccess = async () => {
           await page.goto(teamSkillPage, { waitUntil: "commit" });
+          await openSkillText(page);
           await expect(description).toHaveValue(teamSkillDescription, {
             timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
           });
@@ -457,7 +478,7 @@ test(
 
         await memberTier.click();
         await page.getByRole("menuitem", { name: "Remove access" }).click();
-        await saveAccess(page, createdTeamSkillId);
+        await saveAccess(page, createdTeamSkillId, "remove");
         await openAccess();
         await expect(memberTier).toHaveCount(0);
         expect(await storedAccess()).toEqual({
@@ -511,8 +532,9 @@ test(
         ).toHaveCount(0);
         await expect(
           memberPage
-            .getByText("Used in", { exact: true })
-            .locator("xpath=following-sibling::div[1]"),
+            .getByRole("listitem")
+            .filter({ has: memberPage.getByText("Used in", { exact: true }) })
+            .getByText("All matters", { exact: true }),
         ).toContainText("All matters");
         await commitSkillField({
           field: privateName,
@@ -592,7 +614,7 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     });
     await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
     const share = { name: "Share", exact: true };
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: /^Share /u });
     const openShare = async () => {
       await openSkillSettings(page);
       await page.getByRole("button", share).click();
@@ -617,6 +639,9 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     await expect(level).toContainText("Can see");
     await level.click();
     await page.getByRole("menuitemradio", { name: /Can edit/u }).click();
+    await expect(
+      page.getByRole("menuitemradio", { name: /Can edit/u }),
+    ).toHaveCount(0);
     await expect(level).toContainText("Can edit");
     await expect(dialog.getByRole("button", share)).toBeDisabled();
     const review = dialog.getByRole("button", { name: "Review", exact: true });
@@ -681,7 +706,7 @@ test("a member shares a published skill with everyone and is named in the audit 
     await openSkillSettings(page);
     const share = { name: "Share", exact: true };
     await page.getByRole("button", share).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: /^Share /u });
     const field = dialog.getByRole("combobox", {
       name: "Add people or groups",
     });

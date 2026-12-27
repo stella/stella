@@ -125,6 +125,7 @@ const AccessMenu = ({
         <MenuRadioGroup value={tier}>
           {TIERS_FROM_HIGHEST.map((level) => (
             <MenuRadioItem
+              closeOnClick
               key={level}
               value={level}
               onClick={() =>

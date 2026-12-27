@@ -19,3 +19,19 @@ export type SkillAccessError =
 /** A billing guideline has to come from a skill the whole organization has. */
 export const BILLING_GUIDELINE_RESTRICTED_SKILL_CODE =
   "billing_guideline_restricted_skill";
+
+type Level = "view" | "edit" | "admin";
+
+/** A reduction gives no one new access to files. The server verifies each
+ * previous grant under the skill lock before committing any changes. */
+export const reducesSkillAccess = ({
+  previous,
+  tier,
+}: {
+  previous: Level | null;
+  tier: Level | null;
+}) =>
+  previous !== null &&
+  (tier === null ||
+    (previous === "admin" && (tier === "edit" || tier === "view")) ||
+    (previous === "edit" && tier === "view"));

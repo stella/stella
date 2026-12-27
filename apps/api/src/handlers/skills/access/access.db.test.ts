@@ -1105,4 +1105,29 @@ test("a changed file requires another review even when the name stays the same",
       }),
     ),
   ).toBeNull();
+  const reduction = {
+    reviewId: null,
+    acknowledged: [],
+    changes: [{ ...person, previous: "view", tier: null }],
+  };
+  expect(handlerFailure(await share(owner, id, reduction))).toBeNull();
+  expect(
+    handlerFailure(
+      await share(owner, id, {
+        ...reduction,
+        changes: [{ ...person, previous: "admin", tier: "edit" }],
+      }),
+    )?.code,
+  ).toBe(409);
+  expect(
+    handlerFailure(
+      await share(owner, id, {
+        ...reduction,
+        changes: [{ ...person, previous: null, tier: "view" }],
+      }),
+    )?.code,
+  ).toBe(409);
+  expect(
+    await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
+  ).toBe(1);
 });

@@ -3,6 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { SKILL_NAME_TAKEN_CODE } from "@stll/api-contract";
+import { reducesSkillAccess } from "@stll/api-contract/skill-access";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
@@ -46,7 +47,7 @@ const config = {
   mcp: { type: "internal", reason: "human_confirmation" },
   params: shareParams,
   body: v.strictObject({
-    reviewId: v.pipe(v.string(), v.length(64)),
+    reviewId: v.nullable(v.pipe(v.string(), v.length(64))),
     acknowledged: v.pipe(
       v.array(
         v.pipe(v.string(), v.maxLength(LIMITS.agentSkillResourcePathMaxChars)),
@@ -123,20 +124,21 @@ export default createSafeRootHandler(
     };
     // Verify original bytes before opening the write transaction. The parent
     // lock below protects the publication and all file digests it names.
-    const source = yield* Result.await(
-      reviewSource({ ...caller, safeDb, skillId }),
-    );
+    const source = body.changes.every(reducesSkillAccess)
+      ? null
+      : yield* Result.await(reviewSource({ ...caller, safeDb, skillId }));
     const accepted = new Set(body.acknowledged);
     if (
-      source.reviewId !== body.reviewId ||
-      source.files.some(
-        ({ summary }) =>
-          summary.status !== "clean" && !accepted.has(summary.path),
-      )
+      source &&
+      (source.reviewId !== body.reviewId ||
+        source.files.some(
+          ({ summary }) =>
+            summary.status !== "clean" && !accepted.has(summary.path),
+        ))
     ) {
       return Result.err(shareRefusal());
     }
-    const first = source.skill.scope === "private";
+    const first = source?.skill.scope === "private";
     if (
       first &&
       !body.changes.some(
@@ -176,6 +178,16 @@ export default createSafeRootHandler(
           return allowed;
         }
         const skill = locked.value.published;
+        if (!source) {
+          if (skill.scope !== "team") {
+            return Result.err(shareRefusal());
+          }
+          return await applySkillAccessChanges(tx, caller, {
+            skillId,
+            first: false,
+            changes: body.changes,
+          });
+        }
         const reviewed = new Map(
           source.files.map((file) => [file.summary.path, file]),
         );
