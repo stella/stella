@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 
-import type { OutlookAISkillsResponse } from "@stll/api-contract/outlook-ai";
+import {
+  type OutlookAISkillsResponse,
+  parseOutlookAISkillsResponse,
+} from "@stll/api-contract/outlook-ai";
 
 import { apiDelete, apiGet, apiPost } from "../helpers/api";
 import { expect, test } from "../helpers/test";
@@ -53,7 +56,26 @@ test("a skill link opens a fresh draft and stops selecting the skill after remov
     await apiDelete(request, path);
   }
   const first = page.url();
+  const response = page.waitForResponse((reply) => {
+    const url = new URL(reply.url());
+    return (
+      reply.request().method() === "GET" &&
+      url.pathname === "/v1/ai/email-skills" &&
+      url.searchParams.get("purpose") === "chat"
+    );
+  });
   await open(link);
+  const menu = await response;
+  expect(menu.status()).toBe(200);
+  const parsed = parseOutlookAISkillsResponse(await menu.json());
+  if (!parsed.success) {
+    return panic("Invalid chat menu");
+  }
+  expect(
+    parsed.output.skills.some(
+      (item) => item.installedId === id || item.chat.id === link,
+    ),
+  ).toBe(false);
   expect(page.url()).not.toBe(first);
   await expect(
     page.locator('[data-slot="chat-active-skill-intro"]'),

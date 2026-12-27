@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
+import { workspaces } from "@/api/db/schema";
 import { emailAIRoute } from "@/api/handlers/ai/routes";
 import { toSafeId } from "@/api/lib/branded-types";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
@@ -33,11 +34,28 @@ test(
       orgSlugPrefix: "email-skills",
     });
     const body = "Fixture instructions for a chosen skill";
-    await insertTestSkill(testDb, {
+    const mine = {
       organizationId: toSafeId<"organization">(member.organizationId),
       userId: toSafeId<"user">(member.userId),
+    };
+    await insertTestSkill(testDb, {
+      ...mine,
       slug: "check-draft",
       body,
+    });
+    // A matter-bound installation shadows the built-in for an active
+    // chat, even though it cannot itself run outside that matter.
+    const workspaceId = toSafeId<"workspace">(Bun.randomUUIDv7());
+    await testDb.insert(workspaces).values({
+      id: workspaceId,
+      organizationId: mine.organizationId,
+      name: "Lease",
+      reference: workspaceId,
+    });
+    await insertTestSkill(testDb, {
+      ...mine,
+      binding: { boundWorkspaceId: workspaceId, boundClientId: null },
+      slug: "skill-builder",
     });
     await using api = serveRoutesForTest(emailAIRoute);
     const read = async (query: string) => {
@@ -57,9 +75,15 @@ test(
         ]),
       });
       expect(JSON.stringify(menu)).not.toContain(body);
+      return menu;
     };
-    await read("");
-    await read("?purpose=chat");
+    const builtIn = {
+      skills: expect.arrayContaining([
+        expect.objectContaining({ slug: "skill-builder", installedId: null }),
+      ]),
+    };
+    expect(await read("")).toMatchObject(builtIn);
+    expect(await read("?purpose=chat")).not.toMatchObject(builtIn);
   },
   { timeout: 120_000 },
 );
