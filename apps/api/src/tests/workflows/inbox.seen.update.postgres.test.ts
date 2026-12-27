@@ -9,15 +9,14 @@ import { hearingEvidence, withInboxFirm } from "@/api/tests/helpers/inbox-firm";
 import type { FirmPerson } from "@/api/tests/helpers/inbox-firm";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
-type Input = Parameters<typeof markInboxItemSeen.handler>[0];
-const TODAY = "2026-12-28";
-
 testPostgresWriteWorkflow(
   markInboxItemSeen,
   "a task that can be finished cannot be marked seen, and a seen hearing stays with colleagues",
   async (verify, databaseUrl) => {
     await withInboxFirm(databaseUrl, async (firm) => {
       const { db } = firm;
+      type Input = Parameters<typeof markInboxItemSeen.handler>[0];
+      const TODAY = "2026-12-28";
       const matter = await firm.matter({
         name: "Harbour Lane lease",
         assigned: ["alice", "bob"],
