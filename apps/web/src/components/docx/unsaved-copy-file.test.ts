@@ -132,6 +132,23 @@ describe("the copies of a document that cannot be written", () => {
     expect(download.name).toBe("Lease.docx.json");
   });
 
+  test("paragraph breaks alone never stand in for the stored text", async () => {
+    refuseEveryBuild();
+    const [state] = await copiesOf(
+      createCopiedEditor(" \n\n", () =>
+        createEmptyDocument({ initialText: "Stored text" }),
+      ),
+    );
+    const download = state?.download ?? panic("No download");
+    expect(await download.text()).toContain("Stored text");
+    expect(download.name).toBe("Lease.docx.json");
+    const restored = await docxFromEditorState(
+      await download.text(),
+      "Lease.docx",
+    );
+    expect(Result.isError(restored)).toBe(true);
+  });
+
   test("when no file can be built, the state still restores the document", async () => {
     refuseEveryBuild();
     const [state, ...more] = await copiesOf(createCopiedEditor("Kept text"));

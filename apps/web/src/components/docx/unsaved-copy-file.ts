@@ -203,7 +203,10 @@ const buildStateCopy = (
       JSON.stringify({ ...state, document: null }),
     );
     const words = lines.join("\n");
-    if (words.length === 0 && (document === null || Result.isError(whole))) {
+    if (
+      words.trim().length === 0 &&
+      (document === null || Result.isError(whole))
+    ) {
       return Result.err(
         new UnsavedCopyError({ message: "No document or words to download" }),
       );
@@ -212,7 +215,7 @@ const buildStateCopy = (
       format: "editor-state",
       file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
       download:
-        words.length === 0
+        words.trim().length === 0
           ? new File([encoded], `${fileName}.json`, { type: STATE_MIME_TYPE })
           : new File([words], `${fileName}.txt`, {
               type: PLAIN_TEXT_MIME_TYPE,
@@ -234,7 +237,7 @@ export async function* unsavedCopies(
   const state = buildStateCopy(editor, document, fileName);
   if (document !== null) {
     const built = await buildDocx(document, fileName);
-    if (Result.isOk(built)) {
+    if (Result.isOk(built) && built.value.size > 0) {
       const file = built.value;
       yield Result.ok({ format: "docx", file, download: file });
     }
@@ -279,12 +282,16 @@ export const docxFromEditorState = async (
   const document = decodeState(state["document"]);
   if (isDocument(document)) {
     const built = await buildDocx(document, fileName);
-    if (Result.isOk(built)) {
+    if (Result.isOk(built) && built.value.size > 0) {
       return Result.ok({ file: built.value, holds: "document" });
     }
   }
   const { lines } = state;
-  if (!Array.isArray(lines)) {
+  if (
+    !Array.isArray(lines) ||
+    !lines.every((line) => typeof line === "string") ||
+    !lines.join("").trim()
+  ) {
     return Result.err(
       new UnsavedCopyError({ message: "The copy holds no text" }),
     );
