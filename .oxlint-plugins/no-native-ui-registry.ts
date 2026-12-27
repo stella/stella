@@ -877,11 +877,10 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   landing: webOnly("marketing sections for the website"),
   "landing-shell": webOnly("the landing layout of the web home screens"),
-  list: webOnly(
-    'the app\'s lists are FlatList rows of Button size="row" divided by Separator',
-  ),
+  // FlatList and SectionList still scroll and recycle the rows it draws.
+  list: renderer("ListSurface and ListItem from @stll/ui/list", []),
   "list-shell": webOnly(
-    "the web list's shell for loading views; the app's lists are FlatList rows",
+    "the web list's shell for loading views; the app's lists draw @stll/ui/list",
   ),
   loader: renderer("Loader from @stll/ui/loader", ["ActivityIndicator"]),
   "matter-icon": renderer("MatterIcon from @stll/ui/matter-icon", []),

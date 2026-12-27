@@ -610,7 +610,8 @@
     "unread": "Lugemata",
     "unsupportedFileType": "Toetamata failitüüp",
     "untitled": "Pealkirjata vestlus",
-    "uploadFailed": "Faili töötlemine ebaõnnestus"
+    "uploadFailed": "Faili töötlemine ebaõnnestus",
+    "waitingForYou": "{count, plural, one {# vestlus ootab teid} other {# vestlust ootab teid}}"
   },
   "common": {
     "formerMember": "Endine liige",
@@ -880,7 +881,16 @@
     "warmTitle": "Hoia mikrofon valmis"
   },
   "law": {
+    "country": {
+      "CZ": "Tšehhi",
+      "EU": "Euroopa Liit",
+      "HU": "Ungari",
+      "PL": "Poola",
+      "SK": "Slovakkia"
+    },
+    "countryTitle": "Riik",
     "courtSentencesReadFailed": "Kohtu lühikokkuvõtteid ei õnnestunud laadida",
+    "emptyTitle": "Lahendeid veel pole",
     "headnote": "Lühikokkuvõte",
     "loadFailed": "Kohtupraktikat ei õnnestunud laadida.",
     "newest": "Uusimad lahendid",
@@ -888,6 +898,7 @@
     "noResultsHint": "Proovige vähem või teisi sõnu: mõisteid, mida kasutaks kohtulahend, mitte lauset, millega küsimus esitatakse.",
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
+    "searchPlaceholder": "Kohtuasja number, ECLI või sõnad, nt 22 Cdo 2653/2012",
     "searchStopped": "Otsing peatus enne lõpuni jõudmist, seega võib olla tulemusi, milleni see ei jõudnud. Proovige kitsamat otsingut.",
     "share": "Jaga",
     "textLeftCorpus": "See lahend ei ole siin enam saadaval",
@@ -895,7 +906,7 @@
     "textReadFailed": "Lahendi teksti ei õnnestunud laadida",
     "textUnavailable": "Selle lahendi teksti ei ole saadaval",
     "textWithheld": "Allika tingimused ei luba seda teksti siin näidata",
-    "title": "Kohtupraktika"
+    "title": "Õigusandmebaas"
   },
   "link": {
     "cancel": "Loobu",
@@ -948,14 +959,18 @@
       "folder": "Kaust",
       "task": "Ülesanne"
     },
+    "lastActive": "Viimati aktiivne {time}",
     "loadFailed": "Toimikut ei õnnestunud laadida.",
     "loadMore": "Laadi veel",
     "loadMoreFailed": "Rohkem kirjeid ei õnnestunud laadida.",
     "newTask": "Uus ülesanne",
+    "noDocuments": "Dokumente pole veel",
     "pauseTimer": "Peata taimer",
+    "recentDocuments": "Hiljutised dokumendid",
     "resumeTimer": "Jätka taimerit",
     "retry": "Proovi uuesti",
     "scanDocument": "Skanni dokument",
+    "showAll": "Näita kõiki",
     "startTimer": "Käivita taimer",
     "status": {
       "cancelled": "Tühistatud",
@@ -1042,6 +1057,7 @@
     "addPerson": "Lisa „{name}” isikuna",
     "archivedEmpty": "Arhiveeritud toimikuid pole.",
     "archivedMatters": "Arhiveeritud toimikud",
+    "byClient": "Kliendi järgi",
     "client": "Klient",
     "contactsFailed": "Kontakte ei õnnestunud laadida.",
     "create": "Loo",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Toimikuid veel pole",
     "findClient": "Otsi või lisa kontakt",
     "groupBy": "Rühmita",
-    "groupClient": "Klient",
     "loadFailed": "Teie toimikuid ei õnnestunud laadida.",
     "name": "Toimiku nimi",
     "newMatter": "Uus toimik",
@@ -1070,7 +1085,7 @@
     "you": "Teie"
   },
   "more": {
-    "timers": "Taimerid"
+    "timers": "Aeg"
   },
   "network": {
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
@@ -1385,7 +1400,7 @@
   "tabs": {
     "chat": "Vestlus",
     "close": "Sulge",
-    "law": "Kohtupraktika",
+    "law": "Õigusandmebaas",
     "matters": "Toimikud",
     "more": "Veel",
     "settings": "Seaded",
@@ -1439,7 +1454,6 @@
     "emptyFilteredDescription": "Sellele filtrile vastavad ülesanded kuvatakse siin.",
     "emptyFilteredTitle": "Ülesandeid pole",
     "emptyTitle": "Avatud ülesandeid pole",
-    "filter": "Filter",
     "findMatter": "Leia toimik",
     "linked": "Seotud üksused",
     "loadFailed": "Teie ülesandeid ei õnnestunud laadida.",
@@ -1455,6 +1469,7 @@
     "noAccess": "Juurdepääs puudub",
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
+    "overdueOn": "Üle tähtaja alates {day}",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",
     "pickTitle": "Vali ülesanne",
     "priority": {
@@ -1503,7 +1518,7 @@
     "start": "Käivita",
     "startFailed": "Taimerit ei õnnestunud käivitada. Proovige uuesti.",
     "startTimer": "Käivita taimer",
-    "title": "Taimerid",
+    "title": "Aeg",
     "unavailable": "Teie organisatsioonis pole ajaarvestus sisse lülitatud."
   },
   "updates": {
