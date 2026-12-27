@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
@@ -58,10 +58,23 @@ export const useShownDocument = ({
  * Feeding later scroll events back as an opening position can interrupt
  * the first animation to a citation.
  */
-export const useOpeningScrollTop = (savedScrollTop: number | undefined) => {
+export const useOpeningScrollTop = (
+  savedScrollTop: number | undefined,
+  onScrollTopChange?: ((top: number) => void) | undefined,
+) => {
   const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
-  const noteDocumentLoaded = useLatestCallback(() => {
-    setInitialScrollTop(savedScrollTop);
-  });
-  return { initialScrollTop, noteDocumentLoaded };
+  const lastScroll = useRef<number | undefined>(undefined);
+  const noteScroll = (top: number) => {
+    lastScroll.current = top;
+    onScrollTopChange?.(top);
+  };
+  const noteDocumentLoaded = () => {
+    setInitialScrollTop(lastScroll.current ?? savedScrollTop);
+    lastScroll.current = undefined;
+  };
+  return {
+    initialScrollTop,
+    noteDocumentLoaded,
+    onScrollTopChange: onScrollTopChange === undefined ? undefined : noteScroll,
+  };
 };

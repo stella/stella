@@ -26,11 +26,12 @@ export const CommentedDocxEditor = ({
   commentHolder,
   initialScrollTop: savedScrollTop,
   onCompatibilityChange,
+  onScrollTopChange: saveScrollTop,
   workspaceId,
   ...editor
 }: CommentedDocxEditorProps) => {
-  const { initialScrollTop, noteDocumentLoaded } =
-    useOpeningScrollTop(savedScrollTop);
+  const { initialScrollTop, noteDocumentLoaded, onScrollTopChange } =
+    useOpeningScrollTop(savedScrollTop, saveScrollTop);
   const { context, onCommentSubmitted } = useDocumentCommentMentions({
     holder: commentHolder,
     workspaceId,
@@ -40,6 +41,7 @@ export const CommentedDocxEditor = ({
       <DocxEditor
         {...editor}
         {...(initialScrollTop === undefined ? {} : { initialScrollTop })}
+        {...(onScrollTopChange === undefined ? {} : { onScrollTopChange })}
         onCompatibilityChange={(compatibility) => {
           noteDocumentLoaded();
           onCompatibilityChange?.(compatibility);

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -107,7 +107,9 @@ test("a load that ends as the next one starts does not stand for it", () => {
 });
 
 test("a citation scroll only supplies a starting position for a later load", () => {
-  const { result, rerender, unmount } = renderHook(useOpeningScrollTop);
+  const { result, rerender, unmount } = renderHook(
+    (saved: number | undefined) => useOpeningScrollTop(saved),
+  );
   act(() => result.current.noteDocumentLoaded());
   rerender(633);
   expect(result.current.initialScrollTop).toBeUndefined();
@@ -120,17 +122,20 @@ test("a citation scroll only supplies a starting position for a later load", () 
   expect(result.current.initialScrollTop).toBe(1083);
   unmount();
 
-  const reopened = renderHook(useOpeningScrollTop, { initialProps: 0 });
+  const reopened = renderHook(() => useOpeningScrollTop(0));
   expect(reopened.result.current.initialScrollTop).toBe(0);
 });
 
 test("the outgoing document can still scroll while its replacement loads", () => {
-  const { result, rerender } = renderHook(useOpeningScrollTop, {
-    initialProps: 420,
+  const { result } = renderHook(() => {
+    const [saved, setSaved] = useState(420);
+    return useOpeningScrollTop(saved, setSaved);
   });
   act(() => result.current.noteDocumentLoaded());
-  rerender(815);
-  expect(result.current.initialScrollTop).toBe(420);
-  act(() => result.current.noteDocumentLoaded());
+  act(() => {
+    result.current.onScrollTopChange?.(815);
+    // Parsing can finish before the inspector has relayed the new position.
+    result.current.noteDocumentLoaded();
+  });
   expect(result.current.initialScrollTop).toBe(815);
 });
