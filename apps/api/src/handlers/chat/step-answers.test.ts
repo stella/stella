@@ -3,6 +3,7 @@ import { uiMessageToModelMessages } from "@tanstack/ai";
 import { expect, test } from "bun:test";
 
 import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import { answerCallsInTheirStep } from "./step-answers";
 import type { ChatPart } from "./types";
@@ -15,7 +16,11 @@ for (const approved of [false, true]) {
       name: "delete_document",
       arguments: "{}",
       state: "approval-responded",
-      approval: { id: "approval_call-1", needsApproval: true, approved },
+      approval: {
+        id: engineApprovalId("call-1"),
+        needsApproval: true,
+        approved,
+      },
     } as const satisfies ChatPart;
     const parts = [call, { type: "text", content: "Next step" }] as const;
     const answered = answerCallsInTheirStep(parts);
@@ -82,7 +87,11 @@ const mixedStep = [
     name: "delete_document",
     arguments: "{}",
     state: "approval-responded",
-    approval: { id: "approval_call-1", needsApproval: true, approved: true },
+    approval: {
+      id: engineApprovalId("call-1"),
+      needsApproval: true,
+      approved: true,
+    },
   },
   {
     type: "tool-call",

@@ -15,6 +15,7 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -150,7 +151,7 @@ const awaitingAskUserContent = {
 const awaitingApprovalAndAskUserContent = {
   data: [
     {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("approval-1"), needsApproval: true },
       arguments: '{"query":"Draft"}',
       id: "approval-1",
       input: { query: "Draft" },
@@ -1884,7 +1885,7 @@ describe("durable chat turn persistence", () => {
       {
         approval: {
           approved: false,
-          id: "approval-1",
+          id: engineApprovalId("approval-1"),
           needsApproval: true,
         },
         input: { query: "Draft" },
@@ -2289,7 +2290,10 @@ describe("durable chat turn persistence", () => {
     expect(
       clientMessageFromPageRow(failedAssistant, new Map()).metadata
         ?.turnOutcome,
-    ).toEqual({ error: "unknown", type: "failed" });
+    ).toEqual({
+      error: "unknown",
+      type: "failed",
+    });
   });
 
   test("settles through the database clock when the worker clock is behind", async () => {
@@ -2408,7 +2412,7 @@ describe("settling a continuation reports a stored message that breaks the rules
   const approvedCall = {
     approval: {
       approved: true,
-      id: "approval_continued-call",
+      id: engineApprovalId("continued-call"),
       needsApproval: true,
     },
     arguments: '{"name":"NDA"}',

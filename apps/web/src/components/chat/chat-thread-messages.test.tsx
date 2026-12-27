@@ -28,6 +28,7 @@ import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
 } from "@stll/api-contract/provider-setup";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
@@ -885,7 +886,10 @@ describe("chat thread messages", () => {
       id: "message-approval",
       parts: [
         {
-          approval: { id: "approval-1", needsApproval: true },
+          approval: {
+            id: engineApprovalId("tool-call-approval"),
+            needsApproval: true,
+          },
           arguments: JSON.stringify({ query: "civil code" }),
           id: "tool-call-approval",
           input: { query: "civil code" },
@@ -1169,7 +1173,7 @@ describe("chat thread messages", () => {
       },
     };
     return {
-      approval: { id: `${id}-approval`, needsApproval: true },
+      approval: { id: engineApprovalId(id), needsApproval: true },
       arguments: JSON.stringify(input),
       id,
       input,

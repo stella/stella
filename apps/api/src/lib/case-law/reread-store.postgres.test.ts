@@ -668,9 +668,16 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await snapPidStartedA;
         await waitForBlockedBy(observer, pidB, pidA);
+        // Listening before the release: the refusal can arrive before the
+        // other connection's commit does.
+        const snapshotRefused = expectPgError(
+          snapTxA,
+          "23514",
+          /marked case-law decision/u,
+        );
         releaseEraseA();
         await eraseTxA;
-        await expectPgError(snapTxA, "23514", /marked case-law decision/u);
+        await snapshotRefused;
         expect((await readItem(runId, 5))?.priorSnapshot).toBeNull();
 
         // Order B: snapshot first -> trigger takes FOR SHARE on decision ->
@@ -803,13 +810,14 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await insertPidStartedA;
         await waitForBlockedBy(observer, pidB, pidA);
-        releaseSealA();
-        await txA;
-        await expectPgError(
+        const insertRefused = expectPgError(
           insertB,
           "23514",
           /Cannot insert items into a sealed case-law reread run/u,
         );
+        releaseSealA();
+        await txA;
+        await insertRefused;
 
         // Order B: concurrent INSERT holds FOR SHARE first -> seal blocked by pidB -> fails 23514.
         const runB = createSafeId<"caseLawRereadRun">();
@@ -866,13 +874,14 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await sealPidStartedB;
         await waitForBlockedBy(observer, pidA, pidB);
-        releaseInsertB();
-        await txB;
-        await expectPgError(
+        const sealRefused = expectPgError(
           sealA,
           "23514",
           /item count \(2\) does not match listed_count \(1\)/u,
         );
+        releaseInsertB();
+        await txB;
+        await sealRefused;
       });
     });
 

@@ -39,6 +39,10 @@ import path from "node:path";
 import { constrainedMemory } from "node:process";
 
 import {
+  type ScheduleTimeout,
+  scheduleTimeout,
+} from "../packages/concurrency/src/schedule-timeout";
+import {
   CHECK_POOL_JOBS,
   checkBudgetMinutes,
   checkBudgetP95Seconds,
@@ -686,16 +690,11 @@ export const madeProgress = (previous: Progress, now: Progress) =>
 
 type DeadlineClock = {
   now: () => number;
-  schedule: (callback: () => void, delayMs: number) => () => void;
+  schedule: ScheduleTimeout;
 };
 
 type WatchdogClock = DeadlineClock & {
   repeat: (callback: () => void, intervalMs: number) => () => void;
-};
-
-const scheduleTimeout: DeadlineClock["schedule"] = (callback, delayMs) => {
-  const timer = setTimeout(callback, delayMs);
-  return () => clearTimeout(timer);
 };
 
 const watchdogClock: WatchdogClock = {

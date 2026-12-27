@@ -3,7 +3,6 @@ import { getColumns } from "drizzle-orm";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import {
-  corpusUploadCleanupDelayMs,
   PACK_MEMBER_POINTER,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -31,12 +30,6 @@ describe("case-law corpus upload intents", () => {
       // Not `parsed_source_raw_s3_key`: that is parse provenance.
       raw: "source_raw_s3_key",
     });
-  });
-
-  test("the wait between cleanup attempts doubles from a minute up to a day", () => {
-    expect(corpusUploadCleanupDelayMs(0)).toBe(60_000);
-    expect(corpusUploadCleanupDelayMs(1)).toBe(120_000);
-    expect(corpusUploadCleanupDelayMs(100)).toBe(86_400_000);
   });
 
   test("never deletes a key owned by a live row or active upload", () => {

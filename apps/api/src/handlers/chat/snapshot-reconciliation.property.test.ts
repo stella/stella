@@ -16,6 +16,7 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
 } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -319,7 +320,10 @@ test(
           state: "streaming",
           content: JSON.stringify({ progress: scenario.token }),
         } as const satisfies ToolResultPart;
-        const approval = { id: "approval_id", needsApproval: true };
+        const approval = {
+          id: engineApprovalId("approval-call"),
+          needsApproval: true,
+        };
         const requested = {
           ...call,
           id: "approval-call",
@@ -785,7 +789,10 @@ const resegmentationAncillary = (token: string) => {
     state: "streaming",
     content: JSON.stringify({ progress: token }),
   } as const satisfies ToolResultPart;
-  const approval = { id: "reshape-approval", needsApproval: true };
+  const approval = {
+    id: engineApprovalId("reshape-approval-call"),
+    needsApproval: true,
+  };
   const requested = {
     ...call,
     id: "reshape-approval-call",
@@ -1059,7 +1066,10 @@ const orderedTurn = (snapshots: UIMessage["parts"][]): StreamChunk[] => [
 const subagentLifecycleArbitrary = fc.record({
   cycles: fc.array(
     fc.record({ suspended: fc.string(), resumed: fc.string() }),
-    { minLength: 1, maxLength: 5 },
+    {
+      minLength: 1,
+      maxLength: 5,
+    },
   ),
   terminal: fc.constantFrom("finished", "error"),
   stale: fc.array(
@@ -1434,7 +1444,7 @@ const terminalCallScenario = (
     ...(terminal === "denied"
       ? {
           approval: {
-            id: "terminal-approval",
+            id: engineApprovalId("terminal-call"),
             needsApproval: true,
             approved: false,
           },
@@ -2232,7 +2242,7 @@ test(
             state: "error",
             output: "Denied",
             approval: {
-              id: "occurrence-decision",
+              id: engineApprovalId("occurrence-approval"),
               needsApproval: true,
               approved: false,
             },

@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "قبول التغيير",
     "accessDenied": "تم رفض الوصول. قد لا تملك الإذن للوصول إلى هذا الملف.",
+    "adjustZoom": "ضبط التكبير",
     "alignCenter": "توسيط",
     "alignLeft": "محاذاة إلى اليسار",
     "alignRight": "محاذاة إلى اليمين",
@@ -407,12 +408,6 @@
     "editSessionReleased": "تم فتح هذا المستند للتعديل في مكان آخر، لذا فإن علامة التبويب هذه للقراءة فقط.",
     "editSessionReleasedUnsaved": "تظل تغييراتك غير المحفوظة هنا.",
     "editSessionReopen": "إعادة الفتح للتعديل",
-    "editor": {
-      "outlineDepthAll": "كل المستويات",
-      "outlineDepthLabel": "عمق المخطط",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "ينتمي هذا المرجع إلى ملف قانوني آخر.",
     "evidenceReferences": "مراجع الأدلة",
     "evidenceUnavailable": "لا يمكن فتح مرجع الدليل هذا في هذا الملف القانوني.",

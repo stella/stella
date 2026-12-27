@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 
@@ -1443,7 +1444,7 @@ if (!databaseUrl || !runPostgres) {
           arguments: '{"query":"answer"}',
           state: "approval-responded",
           approval: {
-            id: "denied-approval",
+            id: engineApprovalId("denied-call"),
             needsApproval: true,
             approved: false,
           },

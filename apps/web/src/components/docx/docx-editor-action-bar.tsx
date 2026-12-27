@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { create } from "zustand";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { docxEditorHostKey } from "./docx-editor-host.logic";
 import type { DocxEditorDocument } from "./docx-editor-host.logic";
@@ -73,6 +74,38 @@ export const DocxEditorActionBarOutlet = ({ hostKey }: { hostKey: string }) => {
 
   return <div className="contents" ref={setElement} />;
 };
+
+type DocxEditorMenuRowProps = {
+  children: ReactNode;
+  icon: ReactNode;
+  label: string;
+};
+
+/**
+ * A control of the action bar, by itself while it stands in the bar and with
+ * its icon and name once the editor moves it to a row of its "…" menu, like
+ * the rows the editor draws itself.
+ */
+export const DocxEditorMenuRow = ({
+  children,
+  icon,
+  label,
+}: DocxEditorMenuRowProps) => (
+  <div
+    aria-label={label}
+    className="contents [.folio-toolbar-host_&]:flex [.folio-toolbar-host_&]:min-h-9 [.folio-toolbar-host_&]:w-full [.folio-toolbar-host_&]:items-center [.folio-toolbar-host_&]:gap-2.5"
+    role="group"
+  >
+    <span
+      aria-hidden
+      className="hidden min-w-0 flex-1 items-center gap-2.5 text-sm [&_svg]:size-4 [&_svg]:shrink-0 [.folio-toolbar-host_&]:flex"
+    >
+      {icon}
+      <TruncatedText>{label}</TruncatedText>
+    </span>
+    {children}
+  </div>
+);
 
 /** Renders nothing until the hosted editor's action bar has mounted. */
 export const DocxEditorActionBar = ({

@@ -1,11 +1,9 @@
 import { Result } from "better-result";
 import { BlockList, isIP } from "node:net";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createTtlCache } from "@stll/concurrency/ttl-cache";
-import {
-  withTimeout,
-  type WithTimeoutScheduler,
-} from "@stll/concurrency/with-timeout";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
 import { resolveClientAddress } from "@/api/lib/client-ip";
@@ -37,7 +35,7 @@ type CrawlerDns = {
 type CrawlerVerificationOptions = {
   createDns?: () => CrawlerDns;
   now?: () => number;
-  scheduleTimeout?: WithTimeoutScheduler;
+  scheduleTimeout?: ScheduleTimeout;
 };
 
 /** A PTR name alone proves nothing: its provider must also resolve to the peer. */

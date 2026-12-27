@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import { isChatPart } from "@/api/handlers/chat/chat-message-parts";
 import { isRevisionToolCallSettled } from "@/api/handlers/chat/messages/revisions/revision-settlement";
 import type { ChatPart } from "@/api/handlers/chat/types";
@@ -40,7 +42,11 @@ describe("answer edit tool settlement", () => {
         settledCall({
           ...call,
           state,
-          approval: { id: "approval", needsApproval: true, approved: true },
+          approval: {
+            id: engineApprovalId("tool-call"),
+            needsApproval: true,
+            approved: true,
+          },
         }),
       ).toBe(settled);
     },
@@ -55,7 +61,11 @@ describe("answer edit tool settlement", () => {
         settledCall({
           ...call,
           state,
-          approval: { id: "approval", needsApproval: true, approved: false },
+          approval: {
+            id: engineApprovalId("tool-call"),
+            needsApproval: true,
+            approved: false,
+          },
         }),
       ).toBe(true);
     },
@@ -68,7 +78,11 @@ describe("answer edit tool settlement", () => {
         settledCall({
           ...call,
           state: "approval-responded",
-          approval: { id: "approval", needsApproval: true, approved },
+          approval: {
+            id: engineApprovalId("tool-call"),
+            needsApproval: true,
+            approved,
+          },
         }),
       ).toBe(false);
     },

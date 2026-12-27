@@ -406,5 +406,6 @@ export {
   XIcon,
   XSquareIcon,
   ZapIcon,
+  ZoomInIcon,
 } from "lucide-react-native";
 // @generated-end

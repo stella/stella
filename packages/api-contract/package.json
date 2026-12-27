@@ -168,6 +168,7 @@
     "./chat-queue": "./src/chat-queue.ts",
     "./chat-tool-activity": "./src/chat-tool-activity.ts",
     "./chat-turn-duration": "./src/chat-turn-duration.ts",
+    "./tests/engine-approval-id": "./src/tests/engine-approval-id.ts",
     "./table-chart": "./src/table-chart.ts",
     "./chat-turn-errors": "./src/chat-turn-errors.ts",
     "./chat-message-revisions": "./src/chat-message-revisions.ts",

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { classifyFailure } from "@stll/errors";
 
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -377,7 +377,7 @@ type BoundedRequestStepOptions = {
   label: RequestStepLabel;
   budgetMs: number;
   /** The deadline's timer; tests pass one they drive. */
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 /** How a step that ran under `withTimeout` ended, as a bounded step. */

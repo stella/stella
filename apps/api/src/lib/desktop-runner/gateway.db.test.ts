@@ -200,6 +200,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { unsafeFixture } from "@/api/tests/helpers/chat-fixtures";
 import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
@@ -1581,7 +1582,9 @@ describe("approval modes and reasoning efforts", () => {
     for (const approvals of ["auto", "full_auto"] as const) {
       expect(
         (await control.startRun(startInput(desktopId, approvals))).unwrap(),
-      ).toEqual({ type: "approvals_unavailable" });
+      ).toEqual({
+        type: "approvals_unavailable",
+      });
     }
     const effortful = (
       await control.startRun({
@@ -2454,13 +2457,14 @@ describe("runs whose access ended", () => {
           reference: `RUN-${id}`,
           visibility,
         });
-        await tx
-          .insert(workspaceMembers)
-          .values(
-            [ids.userAdmin, ...members.map(({ userId }) => userId)].map(
-              (userId) => ({ workspaceId: id, userId }),
-            ),
-          );
+        await tx.insert(workspaceMembers).values(
+          [ids.userAdmin, ...members.map(({ userId }) => userId)].map(
+            (userId) => ({
+              workspaceId: id,
+              userId,
+            }),
+          ),
+        );
       });
       return id;
     };
@@ -4434,7 +4438,10 @@ describe("chat turns on a computer", () => {
             toolCallId,
             toolName: "search",
             input: {},
-            approval: { id: "forged", needsApproval: true },
+            approval: {
+              id: unsafeFixture("an approval a harness made up", "forged"),
+              needsApproval: true,
+            },
           },
         },
         { name: "tool-input-available", value: { toolCallId, input: {} } },
@@ -4510,7 +4517,9 @@ describe("chat turns on a computer", () => {
       // The adapter's own block is all that stays.
       expect(
         chunks.find(({ type }) => type === EventType.TEXT_MESSAGE_START),
-      ).toMatchObject({ metadata: { tanstack: { model: "gpt-test" } } });
+      ).toMatchObject({
+        metadata: { tanstack: { model: "gpt-test" } },
+      });
       expect(
         chunks.some(({ type }) => type === EventType.TEXT_MESSAGE_CONTENT),
       ).toBe(true);
@@ -5719,7 +5728,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject({
       requestId,
       decision: "approve",
@@ -5748,7 +5759,9 @@ describe("chat turns on a computer", () => {
     // that the request is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "approval",
@@ -5815,7 +5828,10 @@ describe("chat turns on a computer", () => {
         await run.approvalRequest(requestId);
       }
       expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
-        { requestId, decision: "deny" },
+        {
+          requestId,
+          decision: "deny",
+        },
       );
       await run.events(sent.slice(askAt));
       await run.finish("completed", "codex-session-unshown");
@@ -5902,7 +5918,9 @@ describe("chat turns on a computer", () => {
         requestId,
         APPROVE,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     await desktop.receive("run.approval", ofRun(runId));
     await run.events([args, end, end, ...sent.slice(askAt)]);
     await run.finish("completed", "codex-session-split");
@@ -6145,7 +6163,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     const answer = await desktop.receive("run.answer", ofRun(runId));
     expect(answer).toEqual({
       type: "run.answer",
@@ -6186,7 +6206,9 @@ describe("chat turns on a computer", () => {
     // answer, or its dismissal, is told that the question is resolved.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -6234,7 +6256,9 @@ describe("chat turns on a computer", () => {
         requestId,
         ANSWERED,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     // The stored answers open to something that is not answers.
     await db
       .update(desktopRunnerCommands)
@@ -6337,7 +6361,9 @@ describe("chat turns on a computer", () => {
     // The member's answer still reaches it.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect((await desktop.receive("run.answer", ofRun(runId))).requestId).toBe(
       requestId,
     );
@@ -6379,7 +6405,9 @@ describe("chat turns on a computer", () => {
     // An answer after it is told so.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "cancelled" });
+    ).toEqual({
+      type: "cancelled",
+    });
     expect(
       desktop.received.filter(
         (message) => message.type === "run.answer" && message.runId === runId,
@@ -6493,7 +6521,10 @@ describe("chat turns on a computer", () => {
     // is refused, and answers to a request nobody asked find none.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "refused", reason: "invalid_answer" });
+    ).toEqual({
+      type: "refused",
+      reason: "invalid_answer",
+    });
     expect(
       await answerRequest(
         chatThreadId,
@@ -6799,7 +6830,10 @@ describe("chat turns on a computer", () => {
     ).toEqual([]);
     expect(
       (await counted.readBackgroundTasks({ owner, threadId })).unwrap(),
-    ).toEqual({ count: 20, stop: "unavailable" });
+    ).toEqual({
+      count: 20,
+      stop: "unavailable",
+    });
   });
 
   describe("a stop of a chat's background work", () => {
@@ -6921,7 +6955,10 @@ describe("chat turns on a computer", () => {
         (
           await control.stopBackgroundTasks({ owner: stranger, threadId })
         ).unwrap(),
-      ).toEqual({ count: 0, stop: "unavailable" });
+      ).toEqual({
+        count: 0,
+        stop: "unavailable",
+      });
       expect(await stopsSent(machine)).toEqual([]);
       expect(await readBackground(threadId)).toEqual({
         count: 2,
@@ -7173,7 +7210,11 @@ describe("chat turns on a computer", () => {
       .where(eq(desktopRunnerRuns.desktopId, desktopId));
     expect(
       await runState(run?.runId ?? panic("the turn started no run")),
-    ).toMatchObject({ state: "lost", deliveredAt: null, acceptedAt: null });
+    ).toMatchObject({
+      state: "lost",
+      deliveredAt: null,
+      acceptedAt: null,
+    });
   });
 
   test.each([
@@ -7475,10 +7516,15 @@ describe("chat turns on a computer", () => {
     // run that asked, and the same turn reads on.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await desktop.receive("run.approval", ofRun(start.runId)),
-    ).toMatchObject({ requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId,
+      decision: "approve",
+    });
     await run.events(sent.slice(askAt));
     await run.finish("completed", "codex-session-d1");
     const turn = await served;
@@ -8759,7 +8805,10 @@ describe("chat turns on a computer", () => {
     ).toEqual({ type: "answered" });
     expect(
       await asked.desktop.receive("run.approval", ofRun(asked.runId)),
-    ).toMatchObject({ requestId: asked.requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId: asked.requestId,
+      decision: "approve",
+    });
     await stopRead(asked);
   });
 
@@ -8941,7 +8990,9 @@ describe("chat turns on a computer", () => {
     for (let repeat = 0; repeat < 2; repeat += 1) {
       expect(
         await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-      ).toEqual({ type: "answered" });
+      ).toEqual({
+        type: "answered",
+      });
     }
     expect(await asked.desktop.receive("run.answer", ofRun(runId))).toEqual({
       type: "run.answer",
@@ -8959,7 +9010,9 @@ describe("chat turns on a computer", () => {
     // that the question is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -10204,7 +10257,9 @@ describe("completion runs", () => {
     await plain.hello();
     expect(
       (await control.startCompletionRun(completionInput(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();
@@ -10261,7 +10316,9 @@ describe("completion runs", () => {
     await plain.hello([], DESKTOP_RUNNER_PROTOCOL.current, COMPLETING);
     expect(
       (await control.startCompletionRun(withFiles(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();

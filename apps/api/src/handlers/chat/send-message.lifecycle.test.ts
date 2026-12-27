@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatTurns } from "@/api/db/schema";
@@ -132,7 +133,10 @@ describe("send lifecycle checkpoint indexing", () => {
             id: "approval-1",
             name: "web_search",
             arguments: "{}",
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("approval-1"),
+              needsApproval: true,
+            },
             state: "approval-requested",
           },
         ],

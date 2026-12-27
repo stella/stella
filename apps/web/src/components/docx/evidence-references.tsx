@@ -19,6 +19,8 @@ import {
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Link2Icon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { PopoverClose } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openSourceBoundEntityFile } from "@/components/chat/entity-open";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
@@ -37,6 +39,7 @@ import {
   isEvidenceTitle,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
+import { useIsInFolioPopup } from "./folio-popup-context";
 
 type EvidenceReferencesButtonProps = {
   canInsert: boolean;
@@ -44,12 +47,17 @@ type EvidenceReferencesButtonProps = {
   onClick: () => void;
 };
 
+/**
+ * In the editor's bar, or a row of its "…" menu, which closes as the dialog
+ * opens: left open, it would cover the dialog.
+ */
 export const EvidenceReferencesButton = ({
   canInsert,
   hasReferences,
   onClick,
 }: EvidenceReferencesButtonProps) => {
   const t = useTranslations();
+  const isInMenu = useIsInFolioPopup();
 
   if (!canInsert && !hasReferences) {
     return null;
@@ -59,17 +67,24 @@ export const EvidenceReferencesButton = ({
     ? t("folio.insertEvidence")
     : t("folio.evidenceReferences");
 
-  return (
+  const button = (
     <Button
       aria-label={label}
+      // A whole row with its name, as wide as the rows the editor draws
+      // itself. The editor's own stylesheet caps the width of a control.
+      className="[.folio-toolbar-host_&]:-mx-2 [.folio-toolbar-host_&]:h-9 [.folio-toolbar-host_&]:w-[calc(100%+1rem)] [.folio-toolbar-host_&]:max-w-none! [.folio-toolbar-host_&]:justify-start"
       onClick={onClick}
       size="icon"
       variant="ghost"
       tooltip={label}
     >
-      <Link2Icon />
+      <Link2Icon className="[.folio-toolbar-host_&]:ms-2 [.folio-toolbar-host_&]:me-0.5" />
+      <span className="hidden min-w-0 text-sm font-normal [.folio-toolbar-host_&]:flex">
+        <TruncatedText>{label}</TruncatedText>
+      </span>
     </Button>
   );
+  return isInMenu ? <PopoverClose render={button} /> : button;
 };
 
 type EvidenceReferencesDialogProps = {

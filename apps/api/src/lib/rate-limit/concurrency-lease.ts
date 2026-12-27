@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import type { CoordinationKey } from "@stll/redis-config/keys";
 
 import {
@@ -21,10 +22,7 @@ import {
   ACTION_PERIOD_ACQUIRE_SCRIPT,
   ACTION_SERVICE_DEADLINE_SCRIPT,
 } from "./action-period-budget";
-import {
-  type ScheduleTimeout,
-  withCommandTimeout,
-} from "./redis-command-timeout";
+import { withCommandTimeout } from "./redis-command-timeout";
 
 /**
  * How long a caller waits for the store, for every admission command alike: a

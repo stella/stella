@@ -403,5 +403,6 @@ export {
   XIcon,
   XSquareIcon,
   ZapIcon,
+  ZoomInIcon,
 } from "lucide-react";
 // @generated-end
