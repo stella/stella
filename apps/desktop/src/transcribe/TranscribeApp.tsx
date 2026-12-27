@@ -1232,7 +1232,9 @@ const DestinationNote = ({
   if (
     destination === "local" &&
     !localReady &&
-    (cloudAccess !== "available" || model.status !== "ready")
+    (cloudAccess !== "available" ||
+      model.status !== "ready" ||
+      !model.model.provider?.trim())
   ) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">

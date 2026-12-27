@@ -1816,22 +1816,25 @@ test("a routed model names its maker when local transcription needs a download",
   await expect(page.getByText(t.localMissing, { exact: true })).toBeVisible();
 });
 
-test("a model without a company name still identifies the model", async ({
+test("without a company name the cloud model is described only when selected", async ({
   page,
 }) => {
   await open(page, "light", {
+    localReady: false,
     model: {
       id: "elevenlabs-direct/scribe-v3",
       displayName: "Scribe v3",
       provider: null,
     },
   });
+  const t = en.transcribe.destination;
+  const note = page.getByText(
+    t.cloudDescriptionModel.replace("{model}", "Scribe v3"),
+  );
+  await expect(note).toBeVisible();
+  await page.getByRole("button", { name: t.thisComputer }).click();
+  await expect(note).toHaveCount(0);
   await expect(
-    page.getByText(
-      en.transcribe.destination.cloudDescriptionModel.replace(
-        "{model}",
-        "Scribe v3",
-      ),
-    ),
+    page.getByText(t.localMissingCloud, { exact: true }),
   ).toBeVisible();
 });
