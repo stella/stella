@@ -313,7 +313,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationSession,
     editorBuffer,
     previewFile,
-    fieldId,
     savedScrollTop: props.initialScrollTop,
   });
 
