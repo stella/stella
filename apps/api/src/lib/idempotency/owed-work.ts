@@ -166,24 +166,9 @@ type OwedWorkFirstTry =
 /** Rows per insert, far below the parameters one statement may carry. */
 const OWED_WORK_INSERT_BATCH = 500;
 
-type OwedRows =
-  | { type: "values"; rows: (OwedWorkInput & { runAt: SQL })[] }
-  | { type: "query"; kind: OwedWorkKind; rows: SQL };
-
-const recordRows = async (
-  tx: Pick<Transaction, "insert">,
-  owed: OwedRows,
-): Promise<void> => {
+const newOwedWork = (tx: Pick<Transaction, "insert">) =>
   // audit: skip - internal coordination; the write that owes the work is audited.
-  const insert = tx.insert(owedWork);
-  await (owed.type === "values"
-    ? insert.values(owed.rows)
-    : insert
-        .select(
-          sql`SELECT ${owed.kind}, owed.source_id, owed.organization_id, owed.payload, 0, owed.run_at, owed.keep_until FROM (${owed.rows}) owed`,
-        )
-        .onConflictDoNothing());
-};
+  tx.insert(owedWork);
 
 /**
  * Records one kind's work for every row a query answers, as `source_id`,
@@ -194,7 +179,11 @@ export const oweWorkOfRows = async (
   tx: Pick<Transaction, "insert">,
   { kind, rows }: { kind: OwedWorkKind; rows: SQL },
 ): Promise<void> => {
-  await recordRows(tx, { type: "query", kind, rows });
+  await newOwedWork(tx)
+    .select(
+      sql`SELECT ${kind}, owed.source_id, owed.organization_id, owed.payload, 0, owed.run_at, owed.keep_until FROM (${rows}) owed`,
+    )
+    .onConflictDoNothing();
 };
 
 /** Records many pieces of work in the transaction that causes them. */
@@ -208,13 +197,11 @@ export const oweWorkRows = async (
       ? sql`now()`
       : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`;
   for (let at = 0; at < rows.length; at += OWED_WORK_INSERT_BATCH) {
-    // db-await-in-loop: one insert per batch, below what one statement may carry
-    await recordRows(tx, {
-      type: "values",
-      rows: rows
+    await newOwedWork(tx).values(
+      rows
         .slice(at, at + OWED_WORK_INSERT_BATCH)
         .map((row) => ({ ...row, runAt })),
-    });
+    );
   }
 };
 

@@ -25,12 +25,18 @@ type WritingObjectCleanupIntent = {
 const insertObjectCleanupIntents = async (
   tx: Transaction,
   intents: (typeof bufferObjectCleanupIntents.$inferInsert)[],
+  known: "refuse" | "keep" = "refuse",
 ): Promise<void> => {
   if (intents.length === 0) {
     return;
   }
   // audit: skip - recovery ownership of an exact key; no domain record changes.
-  await tx.insert(bufferObjectCleanupIntents).values(intents);
+  const insert = tx.insert(bufferObjectCleanupIntents).values(intents);
+  if (known === "keep") {
+    await insert.onConflictDoNothing();
+    return;
+  }
+  await insert;
 };
 
 /** Persist crash-recovery ownership before an object writer starts. */
@@ -60,17 +66,17 @@ export const insertOwedObjectDeletion = async (
   tx: Transaction,
   { id, ...owed }: OwedObjectDeletion,
 ): Promise<void> => {
-  // audit: skip - recovery ownership of an exact key; no domain record changes.
-  const insert = tx.insert(bufferObjectCleanupIntents).values({
-    ...owed,
-    id: id ?? createSafeId<"pendingUpload">(),
-    status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
-  });
-  if (id === undefined) {
-    await insert;
-    return;
-  }
-  await insert.onConflictDoNothing();
+  await insertObjectCleanupIntents(
+    tx,
+    [
+      {
+        ...owed,
+        id: id ?? createSafeId<"pendingUpload">(),
+        status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      },
+    ],
+    id === undefined ? "refuse" : "keep",
+  );
 };
 
 /** Serialize an exact-key writer with organization lifecycle teardown. */
