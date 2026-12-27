@@ -30,6 +30,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
 import {
+  lockOrganizationObjectIntentsForLifecycle,
   lockWorkspaceLifecycle,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -943,6 +944,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
         rootDb,
         async (tx) => {
           const { organizationId, workspaceId } = f;
+          await lockOrganizationObjectIntentsForLifecycle(tx, organizationId);
           await lockLegalHoldOrganization({ tx, organizationId });
           await lockWorkspaceLifecycle(tx, workspaceId);
           const lock = await lockMattersForSealing({
