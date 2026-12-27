@@ -707,6 +707,7 @@
       "sourceListItem": "Táto položka patrí do zoznamu, preto ju nemožno skopírovať ani presunúť. Vytvorte ju v zozname, kde ju potrebujete.",
       "sourceReferenced": "Táto položka je prepojená s časovými záznamami alebo výdavkami a nedá sa presunúť.",
       "sourceUnavailable": "Túto položku teraz nemožno presunúť. Môžete ju namiesto toho skopírovať.",
+      "sourceUnsavedCopy": "Niektorý dokument tu má neuloženú kópiu. Skôr než sa bude dať položka presunúť, musí o kópii rozhodnúť jej autor.",
       "sourceVersionLimit": "Táto položka má príliš veľa verzií alebo hodnôt polí a nedá sa presunúť.",
       "targetFolder": "Cieľový priečinok (voliteľné)",
       "targetMatter": "Cieľový spis",

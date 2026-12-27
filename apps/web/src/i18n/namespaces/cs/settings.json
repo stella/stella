@@ -487,7 +487,7 @@
       "confirmDelete": "Potvrdit smazání účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Smazat účet",
-      "deleteAccountConfirmDescription": "Opravdu chcete smazat svůj účet? O přístup přijdete natrvalo.",
+      "deleteAccountConfirmDescription": "Přístup ztratíte natrvalo. Smažou se i neuložené změny dokumentů, pokud se na ně nevztahuje právní pozastavení. Nejdřív si stáhněte, co si chcete ponechat.",
       "deleteAccountConfirmationLabel": "Pro pokračování opište tuto frázi",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",

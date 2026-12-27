@@ -707,6 +707,7 @@
       "sourceListItem": "Este elemento pertenece a una lista y no se puede copiar ni mover. Créalo en la lista donde lo necesites.",
       "sourceReferenced": "Este elemento está vinculado a registros de tiempo o gastos y no se puede mover.",
       "sourceUnavailable": "Este elemento no se puede mover ahora. Puedes copiarlo en su lugar.",
+      "sourceUnsavedCopy": "Un documento de este elemento tiene una copia sin guardar. Su autor debe decidir sobre ella antes de poder mover el elemento.",
       "sourceVersionLimit": "Este elemento tiene demasiadas versiones o valores de campos y no se puede mover.",
       "targetFolder": "Carpeta de destino (opcional)",
       "targetMatter": "Asunto de destino",

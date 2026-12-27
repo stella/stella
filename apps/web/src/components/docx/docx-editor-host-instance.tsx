@@ -18,6 +18,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { DocxBrowserEditor } from "@/components/docx/docx-browser-editor";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
+import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import {
   CHAT_SURFACE_PRESENCE,
   ChatSurfacePresenceContext,
@@ -138,6 +139,15 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
             ) : undefined
           }
           hostActionsRef={hostActionsRef}
+          zoomOverlay={
+            bindings.onResetZoom && bindings.onZoom ? (
+              <FloatingZoomControls
+                level={1 + (claim.scaleOffset ?? 0)}
+                onReset={bindings.onResetZoom}
+                onZoom={bindings.onZoom}
+              />
+            ) : null
+          }
           actionsKey={bindings.actionsKey}
           actionsMapRef={bindings.actionsMapRef}
           actionsRef={bindings.actionsRef}

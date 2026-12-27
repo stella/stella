@@ -707,6 +707,7 @@
       "sourceListItem": "Este item pertence a uma lista e não pode ser copiado nem movido. Crie-o na lista em que você precisa dele.",
       "sourceReferenced": "Este item está vinculado a registros de tempo ou despesas e não pode ser movido.",
       "sourceUnavailable": "Este item não pode ser movido agora. Você pode copiá-lo.",
+      "sourceUnsavedCopy": "Um documento aqui tem uma cópia não salva. Quem a criou precisa decidir sobre ela antes que o item possa ser movido.",
       "sourceVersionLimit": "Este item tem versões ou valores de campos demais e não pode ser movido.",
       "targetFolder": "Pasta de destino (opcional)",
       "targetMatter": "Caso de destino",

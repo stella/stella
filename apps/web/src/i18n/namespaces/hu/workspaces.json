@@ -707,6 +707,7 @@
       "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
       "sourceUnavailable": "Ez az elem most nem helyezhető át. Helyette lemásolhatja.",
+      "sourceUnsavedCopy": "Az egyik itteni dokumentumnak nem mentett másolata van. Az áthelyezés előtt a másolat szerzőjének döntenie kell róla.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
       "targetMatter": "Célügyirat",

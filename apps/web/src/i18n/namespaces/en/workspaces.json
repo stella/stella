@@ -707,6 +707,7 @@
       "sourceListItem": "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
       "sourceReferenced": "This item is linked to time entries or expenses and cannot be moved.",
       "sourceUnavailable": "This item cannot be moved now. You can copy it instead.",
+      "sourceUnsavedCopy": "A document here has an unsaved copy. Its author has to decide about the copy before this item can be moved.",
       "sourceVersionLimit": "This item has too many versions or field values to move.",
       "targetFolder": "Target folder (optional)",
       "targetMatter": "Target Matter",

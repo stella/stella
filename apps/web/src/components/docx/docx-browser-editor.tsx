@@ -8,6 +8,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { FolioUIProvider, FormattingBar } from "@stll/folio-react";
 import type {
   DocxCompatibility,
@@ -71,6 +72,7 @@ import { resolveDocxDocumentStatus } from "./docx-document-status.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { docxEditorHostKey } from "./docx-editor-host.logic";
 import { KeptDocumentNotice } from "./kept-document-notice";
+import { UnsavedCopiesNotice } from "./unsaved-copies-notice";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
@@ -91,6 +93,7 @@ import { useDocxEditSession } from "./use-docx-session-finish";
 import type { DocxSessionLeave } from "./use-docx-session-leave";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
+import type { EditSession } from "./use-edit-session";
 import { activeDraft } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
@@ -107,6 +110,7 @@ const noop = () => undefined;
 const LOADING_TRACKING_MODE = { isSuggesting: false, onSuggestingChange: noop };
 
 type DocxBrowserEditorBaseProps = {
+  zoomOverlay?: ReactNode;
   workspaceId: string;
   entityId: string;
   fieldId: string;
@@ -369,6 +373,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
+    keepUnwritten: async () =>
+      await editSession.keepUnwritten(editorRef.current),
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
     setAutosaveStatus,
@@ -461,11 +467,16 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       />
       <DocxEditorNotices
         conflict={editSession.conflict}
+        copyInHand={editSession.copyInHand}
         document={props}
         editSession={state}
+        finishEditing={handleFinalize}
         leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
+      {props.zoomOverlay !== undefined && props.zoomOverlay !== null && (
+        <div className="relative z-10 h-0 shrink-0">{props.zoomOverlay}</div>
+      )}
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay
@@ -817,6 +828,7 @@ const DraftConflictDialog = ({
 }: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
+  const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
   return (
     <AlertDialog
       open
@@ -830,12 +842,19 @@ const DraftConflictDialog = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("folio.editSaveFailedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("workspaces.files.desktopEdit.draftConflict")}
+            {textOnly
+              ? t("folio.unsavedCopyNotKeptDescription")
+              : t("workspaces.files.desktopEdit.draftConflict")}
+            {downloadRequested && textOnly && (
+              <span className="block">
+                {t("folio.unsavedCopyDownloadText")}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
+            {textOnly ? t("onboarding.continue") : t("common.cancel")}
           </AlertDialogClose>
           <Button
             variant="outline"
@@ -846,14 +865,16 @@ const DraftConflictDialog = ({
           >
             {t("common.download")}
           </Button>
-          <Button
-            variant="destructive"
-            disabled={!downloadRequested}
-            disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
-            onClick={() => resolve(true)}
-          >
-            {t("folio.discardChanges")}
-          </Button>
+          {!textOnly && (
+            <Button
+              variant="destructive"
+              disabled={!downloadRequested}
+              disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
+              onClick={() => resolve(true)}
+            >
+              {t("folio.discardChanges")}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -862,22 +883,36 @@ const DraftConflictDialog = ({
 
 type DocxEditorNoticesProps = {
   conflict: ReturnType<typeof useDocxEditSession>["conflict"];
-  document: SharepointDocumentRef & { sharepoint: SharepointPublishSync };
+  copyInHand: EditSession["copyInHand"];
+  document: SharepointDocumentRef & {
+    canUnlock: boolean;
+    sharepoint: SharepointPublishSync;
+  };
   editSession: EditSessionState;
+  finishEditing: () => Promise<boolean>;
   leaving: Pick<DocxSessionLeave, "keptDocument" | "leaveQuestion">;
   onReopen: () => void;
 };
 
 const DocxEditorNotices = ({
   conflict,
-  document: { workspaceId, entityId, sharepoint },
+  copyInHand,
+  document: { canUnlock, workspaceId, entityId, sharepoint },
   editSession,
+  finishEditing,
   leaving: { keptDocument, leaveQuestion },
   onReopen,
 }: DocxEditorNoticesProps) => (
   <>
     {conflict && <DraftConflictDialog {...conflict} />}
     {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}
+    <UnsavedCopiesNotice
+      canEdit={canUnlock}
+      copyInHand={copyInHand}
+      entityId={entityId}
+      finishEditing={editSession.status === "editing" ? finishEditing : null}
+      workspaceId={workspaceId}
+    />
     <UnsavedWorkDialog blocker={leaveQuestion} />
     {editSession.status === "released" && (
       <EditSessionReleasedNotice

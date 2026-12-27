@@ -955,7 +955,7 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 64 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 31 |
+| document_processing | 35 |
 | health_infra | 2 |
 | hosted_billing | 9 |
 | human_confirmation | 5 |

@@ -208,6 +208,11 @@ test(
       };
       const sendCode = async () => {
         const { dialog, send } = await beginDeletion(theirs);
+        await expect(
+          dialog.getByText(
+            "Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
+          ),
+        ).toBeVisible(ready);
         await chooseSuccessor(dialog);
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });

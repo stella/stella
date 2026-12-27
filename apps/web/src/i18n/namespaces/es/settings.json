@@ -487,7 +487,7 @@
       "confirmDelete": "Confirmar eliminación de cuenta",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
-      "deleteAccountConfirmDescription": "¿Está seguro de que desea eliminar su cuenta? Perderá el acceso de forma permanente.",
+      "deleteAccountConfirmDescription": "Perderás el acceso para siempre. También se eliminarán los cambios sin guardar en los documentos, salvo si se aplica una retención legal. Descarga primero lo que quieras conservar.",
       "deleteAccountConfirmationLabel": "Escriba esta frase para continuar",
       "deleteAccountConfirmationPhrase": "La eliminación es irreversible.",
       "deleteAccountOtpDescription": "Hemos enviado un código de verificación de 6 dígitos a su correo electrónico. Ingréselo a continuación para confirmar la eliminación.",

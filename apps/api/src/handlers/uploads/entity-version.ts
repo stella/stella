@@ -228,7 +228,7 @@ export const finalizeEntityVersion = async function* ({
   declaredMime,
   declaredSize,
   declaredSha256Hex,
-  purposeData: { entityId },
+  purposeData: { entityId, expectedPropertyId },
   scanned,
   scanWarnings,
   uploadId,
@@ -319,7 +319,7 @@ export const finalizeEntityVersion = async function* ({
         sizeBytes: declaredSize,
         sha256Hex: declaredSha256Hex,
         source: UPLOAD_DOCUMENT_SOURCE,
-        writePolicy: { type: "replace-current-file" },
+        writePolicy: { type: "replace-current-file", expectedPropertyId },
         savedRooms,
         scanWarnings,
         afterWrite: async ({ fileName: storedFileName, versionNumber }) => {

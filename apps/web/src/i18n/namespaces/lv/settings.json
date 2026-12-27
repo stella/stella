@@ -487,7 +487,7 @@
       "confirmDelete": "Apstiprināt konta dzēšanu",
       "dangerZone": "Bīstamā zona",
       "deleteAccount": "Dzēst kontu",
-      "deleteAccountConfirmDescription": "Vai tiešām vēlaties dzēst savu kontu? Piekļuvi zaudēsiet neatgriezeniski.",
+      "deleteAccountConfirmDescription": "Jūs neatgriezeniski zaudēsiet piekļuvi. Tiks dzēstas arī nesaglabātās izmaiņas dokumentos, ja vien tām nav noteikta juridiskā saglabāšana. Vispirms lejupielādējiet to, ko vēlaties paturēt.",
       "deleteAccountConfirmationLabel": "Lai turpinātu, ievadiet šo frāzi",
       "deleteAccountConfirmationPhrase": "Dzēšana ir neatgriezeniska.",
       "deleteAccountOtpDescription": "Mēs nosūtījām 6 ciparu apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu dzēšanu.",

@@ -487,7 +487,7 @@
       "confirmDelete": "Kinnita konto kustutamine",
       "dangerZone": "Ohutsoon",
       "deleteAccount": "Kustuta konto",
-      "deleteAccountConfirmDescription": "Kas olete kindel, et soovite oma konto kustutada? Kaotate juurdepääsu jäädavalt.",
+      "deleteAccountConfirmDescription": "Kaotate jäädavalt juurdepääsu. Ka dokumentide salvestamata muudatused kustutatakse, kui neile ei kehti õiguslik säilitamiskohustus. Laadige esmalt alla see, mida soovite alles hoida.",
       "deleteAccountConfirmationLabel": "Jätkamiseks sisestage see fraas",
       "deleteAccountConfirmationPhrase": "Kustutamine on pöördumatu.",
       "deleteAccountOtpDescription": "Saatsime teie e-postile 6-kohalise kinnituskoodi. Sisestage see allpool kustutamise kinnitamiseks.",
