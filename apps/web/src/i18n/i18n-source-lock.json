@@ -4036,6 +4036,7 @@
   "errors.apiCodes.ssoProviderUnreachable": "The identity provider could not be reached. Try again in a moment.",
   "errors.apiCodes.ssoSamlMetadataInvalidDocument": "The file or address does not contain valid SAML metadata.",
   "errors.apiCodes.ssoSeatLimitReached": "The seat limit is reached. Raise it to approve more people.",
+  "errors.apiCodes.ssoSignInMethodRequired": "Your organization requires SSO, and this is your only way to sign in to it. Ask an administrator to make SSO an option first.",
   "errors.apiCodes.usageLimitExceeded": "Usage limit reached.",
   "errors.apiCodes.validationInvalid": "A field has a value that cannot be saved.",
   "errors.apiCodes.validationRequired": "A required field is empty.",

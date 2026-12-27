@@ -805,6 +805,7 @@
       "ssoProviderUnreachable": "The identity provider could not be reached. Try again in a moment.",
       "ssoSamlMetadataInvalidDocument": "The file or address does not contain valid SAML metadata.",
       "ssoSeatLimitReached": "The seat limit is reached. Raise it to approve more people.",
+      "ssoSignInMethodRequired": "Your organization requires SSO, and this is your only way to sign in to it. Ask an administrator to make SSO an option first.",
       "usageLimitExceeded": "Usage limit reached.",
       "validationInvalid": "A field has a value that cannot be saved.",
       "validationRequired": "A required field is empty.",
