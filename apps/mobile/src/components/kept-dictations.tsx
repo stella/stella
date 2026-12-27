@@ -21,6 +21,7 @@ import {
   keptRecordingUri,
   listKeptDictations,
   removeKeptRecording,
+  removeKeptRecordings,
   updateKeptDictation,
 } from "@/native/kept-dictation-files";
 import { finalText, readMatterVocabulary } from "@/state/dictation";
@@ -95,6 +96,7 @@ const AccountKeptDictations = ({
         keep: keepDictation,
         update: updateKeptDictation,
         removeRecording: removeKeptRecording,
+        removeRecordings: removeKeptRecordings,
         forget: forgetKeptDictation,
       },
       retry: async (kept) => await retryKept(source, kept),

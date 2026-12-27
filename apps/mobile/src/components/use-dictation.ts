@@ -618,10 +618,20 @@ const useKeptControls = ({
           return taking.current;
         },
         field,
-        onNothing: setNotice,
+        onNothing: (notice) => {
+          if (taking.current) {
+            setNotice(notice);
+          }
+          return taking.current;
+        },
       }),
     [kept, owner, field, deliver, setNotice, taking],
   );
+  useExternalSyncEffect(() => {
+    if (!disabled) {
+      kept?.tellNothing();
+    }
+  }, [kept, disabled]);
   const views = useSyncExternalStore(
     kept?.subscribe ?? NO_SUBSCRIPTION,
     kept?.views ?? (() => NO_KEPT),

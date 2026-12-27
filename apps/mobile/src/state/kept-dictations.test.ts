@@ -43,6 +43,10 @@ const memoryFiles = (initial: readonly KeptDictation[] = []) => {
       return true;
     },
     removeRecording: (id, file) => recordings.get(id)?.delete(file) ?? false,
+    removeRecordings: (id) => {
+      recordings.get(id)?.clear();
+      return true;
+    },
     forget: (id) => {
       recordings.delete(id);
       return described.delete(id);
@@ -203,13 +207,18 @@ describe("kept dictations", () => {
 
   const listener = (field: DictationField = SETUP.field) => {
     const told: string[] = [];
+    const state = { taking: true };
     return {
       told,
+      state,
       owner: {
         field,
-        deliver: () => true,
+        deliver: () => state.taking,
         onNothing: (notice: string) => {
-          told.push(notice);
+          if (state.taking) {
+            told.push(notice);
+          }
+          return state.taking;
         },
       },
     };
@@ -252,6 +261,67 @@ describe("kept dictations", () => {
       after.store.own("later", later.owner);
       expect(later.told).toEqual([notice]);
       expect(after.disk.described.size).toBe(0);
+    },
+  );
+
+  test("a field that takes nothing is told once it does, and once only", async () => {
+    const kept = setUp({ outcomes: [{ type: "silent" }] });
+    const closed = listener();
+    const release = kept.store.own("field-1", closed.owner);
+    keepOne(kept);
+    release();
+    const field = listener();
+    field.state.taking = false;
+    kept.store.own("field-2", field.owner);
+    await kept.store.retry(["kept-1"]);
+    kept.store.tellNothing();
+    expect(field.told).toEqual([]);
+    expect(kept.disk.described.size).toBe(1);
+
+    field.state.taking = true;
+    kept.store.tellNothing();
+    kept.store.tellNothing();
+    expect(field.told).toEqual(["failed"]);
+    expect(closed.told).toEqual([]);
+    expect(kept.disk.described.size).toBe(0);
+  });
+
+  test("another field tells while the one dictated into takes nothing", async () => {
+    const kept = setUp({ outcomes: [{ type: "silent" }] });
+    const own = listener();
+    own.state.taking = false;
+    const other = listener();
+    kept.store.own("field-1", own.owner);
+    kept.store.own("field-2", other.owner);
+    keepOne(kept);
+    await kept.store.retry(["kept-1"]);
+    expect(own.told).toEqual([]);
+    expect(other.told).toEqual(["failed"]);
+  });
+
+  test.each(EMPTY)(
+    "untold, only missing speech outlasts an offer, and neither holds a recording ($notice)",
+    async ({ pieces, notice }) => {
+      const kept = setUp({ outcomes: [{ type: "silent" }] });
+      keepOne(kept, pieces);
+      await kept.store.retry(["kept-1"]);
+      expect(kept.disk.recordings.get("kept-1")?.size).toBe(0);
+      const stored = readBack(kept.disk);
+      kept.time.advance(RECOVERED_OFFER_MS - 1);
+      expect(kept.disk.described.size).toBe(1);
+      kept.time.advance(1);
+      expect(kept.disk.described.size).toBe(notice === "failed" ? 1 : 0);
+
+      // The same when the app was closed meanwhile.
+      const later = setUp({ initial: stored, outcomes: [] });
+      later.disk.recordings.set("kept-1", new Set(["2.m4a"]));
+      later.time.advance(RECOVERED_OFFER_MS);
+      await later.store.load();
+      expect(later.disk.recordings.get("kept-1")?.size ?? 0).toBe(0);
+      const field = listener();
+      later.store.own("later", field.owner);
+      expect(field.told).toEqual(notice === "failed" ? ["failed"] : []);
+      expect(later.disk.described.size).toBe(0);
     },
   );
 

@@ -9,15 +9,14 @@ import type {
 import type { Dictated } from "@/state/dictation";
 import type { ModelClass } from "@/state/dictation-fallback";
 import {
+  expiryOf,
   keptFor,
   lacksPiece,
   NOTHING_NOTICES,
   recordingsToTranscribe,
-  RECOVERED_OFFER_MS,
   refusalOf,
   retriesByItself,
   retryDelayMs,
-  stillOffered,
 } from "@/state/dictation-kept";
 import type {
   DictationField,
@@ -38,6 +37,8 @@ export type KeptFiles = {
   ) => boolean;
   readonly update: (kept: KeptDictation) => boolean;
   readonly removeRecording: (id: string, file: string) => boolean;
+  /** Deletes whatever recordings a dictation has left. */
+  readonly removeRecordings: (id: string) => boolean;
   readonly forget: (id: string) => boolean;
 };
 
@@ -131,8 +132,8 @@ type KeptOwner = {
   /** Takes a dictation's text; false while the field takes none. */
   readonly deliver: (dictated: Dictated) => boolean;
   readonly field: DictationField;
-  /** A dictation came to no text, which this field tells the person. */
-  readonly onNothing: (notice: NothingNotice) => void;
+  /** Tells the person of a dictation that came to no text; false while the field takes none. */
+  readonly onNothing: (notice: NothingNotice) => boolean;
 };
 
 /** What the store's helpers share. */
@@ -210,6 +211,11 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
      * were.
      */
     keep: (args: KeepArgs): boolean => keepFinished(store, args),
+
+    /** Tells what waits to be told, as a field takes texts again. */
+    tellNothing: () => {
+      tellNothing(store);
+    },
 
     /**
      * Hands a finished dictation's text to its field, or offers it for
@@ -318,15 +324,20 @@ const loadKept = async (store: Store): Promise<boolean> => {
     if (!keptFor(kept, store.deps.account) || store.entries.has(kept.id)) {
       continue;
     }
-    if (kept.state.type === "recovered" && !stillOffered(kept, now)) {
+    const expiry = expiryOf(kept);
+    if (expiry !== null && expiry <= now) {
       store.deps.files.forget(kept.id);
       continue;
+    }
+    if (kept.state.type !== "waiting") {
+      // An earlier run may have ended before it deleted them.
+      store.deps.files.removeRecordings(kept.id);
     }
     const entry = newEntry(kept, 0);
     // A refusal stays one across launches: it waits for the person.
     entry.needsPerson = kept.state.type === "waiting" && kept.state.refused;
     store.entries.set(kept.id, entry);
-    offer(store, entry);
+    expire(store, entry);
   }
   tellNothing(store);
   store.publish();
@@ -408,7 +419,7 @@ const offerText = (
   if (deps.files.keep(kept, [])) {
     const entry = newEntry(kept, 0);
     store.entries.set(kept.id, entry);
-    offer(store, entry);
+    expire(store, entry);
     store.publish();
   }
 };
@@ -427,20 +438,20 @@ const scheduleRetry = (store: Store, entry: Entry) => {
   }, retryDelayMs(entry.failures));
 };
 
-/** Offers a recovered text for pasting until its offer runs out. */
-const offer = (store: Store, entry: Entry) => {
+/** Drops a kept dictation once it expires, if it does. */
+const expire = (store: Store, entry: Entry) => {
   const { kept } = entry;
-  if (kept.state.type !== "recovered") {
+  const expiry = expiryOf(kept);
+  if (expiry === null) {
     return;
   }
-  const left = kept.state.recoveredAt + RECOVERED_OFFER_MS - store.deps.now();
   entry.cancelTimer?.();
   entry.cancelTimer = store.deps.later(
     () => {
       drop(store, kept.id);
       store.publish();
     },
-    Math.max(0, left),
+    Math.max(0, expiry - store.deps.now()),
   );
 };
 
@@ -452,7 +463,7 @@ const openOwner = (store: Store, id: string): KeptOwner | undefined => {
 
 /**
  * Tells of each dictation that came to nothing: the field it was dictated
- * into, or another open one of its kind. With none open it stays.
+ * into, or another open one of its kind. While none takes it, it stays.
  */
 const tellNothing = (store: Store) => {
   const nothings = [...store.entries.values()].flatMap(({ kept }) =>
@@ -465,12 +476,13 @@ const tellNothing = (store: Store) => {
       NOTHING_NOTICES.indexOf(one.notice) -
       NOTHING_NOTICES.indexOf(other.notice),
   )) {
-    const teller =
-      openOwner(store, id) ??
-      [...store.owners.values()].find((owner) => owner.field === field);
-    if (teller !== undefined) {
+    const own = openOwner(store, id);
+    const others = [...store.owners.values()].filter(
+      (owner) => owner !== own && owner.field === field,
+    );
+    const fields = own === undefined ? others : [own, ...others];
+    if (fields.some(({ onNothing }) => onNothing(notice))) {
       drop(store, id);
-      teller.onNothing(notice);
     }
   }
 };
@@ -508,9 +520,9 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   // The recordings go only once the text is written, so the phone never
   // holds a description of recordings it no longer has.
   if (store.deps.files.update(recovered)) {
-    removeRecordings(store.deps, previous, []);
+    store.deps.files.removeRecordings(recovered.id);
   }
-  offer(store, entry);
+  expire(store, entry);
 };
 
 /** Deletes the recordings `before` had that `after` no longer needs. */
@@ -569,11 +581,16 @@ const runRetry = async (store: Store, entry: Entry) => {
     case "silent":
       entry.kept = {
         ...kept,
-        state: { type: "nothing", notice: partly ? "failed" : "silent" },
+        state: {
+          type: "nothing",
+          notice: partly ? "failed" : "silent",
+          endedAt: store.deps.now(),
+        },
       };
       if (store.deps.files.update(entry.kept)) {
-        removeRecordings(store.deps, kept, []);
+        store.deps.files.removeRecordings(kept.id);
       }
+      expire(store, entry);
       tellNothing(store);
       break;
     case "failed": {
