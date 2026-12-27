@@ -19,15 +19,16 @@ test("the template choices are visible from the first tap", async ({
   await expect(choices).toHaveCount(4);
   await scene.scrollIntoViewIfNeeded();
 
-  // Inspect the first frame even if the entrance has already finished.
-  await scene.evaluate((element) => {
-    for (const animation of element.getAnimations({ subtree: true })) {
-      if (animation instanceof CSSAnimation) {
-        animation.pause();
-        animation.currentTime = 0;
-      }
-    }
-  });
+  // Check the entrance rule even if the animation would have finished by now.
+  const panel = scene
+    .locator(":scope > *")
+    .filter({ has: page.getByRole("button") });
+  expect(
+    await panel.evaluate((element) => {
+      const { animationName, opacity, translate } = getComputedStyle(element);
+      return { animationName, opacity, translate };
+    }),
+  ).toEqual({ animationName: "none", opacity: "1", translate: "none" });
   expect(
     await choices.evaluateAll((buttons) =>
       buttons.map((button) =>
