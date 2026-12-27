@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -26,25 +27,26 @@ const blockOf = (draft: Draft, ordinal: number): Block => {
       kind: draft.kind === "heading" ? "h" : "p",
       ordinal,
     });
-  const inlines = [{ type: "text" as const, text: draft.text }];
+  const common = {
+    id: `b${String(ordinal)}`,
+    anchorId,
+    plainText: draft.text,
+    inlines: [{ type: "text" as const, text: draft.text }],
+  };
   return draft.kind === "heading"
-    ? {
-        id: `b${String(ordinal)}`,
-        anchorId,
-        type: "heading",
-        level: 2,
-        inlines,
-        plainText: draft.text,
-      }
+    ? { ...common, type: "heading", level: 2 }
     : {
-        id: `b${String(ordinal)}`,
-        anchorId,
+        ...common,
         type: "paragraph",
-        inlines,
-        plainText: draft.text,
         ...(draft.number === null ? {} : { number: draft.number }),
       };
 };
+const repeated = (text: string, number: number | null = null): Draft => ({
+  text,
+  kind: "paragraph",
+  number,
+  publisherAnchor: null,
+});
 
 /** A parse: positional anchors are the block's place in the document. */
 const parse = (drafts: readonly Draft[]): DocumentAst => ({
@@ -93,12 +95,7 @@ describe("stable block anchors", () => {
   test("a numbered paragraph is anchored by its court number, under its prefix", () => {
     const ast = parse([
       { text: "Výrok", kind: "heading", number: null, publisherAnchor: null },
-      {
-        text: "Žaloba se zamítá.",
-        kind: "paragraph",
-        number: 12,
-        publisherAnchor: null,
-      },
+      repeated("Žaloba se zamítá.", 12),
     ]);
     const prefixed = {
       ...ast,
@@ -114,60 +111,30 @@ describe("stable block anchors", () => {
   });
 
   test("a repeated court number keeps each block's anchor when another joins the group", () => {
-    const numbered = (text: string) =>
-      ({ text, kind: "paragraph", number: 1, publisherAnchor: null }) as const;
-    const before = withStableBlockAnchors(
-      parse([numbered("První odstavec výroku."), numbered("Druhý odstavec.")]),
-    );
-    const after = withStableBlockAnchors(
-      parse([
-        numbered("Vložený odstavec."),
-        numbered("První odstavec výroku."),
-        numbered("Druhý odstavec."),
-      ]),
-    );
+    const numbers = (...words: string[]) =>
+      withStableBlockAnchors(parse(words.map((word) => repeated(word, 1))));
+    const pair = ["První odstavec výroku.", "Druhý odstavec."];
+    const before = numbers(...pair);
+    const after = numbers("Vložený odstavec.", ...pair);
     const anchorOf = (ast: DocumentAst, text: string) =>
       ast.blocks.find((block) => block.plainText === text)?.anchorId;
-    for (const text of ["První odstavec výroku.", "Druhý odstavec."]) {
+    for (const text of pair) {
       expect(anchorOf(after, text)).toBe(anchorOf(before, text));
     }
     // No block of a repeated group holds the bare number another could take.
     expect(after.blocks.some(({ anchorId }) => anchorId === "n1")).toBe(false);
     // A number printed once is still the anchor itself.
-    expect(
-      withStableBlockAnchors(parse([numbered("Jediný odstavec.")])).blocks.at(0)
-        ?.anchorId,
-    ).toBe("n1");
+    expect(numbers("Jediný odstavec.").blocks.at(0)?.anchorId).toBe("n1");
   });
 
   test("an in-document link follows its renamed target", () => {
-    const ast = parse([
-      {
-        text: "Viz bod 2.",
-        kind: "paragraph",
-        number: null,
-        publisherAnchor: null,
-      },
-      { text: "Bod 2.", kind: "paragraph", number: 2, publisherAnchor: null },
-    ]);
-    const linked: DocumentAst = {
-      ...ast,
-      blocks: ast.blocks.map((block, index) =>
-        index === 0 && block.type === "paragraph"
-          ? {
-              ...block,
-              inlines: [
-                {
-                  type: "link",
-                  href: "#p-2",
-                  children: [{ type: "text", text: "Viz bod 2." }],
-                },
-              ],
-            }
-          : block,
-      ),
-    };
-    const first = withStableBlockAnchors(linked).blocks.at(0);
+    const ast = parse([repeated("Viz bod 2."), repeated("Bod 2.", 2)]);
+    const target = ast.blocks.at(0);
+    if (target?.type !== "paragraph") {
+      panic("Expected a paragraph");
+    }
+    target.inlines = [{ type: "link", href: "#p-2", children: target.inlines }];
+    const first = withStableBlockAnchors(ast).blocks.at(0);
     expect(first?.type === "paragraph" ? first.inlines.at(0) : null).toEqual({
       type: "link",
       href: "#n2",
@@ -218,12 +185,7 @@ describe("stable block anchors", () => {
         fc.nat(),
         (input, insertAt, removeAt, flipAt) => {
           const before = anchorsByText(withStableBlockAnchors(parse(input)));
-          const inserted: Draft = {
-            text: "Nově vložený odstavec",
-            kind: "paragraph",
-            number: null,
-            publisherAnchor: null,
-          };
+          const inserted = repeated("Nově vložený odstavec");
           const edited = [...input];
           edited.splice(insertAt % (edited.length + 1), 0, inserted);
           const removed = edited.splice(removeAt % edited.length, 1).at(0);
@@ -251,8 +213,6 @@ describe("stable block anchors", () => {
   });
 });
 
-const repeated = (text: string) =>
-  ({ text, kind: "paragraph", number: null, publisherAnchor: null }) as const;
 test("suffixes match the restarting allocator", () => {
   assertProperty(
     "stable anchor suffix compatibility",
@@ -263,7 +223,8 @@ test("suffixes match the restarting allocator", () => {
       fc.integer({ min: 2, max: 6 }),
       (words, n) => {
         const base = (word: string) =>
-          withStableBlockAnchors(parse([repeated(word)])).blocks[0]!.anchorId;
+          withStableBlockAnchors(parse([repeated(word)])).blocks.at(0)
+            ?.anchorId ?? panic("Missing anchor");
         const kept = `${base("Appeal")}-${String(n)}`;
         const used = new Set([kept]);
         const old = words.map((word) => {
@@ -276,7 +237,7 @@ test("suffixes match the restarting allocator", () => {
           return candidate;
         });
         const blocks = [
-          ...words.map(repeated),
+          ...words.map((word) => repeated(word)),
           { ...repeated("Order"), publisherAnchor: kept },
         ];
         expect(

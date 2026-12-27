@@ -19,6 +19,7 @@ import {
 } from "./harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
+  COURTLISTENER_TEXT_LIMITS,
   type CourtListenerTextLimit,
   createTextBudget,
   type FormatParse,
@@ -53,6 +54,9 @@ export const COURTLISTENER_TEXT_FORMATS = [
 
 export type CourtListenerTextFormat =
   (typeof COURTLISTENER_TEXT_FORMATS)[number];
+
+export const columnEditionId = (id: string, format: CourtListenerTextFormat) =>
+  `${id}-${format.replaceAll("_", "-")}`;
 
 /** The structure a column holds, which decides its parser. */
 export type TextStructure = "xml" | "pre" | "plain" | "html";
@@ -223,6 +227,12 @@ export const readColumn = (options: ReadColumnOptions): ColumnReading => {
       structure: textStructureOf(format, source),
       reason: TEXT_CANDIDATE_UNUSABLE.BLANK,
     };
+  }
+  if (budget.blocks >= COURTLISTENER_TEXT_LIMITS.BLOCKS) {
+    return { status: "over-limit", limit: "BLOCKS" };
+  }
+  if (budget.domNodes >= COURTLISTENER_TEXT_LIMITS.DOM_NODES) {
+    return { status: "over-limit", limit: "DOM_NODES" };
   }
   const { parsed, structure } = parseColumn(options);
   switch (parsed.status) {

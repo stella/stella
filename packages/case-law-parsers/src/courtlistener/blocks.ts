@@ -548,6 +548,7 @@ export type BodyVocabulary = {
    * Absent, calls stay plain text.
    */
   readonly noteCall?: (element: Element) => NoteCall | null;
+  readonly recordCall?: (call: Element, note: Element) => void;
   /** The ids a note can be linked to by. Absent, only its own `id`. */
   readonly noteIds?: (element: Element) => readonly string[];
 };
@@ -728,6 +729,9 @@ const markNoteCalls = (
     element.attribs[NOTE_CALL_ATTRIBUTE] = number;
     result.targets.set(number, note);
     calls.add(element);
+    if (call.kind === "target") {
+      vocabulary.recordCall?.(element, note);
+    }
   }
   return result;
 };

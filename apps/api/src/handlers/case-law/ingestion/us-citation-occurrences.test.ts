@@ -74,11 +74,15 @@ type TestCitationScope = Omit<CitationOpinionScope, "boundaries"> & {
 const extract = (
   blocks: Block[],
   citationScopes?: readonly TestCitationScope[],
+  furtherEditions?: NonNullable<DocumentAst["furtherEditions"]>,
 ): DecisionCitationExtraction => {
   const result = extractDecisionCitations({
     country: "USA",
     sections: blocks.map((block, index) => ({ index, text: block.plainText })),
-    documentAst: documentOf(blocks),
+    documentAst: {
+      ...documentOf(blocks),
+      ...(furtherEditions && { furtherEditions }),
+    },
     citationScopes: citationScopes?.map((scope) => ({
       ...scope,
       boundaries: scope.boundaries ?? "proven",
@@ -1352,8 +1356,7 @@ test.each(["123-html-columbia", "124"])(
   "printing %s adds only new citations",
   (sourceRowId) => {
     const text = "We distinguish 410 U.S. 113.";
-    const documentAst = documentOf([paragraph("p", text)]);
-    documentAst.furtherEditions = [
+    const result = extract([paragraph("p", text)], undefined, [
       {
         sourceRowId,
         blocks: [
@@ -1361,14 +1364,9 @@ test.each(["123-html-columbia", "124"])(
           paragraph("r", "347 U.S. 483. See 410 U.S. 113."),
         ],
       },
-    ];
-    const result = extractDecisionCitations({
-      country: "USA",
-      sections: [{ index: 1, text }],
-      documentAst,
-    }).unwrap();
+    ]);
     expect(result.citations.map(({ sectionIndex }) => sectionIndex)).toEqual([
-      1,
+      0,
       null,
     ]);
     expect(result.occurrences.map(({ blockId }) => blockId)).toEqual([
@@ -1380,17 +1378,10 @@ test.each(["123-html-columbia", "124"])(
 
 test("reprinting the primary does not exhaust its occurrence allowance", () => {
   const text = `410 U.S. 113. ${"Id. ".repeat(US_CITATION_OCCURRENCE_LIMIT / 2)}`;
-  const documentAst = documentOf([paragraph("p", text)]);
-  documentAst.furtherEditions = [
-    { sourceRowId: "124", blocks: [paragraph("q", text)] },
-  ];
-  const result = extractDecisionCitations({
-    country: "USA",
-    sections: [],
-    citationScopes: [
-      { opinionId: "o", blockIds: ["p", "q"], boundaries: "proven" },
-    ],
-    documentAst,
-  }).unwrap();
+  const result = extract(
+    [paragraph("p", text)],
+    [{ opinionId: "o", blockIds: ["p", "q"] }],
+    [{ sourceRowId: "124", blocks: [paragraph("q", text)] }],
+  );
   expect(result.occurrences).toHaveLength(US_CITATION_OCCURRENCE_LIMIT / 2 + 1);
 });

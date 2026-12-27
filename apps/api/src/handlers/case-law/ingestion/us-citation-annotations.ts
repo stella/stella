@@ -477,7 +477,9 @@ const annotateBlock = (
 export const annotateUsCitations = (
   ast: CitationDocument<DocumentAst>,
   occurrences: readonly UsCitationOccurrence[],
-  budget: CitationWorkBudget,
+  budgets:
+    | CitationWorkBudget
+    | { primary: CitationWorkBudget; editions: CitationWorkBudget },
 ): Result<DocumentAst, UsCitationWorkBudgetError> => {
   const byRun = new Map<string, UsCitationOccurrence[]>();
   for (const occurrence of occurrences) {
@@ -489,15 +491,22 @@ export const annotateUsCitations = (
       run.push(occurrence);
     }
   }
-  const state = { exhausted: false };
+  const { primary } = ast.parts();
+  const state: { exhausted?: CitationWorkBudget } = {};
   const document = ast.mapBlocks((blocks) => {
+    let budget: CitationWorkBudget;
+    if ("primary" in budgets) {
+      budget = blocks === primary ? budgets.primary : budgets.editions;
+    } else {
+      budget = budgets;
+    }
     const output: Block[] = [];
     for (const block of blocks) {
       const annotated = state.exhausted
         ? null
         : annotateBlock(budget, block, byRun);
       if (annotated === null) {
-        state.exhausted = true;
+        state.exhausted = budget;
         break;
       }
       output.push(annotated);
@@ -505,6 +514,6 @@ export const annotateUsCitations = (
     return output;
   });
   return state.exhausted
-    ? Result.err(workBudgetExhausted(budget))
+    ? Result.err(workBudgetExhausted(state.exhausted))
     : Result.ok(document);
 };

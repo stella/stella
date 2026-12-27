@@ -1,13 +1,12 @@
-import { act } from "react";
 import type { ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
 import type { PublicCountry } from "@stll/api-contract/public-country-capability";
 import { composeCourtListenerText } from "@stll/case-law-parsers/courtlistener/compose";
+import { opinionRow } from "@stll/case-law-parsers/courtlistener/opinion-row.fixtures";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { section72aSubsection1Blocks } from "@stll/legal-ast/fixtures/cz-141-1961-section-72a";
 import { section128Subsection2Blocks } from "@stll/legal-ast/fixtures/sk-300-2005-section-128";
@@ -18,15 +17,21 @@ import {
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 
-import { fakeReaderAdapters } from "../tests/reader-adapters";
-import { CitedProvisionExpansion, CitedProvisionPeek } from "./cited-provision";
-import { BlockRenderer } from "./document-ast-text";
-import { DecisionReaderProvider } from "./reader-adapters";
 import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
 } from "./reader-types";
-import { SourceLinkPolicyProvider } from "./source-link-policy";
+// The portal needs the DOM before React and the tooltip load.
+GlobalRegistrator.register();
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { fakeReaderAdapters } = await import("../tests/reader-adapters");
+const { CitedProvisionExpansion, CitedProvisionPeek } =
+  await import("./cited-provision");
+const { BlockRenderer } = await import("./document-ast-text");
+const { DecisionReaderProvider } = await import("./reader-adapters");
+const { SourceLinkPolicyProvider } = await import("./source-link-policy");
 
 const CZECH_JURISDICTION = "CZE" satisfies PublicCountry;
 const SLOVAK_JURISDICTION = "SVK" satisfies PublicCountry;
@@ -185,22 +190,9 @@ const expectOneStructuredQuote = (surface: Element) => {
   return paragraphs;
 };
 
-describe("a cited provision's wording", () => {
-  // Scoped to this block: the shared fixture module brings its own tests,
-  // which register the DOM themselves.
-  let previousActEnvironment: unknown;
-
-  beforeAll(() => {
-    GlobalRegistrator.register();
-    previousActEnvironment = Reflect.get(
-      globalThis,
-      "IS_REACT_ACT_ENVIRONMENT",
-    );
-    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-  });
-
+describe("decision text and cited provisions", () => {
   afterAll(async () => {
-    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     await GlobalRegistrator.unregister();
   });
   test("a column note previews, opens and returns to its call", async () => {
@@ -211,30 +203,13 @@ describe("a cited provision's wording", () => {
     const result = composeCourtListenerText([
       {
         type: "020lead",
-        row: {
-          id: "123",
-          type: "020lead",
-          cluster_id: "9",
-          xml_harvard: `<opinion><p>${body}</p></opinion>`,
-          html_columbia: `<p>${body}<a href="#fn1">1</a></p><div class="footnote" id="fn1"><p>${note}</p></div>`,
-          html: "",
-          plain_text: "",
-          html_lawbox: "",
-          html_with_citations: "",
-          html_anon_2020: "",
-          xml_scan: "",
-          date_created: "",
-          date_modified: "",
-          author_id: "",
-          author_str: "",
-          joined_by_str: "",
-          per_curiam: "f",
-          sha1: "",
-          page_count: "",
-          download_url: "",
-          local_path: "",
-          extracted_by_ocr: "f",
-        },
+        row: opinionRow(
+          {
+            xml_harvard: `<opinion><p>${body}</p></opinion>`,
+            html_columbia: `<p>${body}<a href="#fn1">1</a></p><div class="footnote" id="fn1"><p>${note}</p></div>`,
+          },
+          "123",
+        ),
       },
     ]);
     const edition = result.status === "parsed" && result.furtherEditions?.at(0);

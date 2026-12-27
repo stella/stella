@@ -581,6 +581,10 @@ describe("Harvard XML opinions", () => {
     // A combined row whose element says `majority` has a proven boundary.
     expect(citationScopes.map(({ opinionId }) => opinionId)).toEqual([
       "cl-opinion:380339",
+      ...Array.from(
+        { length: 20 },
+        (_, i) => `cl-opinion:380339-html/block-${i + 1}`,
+      ),
     ]);
     expect(opinions[0]?.coverage).toBe("opinion");
     expect(opinions[0]?.counts?.backlinkCharacters).toBe(1);

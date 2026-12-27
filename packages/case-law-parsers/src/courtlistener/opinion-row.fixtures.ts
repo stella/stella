@@ -2,7 +2,6 @@ import type { OpinionRow } from "./opinion-row";
 import type { CourtListenerTextFormat } from "./select";
 
 type Columns = Partial<Record<CourtListenerTextFormat, string>>;
-
 export const opinionRow = (columns: Columns, id = "1"): OpinionRow => ({
   id,
   cluster_id: "9",

@@ -317,15 +317,26 @@ const prepareNotes = (
   });
   let removed = 0;
   const targetIds = new WeakMap<Element, readonly string[]>();
+  const unique = new Map<string, boolean>();
   for (const note of notes) {
     const ids = noteTargetIds(note, callouts);
     targetIds.set(note, ids);
+    for (const id of ids) {
+      unique.set(id, !unique.has(id));
+    }
+  }
+  for (const note of notes) {
+    const ids = targetIds.get(note) ?? [];
     const callout = ids
       .map((id) => callouts.get(id))
       .find((entry) => entry !== undefined);
     const label = attribute(note, "label") ?? callout?.label ?? "";
     labels.set(note, label);
-    if (callout === undefined || callout.label !== label) {
+    if (
+      callout === undefined ||
+      callout.label !== label ||
+      !ids.some((id) => unique.get(id) && callouts.get(id) === callout)
+    ) {
       continue;
     }
     for (const anchor of descendants($(note), "a[href]")) {

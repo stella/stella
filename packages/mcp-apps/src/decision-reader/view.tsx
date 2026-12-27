@@ -435,7 +435,7 @@ export const ReaderView = ({
                       key={sourceRowId}
                       label={[
                         presentation["caseLaw.reader.otherEdition"],
-                        sourceRowId.split(":").at(1),
+                        sourceRowId.split("-").slice(1).join("_"),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

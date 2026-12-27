@@ -257,11 +257,15 @@ export const withStableBlockAnchors = (ast: DocumentAst): DocumentAst => {
     [...groupSizes].flatMap(([group, size]) => (size > 1 ? [group] : [])),
   );
   const renamed = new Map<string, string>();
+  const nextSuffix = new Map<string, number>();
   const claim = (base: string): string => {
     let candidate = base;
-    for (let repeat = 2; used.has(candidate); repeat += 1) {
+    let repeat = nextSuffix.get(base) ?? 2;
+    while (used.has(candidate)) {
       candidate = `${base}-${String(repeat)}`;
+      repeat++;
     }
+    nextSuffix.set(base, repeat);
     used.add(candidate);
     return candidate;
   };

@@ -11,11 +11,12 @@ import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
 import { COURTLISTENER_HTML_PARSERS } from "./html";
-import type { OpinionRow } from "./opinion-row";
+import { opinionRow } from "./opinion-row.fixtures";
 import {
   OTHER_COLUMN_STATUS,
   OTHER_COLUMN_STRUCTURE,
   otherColumnsOf,
+  type OtherTextColumn,
   UNALIGNED_REASON,
 } from "./other-columns";
 import { createTextBudget } from "./outcome";
@@ -28,32 +29,6 @@ import {
 } from "./select";
 
 type Columns = Partial<Record<CourtListenerTextFormat, string>>;
-
-const opinionRow = (columns: Columns, id = "1"): OpinionRow => ({
-  id,
-  cluster_id: "9",
-  date_created: "",
-  date_modified: "",
-  author_str: "",
-  author_id: "",
-  per_curiam: "f",
-  joined_by_str: "",
-  type: "020lead",
-  sha1: "",
-  page_count: "",
-  download_url: "",
-  local_path: "",
-  extracted_by_ocr: "f",
-  xml_scan: "",
-  plain_text: "",
-  html: "",
-  html_lawbox: "",
-  html_columbia: "",
-  html_anon_2020: "",
-  html_with_citations: "",
-  xml_harvard: "",
-  ...columns,
-});
 
 type Opinion = { readonly columns: Columns; readonly type: OpinionType };
 
@@ -83,15 +58,8 @@ const compose = (columns: Columns, front: CourtListenerFrontMatter = {}) => {
     [{ columns, type: "020lead" }],
     front,
   );
-  const [opinion] = opinions;
-  if (opinion === undefined) {
-    return panic("The opinion has no report");
-  }
-  return {
-    text: textOf(blocks),
-    format: opinion.format,
-    otherColumns: opinion.otherColumns,
-  };
+  const opinion = opinions.at(0) ?? panic("The opinion has no report");
+  return { ...opinion, text: textOf(blocks) };
 };
 
 const xml = (...paragraphs: string[]) =>
@@ -113,6 +81,18 @@ const CAPTION =
 
 const letterCount = (text: string): number =>
   text.replaceAll(/[^\p{L}\p{N}]/gu, "").length;
+
+const addedWords = (
+  characters: number,
+  structure: "other" | "same",
+): OtherTextColumn[] => [
+  {
+    format: "html",
+    status: "differs",
+    structure,
+    missing: { kind: "words", characters, longestRun: characters },
+  },
+];
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
@@ -146,46 +126,53 @@ describe("columns of one opinion", () => {
     });
   }
 
-  test("every text format retains the note body and accounts for its printed mark", () => {
-    for (const format of COURTLISTENER_TEXT_FORMATS) {
-      const source =
-        format === "plain_text"
-          ? `${FACTS} [1]\n\n[1] ${NOTE}`
-          : `<opinion type="majority"><p>${FACTS}<a class="footnote" id="r" href="#n">[1]</a></p><div class="footnote" id="n" label="[1]"><a class="footnote" href="#r">[1]</a><p>${NOTE}</p></div></opinion>`;
-      const row = opinionRow({
-        [format]:
-          format === "xml_harvard" || format === "plain_text"
-            ? source
-            : `<div>${source}</div>`,
-      });
-      const opinions = [{ row, type: "020lead" }] as const;
-      const ordinary = composeCourtListenerText(opinions);
-      if (ordinary.status !== "parsed") {
-        panic("Expected a visible note");
-      }
-      expect(textOf(ordinary.blocks)).toContain(NOTE);
-      const recorded = composeCourtListenerText(opinions, {}, (fields) => {
-        const field = fields[0] ?? panic("Missing source");
-        expect(field.field).toBe(format);
-        const returns = field.entries.filter(
-          (entry) => entry.kind === "note-return",
-        );
-        expect(returns).toHaveLength(format === "plain_text" ? 0 : 1);
-        for (const entry of returns) {
-          expect(entry.label).toBe("[1]");
-          expect(
-            ordinary.blocks.some(
-              (block) =>
-                block.type === "paragraph" &&
-                block.note?.noteId === entry.target &&
-                block.plainText === NOTE,
-            ),
-          ).toBe(true);
+  test.each(["[1]", "1"])(
+    "every text format retains the note body and accounts for its printed mark %s",
+    (mark) => {
+      for (const format of COURTLISTENER_TEXT_FORMATS) {
+        const source =
+          format === "plain_text"
+            ? `${FACTS} [1]\n\n[1] ${NOTE}`
+            : `<opinion type="majority"><p>${FACTS}<a class="footnote" id="r1" href="#n1">${mark}</a></p><div class="footnote" id="n1" label="${mark}"><a class="footnote" href="#r1">${mark}</a><p>${NOTE}</p></div></opinion>`;
+        const row = opinionRow({
+          [format]:
+            format === "xml_harvard" || format === "plain_text"
+              ? source
+              : `<div>${source}</div>`,
+        });
+        const opinions = [{ row, type: "020lead" }] as const;
+        const ordinary = composeCourtListenerText(opinions);
+        if (ordinary.status !== "parsed") {
+          panic("Expected a visible note");
         }
-      });
-      expect(recorded).toEqual(ordinary);
-    }
-  });
+        expect(textOf(ordinary.blocks)).toContain(NOTE);
+        const recorded = composeCourtListenerText(opinions, {}, (fields) => {
+          const field = fields[0] ?? panic("Missing source");
+          expect(field.field).toBe(format);
+          const returns = field.entries.filter(
+            (entry) => entry.kind === "note-return",
+          );
+          expect(returns).toHaveLength(format === "plain_text" ? 0 : 1);
+          for (const entry of returns) {
+            expect(entry).toMatchObject({
+              label: mark,
+              call: "r1",
+              sourceId: "n1",
+            });
+            expect(
+              ordinary.blocks.some(
+                (block) =>
+                  block.type === "paragraph" &&
+                  block.note?.noteId === entry.target &&
+                  block.plainText === NOTE,
+              ),
+            ).toBe(true);
+          }
+        });
+        expect(recorded).toEqual(ordinary);
+      }
+    },
+  );
 
   test("equal publisher fields point to the surviving run", () => {
     for (const field of ["summary", "syllabus", "headnotes"] as const) {
@@ -253,31 +240,6 @@ describe("columns of one opinion", () => {
       expect(recorded).toBe(true);
       expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
     }
-  });
-
-  test("a recorded return identifies its source call and stored note", () => {
-    const row = opinionRow({
-      xml_harvard: `<opinion type="majority"><p>${FACTS}<a class="footnote" id="r1" href="#n1">1</a></p><div class="footnote" id="n1" label="1"><a class="footnote" href="#r1">1</a><p>${NOTE}</p></div></opinion>`,
-    });
-    const opinions = [{ row, type: "020lead" }] as const;
-    let target: string | undefined;
-    const read = composeCourtListenerText(opinions, {}, (fields) => {
-      for (const entry of fields.flatMap((field) => field.entries)) {
-        if (entry.kind === "note-return") {
-          expect(entry.call).toBe("r1");
-          expect(entry.sourceId).toBe("n1");
-          target = entry.target;
-        }
-      }
-    });
-    expect(target).toBeDefined();
-    expect(
-      read.status === "parsed" &&
-        read.blocks.some(
-          (block) =>
-            block.type === "paragraph" && block.note?.noteId === target,
-        ),
-    ).toBe(true);
   });
 
   test("unrecorded removals refuse before publishing any record", () => {
@@ -392,14 +354,7 @@ describe("columns of one opinion", () => {
       const size = letterCount(missing);
       expect(read.format).toBe("xml_harvard");
       expect(read.text).toBe([FACTS, REASONS, ORDER].join("\n\n"));
-      expect(read.otherColumns).toEqual([
-        {
-          format: "html",
-          status: "differs",
-          missing: { kind: "words", characters: size, longestRun: size },
-          structure: "other",
-        },
-      ]);
+      expect(read.otherColumns).toEqual(addedWords(size, "other"));
     },
   );
 
@@ -410,14 +365,7 @@ describe("columns of one opinion", () => {
     });
     expect(read.format).toBe("html_with_citations");
     expect(read.text).toBe([FACTS, "The court did find fraud."].join("\n\n"));
-    expect(read.otherColumns).toEqual([
-      {
-        format: "html",
-        status: "differs",
-        missing: { kind: "words", characters: 3, longestRun: 3 },
-        structure: "same",
-      },
-    ]);
+    expect(read.otherColumns).toEqual(addedWords(3, "same"));
   });
 
   test("a second copy of the caption that the decision leaves out is reported", () => {
@@ -455,6 +403,17 @@ describe("columns of one opinion", () => {
     ]);
   });
 
+  const changedText = (kept: string, fuller: string) => {
+    const read = compose({
+      html_with_citations: html(FACTS, kept),
+      html: fuller,
+    });
+    expect(read.format).toBe("html_with_citations");
+    expect(read.text).toBe([FACTS, kept].join("\n\n"));
+    expect(read.otherColumns).toMatchObject([
+      { format: "html", status: "differs", missing: { kind: "words" } },
+    ]);
+  };
   test.each([
     ["only printed tags", html(FACTS, `${ORDER} &lt;span class="end"&gt;`)],
     [
@@ -463,17 +422,8 @@ describe("columns of one opinion", () => {
     ],
     ["another version of the order", html(FACTS, REASONS, AMENDED_ORDER)],
   ])("a column that adds %s leaves the first as printed", (_, fuller) => {
-    const read = compose({
-      html_with_citations: html(FACTS, ORDER),
-      html: fuller,
-    });
-    expect(read.format).toBe("html_with_citations");
-    expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
-    expect(read.otherColumns).toMatchObject([
-      { format: "html", status: "differs", missing: { kind: "words" } },
-    ]);
+    changedText(ORDER, fuller);
   });
-
   test.each([
     ["a digit", "The fine is $1000.", "The fine is $100."],
     ["a thousands group", "The fine is $1,000.", "The fine is $100."],
@@ -482,15 +432,7 @@ describe("columns of one opinion", () => {
   ])(
     "a fuller column that drops %s leaves the first as printed",
     (_, kept, dropped) => {
-      const read = compose({
-        html_with_citations: html(FACTS, kept),
-        html: html(FACTS, dropped, REASONS),
-      });
-      expect(read.format).toBe("html_with_citations");
-      expect(read.text).toBe([FACTS, kept].join("\n\n"));
-      expect(read.otherColumns).toMatchObject([
-        { format: "html", status: "differs", missing: { kind: "words" } },
-      ]);
+      changedText(kept, html(FACTS, dropped, REASONS));
     },
   );
 
@@ -506,14 +448,7 @@ describe("columns of one opinion", () => {
     const size = letterCount(REASONS);
     expect(read.format).toBe("html_with_citations");
     expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
-    expect(read.otherColumns).toEqual([
-      {
-        format: "html",
-        status: "differs",
-        missing: { kind: "words", characters: size, longestRun: size },
-        structure: "other",
-      },
-    ]);
+    expect(read.otherColumns).toEqual(addedWords(size, "other"));
   });
 
   test("a fuller column of the same structure leaves the primary unchanged", () => {
@@ -524,14 +459,7 @@ describe("columns of one opinion", () => {
     const size = letterCount(REASONS);
     expect(read.format).toBe("html_with_citations");
     expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
-    expect(read.otherColumns).toEqual([
-      {
-        format: "html",
-        status: "differs",
-        missing: { kind: "words", characters: size, longestRun: size },
-        structure: "same",
-      },
-    ]);
+    expect(read.otherColumns).toEqual(addedWords(size, "same"));
   });
 
   test.each([
@@ -695,13 +623,8 @@ describe("columns of one opinion", () => {
 
   test("a decision whose front matter is past settling is held", () => {
     for (const field of ["headmatter", "headnotes"] as const) {
-      const composed = composeCourtListenerText(
-        [
-          {
-            row: opinionRow({ html: html(FACTS, ORDER) }),
-            type: "020lead",
-          },
-        ],
+      const composed = readAll(
+        [{ columns: { html: html(FACTS, ORDER) }, type: "020lead" }],
         { [field]: `${"<abc".repeat(50)} Notice held good.` },
       );
       expect(composed).toMatchObject({
@@ -713,12 +636,13 @@ describe("columns of one opinion", () => {
 });
 
 /** One opinion as the decision prints it, with the columns behind it. */
-const composedOpinion = (columns: Columns, id: string) => {
+const composedOpinion = (
+  columns: Columns,
+  id: string,
+  budget = createTextBudget(),
+) => {
   const opinion = { row: opinionRow(columns, id), type: "020lead" } as const;
-  const selection = selectOpinionText({
-    ...opinion,
-    budget: createTextBudget(),
-  });
+  const selection = selectOpinionText({ ...opinion, budget });
   return selection.status === "parsed"
     ? {
         opinion,
@@ -1389,33 +1313,25 @@ test("a repaired note and a transferred page retain their source ranges", () => 
 });
 
 test("the source walk rejects shifted pages and missing word borders", () => {
-  const opinion = {
-    row: opinionRow({
+  const selected = composedOpinion(
+    {
       html: '<p>now here<page-number label="21">*21</page-number>after</p>',
-    }),
-    type: "020lead" as const,
-  };
-  const selection = selectOpinionText({
-    ...opinion,
-    budget: { ...createTextBudget(), recordRanges: true },
-  });
-  if (selection.status !== "parsed") {
-    panic("Expected opinion");
-  }
-  const units = selection.text.units;
-  const block = units.at(0)?.blocks.at(0);
+    },
+    "1",
+    { ...createTextBudget(), recordRanges: true },
+  );
+  const block = selected.units.at(0)?.blocks.at(0);
   if (block?.type !== "paragraph") {
     panic("Expected paragraph");
   }
-  const page = block.inlines.find((item) => item.type === "page-anchor");
-  if (!page) {
+  const page =
+    block.inlines.find((item) => item.type === "page-anchor") ??
     panic("Expected page");
-  }
   const read = () =>
     readingRecord({
       front: {},
       fields: undefined,
-      rows: [{ opinion, selection, units }],
+      rows: [selected],
       header: [],
     });
   const record = read();

@@ -19,7 +19,6 @@
 import { panic, Result } from "better-result";
 
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-// Type-only: the column precedence is checked against the parser's list.
 import type { COURTLISTENER_TEXT_FORMATS } from "@stll/case-law-parsers/courtlistener/select";
 import { load } from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -544,7 +543,7 @@ const projectCourtListenerCluster = (
   const rows = opinions.filter(isRecord).flatMap((row) => {
     let main = row;
     const editions = TEXT_COLUMNS.flatMap((column) => {
-      const id = `${stringField(row, "id")}:${column}`;
+      const id = `${stringField(row, "id")}-${column.replaceAll("_", "-")}`;
       if (!furtherEditionRowIds.has(id)) {
         return [];
       }

@@ -94,7 +94,7 @@ const pageAnchor = (element: Element): PageAnchor | undefined => {
 const isNoteBacklink = (element: Element): boolean =>
   element.name.toLowerCase() === "a" && hasClass(element, "footnote");
 
-const HARVARD_VOCABULARY: BodyVocabulary = {
+const HARVARD_VOCABULARY: Omit<BodyVocabulary, "backlink"> = {
   paragraphs: {
     p: "body",
     disposition: "body",
@@ -156,7 +156,6 @@ const HARVARD_VOCABULARY: BodyVocabulary = {
           : courtListenerNodeText(backlink).replace(/\s+/gu, " ").trim()),
     };
   },
-  backlink: isNoteBacklink,
   pageAnchor,
   noteCall: (element) => {
     const name = element.name.toLowerCase();
@@ -249,10 +248,33 @@ export const parseHarvardXml = ({
     blockAllowance: blockAllowance(budget),
     boundaries: "markup",
   });
+  const calls = new Map<string, Element | null>();
+  const vocabulary: BodyVocabulary = {
+    ...HARVARD_VOCABULARY,
+    recordCall: (call, note) => {
+      const id = attribute(call, "id");
+      if (id) {
+        calls.set(id, calls.has(id) ? null : note);
+      }
+    },
+    backlink: (element) => {
+      const href = attribute(element, "href");
+      const note = element.parent;
+      return (
+        !!note &&
+        isTag(note) &&
+        isNoteBacklink(element) &&
+        !!href?.startsWith("#") &&
+        calls.get(href.slice(1)) === note &&
+        courtListenerNodeText(element).trim() ===
+          HARVARD_VOCABULARY.footnote(note)?.label
+      );
+    },
+  };
   const { noteCalls, unknownConstructs } = walkBody({
     $,
     root,
-    vocabulary: HARVARD_VOCABULARY,
+    vocabulary,
     builder,
   });
   const { notes, overLimit, pageAnchors, units } = builder.finish();
@@ -267,7 +289,7 @@ export const parseHarvardXml = ({
   }
   // The source text is read by its own walk over the XML tree, with XML's
   // semantics: CDATA is text, and nothing is reparsed as HTML.
-  const source = sourceTextOf(root, HARVARD_VOCABULARY);
+  const source = sourceTextOf(root, vocabulary);
   if (!conservesText(source.paragraphs.join(" "), units)) {
     return {
       status: "unusable",

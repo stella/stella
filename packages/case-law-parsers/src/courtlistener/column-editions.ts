@@ -1,9 +1,11 @@
 import type { Block } from "@stll/legal-ast/document-ast";
 
-import { createTextBudget, type TextBudget, type TextUnit } from "./outcome";
+import type { TextBudget, TextUnit } from "./outcome";
 import {
-  COURTLISTENER_TEXT_FORMATS,
+  columnEditionId,
+  type CourtListenerTextFormat,
   type CourtListenerTextOpinion,
+  lowerColumnFormats,
   type OpinionTextSelection,
   readColumn,
 } from "./select";
@@ -42,6 +44,9 @@ const sameDecision = (
   b: ReturnType<typeof spans>,
 ) => {
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length < 64) {
+    return short.length > 0 && long.slice(0).includes(short.slice(0));
+  }
   const index = new Set<string>();
   indexText(index, long);
   let shared = 0;
@@ -75,66 +80,60 @@ export const columnEditions = (
 ) => {
   const editions: Row[] = [];
   const index = new Set<string>();
-  let tail = "";
-  const show = (text: string) => {
-    const joined = spans(tail + text);
-    indexText(index, joined);
-    tail = joined.slice(1 - width);
-  };
   const formats = ({ opinion: { row }, selection }: Row) =>
-    COURTLISTENER_TEXT_FORMATS.filter(
-      (f) => f !== selection.format && row[f].trim() !== "",
-    );
+    lowerColumnFormats(row, selection.format);
   if (!rows.some((r) => formats(r).length)) {
     return editions;
   }
-  show(letters(blocks));
+  const fields = Map.groupBy(blocks, ({ id }) => id.split("-").at(1));
+  for (const field of fields.values()) {
+    indexText(index, spans(letters(field)));
+  }
   for (const { units } of rows) {
-    show(textOf(units));
+    indexText(index, spans(textOf(units)));
   }
   for (const entry of rows) {
     const { opinion, selection } = entry;
     const { row } = opinion;
-    const options = formats(entry).flatMap((format) => {
-      // A qualified key keeps editions distinct even in readers keyed by row alone.
-      const spent = createTextBudget();
-      if (budget.recordRanges) {
-        spent.recordRanges = true;
-      }
-      const parsed = readColumn({
-        type: opinion.type,
-        row: { ...row, id: `${row.id}:${format}` },
-        format,
-        budget: spent,
-      });
-      if (parsed.status !== "parsed") {
-        return [];
-      }
-      const { units } = parsed.text;
-      const edition = { opinion, units, selection: parsed };
-      return [{ edition, spent, text: printed(edition.selection) }];
-    });
-    for (let n = 0; n < 2; n++) {
-      let best;
+    let candidates = formats(entry);
+    for (let n = 0; n < 2 && candidates.length; n++) {
+      let best: Row | undefined;
       let most = 0;
-      for (const option of options) {
-        const score = added(index, spans(option.text));
+      const contenders: CourtListenerTextFormat[] = [];
+      for (const format of candidates) {
+        const parsed = readColumn({
+          type: opinion.type,
+          row: { ...row, id: columnEditionId(row.id, format) },
+          format,
+          budget,
+        });
+        if (parsed.status === "over-limit") {
+          return "over-limit";
+        }
+        if (parsed.status !== "parsed") {
+          continue;
+        }
+        const score = added(index, spans(printed(parsed)));
+        if (score > 0) {
+          contenders.push(format);
+        }
         if (score > most) {
           most = score;
-          best = option;
+          best = { opinion, units: parsed.text.units, selection: parsed };
         }
       }
       if (!best) {
         break;
       }
-      if (!sameDecision(spans(printed(selection)), spans(best.text))) {
+      if (
+        !sameDecision(spans(printed(selection)), spans(printed(best.selection)))
+      ) {
         return "columns hold different decisions";
       }
-      editions.push(best.edition);
-      budget.blocks += best.spent.blocks;
-      budget.domNodes += best.spent.domNodes;
-      options.splice(options.indexOf(best), 1);
-      show(textOf(best.edition.units));
+      editions.push(best);
+      indexText(index, spans(textOf(best.units)));
+      const chosen = best.selection.format;
+      candidates = contenders.filter((format) => format !== chosen);
     }
   }
   return editions;

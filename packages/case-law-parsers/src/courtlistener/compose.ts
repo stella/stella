@@ -56,16 +56,11 @@ import {
   unrecognizedOpinionType,
 } from "./opinion-class";
 import { otherColumnsOf, type OtherTextColumn } from "./other-columns";
-import {
-  COURTLISTENER_TEXT_LIMITS,
-  createTextBudget,
-  type TextBudget,
-  type TextCounts,
-  type TextUnit,
-} from "./outcome";
+import { createTextBudget, type TextCounts, type TextUnit } from "./outcome";
 import { readingRecord } from "./reading-record";
 import { chooseRenderings, type Rendering } from "./rendering-sets";
 import {
+  columnEditionId,
   type CourtListenerTextOpinion,
   type OpinionTextSelection,
   selectOpinionText,
@@ -125,19 +120,7 @@ export type CourtListenerTextOutcome =
         summary: string;
       };
       readonly citationScopes: readonly CitationOpinionScope[];
-      readonly principal: {
-        readonly body: string;
-        /** Whitespace-collapsed principal length in Unicode code points. */
-        readonly length: number;
-        readonly bodyParagraphCount: number;
-        /** Supported full and short citations, excluding note and apparatus text. */
-        readonly inBodyCitationCount:
-          | { readonly status: "counted"; readonly count: number }
-          | {
-              readonly status: "unavailable";
-              readonly reason: "scan-work-limit";
-            };
-      };
+      readonly principal: ReturnType<typeof principalReport>;
       readonly opinions: readonly OpinionTextReport[];
     }
   | {
@@ -322,23 +305,6 @@ const report = (
   duplicateCaptionParagraphs: details?.duplicateCaptionParagraphs ?? 0,
 });
 
-/** Why a cluster is held, the most fundamental reason first. */
-const heldReason = (
-  selections: readonly OpinionTextSelection[],
-): HeldReason | null => {
-  const statuses = new Set(selections.map(({ status }) => status));
-  if (statuses.has("over-limit")) {
-    return COURTLISTENER_REJECTION_REASON.OVER_LIMIT;
-  }
-  if (statuses.has("requires-assets")) {
-    return COURTLISTENER_REJECTION_REASON.REQUIRES_ASSETS;
-  }
-  if (statuses.has("no-usable-text")) {
-    return COURTLISTENER_REJECTION_REASON.NO_USABLE_TEXT;
-  }
-  return null;
-};
-
 const appendSections = (
   sections: DecisionSection[],
   blocks: readonly Block[],
@@ -376,64 +342,11 @@ const appendSections = (
   }
 };
 
-const displayBudget = (rows: readonly { spent: TextBudget }[]) => {
-  const total = createTextBudget();
-  for (const { spent } of rows) {
-    total.blocks += spent.blocks;
-    total.domNodes += spent.domNodes;
-  }
-  return total;
-};
-
-type ParsedSelection = Extract<OpinionTextSelection, { status: "parsed" }>;
-
-type SelectedOpinion<Selection = OpinionTextSelection> = {
-  readonly opinion: CourtListenerTextOpinion;
-  readonly selection: Selection;
-  readonly spent: TextBudget;
-};
-
-/** Every opinion's selection, where each one is parsed. */
-const parsedOpinions = (
-  selected: readonly SelectedOpinion[],
-): SelectedOpinion<ParsedSelection>[] =>
-  selected.map(({ selection, ...opinion }) =>
-    selection.status === "parsed"
-      ? { ...opinion, selection }
-      : panic("Unparsed writing after selection"),
-  );
-
-const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
-  chooseRenderings(
-    selected.map(({ opinion: { row, type }, selection }) => ({
-      row,
-      type,
-      format: selection.format,
-    })),
-  );
-
 const scopeDefect = (
   defect: string,
   opinions: readonly OpinionTextReport[],
 ) => ({ status: "scope-defect" as const, defect, opinions });
-const chooseRows = (
-  opinions: readonly CourtListenerTextOpinion[],
-  record: boolean,
-) =>
-  opinions.toSorted(compareOpinionOrder).map((opinion): SelectedOpinion => {
-    const spent = createTextBudget();
-    if (record) {
-      spent.recordRanges = true;
-    }
-    return {
-      opinion,
-      spent,
-      selection: selectOpinionText({ ...opinion, budget: spent }),
-    };
-  });
-const principalReport = (
-  principal: TextUnit[],
-): Extract<CourtListenerTextOutcome, { status: "parsed" }>["principal"] => {
+const principalReport = (principal: TextUnit[]) => {
   const bodyBlocks = principal
     .flatMap((unit) => unit.blocks)
     .filter(isPrincipalBody);
@@ -459,6 +372,7 @@ const principalReport = (
   });
   return {
     body,
+    // Whitespace-collapsed length in Unicode code points.
     length: Array.from(
       normalizeUnicode(stripDangerousChars(normalizeWordHyphens(body)), "NFC")
         .replace(/\s+/gu, " ")
@@ -466,9 +380,9 @@ const principalReport = (
     ).length,
     bodyParagraphCount: bodyBlocks.length,
     inBodyCitationCount: Result.isError(citationCount)
-      ? { status: "unavailable", reason: "scan-work-limit" }
-      : { status: "counted", count: citationCount.value },
-  };
+      ? ({ status: "unavailable", reason: "scan-work-limit" } as const)
+      : ({ status: "counted", count: citationCount.value } as const),
+  } as const;
 };
 /**
  * Parses and composes a cluster's opinion rows. Pure: every candidate is a
@@ -481,7 +395,19 @@ export const composeCourtListenerText = (
     record: Exclude<ReturnType<typeof readingRecord>, string>,
   ) => void,
 ): CourtListenerTextOutcome => {
-  const chosen = chooseRows(opinions, !!onRecord);
+  const budget = createTextBudget();
+  if (onRecord) {
+    budget.recordRanges = true;
+  }
+  let exhausted:
+    Extract<OpinionTextSelection, { status: "over-limit" }> | undefined;
+  const chosen = opinions.toSorted(compareOpinionOrder).map((opinion) => {
+    const selection = exhausted ?? selectOpinionText({ ...opinion, budget });
+    if (selection.status === "over-limit") {
+      exhausted = { ...selection, attempts: [] };
+    }
+    return { opinion, selection };
+  });
   const hold = (reason: HeldReason): CourtListenerTextOutcome => ({
     status: "held",
     reason,
@@ -489,19 +415,26 @@ export const composeCourtListenerText = (
       report(opinion, selection, null),
     ),
   });
-  const held = heldReason(chosen.map((x) => x.selection));
-  if (held !== null) {
-    return hold(held);
+  for (const reason of [
+    COURTLISTENER_REJECTION_REASON.OVER_LIMIT,
+    COURTLISTENER_REJECTION_REASON.REQUIRES_ASSETS,
+    COURTLISTENER_REJECTION_REASON.NO_USABLE_TEXT,
+  ]) {
+    if (chosen.some(({ selection }) => selection.status === reason)) {
+      return hold(reason);
+    }
   }
-  const selected = parsedOpinions(chosen);
-  const budget = displayBudget(selected);
-  const overLimit = () =>
-    budget.blocks > COURTLISTENER_TEXT_LIMITS.BLOCKS ||
-    budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES;
-  if (overLimit()) {
-    return hold("over-limit");
-  }
-  const choices = choicesFor(selected);
+  const selected = chosen.map(({ opinion, selection }) =>
+    selection.status === "parsed"
+      ? { opinion, selection }
+      : panic("Unparsed writing after selection"),
+  );
+  const choices = chooseRenderings(
+    selected.map(({ opinion, selection }) => ({
+      ...opinion,
+      format: selection.format,
+    })),
+  );
   const rendering = (id: string) =>
     choices.get(id) ?? panic("Missing source outcome");
   const shown = selected.filter(
@@ -512,9 +445,6 @@ export const composeCourtListenerText = (
   const existing = shown.flatMap(({ selection }) =>
     selection.text.units.flatMap((unit) => [...unit.blocks]),
   );
-  if (onRecord) {
-    budget.recordRanges = true;
-  }
   const front = composeFrontMatter({
     budget,
     source: frontMatter,
@@ -542,6 +472,10 @@ export const composeCourtListenerText = (
       ...withoutCaptions(selection.text.units, captions, plan.transfer),
     };
   });
+  const extra = columnEditions(composed, front.blocks, budget);
+  if (typeof extra === "string") {
+    return hold(extra);
+  }
   const otherColumns = otherColumnsOf({
     frontMatter: front.blocks,
     opinions: composed.map(({ captions, opinion, selection, units }) => ({
@@ -594,15 +528,8 @@ export const composeCourtListenerText = (
       }),
     );
   }
-  const extra = columnEditions(composed, front.blocks, budget);
-  if (typeof extra === "string") {
-    return hold(extra);
-  }
-  if (overLimit()) {
-    return hold("over-limit");
-  }
   for (const { opinion, selection, units } of extra) {
-    const id = `${opinion.row.id}:${selection.format}`;
+    const id = columnEditionId(opinion.row.id, selection.format);
     furtherEditions.push({
       sourceRowId: id,
       blocks: units.flatMap((u) => u.blocks),
