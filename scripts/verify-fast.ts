@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
@@ -462,6 +462,92 @@ export const planFastPreflightSteps = (
   return steps;
 };
 
+/** The shell files scripts/ci/check-sources.sh gives to shfmt. */
+const isShellSource = (file: string): boolean =>
+  file.endsWith(".sh") || file === "apps/api/docker/collab";
+
+const SOURCE_TOOLS_FILE = "scripts/ci/source-tools.sh";
+
+/** The shfmt release CI installs. */
+export const readCiShfmtVersion = (repo: string): string => {
+  const version =
+    /mvdan\/sh\/releases\/download\/v(?<version>[\d.]+)\/shfmt_/u.exec(
+      readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"),
+    )?.groups?.["version"];
+  if (version === undefined) {
+    throw new VerifyError(`${SOURCE_TOOLS_FILE} names no shfmt release`);
+  }
+  return version;
+};
+
+/** The version of the shfmt on this machine; null without a working one. */
+export const readLocalShfmtVersion = (): string | null => {
+  const command = Bun.which("shfmt");
+  if (command === null) {
+    return null;
+  }
+  const result = Bun.spawnSync([command, "--version"], { stderr: "ignore" });
+  const version = result.stdout.toString().trim().replace(/^v/u, "");
+  return result.exitCode === 0 && version !== "" ? version : null;
+};
+
+export type ShellFormatPlan = {
+  steps: FastPreflightStep[];
+  gaps: string[];
+};
+
+/**
+ * The format of the changed shell files. Another shfmt release may format
+ * differently, so only the one CI installs gives a verdict; without it the
+ * run names the gap and installs nothing.
+ */
+export const planShellFormat = ({
+  changedFiles,
+  missingFiles,
+  readCiVersion,
+  readLocalVersion,
+}: {
+  changedFiles: readonly string[];
+  missingFiles?: ReadonlySet<string> | undefined;
+  readCiVersion: () => string;
+  readLocalVersion: () => string | null;
+}): ShellFormatPlan => {
+  const files = changedFiles
+    .map(normalizePath)
+    .filter((file) => isShellSource(file) && missingFiles?.has(file) !== true);
+  if (files.length === 0) {
+    return { steps: [], gaps: [] };
+  }
+  const wanted = readCiVersion();
+  const found = readLocalVersion();
+  if (found !== wanted) {
+    return {
+      steps: [],
+      gaps: [
+        `lint and format of ${files.length} shell file(s): this needs shfmt ${wanted}, ${found === null ? "none is installed" : `found ${found}`}`,
+      ],
+    };
+  }
+  return {
+    steps: [
+      {
+        id: "shell-format",
+        name: "shell format (shfmt)",
+        command: [
+          "shfmt",
+          "-i",
+          "2",
+          "-ci",
+          "-d",
+          ...files.map((file) => `./${file}`),
+        ],
+        unseen: "ShellCheck of the shell files",
+      },
+    ],
+    gaps: [],
+  };
+};
+
 const runGit = (repo: string, args: readonly string[]): string => {
   const result = Bun.spawnSync(["git", ...args], {
     cwd: repo,
@@ -630,21 +716,25 @@ const uncheckedLines = (unchecked: readonly string[]): string[] =>
       ];
 
 /** One line per gap, so a short run is not taken for the full check. */
-const unseenLines = (steps: readonly FastPreflightStep[]): string[] =>
-  [...new Set(steps.flatMap(({ unseen }) => unseen ?? []))].map(
+const unseenLines = (
+  steps: readonly FastPreflightStep[],
+  gaps: readonly string[],
+): string[] =>
+  [...new Set([...steps.flatMap(({ unseen }) => unseen ?? []), ...gaps])].map(
     (unseen) => `verify --fast: not seen here, only in CI: ${unseen}`,
   );
 
 export const formatFastPreflightPlan = (
   steps: readonly FastPreflightStep[],
   unchecked: readonly string[],
+  gaps: readonly string[] = [],
 ): string[] => {
-  if (steps.length === 0 && unchecked.length === 0) {
+  if (steps.length === 0 && unchecked.length === 0 && gaps.length === 0) {
     return ["verify --fast: no checks needed for current diff"];
   }
   return [
     ...steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`),
-    ...unseenLines(steps),
+    ...unseenLines(steps, gaps),
     ...uncheckedLines(unchecked),
   ];
 };
@@ -702,6 +792,8 @@ type FastPreflightRun = {
   steps: readonly FastPreflightStep[];
   /** Affected generated families; the last line names them, pass or fail. */
   unchecked: readonly string[];
+  /** Checks this machine cannot run; named with the gaps of the short ones. */
+  gaps?: readonly string[];
   run: FastPreflightRunner;
   concurrency: number;
   io?: FastPreflightIO;
@@ -710,17 +802,21 @@ type FastPreflightRun = {
 export const runFastPreflightSteps = async ({
   steps,
   unchecked,
+  gaps = [],
   run,
   concurrency,
   io = DEFAULT_FAST_PREFLIGHT_IO,
 }: FastPreflightRun): Promise<number> => {
   const logUnchecked = () => {
-    for (const line of [...unseenLines(steps), ...uncheckedLines(unchecked)]) {
+    for (const line of [
+      ...unseenLines(steps, gaps),
+      ...uncheckedLines(unchecked),
+    ]) {
       io.log(line);
     }
   };
   if (steps.length === 0) {
-    if (unchecked.length === 0) {
+    if (unchecked.length === 0 && gaps.length === 0) {
       io.log("verify --fast: no checks needed for current diff (0.00s)");
     }
     logUnchecked();
