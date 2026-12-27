@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -129,6 +129,18 @@ beforeAll(async () => {
     })),
   );
 }, TIMEOUT);
+
+// The settings decide what a screening records, and the pages read across the
+// organization's contacts, so no test may inherit either. A contact takes its
+// matches, screenings, events and marks with it.
+beforeEach(async () => {
+  await db
+    .delete(contacts)
+    .where(inArray(contacts.organizationId, [orgId, otherOrg]));
+  await db
+    .delete(organizationSettings)
+    .where(eq(organizationSettings.organizationId, orgId));
+});
 
 afterAll(async () => {
   await client.close();
@@ -1139,7 +1151,7 @@ test(
           }),
       )
     ).unwrap();
-    expect(nextEvents.items).toHaveLength(2);
+    expect(nextEvents.items).toHaveLength(1);
     expect(
       nextEvents.items.every(
         (row) => !eventPage.items.some((previous) => previous.id === row.id),
