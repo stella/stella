@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { workspaces } from "@/api/db/schema";
+import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { emailAIRoute } from "@/api/handlers/ai/routes";
 import { toSafeId } from "@/api/lib/branded-types";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
@@ -82,6 +82,11 @@ test(
         expect.objectContaining({ slug: "skill-builder", installedId: null }),
       ]),
     };
+    // An installation outside this person's access cannot shadow anything.
+    expect(await read("?purpose=chat")).toMatchObject(builtIn);
+    await testDb
+      .insert(workspaceMembers)
+      .values({ workspaceId, userId: mine.userId });
     expect(await read("")).toMatchObject(builtIn);
     expect(await read("?purpose=chat")).not.toMatchObject(builtIn);
   },
