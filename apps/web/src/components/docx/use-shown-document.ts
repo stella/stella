@@ -1,5 +1,7 @@
 import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+
 import type {
   DocxDocumentLoad,
   DocxPreviewFile,
@@ -8,6 +10,8 @@ import type {
 type UseShownDocumentOptions = {
   /** The room the document is shared in, if it is. */
   collaborationSession: { roomId: string } | null;
+  fieldId: string;
+  savedScrollTop?: number | undefined;
   /** The document the editor is given. */
   editorBuffer: ArrayBuffer | undefined;
   previewFile: Pick<DocxPreviewFile, "fileId"> | null;
@@ -22,14 +26,37 @@ export const useShownDocument = ({
   collaborationSession,
   editorBuffer,
   previewFile,
+  fieldId,
+  savedScrollTop,
 }: UseShownDocumentOptions) => {
+  const hasScrollTarget = useInspectorCommandStore(
+    (s) =>
+      s.pendingBlockScroll?.tabId === fieldId ||
+      s.pendingDocxComment?.tabId === fieldId,
+  );
   const editorKey = `docx-${previewFile?.fileId ?? ""}-${collaborationSession?.roomId ?? "local"}`;
+  const loadKey =
+    editorBuffer === undefined
+      ? editorKey
+      : ([editorKey, editorBuffer] as const);
+  // A first scroll can be the animation to a citation. Feeding one of its
+  // frames back as the opening position interrupts it halfway through.
+  const [initialScrollTop, setInitialScrollTop] = useKeyedState(
+    loadKey,
+    hasScrollTarget ? undefined : savedScrollTop,
+  );
+  // A passage can be requested while the file is opening. Once requested,
+  // clearing the command must not bring the saved position back.
+  if (hasScrollTarget && initialScrollTop !== undefined) {
+    setInitialScrollTop(undefined);
+  }
   const [documentLoad, setDocumentLoad] = useKeyedState<DocxDocumentLoad>(
-    editorBuffer === undefined ? editorKey : [editorKey, editorBuffer],
+    loadKey,
     "loading",
   );
   return {
     documentLoad,
+    initialScrollTop,
     /** Names the editor on screen: another one loads its document anew. */
     editorKey,
     /**

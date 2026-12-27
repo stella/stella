@@ -309,18 +309,19 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   /* oxlint-enable react/refs */
-  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
-    useShownDocument({
-      collaborationSession,
-      editorBuffer,
-      previewFile,
-    });
+  const shown = useShownDocument({
+    collaborationSession,
+    editorBuffer,
+    previewFile,
+    fieldId,
+    savedScrollTop: props.initialScrollTop,
+  });
 
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
-    documentLoad,
+    documentLoad: shown.documentLoad,
     editorRef,
     editSession,
     fieldId,
@@ -484,7 +485,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         workspaceId={workspaceId}
       >
         <CommentedDocxEditor
-          key={editorKey}
+          key={shown.editorKey}
           ref={editorHandle}
           commentHolder={commentHolder(state, collaborationSession)}
           workspaceId={workspaceId}
@@ -500,10 +501,10 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           mode={canEdit ? editorMode : "viewing"}
           onModeChange={handleEditorModeChange}
           onCompatibilityChange={(next) => {
-            noteDocumentLoaded();
+            shown.noteDocumentLoaded();
             handleCompatibilityChange(next);
           }}
-          onError={noteEditorError}
+          onError={shown.noteEditorError}
           {...view.editorProps}
           {...historyProps}
           derivedFields={evidence.derivedFields}
@@ -513,7 +514,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             isUnlocked ? autosave.handleChange : null,
           )}
           onReadonlyEditAttempt={handleReadonlyEditAttempt}
-          {...givenEditorOptions(props, activeCollaboration)}
+          {...givenEditorOptions(
+            {
+              initialScrollTop: shown.initialScrollTop,
+              onScrollTopChange: props.onScrollTopChange,
+            },
+            activeCollaboration,
+          )}
           loadingIndicator={loadingFallback}
           preserveDocumentWhileLoading
         />

@@ -16,7 +16,13 @@ registerDomEnvironment({ url: "http://localhost:3000/workspaces" });
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { useShownDocument } = await import("./use-shown-document");
 
-afterEach(cleanup);
+const { useInspectorCommandStore } =
+  await import("../inspector/inspector-command-store");
+
+afterEach(() => {
+  cleanup();
+  useInspectorCommandStore.setState(useInspectorCommandStore.getInitialState());
+});
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
@@ -26,6 +32,7 @@ const DRAFT = new ArrayBuffer(2);
 
 const shownIn = (editorBuffer: ArrayBuffer, roomId?: string) => ({
   collaborationSession: roomId === undefined ? null : { roomId },
+  fieldId: "field",
   editorBuffer,
   previewFile: { fileId: "preview" },
 });
@@ -103,4 +110,40 @@ test("a load that ends as the next one starts does not stand for it", () => {
   expect(result.current.documentLoad).toBe("loading");
   act(() => result.current.noteDocumentLoaded());
   expect(result.current.documentLoad).toBe("shown");
+});
+
+test("a citation scroll only supplies a starting position for a later load", () => {
+  const given = (buffer: ArrayBuffer, savedScrollTop?: number) => ({
+    ...shownIn(buffer),
+    savedScrollTop,
+  });
+  const { result, rerender } = renderHook(useShownDocument, {
+    initialProps: given(PREVIEW),
+  });
+  act(() => result.current.noteDocumentLoaded());
+  rerender(given(PREVIEW, 633));
+  expect(result.current.initialScrollTop).toBeUndefined();
+  rerender(given(PREVIEW, 1083));
+  expect(result.current.initialScrollTop).toBeUndefined();
+
+  rerender(given(DRAFT, 1083));
+  expect(result.current.initialScrollTop).toBe(1083);
+  rerender(given(DRAFT, 0));
+  expect(result.current.initialScrollTop).toBe(1083);
+  rerender(given(PREVIEW, 0));
+  expect(result.current.initialScrollTop).toBe(0);
+});
+
+test("consuming a passage request cannot re-enable a saved position", () => {
+  const { result } = renderHook(useShownDocument, {
+    initialProps: { ...shownIn(PREVIEW), savedScrollTop: 420 },
+  });
+  const commands = useInspectorCommandStore.getState();
+  act(() => commands.requestBlockScroll({ tabId: "other", blockId: "quote" }));
+  expect(result.current.initialScrollTop).toBe(420);
+  act(() => commands.requestBlockScroll({ tabId: "field", blockId: "quote" }));
+  expect(result.current.initialScrollTop).toBeUndefined();
+  const { blockScrollSeq } = useInspectorCommandStore.getState();
+  act(() => commands.clearPendingBlockScroll(blockScrollSeq));
+  expect(result.current.initialScrollTop).toBeUndefined();
 });
