@@ -134,6 +134,34 @@ test(
       .poll(async () => (await runs.allTextContents()).join(""), ready)
       .toContain(DOCUMENT_PASSAGE);
 
+    await page
+      .locator('[data-slot="inspector"]')
+      .getByRole("button", { name: "Hide pane", exact: true })
+      .click(ready);
+    await expect(pane).toBeHidden(ready);
+    await composer.click(ready);
+    await expect(composer).toBeFocused(ready);
+    await expect(citation).toBeVisible(ready);
+    expect(new URL(page.url()).pathname.split("/").at(-1)).toBe(threadId);
+
+    const note = "Please check the notice clause.";
+    await transcript
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const discussion = transcript.locator("[data-chat-message-comments]");
+    await discussion
+      .getByRole("textbox", { name: "Add a comment" })
+      .click(ready);
+    await page.keyboard.insertText(note);
+    await discussion
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const savedNote = discussion.getByText(note, { exact: true });
+    await expect(savedNote).toBeVisible(ready);
+    await page.reload({ waitUntil: "commit" });
+    await expect(citation).toBeVisible(ready);
+    await expect(savedNote).toBeVisible(ready);
+
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;
     await expect
       .poll(

@@ -199,7 +199,7 @@ export const useStickToBottom = () => {
   }, [applyTransition, scrollElement]);
 
   useLayoutSyncEffect(() => {
-    if (!content) {
+    if (!content || !scrollElement) {
       return undefined;
     }
 
@@ -234,11 +234,13 @@ export const useStickToBottom = () => {
     // The content's padding is the room a docked composer covers. It grows
     // with a notice above the bar, and resizes the border box alone.
     observer.observe(content, { box: "border-box" });
+    // An in-flow composer changes the viewport height instead.
+    observer.observe(scrollElement, { box: "border-box" });
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [content]);
+  }, [content, scrollElement]);
 
   return {
     scrollRef,

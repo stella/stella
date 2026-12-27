@@ -1284,10 +1284,16 @@ const StickyUserTurn = ({
   // Hold its opening in view before the follow-to-bottom observer runs.
   useLayoutSyncEffect(() => {
     const start = sentinelRef.current;
-    if (expanded && start) {
+    const viewport = scrollRef?.current;
+    if (
+      expanded &&
+      start &&
+      viewport &&
+      viewport.scrollHeight > viewport.clientHeight
+    ) {
       holdAt?.(start, "start");
     }
-  }, [expanded, holdAt]);
+  }, [expanded, holdAt, scrollRef]);
   useExternalSyncEffect(() => {
     const question = questionRef.current;
     if (!question || expanded || textDensity !== "default") {

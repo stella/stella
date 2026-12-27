@@ -893,188 +893,194 @@ export const ChatThreadPage = ({
                 // Keyed per thread so the viewport remounts and lands pinned
                 // to the bottom on every thread switch (a fork lands here from
                 // a scrolled-up source thread).
-                <Conversation
-                  className={CHAT_THREAD_CONVERSATION_CLASS}
+                <div
+                  className="@container relative flex min-h-0 flex-1 flex-col"
                   key={threadRef.threadId}
                 >
-                  <ConversationContent className={CHAT_THREAD_TRANSCRIPT_CLASS}>
-                    {isEmptyChat && !isGenerating && !error ? (
-                      <div className="flex w-full flex-col gap-6 pt-5">
-                        {activeSkill ? (
-                          <ChatActiveSkillIntro
-                            onSelectPrompt={selectPrompt}
-                            skill={activeSkill}
-                          />
-                        ) : (
-                          <PromptSuggestions
-                            onSelect={selectPrompt}
-                            prompts={offeredSuggestedSkills(suggestions)}
-                          />
-                        )}
-                        {/* They stand below the suggestions, which would
-                            push them down when they arrive. */}
-                        {(Boolean(activeSkill) ||
-                          suggestions.type !== "pending") && (
-                          <>
-                            <OrganizationSetupNudge />
-                            <GuideNudge />
-                          </>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        {reconnecting && (
-                          <p
-                            role="status"
-                            className="text-muted-foreground px-4 text-sm"
-                          >
-                            {t("common.reconnecting")}
-                          </p>
-                        )}
-                        <ChatLocalRunQuestionContext
-                          value={{
-                            pause: localRunQuestion,
-                            answer: answerLocalRunQuestion,
-                            threadRef,
-                          }}
-                        >
-                          <ThreadCommentsProvider
-                            loaded={{
-                              messageIds: messages.map(({ id }) => id),
-                              hasOlder: olderCursor !== null,
-                              isLoadingOlder,
-                              loadOlder,
-                              loadOlderFailed: loadOlderError,
-                            }}
-                            sought={soughtCommentId}
-                            stored={data.threadExists}
-                            threadId={threadRef.threadId}
-                          >
-                            <ChatThreadMessages
-                              activeSkill={activeSkill}
-                              activitySession={activitySession}
-                              authorship={authorship}
-                              onAnswerEdited={writerOnly(refreshAnswers)}
-                              answerRewriteAvailability={
-                                data.usedAnonymization
-                                  ? "anonymized"
-                                  : "available"
-                              }
-                              threadAnonymization={threadAnonymization}
-                              branchSource={ownerOnly({
-                                contextMatterIds: selectedContextMatterIds,
-                                threadRef,
-                              })}
-                              error={error}
-                              followUps={writerOnly({
-                                analyticsSurface: "chat-thread",
-                                messageId: lastMessageId,
-                                onSelect: (prompt) => {
-                                  controller.setContent(
-                                    composerStoredMarkdown(prompt),
-                                  );
-                                  detached(
-                                    controller.submit(async (draft) => {
-                                      const destination = sendDestinationOf(
-                                        CHAT_MEMBER_SEND_ACTION.send,
-                                      );
-                                      composerModels.openDesktopForSend(
-                                        destination.intent,
-                                      );
-                                      const runTarget =
-                                        await sendGate.ensureAvailable();
-                                      if (runTarget === null) {
-                                        return CHAT_SEND_KEPT;
-                                      }
-                                      const message =
-                                        await buildChatRequestMessage(draft);
-                                      if (message.isErr()) {
-                                        notifyUserError(
-                                          message.error,
-                                          t("chat.sendErrorMessageEmpty"),
-                                        );
-                                        return CHAT_SEND_KEPT;
-                                      }
-                                      return await sendMessage(
-                                        message.value,
-                                        destination,
-                                        { body: { runTarget } },
-                                      );
-                                    }),
-                                    "chat-thread-page.submit",
-                                  );
-                                },
-                                prompts: suggestedFollowupPrompts,
-                                threadId: threadRef.threadId,
-                              })}
-                              hasOlderMessages={olderCursor !== null}
-                              isGenerating={isGenerating}
-                              isLoadingOlder={isLoadingOlder}
-                              loadOlderError={loadOlderError}
-                              messages={messages}
-                              onLoadOlder={loadOlder}
-                              onAskUserEditAndRerun={writerOnly(
-                                handleAskUserEditAndRerun,
-                              )}
-                              onAskUserEditingChange={
-                                handleAskUserEditingChange
-                              }
-                              onAskUserSubmit={handleAskUserSubmit}
-                              onCreateDocumentResolve={
-                                handleCreateDocumentResolve
-                              }
-                              onOpenCreateDocumentDraft={
-                                handleOpenCreateDocumentDraft
-                              }
-                              onOpenCreatedDocument={handleOpenCreatedDocument}
-                              onOpenPlaybook={handleOpenPlaybook}
-                              onContinuePausedTurn={writerOnly(
-                                handleContinuePausedTurn,
-                              )}
-                              onResend={writerOnly(resendLatestMessage)}
-                              onSendWithoutAnonymization={writerOnly(
-                                sendWithoutAnonymization,
-                              )}
-                              queue={writerOnly(queue)}
-                              readOnly={readOnly}
-                              viewer={viewerOf(authorship)}
-                              stickyUserMessages
-                              streamdownComponents={streamdownComponents}
-                              computerWait={computerWait}
-                              threadRef={threadRef}
-                              turnSentAt={turnSentAt}
-                              userMessageEdit={writerOnly(userMessageEdit)}
-                              workspaceId={workspaceId}
+                  <Conversation className={CHAT_THREAD_CONVERSATION_CLASS}>
+                    <ConversationContent
+                      className={CHAT_THREAD_TRANSCRIPT_CLASS}
+                    >
+                      {isEmptyChat && !isGenerating && !error ? (
+                        <div className="flex w-full flex-col gap-6 pt-5">
+                          {activeSkill ? (
+                            <ChatActiveSkillIntro
+                              onSelectPrompt={selectPrompt}
+                              skill={activeSkill}
                             />
-                          </ThreadCommentsProvider>
-                        </ChatLocalRunQuestionContext>
-                        <ChatBackgroundTasks
-                          generationActive={isGenerating}
-                          threadId={threadRef.threadId}
-                        />
-                        {ownerOnly(
-                          <ChatThreadRecap
-                            activeOrganizationId={activeOrganizationId}
-                            isGenerating={isGenerating}
-                            lastActivityAt={data.lastActivityAt}
-                            lastMessageId={messages.at(-1)?.id ?? null}
-                            lastMessageRole={messages.at(-1)?.role ?? null}
-                            messageCount={messages.length}
-                            threadRef={threadRef}
-                          />,
-                        )}
-                      </>
+                          ) : (
+                            <PromptSuggestions
+                              onSelect={selectPrompt}
+                              prompts={offeredSuggestedSkills(suggestions)}
+                            />
+                          )}
+                          {/* They stand below the suggestions, which would
+                            push them down when they arrive. */}
+                          {(Boolean(activeSkill) ||
+                            suggestions.type !== "pending") && (
+                            <>
+                              <OrganizationSetupNudge />
+                              <GuideNudge />
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {reconnecting && (
+                            <p
+                              role="status"
+                              className="text-muted-foreground px-4 text-sm"
+                            >
+                              {t("common.reconnecting")}
+                            </p>
+                          )}
+                          <ChatLocalRunQuestionContext
+                            value={{
+                              pause: localRunQuestion,
+                              answer: answerLocalRunQuestion,
+                              threadRef,
+                            }}
+                          >
+                            <ThreadCommentsProvider
+                              loaded={{
+                                messageIds: messages.map(({ id }) => id),
+                                hasOlder: olderCursor !== null,
+                                isLoadingOlder,
+                                loadOlder,
+                                loadOlderFailed: loadOlderError,
+                              }}
+                              sought={soughtCommentId}
+                              stored={data.threadExists}
+                              threadId={threadRef.threadId}
+                            >
+                              <ChatThreadMessages
+                                activeSkill={activeSkill}
+                                activitySession={activitySession}
+                                authorship={authorship}
+                                onAnswerEdited={writerOnly(refreshAnswers)}
+                                answerRewriteAvailability={
+                                  data.usedAnonymization
+                                    ? "anonymized"
+                                    : "available"
+                                }
+                                threadAnonymization={threadAnonymization}
+                                branchSource={ownerOnly({
+                                  contextMatterIds: selectedContextMatterIds,
+                                  threadRef,
+                                })}
+                                error={error}
+                                followUps={writerOnly({
+                                  analyticsSurface: "chat-thread",
+                                  messageId: lastMessageId,
+                                  onSelect: (prompt) => {
+                                    controller.setContent(
+                                      composerStoredMarkdown(prompt),
+                                    );
+                                    detached(
+                                      controller.submit(async (draft) => {
+                                        const destination = sendDestinationOf(
+                                          CHAT_MEMBER_SEND_ACTION.send,
+                                        );
+                                        composerModels.openDesktopForSend(
+                                          destination.intent,
+                                        );
+                                        const runTarget =
+                                          await sendGate.ensureAvailable();
+                                        if (runTarget === null) {
+                                          return CHAT_SEND_KEPT;
+                                        }
+                                        const message =
+                                          await buildChatRequestMessage(draft);
+                                        if (message.isErr()) {
+                                          notifyUserError(
+                                            message.error,
+                                            t("chat.sendErrorMessageEmpty"),
+                                          );
+                                          return CHAT_SEND_KEPT;
+                                        }
+                                        return await sendMessage(
+                                          message.value,
+                                          destination,
+                                          { body: { runTarget } },
+                                        );
+                                      }),
+                                      "chat-thread-page.submit",
+                                    );
+                                  },
+                                  prompts: suggestedFollowupPrompts,
+                                  threadId: threadRef.threadId,
+                                })}
+                                hasOlderMessages={olderCursor !== null}
+                                isGenerating={isGenerating}
+                                isLoadingOlder={isLoadingOlder}
+                                loadOlderError={loadOlderError}
+                                messages={messages}
+                                onLoadOlder={loadOlder}
+                                onAskUserEditAndRerun={writerOnly(
+                                  handleAskUserEditAndRerun,
+                                )}
+                                onAskUserEditingChange={
+                                  handleAskUserEditingChange
+                                }
+                                onAskUserSubmit={handleAskUserSubmit}
+                                onCreateDocumentResolve={
+                                  handleCreateDocumentResolve
+                                }
+                                onOpenCreateDocumentDraft={
+                                  handleOpenCreateDocumentDraft
+                                }
+                                onOpenCreatedDocument={
+                                  handleOpenCreatedDocument
+                                }
+                                onOpenPlaybook={handleOpenPlaybook}
+                                onContinuePausedTurn={writerOnly(
+                                  handleContinuePausedTurn,
+                                )}
+                                onResend={writerOnly(resendLatestMessage)}
+                                onSendWithoutAnonymization={writerOnly(
+                                  sendWithoutAnonymization,
+                                )}
+                                queue={writerOnly(queue)}
+                                readOnly={readOnly}
+                                viewer={viewerOf(authorship)}
+                                stickyUserMessages
+                                streamdownComponents={streamdownComponents}
+                                computerWait={computerWait}
+                                threadRef={threadRef}
+                                turnSentAt={turnSentAt}
+                                userMessageEdit={writerOnly(userMessageEdit)}
+                                workspaceId={workspaceId}
+                              />
+                            </ThreadCommentsProvider>
+                          </ChatLocalRunQuestionContext>
+                          <ChatBackgroundTasks
+                            generationActive={isGenerating}
+                            threadId={threadRef.threadId}
+                          />
+                          {ownerOnly(
+                            <ChatThreadRecap
+                              activeOrganizationId={activeOrganizationId}
+                              isGenerating={isGenerating}
+                              lastActivityAt={data.lastActivityAt}
+                              lastMessageId={messages.at(-1)?.id ?? null}
+                              lastMessageRole={messages.at(-1)?.role ?? null}
+                              messageCount={messages.length}
+                              threadRef={threadRef}
+                            />,
+                          )}
+                        </>
+                      )}
+                    </ConversationContent>
+                    {messages.length > 0 && (
+                      <div
+                        aria-hidden="true"
+                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-5 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
+                        data-chat-bottom-fade=""
+                      />
                     )}
-                  </ConversationContent>
+                  </Conversation>
                   <ChatTurnNavigator messages={messages} />
-                  {messages.length > 0 && (
-                    <div
-                      aria-hidden="true"
-                      className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-5 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
-                      data-chat-bottom-fade=""
-                    />
-                  )}
-                </Conversation>
+                </div>
               }
               overlays={
                 <>

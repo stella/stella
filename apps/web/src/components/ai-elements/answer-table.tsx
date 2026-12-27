@@ -144,12 +144,12 @@ export const AnswerTable = ({
 
   return (
     <div
-      className="group/answer-table bg-card relative isolate my-4 min-w-0 overflow-hidden rounded-lg border"
+      className="group/answer-table relative isolate my-4 min-w-0 pointer-fine:mt-0"
       data-slot="answer-table"
       data-streamdown="table-wrapper"
       data-text-mode={mode}
     >
-      <div className="absolute end-1 top-1 z-50 flex items-center justify-end pointer-fine:sr-only pointer-fine:focus-within:not-sr-only">
+      <div className="absolute end-1 top-1 z-50 flex items-center justify-end pointer-fine:hidden">
         <Button
           aria-expanded={tools}
           aria-label={t("common.actions")}
@@ -164,7 +164,7 @@ export const AnswerTable = ({
         className={cn(
           "pointer-coarse:pe-8",
           !tools &&
-            "hidden pointer-fine:group-focus-within/answer-table:block pointer-fine:group-hover/answer-table:block",
+            "hidden pointer-coarse:opacity-100 pointer-fine:block pointer-fine:opacity-0 pointer-fine:group-focus-within/answer-table:opacity-100 pointer-fine:group-hover/answer-table:opacity-100",
         )}
       >
         <AnswerTableHeader
@@ -177,24 +177,26 @@ export const AnswerTable = ({
           tableRef={tableRef}
         />
       </div>
-      {notice}
-      {view}
-      <div
-        className="pointer-coarse:[&_th:last-child]:pe-10"
-        hidden={showsView}
-      >
-        <AnswerTableFrame followsStream={streaming} placement="inline">
-          <Table
-            cellText={mode}
-            data-streamdown="table"
-            density="prose"
-            ref={tableRef}
-            scroll="parent"
-            {...props}
-          >
-            {children}
-          </Table>
-        </AnswerTableFrame>
+      <div className="bg-card overflow-hidden rounded-lg border">
+        {notice}
+        {view}
+        <div
+          className="pointer-coarse:[&_th:last-child]:pe-10"
+          hidden={showsView}
+        >
+          <AnswerTableFrame followsStream={streaming} placement="inline">
+            <Table
+              cellText={mode}
+              data-streamdown="table"
+              density="prose"
+              ref={tableRef}
+              scroll="parent"
+              {...props}
+            >
+              {children}
+            </Table>
+          </AnswerTableFrame>
+        </div>
       </div>
       <Dialog onOpenChange={setFullscreen} open={fullscreen}>
         <DialogPopup
@@ -337,9 +339,11 @@ const AnswerTableHeader = ({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-b px-3 py-1.5 select-none",
+        "flex flex-wrap items-center justify-end gap-x-3 gap-y-1 px-3 py-1.5 select-none",
         // The full-screen view's close button sits in its top corner.
-        onFullscreen === undefined && "py-2.5 pe-12",
+        onFullscreen === undefined
+          ? "border-b py-2.5 pe-12"
+          : "pointer-fine:py-0.5",
       )}
       data-slot="answer-table-header"
     >
