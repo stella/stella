@@ -1,14 +1,21 @@
 import type { Page } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  apiUploadDocx,
+} from "../helpers/api";
 import {
   findFileFieldForProperty,
   plainDocumentText,
+  readDocumentVersionIds,
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
@@ -67,6 +74,8 @@ type Opened = {
   close: () => Promise<void>;
   /** The text of the document's current version. */
   storedText: () => Promise<string>;
+  expectOneVersion: () => Promise<void>;
+  expectSeparateCopy: () => Promise<void>;
 };
 
 const test = base.extend<{ opened: Opened }>({
@@ -87,6 +96,23 @@ const test = base.extend<{ opened: Opened }>({
           ),
         },
       );
+      const entityPath = `/entities/${workspace.id}/entity/${entityId}`;
+      const versions = async () =>
+        await readDocumentVersionIds(request, entityPath);
+      const before = await versions();
+      const storedText = async (id: string = entityId) => {
+        const field =
+          findFileFieldForProperty(
+            await readEntity(request, workspace.id, id),
+            workspace.filePropertyId,
+          ) ?? panic("Missing document file");
+        const bytes = await apiDownloadFileField(
+          request,
+          workspace.id,
+          field.id,
+        );
+        return plainDocumentText(await readDocumentXml(bytes));
+      };
       const show = async (tab: Page) => {
         await tab.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
           waitUntil: "domcontentloaded",
@@ -104,11 +130,11 @@ const test = base.extend<{ opened: Opened }>({
       };
       await show(page);
       await provide({
-        documentPath: `/v1/entities/${workspace.id}/entity/${entityId}`,
+        documentPath: `/v1${entityPath}`,
         storedCopies: async () => {
           const result = await apiGet<CopyList>(
             request,
-            `/entities/${workspace.id}/entity/${entityId}/unsaved-copies`,
+            `${entityPath}/unsaved-copies`,
           );
           return result.copies;
         },
@@ -136,20 +162,21 @@ const test = base.extend<{ opened: Opened }>({
             .locator('[data-slot="inspector-panel-header"]')
             .getByRole("button", { exact: true, name: "Close" })
             .click(ready),
-        storedText: async () => {
-          const field = findFileFieldForProperty(
-            await readEntity(request, workspace.id, entityId),
-            workspace.filePropertyId,
-          );
-          return plainDocumentText(
-            await readDocumentXml(
-              await apiDownloadFileField(
-                request,
-                workspace.id,
-                field?.id ?? "",
-              ),
-            ),
-          );
+        storedText,
+        expectSeparateCopy: async () => {
+          expect(await versions()).toEqual(before);
+          const { items } = await apiPost<
+            ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">
+          >(request, `/entities/${workspace.id}/filesystem-tree`, {});
+          const others = items.filter((item) => item.entityId !== entityId);
+          expect(others).toHaveLength(1);
+          const sibling = others.at(0) ?? panic("Missing separate document");
+          expect(await storedText(sibling.entityId)).toContain(typed);
+        },
+        expectOneVersion: async () => {
+          const after = await versions();
+          expect(after).toHaveLength(before.length + 1);
+          expect(after.slice(1)).toEqual(before);
         },
       });
     } finally {
@@ -265,10 +292,39 @@ test(
       await expect(
         page.getByRole("grid").getByRole("button", { name: /Unwritable/u }),
       ).toHaveCount(2, ready);
+      await opened.expectSeparateCopy();
       await picture(page, "separate-document");
     });
   },
 );
+
+const saveAndReopen = async (opened: Opened, page: Page) => {
+  await refuseWriting(page, false);
+  await opened.close();
+  await expect
+    .poll(async () => await opened.storedText(), ready)
+    .toContain(typed);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const requests: string[] = [];
+  page.on("request", (request) =>
+    requests.push(new URL(request.url()).pathname),
+  );
+  const document = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === opened.documentPath,
+    ready,
+  );
+  await opened.show(page);
+  expect(await (await document).json()).toMatchObject({
+    hasUnsavedCopies: false,
+  });
+  await expect(
+    page.locator(".layout-run-text", { hasText: typed }),
+  ).toBeVisible(ready);
+  await opened.expectOneVersion();
+  expect(await opened.storedCopies()).toHaveLength(0);
+  expect(requests).not.toContain(`${opened.documentPath}/unsaved-copies`);
+  await expect(page.getByText(copy.notice)).toBeHidden(ready);
+};
 
 test(
   "text that reaches no server keeps the document open",
@@ -297,11 +353,7 @@ test(
       contentType: "image/png",
     });
     await test.step("once the document can be written, closing saves it", async () => {
-      await refuseWriting(page, false);
-      await opened.close();
-      await expect
-        .poll(async () => await opened.storedText(), ready)
-        .toContain(typed);
+      await saveAndReopen(opened, page);
     });
   },
 );
@@ -312,26 +364,6 @@ test(
   async ({ opened, page }) => {
     await opened.typeUnwritable();
     await expect(page.getByText(copy.status).first()).toBeVisible(ready);
-    await refuseWriting(page, false);
-    await opened.close();
-    await expect
-      .poll(async () => await opened.storedText(), ready)
-      .toContain(typed);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    const requests: string[] = [];
-    page.on("request", (request) =>
-      requests.push(new URL(request.url()).pathname),
-    );
-    const document = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === opened.documentPath,
-      ready,
-    );
-    await opened.show(page);
-    expect(await (await document).json()).toMatchObject({
-      hasUnsavedCopies: false,
-    });
-    expect(await opened.storedCopies()).toHaveLength(0);
-    expect(requests).not.toContain(`${opened.documentPath}/unsaved-copies`);
-    await expect(page.getByText(copy.notice)).toBeHidden(ready);
+    await saveAndReopen(opened, page);
   },
 );

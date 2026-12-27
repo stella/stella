@@ -42,6 +42,14 @@ const tags = {
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
+const savedAfterRetry = [
+  "finalize",
+  "entity",
+  "download",
+  "navigation",
+  "versions",
+  "document-copies",
+] as const;
 const display = [...published, "versions"] as const;
 const acceptedDecision = [
   "send",
@@ -136,17 +144,13 @@ export const documentsArea = {
       "delete-copy",
       "entity",
       "download",
+      "versions",
+      "tree",
+      "download",
     ],
     // An aborted request has no successful response. Only the later save counts.
-    [tags.retryWithoutCopy]: ["finalize", "entity", "download"],
-    [tags.saveAfterCopy]: [
-      "keep-copy",
-      "finalize",
-      "entity",
-      "download",
-      "navigation",
-      "document-copies",
-    ],
+    [tags.retryWithoutCopy]: savedAfterRetry,
+    [tags.saveAfterCopy]: ["keep-copy", ...savedAfterRetry],
     [tags.unchanged]: ["finalize", "versions", "entity", "download"],
     [tags.aiAccept]: acceptedDecision,
     [tags.aiAcceptReplay]: acceptedDecision,
