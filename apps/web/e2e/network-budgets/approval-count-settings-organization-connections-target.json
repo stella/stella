@@ -1,0 +1,17 @@
+{
+  "route": "/settings/organization/connections target",
+  "reason": "The sidebar shows how many submitted time entries wait for the person, read once per page from a count bounded by the API.",
+  "budget": {
+    "depth": 0,
+    "requests": ["GET /v1/time-entries/approval-queue/count"],
+    "requestCounts": {
+      "GET /v1/time-entries/approval-queue/count": 1
+    },
+    "dbQueries": {
+      "GET /v1/time-entries/approval-queue/count": 5
+    },
+    "responseSizes": {
+      "GET /v1/time-entries/approval-queue/count": 1024
+    }
+  }
+}
