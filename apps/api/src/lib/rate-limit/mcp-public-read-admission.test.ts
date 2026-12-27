@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
+import fc from "fast-check";
 import { setImmediate } from "node:timers/promises";
+
+import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -14,6 +17,7 @@ import {
 import {
   createFakePublicReadSlots,
   createManualTiming,
+  maxOvertakes,
 } from "@/api/tests/helpers/fake-public-read-slots";
 import {
   installRecordingAnalytics,
@@ -588,6 +592,9 @@ for (const reason of ["unavailable", "definite_loss"] as const) {
   });
 }
 
+const leasedReads =
+  "two processes run every granted read immediately across delays, aborts and releases";
+
 describe("a read that finds no free slot", () => {
   const LIMIT = 4;
   const WAIT_MS = 2500;
@@ -596,16 +603,19 @@ describe("a read that finds no free slot", () => {
   type ReadOptions = {
     /** How long the read runs; without it, until `finish`. */
     readMs?: number;
+    delay?: number;
     wait?: PublicReadSlotWait;
     limit?: number;
     signal?: AbortSignal;
-    remote?: boolean;
+    processLines?: ReturnType<typeof createPublicReadLines>;
     clientId?: string;
     timing?: ReturnType<typeof createManualTiming>["timing"];
   };
 
-  const setup = () => {
-    const clock = createManualTiming();
+  const setup = (check?: (leased: number, running: number) => void) => {
+    const clock = createManualTiming(() => {
+      check?.(slots.leased(), running);
+    });
     const lines = createPublicReadLines();
     const slots = createFakePublicReadSlots(clock.timing.now);
     const started: number[] = [];
@@ -614,10 +624,11 @@ describe("a read that finds no free slot", () => {
     let arrivals = 0;
     const read = ({
       readMs,
+      delay = 0,
       wait = { type: "bounded", maxMs: WAIT_MS },
       limit = LIMIT,
       signal,
-      remote,
+      processLines = lines,
       clientId = caller.clientId,
       timing = clock.timing,
     }: ReadOptions = {}) => {
@@ -630,10 +641,21 @@ describe("a read that finds no free slot", () => {
         limit,
         wait,
         timing,
-        lines: remote ? createPublicReadLines() : lines,
+        lines: processLines,
         // The middle of the spread: every poll comes after `POLL_MS`.
         random: () => 0.5,
-        redis: slots.redis,
+        redis: delay
+          ? {
+              send: async (command, args) => {
+                if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
+                  await new Promise<void>((resolve) => {
+                    timing.schedule(resolve, delay);
+                  });
+                }
+                return await slots.redis.send(command, args);
+              },
+            }
+          : slots.redis,
         scheduleTimeout: clock.timing.schedule,
         ...(signal === undefined ? {} : { signal }),
         onWaited: (waitedMs) => {
@@ -680,22 +702,16 @@ describe("a read that finds no free slot", () => {
     error: { reason: "busy", code: "action_concurrency_busy" },
   };
 
-  test("100 short calls tolerate 110 ms acquisitions in FIFO order", async () => {
-    const { read, slots, advance, timing, started, mostRunning } = setup();
-    const send = slots.redis.send;
-    slots.redis.send = async (command, args) => {
-      if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
-        await new Promise<void>((resolve) => {
-          timing.schedule(resolve, 110);
-        });
-      }
-      return await send(command, args);
-    };
+  test("100 short calls tolerate 110 ms acquisitions without leaving slots idle", async () => {
+    const { read, advance, started, mostRunning } = setup();
     const calls = Array.from({ length: 100 }, () =>
-      read({ wait: { type: "bounded", maxMs: 10_000 }, readMs: 1 }),
+      read({ wait: { type: "bounded", maxMs: 10_000 }, delay: 110, readMs: 1 }),
     );
-    await advance(10_200);
-    expect(started).toEqual(calls.map(({ id }) => id));
+    await advance(110);
+    expect(started).toHaveLength(LIMIT);
+    await advance(10_090);
+    expect(started).toHaveLength(calls.length);
+    expect(maxOvertakes(started)).toBeLessThan(LIMIT);
     expect(mostRunning()).toBe(4);
     expect(
       (
@@ -724,26 +740,87 @@ describe("a read that finds no free slot", () => {
     expect(started).toHaveLength(holders.length + full.length + LIMIT);
   });
 
-  test("a later acquisition cannot pass an outstanding reply", async () => {
+  test(leasedReads, async () => {
+    await assertProperty(
+      leasedReads,
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            remote: fc.boolean(),
+            delay: fc.integer({ min: 0, max: 80 }),
+            work: fc.integer({ min: 1, max: 300 }),
+            abortAt: fc.option(fc.integer({ min: 0, max: 1000 })),
+          }),
+          { minLength: 5, maxLength: 24 },
+        ),
+        async (plan) => {
+          const { read, slots, advance, timing, mostRunning } = setup(
+            (leased, running) => {
+              expect(leased).toBe(running);
+            },
+          );
+          const peer = createPublicReadLines();
+          // Three remote holders leave one slot for the reversed local pair.
+          const calls = plan.map(({ remote, delay, work, abortAt }, i) => {
+            const controller = new AbortController();
+            if (abortAt !== null) {
+              timing.schedule(() => controller.abort(), abortAt);
+            }
+            const pairDelay = i === 3 ? delay + 1 : 0;
+            return read({
+              ...(i < 3 || (i >= 5 && remote) ? { processLines: peer } : {}),
+              delay: i < 5 ? pairDelay : delay,
+              signal: controller.signal,
+              readMs: work,
+            });
+          });
+          await advance(WAIT_MS + 300);
+          expect(
+            calls.every(({ state }) => state.answeredAfterMs !== undefined),
+          ).toBe(true);
+          await Promise.all(calls.map(async ({ outcome }) => await outcome));
+          expect(mostRunning()).toBeLessThanOrEqual(LIMIT);
+          expect(slots.leased()).toBe(0);
+          expect(slots.waiting()).toBe(0);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("the younger read uses the last slot when it reaches the store first", async () => {
     const { read, slots, advance, started } = setup();
-    const send = slots.redis.send;
-    const gate = Promise.withResolvers<undefined>();
-    slots.redis.send = async (command, args) => {
-      const reply = await send(command, args);
-      if (slots.attempts() === 1) {
-        await gate.promise;
-      }
-      return reply;
-    };
-    const first = read({ readMs: 1 });
+    const processLines = createPublicReadLines();
+    const holders = Array.from({ length: LIMIT - 1 }, () =>
+      read({ processLines, readMs: WAIT_MS }),
+    );
     await advance(0);
-    const second = read({ readMs: 1 });
-    await advance(0);
-    expect(slots.attempts()).toBe(2);
-    expect(started).toEqual([]);
-    gate.resolve(undefined);
+    const older = read({ readMs: 1, delay: 1 });
+    const younger = read({ readMs: POLL_MS });
     await advance(1);
-    expect(started).toEqual([first.id, second.id]);
+    expect(started).toHaveLength(holders.length + 1);
+    expect(started.at(-1)).toBe(younger.id);
+    await advance(POLL_MS + 1);
+    expect(started.at(-1)).toBe(older.id);
+    await advance(WAIT_MS);
+    expect(slots.leased()).toBe(0);
+  });
+
+  test("zero wait refuses immediately behind a polling read", async () => {
+    const { read, advance, slots } = setup();
+    const processLines = createPublicReadLines();
+    for (let i = 0; i < LIMIT; i++) {
+      read({ processLines, readMs: POLL_MS });
+    }
+    await advance(0);
+    read({ readMs: 1 });
+    await advance(0);
+    expect(slots.waiting()).toBe(1);
+    const immediate = read({ wait: { type: "bounded", maxMs: 0 } });
+    await advance(0);
+    expect(immediate.state.answeredAfterMs).toBe(0);
+    expect(await immediate.outcome).toMatchObject(busy);
+    await advance(WAIT_MS);
   });
 
   test("drain answers waiters immediately and lets running reads finish", async () => {
@@ -769,7 +846,7 @@ describe("a read that finds no free slot", () => {
     expect(started).toEqual([holder.id]);
   });
 
-  test("ten reads sent together all answer, four at a time, in arrival order", async () => {
+  test("ten reads sent together all answer, four at a time", async () => {
     const { read, advance, slots, started, mostRunning } = setup();
     const reads = Array.from({ length: 10 }, () => read({ readMs: 300 }));
     await advance(WAIT_MS);
@@ -781,7 +858,7 @@ describe("a read that finds no free slot", () => {
       reads.map(({ id }) => Result.ok({ status: "leased", value: id })),
     );
     expect(mostRunning()).toBe(LIMIT);
-    expect(started).toEqual(reads.map(({ id }) => id));
+    expect(maxOvertakes(started)).toBeLessThan(LIMIT);
     const waits = reads.map(({ state }) => state.waitedMs ?? panic("No wait"));
     expect(waits.slice(0, LIMIT)).toEqual([0, 0, 0, 0]);
     expect(Math.min(...waits.slice(LIMIT))).toBeGreaterThanOrEqual(300);
@@ -917,14 +994,14 @@ describe("a read that finds no free slot", () => {
 
   test("a waiter that stops asking holds the line up only until its place lapses", async () => {
     const { read, advance, timing } = setup();
-    const holder = read({ limit: 1, remote: true });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     // Its process is gone: nothing asks again and nothing cleans up.
     const gone = new AbortController();
     const lost = read({
       limit: 1,
       signal: gone.signal,
-      remote: true,
+      processLines: createPublicReadLines(),
       timing: { now: timing.now, schedule: () => () => undefined },
     });
     await advance(0);
@@ -944,7 +1021,7 @@ describe("a read that finds no free slot", () => {
     const logs = installRecordingLogger();
     try {
       const { read, advance, slots } = setup();
-      const holder = read({ limit: 1, remote: true });
+      const holder = read({ limit: 1, processLines: createPublicReadLines() });
       await advance(0);
       const waiting = read({ limit: 1, readMs: 10 });
       await advance(2 * POLL_MS);
@@ -969,7 +1046,7 @@ describe("a read that finds no free slot", () => {
 
   test("a reply still out at the deadline does not hold the answer", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1, remote: true });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -996,7 +1073,7 @@ describe("a read that finds no free slot", () => {
 
   test("a slot granted past the deadline is given back, and its read stays refused", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1, remote: true });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -1018,7 +1095,7 @@ describe("a read that finds no free slot", () => {
 
   test("an attempt that reaches the store after the answer leaves nothing behind", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1, remote: true });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -1036,7 +1113,7 @@ describe("a read that finds no free slot", () => {
 
   test("a late deadline timer does not make the wait longer", async () => {
     const { read, advance, slots, started, timing } = setup();
-    const holder = read({ limit: 1, remote: true });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({
       limit: 1,
@@ -1063,7 +1140,9 @@ describe("a read that finds no free slot", () => {
     async (reply) => {
       const { read, advance, slots, started } = setup();
       const holder =
-        reply === "waiting" ? read({ limit: 1, remote: true }) : null;
+        reply === "waiting"
+          ? read({ limit: 1, processLines: createPublicReadLines() })
+          : null;
       await advance(0);
       const release = slots.holdReplies();
       const first = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
@@ -1181,7 +1260,7 @@ describe("a read that finds no free slot", () => {
       await advance(WAIT_MS);
       await Promise.all(reads.map(async ({ outcome }) => await outcome));
       expect(made).toBe(5);
-      expect(started).toEqual(reads.map(({ id }) => id));
+      expect(maxOvertakes(started)).toBeLessThan(LIMIT);
     } finally {
       ids.mockRestore();
     }

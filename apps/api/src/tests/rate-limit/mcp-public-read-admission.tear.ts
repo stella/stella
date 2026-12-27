@@ -8,6 +8,7 @@ import {
   WAITING_READS_PER_SLOT,
   withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { createPublicReadLines } from "@/api/lib/rate-limit/mcp-public-read-lines";
 import {
   createFakePublicReadSlots,
   createManualTiming,
@@ -75,6 +76,7 @@ type Snap = {
 };
 
 type App = {
+  lines: ReturnType<typeof createPublicReadLines>;
   clock: ReturnType<typeof createManualTiming>;
   slots: ReturnType<typeof createFakePublicReadSlots>;
   reads: Read[];
@@ -111,6 +113,7 @@ const arrive = (app: App, wait: Wait) => {
   const outcome = withMcpPublicReadAdmission({
     caller,
     limit: LIMIT,
+    lines: app.lines,
     signal: controller.signal,
     // Spread over the whole range, and the same in every replay.
     random: () => ((app.reads.indexOf(read) + 1) * 0.37) % 1,
@@ -156,6 +159,7 @@ const slotsHost = host<App, Act, Reply, Snap>({
     const clock = createManualTiming();
     return {
       clock,
+      lines: createPublicReadLines(),
       slots: createFakePublicReadSlots(clock.timing.now),
       reads: [],
       outcomes: [],
@@ -267,10 +271,16 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
       "a slot stayed free while a read waited",
     );
     assert(
-      Math.min(...waitingReads) > Math.max(...runningReads) ||
-        waitingReads.length === 0,
-      "arrival-order",
-      "a later read runs while an earlier one waits",
+      waitingReads.every(
+        (id) =>
+          reads
+            .slice(id + 1)
+            .filter(
+              ({ status }) => status === "running" || status === "answered",
+            ).length < LIMIT,
+      ),
+      "bounded-overtakes",
+      "too many later reads passed a waiting read",
     );
     assert(
       reads.every(({ wait, waitedMs }) => (waitedMs ?? 0) <= MAX_WAIT_MS[wait]),

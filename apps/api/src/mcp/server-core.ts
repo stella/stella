@@ -2,7 +2,6 @@ import {
   createMcpHandler,
   isInitializeRequest,
   isJsonContentType,
-  isJSONRPCNotification,
   isLegacyRequest,
   ProtocolError,
   ProtocolErrorCode,
@@ -27,7 +26,6 @@ import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import type { HandlerExceptionScope } from "@stll/errors";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import { hasRequestBody, reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
@@ -1172,22 +1170,6 @@ export const createMcpHttpRequestHandler = ({
   recordMcpSessionInitialized,
   resolveMcpSessionContext,
 }: McpServerDependencies) => {
-  const calls = new Map<string, Set<AbortController>>();
-  // Stateless clients can share both the credential and the id.
-  // Only the connection can resolve an ambiguous cancellation.
-  const cancelCall = (key: string) => {
-    const matches = calls.get(key);
-    if (matches?.size === 1) {
-      matches.values().next().value?.abort();
-    }
-  };
-  const removeCall = (key: string, controller: AbortController) => {
-    const matches = calls.get(key);
-    matches?.delete(controller);
-    if (matches?.size === 0) {
-      calls.delete(key);
-    }
-  };
   type ToolsCallRequestOptions = {
     toolRequest: CallToolRequest;
     requestContext: ServerContext;
@@ -2001,29 +1983,10 @@ export const createMcpHttpRequestHandler = ({
               };
               const legacyRequest = await isLegacyRequest(request, parsedBody);
               setMcpMetricProtocolPath(legacyRequest ? "legacy" : "modern");
-              // Each POST has a fresh SDK server. Match cancellation only within
-              // this handler, mode and credential, never by RPC id alone.
-              const key = (id: RequestId) =>
-                sha256Hex(token) +
-                JSON.stringify([
-                  mode,
-                  request.headers.get("mcp-session-id"),
-                  id,
-                ]);
-              if (
-                isJSONRPCNotification(parsedBody) &&
-                parsedBody.method === "notifications/cancelled"
-              ) {
-                const id = parsedBody.params?.["requestId"];
-                if (typeof id === "string" || typeof id === "number") {
-                  cancelCall(key(id));
-                }
-              }
-              const controller = new AbortController();
               const requestFactoryState: McpFactoryState = {
                 context,
                 session,
-                signal: AbortSignal.any([request.signal, controller.signal]),
+                signal: request.signal,
               };
               const dispatch = async () =>
                 factoryState.run(requestFactoryState, async () =>
@@ -2043,22 +2006,10 @@ export const createMcpHttpRequestHandler = ({
                         }),
                   ),
                 );
-              const id = requestId === null ? undefined : key(requestId);
-              if (id !== undefined) {
-                const matches = calls.get(id) ?? new Set<AbortController>();
-                calls.set(id, matches.add(controller));
-              }
-              let response: Response;
-              try {
-                response =
-                  policy === undefined
-                    ? await dispatch()
-                    : await withTenantActionSizePolicy(policy, dispatch);
-              } finally {
-                if (id !== undefined) {
-                  removeCall(id, controller);
-                }
-              }
+              const response =
+                policy === undefined
+                  ? await dispatch()
+                  : await withTenantActionSizePolicy(policy, dispatch);
 
               const versionedResponse = withMcpRegistryVersionHeader(
                 response,

@@ -11,7 +11,7 @@ import {
 type Timer = { dueAt: number; order: number; run: () => void };
 
 /** A clock only the test moves, for `AdmissionTiming`. */
-export const createManualTiming = (drain?: () => Promise<void>) => {
+export const createManualTiming = (drain?: () => void | Promise<void>) => {
   let now = 0;
   let order = 0;
   const timers = new Set<Timer>();
@@ -213,3 +213,12 @@ export const createFakePublicReadSlots = (now: () => number) => {
     waiting: () => size(":places"),
   };
 };
+
+export const maxOvertakes = (started: number[]) =>
+  Math.max(
+    0,
+    ...started.map(
+      (id, index) =>
+        started.slice(0, index).filter((earlier) => earlier > id).length,
+    ),
+  );

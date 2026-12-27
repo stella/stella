@@ -18,6 +18,7 @@ import { requestSlotWait } from "@/api/mcp/public-read-request";
 import {
   createFakePublicReadSlots,
   createManualTiming,
+  maxOvertakes,
 } from "@/api/tests/helpers/fake-public-read-slots";
 import {
   installRecordingAnalytics,
@@ -36,7 +37,7 @@ import {
 import { createPublicReadLines } from "./mcp-public-read-lines";
 
 const property =
-  "mixed public reads keep caller order, deadlines and free slots";
+  "mixed public reads bound overtakes, meet deadlines and free slots";
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const caller = () => ({
   organizationId: toSafeId<"organization">(`public_read_${Bun.randomUUIDv7()}`),
@@ -387,7 +388,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         await advance(maxMs + 1000);
         const answers = await Promise.all(reads);
         expect(active).toBe(0);
-        expect(started).toEqual(answers.flatMap((ok, id) => (ok ? [id] : [])));
+        expect(maxOvertakes(started)).toBeLessThan(4);
+        expect(started.toSorted((a, b) => a - b)).toEqual(
+          answers.flatMap((ok, id) => (ok ? [id] : [])),
+        );
         expect(mostActive).toBe(Math.min(4, size));
         for (const key of keys) {
           expect(

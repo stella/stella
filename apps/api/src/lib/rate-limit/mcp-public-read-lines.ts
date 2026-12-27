@@ -1,10 +1,7 @@
 // Bound retained request state to five full default queues per API process.
 const PROCESS_WAIT_LIMIT = 500;
 
-type Turn = {
-  start: (value: undefined) => void;
-  grant: (value: undefined) => void;
-};
+type Turn = (value: undefined) => void;
 type Line = { running: number; waiting: Set<Turn>; queue: Set<Turn> };
 type JoinOptions = { slot: string; limit: number; lineLength: number };
 
@@ -21,8 +18,7 @@ export const createPublicReadLines = () => {
     };
     const queued = line.running + line.queue.size >= limit;
     const start = Promise.withResolvers<undefined>();
-    const grant = Promise.withResolvers<undefined>();
-    const turn = { start: start.resolve, grant: grant.resolve };
+    const turn = start.resolve;
     const countWait = () => {
       if (waiting.has(turn)) {
         return true;
@@ -47,17 +43,16 @@ export const createPublicReadLines = () => {
     callers.set(slot, line);
     line.queue.add(turn);
 
-    // Up to one acquisition per free slot, but only the oldest may start
-    // work. Each holds its store rank, so cross-process order is approximate.
+    // Start acquisitions in arrival order, one per free slot. Store rank
+    // orders waiters, but each lease runs immediately, so answers can reorder.
     const advance = () => {
       let free = limit - line.running;
-      for (const next of line.queue) {
+      for (const startTurn of line.queue) {
         if (free-- <= 0) {
           break;
         }
-        next.start(undefined);
+        startTurn(undefined);
       }
-      line.queue.values().next().value?.grant(undefined);
       if (!line.running && !line.queue.size) {
         callers.delete(slot);
       }
@@ -65,8 +60,6 @@ export const createPublicReadLines = () => {
     return {
       queued,
       start: start.promise,
-      grant: grant.promise,
-      first: () => line.queue.values().next().value === turn,
       countWait,
       uncount,
       finish: (running: boolean) => {

@@ -227,13 +227,12 @@ const awaitSlot = async ({
     timing,
     signal ? AbortSignal.any([signal, drain]) : drain,
   );
-  let behind = turn.queued;
   let refusal: ReturnType<typeof concurrencyBusyError> | undefined;
   let attemptAt = started;
 
   const acquire = async () => {
     let last: Promise<StoreReply> | undefined;
-    if (behind) {
+    if (turn.queued) {
       await Promise.race([turn.start, end.reached]);
       turn.uncount();
     }
@@ -244,16 +243,6 @@ const awaitSlot = async ({
       if (reply === "ended" || end.isOver()) {
         break;
       }
-      const waiting = Result.isOk(reply)
-        ? concurrencyWaitingRefusal(reply.value)
-        : null;
-      if (!turn.first() && !waiting) {
-        behind = true;
-        await Promise.race([turn.grant, end.reached]);
-        if (end.isOver()) {
-          break;
-        }
-      }
       if (Result.isError(reply)) {
         return { type: "uncertain", reason: "unavailable" } as const;
       }
@@ -261,6 +250,7 @@ const awaitSlot = async ({
         return { type: "leased" } as const;
       }
 
+      const waiting = concurrencyWaitingRefusal(reply.value);
       if (!waiting || maxMs <= 0) {
         const busy =
           waiting ?? concurrencyBusyRefusal(reply.value, "public_read");
@@ -303,7 +293,9 @@ const awaitSlot = async ({
   const acquired = await acquire();
   end.stop();
   turn.finish(acquired.type !== "refused");
-  onWaited?.(behind || refusal || end.isOver() ? timing.now() - started : 0);
+  onWaited?.(
+    turn.queued || refusal || end.isOver() ? timing.now() - started : 0,
+  );
   if (acquired.type === "refused") {
     return acquired;
   }
