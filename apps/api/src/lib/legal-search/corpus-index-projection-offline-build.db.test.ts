@@ -730,12 +730,16 @@ const deliverer =
   };
 
 /** Move one entity's desired state to a new epoch, as a canonical change does. */
-const changeDesired = async (entityId: string) => {
+const changeDesired = async (
+  entityId: string,
+  action: "upsert" | "erase" = "upsert",
+) => {
   await db.transaction(async (tx) => {
     const [document] = await tx
       .update(legislationDocuments)
       .set({
         projectionEpoch: sql`${legislationDocuments.projectionEpoch} + 1`,
+        ...(action === "erase" ? { contentHash: null } : {}),
       })
       .where(
         eq(legislationDocuments.id, toSafeId<"legislationDocument">(entityId)),
@@ -744,6 +748,13 @@ const changeDesired = async (entityId: string) => {
     await tx
       .update(corpusIndexProjectionStates)
       .set({
+        ...(action === "erase"
+          ? {
+              desiredAction: action,
+              desiredFingerprint: null,
+              desiredIndexId: null,
+            }
+          : {}),
         desiredEpoch: document?.epoch ?? panic("No canonical row"),
         workStatus: "eligible",
         retryNotBefore: null,
@@ -763,7 +774,13 @@ const entityIn = async (model: Model, status: CorpusIndexIntentStatus) =>
     (intent) => intent.status === status,
   )?.entityId;
 
+type Removal = {
+  entityId: string;
+  before: "payload" | "start" | "record" | "prove";
+};
+
 type RunCommand = {
+  removal?: Removal;
   type: "run";
   crash: CrashPoint;
   deliveries: Delivery[];
@@ -884,6 +901,7 @@ const admissionOf = (
   model: Model,
   command: RunCommand,
 ): CorpusProjectionOfflineAdmission => {
+  let removal = command.removal;
   let changedBeforeStart = !command.changeBeforeStart;
   let changedBeforeRecord = !command.changeBeforeRecord;
   let reservePages = 0;
@@ -892,6 +910,10 @@ const admissionOf = (
     work: () => Promise<Value>,
   ): Promise<Value> => {
     model.phaseClockMs += PHASE_COST_MS.admission;
+    if (removal !== undefined && unit.phase === removal.before) {
+      await changeDesired(removal.entityId, "erase");
+      removal = undefined;
+    }
     if (unit.phase === "reserve") {
       if (command.serveBeforeReservePage === reservePages) {
         await db
@@ -1013,6 +1035,12 @@ const runBuild = async (
             return model.phaseClockMs;
           },
           payloadReader: async (_runInTransaction, material) => {
+            if (
+              command.removal?.before === "payload" &&
+              command.removal.entityId === material.lease.entityId
+            ) {
+              await changeDesired(command.removal.entityId, "erase");
+            }
             model.phaseClockMs += PHASE_COST_MS.payload;
             return Result.ok({
               text: model.large.has(material.lease.entityId)
@@ -1373,6 +1401,60 @@ const tally = () => {
 };
 
 describe("offline route build", () => {
+  test(
+    "an erasure before any offline publication check prevents application",
+    async () => {
+      const phases = ["payload", "start", "record", "prove"] as const;
+      await assertProperty(
+        "an erasure before any offline publication check prevents application",
+        fc.asyncProperty(
+          fc.constantFrom(...phases),
+          fc.integer({ min: 0, max: 1 }),
+          async (before, index) => {
+            const model = await newModel(2);
+            const entityId =
+              model.entityIds.at(index) ?? panic("Missing entity");
+            const outcome = await runBuild(model, {
+              ...QUIET_RUN,
+              removal: { entityId, before },
+            });
+            expect(outcome).not.toBeNull();
+            const states = await readStates(model.entityIds);
+            expect(
+              states.find((state) => state.entityId === entityId),
+            ).toMatchObject({
+              desiredAction: "erase",
+              appliedRevision: null,
+            });
+            expect(
+              states.filter((state) => state.appliedRevision !== null),
+            ).toHaveLength(1);
+            const [intent] = await readIntents([entityId]);
+            if (before === "payload" || before === "start") {
+              expect(intent?.status).toBe("cancelled");
+              expect(
+                model.published.has(intent?.id ?? panic("No intent")),
+              ).toBe(false);
+            } else {
+              expect(intent?.status).toBe("cleanup_pending");
+              expect(outcome?.progress.sentToCleanup).toBe(1);
+            }
+          },
+        ),
+        {
+          numRuns: 8,
+          examples: [
+            ["payload", 0],
+            ["start", 1],
+            ["record", 0],
+            ["prove", 1],
+          ],
+        },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
   test("distinguishes current canonical mismatch from supersession, removal and a moved lease", async () => {
     const model = await newModel(4);
     const leases = await transactionRunner(model)(
