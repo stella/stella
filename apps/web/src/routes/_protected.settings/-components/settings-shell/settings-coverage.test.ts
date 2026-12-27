@@ -38,7 +38,6 @@ const NOT_A_SETTING = {
     "settings.organization.pendingInvitations",
     "settings.organization.twoFactor.notSetUpTitle",
     "settings.organization.twoFactor.notSetUpTooMany",
-    "settings.organization.usageEmptyTitle",
   ],
   "what its page is for, found by the page's name": [
     "settings.organization.sso.active.connectionsTitle",

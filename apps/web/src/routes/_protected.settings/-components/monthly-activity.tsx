@@ -247,6 +247,11 @@ function MonthReport({
               ))}
             </SelectPopup>
           </Select>
+          {firm && protectedMode ? (
+            <span className="text-muted-foreground text-sm">
+              {a("protectedLabel")}
+            </span>
+          ) : null}
           <p className="text-muted-foreground text-sm">
             {firm ? a("shared") : personalScope}
           </p>
@@ -254,7 +259,6 @@ function MonthReport({
       </header>
       <QueryViewFeedback view={view} />
       {failed ? <QueryViewFeedback view={queryView(failed)} /> : null}
-      {firm ? <ActivityProtection enabled={protectedMode} /> : null}
       {firm && points.length === 6 ? <History points={points} /> : null}
       {firm && !protectedMode ? people : null}
       {report?.type === "withheld" ? (
@@ -266,6 +270,11 @@ function MonthReport({
           report={report}
           month={selected.value}
         />
+      ) : null}
+      {firm ? (
+        <SettingsSection>
+          <ActivityProtection enabled={protectedMode} />
+        </SettingsSection>
       ) : null}
     </>
   );

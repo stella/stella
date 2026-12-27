@@ -59,9 +59,9 @@ export const monthlyActivityQuery = (
       uses: count(),
       // Roll up all unnamed matters before the page limit. Keep the
       // threshold per underlying matter even for this one combined row.
-      otherUses: sql<number>`coalesce(sum(count(*)) filter (
-         where grouping(${actions.matter}) = 0 and grouping(${actions.name}) = 0 and ${actions.name} is null
-       ) over (), 0)`.mapWith(Number),
+      otherUses:
+        sql<number>`sum(case when grouping(${actions.name}) = 0 and ${actions.name} is null
+         then count(*) else 0 end) over ()`.mapWith(Number),
       singleMatterUses: count(actions.matter),
       contributors: countDistinct(actions.contributor),
       // Include matter/purpose intersections in the minimum before limiting
