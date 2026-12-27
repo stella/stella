@@ -261,6 +261,8 @@ const REVIEWED_STANDARD_OPERATIONS = [
   "apps/api/src/handlers/usage/entitlement/get.ts",
   "apps/api/src/handlers/usage/list-policies.ts",
   "apps/api/src/handlers/usage/list-seat-assignments.ts",
+  "apps/api/src/handlers/usage/monthly-activity.ts#getOrganizationActivity",
+  "apps/api/src/handlers/usage/monthly-activity.ts#getOwnActivity",
   "apps/api/src/handlers/usage/unassign-seat.ts",
   "apps/api/src/handlers/vat-rates/archive.ts",
   "apps/api/src/handlers/vat-rates/create.ts",
