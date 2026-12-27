@@ -158,7 +158,7 @@ type SkillUpdateExisting = {
   enabled: boolean;
   invocation: AgentSkillInvocation;
   icon: SkillIconName | null;
-  origin: (typeof agentSkills.$inferSelect)["origin"];
+  origin: WorkingSkillFolder["published"]["origin"];
   name: string;
   slug: string;
   version: string | null;
