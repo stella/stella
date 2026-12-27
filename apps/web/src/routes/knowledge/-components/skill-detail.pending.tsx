@@ -8,6 +8,7 @@ import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import {
   SKILL_HEADER_CONTROLS_CLASS,
   SKILL_OVERVIEW_CLASS,
+  SKILL_OVERVIEW_ICON_CLASS,
   SKILL_OVERVIEW_TITLE_CLASS,
   SkillPhoneHeader,
 } from "@/routes/knowledge/-components/skill-page-shape";
@@ -39,7 +40,7 @@ export const SkillDetailPending = () => (
     <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">
       <div className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview-pending">
         <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-          <p className="flex h-8 items-center">
+          <p className={SKILL_OVERVIEW_ICON_CLASS}>
             <FaceLabelPending className="w-7" />
           </p>
           <p

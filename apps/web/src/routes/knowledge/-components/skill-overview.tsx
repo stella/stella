@@ -32,6 +32,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { SkillIconPicker } from "./skill-icon-picker";
 import {
   SKILL_OVERVIEW_CLASS,
+  SKILL_OVERVIEW_ICON_CLASS,
   SKILL_OVERVIEW_TITLE_CLASS,
   SKILL_TITLE_SLOT,
 } from "./skill-page-shape";
@@ -98,7 +99,7 @@ export const SkillOverview = ({
   return (
     <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
       <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-        <div className="flex items-center">
+        <div className={SKILL_OVERVIEW_ICON_CLASS}>
           {onChangeIcon === null ? (
             <SkillMark icon={icon} size={32} />
           ) : (

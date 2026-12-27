@@ -21,6 +21,9 @@ export const SKILL_OVERVIEW_CLASS = `mx-auto flex w-full flex-col gap-8 pt-10 pb
 /** The skill’s icon over what it does. */
 export const SKILL_OVERVIEW_TITLE_CLASS = "flex flex-col gap-4";
 
+/** Reserve the picker's height for readers and while loading. */
+export const SKILL_OVERVIEW_ICON_CLASS = "flex h-9 items-center sm:h-8";
+
 /** One card of the page. */
 export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
 
