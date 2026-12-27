@@ -193,6 +193,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteWorkspace: {
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
+  // The passages an answer cites, marked on their pages.
+  generateAnswerMarks: {
+    resources: [RESOURCE_TYPE.WORKSPACE],
+  },
   importLinkedRecord: {
     resources: [
       RESOURCE_TYPE.CONTACT,

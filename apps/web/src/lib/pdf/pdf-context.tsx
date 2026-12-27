@@ -93,6 +93,8 @@ type PDFState = {
   containerWidth: number;
   scrollTo: PDFScrollTo | null;
   activePages: string[];
+  /** The page most of the view shows, once no jump is under way. */
+  readingPageId: string | null;
   renderPromises: Map<string, Promise<RenderPageResult>>;
 };
 
@@ -242,6 +244,7 @@ const createPDFStore = ({
     containerWidth: fitToWidth ?? 0,
     scrollTo: null,
     activePages: [],
+    readingPageId: null,
     renderPromises: new Map(),
 
     setScrollTo: (scrollTo) => {
@@ -253,7 +256,7 @@ const createPDFStore = ({
       ) {
         return;
       }
-      set({ scrollTo });
+      set(scrollTo ? { scrollTo, readingPageId: null } : { scrollTo });
     },
 
     setFileAnonymization: (data) => {
@@ -378,6 +381,7 @@ const createPDFStore = ({
         scale,
         effectiveScale,
         activePages: [],
+        readingPageId: null,
         scrollTo: initialPage ? { pageId: initialPage } : null,
         renderPromises: new Map(),
       });
@@ -477,6 +481,7 @@ const createPDFStore = ({
       renderPromises: new Map(),
       pages: new Map(),
       activePages: [],
+      readingPageId: null,
       scrollTo: null,
     });
   };

@@ -3867,6 +3867,7 @@ const config = {
       ],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "query-invalidation-scope/no-self-refresh": "error",
         "query-invalidation-scope/query-invalidation-scope": "error",
       },
     },
@@ -6261,11 +6262,6 @@ const config = {
                 path: "apps/web/src/components/templates/template-form.tsx",
                 reason:
                   "Form refs bridge synchronous onChange/onBlur ordering before React commits, so validation reads the latest field values and touched state inside ordinary event handlers.",
-              },
-              {
-                path: "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts",
-                reason:
-                  "Returned callback identity must stay stable for downstream effect deps while reading latest pending mutation count; callers invoke it directly, not from an effect-installed callback.",
               },
             ],
           },

@@ -135,6 +135,7 @@ export type AppOnlyWriteId =
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"
   | "usage.hosted.management.create"
+  | "workspaces.bounding-boxes.create"
   | "workspaces.infosoud.agenda.import"
   | "memories.bulk"
   | "memories.use-everywhere"
