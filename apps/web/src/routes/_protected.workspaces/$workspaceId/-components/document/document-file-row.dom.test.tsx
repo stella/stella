@@ -11,15 +11,18 @@ import type { FileTab } from "@/components/inspector/inspector-store-types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
-globalThis.fetch = Object.assign(async () => Response.json(null), {
-  preconnect: () => undefined,
-});
+globalThis.fetch = Object.assign(
+  async () => Response.json({ configured: false }),
+  {
+    preconnect: () => undefined,
+  },
+);
 const originalMatchMedia = window.matchMedia;
 
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { act, cleanup, fireEvent, render, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } =
@@ -384,6 +387,24 @@ test("a phone keeps one button in the row and loses no action", async () => {
     within(await openMenu()).getByText(messages.inspector.review.title),
   );
   expect(onReview).toHaveBeenCalledTimes(1);
+});
+
+test("the menu's button has the focus again once the translate dialog is left", async () => {
+  const { openMenu, row } = await mount({
+    isPhone: false,
+    status: null,
+    surface: "fullView",
+  });
+  fireEvent.click(
+    within(await openMenu()).getByText(messages.common.translate),
+  );
+  fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBeTrue());
+  expect(document.activeElement).toBe(
+    within(row).getByRole("button", {
+      name: messages.fileDetail.documentActions,
+    }),
+  );
 });
 
 const person = (id: string, name: string) => {

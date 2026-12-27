@@ -64,11 +64,7 @@ const isToolDetailPayload = (value: unknown): value is ToolDetailPayload => {
 function ToolDetailViewRenderer(
   props: InspectorViewRenderProps<ToolDetailPayload>,
 ) {
-  return (
-    <Suspense fallback={null}>
-      <LazyToolDetailView {...props} />
-    </Suspense>
-  );
+  return <LazyToolDetailView {...props} />;
 }
 
 function ToolDetailRailIconRenderer(

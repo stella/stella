@@ -23,6 +23,7 @@ import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets
 
 const skillRoute = "/knowledge/tools/skills/$skillId";
 const newSkillRoute = "/knowledge/tools/skills/new";
+const documentRoute = "/workspaces/$workspaceId/$viewId/document";
 const { hosts, providerSources } = readDockedChatHosts();
 const viewports = [
   { width: 1280, height: 800 },
@@ -312,10 +313,16 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
             name: messages.inspector.title,
             exact: true,
           });
-          await expect(inspector).toBeVisible();
-          await inspector
-            .getByRole("button", { name: messages.common.close, exact: true })
-            .click();
+          // A document opens with its panel waiting behind it; its own page
+          // is there before the panel's absence means anything.
+          if (host.template === documentRoute) {
+            await expectDockGeometry(page);
+          } else {
+            await expect(inspector).toBeVisible();
+            await inspector
+              .getByRole("button", { name: messages.common.close, exact: true })
+              .click();
+          }
           await expect(inspector).not.toBeVisible();
         }
         if (host.template === newSkillRoute) {

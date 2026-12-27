@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
@@ -122,7 +122,7 @@ const FileActions = ({
 }: FileActionsProps) => {
   const t = useTranslations();
   const isPhone = useIsMobile();
-  const [translateOpen, setTranslateOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const { isPrinting, print } = usePrintFile({
     fieldId: fileFieldId,
     workspaceId,
@@ -156,67 +156,7 @@ const FileActions = ({
           />
         </>
       )}
-      <Menu>
-        <MenuTrigger
-          render={
-            <ToolbarIconAction
-              density="header"
-              icon={<MoreHorizontalIcon className="size-4" />}
-              label={t("fileDetail.documentActions")}
-            />
-          }
-        />
-        <MenuPopup align="end">
-          {isPhone && (
-            <PhoneMenuItems
-              downloadRenditions={downloadRenditions}
-              onDownload={onDownload}
-              onReview={onReview}
-              peopleItem={
-                people.all.length > 0 && people.others.length === 0 ? (
-                  <MenuGroup>
-                    <MenuGroupLabel>
-                      {t("fileDetail.peopleInDocument", {
-                        count: people.all.length,
-                      })}
-                    </MenuGroupLabel>
-                  </MenuGroup>
-                ) : null
-              }
-            />
-          )}
-          <MenuItem disabled={isPrinting} onClick={print}>
-            <PrinterIcon />
-            {isPrinting ? t("common.printing") : t("common.print")}
-          </MenuItem>
-          <CapabilityAction action={{ capability: "translation" }}>
-            {(capabilityProps) => (
-              <MenuItem
-                disabled={!canTranslate}
-                onClick={() => setTranslateOpen(true)}
-                {...capabilityProps}
-              >
-                <LanguagesIcon />
-                {t("common.translate")}
-              </MenuItem>
-            )}
-          </CapabilityAction>
-          {leave !== null && (
-            <>
-              <MenuSeparator />
-              <MenuItem
-                onClick={() => {
-                  detached(leave(), "document-file-actions.close");
-                }}
-              >
-                <XIcon />
-                {t("common.close")}
-              </MenuItem>
-            </>
-          )}
-        </MenuPopup>
-      </Menu>
-      {/* Outside the menu: a running translation is followed after both the
+      {/* Around the menu: a running translation is followed after both the
           menu and the dialog are closed. */}
       <TranslateDocumentDialog
         disabled={!canTranslate}
@@ -224,9 +164,71 @@ const FileActions = ({
         entityVersionKey={entityVersionKey}
         fieldId={fileFieldId}
         isDocx
-        mode="controlled"
-        onOpenChange={setTranslateOpen}
-        open={translateOpen}
+        mode="opener"
+        renderOpener={(openTranslation) => (
+          <Menu>
+            <MenuTrigger
+              render={
+                <ToolbarIconAction
+                  density="header"
+                  icon={<MoreHorizontalIcon className="size-4" />}
+                  label={t("fileDetail.documentActions")}
+                  ref={menuButton}
+                />
+              }
+            />
+            <MenuPopup align="end">
+              {isPhone && (
+                <PhoneMenuItems
+                  downloadRenditions={downloadRenditions}
+                  onDownload={onDownload}
+                  onReview={onReview}
+                  peopleItem={
+                    people.all.length > 0 && people.others.length === 0 ? (
+                      <MenuGroup>
+                        <MenuGroupLabel>
+                          {t("fileDetail.peopleInDocument", {
+                            count: people.all.length,
+                          })}
+                        </MenuGroupLabel>
+                      </MenuGroup>
+                    ) : null
+                  }
+                />
+              )}
+              <MenuItem disabled={isPrinting} onClick={print}>
+                <PrinterIcon />
+                {isPrinting ? t("common.printing") : t("common.print")}
+              </MenuItem>
+              <CapabilityAction action={{ capability: "translation" }}>
+                {(capabilityProps) => (
+                  <MenuItem
+                    disabled={!canTranslate}
+                    onClick={openTranslation}
+                    {...capabilityProps}
+                  >
+                    <LanguagesIcon />
+                    {t("common.translate")}
+                  </MenuItem>
+                )}
+              </CapabilityAction>
+              {leave !== null && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    onClick={() => {
+                      detached(leave(), "document-file-actions.close");
+                    }}
+                  >
+                    <XIcon />
+                    {t("common.close")}
+                  </MenuItem>
+                </>
+              )}
+            </MenuPopup>
+          </Menu>
+        )}
+        returnFocus={menuButton}
         viewId={viewId}
         workspaceId={workspaceId}
       />

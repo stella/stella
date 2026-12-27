@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { InboxIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
@@ -30,11 +30,7 @@ const SignalRailIcon = ({
 
 const SignalView = (
   props: InspectorViewRenderProps<InboxSignalViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazySignalInspectorView {...props} />
-  </Suspense>
-);
+) => <LazySignalInspectorView {...props} />;
 
 registerInspectorView<InboxSignalViewPayload>({
   type: INBOX_SIGNAL_VIEW,

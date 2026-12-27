@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
@@ -37,11 +37,7 @@ const ProvisionRailIcon = ({
 
 const ProvisionView = (
   props: InspectorViewRenderProps<ProvisionViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyProvisionInspectorView {...props} />
-  </Suspense>
-);
+) => <LazyProvisionInspectorView {...props} />;
 
 // A provision tab outlives the reader it was opened from: a reader who
 // follows a citing decision and comes back finds the tab where it was.

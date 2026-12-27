@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -87,11 +87,7 @@ const PlaybookDraftRailLabel = ({
 
 const PlaybookDraftViewSlot = (
   props: InspectorViewRenderProps<PlaybookDraftViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyPlaybookDraftView {...props} />
-  </Suspense>
-);
+) => <LazyPlaybookDraftView {...props} />;
 
 registerInspectorView<PlaybookDraftViewPayload>({
   type: PLAYBOOK_DRAFT_VIEW,

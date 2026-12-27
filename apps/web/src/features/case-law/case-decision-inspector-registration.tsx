@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import {
   CASE_DECISION_VIEW,
@@ -18,12 +18,10 @@ const LazyCaseDecisionInspectorView = lazy(async () => {
 const CaseDecisionView = (
   props: InspectorViewRenderProps<CaseDecisionViewPayload>,
 ) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyCaseDecisionInspectorView
-      key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
-      {...props}
-    />
-  </Suspense>
+  <LazyCaseDecisionInspectorView
+    key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
+    {...props}
+  />
 );
 
 registerInspectorView<CaseDecisionViewPayload>({
