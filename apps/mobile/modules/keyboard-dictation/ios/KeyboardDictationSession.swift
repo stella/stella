@@ -86,9 +86,9 @@ final class KeyboardDictationSession {
     }
   }
 
-  func start(warmSeconds: Int, handoffJobId: String?,
-             rules: KeyboardChunkRules) -> KeyboardSessionStart
-  {
+  func start(
+    warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules
+  ) -> KeyboardSessionStart {
     queue.sync {
       guard store != nil else {
         return .failed
@@ -212,13 +212,19 @@ final class KeyboardDictationSession {
 
   // MARK: - On the queue
 
-  var audioState: (phase: KeyboardPhase, startedAt: Int64?, level: Float?) {
+  struct AudioState {
+    let phase: KeyboardPhase
+    var startedAt: Int64?
+    var level: Float?
+  }
+
+  var audioState: AudioState {
     guard captureJobId != nil else {
-      return (transcribing.isEmpty ? .ready : .transcribing, nil, nil)
+      return AudioState(phase: transcribing.isEmpty ? .ready : .transcribing)
     }
     return writerLock.withLock {
-      guard let firstAudioAt else { return (.starting, nil, nil) }
-      return (.recording, firstAudioAt, latestAudioLevel)
+      guard let firstAudioAt else { return AudioState(phase: .starting) }
+      return AudioState(phase: .recording, startedAt: firstAudioAt, level: latestAudioLevel)
     }
   }
 

@@ -64,33 +64,7 @@ extension KeyboardDictationSession {
   private func receive(_ buffer: AVAudioPCMBuffer) {
     guard buffer.frameLength > 0 else { return }
     let now = KeyboardDictationBridge.now()
-    let result = writerLock.withLock { () -> (wasCut: Bool, publishLevel: Bool, failed: String?) in
-      guard let current = writer else {
-        return (false, false, nil)
-      }
-      if let db = KeyboardCaptureWriter.level(of: buffer) {
-        let clamped = min(max((db + 55) / 47, 0), 1)
-        latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
-      }
-      let pieces = current.append(buffer)
-      if firstAudioAt == nil {
-        guard current.hasFrames else {
-          writer = nil
-          return (false, false, current.jobId)
-        }
-        firstAudioAt = now
-      }
-      if pieces.contains(where: \.last) {
-        writer = nil
-      }
-      cut.append(contentsOf: pieces)
-      let shouldPublishLevel =
-        pieces.isEmpty && now - lastLevelPublishAt >= Self.levelPublishIntervalMs
-      if shouldPublishLevel {
-        lastLevelPublishAt = now
-      }
-      return (!pieces.isEmpty, shouldPublishLevel, nil)
-    }
+    let result = writerLock.withLock { write(buffer, at: now) }
     if let jobId = result.failed {
       queue.async { [weak self] in self?.startFailed(jobId: jobId) }
     } else if result.wasCut {
@@ -101,6 +75,43 @@ extension KeyboardDictationSession {
         self.publish(notify: true)
       }
     }
+  }
+
+  /// What a buffer calls for once the lock is released.
+  private struct Heard {
+    var wasCut = false
+    var publishLevel = false
+    /// The dictation whose first buffer could not be written.
+    var failed: String?
+  }
+
+  /// Under `writerLock`.
+  private func write(_ buffer: AVAudioPCMBuffer, at now: Int64) -> Heard {
+    guard let current = writer else {
+      return Heard()
+    }
+    if let db = KeyboardCaptureWriter.level(of: buffer) {
+      let clamped = min(max((db + 55) / 47, 0), 1)
+      latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
+    }
+    let pieces = current.append(buffer)
+    if firstAudioAt == nil {
+      guard current.hasFrames else {
+        writer = nil
+        return Heard(failed: current.jobId)
+      }
+      firstAudioAt = now
+    }
+    if pieces.contains(where: \.last) {
+      writer = nil
+    }
+    cut.append(contentsOf: pieces)
+    let shouldPublishLevel =
+      pieces.isEmpty && now - lastLevelPublishAt >= Self.levelPublishIntervalMs
+    if shouldPublishLevel {
+      lastLevelPublishAt = now
+    }
+    return Heard(wasCut: !pieces.isEmpty, publishLevel: shouldPublishLevel)
   }
 
   /// On the queue: hands over what the audio thread cut, unless a stop
@@ -152,19 +163,17 @@ extension KeyboardDictationSession {
     }
     switch type {
     case .began:
-      if let jobId = captureJobId {
-        if let began = writerLock.withLock({ firstAudioAt }),
-           KeyboardDictationBridge.now() - began >= Self.shortestKeptMs
-        {
-          _ = finishCapture(jobId: jobId)
-        } else {
-          _ = dropCapture(jobId: jobId)
-        }
+      guard let jobId = captureJobId else { return }
+      let began = writerLock.withLock { firstAudioAt }
+      if let began, KeyboardDictationBridge.now() - began >= Self.shortestKeptMs {
+        _ = finishCapture(jobId: jobId)
+      } else {
+        _ = dropCapture(jobId: jobId)
       }
     case .ended:
-      if resume, (try? AVAudioSession.sharedInstance().setActive(true)) != nil,
-         (try? engine?.start()) != nil
-      {
+      let resumed = resume && (try? AVAudioSession.sharedInstance().setActive(true)) != nil
+        && (try? engine?.start()) != nil
+      if resumed {
         publish(notify: true)
       } else {
         endSession()
