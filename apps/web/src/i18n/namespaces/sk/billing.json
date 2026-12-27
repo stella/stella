@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Pridajte aspoň jednu položku faktúry.",
       "addSellerProfile": "Pridajte profil dodávateľa v nastaveniach fakturácie",
+      "aiNote": {
+        "anonymization": "anonymizácia",
+        "assistant": "úlohy asistenta",
+        "background": "úlohy na pozadí",
+        "chat": "v chate",
+        "count": "{kind} {count, plural, one {#×} few {#×} many {#×} other {#×}}",
+        "privateLine": "Vidíte len vy: {details} ({month})",
+        "research": "rešerš",
+        "subtotal": "Medzisúčet bez dane",
+        "title": "Poznámka o AI",
+        "transcription": "prepis"
+      },
       "billedHours": "Účtované hodiny",
       "buyer": "Klient (odberateľ)",
       "continueToDetails": "Pokračovať na údaje",

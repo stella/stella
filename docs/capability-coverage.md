@@ -937,7 +937,7 @@ mechanics, and similar), not gaps in coverage.
 | agent_autonomy_ceiling | 8 |
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
-| billing_ui | 1 |
+| billing_ui | 2 |
 | chat_thread_ui | 64 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |

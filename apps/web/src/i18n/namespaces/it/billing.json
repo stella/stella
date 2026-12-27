@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Aggiungi almeno una voce alla fattura.",
       "addSellerProfile": "Aggiungi un profilo emittente nelle impostazioni di fatturazione",
+      "aiNote": {
+        "anonymization": "anonimizzazione",
+        "assistant": "attività dell’assistente",
+        "background": "attività in background",
+        "chat": "conversazione",
+        "count": "{kind} {count, plural, one {# volta} many {# volte} other {# volte}}",
+        "privateLine": "Solo tu vedi questi dati: {details} ({month})",
+        "research": "ricerca",
+        "subtotal": "Subtotale al netto delle imposte",
+        "title": "Nota sull’uso dell’AI",
+        "transcription": "trascrizione"
+      },
       "billedHours": "Ore fatturate",
       "buyer": "Cliente (committente)",
       "continueToDetails": "Continua con i dettagli",
