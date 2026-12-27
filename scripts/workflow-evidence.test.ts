@@ -244,7 +244,11 @@ test("removing an outcome together with its evidence cannot lower the browser fl
   const base = [
     'const CORE_WORKFLOW = { ...area.tags }; tag.startsWith("@core-");',
     '/* @core-comment */ const tags = { edit: "@core-edit" };',
-    'const tags = { close: "@core-close" };',
+    `const tags = { close: "@core-close", merge: "@core-merge" };
+     export const area = { tags, covers: {
+       [tags.close]: { screens: ["/close", "/close/$id"], queues: ["closing"] },
+       [tags.merge]: { queues: ["merging"] },
+     } };`,
   ];
   const check = (
     current: readonly string[],
@@ -254,29 +258,31 @@ test("removing an outcome together with its evidence cannot lower the browser fl
       baseSources: base,
       current,
       retired: [],
-      pageRemoved: () => true,
+      screens: new Set(["/edit"]),
       ...options,
     });
-  expect(check(["@core-edit", "@core-new"])).toEqual([
+  const kept = ["@core-edit", "@core-merge"];
+  expect(check([...kept, "@core-new"])).toEqual([
     "Restore browser outcome @core-close",
   ]);
-  expect(check(["@core-close", "@core-edit", "@core-new"])).toEqual([]);
+  expect(check([...kept, "@core-close", "@core-new"])).toEqual([]);
   expect(() => check([], { baseSources: [""] })).toThrow("No core");
 
-  // Retired with its page: that outcome alone, and only once the page is gone.
-  const retired = [
-    { tag: "@core-close", page: "close.tsx", reason: "Closing was removed." },
-  ];
-  expect(check(["@core-edit"], { retired })).toEqual([]);
-  expect(check([], { retired })).toEqual([
+  // Retired with its screens: that outcome alone, and only once all are gone.
+  const retired = [{ tag: "@core-close", reason: "Closing was removed." }];
+  expect(check(kept, { retired })).toEqual([]);
+  expect(check(["@core-merge"], { retired })).toEqual([
     "Restore browser outcome @core-edit",
   ]);
   expect(
-    check(["@core-edit"], {
-      retired,
-      pageRemoved: (page) => page !== "close.tsx",
-    }),
+    check(kept, { retired, screens: new Set(["/edit", "/close/$id"]) }),
   ).toEqual(["Restore browser outcome @core-close"]);
+  // An outcome with no screen of its own cannot show that its page is gone.
+  expect(
+    check(["@core-edit", "@core-close"], {
+      retired: [{ tag: "@core-merge", reason: "Merging was removed." }],
+    }),
+  ).toEqual(["Restore browser outcome @core-merge"]);
 });
 
 test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {

@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { and, inArray, isNull, or } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
 import {
@@ -27,10 +27,20 @@ export type LiveNotification<Row extends StoredNotification> = Omit<
 
 /**
  * Rows of a kind stella still files. A row of a retired kind stays stored and
- * is never listed, counted, marked read or delivered.
+ * is never listed, counted, marked read or delivered. The same rule as
+ * {@link toLiveNotification}, in SQL.
  */
-export const isLiveNotification = ({ kind }: { kind: Column }): SQL =>
-  inArray(kind, [...NOTIFICATION_KINDS]);
+export const isLiveNotification = ({
+  entityType,
+  kind,
+}: {
+  entityType: Column;
+  kind: Column;
+}): SQL | undefined =>
+  and(
+    inArray(kind, [...NOTIFICATION_KINDS]),
+    or(isNull(entityType), inArray(entityType, [...NOTIFICATION_ENTITY_TYPES])),
+  );
 
 /** The kind as a live one, or undefined for a retired kind. */
 export const toLiveKind = (

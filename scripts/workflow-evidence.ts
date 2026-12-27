@@ -4,6 +4,7 @@ import nodePath from "node:path";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
 import { deriveCapabilityId } from "../apps/api/scripts/lib/capability-catalog";
+import { webScreens } from "../apps/web/e2e/core/screens";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
 import {
   missingMutationOutcomes,
@@ -20,6 +21,7 @@ import {
   type AwaitExpression,
   type Node,
   parseSource,
+  staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
@@ -438,29 +440,72 @@ export const missingEvidence = ({
   return failures;
 };
 
-type RetiredBrowserOutcome = {
-  tag: string;
-  /** The page the outcome was reached on; the change that retires it deletes it. */
-  page: string;
-  reason: string;
-};
+type RetiredBrowserOutcome = { tag: string; reason: string };
 
-// An outcome is retired only together with the feature it proves. Once the
+// An outcome is retired only together with the feature it proves: every
+// screen the base revision registers for it is gone from the app. Once the
 // base revision no longer registers a tag, its entry can go.
 const RETIRED_BROWSER_OUTCOMES = [
   {
     tag: "@core-workflow-run",
-    page: "apps/web/src/routes/_protected.workspaces/$workspaceId/workflows.tsx",
     reason: "The workflows preview was removed with its pages and routes.",
   },
 ] as const satisfies readonly RetiredBrowserOutcome[];
+
+/** The screens an area file registers for each of its tags. */
+const registeredScreens = (source: string) => {
+  const tags = new Map<string, string>();
+  const screens = new Map<string, string[]>();
+  walk(parseSource("workflows.ts", source).program, (node) => {
+    if (node.type !== "Property") {
+      return;
+    }
+    const { key, value } = node;
+    const name = staticPropertyName(node);
+    if (
+      name !== undefined &&
+      value.type === "Literal" &&
+      typeof value.value === "string"
+    ) {
+      tags.set(name, value.value);
+    }
+    if (
+      key.type !== "MemberExpression" ||
+      key.property.type !== "Identifier" ||
+      value.type !== "ObjectExpression"
+    ) {
+      return;
+    }
+    const covered = value.properties.find(
+      (property) =>
+        property.type === "Property" &&
+        staticPropertyName(property) === "screens",
+    );
+    if (covered === undefined) {
+      return;
+    }
+    const listed: string[] = [];
+    walk(covered, (child) => {
+      if (child.type === "Literal" && typeof child.value === "string") {
+        listed.push(child.value);
+      }
+    });
+    screens.set(key.property.name, listed);
+  });
+  return new Map(
+    [...screens].flatMap(([name, listed]) => {
+      const tag = tags.get(name);
+      return tag === undefined ? [] : [[tag, listed] as const];
+    }),
+  );
+};
 
 type MissingBrowserOutcomesOptions = {
   baseSources: readonly string[];
   current: readonly string[];
   retired: readonly RetiredBrowserOutcome[];
-  /** Whether the base revision has the page and this tree does not. */
-  pageRemoved: (page: string) => boolean;
+  /** The screens the app has now. */
+  screens: ReadonlySet<string>;
 };
 
 // Compare with the previous contract even when a change removes both
@@ -469,7 +514,7 @@ export const missingBrowserOutcomes = ({
   baseSources,
   current,
   retired,
-  pageRemoved,
+  screens,
 }: MissingBrowserOutcomesOptions) => {
   const prior = new Set<string>();
   for (const baseSource of baseSources) {
@@ -486,12 +531,19 @@ export const missingBrowserOutcomes = ({
   if (!prior.size) {
     panic("No core browser outcomes in the base revision");
   }
+  const covered = new Map(
+    baseSources.flatMap((baseSource) => [...registeredScreens(baseSource)]),
+  );
+  const isRetired = (tag: string) => {
+    const registered = covered.get(tag) ?? [];
+    return (
+      retired.some((entry) => entry.tag === tag) &&
+      registered.length > 0 &&
+      registered.every((screen) => !screens.has(screen))
+    );
+  };
   return [...prior]
-    .filter(
-      (tag) =>
-        !current.includes(tag) &&
-        !retired.some((entry) => entry.tag === tag && pageRemoved(entry.page)),
-    )
+    .filter((tag) => !current.includes(tag) && !isRetired(tag))
     .map((tag) => `Restore browser outcome ${tag}`);
 };
 
@@ -509,12 +561,7 @@ if (import.meta.main) {
   const registrations = listCommitBlobs({
     repository,
     revision: base,
-    paths: [
-      folder,
-      "apps/api/scripts",
-      browserAreas,
-      ...RETIRED_BROWSER_OUTCOMES.map(({ page }) => page),
-    ],
+    paths: [folder, "apps/api/scripts", browserAreas],
   });
   if (registrations.type === "failed") {
     panic(registrations.detail);
@@ -574,9 +621,7 @@ if (import.meta.main) {
       baseSources: [browser, ...areas].map(readBase),
       current: Object.values(CORE_WORKFLOW),
       retired: RETIRED_BROWSER_OUTCOMES,
-      pageRemoved: (page) =>
-        registrations.blobs.some(({ file }) => file === page) &&
-        !existsSync(page),
+      screens: webScreens(),
     }),
     ...missingMutationOutcomes(
       matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),

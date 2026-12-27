@@ -1,4 +1,5 @@
 import { ACCOUNT_EXPORT_PROJECTIONS } from "@/api/account-export-projections";
+import { RETIRED_BULLMQ_QUEUES } from "@/api/bullmq-queue-hosts";
 import { rootDb } from "@/api/db/root";
 import { initDataExportWorker } from "@/api/handlers/data-exports/data-export-worker";
 import { initReportExportWorker } from "@/api/handlers/reports/report-export-queue";
@@ -7,8 +8,12 @@ import { initSharepointWriteRunWorker } from "@/api/handlers/sharepoint/write-ru
 import { initAccountDeletionCleanupWorker } from "@/api/lib/account-deletion-cleanup-queue";
 import { createAccountExportWorker } from "@/api/lib/account-export/queue";
 import { initLawSuggestionWorker } from "@/api/lib/agent-skills/law-suggestion-queue";
+import { detached } from "@/api/lib/analytics/capture";
 import { createBilingualRunWorker } from "@/api/lib/bilingual/run-queue";
-import { createBullMqWorkerHost } from "@/api/lib/bullmq-queue";
+import {
+  clearRetiredBullMqQueues,
+  createBullMqWorkerHost,
+} from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerHostMode } from "@/api/lib/bullmq-queue";
 import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import { initDocumentDeadlineScoutWorker } from "@/api/lib/document-deadline-scout-worker";
@@ -37,6 +42,13 @@ import { initWorkflowWorkers } from "@/api/lib/workflow-queue";
  */
 export const initApiBackgroundWorkers = async (mode: BullMqWorkerHostMode) => {
   await assertDatabaseLoginPosture(rootDb);
+  if (mode === "enabled") {
+    // No boot waits on it: nothing reads these queues.
+    detached(
+      async () => await clearRetiredBullMqQueues(RETIRED_BULLMQ_QUEUES),
+      "api-background-workers.clear-retired-queues",
+    );
+  }
   return createBullMqWorkerHost("api", { db: rootDb }, mode, [
     initAccountDeletionCleanupWorker,
     createAccountExportWorker(ACCOUNT_EXPORT_PROJECTIONS),

@@ -28,9 +28,11 @@ import type {
 import type { rootDb } from "@/api/db/root";
 import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
+import { errorSystemFields } from "@/api/lib/errors/utils";
 import { requireCommittedWrites } from "@/api/lib/idempotency/committed-side-effect";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
+import { logger } from "@/api/lib/observability/logger";
 import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   createBullMqConnection,
@@ -460,6 +462,34 @@ export const createLazyBullMqQueue = <DataType>({
     );
     return queue;
   };
+};
+
+/**
+ * Delete what queues without a worker still hold: waiting, delayed and
+ * interrupted jobs would otherwise stay in the store for good. A replica of an
+ * earlier build may add to one until it stops; the next start clears that. A
+ * queue that cannot be cleared is logged and left for the next start.
+ */
+export const clearRetiredBullMqQueues = async (
+  names: readonly string[],
+): Promise<void> => {
+  const connection = createBullMqConnection({
+    storeClass: "durable-coordination",
+  });
+  for (const name of names) {
+    const queue = new Queue(name, { connection, skipMetasUpdate: true });
+    const cleared = await Result.tryPromise(
+      async () => await queue.obliterate({ force: true }),
+    );
+    if (Result.isError(cleared)) {
+      logger.warn("queue.retired_clear_failed", {
+        queue: name,
+        ...errorSystemFields(cleared.error),
+      });
+    }
+    await queue.close();
+  }
+  connection.disconnect();
 };
 
 /**

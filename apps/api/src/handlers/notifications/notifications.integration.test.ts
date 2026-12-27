@@ -451,6 +451,26 @@ describe("unread count", () => {
 });
 
 describe("a stored notification of a retired kind", () => {
+  test("neither is one of a live kind that points at a retired entity", async () => {
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const mixed = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: mixed,
+      ...actor,
+      kind: "mention",
+      metadata: {},
+      entityType: "flow_run",
+      entityId: createSafeId<"flowRun">(),
+      workspaceId: ids.wsA1,
+      idempotencyKey: "test:retired-entity",
+    });
+    seeded.push(mixed);
+
+    const page = await listAs(actor);
+    expect(page.items.map(({ id }) => id)).not.toContain(mixed);
+    expect(page.unreadCount).toBe(1);
+  });
+
   test("is not listed, counted, marked read or delivered, and keeps its row", async () => {
     const actor = { userId: ids.userA1, organizationId: ids.orgA };
     const retired = createSafeId<"notification">();
