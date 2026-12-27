@@ -53,8 +53,8 @@ import {
 import { reconcileAbandonedOrganizationFileReservations } from "@/api/lib/files/organization-file-usage-reconcile";
 import { deleteS3Keys } from "@/api/lib/files/utils";
 import { recordOrganizationStorageTeardown } from "@/api/lib/organization-storage-teardown";
-import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { userFileUsageObjects } from "@/api/scripts/backfill-organization-file-usage.helpers";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -317,14 +317,14 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
     await database
       .transaction(async (tx) => {
         const erasure = testTransaction(tx);
-        await shareLegalHoldFences({
+        await openAccountDeletion({
           tx: erasure,
           organizationIds: [fixture.organizationId],
+          userId: fixture.userId,
         });
         await deleteUserFiles({
           tx: erasure,
           currentUserId: fixture.userId,
-          retainedWorkspaceIds: [],
           s3KeysToDelete: accountDeletionKeys,
         });
         tx.rollback();

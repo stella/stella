@@ -376,6 +376,7 @@ describe.skipIf(!runPostgresTests)(
             openDb(),
             async (tx) => await drawOnHeldMatter(tx, data),
           );
+          const drawn = Promise.allSettled([turn.worked]);
           const finished = turn.finish();
           await waitUntilWaitingOrSettled(db, {
             waits: isWaiting(await turn.pid),
@@ -389,6 +390,10 @@ describe.skipIf(!runPostgresTests)(
             file: chat,
             objectQueued: chat === 0,
           });
+          // A turn that finds its chat gone fails; one that drew keeps it.
+          expect((await drawn).map(({ status }) => status)).toEqual([
+            chat === 0 ? "rejected" : "fulfilled",
+          ]);
         } finally {
           await pause.finish();
           await turn?.finish();

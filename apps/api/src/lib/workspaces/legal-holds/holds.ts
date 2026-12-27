@@ -851,13 +851,13 @@ const holdsAccountContent = ({
 
 /**
  * Open an account's erasure: take the exclusive hold fence of every
- * organization that can hold content of it, then read the matters a hold
- * retains some of that content for.
+ * organization that can hold content of it. Each step then reads the holds in
+ * the statement that deletes, and `retainedMatterIdsForAccount` closes it.
  */
-export const heldMatterIdsForAccount = async ({
+export const lockAccountHoldFences = async ({
   tx,
   ...account
-}: AccountHoldOptions) => {
+}: AccountHoldOptions): Promise<void> => {
   const organizations = await lockLegalHoldOrganizations({
     tx,
     predicate: holdsAccountContent(account),
@@ -866,11 +866,6 @@ export const heldMatterIdsForAccount = async ({
   for (const { id } of organizations) {
     fences.set(id, "update");
   }
-  return await readHeldMatterIdsForAccount({
-    tx,
-    organizationIds: organizations.map(({ id }) => id),
-    userId: account.userId,
-  });
 };
 
 /** Whether this transaction holds the fence of each of the organizations. */

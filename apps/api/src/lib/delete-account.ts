@@ -64,7 +64,7 @@ import {
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
 import {
-  heldMatterIdsForAccount,
+  lockAccountHoldFences,
   retainedMatterIdsForAccount,
 } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -224,7 +224,6 @@ export const verifyAndDeleteUser = async (
     try: async () => {
       const deletionRequestId = createSafeId<"accountDeletionRequest">();
       const s3KeysToDelete: string[] = [];
-      let retainedWorkspaceIds: SafeId<"workspace">[] = [];
       const memberOfOrganizationIds: SafeId<"organization">[] = [];
 
       // The code is consumed inside the deletion transaction, after every
@@ -247,14 +246,15 @@ export const verifyAndDeleteUser = async (
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          retainedWorkspaceIds = await heldMatterIdsForAccount({
+          await lockAccountHoldFences({
             tx,
             organizationIds,
             userId: currentUserId,
           });
           // Ownership check with SELECT FOR UPDATE locks on owner rows.
           await assertUserIsNotSoleOrgOwner(tx, currentUserId);
-          // Organization membership -> every affected matter, without waiting.
+          // Organization membership -> the chats with the account's content ->
+          // every affected matter; chats and matters without waiting.
           await tryLockAccountMemberCleanup(tx, currentUserId);
         },
         afterConsume: async (tx) => {
@@ -310,13 +310,8 @@ export const verifyAndDeleteUser = async (
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
-          await deleteChatThreadsAndFileLinks({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deleteChatThreadsAndFileLinks({ tx, currentUserId });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
           await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
