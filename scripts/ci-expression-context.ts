@@ -192,6 +192,7 @@ const defaultPlan = () => ({
   pr_depth_reused: "false",
   queue_depth: "full",
   run_required: "true",
+  version_deferred: "false",
   suite_depth: "full",
   trusted: "true",
 });
@@ -216,6 +217,7 @@ const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
     armed_proof_jobs: "[]",
     completed_run_id: "",
     marker: "",
+    version_deferred: "false",
     metadata_only: "false",
     normal_completion: "required",
     normal_source_run_id: "",
