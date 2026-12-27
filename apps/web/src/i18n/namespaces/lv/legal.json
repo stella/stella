@@ -2127,6 +2127,7 @@
     "showFullProvision": "Rādīt visu normu",
     "showInText": "Rādīt tekstā",
     "sortNeedsYear": "Lai kārtotu pēc šīs kolonnas, filtros izvēlieties gadu.",
+    "statedUntil": "norādīts līdz {date}",
     "statedWindow": "Izdevēja norādītie datumi: {range}",
     "status": {
       "current": "Spēkā",
@@ -2165,6 +2166,7 @@
     "versionChangesNone": "Formulējums nav mainīts",
     "versionChangesRemoved": "{count, plural, zero {# svītrotu noteikumu} one {# svītrots noteikums} other {# svītroti noteikumi}}",
     "versionChangesWords": "{inserted, plural, zero {# ievietotu vārdu} one {# ievietots vārds} other {# ievietoti vārdi}}, {deleted, plural, zero {# svītrotu vārdu} one {# svītrots vārds} other {# svītroti vārdi}}",
+    "wordingStatedUntil": "no {from}, norādīts līdz {date}",
     "wordingVersionUnknown": "Redakcijas versijas datums nav pieejams"
   }
 }

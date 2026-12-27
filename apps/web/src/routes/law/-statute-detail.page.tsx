@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
@@ -135,7 +136,12 @@ const StatuteDayPicker = ({
         className="text-muted-foreground sr-only text-xs xl:not-sr-only xl:shrink-0"
         id={labelId}
       >
-        {t("statutes.asOf")}
+        {t(
+          statute !== null &&
+            legislationWindowEnd(statute).type === "stated-until"
+            ? "common.date"
+            : "statutes.asOf",
+        )}
       </span>
       <DatePickerPopover
         day="personal"

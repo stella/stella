@@ -2127,6 +2127,7 @@
     "showFullProvision": "A teljes rendelkezés megjelenítése",
     "showInText": "Megjelenítés a szövegben",
     "sortNeedsYear": "Az oszlop szerinti rendezéshez válasszon évet a szűrőkben.",
+    "statedUntil": "{date} napjáig feltüntetve",
     "statedWindow": "A kiadó által megadott dátumok: {range}",
     "status": {
       "current": "Hatályos",
@@ -2165,6 +2166,7 @@
     "versionChangesNone": "A szöveg változatlan",
     "versionChangesRemoved": "{count, plural, one {# elhagyott rendelkezés} other {# elhagyott rendelkezés}}",
     "versionChangesWords": "{inserted, plural, one {# beszúrt szó} other {# beszúrt szó}}, {deleted, plural, one {# törölt szó} other {# törölt szó}}",
+    "wordingStatedUntil": "{from} napjától, {date} napjáig feltüntetve",
     "wordingVersionUnknown": "A szövegváltozat dátuma nem érhető el"
   }
 }

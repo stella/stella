@@ -29,6 +29,7 @@ const BENCH_PROVISION = {
     slug: null,
     versionValidFrom: "2022-09-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "par_226",
     documentId: BENCH_DOCUMENT_ID,

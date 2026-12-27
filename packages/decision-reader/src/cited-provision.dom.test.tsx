@@ -38,6 +38,7 @@ const citation = {
     slug: null,
     versionValidFrom: "2026-01-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "par_72a",
     documentId: "act",
@@ -73,6 +74,7 @@ const slovakCitation = {
     slug: null,
     versionValidFrom: "2026-08-18",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "paragraf-128",
     documentId: "sk-act",
@@ -305,6 +307,45 @@ describe("a cited provision's wording", () => {
       );
     });
   }
+
+  test("the cited act and its printed wording each name the same stated limit", async () => {
+    const target = {
+      ...citation,
+      windowEnd: { type: "stated-until", on: "2027-01-01" },
+    } satisfies CitedProvisionTarget;
+    const preview = {
+      ...wording,
+      wordingOnDay: {
+        status: "undetermined",
+        reason: "wording_date_unknown",
+        printed: [
+          {
+            anchorId: wording.anchorId,
+            type: "from",
+            date: "2026-03-01",
+            blockId: wording.blocks[0].id,
+          },
+        ],
+      },
+    } satisfies ProvisionPreviewData;
+    const container = await mount(
+      <CitedProvisionExpansion
+        citations={[target]}
+        full={{ isPending: false, whole: null }}
+        onToggleFull={() => undefined}
+        showsFull={false}
+        wordings={[{ target, wording: preview }]}
+      />,
+    );
+    const card = await openCard(container);
+    expect(card.textContent).toContain(
+      "from 2026-01-01, stated until 2027-01-01",
+    );
+    expect(wordingOf(card).textContent).toContain(
+      "from 2026-03-01, stated until 2027-01-01",
+    );
+    expect(card.textContent).not.toContain("in force since");
+  });
 
   test("the hover preview quotes a paragraph and its letters as one unit", async () => {
     const container = await mount(

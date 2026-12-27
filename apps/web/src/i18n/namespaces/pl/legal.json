@@ -2127,6 +2127,7 @@
     "showFullProvision": "Pokaż cały przepis",
     "showInText": "Pokaż w tekście",
     "sortNeedsYear": "Aby sortować według tej kolumny, wybierz rok w filtrach.",
+    "statedUntil": "podano do {date}",
     "statedWindow": "Daty podane przez wydawcę: {range}",
     "status": {
       "current": "Obowiązujący",
@@ -2165,6 +2166,7 @@
     "versionChangesNone": "Brzmienie bez zmian",
     "versionChangesRemoved": "{count, plural, one {# skreślony przepis} few {# skreślone przepisy} many {# skreślonych przepisów} other {# skreślonego przepisu}}",
     "versionChangesWords": "{inserted, plural, one {# dodane słowo} few {# dodane słowa} many {# dodanych słów} other {# dodanego słowa}}, {deleted, plural, one {# skreślone słowo} few {# skreślone słowa} many {# skreślonych słów} other {# skreślonego słowa}}",
+    "wordingStatedUntil": "od {from}, podano do {date}",
     "wordingVersionUnknown": "Data wersji brzmienia jest niedostępna"
   }
 }

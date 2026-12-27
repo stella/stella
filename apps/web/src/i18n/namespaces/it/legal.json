@@ -2127,6 +2127,7 @@
     "showFullProvision": "Mostra la disposizione completa",
     "showInText": "Mostra nel testo",
     "sortNeedsYear": "Scegli un anno in Filtri per ordinare in base a questa colonna.",
+    "statedUntil": "indicato fino al {date}",
     "statedWindow": "Date indicate dall’editore: {range}",
     "status": {
       "current": "In vigore",
@@ -2165,6 +2166,7 @@
     "versionChangesNone": "Formulazione invariata",
     "versionChangesRemoved": "{count, plural, one {# disposizione rimossa} many {# disposizioni rimosse} other {# disposizioni rimosse}}",
     "versionChangesWords": "{inserted, plural, one {# parola inserita} many {# parole inserite} other {# parole inserite}}, {deleted, plural, one {# parola eliminata} many {# parole eliminate} other {# parole eliminate}}",
+    "wordingStatedUntil": "dal {from}, indicato fino al {date}",
     "wordingVersionUnknown": "Data della versione della formulazione non disponibile"
   }
 }

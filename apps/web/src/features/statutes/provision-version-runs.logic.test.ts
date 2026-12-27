@@ -27,6 +27,7 @@ const version = (
   versionValidFrom,
   versionValidTo,
   windowDispositionBasis: null,
+  claimCutoff: null,
 });
 
 describe("runs of one wording", () => {
@@ -218,6 +219,21 @@ describe("the window a run covers", () => {
         isFuture,
       ),
     ).toMatchObject({ from: "2000-01-01", end: { type: "not-stated" } });
+  });
+
+  test("a future consolidation with a stated limit always closes the run without announcing force", () => {
+    const newest = {
+      ...version("future", "2027-09-01"),
+      claimCutoff: "2027-12-01",
+    };
+    for (const past of [[], [version("older", "2020-01-01", "2027-09-01")]]) {
+      expect(runWindow([newest, ...past], isFuture)).toMatchObject({
+        type: "window",
+        end: { type: "stated-until", on: newest.claimCutoff },
+        count: past.length,
+        alsoFrom: null,
+      });
+    }
   });
 
   test("a run only of versions not yet in force is a coming change", () => {

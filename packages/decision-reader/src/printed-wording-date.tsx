@@ -1,5 +1,6 @@
 import { lastDayBefore } from "@stll/api-contract/statute-version";
 
+import { wordingFromLabel } from "./printed-wording-date.logic";
 import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import { useReaderMessages } from "./reader-adapters";
 
@@ -22,7 +23,9 @@ export const PrintedWordingDateLine = ({
   let label = messages["statutes.wordingVersionUnknown"];
   if (date !== null && type !== null) {
     label =
-      type === "from" ? messages.provisionEffectiveFrom(date) : `– ${date}`;
+      type === "from"
+        ? wordingFromLabel(messages, date, stated.windowEnd)
+        : `– ${date}`;
   }
   return (
     <span
