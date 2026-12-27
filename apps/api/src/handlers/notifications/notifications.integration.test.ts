@@ -26,6 +26,7 @@ import {
   chatThreadShares,
   comments,
   entities,
+  notificationMutes,
   notifications,
 } from "@/api/db/schema";
 import {
@@ -56,6 +57,7 @@ import {
 } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createPushDeliveryDeps } from "@/api/lib/push/push-delivery-worker";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -1400,6 +1402,8 @@ describe("one row per item", () => {
       commentId: null,
       id: last,
       item: { status: "available", name: "Share purchase agreement" },
+      // Only a task can be silenced.
+      muteState: null,
     };
     const newest = { ...shown, documentComment: inFile("5A3B1C2E") };
 
@@ -1464,6 +1468,8 @@ describe("one row per item", () => {
       documentComment: null,
       id: last,
       item: { status: "available", name: "Limitation periods" },
+      // Only a task can be silenced.
+      muteState: null,
     };
 
     expect(await line()).toMatchObject([
@@ -1651,5 +1657,191 @@ describe("one row per item", () => {
       ),
       { numRuns: 25 },
     );
+  });
+});
+
+describe("a muted task", () => {
+  const actor = () => ({ userId: ids.userA1, organizationId: ids.orgA });
+  const tasks: SafeId<"entity">[] = [];
+
+  afterEach(async () => {
+    await testDb.delete(entities).where(inArray(entities.id, tasks.splice(0)));
+  });
+
+  const newTask = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "task", name });
+    tasks.push(id);
+    return id;
+  };
+
+  const mute = async (taskId: SafeId<"entity">, userId: SafeId<"user">) => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      taskId,
+      userId,
+    });
+  };
+
+  const assigned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:assigned:${taskId}`,
+  });
+
+  const mentioned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.MENTION,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    commentId: null,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:mentioned:${taskId}`,
+  });
+
+  /** Files `rows` and answers who was told of what, on any channel. */
+  const file = async (rows: readonly NewNotification[]) => {
+    const told: string[] = [];
+    await fanOutNotifications(rows, fanOutDb(), (pings) => {
+      told.push(...pings.map(({ userId }) => userId));
+    });
+    const stored = await testDb
+      .select({
+        id: notifications.id,
+        kind: notifications.kind,
+        taskId: sql<string>`${notifications.entityId}`,
+        userId: notifications.userId,
+      })
+      .from(notifications)
+      .where(inArray(notifications.entityId, [...tasks]));
+    seeded.push(...stored.map(({ id }) => id));
+    return {
+      told: new Set(told),
+      stored: new Set(
+        stored.map(({ kind, taskId, userId }) => `${userId} ${kind} ${taskId}`),
+      ),
+    };
+  };
+
+  test("tells its person nothing but a mention of them, and leaves other tasks and other people alone", async () => {
+    const silenced = await newTask("Silenced");
+    const other = await newTask("Other");
+    await mute(silenced, ids.userA1);
+
+    expect(
+      await file([
+        assigned(silenced, ids.userA1),
+        // In one batch with news that stays silent.
+        mentioned(silenced, ids.userA1),
+        assigned(silenced, ids.userAdmin),
+        assigned(other, ids.userA1),
+      ]),
+    ).toEqual({
+      told: new Set([ids.userA1, ids.userAdmin]),
+      stored: new Set([
+        `${ids.userA1} mention ${silenced}`,
+        `${ids.userAdmin} task_assigned ${silenced}`,
+        `${ids.userA1} task_assigned ${other}`,
+      ]),
+    });
+  });
+
+  test("silenced alone, it wakes no device and no inbox", async () => {
+    const silenced = await newTask("Silenced");
+    await mute(silenced, ids.userA1);
+    expect(await file([assigned(silenced, ids.userA1)])).toEqual({
+      told: new Set(),
+      stored: new Set(),
+    });
+  });
+
+  test("silenced after its push was queued, the push is not sent; a mention's is", async () => {
+    const taskId = await newTask("Silenced later");
+    await file([assigned(taskId, ids.userA1), mentioned(taskId, ids.userA1)]);
+    const rows = await testDb
+      .select({ id: notifications.id, kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+    const { readRecipient } = createPushDeliveryDeps(
+      asTestRaw<Parameters<typeof createPushDeliveryDeps>[0]>(testDb),
+      { send: async () => await Promise.resolve({ type: "delivered" }) },
+    );
+    const reaching = async () =>
+      new Map(
+        await Promise.all(
+          rows.map(
+            async ({ id, kind }) =>
+              [kind, (await readRecipient(id))?.pushEnabled] as const,
+          ),
+        ),
+      );
+
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", true],
+        ["mention", true],
+      ]),
+    );
+    await mute(taskId, ids.userA1);
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", false],
+        ["mention", true],
+      ]),
+    );
+  });
+
+  test("its row says that it is muted, another person's mute shows on nobody else's, and what cannot be muted says neither", async () => {
+    const mine = await newTask("Mine");
+    const theirs = await newTask("Theirs");
+    await file([assigned(mine, ids.userA1), assigned(theirs, ids.userA1)]);
+    await mute(mine, ids.userA1);
+    await mute(theirs, ids.userAdmin);
+
+    const page = await listAs(actor());
+    const stateOf = new Map(
+      page.items.map(({ entityId, id, muteState }) => [
+        entityId ?? id,
+        muteState,
+      ]),
+    );
+    expect(stateOf.get(mine)).toBe("muted");
+    expect(stateOf.get(theirs)).toBe("unmuted");
+    expect(stateOf.get(readA1)).toBeNull();
+
+    await testDb.delete(entities).where(eq(entities.id, mine));
+    const afterwards = await listAs(actor());
+    expect(
+      afterwards.items.find(({ entityId }) => entityId === mine),
+    ).toMatchObject({ item: { status: "unavailable" }, muteState: null });
+  });
+
+  test("a deleted task takes its mutes along", async () => {
+    const taskId = await newTask("Short-lived");
+    await mute(taskId, ids.userA1);
+    await testDb.delete(entities).where(eq(entities.id, taskId));
+    expect(
+      await testDb.$count(
+        notificationMutes,
+        eq(notificationMutes.taskId, taskId),
+      ),
+    ).toBe(0);
   });
 });

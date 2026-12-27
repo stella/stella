@@ -3,11 +3,12 @@ import { Result } from "better-result";
 import { Temporal } from "@stll/time";
 
 import type { HarnessFailure, HarnessNotice } from "../events";
-import type {
-  ClaudeRateLimitInfo,
-  ClaudeResultMessage,
-  ClaudeStartupResult,
-  ClaudeUsageWindows,
+import {
+  CLAUDE_MODEL_REQUIRES_CREDITS,
+  type ClaudeRateLimitInfo,
+  type ClaudeResultMessage,
+  type ClaudeStartupResult,
+  type ClaudeUsageWindows,
 } from "./protocol";
 
 /**
@@ -215,6 +216,9 @@ export const classifyResultFailure = ({
       isLoginRequired(result))
   ) {
     return { type: "auth_required", message };
+  }
+  if (result.api_error === CLAUDE_MODEL_REQUIRES_CREDITS) {
+    return { type: "model_unavailable", message };
   }
   if (assistantError === RATE_LIMIT_ERROR) {
     return { type: "usage_limit", message, resetsAt: latest(rejectedResets) };

@@ -1666,6 +1666,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/mobile/src/icons.gen.ts",
       "apps/mobile/src/bar-glyphs.gen.ts",
       "apps/mobile/assets/bar-glyphs/**",
+      "apps/mobile/src/bar-drawables.gen.ts",
+      "apps/mobile/assets/bar-drawables/**",
     ],
     inputs: [
       "packages/ui/src/icons.ts",

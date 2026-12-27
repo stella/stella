@@ -682,7 +682,7 @@ const OUTCOME_PRESENTATION = {
   versioned: { tone: "success", label: "sharepoint.import.versioned" },
   unchanged: { tone: "neutral", label: "sharepoint.import.unchanged" },
   failed: { tone: "destructive", label: "common.failed" },
-  unconfirmed: { tone: "warning", label: "sharepoint.import.unconfirmed" },
+  unconfirmed: { tone: "warning", label: "common.notConfirmed" },
 } as const satisfies Record<
   SharepointImportOutcome["status"],
   { tone: StatusTone; label: TranslationKey }

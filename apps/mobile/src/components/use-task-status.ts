@@ -4,13 +4,18 @@ import { useUndoToast } from "@/components/undo-toast";
 import { useOptimisticWrite } from "@/components/use-optimistic-write";
 import type { AccessTokenSource } from "@/connection/session";
 import { selectionHaptic } from "@/native/haptics";
-import { isTaskClosed, nextTaskStatus, setTaskStatus } from "@/state/tasks";
+import {
+  isTaskClosed,
+  nextTaskStatus,
+  setTaskStatus,
+  taskStatusBefore,
+} from "@/state/tasks";
 
 /**
  * The one way the app changes a task's status, wherever the task shows: its
  * sheet's button, and its row's swipe and menu. Done, or open again once
- * finished, shown at once with a brief Undo toast and reverted if it does
- * not save.
+ * finished, shown at once with a brief Undo toast, which returns the task to
+ * exactly the status it had, and reverted if it does not save.
  */
 export const useTaskStatus = ({
   from,
@@ -38,7 +43,7 @@ export const useTaskStatus = ({
   const next = nextTaskStatus(value);
   const change = () => {
     selectionHaptic();
-    const reverted = nextTaskStatus(next);
+    const reverted = taskStatusBefore(value);
     write(
       next,
       async () =>

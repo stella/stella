@@ -23,7 +23,10 @@ import {
   DOCX_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
+} from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
   type OutboundActionPreview,
@@ -90,6 +93,7 @@ import {
   legislationMatterLinks,
   legislationSources,
   libraryWorks,
+  notificationMutes,
   notifications,
   numberSeries,
   organizationDataExports,
@@ -325,6 +329,8 @@ import getSkill from "@/api/handlers/skills/get";
 import listSkills from "@/api/handlers/skills/list";
 import listStyleSets from "@/api/handlers/style-sets/list";
 import readTaskById from "@/api/handlers/tasks/get";
+import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
+import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTemplateRecipes from "@/api/handlers/template-recipes/list";
 import getTemplate from "@/api/handlers/templates/get";
 import readTimeEntryById from "@/api/handlers/time-entries/get";
@@ -1734,6 +1740,7 @@ const isolationCases: IsolationCase[] = [
   ...chatFileDocumentIsolationCases(),
   ...chatCommentIsolationCases(),
   ...notificationItemIsolationCases(),
+  ...taskMuteIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -6941,6 +6948,96 @@ function notificationItemIsolationCases(): IsolationCase[] {
         expect(result).toEqual({
           answer: { markedCount: 0, unreadCount: 0 },
           unread: everyone,
+        }),
+    },
+  ];
+}
+
+/**
+ * User B1 silenced a task of organization B. Nobody outside the matter reads
+ * or writes a mute of it, and user A1, who works in the same matter, neither
+ * sees that mute nor takes it back.
+ */
+function taskMuteIsolationCases(): IsolationCase[] {
+  const { muted, unmuted } = NOTIFICATION_MUTE_STATE;
+  const arrange = async () => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgB,
+      taskId: workObligationEntityB,
+      userId: ids.userB1,
+      workspaceId: ids.wsB1,
+    });
+  };
+  const mutedBy = async () => {
+    const rows = await testDb
+      .select({ userId: notificationMutes.userId })
+      .from(notificationMutes);
+    return rows.map(({ userId }) => userId).toSorted();
+  };
+  const read = async (context: TestHandlerContext) =>
+    await runHandler(readTaskMuteState, context, {
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    });
+  const write = async (
+    context: TestHandlerContext,
+    muteState: typeof muted | typeof unmuted,
+  ) => ({
+    answer: await runHandler(updateTaskMuteState, context, {
+      body: { muteState },
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    }),
+    mutedBy: await mutedBy(),
+  });
+  const readCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await read(workspaceB),
+    expectPositive: (result) => expect(result).toEqual({ muteState: muted }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const writeCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await write(workspaceB, unmuted),
+    expectPositive: (result) =>
+      expect(result).toEqual({ answer: { muteState: unmuted }, mutedBy: [] }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  return [
+    {
+      ...readCase,
+      name: "task mute read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await read(workspaceA),
+      expectDenied: expectStatus(404),
+    },
+    {
+      ...readCase,
+      name: "task mute read by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await read(sameUserWorkspaceB),
+      expectDenied: (result) => expect(result).toEqual({ muteState: unmuted }),
+    },
+    {
+      ...writeCase,
+      name: "task mute write across organizations",
+      runAAgainstB: async ({ workspaceA }) => await write(workspaceA, muted),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "mutedBy")).toEqual([ids.userB1]);
+      },
+    },
+    {
+      ...writeCase,
+      name: "task mute taken back by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await write(sameUserWorkspaceB, unmuted),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { muteState: unmuted },
+          mutedBy: [ids.userB1],
         }),
     },
   ];

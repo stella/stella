@@ -95,6 +95,11 @@
     },
     "loadOlder": "Ielādēt vecākos",
     "markAllRead": "Atzīmēt visus kā izlasītus",
+    "mute": {
+      "mute": "Izslēgt šī uzdevuma paziņojumus. Par pieminējumiem joprojām saņemsiet ziņu.",
+      "muted": "Izslēgts",
+      "unmute": "Izslēgts. Ieslēgt šī uzdevuma paziņojumus"
+    },
     "newCount": "{count, plural, zero {# jaunu} one {# jauns} other {# jauni}}",
     "preferences": {
       "channel": {
@@ -341,25 +346,39 @@
       "tokenHelp": "Marķieri: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Marķieris bez vērtības tiek izlaists kopā ar atdalītāju."
     },
     "invitations": {
+      "alreadyInvited": "Jau uzaicināts",
+      "alreadyListed": "Jau sarakstā: {value}",
+      "alreadyMember": "Jau ir dalībnieks",
       "cancelConfirmDescription": "Uz {email} nosūtītā uzaicinājuma saite vairs nedarbosies. Lai uzaicinātu šo personu vēlreiz, nosūtiet jaunu uzaicinājumu.",
       "cancelInvitation": "Atcelt uzaicinājumu",
-      "emailAddressLabel": "E-pasta adrese",
-      "emailAddressPlaceholder": "lietotajs@example.com",
+      "checkThese": "Pārbaudiet šos uzaicinājumus",
+      "editAddress": "Rediģēt {email}",
+      "emailAddressesLabel": "E-pasta adreses",
       "expires": "Derīgs līdz",
-      "inviteMember": "Uzaicināt dalībnieku",
-      "inviteMemberDescription": "Nosūtīt uzaicinājumu pievienoties jūsu organizācijai",
+      "external": "Ārējais",
+      "invitePeople": "Uzaicināt cilvēkus",
+      "invitePeopleDescription": "Uzaiciniet kolēģus vai citus cilvēkus savā organizācijā.",
       "invited": "Uzaicināts",
       "keepInvitation": "Paturēt uzaicinājumu",
       "noInvitationsFound": "Uzaicinājumi nav atrasti",
+      "nobodyToInvite": "Ievadiet adresi cilvēkam, kurš vēl nav dalībnieks.",
+      "outcomeInvited": "Uzaicināts",
+      "outcomeNotSent": "Vēl nav nosūtīts",
+      "outcomeRefused": "Nav uzaicināts",
+      "peopleInvited": "{count, plural, zero {Uzaicināti # cilvēki} one {Uzaicināts # cilvēks} other {Uzaicināti # cilvēki}}",
+      "removeAddress": "Noņemt {email}",
       "resendInvitation": "Nosūtīt uzaicinājumu atkārtoti",
-      "sendInvitation": "Nosūtīt uzaicinājumu",
+      "retryAddresses": "{count, plural, zero {Mēģināt vēlreiz # adreses} one {Mēģināt vēlreiz # adresi} other {Mēģināt vēlreiz # adreses}}",
+      "roleForAll": "Loma visiem sarakstā",
+      "sendInvitations": "{count, plural, zero {Sūtīt # uzaicinājumu} one {Sūtīt # uzaicinājumu} other {Sūtīt # uzaicinājumus}}",
       "statuses": {
         "accepted": "Pieņemts",
         "canceled": "Atcelts",
         "expired": "Derīguma termiņš beidzies",
         "pending": "Gaida",
         "rejected": "Noraidīts"
-      }
+      },
+      "unconfirmedReason": "Serveris neatbildēja. Mēģinot vēlreiz, otrs e-pasts netiks nosūtīts."
     },
     "matterNumber": {
       "nextPreview": "Nākamā atsauce",

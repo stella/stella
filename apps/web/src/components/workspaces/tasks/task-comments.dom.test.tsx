@@ -1,18 +1,34 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { newNotificationRealtimeEvent } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 
+const eventStreams: EventTarget[] = [];
+/** The user's event stream, opened by the app shell's hook. */
+class FakeEventSource extends EventTarget {
+  static readonly CLOSED = 2;
+  readonly readyState = 1;
+  constructor() {
+    super();
+    eventStreams.push(this);
+  }
+  close() {
+    return undefined;
+  }
+}
+Object.assign(globalThis, { EventSource: FakeEventSource });
+
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -26,6 +42,7 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
+const { useUserEventRefreshes } = await import("@/lib/user-events-sse");
 const { TaskComments } = await import("./task-comments");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -33,6 +50,8 @@ const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
 const TASK = "00000000-0000-7000-8000-00000000f003";
 const USER = "00000000-0000-7000-8000-0000000000ff";
 const COMMENTS = `/v1/tasks/${WORKSPACE}/${TASK}/comments`;
+
+const MUTE_STATE = `/v1/tasks/${WORKSPACE}/${TASK}/mute-state`;
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
@@ -117,7 +136,10 @@ test("comments that cannot be read are said to be missing, and come back on retr
       return undefined;
     }
     return readable
-      ? Response.json({ items: [stored], nextCursor: null })
+      ? Response.json({
+          items: [stored],
+          nextCursor: null,
+        })
       : refused();
   });
   await screen.findByText(messages.tasks.commentsLoadFailed);
@@ -136,7 +158,10 @@ test("a refused edit keeps the box and its words, and a saved one closes it", as
   show(({ method, url }) => {
     const { pathname } = new URL(url);
     if (method === "GET" && pathname === COMMENTS) {
-      return Response.json({ items: [stored], nextCursor: null });
+      return Response.json({
+        items: [stored],
+        nextCursor: null,
+      });
     }
     if (method === "PATCH" && pathname === `${COMMENTS}/${stored.id}`) {
       return accepts ? Response.json({ id: stored.id }) : refused();
@@ -206,7 +231,10 @@ test("a notification's comment is found on a later page, brought into view and m
           ],
           nextCursor: null,
         })
-      : Response.json({ items: [stored], nextCursor: stored.id });
+      : Response.json({
+          items: [stored],
+          nextCursor: stored.id,
+        });
   });
   const newest = await screen.findByText("The newest one");
   await waitFor(() => expect(scrolled).toHaveLength(1));
@@ -269,10 +297,95 @@ test("a notification's comment that was deleted ends the search", async () => {
   });
   show(({ method, url }) =>
     method === "GET" && new URL(url).pathname === COMMENTS
-      ? Response.json({ items: [stored], nextCursor: null })
+      ? Response.json({
+          items: [stored],
+          nextCursor: null,
+        })
       : undefined,
   );
   await waitFor(() =>
     expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull(),
   );
+});
+
+test("muting shows on the task once the server holds it, and is taken back the same way; a refused one is said", async () => {
+  let muteState = "unmuted";
+  let accepts = false;
+  const asked: string[] = [];
+  show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    if (method === "GET" && pathname === MUTE_STATE) {
+      return Response.json({ muteState });
+    }
+    if (method === "PATCH" && pathname === MUTE_STATE) {
+      if (!accepts) {
+        return refused();
+      }
+      muteState = muteState === "muted" ? "unmuted" : "muted";
+      asked.push(muteState);
+      return Response.json({ muteState });
+    }
+    return undefined;
+  });
+  const { mute, unmute } = messages.notifications.mute;
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+  };
+  const toasts = spyOn(stellaToast, "add");
+  await press(mute);
+  await waitFor(() =>
+    expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+      true,
+    ),
+  );
+  expect(screen.queryByRole("button", { name: unmute })).toBeNull();
+
+  accepts = true;
+  await press(mute);
+  await press(unmute);
+  await screen.findByRole("button", { name: mute });
+  expect(asked).toEqual(["muted", "unmuted"]);
+});
+
+test("a mute changed on another device shows on the open task, without reading its comments again", async () => {
+  let muteState = "unmuted";
+  const reads = { comments: 0, muteState: 0 };
+  const client = show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      reads.comments += 1;
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    if (method === "GET" && pathname === MUTE_STATE) {
+      reads.muteState += 1;
+      return Response.json({ muteState });
+    }
+    return undefined;
+  });
+  const { mute, unmute } = messages.notifications.mute;
+  await screen.findByRole("button", { name: mute });
+  renderHook(
+    () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  muteState = "muted";
+  await act(async () => {
+    eventStreams.at(0)?.dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify(newNotificationRealtimeEvent()),
+      }),
+    );
+  });
+  await screen.findByRole("button", { name: unmute });
+  expect(reads).toEqual({ comments: 1, muteState: 2 });
 });

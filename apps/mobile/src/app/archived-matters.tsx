@@ -5,14 +5,18 @@ import { Stack, useRouter } from "expo-router";
 import { FlatList, RefreshControl } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import {
+  ListItem,
+  ListItemContent,
+  listPlace,
+  ListSurface,
+} from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
-import { Separator } from "@stll/ui/separator";
 
 import { useRevisedLoad } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
-import { MatterRowLabel } from "@/components/matter-row-label";
+import { MatterTile } from "@/components/matter-tile";
 import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -110,20 +114,23 @@ const LoadedArchived = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item: matter }) => (
-        <Button
-          onPress={() => {
-            router.push({
-              pathname: "/matter/[workspaceId]",
-              params: { name: matter.name, workspaceId: matter.id },
-            });
-          }}
-          size="row"
-          variant="ghost"
-        >
-          <Separator className="absolute inset-x-0 bottom-0" />
-          <MatterRowLabel matter={matter} />
-        </Button>
+      renderItem={({ index, item: matter }) => (
+        <ListSurface place={listPlace(index, matters.length)}>
+          <ListItem
+            media={<MatterTile matter={matter} />}
+            onPress={() => {
+              router.push({
+                pathname: "/matter/[workspaceId]",
+                params: { name: matter.name, workspaceId: matter.id },
+              });
+            }}
+          >
+            <ListItemContent
+              description={matter.client?.displayName}
+              title={matter.name}
+            />
+          </ListItem>
+        </ListSurface>
       )}
     />
   );

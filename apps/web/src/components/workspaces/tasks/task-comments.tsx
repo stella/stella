@@ -5,19 +5,27 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { CommentContent } from "@stll/api-contract/comments";
+import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
+import type { NotificationMuteState } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
+import { BellIcon, BellOffIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { CommentBox } from "@/components/comments/comment-box";
 import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { taskMuteStateOptions } from "@/lib/notifications/notification-queries";
+import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -75,9 +83,12 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
 
   return (
     <section className="border-t px-4 py-3">
-      <Heading className="mb-2" level={3} tone="muted" variant="note">
-        {t("folio.comments.visibility")}
-      </Heading>
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+        <Heading level={3} tone="muted" variant="note">
+          {t("folio.comments.visibility")}
+        </Heading>
+        <TaskMute taskId={taskId} workspaceId={workspaceId} />
+      </div>
       <QueryViewFeedback
         message={t("tasks.commentsLoadFailed")}
         onRetry={
@@ -126,6 +137,63 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
         />
       )}
     </section>
+  );
+};
+
+/** The task's mute, once it is known. */
+const TaskMute = ({ taskId, workspaceId }: TaskCommentsProps) => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const view = queryView(
+    useQuery(
+      taskMuteStateOptions({ organizationId, taskId, userId, workspaceId }),
+    ),
+  );
+  useQueryViewError(view, "TaskMute:query");
+  return view.type === "items" ? (
+    <TaskMuteButton
+      muteState={view.items.muteState}
+      taskId={taskId}
+      workspaceId={workspaceId}
+    />
+  ) : (
+    <SettledQueryViewFeedback layout="compact" view={view} />
+  );
+};
+
+/** Silences the task for the reader alone, and says when it is silent. */
+const TaskMuteButton = ({
+  muteState,
+  taskId,
+  workspaceId,
+}: TaskCommentsProps & { muteState: NotificationMuteState }) => {
+  const t = useTranslations();
+  const setMuteState = useSetTaskMuteState();
+  const write = (next: NotificationMuteState) => () => {
+    setMuteState.mutate({ muteState: next, taskId, workspaceId });
+  };
+  return muteState === NOTIFICATION_MUTE_STATE.muted ? (
+    <Button
+      aria-label={t("notifications.mute.unmute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.unmuted)}
+      size="xs"
+      tooltip={t("notifications.mute.unmute")}
+      variant="secondary"
+    >
+      <BellOffIcon />
+      {t("notifications.mute.muted")}
+    </Button>
+  ) : (
+    <Button
+      aria-label={t("notifications.mute.mute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.muted)}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellIcon />
+    </Button>
   );
 };
 

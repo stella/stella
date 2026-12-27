@@ -610,7 +610,8 @@
     "unread": "Unread",
     "unsupportedFileType": "Unsupported file type",
     "untitled": "Untitled conversation",
-    "uploadFailed": "Failed to process file"
+    "uploadFailed": "Failed to process file",
+    "waitingForYou": "{count, plural, one {# chat is waiting for you} other {# chats are waiting for you}}"
   },
   "common": {
     "formerMember": "Former member",
@@ -880,7 +881,16 @@
     "warmTitle": "Keep microphone warm"
   },
   "law": {
+    "country": {
+      "CZ": "Czechia",
+      "EU": "European Union",
+      "HU": "Hungary",
+      "PL": "Poland",
+      "SK": "Slovakia"
+    },
+    "countryTitle": "Country",
     "courtSentencesReadFailed": "The court’s legal sentences could not be loaded",
+    "emptyTitle": "No decisions yet",
     "headnote": "Headnote",
     "loadFailed": "Case law could not be loaded.",
     "newest": "Newest decisions",
@@ -888,6 +898,7 @@
     "noResultsHint": "Try fewer or different words: the terms a judgment would use, not the sentence a question is asked in.",
     "openSource": "Open original source",
     "retry": "Try again",
+    "searchPlaceholder": "Case number, ECLI or words, e.g. 22 Cdo 2653/2012",
     "searchStopped": "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
     "share": "Share",
     "textLeftCorpus": "This decision is no longer available here",
@@ -895,7 +906,7 @@
     "textReadFailed": "The decision text could not be loaded",
     "textUnavailable": "No text is available for this decision",
     "textWithheld": "The source’s terms do not allow this text to be shown here",
-    "title": "Case Law"
+    "title": "Legal database"
   },
   "link": {
     "cancel": "Cancel",
@@ -948,14 +959,18 @@
       "folder": "Folder",
       "task": "Task"
     },
+    "lastActive": "Last active {time}",
     "loadFailed": "This matter could not be loaded.",
     "loadMore": "Load more",
     "loadMoreFailed": "More items could not be loaded.",
     "newTask": "New task",
+    "noDocuments": "No documents yet",
     "pauseTimer": "Pause timer",
+    "recentDocuments": "Recent documents",
     "resumeTimer": "Resume timer",
     "retry": "Try again",
     "scanDocument": "Scan a document",
+    "showAll": "Show all",
     "startTimer": "Start timer",
     "status": {
       "cancelled": "Cancelled",
@@ -1042,6 +1057,7 @@
     "addPerson": "Add “{name}” as a person",
     "archivedEmpty": "No archived matters.",
     "archivedMatters": "Archived matters",
+    "byClient": "By client",
     "client": "Client",
     "contactsFailed": "Contacts could not be loaded.",
     "create": "Create",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "No matters yet",
     "findClient": "Find or add a contact",
     "groupBy": "Group by",
-    "groupClient": "Client",
     "loadFailed": "Your matters could not be loaded.",
     "name": "Matter name",
     "newMatter": "New matter",
@@ -1070,7 +1085,7 @@
     "you": "You"
   },
   "more": {
-    "timers": "Timers"
+    "timers": "Time"
   },
   "network": {
     "offline": "Offline · changes will sync when back online"
@@ -1094,6 +1109,12 @@
     },
     "loadFailed": "Your notifications could not be loaded.",
     "markAllRead": "Mark all as read",
+    "mute": {
+      "failed": "The change was not saved. Try again.",
+      "mute": "Mute this task. You will still be told when someone mentions you.",
+      "muted": "Muted",
+      "unmute": "Muted. Unmute this task"
+    },
     "newCount": "{count, plural, one {# new} other {# new}}",
     "preferences": {
       "channel": {
@@ -1379,7 +1400,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Close",
-    "law": "Case Law",
+    "law": "Legal database",
     "matters": "Matters",
     "more": "More",
     "settings": "Settings",
@@ -1433,7 +1454,6 @@
     "emptyFilteredDescription": "Tasks that match this filter will appear here.",
     "emptyFilteredTitle": "No tasks",
     "emptyTitle": "No open tasks",
-    "filter": "Filter",
     "findMatter": "Find a matter",
     "linked": "Linked items",
     "loadFailed": "Your tasks could not be loaded.",
@@ -1449,6 +1469,7 @@
     "noAccess": "No access",
     "nobody": "Unassigned",
     "openMatter": "Open matter",
+    "overdueOn": "Overdue since {day}",
     "pickDescription": "Choose a task from the list to see it here.",
     "pickTitle": "Pick a task",
     "priority": {
@@ -1497,7 +1518,7 @@
     "start": "Start",
     "startFailed": "The timer could not be started. Try again.",
     "startTimer": "Start a timer",
-    "title": "Timers",
+    "title": "Time",
     "unavailable": "Time tracking is not turned on for your organization."
   },
   "updates": {

@@ -6,9 +6,10 @@ import { useTranslations } from "use-intl";
 
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Input } from "@stll/ui/input";
+import { ListItemContent } from "@stll/ui/list";
 import { Text } from "@stll/ui/text";
 
-import { MatterRowLabel } from "@/components/matter-row-label";
+import { MatterTile } from "@/components/matter-tile";
 import { PickerRow } from "@/components/picker-row";
 import { CheckIcon } from "@/icons.gen";
 import type { MatterSummary } from "@/state/matters";
@@ -91,7 +92,11 @@ export const MatterPicker = ({
             }}
             last={index === shown.length - 1}
           >
-            <MatterRowLabel matter={matter} />
+            <MatterTile matter={matter} />
+            <ListItemContent
+              description={matter.client?.displayName}
+              title={matter.name}
+            />
             {matter.id === selected ? (
               <CheckIcon color={ui.foreground} size={18} />
             ) : null}

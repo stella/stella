@@ -95,6 +95,11 @@
     },
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
+    "mute": {
+      "mute": "Diese Aufgabe stummschalten. Erwähnungen werden Ihnen weiterhin gemeldet.",
+      "muted": "Stumm",
+      "unmute": "Stumm. Stummschaltung dieser Aufgabe aufheben"
+    },
     "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {
@@ -341,25 +346,39 @@
       "tokenHelp": "Platzhalter: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Ein Platzhalter ohne Wert entfällt samt Trennzeichen."
     },
     "invitations": {
+      "alreadyInvited": "Bereits eingeladen",
+      "alreadyListed": "Bereits auf der Liste: {value}",
+      "alreadyMember": "Bereits Mitglied",
       "cancelConfirmDescription": "Der an {email} gesendete Einladungslink funktioniert dann nicht mehr. Um diese Person erneut einzuladen, senden Sie eine neue Einladung.",
       "cancelInvitation": "Einladung stornieren",
-      "emailAddressLabel": "E-Mail-Adresse",
-      "emailAddressPlaceholder": "benutzer@example.com",
+      "checkThese": "Prüfen Sie diese Einladungen",
+      "editAddress": "{email} bearbeiten",
+      "emailAddressesLabel": "E-Mail-Adressen",
       "expires": "Läuft ab",
-      "inviteMember": "Mitglied einladen",
-      "inviteMemberDescription": "Senden Sie eine Einladung zu Ihrer Organisation",
+      "external": "Extern",
+      "invitePeople": "Personen einladen",
+      "invitePeopleDescription": "Laden Sie Kolleginnen, Kollegen oder andere Personen in Ihre Organisation ein.",
       "invited": "Eingeladen",
       "keepInvitation": "Einladung behalten",
       "noInvitationsFound": "Keine Einladungen gefunden",
+      "nobodyToInvite": "Geben Sie die Adresse einer Person ein, die noch kein Mitglied ist.",
+      "outcomeInvited": "Eingeladen",
+      "outcomeNotSent": "Noch nicht gesendet",
+      "outcomeRefused": "Nicht eingeladen",
+      "peopleInvited": "{count, plural, one {# Person eingeladen} other {# Personen eingeladen}}",
+      "removeAddress": "{email} entfernen",
       "resendInvitation": "Einladung erneut senden",
-      "sendInvitation": "Einladung senden",
+      "retryAddresses": "{count, plural, one {# Adresse erneut versuchen} other {# Adressen erneut versuchen}}",
+      "roleForAll": "Rolle für alle auf der Liste",
+      "sendInvitations": "{count, plural, one {Einladung senden} other {# Einladungen senden}}",
       "statuses": {
         "accepted": "Angenommen",
         "canceled": "Storniert",
         "expired": "Abgelaufen",
         "pending": "Ausstehend",
         "rejected": "Abgelehnt"
-      }
+      },
+      "unconfirmedReason": "Der Server hat nicht geantwortet. Ein erneuter Versuch sendet keine zweite E-Mail."
     },
     "matterNumber": {
       "nextPreview": "Nächstes Aktenzeichen",

@@ -2682,7 +2682,7 @@
   {
     "access": "read",
     "command": ["capability", "notifications", "list"],
-    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
+    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
     "name": "capability:notifications.list",
     "title": "notifications.list"
   },
@@ -4120,6 +4120,20 @@
     "description": "List tasks across every matter you can open, or in one with matterId, soonest due date first and undated tasks last. By default only your own open tasks: assignee 'any' lists everyone's and 'unassigned' those nobody has, openOnly=false keeps done and cancelled ones, and dateTo keeps tasks due on or before that day (with openOnly, the overdue ones). Each item names its matter (id, name, reference). Paginate with limit and cursor.",
     "name": "capability:tasks.list",
     "title": "tasks.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "tasks", "mute-state-get"],
+    "description": "Read whether the user silenced a task. While muted, only a comment that names the user reaches them about the task. Private to the user.",
+    "name": "capability:tasks.mute-state.get",
+    "title": "tasks.mute-state.get"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "tasks", "mute-state-update"],
+    "description": "Silence a task for the user, or let its news reach them again. While muted, only a comment that names the user reaches them about the task, in the app, by push or by email. Private to the user: nobody else is told or can see it. Idempotent: asking for the state the task already has changes nothing.",
+    "name": "capability:tasks.mute-state.update",
+    "title": "tasks.mute-state.update"
   },
   {
     "access": "read",

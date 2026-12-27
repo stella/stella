@@ -5,6 +5,7 @@ import type * as React from "react";
 import { cn } from "../lib/utils";
 import { cva } from "../lib/variants";
 import type { VariantProps } from "../lib/variants";
+import { LIST_GROUP_TITLE_CLASS, LIST_ITEM_BOX_CLASS } from "./list.shared";
 import { InlineSkeleton, Skeleton } from "./skeleton";
 
 /*
@@ -73,7 +74,8 @@ const ListGroupTitle = ({
 }: React.ComponentProps<"h2"> & { tone?: ListGroupTitleTone | undefined }) => (
   <h2
     className={cn(
-      "text-sm font-medium text-balance",
+      LIST_GROUP_TITLE_CLASS,
+      "text-balance",
       LIST_GROUP_TITLE_TONE_CLASS[tone],
       className,
     )}
@@ -178,8 +180,7 @@ const ListItemMedia = ({
 );
 
 /** A row's box: its height floor, inset and the gap between its slots. */
-export const LIST_ITEM_ROW_CLASS =
-  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start";
+export const LIST_ITEM_ROW_CLASS = `flex w-full text-start ${LIST_ITEM_BOX_CLASS}`;
 
 const LIST_ITEM_TITLE_WIDTHS = ["w-56", "w-44", "w-64", "w-48"] as const;
 const LIST_ITEM_DESCRIPTION_WIDTHS = ["w-40", "w-32", "w-36", "w-28"] as const;

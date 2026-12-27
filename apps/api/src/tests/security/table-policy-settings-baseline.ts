@@ -161,6 +161,7 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "mcp_oauth_state",
   "mcp_user_connections",
   "member",
+  "notification_mutes",
   "notifications",
   "oauth_access_token",
   "oauth_client",

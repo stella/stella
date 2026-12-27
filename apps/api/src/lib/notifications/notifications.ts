@@ -30,6 +30,7 @@ import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { scheduleNotificationEmails } from "@/api/lib/email/notification-email-queue";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
+import { withoutMuted } from "@/api/lib/notifications/notification-mutes";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import type { NotificationOverrides } from "@/api/lib/notifications/notification-preferences";
 import { schedulePushDeliveries } from "@/api/lib/push/push-delivery-queue";
@@ -233,7 +234,7 @@ const deliveredChannels = (
  * (`notificationChannelEnabled`). A row goes to the inbox only when they take
  * the kind in the app; it is still written when they take it only by push or
  * email, since those deliveries read it, and not at all when they take it on
- * no channel.
+ * no channel or silenced what it is about.
  */
 const insertNotifications = async (
   rows: readonly NewNotification[],
@@ -249,16 +250,18 @@ const insertNotifications = async (
   const inserted: NotificationInsertRow[] = [];
   for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
     const batchRows = await writeBatch(async (tx) => {
-      // Read in the filing transaction, so a preference changed after it
-      // committed applies to the next notification, never half of this one.
+      // Read in the filing transaction, so a preference or a mute changed
+      // after it committed applies to the next notification, never half of
+      // this one.
       const overrides = await readNotificationOverrides(
         tx,
         batch.map((row) => row.userId),
       );
+      const wanted = await withoutMuted(tx, batch);
       for (const [userId, userOverrides] of overrides) {
         preferences.set(userId, userOverrides);
       }
-      const values = batch.flatMap((row) => {
+      const values = wanted.flatMap((row) => {
         const channels = deliveredChannels(
           overrides.get(row.userId) ?? {},
           row.kind,

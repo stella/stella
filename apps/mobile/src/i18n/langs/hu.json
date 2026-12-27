@@ -610,7 +610,8 @@
     "unread": "Olvasatlan",
     "unsupportedFileType": "Nem támogatott fájltípus",
     "untitled": "Névtelen beszélgetés",
-    "uploadFailed": "A fájl feldolgozása sikertelen"
+    "uploadFailed": "A fájl feldolgozása sikertelen",
+    "waitingForYou": "{count, plural, one {# csevegés vár Önre} other {# csevegés vár Önre}}"
   },
   "common": {
     "formerMember": "Korábbi tag",
@@ -880,7 +881,16 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "country": {
+      "CZ": "Csehország",
+      "EU": "Európai Unió",
+      "HU": "Magyarország",
+      "PL": "Lengyelország",
+      "SK": "Szlovákia"
+    },
+    "countryTitle": "Ország",
     "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
+    "emptyTitle": "Még nincsenek határozatok",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -888,6 +898,7 @@
     "noResultsHint": "Próbáljon kevesebb vagy más szót: azokat a kifejezéseket, amelyeket egy határozat használna, nem a kérdés mondatát.",
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
+    "searchPlaceholder": "Ügyszám, ECLI vagy szavak, pl. 22 Cdo 2653/2012",
     "searchStopped": "A keresés leállt, mielőtt befejeződött volna, ezért lehetnek olyan találatok, amelyekhez nem jutott el. Próbálkozzon szűkebb kereséssel.",
     "share": "Megosztás",
     "textLeftCorpus": "Ez a határozat itt már nem érhető el",
@@ -895,7 +906,7 @@
     "textReadFailed": "A határozat szövegét nem sikerült betölteni",
     "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
     "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
-    "title": "Ítélkezési gyakorlat"
+    "title": "Jogi adatbázis"
   },
   "link": {
     "cancel": "Mégse",
@@ -948,14 +959,18 @@
       "folder": "Mappa",
       "task": "Feladat"
     },
+    "lastActive": "Utoljára aktív: {time}",
     "loadFailed": "Az ügyet nem sikerült betölteni.",
     "loadMore": "Továbbiak betöltése",
     "loadMoreFailed": "További elemeket nem sikerült betölteni.",
     "newTask": "Új feladat",
+    "noDocuments": "Még nincsenek dokumentumok",
     "pauseTimer": "Időzítő szüneteltetése",
+    "recentDocuments": "Legutóbbi dokumentumok",
     "resumeTimer": "Időzítő folytatása",
     "retry": "Újra",
     "scanDocument": "Dokumentum szkennelése",
+    "showAll": "Az összes megjelenítése",
     "startTimer": "Időzítő indítása",
     "status": {
       "cancelled": "Visszavonva",
@@ -1042,6 +1057,7 @@
     "addPerson": "„{name}” hozzáadása személyként",
     "archivedEmpty": "Nincsenek archivált ügyek.",
     "archivedMatters": "Archivált ügyek",
+    "byClient": "Ügyfél szerint",
     "client": "Ügyfél",
     "contactsFailed": "A kapcsolatokat nem sikerült betölteni.",
     "create": "Létrehozás",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Még nincsenek ügyek",
     "findClient": "Kapcsolat keresése vagy hozzáadása",
     "groupBy": "Csoportosítás",
-    "groupClient": "Ügyfél",
     "loadFailed": "Az ügyeit nem sikerült betölteni.",
     "name": "Ügy neve",
     "newMatter": "Új ügy",
@@ -1070,7 +1085,7 @@
     "you": "Ön"
   },
   "more": {
-    "timers": "Időmérők"
+    "timers": "Idő"
   },
   "network": {
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
@@ -1094,6 +1109,12 @@
     },
     "loadFailed": "Az értesítéseit nem sikerült betölteni.",
     "markAllRead": "Összes megjelölése olvasottként",
+    "mute": {
+      "failed": "A módosítás nem lett mentve. Próbálja újra.",
+      "mute": "Feladat némítása. Az említésekről továbbra is értesítést kap.",
+      "muted": "Némítva",
+      "unmute": "Némítva. Feladat némításának feloldása"
+    },
     "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
@@ -1379,7 +1400,7 @@
   "tabs": {
     "chat": "Csevegés",
     "close": "Bezárás",
-    "law": "Ítélkezési gyakorlat",
+    "law": "Jogi adatbázis",
     "matters": "Ügyek",
     "more": "Továbbiak",
     "settings": "Beállítások",
@@ -1433,7 +1454,6 @@
     "emptyFilteredDescription": "A szűrőnek megfelelő feladatok itt jelennek meg.",
     "emptyFilteredTitle": "Nincsenek feladatok",
     "emptyTitle": "Nincsenek nyitott feladatok",
-    "filter": "Szűrő",
     "findMatter": "Ügy keresése",
     "linked": "Kapcsolt elemek",
     "loadFailed": "A feladatait nem sikerült betölteni.",
@@ -1449,6 +1469,7 @@
     "noAccess": "Nincs hozzáférése",
     "nobody": "Nincs hozzárendelve",
     "openMatter": "Ügy megnyitása",
+    "overdueOn": "Lejárt: {day}",
     "pickDescription": "Válasszon feladatot a listából, hogy itt lássa.",
     "pickTitle": "Válasszon feladatot",
     "priority": {
@@ -1497,7 +1518,7 @@
     "start": "Indítás",
     "startFailed": "Az időzítőt nem sikerült elindítani. Próbálja újra.",
     "startTimer": "Időzítő indítása",
-    "title": "Időzítők",
+    "title": "Idő",
     "unavailable": "Az időrögzítés nincs bekapcsolva a szervezetében."
   },
   "updates": {

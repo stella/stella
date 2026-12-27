@@ -65,7 +65,6 @@
     "matterInfo.typeName",
     "matterInfo.you",
     "matters.client",
-    "matters.groupClient",
     "matters.loadFailed",
     "matters.name",
     "matters.retry",
@@ -203,9 +202,6 @@
     "matters.client": [
       "fr"
     ],
-    "matters.groupClient": [
-      "fr"
-    ],
     "matters.personal": [
       "es"
     ],
@@ -309,11 +305,6 @@
       "es",
       "it",
       "pt-BR",
-      "sk"
-    ],
-    "tasks.filter": [
-      "de",
-      "et",
       "sk"
     ],
     "tasks.statusTitle": [

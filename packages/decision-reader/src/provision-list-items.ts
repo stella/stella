@@ -10,7 +10,7 @@ export type ListReference = {
   letter: string | null;
 };
 
-export type ListItem = ListReference & {
+export type ProvisionListItem = ListReference & {
   start: number;
   end: number;
   /** The item closes a range opened by the item before it ("§ 26 až 29"). */
@@ -217,8 +217,8 @@ export const listContinuationItems = (
   text: string,
   from: number,
   head: ListReference,
-): ListItem[] => {
-  const items: ListItem[] = [];
+): ProvisionListItem[] => {
+  const items: ProvisionListItem[] = [];
   let previous = head;
   let at = from;
   while (items.length < MAX_ITEMS) {

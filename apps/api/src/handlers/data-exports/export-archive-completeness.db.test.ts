@@ -450,6 +450,7 @@ const TABLE_CLASSIFICATIONS = {
   mcpUserConnections: FORMAT_SCOPE_EXCLUSION,
   mcpWebHandoff: FORMAT_SCOPE_EXCLUSION,
   modelRunBudgets: FORMAT_SCOPE_EXCLUSION,
+  notificationMutes: FORMAT_SCOPE_EXCLUSION,
   notifications: FORMAT_SCOPE_EXCLUSION,
   numberSeries: FORMAT_SCOPE_EXCLUSION,
   numberSeriesAllocations: FORMAT_SCOPE_EXCLUSION,
