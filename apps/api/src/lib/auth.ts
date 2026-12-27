@@ -144,7 +144,7 @@ import {
   organizationRoleElevationAlertEvent,
   twoFactorCompletionAlertEvent,
 } from "@/api/lib/auth/account-security-alert";
-import { addressProof } from "@/api/lib/auth/address-proof";
+import { addressProof, withProvenAddress } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
 import {
@@ -2191,9 +2191,11 @@ export const createAuth = (
       // The provider reads OAuth resources only as this code configures
       // them, whatever a newer release has added to the stored policy.
       adapter: withConfiguredOAuthResources(
-        withMembershipWrites(
-          withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
-          membershipWriteDependencies,
+        withProvenAddress(
+          withMembershipWrites(
+            withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
+            membershipWriteDependencies,
+          ),
         ),
         oauthResources,
       ),
