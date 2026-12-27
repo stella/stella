@@ -162,6 +162,8 @@
   "auth.invitation.join": "Join",
   "auth.invitation.joinReason": "{inviterEmail} invited you{role, select, owner { as an owner} admin { as an admin} member { as a member} intern { as an intern} external { as an external collaborator} other {}}. You will see the matters they share with you.",
   "auth.invitation.joinTitle": "Join {organizationName}",
+  "auth.invitation.keptRoleReason": "Your role in {organizationName} stays the same. {role, select, owner {An owner can change it to owner.} admin {An administrator can change it to admin.} member {An administrator can change it to member.} intern {An administrator can change it to intern.} external {An administrator can change it to external collaborator.} other {}}",
+  "auth.invitation.keptRoleTitle": "You have already joined",
   "auth.invitation.otherAddressTitle": "This invitation is for another address",
   "auth.invitation.unverifiedTitle": "Confirm your email address",
   "auth.invitation.verifyEmailHint": "To verify {email}, sign out, then sign in with a one-time code sent to that address.",
