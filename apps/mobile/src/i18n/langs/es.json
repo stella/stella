@@ -144,7 +144,7 @@
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
-    "emptyTitle": "Aún no hay conversaciones",
+    "emptyDescription": "Pregunte sobre sus asuntos y documentos, y vuelva a cada respuesta más tarde.",
     "failure": {
       "aiDeadlineExceeded": "La IA no respondió a tiempo. Inténtalo de nuevo en un momento.",
       "aiOutputInvalid": "La respuesta de IA tenía un formato inesperado. Inténtalo de nuevo.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Archivo sin nombre"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "¿Qué cambia la nueva sentencia?",
+      "notice": "¿Cuál es el plazo de preaviso del contrato de arrendamiento?",
+      "reply": "Redacta una respuesta al abogado de la otra parte"
+    },
+    "example": "Ejemplo"
+  },
   "header": {
     "search": "Buscar"
   },
@@ -1069,8 +1077,7 @@
     "create": "Crear",
     "createFailed": "No se pudo crear el asunto. Inténtelo de nuevo.",
     "duplicatesFailed": "No se pudieron comprobar los asuntos con un nombre parecido.",
-    "emptyDescription": "Aquí aparecerán tus asuntos recientes.",
-    "emptyTitle": "Aún no hay asuntos",
+    "emptyDescription": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
     "findClient": "Buscar o añadir un contacto",
     "groupBy": "Agrupar por",
     "loadFailed": "No se pudieron cargar tus asuntos.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "vence el {day}",
     "dueTitle": "Vencimiento",
-    "emptyDescription": "Aquí aparecerán las tareas abiertas que tiene asignadas.",
     "emptyFilteredDescription": "Las tareas que coincidan con este filtro aparecerán aquí.",
     "emptyFilteredTitle": "No hay tareas",
     "emptyTitle": "No hay tareas abiertas",

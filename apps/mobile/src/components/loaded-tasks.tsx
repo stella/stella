@@ -10,10 +10,10 @@ import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
-import { RoleFailureNotice } from "@/components/role";
+import { NoTasks } from "@/components/no-tasks";
+import { RoleFailureNotice, useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
 import { TasksFilter } from "@/components/tasks-view";
@@ -49,6 +49,7 @@ export const LoadedTasks = ({
 }) => {
   const t = useTranslations("tasks");
   const { bottom } = useSafeAreaInsets();
+  const canAdd = useCan({ entity: ["create"] });
   // A matter's own list has no search field; the tab's stays with the tab.
   const { query: searched } = useHeaderSearch();
   const query = view.matterId === undefined ? searched : "";
@@ -76,11 +77,11 @@ export const LoadedTasks = ({
         title={t("loadFailed")}
       />
     ) : (
-      <EmptyCard
-        description={
-          mineOpen ? t("emptyDescription") : t("emptyFilteredDescription")
-        }
-        title={mineOpen ? t("emptyTitle") : t("emptyFilteredTitle")}
+      <NoTasks
+        canAdd={canAdd}
+        hasMore={current.nextCursor !== null}
+        mineOpen={mineOpen}
+        query={query.trim()}
       />
     );
 
