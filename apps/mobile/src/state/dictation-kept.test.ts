@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/state/api-request";
 import {
   keptDictationSchema,
   keptFor,
+  lacksPiece,
   RecordingReadError,
   recordingsToTranscribe,
   RECOVERED_OFFER_MS,
@@ -161,6 +162,26 @@ describe("kept dictations", () => {
       "Second.",
       "Third.",
     ]);
+  });
+
+  test("a missing piece stays in its place and holds back no text", () => {
+    const pieces: KeptPiece[] = [
+      { type: "text", text: "First." },
+      { type: "lost" },
+      { type: "audio", file: "2.m4a" },
+    ];
+    expect(lacksPiece(pieces)).toBe(true);
+    expect(recordingsToTranscribe(pieces)).toEqual(["2.m4a"]);
+    expect(transcribedTexts(pieces)).toBeNull();
+    const done = withTranscribed(pieces, new Map([["2.m4a", "Third."]]));
+    expect(done).toEqual([
+      { type: "text", text: "First." },
+      { type: "lost" },
+      { type: "text", text: "Third." },
+    ]);
+    expect(transcribedTexts(done)).toEqual(["First.", "Third."]);
+    expect(lacksPiece(done)).toBe(true);
+    expect(lacksPiece([{ type: "text", text: "First." }])).toBe(false);
   });
 
   test("only a model the server does not serve is a refusal for the model", () => {
