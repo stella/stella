@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { eq } from "drizzle-orm";
+import { strictEqual } from "node:assert";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills, auditLogs, skillBuilds } from "@/api/db/schema";
 import decideCitation, {
   readCitationReview,
@@ -73,6 +75,9 @@ testRefusesStaleWrite(
             expectedCopyVersion: response.review.copyVersion,
           };
         };
+        // The pair must have two transactions open before either locks the skill.
+        const ready = Promise.withResolvers<true>();
+        let entrants = 0;
         await verify({
           open,
           read: async () =>
@@ -82,14 +87,30 @@ testRefusesStaleWrite(
               .where(eq(agentSkills.id, skillId)),
           countWrites: async () =>
             await db.$count(auditLogs, eq(auditLogs.resourceId, skillId)),
-          write: async (_, body) =>
-            await decideCitation.handler(
+          write: async (decision, body) => {
+            const post = request("POST");
+            const race = decision === "one of two" || decision === "two of two";
+            const safeDb: SafeDb = async (run, retry) =>
+              await post.safeDb(async (tx) => {
+                if (race) {
+                  entrants += 1;
+                  if (entrants === 2) {
+                    ready.resolve(true);
+                  }
+                  await ready.promise;
+                }
+                return await run(tx);
+              }, retry);
+            return await decideCitation.handler(
               createTestHandlerContext<
                 Parameters<typeof decideCitation.handler>[0]
-              >({ ...request("POST"), body }),
-            ),
+              >({ ...post, safeDb, body }),
+            );
+          },
         });
+        strictEqual(entrants, 2);
       },
+      { max: 2 },
     );
   },
   "STELLA_RUN_POSTGRES_TESTS",
