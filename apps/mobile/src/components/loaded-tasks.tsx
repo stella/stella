@@ -1,6 +1,5 @@
 import { use } from "react";
 
-import { useRouter } from "expo-router";
 import { Platform, RefreshControl, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
@@ -11,9 +10,9 @@ import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
+import { NoTasks } from "@/components/no-tasks";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
@@ -50,6 +49,7 @@ export const LoadedTasks = ({
 }) => {
   const t = useTranslations("tasks");
   const { bottom } = useSafeAreaInsets();
+  const canAdd = useCan({ entity: ["create"] });
   // A matter's own list has no search field; the tab's stays with the tab.
   const { query: searched } = useHeaderSearch();
   const query = view.matterId === undefined ? searched : "";
@@ -77,7 +77,7 @@ export const LoadedTasks = ({
         title={t("loadFailed")}
       />
     ) : (
-      <NoTasks mineOpen={mineOpen} query={query.trim()} />
+      <NoTasks canAdd={canAdd} mineOpen={mineOpen} query={query.trim()} />
     );
 
   const footer = (() => {
@@ -206,43 +206,6 @@ export const LoadedTasks = ({
       sections={sections}
       stickySectionHeadersEnabled={false}
     />
-  );
-};
-
-/** Nothing left to do, or nothing that matches the filter or the search. */
-const NoTasks = ({ mineOpen, query }: { mineOpen: boolean; query: string }) => {
-  const t = useTranslations("tasks");
-  const search = useTranslations("search");
-  const router = useRouter();
-  const canAdd = useCan({ entity: ["create"] });
-  if (query !== "") {
-    return (
-      <EmptyCard
-        description={search("noResults", { query })}
-        title={search("noResultsTitle")}
-      />
-    );
-  }
-  if (!mineOpen) {
-    return (
-      <EmptyCard
-        description={t("emptyFilteredDescription")}
-        title={t("emptyFilteredTitle")}
-      />
-    );
-  }
-  return (
-    <EmptyCard title={t("emptyTitle")}>
-      {canAdd ? (
-        <Button
-          onPress={() => {
-            router.push("/task/new");
-          }}
-        >
-          {t("newTask")}
-        </Button>
-      ) : null}
-    </EmptyCard>
   );
 };
 

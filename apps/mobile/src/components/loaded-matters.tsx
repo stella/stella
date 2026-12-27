@@ -20,12 +20,11 @@ import { Text } from "@stll/ui/text";
 
 import { ChoiceMenu } from "@/components/choice-menu";
 import { DisclosureIcon } from "@/components/direction-icons";
-import { EmptyCard } from "@/components/empty-state-screen";
-import { FirstUsePage, MattersPreview } from "@/components/first-use-page";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { MatterRow } from "@/components/matter-row";
 import { useMattersView } from "@/components/matters-view";
+import { NoMatters } from "@/components/no-matters";
 import { useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
@@ -63,6 +62,7 @@ export const LoadedMatters = ({
   const router = useRouter();
   const locale = useLocale();
   const colors = useAppColors();
+  const canAdd = useCan({ workspace: ["create"] });
   const { result } = use(load);
   const loadedTimers = use(timers);
 
@@ -82,7 +82,11 @@ export const LoadedMatters = ({
     router.push("/archived-matters");
   };
   const empty = Result.isOk(result) ? (
-    <NoMatters onOpenArchived={openArchived} query={query.trim()} />
+    <NoMatters
+      canAdd={canAdd}
+      onOpenArchived={openArchived}
+      query={query.trim()}
+    />
   ) : (
     <LoadFailedCard
       error={result.error}
@@ -221,48 +225,6 @@ export const LoadedMatters = ({
         row(item, false, listPlace(index, matters.length))
       }
     />
-  );
-};
-
-/** No matter yet, or none that matches what was searched for. */
-const NoMatters = ({
-  onOpenArchived,
-  query,
-}: {
-  onOpenArchived: () => void;
-  query: string;
-}) => {
-  const t = useTranslations("matters");
-  const search = useTranslations("search");
-  const router = useRouter();
-  const canAdd = useCan({ workspace: ["create"] });
-  if (query !== "") {
-    return (
-      <EmptyCard
-        description={search("noResults", { query })}
-        title={search("noResultsTitle")}
-      />
-    );
-  }
-  return (
-    <FirstUsePage
-      description={t("emptyDescription")}
-      preview={<MattersPreview />}
-    >
-      {canAdd ? (
-        <Button
-          onPress={() => {
-            router.push("/matter/new");
-          }}
-        >
-          {t("newMatter")}
-        </Button>
-      ) : null}
-      {/* The list's own menu is away, and every matter may be archived. */}
-      <Button onPress={onOpenArchived} variant="ghost">
-        {t("archivedMatters")}
-      </Button>
-    </FirstUsePage>
   );
 };
 
