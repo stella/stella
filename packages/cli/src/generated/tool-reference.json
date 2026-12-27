@@ -352,7 +352,7 @@
   {
     "access": "destructive",
     "command": ["template", "create"],
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id and expected_updated_at from list_templates. Providing only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
     "name": "create_template",
     "title": "Create template"
   },
@@ -415,7 +415,7 @@
   {
     "access": "destructive",
     "command": ["clause", "save"],
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it and expected_updated_at to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
     "name": "save_clause",
     "title": "Save clause"
   },
@@ -1532,7 +1532,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "upsert"],
-    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
+    "description": "Set a document's value for a property (a cell in the matter's table). Pass expectedFieldId from the cell you read, or empty for a blank cell. Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
     "name": "capability:fields.upsert",
     "title": "fields.upsert"
   },
@@ -1749,7 +1749,7 @@
   {
     "access": "write",
     "command": ["capability", "legal-reader", "annotations-update"],
-    "description": "Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
+    "description": "Pass expectedUpdatedAt from the annotation you read. Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
     "name": "capability:legal-reader.annotations.update",
     "title": "legal-reader.annotations.update"
   },
@@ -3154,7 +3154,7 @@
   {
     "access": "write",
     "command": ["capability", "properties", "update"],
-    "description": "Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
+    "description": "Pass expectedUpdatedAt from list_properties. Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
     "name": "capability:properties.update",
     "title": "properties.update"
   },
@@ -4082,7 +4082,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "update"],
-    "description": "Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
+    "description": "Pass expectedUpdatedAt from the task (createdAt if updatedAt is null). Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
     "name": "capability:tasks.update",
     "title": "tasks.update"
   },

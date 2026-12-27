@@ -5803,6 +5803,9 @@
               "id": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "name": {
                 "type": "string"
               },
@@ -5828,6 +5831,7 @@
             },
             "required": [
               "id",
+              "updatedAt",
               "name",
               "fieldCount",
               "tags",
@@ -6501,7 +6505,7 @@
       "localFileBase64Prop": "docx_base64"
     },
     "name": "create_template",
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id and expected_updated_at from list_templates. Providing only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -6511,6 +6515,10 @@
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -9885,12 +9893,22 @@
               "status": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "writeMethod": {
                 "examples": ["set_field_value", "unsupported"],
                 "type": "string"
               }
             },
-            "required": ["id", "name", "valueType", "status", "writeMethod"]
+            "required": [
+              "id",
+              "name",
+              "valueType",
+              "status",
+              "updatedAt",
+              "writeMethod"
+            ]
           }
         },
         "nextCursor": {
@@ -9922,6 +9940,19 @@
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "description": "Copy the field id from read_document."
+            },
+            {
+              "enum": ["empty"],
+              "type": "string"
+            }
+          ]
         },
         "property_id": {
           "type": "string",
@@ -12531,6 +12562,11 @@
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -13246,7 +13282,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_clause",
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it and expected_updated_at to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13346,6 +13382,10 @@
           },
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
         },
         "expected_body": {
           "type": "array",
@@ -14277,6 +14317,9 @@
               "createdAt": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "passages": {
                 "type": "array",
                 "items": {
@@ -14295,6 +14338,7 @@
               "mine",
               "authorName",
               "createdAt",
+              "updatedAt",
               "passages"
             ]
           }
@@ -14483,6 +14527,11 @@
       "required": ["annotation_id", "change"],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
