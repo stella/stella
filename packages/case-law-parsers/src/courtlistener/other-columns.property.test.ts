@@ -3,11 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
-import {
-  allDocumentBlocks,
-  type Block,
-  plainTextOf,
-} from "@stll/legal-ast/document-ast";
+import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
@@ -60,19 +56,21 @@ const opinionRow = (columns: Columns, id = "1"): OpinionRow => ({
 
 type Opinion = { readonly columns: Columns; readonly type: OpinionType };
 
-const composeAll = (
+const readAll = (
   opinions: readonly Opinion[],
   front: CourtListenerFrontMatter = {},
-) => {
-  const composed = composeCourtListenerText(
+) =>
+  composeCourtListenerText(
     opinions.map(({ columns, type }, index) => ({
       row: { ...opinionRow(columns, String(index + 1)), type },
       type,
     })),
     front,
   );
+const composeAll = (...args: Parameters<typeof readAll>) => {
+  const composed = readAll(...args);
   return composed.status === "parsed"
-    ? { blocks: allDocumentBlocks(composed), opinions: composed.opinions }
+    ? composed
     : panic(`The decision is ${composed.status}`);
 };
 
@@ -322,6 +320,28 @@ describe("columns of one opinion", () => {
       }
     });
   }
+  test("editions take the largest addition first and reconsider covered passages", () => {
+    const separate = `${NOTE} The court heard argument. ${FACTS}`;
+    const { blocks, furtherEditions } = composeAll([
+      {
+        type: "020lead",
+        columns: {
+          html_with_citations: html(FACTS),
+          html_lawbox: html(FACTS, REASONS),
+          html: html(FACTS, REASONS, ORDER),
+          plain_text: separate,
+        },
+      },
+    ]);
+    expect(textOf(blocks)).toBe(FACTS);
+    expect(
+      furtherEditions?.map((e) => [e.sourceRowId, textOf(e.blocks)]),
+    ).toEqual([
+      ["1:html", [FACTS, REASONS, ORDER].join("\n\n")],
+      ["1:plain_text", separate],
+    ]);
+  });
+
   test("the same words in other typography leave nothing to report", () => {
     const read = compose({
       xml_harvard: xml(FACTS, REASONS, ORDER),
@@ -495,7 +515,7 @@ describe("columns of one opinion", () => {
     ]);
   });
 
-  test("a fuller column of the same structure is counted and not shown", () => {
+  test("a fuller column of the same structure leaves the primary unchanged", () => {
     const read = compose({
       html_with_citations: html(FACTS, ORDER),
       html: html(FACTS, REASONS, ORDER),
@@ -1238,7 +1258,7 @@ test(
         fc.array(heldColumns, { minLength: 1, maxLength: 3 }),
         fc.option(fc.constant(CAPTION), { nil: undefined }),
         (rows, caption) => {
-          const read = composeAll(
+          const read = readAll(
             rows.map((columns, index) => ({
               columns: Object.fromEntries(
                 columns.map(({ format, held }) => [
@@ -1252,6 +1272,13 @@ test(
               ? {}
               : { headmatter: `<parties>${caption}</parties>` },
           );
+          if (read.status !== "parsed") {
+            expect(read).toMatchObject({
+              status: "held",
+              reason: "columns hold different decisions",
+            });
+            return;
+          }
           const decision = textOf(read.blocks);
           // Exactly the first columns, but for captions the front matter prints.
           const shown = rows.flatMap((columns, index) => {

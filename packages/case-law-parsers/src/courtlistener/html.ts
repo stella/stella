@@ -68,6 +68,14 @@ export const COURTLISTENER_HTML_FORMATS = [
 export type CourtListenerHtmlFormat =
   (typeof COURTLISTENER_HTML_FORMATS)[number];
 
+// Start at one root. Cheerio otherwise checks each child against all its
+// siblings for duplicate search roots. Its scoped walk includes the root.
+const descendants = (root: cheerio.Cheerio<ParentNode>, selector: string) =>
+  root
+    .find(`:scope ${selector}`)
+    .toArray()
+    .filter((node) => node !== root[0]);
+
 const nameOf = (element: Element): string =>
   (element.name.split(":").at(-1) ?? element.name).toLowerCase();
 
@@ -320,7 +328,7 @@ const prepareNotes = (
     if (callout === undefined || callout.label !== label) {
       continue;
     }
-    for (const anchor of $(note).find("a[href]").toArray()) {
+    for (const anchor of descendants($(note), "a[href]")) {
       const href = anchor.attribs["href"] ?? "";
       const printed = courtListenerNodeText(anchor).trim();
       // The return-arrow glyph is navigation too, but still needs reciprocity.
@@ -552,7 +560,8 @@ const noteBoundaries = (
     case "html":
       return "layout";
     case "html_with_citations":
-      return root.find(
+      return descendants(
+        root,
         "div.courtcasedochead, div.courtcasedocbody, footnote_body",
       ).length > 0
         ? "markup"
@@ -566,10 +575,9 @@ const noteBoundaries = (
 
 /** Publisher links that name another document, not a place in this one. */
 const publisherLinks = ($: cheerio.CheerioAPI, root: ParentNode): number =>
-  $(root)
-    .find("a[href]")
-    .toArray()
-    .filter((element) => !element.attribs["href"]?.startsWith("#")).length;
+  descendants($(root), "a[href]").filter(
+    (element) => !element.attribs["href"]?.startsWith("#"),
+  ).length;
 
 // Tags and landmarks alone never justify losing visible text.
 export const PAGE_CHROME_SIGNATURES = {
@@ -614,19 +622,16 @@ const opinionContentRoots = (
   $: cheerio.CheerioAPI,
   body: ParentNode,
 ): readonly ParentNode[] => {
-  const explicitRoots = $(body)
-    .find("opinion, div.opinion, div.courtcasedocbody, main, article")
-    .toArray();
+  const explicitRoots = descendants(
+    $(body),
+    "opinion, div.opinion, div.courtcasedocbody, main, article",
+  );
   if (explicitRoots.length > 0) {
     return explicitRoots;
   }
-  const heading = $(body)
-    .find("h1")
-    .toArray()
-    .find(
-      (element) =>
-        $(element).closest("header, footer, aside, nav").length === 0,
-    );
+  const heading = descendants($(body), "h1").find(
+    (element) => $(element).closest("header, footer, aside, nav").length === 0,
+  );
   return [heading?.parent ?? body];
 };
 
@@ -637,11 +642,10 @@ const pageChrome = ($: cheerio.CheerioAPI, body: ParentNode): PageChrome => {
   const rootAncestors = new WeakSet(
     roots.flatMap((root) => $(root).parents().toArray()),
   );
-  const candidates = $(body)
-    .find(
-      'header, footer, aside, nav, [role="navigation"], [role="banner"], [role="contentinfo"]',
-    )
-    .toArray();
+  const candidates = descendants(
+    $(body),
+    'header, footer, aside, nav, [role="navigation"], [role="banner"], [role="contentinfo"]',
+  );
   const excluded: Element[] = [];
   const excludedSet = new WeakSet<Element>();
   for (const candidate of candidates) {
@@ -682,11 +686,10 @@ const WRAPPED_PAGE =
 const wrappedOpinion = ($: cheerio.CheerioAPI): string | null => {
   const outer = $("body");
   if (
-    outer.find("div > p.para0 > span.span0").length === 0 ||
-    outer
-      .find("*")
-      .toArray()
-      .some((element) => !["div", "p", "span", "a"].includes(nameOf(element)))
+    descendants(outer, "div > p.para0 > span.span0").length === 0 ||
+    descendants(outer, "*").some(
+      (element) => !["div", "p", "span", "a"].includes(nameOf(element)),
+    )
   ) {
     return null;
   }
@@ -791,6 +794,21 @@ const captureRanges = ({
   }
   return ranges;
 };
+const normalizeTags = (root: cheerio.Cheerio<ParentNode>) => {
+  // The citation conversion places this marked date block before the disposition.
+  for (const element of descendants(
+    root,
+    '.courtcasedochead .caseinfo > span[name="decisiondates"]',
+  )) {
+    element.name = "decisiondate";
+  }
+  for (const element of descendants(root, "emphasis[typestyle]")) {
+    const style = element.attribs["typestyle"];
+    if (style === "it" || style === "bf") {
+      element.name = style === "it" ? "em" : "strong";
+    }
+  }
+};
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -846,31 +864,15 @@ const parseHtml =
     const excludedElements =
       chrome?.type === "classified" ? chrome.excluded : [];
     const excluded = new WeakSet(excludedElements);
-    // The citation conversion places this marked date block before the disposition.
-    $(body)
-      .find('.courtcasedochead .caseinfo > span[name="decisiondates"]')
-      .each((_, element) => {
-        element.name = "decisiondate";
-      });
-    $(body)
-      .find("emphasis[typestyle]")
-      .each((_, element) => {
-        const style = element.attribs["typestyle"];
-        if (style === "it" || style === "bf") {
-          element.name = style === "it" ? "em" : "strong";
-        }
-      });
-    const notes = $(body)
-      .find("*")
-      .toArray()
-      .filter(
-        (element) =>
-          isNote(element) &&
-          !$(element)
-            .parents()
-            .toArray()
-            .some((parent) => excluded.has(parent)),
-      );
+    normalizeTags($(body));
+    const notes = descendants($(body), "*").filter(
+      (element) =>
+        isNote(element) &&
+        !$(element)
+          .parents()
+          .toArray()
+          .some((parent) => excluded.has(parent)),
+    );
     const spanDefects = noteSpanDefects(wrapped ?? text, notes);
     const ranges = captureRanges({
       budget,
@@ -913,10 +915,9 @@ const parseHtml =
     });
     const implicitOpinion =
       context === "opinion" &&
-      !$(body)
-        .find("*")
-        .toArray()
-        .some((element) => vocabulary.opinion(element) !== null);
+      !descendants($(body), "*").some(
+        (element) => vocabulary.opinion(element) !== null,
+      );
     if (implicitOpinion) {
       builder.enterOpinion(null);
     }
@@ -965,6 +966,7 @@ const parseHtml =
           noteCalls,
           noteSpanDefects: spanDefects,
         },
+        printed: source.printed,
         validationParagraphs: validationParagraphs(source.paragraphs),
       },
     };

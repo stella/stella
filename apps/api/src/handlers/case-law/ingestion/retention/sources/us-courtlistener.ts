@@ -540,7 +540,19 @@ const projectCourtListenerCluster = (
   }
   const counts: ReadCounts = { overlongTags: 0, unsettledColumns: 0 };
   const front = frontMatterParagraphs(cluster, counts);
-  const rows = opinions.filter(isRecord);
+  // Project a separately printed column against its own source alone.
+  const rows = opinions.filter(isRecord).flatMap((row) => {
+    let main = row;
+    const editions = TEXT_COLUMNS.flatMap((column) => {
+      const id = `${stringField(row, "id")}:${column}`;
+      if (!furtherEditionRowIds.has(id)) {
+        return [];
+      }
+      main = { ...main, [column]: "" };
+      return [{ id, [column]: row[column] }];
+    });
+    return [main, ...editions];
+  });
   const isFurtherEdition = (row: Record<string, unknown>): boolean =>
     furtherEditionRowIds.has(stringField(row, "id"));
   const paragraphs = [

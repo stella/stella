@@ -120,6 +120,7 @@ export const NO_NOTE_CALLS: NoteCallCounts = {
 };
 
 export type ParsedOpinionText = {
+  readonly printed?: string;
   readonly ranges?: WalkRanges | undefined;
   readonly units: readonly TextUnit[];
   readonly counts: TextCounts;

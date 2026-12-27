@@ -291,6 +291,7 @@ export const parseHarvardXml = ({
         unknownConstructs,
         noteCalls,
       },
+      printed: source.printed,
       validationParagraphs: validationParagraphs(source.paragraphs),
     },
   };

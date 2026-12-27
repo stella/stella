@@ -1921,7 +1921,12 @@ export const DecisionText = ({
             return (
               <ReaderDisclosure
                 key={sourceRowId}
-                label={messages["caseLaw.reader.otherEdition"]}
+                label={[
+                  messages["caseLaw.reader.otherEdition"],
+                  sourceRowId.split(":").at(1),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 landingAnchorId={landing?.anchorId}
               >
                 {renderPart(blocks, "edition")}

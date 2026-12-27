@@ -847,11 +847,13 @@ export const sourceTextOf = (
   root: ParentNode,
   vocabulary: BodyVocabulary,
 ): {
+  readonly printed: string;
   readonly paragraphs: readonly string[];
   readonly paginationCharacters: number;
   readonly backlinkCharacters: number;
 } => {
   const paragraphs: string[] = [];
+  let printedText = "";
   let current = "";
   let paginationCharacters = 0;
   let backlinkCharacters = 0;
@@ -863,7 +865,9 @@ export const sourceTextOf = (
   };
   const visit = (node: AnyNode, inNote: boolean) => {
     if (isText(node) || isCDATA(node)) {
-      current += courtListenerNodeText(node);
+      const value = courtListenerNodeText(node);
+      current += value;
+      printedText += value;
       return;
     }
     if (
@@ -878,6 +882,7 @@ export const sourceTextOf = (
       // Only the printed page (`*123`) leaves the text: anything more a
       // marker holds stays in the source, where the block walk has lost it.
       const markerText = courtListenerNodeText(node);
+      printedText += markerText;
       const printed = markerText.replace(/\s+/gu, "");
       const label = `*${anchor.label}`;
       const rest = printed.startsWith(label)
@@ -893,7 +898,9 @@ export const sourceTextOf = (
       return;
     }
     if (inNote && vocabulary.backlink(node)) {
-      backlinkCharacters += courtListenerNodeText(node).trim().length;
+      const value = courtListenerNodeText(node);
+      printedText += value;
+      backlinkCharacters += value.trim().length;
       return;
     }
     const name = nameOf(node);
@@ -917,7 +924,12 @@ export const sourceTextOf = (
     visit(child, false);
   }
   close();
-  return { paragraphs, paginationCharacters, backlinkCharacters };
+  return {
+    printed: printedText,
+    paragraphs,
+    paginationCharacters,
+    backlinkCharacters,
+  };
 };
 
 export const publishedBlockText = (block: Block): string => {
