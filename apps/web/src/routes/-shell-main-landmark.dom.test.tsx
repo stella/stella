@@ -374,7 +374,7 @@ const openRoute = async (
   const Page = bringsItsMain(pageScope, () => marked(Plain));
   const loading = framePendingView(bringsItsMain(pageScope, Loading));
   const rootRoute = createRootRoute({
-    beforeLoad: root === "pending" ? never : () => undefined,
+    beforeLoad: root === "pending" ? never : settled,
     component: () => (
       <AppFrameHost>
         <Outlet />
