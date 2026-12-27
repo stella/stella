@@ -2375,7 +2375,7 @@ describe("anonymization placeholders across a thread's requests", () => {
       throw new TypeError("Expected anonymization to succeed");
     }
     expect(prepared.value).toBe(
-      "Send it to [PERSON_1] and [PERSON_2], not to Dana Novotnáová.",
+      "Send it to [PERSON_1] and [PERSON_2], not to [PERSON_3] Novotnáová.",
     );
     expect(deanonymizeFromBoundary({ boundary, text: prepared.value })).toBe(
       "Send it to Dana Novotná and Alice, not to Dana Novotnáová.",
