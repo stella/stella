@@ -91,6 +91,7 @@ import {
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
   eraseRawDocument,
@@ -523,19 +524,33 @@ const UNRULED_REASONS = saosRow({
   body: REASONS_TEXT,
 });
 
-// timeout: repeat the committed merge at every transaction boundary of recovery.
-test("merged reasons survive interrupted mirror publication", async () => {
+const recoveryCases = [
+  "newer observation",
+  "replay",
+  "sealed",
+  "seal during transfer",
+  "withdraw pending",
+  "withdraw settled",
+  "withdraw during transfer",
+] as const;
+
+const recoverMirror = async (scenario: (typeof recoveryCases)[number]) => {
   const reader = db;
   let boundaries = 0;
-  for (let cut = -1; cut <= boundaries; cut++) {
+  for (let cut = 0; cut <= boundaries; cut++) {
     const fixture = await newSource();
     await ingestDecision(fixture, decisionOf(RULING));
     const { id } = await decisionBy(fixture.sourceId, "339002");
+    const merged = { disposition: { type: "merged", judgmentId: id } };
     const read = async () =>
       (await reader.query.caseLawDecisions.findFirst({
         where: { id: { eq: id } },
         columns: {
           corpusMirrorStatus: true,
+          textS3Key: scenario !== "replay",
+          normalizedS3Key: scenario !== "replay",
+          astS3Key: scenario !== "replay",
+          contentHash: scenario !== "replay",
           fulltext: true,
           sourceHash: true,
           documentAst: true,
@@ -545,28 +560,62 @@ test("merged reasons survive interrupted mirror publication", async () => {
       })) ?? panic("missing judgment");
     const status = async () => (await read()).corpusMirrorStatus;
     let uploads = 0;
-    const visit = async (connection: ScopedDb) =>
+    let duringTransfer: (() => Promise<unknown>) | undefined;
+    const visit = async (
+      connection: ScopedDb,
+      supplement = supplementOf(REASONS),
+      readRaw = readStoredRaw,
+    ) =>
       (
         await processSupplement({
           ...fixture,
-          supplement: supplementOf(REASONS),
+          supplement,
           scopedDb: connection,
           observedAt: new Date("2026-09-23T10:00:00Z"),
           reparseStoredRaw,
-          readStoredRaw,
+          readStoredRaw: readRaw,
           corpus: {
             mode: "dual-write",
             transfer: {
               layout: "packs",
               writeObjects: refuseObjectWrites,
-              putPacks: async () => {
+              putPacks: async (options) => {
                 uploads++;
-                return Result.ok(undefined);
+                await duringTransfer?.();
+                return await putCorpusPacks(options);
               },
             },
           },
         })
       ).unwrap();
+    if (scenario === "newer observation") {
+      const correction = supplementOf({
+        ...REASONS,
+        textContent: "<p>Sąd oddalił apelację w całości.</p>",
+      });
+      duringTransfer = async () => {
+        const stopped = await rejectionOf(
+          visit(scopedDb, correction, async () => {
+            throw new TypeError("paused after placement");
+          }),
+        );
+        expect(String(stopped)).toContain("paused after placement");
+        expect(await supplementRow(fixture.sourceId, "339001")).toMatchObject({
+          decisionId: id,
+          mergedSourceHash: supplementOf(REASONS).document.rawHash,
+          sourceHash: correction.document.rawHash,
+        });
+      };
+      expect(await visit(scopedDb)).toMatchObject({
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+      });
+      expect(uploads).toBe(1);
+      expect(await decisionRows(fixture.sourceId)).toHaveLength(1);
+      duringTransfer = undefined;
+      expect(await visit(scopedDb, correction)).toMatchObject(merged);
+      continue;
+    }
     const lost = await rejectionOf(
       visit(async (operation) => {
         const value = await scopedDb(operation);
@@ -581,20 +630,59 @@ test("merged reasons survive interrupted mirror publication", async () => {
     const pending = await read();
     expect(pending.fulltext?.split(REASONS_TEXT)).toHaveLength(2);
 
-    if (cut === -1) {
+    const seal = async () =>
       await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId: fixture.sourceId,
             parserVersion: 1,
             entries: [
-              { decisionId: id, inputDigest: "input", outputDigest: "output" },
+              {
+                decisionId: id,
+                inputDigest: "input",
+                outputDigest: "output",
+              },
             ],
           }),
       );
+    if (scenario === "sealed" || scenario === "seal during transfer") {
+      if (scenario === "sealed") {
+        await seal();
+      } else {
+        duringTransfer = seal;
+      }
       await visit(scopedDb);
       expect(await read()).toEqual(pending);
-      expect(uploads).toBe(0);
+      expect(uploads).toBe(scenario === "sealed" ? 0 : 1);
+      continue;
+    }
+    if (scenario !== "replay") {
+      await ingestStandaloneReasons(fixture);
+      const corpusMirrorStatus =
+        scenario === "withdraw settled" ? "settled" : "pending";
+      const withdraw = async () =>
+        await reader
+          .update(caseLawDecisions)
+          .set({
+            textWithdrawnAt: new Date("2026-09-24T00:00:00Z"),
+            corpusMirrorStatus,
+          })
+          .where(eq(caseLawDecisions.id, id));
+      if (scenario === "withdraw during transfer") {
+        duringTransfer = withdraw;
+      } else {
+        await withdraw();
+      }
+      expect(await visit(scopedDb)).toMatchObject(merged);
+      expect(uploads).toBe(duringTransfer ? 1 : 0);
+      expect(await read()).toEqual({ ...pending, corpusMirrorStatus });
+      expect(
+        (await decisionBy(fixture.sourceId, "339001")).fulltext,
+      ).toBeNull();
+      expect(rawKeysUnder(fixture.sourceId, id)).toContain(
+        (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key ??
+          panic("missing reasons raw key"),
+      );
       continue;
     }
     let step = 0;
@@ -605,7 +693,7 @@ test("merged reasons survive interrupted mirror publication", async () => {
         expect(second).toMatchObject(
           (await status()) === "pending"
             ? { reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE }
-            : { disposition: { type: "merged", judgmentId: id } },
+            : merged,
         );
       }
       return value;
@@ -614,13 +702,17 @@ test("merged reasons survive interrupted mirror publication", async () => {
       boundaries = step;
     }
     expect(step).toBeGreaterThanOrEqual(cut);
-    expect(first).toMatchObject({
-      disposition: { type: "merged", judgmentId: id },
+    expect(first).toMatchObject(merged);
+    expect(await read()).toEqual({
+      ...pending,
+      corpusMirrorStatus: "settled",
     });
-    expect(await read()).toEqual({ ...pending, corpusMirrorStatus: "settled" });
     expect(await decisionRows(fixture.sourceId)).toHaveLength(1);
   }
-}, 120_000);
+};
+
+// timeout: repeat the committed merge at every transaction boundary of recovery.
+test.each(recoveryCases)("merged mirror recovery %s", recoverMirror, 120_000);
 
 describe("reasons published apart from their ruling", () => {
   test("merge into a ruling already stored, and its citations become the ruling's", async () => {

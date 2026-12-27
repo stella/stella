@@ -219,6 +219,30 @@ const merged = async (
       })),
   );
 
+const resolvePlacement = async (
+  placement: SupplementPlacement,
+  judgmentId: SafeId<"caseLawDecision">,
+  row: Pick<
+    typeof caseLawDecisionSupplements.$inferSelect,
+    "decisionId" | "sourceHash" | "mergedSourceHash"
+  >,
+) => {
+  if (row.decisionId !== judgmentId) {
+    return null;
+  }
+  // A newer observation owns the rebuild, even if it already merged.
+  if (row.sourceHash !== placement.document.rawHash) {
+    return Result.ok({
+      status: PROCESS_DECISION_STATUS.RETRYABLE,
+      reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+    } as const);
+  }
+  if (row.mergedSourceHash !== row.sourceHash) {
+    return null;
+  }
+  return await merged(placement, judgmentId);
+};
+
 /**
  * Store one supplement and put it where it belongs: inside its judgment's
  * document when a stored ruling is its judgment, otherwise as a decision of
@@ -345,11 +369,9 @@ export const processSupplement = async (
     );
   }
 
-  if (
-    row.decisionId === judgment.id &&
-    row.mergedSourceHash === row.sourceHash
-  ) {
-    return await merged(placement, judgment.id);
+  const existing = await resolvePlacement(placement, judgment.id, row);
+  if (existing) {
+    return existing;
   }
 
   const rebuilt = await rebuildStoredJudgment({
@@ -439,16 +461,11 @@ export const processSupplement = async (
       disposition: { type: "removed", formerJudgmentId: judgment.id },
     });
   }
-  if (
-    after.decisionId === judgment.id &&
-    after.mergedSourceHash === after.sourceHash
-  ) {
-    // The judgment's write absorbed the row already, or reported that it
-    // could not; asking again settles which.
-    return await merged(placement, judgment.id);
-  }
-  return await keepSupplementStandalone(
-    placement,
-    SUPPLEMENT_STANDALONE_REASON.JUDGMENT_WITHOUT_DOCUMENT,
+  return (
+    (await resolvePlacement(placement, judgment.id, after)) ??
+    (await keepSupplementStandalone(
+      placement,
+      SUPPLEMENT_STANDALONE_REASON.JUDGMENT_WITHOUT_DOCUMENT,
+    ))
   );
 };

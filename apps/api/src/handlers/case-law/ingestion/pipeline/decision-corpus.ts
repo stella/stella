@@ -5,7 +5,8 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
-  caseLawRereadItems,
+  caseLawRereadItems as items,
+  caseLawRereadRuns as runs,
 } from "@/api/db/schema";
 import {
   loadPendingMirrorPayload,
@@ -129,8 +130,13 @@ const stagedReservationNotReleased = failureSink({
   expected: [],
 });
 
-const hasReread = (id: DecisionRowWrite["decisionId"]) =>
-  sql<boolean>`exists (select 1 from ${caseLawRereadItems} where ${caseLawRereadItems.decisionId} = ${id})`;
+// A newly sealed item has no prior snapshot. Probe the full run/decision index.
+const hasReread = ({
+  sourceId,
+  decisionId,
+}: Pick<DecisionRowWrite, "sourceId" | "decisionId">) =>
+  sql<boolean>`exists (select 1 from ${runs} join ${items} on ${items.runId} = ${runs.id}
+    where ${runs.sourceId} = ${sourceId} and ${items.decisionId} = ${decisionId})`;
 
 type PendingHolder = Pick<DecisionRowWrite, "decisionId" | "sourceId"> & {
   observationOrder: bigint;
@@ -197,7 +203,7 @@ export const enqueueCorpusMirror = async ({
     {
       const origin = write?.inputProvenance;
       const ownerPredicate = and(
-        resume ? sql`not ${hasReread(decisionId)}` : undefined,
+        resume ? sql`not ${hasReread({ sourceId, decisionId })}` : undefined,
         origin?.type === "stored" && origin.replacement
           ? ownsPendingReread({
               decisionId,
@@ -302,16 +308,13 @@ export const enqueueCorpusMirror = async ({
             );
             // A withdrawn row holds no payload until its owner's end
             // (`OwnWithdrawalEnd`); that end's own write settles it then.
-            if (
-              !winner ||
-              winner.redactedAt !== null ||
-              winner.textWithdrawnAt !== null
-            ) {
+            if (!winner || winner.redactedAt !== null) {
               return { type: "redacted-or-missing" };
             }
             if (
+              winner.textWithdrawnAt === null &&
               winner.corpusMirrorStatus ===
-              CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
+                CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
             ) {
               return { type: "retry" };
             }
@@ -388,10 +391,10 @@ export const finishMergedMirror = async (
         order: d.sourceObservationOrder,
         country: d.country,
         eligible: sql<boolean>`case when ${d.corpusMirrorStatus} = ${CASE_LAW_CORPUS_MIRROR_STATUS.PENDING}
-          then not ${hasReread(decisionId)} else false end`,
+          and ${d.textWithdrawnAt} is null then not ${hasReread({ sourceId, decisionId })} else false end`,
       })
       .from(d)
-      .where(and(eq(d.id, decisionId), isNull(d.textWithdrawnAt)));
+      .where(eq(d.id, decisionId));
     if (!row || !live.has(decisionId)) {
       return "removed" as const;
     }
