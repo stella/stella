@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { PencilIcon } from "@stll/ui/icons";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -60,6 +61,7 @@ export const TimeSuggestionRow = ({
 }: TimeSuggestionRowProps) => {
   const t = useTranslations("billing.suggestions");
   const tCommon = useTranslations("common");
+  const tDuration = useTranslations("billing.durationField");
   const format = useFormatter();
   const narrative = composeSuggestionNarrative(suggestion.evidence, {
     unnamedRecord: t("unnamedRecord"),
@@ -138,7 +140,12 @@ export const TimeSuggestionRow = ({
           <PencilIcon />
         </Button>
         <ReviewDecisionActions
-          acceptDisabledReason={acceptRefusal ?? undefined}
+          acceptDisabledReason={
+            acceptRefusal ??
+            (suggestion.durationMinutes > MAX_DAY_MINUTES
+              ? tDuration("tooLong")
+              : undefined)
+          }
           acceptLabel={tCommon("accept")}
           acceptName={timeEntryActionLabel(tCommon("accept"), narrative)}
           // The shortcuts the row answers, shown on hover and on focus.

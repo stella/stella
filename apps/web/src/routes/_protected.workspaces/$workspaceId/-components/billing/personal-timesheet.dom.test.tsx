@@ -164,7 +164,7 @@ describe("the billable flag on the matter's time", () => {
     const form = await openDialog(messages.common.logTime);
     expect(billable(form)).toBe("true");
     await act(async () => {
-      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      fireEvent.change(form.getByLabelText(messages.billing.duration), {
         target: { value: "45" },
       });
       fireEvent.change(form.getByLabelText(messages.common.description), {
@@ -187,7 +187,7 @@ describe("the billable flag on the matter's time", () => {
     const form = await openEditor("Review lease schedule");
     expect(billable(form)).toBe("false");
     await act(async () => {
-      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      fireEvent.change(form.getByLabelText(messages.billing.duration), {
         target: { value: "45" },
       });
     });
@@ -206,7 +206,7 @@ test("saving an entry deleted or moved to another matter says so once and keeps 
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -219,7 +219,7 @@ test("saving an entry deleted or moved to another matter says so once and keeps 
       "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
     );
     expect(toasts).toHaveBeenCalledTimes(1);
-    expect(form.getByLabelText(messages.billing.minutes)).toHaveProperty(
+    expect(form.getByLabelText(messages.billing.duration)).toHaveProperty(
       "value",
       "45",
     );
@@ -235,7 +235,7 @@ test("an entry changed under the form comes back with its new values and what wa
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -262,9 +262,9 @@ test("an entry changed under the form comes back with its new values and what wa
   }
   expect(entries.at(0)?.durationMinutes).toBe(30);
   const reopened = within(screen.getByRole("dialog"));
-  expect(reopened.getByLabelText(messages.billing.minutes)).toHaveProperty(
+  expect(reopened.getByLabelText(messages.billing.duration)).toHaveProperty(
     "value",
-    "45",
+    "0:45",
   );
 
   await save(reopened);
@@ -282,7 +282,7 @@ const saveOver = async (meanwhile: Partial<TimeEntry>) => {
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -297,7 +297,7 @@ const saveOver = async (meanwhile: Partial<TimeEntry>) => {
 };
 
 const minutesTyped = () =>
-  within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+  within(screen.getByRole("dialog")).getByLabelText(messages.billing.duration);
 
 const TAKE_TWO_HOURS = {
   name: messages.billing.quickEntry.useStored,
@@ -312,20 +312,20 @@ test("the value someone else stored can be taken over, and is said no more", asy
   });
 
   const form = within(screen.getByRole("dialog"));
-  expect(form.getByLabelText(messages.billing.hours)).toHaveProperty(
+  expect(form.getByLabelText(messages.billing.duration)).toHaveProperty(
     "value",
-    "2",
+    "2:00",
   );
   expect(screen.queryByRole("button", TAKE_TWO_HOURS) === null).toBe(true);
   // Typed over once more, it is said again.
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "3" },
     });
   });
   expect(screen.getByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "2" },
     });
   });
@@ -339,7 +339,7 @@ test("a field changed by both says what is stored before it is replaced", async 
   const { entries, writes } = await saveOver({ durationMinutes: 120 });
 
   expect(await screen.findByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
-  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(minutesTyped()).toHaveProperty("value", "0:45");
   expect(entries.at(0)?.durationMinutes).toBe(120);
 
   await save(within(screen.getByRole("dialog")));
@@ -358,7 +358,7 @@ test("an entry moved to another month keeps what was typed and is saved there", 
       }) === null,
     ).toBe(true),
   );
-  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(minutesTyped()).toHaveProperty("value", "0:45");
   await save(within(screen.getByRole("dialog")));
   await waitFor(() =>
     expect(entries.at(0)).toMatchObject({
@@ -390,7 +390,7 @@ test("a form cannot be closed while the entry is read again", async () => {
   );
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -410,13 +410,15 @@ test("a form cannot be closed while the entry is read again", async () => {
   await waitFor(() =>
     expect(
       within(screen.getByRole("dialog"))
-        .getByLabelText(messages.billing.minutes)
+        .getByLabelText(messages.billing.duration)
         .closest("[inert]") === null,
     ).toBe(true),
   );
   expect(
-    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes),
-  ).toHaveProperty("value", "45");
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    ),
+  ).toHaveProperty("value", "0:45");
 });
 
 test("an entry handed in under the form keeps what was typed, to copy", async () => {
