@@ -782,6 +782,84 @@ test("duration budgeting uses selected work only and never creates an empty shar
   });
 });
 
+// The slowest files of one selection, with the seconds main recorded for them.
+const RECORDED_SECONDS = {
+  "src/answer-again-refusals.test.ts": 79,
+  "src/answer-again.test.ts": 142,
+  "src/browse-web-conversation.test.ts": 115,
+  "src/desktop-wall.test.ts": 89,
+  "src/document-edit-tools.test.ts": 85,
+  "src/live-reload-parity-0.test.ts": 85,
+  "src/live-reload-parity-1.test.ts": 142,
+  "src/live-reload-parity-4.test.ts": 172,
+  "src/live-reload-parity-properties.test.ts": 280,
+  "src/new-chat-local-run.test.ts": 97,
+  "src/provider-request-cache.test.ts": 155,
+  "src/provider-request-schemas-0.test.ts": 199,
+  "src/provider-request-schemas-1.test.ts": 192,
+  "src/provider-request-schemas-2.test.ts": 125,
+  "src/provider-wire-transcripts.test.ts": 146,
+  "src/saved-state-compat-0.test.ts": 123,
+  "src/saved-state-compat-3.test.ts": 107,
+  "src/saved-state-compat-4.test.ts": 130,
+  "src/send-message-refused-settings.test.ts": 123,
+  "src/stored-parts-send-mode.test.ts": 132,
+};
+
+test("recorded seconds size the shards, and a selection without any is spread widest", () => {
+  withRepository((root, write) => {
+    for (const file of Object.keys(RECORDED_SECONDS)) {
+      write(`apps/api/${file}`, 'import "./handler";');
+    }
+    write(
+      "durations.json",
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries({
+            ...RECORDED_SECONDS,
+            "src/handler.test.ts": 1,
+          }).map(([file, seconds]) => [file, { seconds, source: "measured" }]),
+        ),
+      ),
+    );
+    const shards = (durations: string) =>
+      selectApiTestImpact({
+        root,
+        changed: ["apps/api/src/handler.ts"],
+        durationPath: durations && path.join(root, durations),
+      }).shards;
+    // 2719 seconds.
+    expect(shards("durations.json")).toBe(3);
+    for (const unmeasured of ["", "missing.json"]) {
+      expect(shards(unmeasured)).toBe(12);
+    }
+  });
+});
+
+test("a source of a generated module selects the tests that reach that module", () => {
+  withRepository((root, write) => {
+    // The generated file names no import of the package it is built from.
+    write(
+      "apps/api/src/mcp/generated/capability-catalog.ts",
+      "export const catalog = {};",
+    );
+    write(
+      "apps/api/src/catalog.ts",
+      'export { catalog } from "./mcp/generated/capability-catalog";',
+    );
+    write("apps/api/src/catalog.test.ts", 'import "./catalog";');
+    write("packages/example/src/schema.ts", "export const schema = 1;");
+    write("packages/example/src/schema.test.ts", 'import "./schema";');
+    const select = (changed: string) =>
+      selectApiTestImpact({ root, changed: [changed] });
+    expect(select("packages/example/src/schema.ts")).toMatchObject({
+      mode: "selected",
+      files: ["src/catalog.test.ts"],
+    });
+    expect(select("packages/example/src/schema.test.ts").mode).toBe("none");
+  });
+});
+
 test("computed template imports and require calls retain their test importers", () => {
   withRepository((root, write) => {
     write(
