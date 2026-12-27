@@ -29,6 +29,7 @@ import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-st
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisions,
   caseLawIngestionFailureEvidence,
   caseLawReplayAuditEvents,
@@ -4660,6 +4661,7 @@ if (!databaseUrl || !enabled) {
       const end = toSafeId<"caseLawDecision">(
         "ffffffff-ffff-4fff-bfff-ffffffffffff",
       );
+      const rollback = new TypeError("restore synthetic plan statistics");
       const rolledBack = await Result.tryPromise(
         async () =>
           await db.transaction(async (tx) => {
@@ -4669,12 +4671,13 @@ if (!databaseUrl || !enabled) {
               sql.raw(`CREATE ROLE ${ownerRole} NOLOGIN NOSUPERUSER NOBYPASSRLS;
               GRANT ${ownerRole} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
               GRANT SELECT ON public.case_law_sources, public.case_law_decisions, public.case_law_replay_batches, public.case_law_replay_blocked TO ${ownerRole};
-              GRANT SELECT ON public.case_law_ingestion_failure_evidence TO ${ownerRole};
+              GRANT SELECT ON public.case_law_ingestion_failure_evidence, public.case_law_decision_aliases TO ${ownerRole};
               CREATE SCHEMA ${fixtureSchema} AUTHORIZATION ${ownerRole};
               SET LOCAL ROLE ${ownerRole};
               SET LOCAL search_path TO ${fixtureSchema}, public;
               CREATE TABLE case_law_sources (LIKE public.case_law_sources INCLUDING ALL);
               CREATE TABLE case_law_decisions (LIKE public.case_law_decisions INCLUDING ALL);
+              CREATE TABLE case_law_decision_aliases (LIKE public.case_law_decision_aliases INCLUDING ALL);
               CREATE TABLE case_law_replay_batches (LIKE public.case_law_replay_batches INCLUDING ALL);
               CREATE TABLE case_law_replay_blocked (LIKE public.case_law_replay_blocked INCLUDING ALL);
               CREATE TABLE case_law_ingestion_failure_evidence (LIKE public.case_law_ingestion_failure_evidence INCLUDING ALL);
@@ -4710,6 +4713,19 @@ if (!databaseUrl || !enabled) {
               sql`CREATE INDEX IF NOT EXISTS case_law_decisions_replay_walk_idx ON case_law_decisions (source_id, id, parser_version) WHERE redacted_at IS NULL AND source_raw_s3_key IS NOT NULL`,
             );
             await tx.execute(sql`ANALYZE case_law_decisions`);
+            await tx.execute(sql`INSERT INTO case_law_decision_aliases
+              (retired_decision_id, canonical_decision_id, pair_kind)
+              SELECT id, ${fixtureIds.at(0) ?? panic("Missing replay fixture")}, ${CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin} FROM case_law_decisions
+              WHERE case_number LIKE 'plan-%'`);
+            await tx.execute(sql`ANALYZE case_law_decision_aliases`);
+            await scaleTableToProfile(tx, "case_law_decision_aliases", {
+              tables: {
+                case_law_decision_aliases:
+                  SYNTHETIC_SCALE_PROFILE.tables.case_law_decisions,
+              },
+              attributes: [],
+              scaleRelationPages: true,
+            });
             await tx.execute(sql`ANALYZE case_law_replay_blocked`);
             await scaleTableToProfile(tx, "case_law_replay_blocked", {
               tables: {
@@ -4779,7 +4795,15 @@ if (!databaseUrl || !enabled) {
                     sql`EXPLAIN (FORMAT JSON) ${query.getSQL()}`,
                   ),
                 );
-                const decisions = scanOccurrences(root).filter(
+                const scans = scanOccurrences(root);
+                const aliases = scans.filter(
+                  ({ relation }) => relation === "case_law_decision_aliases",
+                );
+                expect(aliases.length).toBeGreaterThan(0);
+                for (const alias of aliases) {
+                  expect(alias.index).toBe("case_law_decision_aliases_pkey");
+                }
+                const decisions = scans.filter(
                   ({ relation }) => relation === "case_law_decisions",
                 );
                 expect(decisions.length).toBeGreaterThan(0);
@@ -4799,7 +4823,7 @@ if (!databaseUrl || !enabled) {
                     ),
                   ]),
                 );
-                const blocked = scanOccurrences(root).filter(
+                const blocked = scans.filter(
                   ({ relation }) => relation === "case_law_replay_blocked",
                 );
                 expect(blocked.length).toBeGreaterThan(0);
@@ -4814,15 +4838,15 @@ if (!databaseUrl || !enabled) {
                 expect(cost).toBeLessThan(10_000);
               }
             }
-            throw new TypeError("restore synthetic plan statistics");
+            throw rollback;
           }),
       );
       expect(Result.isError(rolledBack)).toBe(true);
       if (Result.isError(rolledBack)) {
         const cause = rejectionCause(rolledBack.error);
-        expect(
-          cause instanceof Error ? cause.message : JSON.stringify(cause),
-        ).toContain("restore synthetic plan statistics");
+        if (cause !== rollback) {
+          throw cause;
+        }
       }
     });
   });

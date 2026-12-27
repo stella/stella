@@ -143,17 +143,32 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
       })
     ).unwrap();
     expect(before.marker(null, inline)).toBeNull();
+    const summary = async () =>
+      (await readMatterLinkDecisions(reader, [active])).at(0);
+    expect(await summary()).toMatchObject({
+      decisionId: active,
+      headnote: "Delivery terms",
+      keywords: ["delivery"],
+    });
     await db.insert(caseLawDecisionAliases).values({
       canonicalDecisionId: inline,
       retiredDecisionId: active,
       pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
     });
-    const summary = async () =>
-      (await readMatterLinkDecisions(reader, [active])).at(0);
-    expect(await summary()).toMatchObject({
-      headnote: "Delivery terms",
-      keywords: ["delivery"],
-    });
+    const hiddenSummary = {
+      decisionId: active,
+      headnote: null,
+      keywords: null,
+    };
+    expect(await summary()).toMatchObject(hiddenSummary);
+    const retired = (
+      await readWithdrawnCopies({
+        values: null,
+        decisionIds: [active],
+        caseLawDb: reader,
+      })
+    ).unwrap();
+    expect(retired.marker(null, active)).toBeNull();
     await db
       .update(caseLawDecisions)
       .set({ textWithdrawnAt: new Date("2026-03-16") })
@@ -166,11 +181,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
       })
     ).unwrap();
     expect(saved.marker(null, active)).not.toBeNull();
-    expect(await summary()).toMatchObject({
-      decisionId: active,
-      headnote: null,
-      keywords: null,
-    });
+    expect(await summary()).toMatchObject(hiddenSummary);
     await db
       .update(caseLawDecisions)
       .set({ textWithdrawnAt: null })
