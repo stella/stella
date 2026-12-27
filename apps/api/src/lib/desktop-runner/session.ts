@@ -27,6 +27,10 @@ import type {
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopKeyLiveness } from "@/api/lib/business-registries/desktop/liveness";
+import {
+  type AskedHashes,
+  askedHashesOf,
+} from "@/api/lib/desktop-runner/asked-calls";
 import { isFoldableChunk } from "@/api/lib/desktop-runner/chunk";
 import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import {
@@ -866,10 +870,15 @@ const closeForTransition = (state: SessionState, transition: RunTransition) => {
 };
 
 /** Store a run message and acknowledge it, or close on what it violates. */
-const storeMasked = async (state: SessionState, message: MaskedRunMessage) => {
+const storeMasked = async (
+  state: SessionState,
+  message: MaskedRunMessage,
+  askedHashes: AskedHashes | null = null,
+) => {
   const stored = await persistRunMessage(state.context.db, {
     binding: state.binding,
     message,
+    askedHashes,
     now: state.context.now(),
     leaseMs: state.context.timing.leaseMs,
     limits: state.context.limits,
@@ -936,7 +945,11 @@ const storeSequenced = async (
   }
   // Storing the earlier message may have closed the socket.
   if (current !== null && state.phase.type !== "closed") {
-    await storeMasked(state, current);
+    await storeMasked(
+      state,
+      current,
+      await askedHashesOf(state.binding.organizationId, message),
+    );
   }
 };
 
