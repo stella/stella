@@ -15,7 +15,7 @@ const requestHostname = createIsomorphicFn()
   .server((): string | null => getRequestHost().split(":")[0] ?? null)
   .client((): string | null => window.location.hostname);
 
-export const betaFeaturesHostDefaultEnabled = (): boolean =>
+const betaFeaturesHostDefaultEnabled = (): boolean =>
   import.meta.env.DEV || BETA_FEATURES_HOSTS.includes(requestHostname() ?? "");
 
 export const betaFeaturesAvailable = (): boolean =>

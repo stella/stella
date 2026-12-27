@@ -327,8 +327,6 @@ export const TAGGED_FAILURE_REASON = {
   FileScanFailedError: "tagged_failure",
   FileScanRejectedError: "tagged_failure",
   FindokResponseError: "tagged_failure",
-  FlowRunCompletionNoticeError: "tagged_failure",
-  FlowRunStartError: "tagged_failure",
   FlowStepError: "tagged_failure",
   FolioCollabSnapshotStoreError: "tagged_failure",
   FolioRoomSnapshotError: "tagged_failure",
@@ -807,6 +805,7 @@ export const TAGGED_FAILURE_REASON = {
   ActProvisionsReadError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  XlsxReadError: "tagged_failure",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
   ErasedCopyAddressUnknownError: "tagged_failure",
@@ -816,7 +815,6 @@ export const TAGGED_FAILURE_REASON = {
   OwedWorkAbandonedError: "tagged_failure",
   OwedWorkUnreadableError: "tagged_failure",
   TokenRevocationError: "upstream_unavailable",
-  UploadFlowsStartError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

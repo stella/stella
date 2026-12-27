@@ -15,7 +15,7 @@ covered by one, or through `read_capability` or
 A capability id is its handler path under `apps/api/src/handlers/`, joined
 with `.`: `<domain>[.<resource>…].<action>`. The action is one word:
 a canonical verb (`list`, `get`, `create`, `update`, `delete`)
-or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `publish`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
+or a domain verb (`add`, `approve`, `archive`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `publish`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
 A compound action is a nested resource: `clauses.categories.create`, not
 `clauses.categories-create`.
 
@@ -263,21 +263,6 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `fields.column-flag.update` | write | stella:matters_write | — | generic invoke → `stella capability fields column-flag-update` | `PATCH /v1/fields/:workspaceId/metadata-batch` |
 | `fields.kanban-placement.update` | write | stella:documents_write | — | generic invoke → `stella capability fields kanban-placement-update` | `PATCH /v1/fields/:workspaceId/kanban-placement` |
 | `fields.upsert` | write | stella:documents_write | — | curated tool `set_field_value` | `POST /v1/fields/:workspaceId` |
-
-## flows
-
-| Capability | Access | Scope | Feature | Reachable via | Route |
-| --- | --- | --- | --- | --- | --- |
-| `flows.create` | write | stella:matters_write | — | generic invoke → `stella capability flows create` | `POST /v1/flows` |
-| `flows.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability flows delete` | `DELETE /v1/flows/:flowId` |
-| `flows.get` | read | stella:read | — | generic invoke → `stella capability flows get` | `GET /v1/flows/:flowId` |
-| `flows.list` | read | stella:read | — | generic invoke → `stella capability flows list` | `GET /v1/flows` |
-| `flows.runs.cancel` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-cancel` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel` |
-| `flows.runs.get` | read | stella:read | — | generic invoke → `stella capability flows runs-get` | `GET /v1/workspaces/:workspaceId/flows/runs/:runId` |
-| `flows.runs.list` | read | stella:read | — | generic invoke → `stella capability flows runs-list` | `GET /v1/workspaces/:workspaceId/flows/runs` |
-| `flows.runs.review` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-review` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/review` |
-| `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` | `POST /v1/workspaces/:workspaceId/flows/runs` |
-| `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` | `PUT /v1/flows/:flowId` |
 
 ## inbox
 
@@ -955,13 +940,13 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 64 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 31 |
+| document_processing | 35 |
 | health_infra | 2 |
-| hosted_billing | 7 |
+| hosted_billing | 9 |
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 6 |
-| native_tool_ui | 27 |
+| native_tool_ui | 28 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 15 |

@@ -125,6 +125,7 @@ import type {
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
+  interruptAnswerSchemaOf,
 } from "@/api/handlers/chat/chat-schema";
 import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
@@ -152,6 +153,7 @@ import {
 import {
   CUT_SHORT_OUTCOME,
   findHandedOutInteraction,
+  isFailedCall,
   isStoppedOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
@@ -236,10 +238,12 @@ import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bou
 import {
   boundaryRestorationOf,
   deanonymizeUnknownStringsFromBoundary,
+  declaredPlacesOf,
+  declaredSchemasOf,
   prepareMcpToolSourceForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
-  prepareUnknownForThirdParty,
+  prepareValuesForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
@@ -295,6 +299,7 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
+  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -399,7 +404,9 @@ import {
   safeTokenUsageFromTerminalChunk,
   tokenUsageFromTerminalChunk,
 } from "@/api/lib/tanstack-ai-usage";
+import { recordDesktopUsage } from "@/api/lib/usage/desktop-usage";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { projectVisualPreviewStream } from "@/api/lib/visual-preview-stream";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -593,10 +600,15 @@ export class ChatTurnFailureResponse extends Response {
 
 export const prepareResumeForThirdParty = async ({
   boundary,
+  messages,
   resume,
+  tools,
 }: {
   boundary: ChatThirdPartyBoundary;
+  /** The history that holds the calls `resume` answers. */
+  messages: readonly ChatMessage[];
   resume: RunAgentResumeItem[] | undefined;
+  tools: ChatToolMap;
 }): Promise<
   Result<RunAgentResumeItem[] | undefined, AnonymizationRefusalError>
 > => {
@@ -604,29 +616,30 @@ export const prepareResumeForThirdParty = async ({
     return Result.ok(resume);
   }
 
-  const resumePayloads: unknown[] = resume.map((item) => {
-    const payload: unknown = item.payload;
-    return payload;
-  });
-  const payloads = await prepareUnknownForThirdParty({
+  const calls = messages.flatMap(({ parts }) => answerableToolCalls(parts));
+  const payloads = await prepareValuesForThirdParty({
     boundary,
-    value: resumePayloads,
-  });
-  if (Result.isError(payloads)) {
-    return Result.err(payloads.error);
-  }
-  const preparedPayloads: unknown = payloads.value;
-  if (!Array.isArray(preparedPayloads)) {
-    return panic("Resume payload preparation changed the batch shape");
-  }
-  return Result.ok(
-    resume.map((item, index) => {
-      if (item.payload === undefined) {
-        return item;
-      }
-      const payload: unknown = preparedPayloads.at(index);
-      return { ...item, payload };
+    values: resume.map((item) => {
+      const value: unknown = item.payload;
+      return {
+        places: declaredPlacesOf(
+          interruptAnswerSchemaOf({
+            calls,
+            item,
+            outputSchemaOf: (name) =>
+              declaredSchemasOf(tools[name]).outputSchema,
+          }),
+        ),
+        value,
+      };
     }),
+  });
+  return payloads.map((prepared) =>
+    resume.map((item, index) =>
+      item.payload === undefined
+        ? item
+        : { ...item, payload: prepared.at(index) },
+    ),
   );
 };
 
@@ -1099,6 +1112,7 @@ export const streamChat = async ({
     boundary: thirdPartyBoundary,
     continuedMessageId: owningAssistantMessageId,
     messages,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     withheldMatterIds,
   });
   if (Result.isError(turnHistory)) {
@@ -1110,7 +1124,9 @@ export const streamChat = async ({
   const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
+    messages,
     resume,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
   });
   if (Result.isError(preparedResumeResult)) {
     return {
@@ -2237,7 +2253,7 @@ const createChatAttemptAnalytics = ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature,
     modelTask,
@@ -2345,6 +2361,7 @@ const prepareBrowseTurn = async ({
   }
   const history = await prepareSuspendedBrowseRuns({
     boundary,
+    browserTool,
     messages,
     workspaceIds,
   });
@@ -2432,6 +2449,14 @@ const runConsultChatAttempt = async function* ({
     consultPlan.synthesizer.kind === "local";
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
         owner: { organizationId, userId },
         ...(participants.attachments === undefined
           ? {}
@@ -2464,7 +2489,7 @@ const runConsultChatAttempt = async function* ({
             userId,
             workspaceId,
             sessionId: threadId,
-            traceId: runId,
+            traceId: Bun.randomUUIDv7(),
           }),
     localDeps,
     baseSystemChars: surfaces.system.length,
@@ -2580,6 +2605,10 @@ const runChatAttempts = ({
  * @yields The run's chunks, a refusal of the computer's included.
  */
 const runComputerAttempt = async function* ({
+  organizationId,
+  safeDb,
+  userId,
+  workspaceId,
   abortController,
   chatTurnId,
   handOverSignal,
@@ -2591,6 +2620,26 @@ const runComputerAttempt = async function* ({
   surfaces,
 }: RunSourceAttemptsProps<"computer">): AsyncIterable<PublicStreamChunk> {
   for await (const chunk of source.run.stream({
+    onAnswer: (runnerRunId, terminal) => {
+      const reported = terminal && localRunModelFromChunk(terminal);
+      const model = source.run.requestedModel ?? reported?.requested;
+      recordDesktopUsage({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
+        modelTask: "chat",
+        model: model ?? "",
+        runId: runnerRunId,
+        traceId: runnerRunId,
+        usage: terminal && tokenUsageFromTerminalChunk(terminal),
+        ...(reported ? { answeredModelId: reported.ran } : {}),
+      });
+    },
     chatRunId: runId,
     chatTurnId,
     messages: convertMessagesToModelMessages([...surfaces.messages]),
@@ -3543,7 +3592,9 @@ const restoreInterruptedToolCallInputs = (
         return part;
       }
       const argumentsText = rawArgumentsByToolCallId.get(part.id);
-      if (argumentsText === undefined) {
+      // The output limit fails a call cut off inside its arguments while the
+      // run goes on; that call was closed before the stop.
+      if (argumentsText === undefined || isFailedCall(part)) {
         return part;
       }
       const metadata = "metadata" in part ? part.metadata : undefined;

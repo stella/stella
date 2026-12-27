@@ -685,35 +685,6 @@
           }
         },
         "title": "In einer Tabelle prüfen"
-      },
-      "workflows": {
-        "description": "Verketten Sie Schritte zu einem wiederholbaren Arbeitsablauf",
-        "steps": {
-          "create": {
-            "body": "Mit „Erstellen“ öffnen Sie einen noch nicht gespeicherten Arbeitsablaufentwurf. In den nächsten Schritten legen Sie fest, wann er startet, was er ausführt und an welcher Stelle eine Person über die Fortsetzung entscheiden muss.",
-            "title": "Arbeitsablaufentwurf anlegen"
-          },
-          "overview": {
-            "body": "Ein Arbeitsablauf verbindet einen Auslöser mit einer Abfolge von Aktionen, damit ein Routineprozess jedes Mal gleich abläuft. Er kann Arbeit automatisch vorbereiten und Entscheidungen bei Bedarf weiterhin einer prüfenden Person überlassen.",
-            "title": "Wiederholbaren Prozess automatisieren",
-            "when": "Automatisieren Sie Aufgaben mit einem stabilen Auslöser, wiederholbaren Schritten und klarer Verantwortung für Ausnahmen. Lassen Sie wechselnde oder stark ermessensabhängige Aufgaben manuell, bis der Prozess selbst gefestigt ist."
-          },
-          "reviewGate": {
-            "body": "Ein Prüfpunkt hält die Ausführung an, bis eine Person sie genehmigt oder ablehnt. Setzen Sie ihn vor die erste Aktion, die nicht allein aufgrund eines automatisierten Ergebnisses erfolgen darf.",
-            "title": "Entscheidung bei einer prüfenden Person belassen",
-            "when": "Verwenden Sie einen Prüfpunkt vor dem Versenden, Ablegen, Eskalieren oder einer anderen verbindlichen Übernahme eines folgenreichen Ergebnisses. Überspringen Sie ihn nur, wenn der nächste Schritt sicher rückgängig zu machen ist und kein menschliches Urteilsvermögen erfordert."
-          },
-          "steps": {
-            "body": "Die Schritte werden in dieser Reihenfolge ausgeführt und geben ihre Arbeit weiter. Jeder Schritt sollte für eine klar abgegrenzte Aktion zuständig sein, damit Fehler nachvollziehbar bleiben und sich die Abfolge leicht ändern lässt.",
-            "title": "Abfolge aufbauen"
-          },
-          "trigger": {
-            "body": "Der Auslöser bestimmt, wann eine Ausführung beginnt: manuell, nach Zeitplan oder beim Hochladen passender Dateien. Grenzen Sie die Bedingungen für Akte und Dateien so ein, dass sachfremde Vorgänge den Arbeitsablauf niemals starten.",
-            "title": "Auslöser für den Arbeitsablauf auswählen",
-            "when": "Verwenden Sie den manuellen Start, solange der Prozess neu ist, einen Zeitplan für zeitgesteuerte Routinen und den Datei-Upload nur dann, wenn ein eingehendes Dokument ein verlässliches Startsignal darstellt."
-          }
-        },
-        "title": "Arbeitsablauf automatisieren"
       }
     },
     "unavailable": "Diese Anleitung ist derzeit nicht verfügbar",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Skills, Integrationen und stets verfügbare Tools, die die KI im Chat nutzen kann",
         "title": "Tools"
-      },
-      "workflows": {
-        "description": "Automatisieren Sie die Dokumentenarbeit mit wiederverwendbaren, mehrstufigen Workflows."
       }
     },
     "skills": {

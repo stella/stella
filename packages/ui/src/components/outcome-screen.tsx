@@ -36,7 +36,7 @@ type OutcomeScreenProps = Omit<OutcomeScreenViewProps, "headingRef"> & {
 };
 
 /** Closes the tab once shown, and reports when the browser kept it open. */
-const useCloseTab = (closeTab: OutcomeCloseTab | undefined) => {
+export const useCloseTab = (closeTab: OutcomeCloseTab | undefined) => {
   // Read through a ref so a parent re-render cannot close the tab twice.
   const latest = useLatest(closeTab);
   const wantsClose = closeTab !== undefined;

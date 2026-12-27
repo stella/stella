@@ -685,35 +685,6 @@
           }
         },
         "title": "Revize v tabulce"
-      },
-      "workflows": {
-        "description": "Zřetězte kroky do opakovatelného pracovního postupu",
-        "steps": {
-          "create": {
-            "body": "Tlačítko Vytvořit otevře neuložený koncept pracovního postupu. V dalších krocích určíte, kdy se spustí, co provede a kde musí člověk rozhodnout, zda bude pokračovat.",
-            "title": "Založit koncept pracovního postupu"
-          },
-          "overview": {
-            "body": "Pracovní postup propojuje spouštěč s posloupností akcí, takže rutinní proces proběhne pokaždé stejně. Práci může připravit automaticky, ale v případě potřeby ponechá rozhodnutí na recenzentovi.",
-            "title": "Automatizovat opakovatelný proces",
-            "when": "Automatizujte práci, která má stabilní spouštěč, opakovatelné kroky a jasného vlastníka výjimek. Proměnlivou práci nebo práci založenou převážně na úsudku ponechte ruční, dokud se samotný proces neustálí."
-          },
-          "reviewGate": {
-            "body": "Kontrolní bod pozastaví běh, dokud jej člověk neschválí nebo nezamítne. Umístěte jej před první akci, která se nemá provést pouze na základě automatického výsledku.",
-            "title": "Ponechat rozhodnutí na recenzentovi",
-            "when": "Kontrolní bod použijte před odesláním, založením do spisu, eskalací nebo jiným potvrzením závažného výsledku. Vynechte jej pouze tehdy, když je další krok bezpečně vratný a nevyžaduje lidský úsudek."
-          },
-          "steps": {
-            "body": "Kroky se provádějí v tomto pořadí a předávají svou práci dál. Každý krok by měl odpovídat za jednu jasnou akci, aby byla selhání srozumitelná a posloupnost se dala snadno měnit.",
-            "title": "Sestavit posloupnost"
-          },
-          "trigger": {
-            "body": "Spouštěč určuje, kdy běh začne: ručně, podle plánu nebo po nahrání odpovídajících souborů. Podmínky spisu a souborů nastavte dostatečně úzce, aby nesouvisející práce pracovní postup nikdy nespustila.",
-            "title": "Zvolit, co pracovní postup spustí",
-            "when": "Dokud je proces nový, používejte ruční spuštění; pro časově řízené rutiny použijte plán a nahrání souboru jen tehdy, když je příchod dokumentu spolehlivým signálem k zahájení."
-          }
-        },
-        "title": "Automatizovat pracovní postup"
       }
     },
     "unavailable": "Tento průvodce nyní není k dispozici",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Dovednosti, integrace a vždy dostupné nástroje, které AI může použít v chatu",
         "title": "Nástroje"
-      },
-      "workflows": {
-        "description": "Automatizujte práci s dokumenty pomocí opakovaně použitelných vícekrokových pracovních postupů."
       }
     },
     "skills": {

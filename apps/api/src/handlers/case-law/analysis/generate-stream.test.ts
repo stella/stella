@@ -9,6 +9,7 @@ import { createMemoryAnalysisStore } from "@/api/lib/case-law/analysis-store";
 import { ModelOutputInvalidError } from "@/api/lib/errors/provider-call-error";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { TanStackStructuredOutputEvent } from "@/api/lib/tanstack-ai-generate";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { AnalysisOutput } from "./analysis-output";
 import { runGeneration } from "./generate";
@@ -54,8 +55,9 @@ const complete = (): TanStackStructuredOutputEvent<AnalysisOutput> => ({
   raw: "",
 });
 
-const setup = async () => {
+const setup = async (canSave = async () => true) => {
   const store = createMemoryAnalysisStore(
+    canSave,
     () => new Date("2026-10-18T12:00:00.000Z"),
   );
   const sentinel = await store.claim({
@@ -80,6 +82,7 @@ const run = async (
   overrides: Overrides,
 ) =>
   await runGeneration({
+    safeDb: createScopedDbMock({}).safeDb,
     admission: admitFixtureModelDispatch({
       userId: null,
       organizationId,
@@ -123,6 +126,20 @@ const recordingStore = (
 });
 
 describe("streamed case-law analysis generation", () => {
+  test("a shared decision hidden during generation accepts no memory update", async () => {
+    let visible = true;
+    const { sentinel, store } = await setup(async () => visible);
+    await run(store, sentinel, {
+      nowMs: () => 0,
+      async *streamAnalysis() {
+        visible = false;
+        yield partial([first, draft]);
+        yield complete();
+      },
+    });
+    expect(store.peek(decisionId)).toEqual(sentinel);
+  });
+
   test("publishes valid sections in order while skipping an invalid heading", async () => {
     const { sentinel, store } = await setup();
     const writes: string[][] = [];

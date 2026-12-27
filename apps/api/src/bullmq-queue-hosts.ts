@@ -19,7 +19,6 @@ export const BULLMQ_QUEUE_HOSTS = {
   "document-translation-runs": "api",
   "entity-deletion-cleanup": "api",
   "file-derivatives": "file-derivative-worker",
-  "flow-run": "api",
   "legal-list-generation-runs": "api",
   "legal-list-verification-runs": "api",
   "notification-emails": "api",
@@ -41,3 +40,11 @@ export type BullMqWorkerHost =
   "api" | "document-processing-worker" | "file-derivative-worker";
 
 export type BullMqQueueName = keyof typeof BULLMQ_QUEUE_HOSTS;
+
+/**
+ * Queues an earlier build ran and no worker drains any more. Each API start
+ * deletes what they still hold, so the API keeps its grant on their keys; a
+ * replica of the earlier build beside it needs the grant as well. An entry
+ * can go once no running or rollback build has the queue.
+ */
+export const RETIRED_BULLMQ_QUEUES = ["flow-run"] as const;

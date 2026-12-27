@@ -60,6 +60,7 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import {
   readChatThreadPeopleOnTx,
   readChatThreadReadersOnTx,
@@ -444,6 +445,18 @@ export const discardChatLimitResume = async (
 export const endChatThreadCoworkAsSystem = async <T>(
   run: (tx: Transaction) => Promise<T>,
 ) => await withAggregateTransaction(rootDb, run);
+
+/** A reader's own write in a chat whose row they may not lock themselves. */
+export const runReaderWriteOnLockedThread = async <T>(
+  options: Omit<
+    Parameters<typeof runReaderWriteOnLockedThreadOnTx<T>>[0],
+    "tx"
+  >,
+): Promise<T> =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await runReaderWriteOnLockedThreadOnTx({ ...options, tx }),
+  );
 
 /**
  * The handed-over chat turns another task may adopt, across organizations,
@@ -1191,12 +1204,9 @@ export const createOrganizationForAccount = async (
   });
 };
 
-export const provisionOrgSsoMemberByProviderRecord = async (params: {
-  ssoProviderRecordId: string;
-  userId: SafeId<"user">;
-  email: string;
-  name?: string | null;
-}) => await provisionSsoMemberByProviderRecord(rootDb, params);
+export const provisionOrgSsoMemberByProviderRecord = async (
+  params: Parameters<typeof provisionSsoMemberByProviderRecord>[1],
+) => await provisionSsoMemberByProviderRecord(rootDb, params);
 
 /**
  * Metadata-only security email dispatch log. Stored outside row security

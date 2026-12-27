@@ -499,18 +499,6 @@
       }
     },
     {
-      "id": "GET /v1/flows",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/flows/:flowId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/invoices/:workspaceId",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1387,18 +1375,6 @@
       }
     },
     {
-      "id": "GET /v1/workspaces/:workspaceId/flows/runs",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/workspaces/:workspaceId/flows/runs/:runId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/workspaces/:workspaceId/infosoud/courts",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1824,12 +1800,6 @@
     },
     {
       "id": "DELETE /v1/firm-billing-codes",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "DELETE /v1/flows/:flowId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3629,12 +3599,6 @@
       }
     },
     {
-      "id": "POST /v1/flows",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/folio-collab-rooms/authorize",
       "reason": {
         "type": "awaits-write-harness"
@@ -5002,24 +4966,6 @@
       }
     },
     {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/review",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/workspaces/:workspaceId/infosoud/import-agenda",
       "reason": {
         "type": "awaits-write-harness"
@@ -5227,12 +5173,6 @@
     },
     {
       "id": "PUT /v1/firm-billing-codes",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "PUT /v1/flows/:flowId",
       "reason": {
         "type": "awaits-write-harness"
       }

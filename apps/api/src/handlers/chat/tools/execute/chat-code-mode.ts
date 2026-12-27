@@ -1,4 +1,7 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type {
+  StandardJSONSchemaV1,
+  StandardSchemaV1,
+} from "@standard-schema/spec";
 import {
   renderLazyCatalogEntry,
   type SchemaInput,
@@ -81,6 +84,7 @@ import {
   recordSubagentRegistryRead,
   type SubagentReadSink,
 } from "@/api/handlers/chat/tools/subagent-read-attribution";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { renderProjectionShape } from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -88,7 +92,7 @@ import type { ChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import type { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
   hasToolSchemaInputs,
-  isStandardSchemaInput,
+  isProjectableJsonSchemaInput,
   type WithToolSchemaInputs,
 } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
@@ -378,7 +382,10 @@ const withStepLedger = ({
   const execute =
     tool.execute ?? panic("code mode's execute_typescript has no execute");
   const outputSchema = tool.outputSchema;
-  if (outputSchema === undefined || !isStandardSchemaInput(outputSchema)) {
+  if (
+    outputSchema === undefined ||
+    !isProjectableJsonSchemaInput(outputSchema)
+  ) {
     return panic("code mode's execute_typescript has no result validator");
   }
   return {
@@ -414,10 +421,51 @@ const validateNow = (
     : parsed;
 };
 
+const stepLedgerSchema = toTanStackToolSchema(chatStepLedgerSchema);
+
+type ResultSchema = StandardJSONSchemaV1 & StandardSchemaV1;
+
+/** `schema`'s JSON Schema in one direction, each called by its own name. */
+const jsonSchemaIn = (
+  schema: StandardJSONSchemaV1,
+  direction: "input" | "output",
+): StandardJSONSchemaV1.Converter["input"] => {
+  const { jsonSchema } = schema["~standard"];
+  return (options) =>
+    direction === "input"
+      ? jsonSchema.input(options)
+      : jsonSchema.output(options);
+};
+
+/** `base`'s JSON Schema in one direction, naming the ledger as its field. */
+const withStepLedgerProperty =
+  (
+    base: ResultSchema,
+    direction: "input" | "output",
+  ): StandardJSONSchemaV1.Converter["input"] =>
+  (options) => {
+    const schema = jsonSchemaIn(base, direction)(options);
+    const properties = schema["properties"];
+    return {
+      ...schema,
+      properties: {
+        ...(isRecord(properties) ? properties : {}),
+        [CHAT_STEP_LEDGER_KEY]: jsonSchemaIn(
+          stepLedgerSchema,
+          direction,
+        )(options),
+      },
+    };
+  };
+
 /** `base`, accepting a valid step ledger beside the fields it reads. */
-const withStepLedgerResult = (base: StandardSchemaV1): StandardSchemaV1 => ({
+const withStepLedgerResult = (base: ResultSchema): ResultSchema => ({
   "~standard": {
     ...base["~standard"],
+    jsonSchema: {
+      input: withStepLedgerProperty(base, "input"),
+      output: withStepLedgerProperty(base, "output"),
+    },
     validate: (value): StandardSchemaV1.Result<unknown> => {
       if (!isRecord(value) || !Object.hasOwn(value, CHAT_STEP_LEDGER_KEY)) {
         return validateNow(base, value);

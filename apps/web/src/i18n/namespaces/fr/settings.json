@@ -67,7 +67,7 @@
     "changeInSettings": "Connectez-vous à stella pour modifier vos paramètres d’e-mail.",
     "confirmAction": "Désactiver ces e-mails",
     "confirmAllAction": "Désactiver tous les e-mails",
-    "confirmBody": "Désactivez les e-mails pour ce type de notification, ou tous les e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
+    "confirmBody": "Les e-mails pour ce type de notification s’arrêteront. Vous pourrez les réactiver dans vos paramètres.",
     "confirmTitle": "Ne plus recevoir ces e-mails ?",
     "doneAllBody": "Vous ne recevrez plus d’e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
     "doneKindBody": "Vous ne recevrez plus d’e-mails pour : {kind}. Vous pourrez les réactiver dans vos paramètres stella.",
@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
-      "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
-      "flowRunCompleted": "Le flux de travail <bdi>{flowName}</bdi> est terminé",
-      "flowRunFailed": "Le flux de travail <bdi>{flowName}</bdi> a échoué",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Quand un workflow attend votre approbation.",
-          "title": "Approbations"
-        },
-        "flowRunCompleted": {
-          "description": "Quand un workflow que vous avez lancé se termine.",
-          "title": "Workflows terminés"
-        },
-        "flowRunFailed": {
-          "description": "Quand un workflow que vous avez lancé échoue.",
-          "title": "Workflows échoués"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",
@@ -487,7 +472,7 @@
       "confirmDelete": "Confirmer la suppression du compte",
       "dangerZone": "Zone de danger",
       "deleteAccount": "Supprimer le compte",
-      "deleteAccountConfirmDescription": "Êtes-vous sûr de vouloir supprimer votre compte ? Vous perdrez définitivement l'accès.",
+      "deleteAccountConfirmDescription": "Vous perdrez définitivement l’accès. Les modifications non enregistrées des documents seront aussi supprimées, sauf en cas de conservation légale. Téléchargez d’abord ce que vous souhaitez garder.",
       "deleteAccountConfirmationLabel": "Saisissez cette phrase pour continuer",
       "deleteAccountConfirmationPhrase": "La suppression est irréversible.",
       "deleteAccountOtpDescription": "Nous avons envoyé un code de vérification à 6 chiffres à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la suppression.",
@@ -731,8 +716,11 @@
     "organization": {
       "aiClientsAllMembers": "Tous les membres",
       "aiClientsAllMembersHint": "Les membres que vous autorisez dans la colonne Assistants IA du tableau ci-dessus gardent leurs connexions lorsque vous limitez l’accès.",
+      "aiClientsAllMembersMenuHint": "Choisissez « Peut connecter des assistants IA » dans le menu … du membre ci-dessus. Les membres sélectionnés conservent leurs connexions si vous limitez l’accès.",
       "aiClientsAllowedMembers": "Seulement les membres que vous autorisez",
       "aiClientsAllowedMembersHint": "Autorisez les membres dans la colonne Assistants IA du tableau ci-dessus. Les membres non autorisés perdent les assistants IA qu’ils ont connectés.",
+      "aiClientsAllowedMembersMenuHint": "Choisissez « Peut connecter des assistants IA » dans le menu … du membre ci-dessus. Si vous décochez cette option, les assistants de ce membre seront déconnectés.",
+      "aiClientsCanConnect": "Peut connecter des assistants IA",
       "aiClientsDisconnected": "{count, plural, one {# connexion d’assistant IA déconnectée.} other {# connexions d’assistants IA déconnectées.} many {# connexions d’assistants IA déconnectées.}}",
       "aiClientsLimitConfirm": "Limiter l’accès",
       "aiClientsLimitDescription": "{count, plural, =0 {Aucun membre ne perd de connexion d’assistant IA.} one {# membre non autorisé perd les assistants IA qu’il a connectés.} many {# membres non autorisés perdent les assistants IA qu’ils ont connectés.} other {# membres non autorisés perdent les assistants IA qu’ils ont connectés.}} Les nouveaux membres ne sont pas autorisés tant que vous ne les autorisez pas.",

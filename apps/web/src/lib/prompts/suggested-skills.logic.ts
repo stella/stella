@@ -12,10 +12,12 @@ import type { SuggestedSkill, SuggestedSkills } from "./use-suggested-skills";
  * instead of the landing waiting forever.
  */
 export const suggestedSkillsFrom = ({
+  availabilityPending,
   hasNextPage,
   skills,
   view,
 }: {
+  availabilityPending: boolean;
   hasNextPage: boolean;
   skills: readonly SuggestedSkill[];
   view: QueryView<unknown, unknown>;
@@ -29,7 +31,13 @@ export const suggestedSkillsFrom = ({
     case "items": {
       const refetchError =
         view.type === "items" ? view.refetchError : undefined;
-      if (skills.length === 0 && hasNextPage && refetchError === undefined) {
+      // Even the last page yields no rows until chat knows which tools
+      // are available. Keep the guidance below the cards in place.
+      if (
+        skills.length === 0 &&
+        ((view.type === "items" && availabilityPending) || hasNextPage) &&
+        refetchError === undefined
+      ) {
         return { type: "pending" };
       }
       return { type: "loaded", feedback: view, skills };

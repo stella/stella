@@ -2,11 +2,13 @@ import { inArray, sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 import { isPgView } from "drizzle-orm/pg-core";
 
-import { publishedCaseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionAliases,
+  publishedCaseLawDecisions,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
-import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
 /**
@@ -81,8 +83,11 @@ type ReaderTable = AvailabilityTable & { id: Column };
 
 // Only alias triggers move retired_at. Membership also covers rows awaiting
 // backfill, and is readable through the public role without base-table access.
+// Comparing a resolved UUID with the row ID makes PostgreSQL estimate a
+// rare equality and scan past the replay cursor. Probe membership by key.
 const currentCopySql = ({ id }: ReaderTable) =>
-  sql<boolean>`${canonicalDecisionIdSql(id)} = ${id}`;
+  sql<boolean>`coalesce((SELECT false FROM ${caseLawDecisionAliases}
+    WHERE ${caseLawDecisionAliases.retiredDecisionId} = ${id}), true)`;
 
 export const decisionTextAvailabilitySelection = <T extends ReaderTable>(
   table: T,

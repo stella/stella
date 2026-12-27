@@ -17,6 +17,7 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import {
   buildEmailDraftMessage,
@@ -106,7 +107,7 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId: null,
+              workspaceId: noMatter("unscoped_request"),
             },
             feature: "email.draft_reply",
             modelTask: EMAIL_GENERATION_TASK,

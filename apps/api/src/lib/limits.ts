@@ -9,7 +9,6 @@ import {
   CLAUSE_NUMBERING_LEVEL_LIMITS,
   ENTITIES_PER_WORKSPACE_MAX,
   ENTITY_NAME_MAX_LENGTH,
-  FLOW_RUN_INPUT_ENTITIES_MAX,
   PROPERTIES_PER_WORKSPACE_MAX,
   PROPERTY_DEPENDENCIES_PER_PROPERTY_MAX,
   VIEW_FILTERS_MAX,
@@ -168,16 +167,6 @@ export const LIMITS = {
   playbookDefinitionsCount: 100,
   playbookDefinitionsPageSizeDefault: 50,
   playbookDefinitionsPageSizeMax: 100,
-  /** Per-org cap on saved flow (Workflows) definitions. Per-definition size
-   *  is bounded by MAX_FLOW_STEPS in flow-types.ts. */
-  flowDefinitionsCount: 100,
-  flowDefinitionsPageSizeDefault: 50,
-  flowDefinitionsPageSizeMax: 100,
-  /** Page size for a workspace's flow-run history (newest first). */
-  flowRunsPageSizeDefault: 50,
-  flowRunsPageSizeMax: 100,
-  /** Max input documents a single flow run may be launched against. */
-  flowRunInputEntitiesMax: FLOW_RUN_INPUT_ENTITIES_MAX,
   /** Inbox feed page sizes. */
   inboxPageSizeMax: 100,
   signalsPageSizeDefault: 30,

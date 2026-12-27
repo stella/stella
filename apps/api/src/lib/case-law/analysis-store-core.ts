@@ -29,6 +29,8 @@ import { allOf, anyOf } from "@/api/db/predicates";
 import { caseLawAnalysisFailures, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { redactedProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 
@@ -280,8 +282,9 @@ const swapAnalysisRow = async (
   return updated === undefined ? null : sentinel;
 };
 
-/** Test seams; never set outside tests. */
-type AnalysisStoreHooks = {
+type AnalysisStoreOptions = {
+  /** The offline writer can read redacted_at but has no grant on aliases. */
+  writer?: "application" | "restricted-script";
   /** Runs inside a plain claim, after its swap took the row lock and before the failure read. */
   afterClaimLock?: ((tx: AnalysisRowWriter) => Promise<void>) | undefined;
 };
@@ -300,6 +303,7 @@ type AnalysisWrite =
 const writeAnalysisRow = async (
   db: AnalysisRowWriter,
   write: AnalysisWrite,
+  writer: AnalysisStoreOptions["writer"],
 ) => {
   const update = (() => {
     switch (write.type) {
@@ -346,7 +350,12 @@ const writeAnalysisRow = async (
     .where(
       allOf([
         eq(caseLawDecisions.id, write.save.decisionId),
-        isNull(caseLawDecisions.redactedAt),
+        writer === "restricted-script"
+          ? isNull(caseLawDecisions.redactedAt)
+          : and(
+              decisionTextReadableSql(caseLawDecisions),
+              loadableDecisionSql(),
+            ),
         ...update.conditions,
       ]),
     )
@@ -354,15 +363,11 @@ const writeAnalysisRow = async (
   return written.length > 0;
 };
 
-/**
- * The row-backed store. Its claim, save and release touch one column of one
- * table, which is exactly what the restricted analysis-writer role is
- * granted; only a failed run's record reaches a second table, which only the
- * owner connection that runs the analysis may write.
- */
+/** The application rechecks publication on the same UPDATE as the result.
+ * A retirement can leave both the content hash and the claim unchanged. */
 export const createDbAnalysisStore = (
   db: AnalysisClaimWriter,
-  hooks: AnalysisStoreHooks = {},
+  { writer = "application", afterClaimLock }: AnalysisStoreOptions = {},
 ): AnalysisStore => ({
   claim: async ({ decisionId, fingerprint, observed }) =>
     await swapAnalysisRow(db, {
@@ -398,7 +403,7 @@ export const createDbAnalysisStore = (
           if (claimed === null) {
             return null;
           }
-          await hooks.afterClaimLock?.(tx);
+          await afterClaimLock?.(tx);
           const [failure] = await tx
             .select({ keyTag: caseLawAnalysisFailures.keyTag })
             .from(caseLawAnalysisFailures)
@@ -436,9 +441,10 @@ export const createDbAnalysisStore = (
     }
     return outcome;
   },
-  save: async (save) => await writeAnalysisRow(db, { type: "complete", save }),
+  save: async (save) =>
+    await writeAnalysisRow(db, { type: "complete", save }, writer),
   savePartial: async (save) =>
-    await writeAnalysisRow(db, { type: "partial", save }),
+    await writeAnalysisRow(db, { type: "partial", save }, writer),
   clear: async ({ decisionId, sentinel }) => {
     await releaseRun(db, { decisionId, sentinel });
   },

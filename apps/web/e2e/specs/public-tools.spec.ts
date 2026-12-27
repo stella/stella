@@ -7,6 +7,7 @@ import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { E2E_API_ORIGIN } from "../helpers/api";
 import { findChromeDividerProblems } from "../helpers/chrome-divider";
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
+import { apiJson, respond } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
 import {
@@ -263,4 +264,27 @@ test("anonymous visitors can search and browse by jurisdiction", async ({
   await policy.assertClean();
   expect(pageErrors).toEqual([]);
   expect(hydrationErrors).toEqual([]);
+});
+
+test("an empty template catalogue gives visitors a way back to the library", async ({
+  context,
+  page,
+}) => {
+  await context.clearCookies();
+  await page.route(
+    ({ pathname }) => pathname.endsWith("/v1/public/knowledge/template-packs"),
+    async (route) => {
+      await respond(
+        route,
+        apiJson("v1/public/knowledge/template-packs", "get", { items: [] }),
+      );
+    },
+  );
+  await page.goto("/knowledge/templates/catalogue", { waitUntil: "commit" });
+  const message = page
+    .getByRole("paragraph")
+    .filter({ hasText: "No templates yet" });
+  await expect(message).toBeVisible();
+  await message.getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(/\/knowledge\/?$/u);
 });

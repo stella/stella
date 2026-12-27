@@ -5,8 +5,16 @@ import * as v from "valibot";
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 
-import { readChatThreadPeople } from "@/api/db/root";
-import { abortTransaction } from "@/api/db/safe-db";
+import {
+  readChatThreadPeople,
+  runReaderWriteOnLockedThread,
+} from "@/api/db/root";
+import {
+  abortableTx,
+  abortTransaction,
+  safeDbFromScoped,
+} from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads, comments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { shareThreadWithMemberOnTx } from "@/api/handlers/chat/thread-shares/share-on-tx";
@@ -84,7 +92,7 @@ export const requireReadableThreadOnTx = async (
  * Aborts a change of a comment while its thread is on legal hold: the hold
  * keeps the words as they are. Asked before the comment's row lock.
  */
-export const refuseHeldThreadOnTx = async (
+const refuseHeldThreadOnTx = async (
   tx: Transaction,
   {
     organizationId,
@@ -102,6 +110,52 @@ export const refuseHeldThreadOnTx = async (
   if (hold.isErr()) {
     abortTransaction(legalHoldRefusal(hold.error));
   }
+};
+
+type ChangeThreadCommentOptions<T> = {
+  reader: ChatThreadReader;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+  change: (
+    tx: Transaction,
+    thread: { workspaceId: SafeId<"workspace"> | null },
+  ) => Promise<T>;
+};
+
+/**
+ * Change one of the reader's own comments in a thread no hold keeps. The
+ * thread's row stays locked until the change commits: a turn that makes the
+ * thread draw on a held matter comes wholly before it, and the hold is found,
+ * or wholly after. The thread is read on the reader's own connection first, so
+ * only a thread they can open is ever locked for them.
+ */
+export const changeThreadComment = async <T>({
+  change,
+  reader,
+  safeDb,
+  threadId,
+}: ChangeThreadCommentOptions<T>) => {
+  const readable = async (tx: Transaction) => {
+    const thread = await requireReadableThreadOnTx(tx, threadId, reader);
+    return thread.isErr() ? abortTransaction(thread.error) : thread.value;
+  };
+  const opened = await abortableTx(safeDb, readable);
+  if (opened.isErr()) {
+    return Result.err(opened.error);
+  }
+  const lockedDb = safeDbFromScoped(
+    async (run) =>
+      await runReaderWriteOnLockedThread({ ...reader, run, threadId }),
+  );
+  return await abortableTx(lockedDb, async (tx) => {
+    // The reader may have lost the thread while the lock was awaited.
+    const thread = await readable(tx);
+    await refuseHeldThreadOnTx(tx, {
+      organizationId: reader.organizationId,
+      threadId,
+    });
+    return await change(tx, thread);
+  });
 };
 
 type NamedThreadReadersOptions = {

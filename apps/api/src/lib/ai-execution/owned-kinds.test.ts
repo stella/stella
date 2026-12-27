@@ -44,8 +44,6 @@ const CLOUD_CHECKS =
 const ALSO_CLOUD_ONLY = [
   // Every handler's admission: an owned kind takes the owner's own check.
   "lib/api-handlers.ts",
-  // Automated flows, which act for no member.
-  "lib/flows/flow-executor.ts",
 ];
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 

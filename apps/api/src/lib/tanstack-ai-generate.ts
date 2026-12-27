@@ -216,7 +216,6 @@ type SystemPromptOrigin = "server-built" | "embeds-untrusted";
 
 type GenerateTanStackBaseOptions = {
   abortSignal?: AbortSignal | undefined;
-  analytics?: TanStackAIAnalyticsCallbacks | undefined;
   /**
    * The bounded generation this call runs in, as `withGenerationDeadline`
    * hands it to its run: the call's requests count as that generation's.
@@ -259,7 +258,14 @@ type GenerateTanStackBaseOptions = {
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
   temperature?: number | undefined;
 } & AIRequestPolicy &
-  ModelDispatchScope;
+  (
+    | (Extract<ModelDispatchScope, { organizationId: null }> & {
+        analytics?: TanStackAIAnalyticsCallbacks | undefined;
+      })
+    | (Exclude<ModelDispatchScope, { organizationId: null }> & {
+        analytics: TanStackAIAnalyticsCallbacks;
+      })
+  );
 
 type TanStackTextForTaskOptions = GenerateTanStackBaseOptions &
   GenerateTanStackInputOptions;

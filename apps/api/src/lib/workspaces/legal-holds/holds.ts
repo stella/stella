@@ -36,6 +36,7 @@ import {
   PENDING_UPLOAD_RECOVERABLE_STATUSES,
   pendingUploads,
   skillBlindTests,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -366,6 +367,9 @@ const desktopEditHandoffRetained = holdIsOnOwnMatter(
 const desktopEditSessionRetained = holdIsOnOwnMatter(
   desktopEditSessions.workspaceId,
 );
+const unsavedCopyRetained = holdIsOnOwnMatter(
+  unsavedDocumentCopies.workspaceId,
+);
 const folioCollabRoomRetained = holdIsOnOwnMatter(folioCollabRooms.workspaceId);
 const pendingUploadRetained = holdIsOnOwnMatter(pendingUploads.workspaceId);
 
@@ -445,6 +449,7 @@ export const desktopEditHandoffHeld = retainedByActiveHold(
 export const desktopEditSessionHeld = retainedByActiveHold(
   desktopEditSessionRetained,
 );
+export const unsavedCopyHeld = retainedByActiveHold(unsavedCopyRetained);
 export const fileChatThreadHeld = retainedByActiveHold(fileChatThreadRetained);
 export const folioCollabRoomHeld = retainedByActiveHold(
   folioCollabRoomRetained,
@@ -592,6 +597,7 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${outboundActions} WHERE ${outboundActions.userId} = ${userId} AND ${outboundActionRetained}
   UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRoomRetained}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} WHERE ${desktopEditSessions.createdBy} = ${userId} AND ${desktopEditSessionRetained}
+  UNION ALL SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.createdBy} = ${userId} AND ${unsavedCopyRetained}
   UNION ALL SELECT 1 FROM ${desktopEditHandoffs} WHERE ${desktopEditHandoffs.createdBy} = ${userId} AND ${desktopEditHandoffRetained}
   UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
   UNION ALL SELECT 1 FROM ${skillBlindTests} WHERE ${skillBlindTests.userId} = ${userId} AND ${skillBlindTestRetained}
@@ -659,6 +665,7 @@ const keysNamedByMatterRow = (
       SELECT r.workspace_id, r.yjs_snapshot_file_id::text AS object_id FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND r.yjs_snapshot_file_id = ANY(${ids})
       UNION ALL SELECT r.workspace_id, r.docx_checkpoint_file_id::text FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND r.docx_checkpoint_file_id = ANY(${ids})
       UNION ALL SELECT d.workspace_id, d.checkpoint_file_id::text FROM ${desktopEditSessions} d WHERE d.workspace_id = ANY(${matters}) AND d.checkpoint_file_id = ANY(${ids})
+      UNION ALL SELECT c.workspace_id, c.file_id::text FROM ${unsavedDocumentCopies} c WHERE c.workspace_id = ANY(${matters}) AND c.file_id = ANY(${ids})
       UNION ALL SELECT p.workspace_id, p.id::text FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
       UNION ALL SELECT p.workspace_id, p.purpose_data->>'reservedFileId' FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
     ) named ON named.workspace_id = q.matter_id AND named.object_id = q.object_id::text
@@ -995,6 +1002,7 @@ const holdsAccountContent = ({
     UNION SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}
+    UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${unsavedDocumentCopies} c ON c.workspace_id = w.id WHERE c.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditHandoffs} h ON h.workspace_id = w.id WHERE h.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${pdfSigningSessions} p ON p.workspace_id = w.id WHERE p.created_by = ${userId}`;
   const membershipOrganizations =

@@ -546,7 +546,7 @@ afterAll(async () => {
 });
 
 describe("workspace deletion", () => {
-  test("keeps a matter while an AI flow may be past its durable start fence", async () => {
+  test("a stored flow run left running does not keep its matter", async () => {
     const workspaceId = createSafeId<"workspace">();
     const runId = createSafeId<"flowRun">();
     await testDb.insert(workspaces).values({
@@ -615,21 +615,21 @@ describe("workspace deletion", () => {
 
     expect(Result.isOk(result)).toBe(true);
     if (Result.isOk(result)) {
-      expect(result.value).toEqual({ status: "document-processing-running" });
+      expect(result.value).toMatchObject({ status: "deleted" });
     }
-    expect(auditEvents).toEqual([]);
+    expect(auditEvents).toHaveLength(1);
     expect(
       await testDb
-        .select({ status: workspaces.status })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId)),
-    ).toEqual([{ status: "active" }]);
-    expect(
-      await testDb
-        .select({ status: flowRuns.status })
+        .select({ id: flowRuns.id })
         .from(flowRuns)
         .where(eq(flowRuns.id, runId)),
-    ).toEqual([{ status: "running" }]);
+    ).toEqual([]);
+    expect(
+      await testDb
+        .select({ id: flowRunSteps.id })
+        .from(flowRunSteps)
+        .where(eq(flowRunSteps.runId, runId)),
+    ).toEqual([]);
   });
 
   test("keeps a matter while an OCR run is still running", async () => {

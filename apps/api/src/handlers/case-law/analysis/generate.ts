@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * Generate AI analysis for a court decision.
  *
@@ -6,8 +7,6 @@
  * 202. The frontend polls until the analysis is ready, or until the run's
  * failure record tells it why there is none.
  */
-
-import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type {
@@ -26,6 +25,7 @@ import type {
 } from "@stll/legal-ast/analysis";
 import { analysisHeadingInputSchema } from "@stll/legal-ast/analysis";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   type OrgAIConfig,
   resolveCaching,
@@ -89,6 +89,7 @@ import {
   type ResolvedTanStackTextModel,
 } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 import {
   type AnalysisDecisionRead,
@@ -363,15 +364,16 @@ type RunGenerationOptions = {
   /** The sentinel the claim wrote; cleanup releases exactly this one. */
   sentinel: AnalysisGenerating;
   organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   promptCachingEnabled: boolean;
   reader: AnalysisReaderKey;
   store: AnalysisStore;
   resolveTextModel: AnalysisModelResolver | undefined;
-  resolveModelInfo: AnalysisModelInfoResolver | undefined;
-  streamAnalysis: AnalysisStreamer | undefined;
-  generateAnalysisObject: AnalysisGenerator | undefined;
+  resolveModelInfo?: AnalysisModelInfoResolver | undefined;
+  streamAnalysis?: AnalysisStreamer | undefined;
+  generateAnalysisObject?: AnalysisGenerator | undefined;
   nowMs: () => number;
   deadlineMs: number;
 };
@@ -393,6 +395,7 @@ type AnalysisGenerator = (options: {
 
 // The usage metering of one decision's analysis run.
 const analysisAnalytics = ({
+  safeDb,
   admission,
   country,
   decisionId,
@@ -401,6 +404,7 @@ const analysisAnalytics = ({
   organizationId,
 }: Pick<
   RunGenerationOptions,
+  | "safeDb"
   | "admission"
   | "country"
   | "decisionId"
@@ -415,6 +419,7 @@ const analysisAnalytics = ({
     organizationId,
     orgAIConfig,
     modelTier: admission.modelTier,
+    usageMetering: uncountedUsage(admission, safeDb, noMatter("public_corpus")),
     properties: {
       decision_id: decisionId,
       jurisdiction: country,
@@ -426,6 +431,7 @@ const analysisAnalytics = ({
   });
 
 export const runGeneration = async ({
+  safeDb,
   admission,
   anchorIds,
   contentHash,
@@ -447,6 +453,7 @@ export const runGeneration = async ({
 }: RunGenerationOptions) => {
   // audit: skip — background AI analysis output
   const aiAnalytics = analysisAnalytics({
+    safeDb,
     admission,
     country,
     decisionId,
@@ -738,6 +745,7 @@ type GenerateAnalysisOptions = AnalysisDecisionRead & {
   admitModelAction: ModelActionAdmitter;
   /** Admits a new generation, held until it settles after the response. */
   startModelAction: DetachedModelActionStarter;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -816,6 +824,7 @@ export const generateAnalysis = async ({
   startModelAction,
   decisionId,
   caseLawDb,
+  safeDb,
   organizationId,
   orgAIConfig,
   orgAIConfigStatus,
@@ -865,6 +874,7 @@ export const generateAnalysis = async ({
         detached(
           async () =>
             refreshSignificance({
+              safeDb,
               admitModelAction,
               analysis: stored.analysis,
               readGraphFacts: current.readGraphFacts,
@@ -1006,6 +1016,7 @@ export const generateAnalysis = async ({
         return;
       }
       await runGeneration({
+        safeDb,
         admission,
         anchorIds,
         contentHash: decision.contentHash,
@@ -1018,9 +1029,6 @@ export const generateAnalysis = async ({
         promptCachingEnabled,
         reader,
         resolveTextModel,
-        resolveModelInfo: undefined,
-        streamAnalysis: undefined,
-        generateAnalysisObject: undefined,
         nowMs: () => performance.now(),
         sentinel,
         store,
@@ -1095,6 +1103,7 @@ const generateDecisionAnalysis = createSafeRootHandler(
     params: { decisionId },
     query,
     session,
+    safeDb,
     scopedDb,
     user,
     getOrgAISettings,
@@ -1123,6 +1132,7 @@ const generateDecisionAnalysis = createSafeRootHandler(
               actionKind: "case-law.analysis",
             }),
             decisionId,
+            safeDb,
             organizationId: session.activeOrganizationId,
             orgAIConfig,
             orgAIConfigStatus,

@@ -44,8 +44,25 @@ export const setPhoneContent = async (page: Page, body: string) => {
  * in scope there.
  */
 const collectPhoneLayoutProblems = (
-  sidewaysScrollerAttribute: string,
-): string[] => {
+  sidewaysScrollerAttribute: string | null,
+): string[] | false => {
+  // A lazy scene can mount between two Playwright calls. Check and measure
+  // in the same frame so a delayed entrance never looks like a hidden button.
+  if (
+    document
+      .getAnimations()
+      .some(
+        (animation) =>
+          animation.playState === "running" &&
+          animation.effect?.getComputedTiming().iterations !== Infinity,
+      )
+  ) {
+    return false;
+  }
+  if (sidewaysScrollerAttribute === null) {
+    return [];
+  }
+
   // Layout positions are fractional under zoom; a pixel of slack absorbs it.
   const tolerance = 1;
   const minTarget = 24;
@@ -689,23 +706,24 @@ const collectPhoneLayoutProblems = (
  * finish and are left to run.
  */
 export const waitForFiniteAnimations = async (page: Page) => {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== "running" ||
-          animation.effect?.getComputedTiming().iterations === Infinity,
-      ),
-  );
+  const ready = await page.waitForFunction(collectPhoneLayoutProblems, null);
+  await ready.dispose();
 };
 
 export const findPhoneLayoutProblems = async (
   page: Page,
 ): Promise<string[]> => {
-  await waitForFiniteAnimations(page);
-  return await page.evaluate(
+  const result = await page.waitForFunction(
     collectPhoneLayoutProblems,
     SIDEWAYS_SCROLLER_ATTRIBUTE,
   );
+  try {
+    const problems = await result.jsonValue();
+    if (problems === false) {
+      throw new Error("Phone layout measurement did not settle");
+    }
+    return problems;
+  } finally {
+    await result.dispose();
+  }
 };

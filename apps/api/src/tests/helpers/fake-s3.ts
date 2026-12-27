@@ -27,7 +27,8 @@ export type FakeS3Object = {
   readonly contentType: string | null;
 };
 
-export type FakeS3Method = "COPY" | "DELETE" | "GET" | "HEAD" | "LIST" | "PUT";
+export type FakeS3Method =
+  "COPY" | "DELETE" | "GET" | "HEAD" | "LIST" | "PUT" | "TAG";
 
 export type FakeS3Request = {
   readonly method: FakeS3Method;
@@ -93,6 +94,11 @@ export type FakeS3 = {
    * by every applied write, and settable to age an object.
    */
   readonly modifiedAt: Map<string, Date>;
+  /**
+   * The tag set of each `<bucket>/<key>` as `Key=Value` pairs joined by `&`;
+   * no entry for an object without tags. A write replaces it with its own.
+   */
+  readonly tags: Map<string, string>;
   readonly requests: FakeS3Request[];
   readonly failNext: (failure: FakeS3Failure) => {
     readonly triggered: boolean;
@@ -191,6 +197,40 @@ const putRefusal = ({
   return stated !== null && stated !== hashSha256Base64(bytes)
     ? errorResponse("BadDigest", 400, key)
     : null;
+};
+
+/** The tag set of a PutObjectTagging body, as a write's tag header spells it. */
+const taggingOf = (body: string): string =>
+  [
+    ...body.matchAll(
+      /<Key>(?<key>[^<]*)<\/Key>\s*<Value>(?<value>[^<]*)<\/Value>/gu,
+    ),
+  ]
+    .map(({ groups }) => `${groups?.["key"] ?? ""}=${groups?.["value"] ?? ""}`)
+    .join("&");
+
+/** The tag set a write leaves: a copy inherits one unless it replaces it. */
+const writtenTagging = (headers: Headers, inherited?: string): string =>
+  inherited !== undefined &&
+  headers.get("x-amz-tagging-directive") !== "REPLACE"
+    ? inherited
+    : (headers.get("x-amz-tagging") ?? "");
+
+/**
+ * A server-side copy is a PUT carrying `x-amz-copy-source`; the SDK's
+ * CopyObjectCommand never sends a body, so it must not be stored as one.
+ */
+const copySourceOf = (headers: Headers) => {
+  const header = headers.get("x-amz-copy-source");
+  if (header === null) {
+    return { copySourceBucket: null, copySourceKey: null };
+  }
+  const source = decodeURIComponent(header).replace(/^\//u, "");
+  const separator = source.indexOf("/");
+  return {
+    copySourceBucket: source.slice(0, separator),
+    copySourceKey: source.slice(separator + 1),
+  };
 };
 
 const objectId = (bucket: string, key: string): string => `${bucket}/${key}`;
@@ -385,6 +425,22 @@ export const startFakeS3 = ({
     return etag;
   };
   const modifiedAt = new Map<string, Date>();
+  const tags = new Map<string, string>();
+  const setTags = (id: string, tagging: string): void => {
+    if (tagging === "") {
+      tags.delete(id);
+      return;
+    }
+    tags.set(id, tagging);
+  };
+  const tagObject = async (request: Request, id: string, key: string) => {
+    const tagging = taggingOf(await request.text());
+    if (!objects.has(id)) {
+      return errorResponse("NoSuchKey", 404, key);
+    }
+    setTags(id, tagging);
+    return new Response(null, { status: 200 });
+  };
   const addVersion = (id: string): void => {
     newValidator(id);
     versions.set(id, (versions.get(id) ?? 0) + 1);
@@ -436,24 +492,16 @@ export const startFakeS3 = ({
     const [bucket = "", ...keyParts] = url.pathname.slice(1).split("/");
     const key = decodeURIComponent(keyParts.join("/"));
     const isList = key === "" && url.searchParams.get("list-type") === "2";
-    // A server-side copy is a PUT carrying `x-amz-copy-source`; the SDK's
-    // CopyObjectCommand never sends a body, so it must not be stored as one.
-    const copySource = request.headers.get("x-amz-copy-source");
-    const decodedCopySource =
-      copySource === null
-        ? null
-        : decodeURIComponent(copySource).replace(/^\//u, "");
-    const copySourceSeparator = decodedCopySource?.indexOf("/") ?? -1;
-    const copySourceBucket =
-      decodedCopySource?.slice(0, copySourceSeparator) ?? null;
-    const copySourceKey =
-      decodedCopySource?.slice(copySourceSeparator + 1) ?? null;
+    const { copySourceBucket, copySourceKey } = copySourceOf(request.headers);
     const method = ((): FakeS3Method => {
       if (isList) {
         return "LIST";
       }
       if (copySourceKey !== null) {
         return "COPY";
+      }
+      if (request.method === "PUT" && url.searchParams.has("tagging")) {
+        return "TAG";
       }
       return readObjectMethod(request.method);
     })();
@@ -528,7 +576,7 @@ export const startFakeS3 = ({
 
       const id = objectId(bucket, key);
       if (method === "COPY" && copySourceKey !== null) {
-        const sourceId = objectId(copySourceBucket ?? bucket, copySourceKey);
+        const sourceId = objectId(copySourceBucket, copySourceKey);
         const source = objects.get(sourceId);
         if (source === undefined) {
           return errorResponse("NoSuchKey", 404, copySourceKey);
@@ -546,6 +594,7 @@ export const startFakeS3 = ({
         });
         // Snapshot, as S3 does: the copy must not alias the source's bytes.
         objects.set(id, { ...source, bytes: source.bytes.slice() });
+        setTags(id, writtenTagging(request.headers, tags.get(sourceId)));
         addVersion(id);
         if (checksum !== null) {
           checksums.set(id, checksum);
@@ -554,6 +603,9 @@ export const startFakeS3 = ({
           `${XML_HEADER}<CopyObjectResult><ETag>${escapeXml(etags.get(id) ?? panic("copy validator missing"))}</ETag><LastModified>2026-01-01T00:00:00.000Z</LastModified>${checksum === null ? "" : `<ChecksumSHA256>${checksum}</ChecksumSHA256><ChecksumType>FULL_OBJECT</ChecksumType>`}</CopyObjectResult>`,
           { status: 200, headers: { "content-type": "application/xml" } },
         );
+      }
+      if (method === "TAG") {
+        return await tagObject(request, id, key);
       }
       if (method === "PUT") {
         // The body is read before the precondition is checked, so the check
@@ -571,6 +623,7 @@ export const startFakeS3 = ({
           return refusal;
         }
         objects.set(id, { bytes, contentType });
+        setTags(id, writtenTagging(request.headers));
         addVersion(id);
         const checksum = requestedSha256(request.headers, bytes);
         if (checksum !== null) {
@@ -587,6 +640,7 @@ export const startFakeS3 = ({
       if (method === "DELETE") {
         objects.delete(id);
         modifiedAt.delete(id);
+        tags.delete(id);
         etags.delete(id);
         checksums.delete(id);
         return new Response(null, { status: 204 });
@@ -648,6 +702,7 @@ export const startFakeS3 = ({
     endpoint,
     objects,
     versions,
+    tags,
     requests,
     failNext: (failure) => {
       const times = failure.times ?? 1;

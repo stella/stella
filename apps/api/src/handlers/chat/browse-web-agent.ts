@@ -82,6 +82,7 @@ import {
 } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 // The browsing sub-agent. The main chat model hands it a task through the
 // `browse_web` tool; a child run on the organization's `browse` model role
@@ -355,10 +356,12 @@ const childChatMessages = (part: ChatSubagentPart): ChatMessage[] =>
  */
 export const prepareSuspendedBrowseRuns = async ({
   boundary,
+  browserTool,
   messages,
   workspaceIds,
 }: {
   boundary: ChatThirdPartyBoundary;
+  browserTool: ChatTool | undefined;
   messages: readonly ChatMessage[];
   workspaceIds: readonly SafeId<"workspace">[];
 }): Promise<Result<SuspendedBrowseHistory, AnonymizationRefusalError>> => {
@@ -379,6 +382,7 @@ export const prepareSuspendedBrowseRuns = async ({
     const prepared = await prepareMessagesForThirdParty({
       boundary,
       messages: childChatMessages(part),
+      tools: { [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     });
     if (Result.isError(prepared)) {
       return Result.err(prepared.error);
@@ -476,7 +480,7 @@ const meterBrowseRun = (options: BrowseWebAgentOptions): BrowseRunMeter =>
       safeDb: options.safeDb,
       serviceTier: "standard",
       userId: options.userId,
-      workspaceId: options.workspaceId,
+      workspaceId: options.workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: options.feature,
     modelOverrideGroup: "browse",

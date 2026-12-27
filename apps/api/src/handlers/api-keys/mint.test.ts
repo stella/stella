@@ -58,6 +58,22 @@ describe("toMachineApiKeySummary", () => {
     expect(unreadableRecords(logs)).toEqual([]);
   });
 
+  test("a key that names a retired resource can still be listed and replaced", () => {
+    const permissions = toMachineApiKeySummary(
+      keyRow({
+        permissions: JSON.stringify({ flow: ["run"], workspace: ["read"] }),
+      }),
+    )?.permissions;
+
+    expect(permissions).toEqual({ workspace: ["read"] });
+    expect(parseMachineApiKeyPermissions(permissions ?? {}).type).toBe("valid");
+    // A new key cannot ask for it.
+    expect(parseMachineApiKeyPermissions({ flow: ["run"] })).toEqual({
+      type: "unknown-resource",
+      resource: "flow",
+    });
+  });
+
   test("logs a key whose stored permissions are not JSON", () => {
     logs = installRecordingLogger();
 

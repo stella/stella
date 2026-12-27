@@ -11869,14 +11869,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/entities/upload-origin.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/entities/version-cursor.test.ts": {
       "peakMb": 223,
       "baselineMb": 223,
@@ -12203,46 +12195,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/flows/flow-run-contract.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/handlers/flows/runs/start.admission.test.ts": {
-      "peakMb": 339,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/handlers/flows/runs/start.place.test.ts": {
-      "peakMb": 341,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/handlers/flows/update.integration.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/handlers/flows/update.postgres.test.ts": {
-      "peakMb": 457,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/handlers/folio-collab/service-credentials.test.ts": {
@@ -24469,126 +24421,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/flows/automated-run-cap.test.ts": {
-      "peakMb": 814,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/flows/flow-document-ownership.postgres.test.ts": {
-      "peakMb": 339,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/flows/flow-run-estimate.test.ts": {
-      "peakMb": 223,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/flows/flow-run-transitions.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/flows/flow-run-worker.integration.test.ts": {
-      "peakMb": 1231,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/flows/flow-run-worker.reconcile.test.ts": {
-      "peakMb": 943,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/flows/flow-trigger-logic.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/flows/flow-types.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/flows/load-input-documents.test.ts": {
-      "peakMb": 937,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/flows/review-gate-lifecycle.integration.test.ts": {
-      "peakMb": 995,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/flows/review-gate-state.postgres.test.ts": {
-      "peakMb": 340,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/flows/review-gate-task-state.postgres.test.ts": {
-      "peakMb": 494,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/flows/review-gate-worker-state.postgres.test.ts": {
-      "peakMb": 345,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/flows/start-automated-flow-run.authz.test.ts": {
-      "peakMb": 970,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/flows/start-flow-run.admission.test.ts": {
-      "peakMb": 338,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/lib/folio-collab-rooms.test.ts": {
       "peakMb": 217,
       "baselineMb": 217,
@@ -30125,14 +29957,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/scheduler/flow-schedule-transaction.postgres.test.ts": {
-      "peakMb": 456,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/lib/scheduler/governed-due-row.db.test.ts": {
       "peakMb": 912,
       "baselineMb": 217,
@@ -30179,14 +30003,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-1"
-      }
-    },
-    "src/lib/scheduler/reconcile-flow-schedule.postgres.test.ts": {
-      "peakMb": 453,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
       }
     },
     "src/lib/scheduler/registry.test.ts": {
@@ -30587,14 +30403,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-1"
-      }
-    },
-    "src/lib/scheduler/tasks/flow-run.test.ts": {
-      "peakMb": 934,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
       }
     },
     "src/lib/scheduler/tasks/hosted-usage-webhook-retention.test.ts": {
@@ -38183,54 +37991,6 @@
     },
     "src/tests/workflows/fields.upsert.postgres.test.ts": {
       "peakMb": 335,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/tests/workflows/flows.create.postgres.test.ts": {
-      "peakMb": 458,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/tests/workflows/flows.delete.postgres.test.ts": {
-      "peakMb": 460,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/tests/workflows/flows.runs.cancel.postgres.test.ts": {
-      "peakMb": 340,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
-    "src/tests/workflows/flows.runs.review.postgres.test.ts": {
-      "peakMb": 341,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
-    "src/tests/workflows/flows.runs.start.postgres.test.ts": {
-      "peakMb": 335,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/tests/workflows/flows.update.postgres.test.ts": {
-      "peakMb": 460,
       "baselineMb": 204,
       "source": {
         "runId": "51597768751",

@@ -77,7 +77,6 @@ import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
 import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
-import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
@@ -125,13 +124,9 @@ import {
 import { ENTITY_PRIORITIES, TASK_STATUSES } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
-import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
-import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { occurredOnSchema } from "@/api/lib/lists/fact-details";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   brandPersistedContactId,
@@ -2456,7 +2451,6 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
-  const completionNotices: FlowRunCompletionNotice[] = [];
   const saveTaskAndAssignee = async function* (safeDb: SafeDb) {
     if (hasTaskUpdate) {
       const updated = yield* updateTaskHandler({
@@ -2464,16 +2458,6 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         workspaceId,
         userId: context.userId,
         recordAuditEvent,
-        // Standalone decisions commit before later field updates, so their notices must survive a later refusal.
-        decideGate:
-          assigneeUserId === null
-            ? decideGateForTask
-            : async (options) =>
-                await decideGateForTask(options, {
-                  notifyRunCompleted: (notice) => {
-                    completionNotices.push(notice);
-                  },
-                }),
         body: {
           taskId,
           ...(input.name === undefined ? {} : { name: input.name }),
@@ -2523,20 +2507,6 @@ const handleSaveTaskTool: TypedMcpToolHandler<
       "mcp.handleSaveTaskTool.updated_and_assigned_error",
     );
   }
-
-  // The owner connection files notices only after the combined write commits and releases its locks.
-  await Promise.all(
-    completionNotices.map(
-      async (notice) =>
-        await notifyFlowRunActorOfCompletion(notice).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "handleSaveTaskTool.notifyFlowRunActorOfCompletion",
-            ),
-          ),
-        ),
-    ),
-  );
 
   if (input.remove_assignee_user_id !== undefined) {
     const userId = brandPersistedUserId(input.remove_assignee_user_id);

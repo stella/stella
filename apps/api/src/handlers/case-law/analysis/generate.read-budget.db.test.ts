@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * The read budget of a decision whose analysis is already stored or in
  * flight.
@@ -10,8 +11,6 @@
  * sentinel). The statement count is the fixed plan: the public transaction's
  * settings and the one decision read, the same on every call.
  */
-
-import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -34,6 +33,7 @@ import {
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
 import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getTestDb,
   releaseTestDb,
@@ -188,6 +188,7 @@ describe("answering a stored or in-flight analysis", () => {
     const { response, statements } = await runWithQueryCounter(
       async (queries) => {
         const result = await generateAnalysis({
+          safeDb: createScopedDbMock({}).safeDb,
           admitModelAction: async () => {
             modelActions.push("admit");
             return panic("A stored answer must not admit a model action");
@@ -339,6 +340,7 @@ describe("answering a stored or in-flight analysis", () => {
     expect(reads).toBe(resolution.error.attempts * 2);
 
     const generated = await generateAnalysis({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("Changing input cannot admit a model action"),
       startModelAction: async () =>

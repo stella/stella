@@ -519,6 +519,17 @@ describe("account deletion FK coverage", () => {
     }
   });
 
+  test("kept copies follow private drafts through account cleanup", () => {
+    expect(ACCOUNT_DELETION_MANUAL_TABLES).toContain(
+      schema.unsavedDocumentCopies,
+    );
+    expect(findUserForeignKeys()).toContainEqual({
+      tableName: "unsaved_document_copies",
+      columnName: "created_by",
+      onDelete: "cascade",
+    });
+  });
+
   test("every direct FK to the soft-retained user table is handled or tracked", () => {
     const userForeignKeys = findUserForeignKeys();
     const manualTableNames = new Set(

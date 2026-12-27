@@ -1,3 +1,4 @@
+import { EventType } from "@tanstack/ai";
 /**
  * A generation run that fails releases the decision row and files a record of
  * why under its reader's key, and the read answers that record: so a reader
@@ -8,8 +9,6 @@
  * The row is real (the test database through the real row store); only the
  * provider is faked, at the adapter boundary the TanStack engine drives.
  */
-
-import { EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -30,7 +29,9 @@ import type {
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawAnalysisFailures,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
@@ -54,6 +55,7 @@ import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
 import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -378,6 +380,7 @@ describe("a failed analysis run", () => {
   }) => {
     const starts = { count: 0 };
     const response = await generateAnalysis({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("No significance refresh is expected here"),
       startModelAction: inlineStarter(organizationId, starts),
@@ -648,6 +651,56 @@ describe("a failed analysis run", () => {
     // The claim is released, so the next read answers the withdrawal.
     expect(await storedValue(decisionId)).toBeNull();
   });
+
+  test.each(["retired", "withdrawn"] as const)(
+    "a decision %s after the claim accepts no partial or finished analysis",
+    async (state) => {
+      const decisionId = await insertDecision();
+      const store = createDbAnalysisStore(db);
+      const now = new Date("2026-10-19T00:00:00.000Z");
+      const sentinel = analysisSentinel(FINGERPRINT, now);
+      await holdRow(decisionId, sentinel);
+      switch (state) {
+        case "retired":
+          await db.insert(caseLawDecisionAliases).values({
+            retiredDecisionId: decisionId,
+            canonicalDecisionId: await insertDecision(),
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          });
+          break;
+        case "withdrawn":
+          await db
+            .update(caseLawDecisions)
+            .set({ textWithdrawnAt: now })
+            .where(eq(caseLawDecisions.id, decisionId));
+          break;
+      }
+      const partial = await store.savePartial({
+        decisionId,
+        partialTree: [],
+        sentinel,
+      });
+      const complete = await store.save({
+        decisionId,
+        analysis: {
+          version: 2,
+          generatedAt: now.toISOString(),
+          model: "fixture",
+          inputFingerprint: FINGERPRINT,
+          tree: [],
+        },
+        contentHash: null,
+        ownership: { type: "generation", sentinel },
+      });
+      expect([partial, complete, await storedValue(decisionId)]).toEqual([
+        false,
+        false,
+        sentinel,
+      ]);
+      await store.clear({ decisionId, sentinel });
+      expect(await storedValue(decisionId)).toBeNull();
+    },
+  );
 
   test("a plain claim reads failures only after it holds the row lock", async () => {
     const decisionId = await insertDecision();

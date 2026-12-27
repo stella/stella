@@ -106,6 +106,26 @@ test("follows workbook relationships and sparse shared string cells", async () =
     new File([await archive.generate()], "t.xlsx"),
   );
   expect(table.unwrap().rowNumbers).toEqual([17]);
+  archive.set(
+    "xl/worksheets/sheet3.xml",
+    '<worksheet><sheetData><row><c r="C1" t="s"><v>0</v></c></row><row><c r="C17" t="inlineStr"><is><t>007</t></is></c></row></sheetData></worksheet>',
+  );
+  const inferred = await readImportTableWithRows(
+    new File([await archive.generate()], "t.xlsx"),
+  );
+  expect(inferred.unwrap()).toEqual({
+    headers: ["", "", "Matter"],
+    rows: [["", "", "007"]],
+    rowNumbers: [17],
+  });
+  archive.set(
+    "xl/worksheets/sheet3.xml",
+    '<worksheet><sheetData><row><c r="C1" t="s"><v>0</v></c></row><row r="17"><c r="C18"><v>7</v></c></row></sheetData></worksheet>',
+  );
+  const conflict = await read();
+  expect(conflict.isErr() && !exceedsImportTableLimits(conflict.error)).toBe(
+    true,
+  );
   set("<f>2+2</f><v>4</v>");
   expect((await read()).isErr()).toBe(true);
 });
