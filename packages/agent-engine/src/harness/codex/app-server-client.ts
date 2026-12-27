@@ -245,9 +245,9 @@ export const startAppServer = ({
       state.stopping = true;
       server.closeInput();
     },
-    kill: () => {
+    kill: async () => {
       state.stopping = true;
-      return server.kill();
+      return await server.kill();
     },
   });
 };
