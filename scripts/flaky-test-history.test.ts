@@ -11,6 +11,7 @@ import { assertProperty } from "@stll/property-testing";
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
 import {
+  FLAKE_REPORT_EVIDENCE,
   HISTORY_WINDOW_DAYS,
   quarantineArtifactName,
 } from "./flaky-test-evidence";
@@ -684,71 +685,74 @@ describe("evidence collection", () => {
     expect(downloads).toEqual(["1"]);
   });
 
-  test("a gate report is read by its judged runs, and without them by all its runs", async () => {
-    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
-    roots.push(workdir);
-    const result = { file: "scripts/a.test.ts", runs: 5 };
-    const gh: Gh = async (args) => {
-      const dir = args.at(args.indexOf("--dir") + 1) ?? "";
-      if (args.at(0) === "run") {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-          path.join(dir, "flake-gate-report.json"),
-          JSON.stringify({
-            results: [
-              { ...result, judgedRuns: 4, failedTests: { always: 4 } },
-              { ...result, failedTests: { sometimes: 4 } },
-            ],
-          }),
-        );
-        return Result.ok("");
-      }
-      const url = args.at(-1) ?? "";
-      if (url.includes("name=flake-gate-report")) {
-        return Result.ok(artifacts([1]));
-      }
-      if (
-        url.includes("/workflows/ci.yml/runs") &&
-        url.includes("created=2026-10-15")
-      ) {
-        const run = {
-          id: 1,
-          head_sha: sha(1),
-          conclusion: "success",
-          head_repository: { full_name: "stella/stella" },
-          run_started_at: at(1),
-        };
+  test.each([...FLAKE_REPORT_EVIDENCE.workflows])(
+    "a report of %s is read by its judged runs, and without them by all its runs",
+    async (workflow) => {
+      const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+      roots.push(workdir);
+      const result = { file: "scripts/a.test.ts", runs: 5 };
+      const gh: Gh = async (args) => {
+        const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        if (args.at(0) === "run") {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            path.join(dir, "flake-gate-report.json"),
+            JSON.stringify({
+              results: [
+                { ...result, judgedRuns: 4, failedTests: { always: 4 } },
+                { ...result, failedTests: { sometimes: 4 } },
+              ],
+            }),
+          );
+          return Result.ok("");
+        }
+        const url = args.at(-1) ?? "";
+        if (url.includes("name=flake-gate-report")) {
+          return Result.ok(artifacts([1]));
+        }
+        if (
+          url.includes(`/workflows/${workflow}/runs`) &&
+          url.includes("created=2026-10-15")
+        ) {
+          const run = {
+            id: 1,
+            head_sha: sha(1),
+            conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
+            run_started_at: at(1),
+          };
+          return Result.ok(
+            JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          );
+        }
         return Result.ok(
-          JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          url.includes("/runs?")
+            ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
+            : artifacts([]),
         );
-      }
-      return Result.ok(
-        url.includes("/runs?")
-          ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
-          : artifacts([]),
-      );
-    };
-    const collected = (
-      await collectEvidence({
-        gh,
-        repository: "stella/stella",
-        now: NOW,
-        workdir,
-      })
-    ).unwrap();
-    expect(
-      collected.evidence.flakeReports.flatMap(({ results }) => results),
-    ).toEqual([
-      { ...result, runs: 4, failedTests: { always: 4 } },
-      { ...result, failedTests: { sometimes: 4 } },
-    ]);
-    // Failing in every judged run is no flake.
-    expect(
-      Object.keys(
-        buildHistory({ evidence: collected.evidence, exists: () => true }),
-      ),
-    ).toEqual([testId({ file: result.file, name: "sometimes" })]);
-  });
+      };
+      const collected = (
+        await collectEvidence({
+          gh,
+          repository: "stella/stella",
+          now: NOW,
+          workdir,
+        })
+      ).unwrap();
+      expect(
+        collected.evidence.flakeReports.flatMap(({ results }) => results),
+      ).toEqual([
+        { ...result, runs: 4, failedTests: { always: 4 } },
+        { ...result, failedTests: { sometimes: 4 } },
+      ]);
+      // Failing in every judged run is no flake.
+      expect(
+        Object.keys(
+          buildHistory({ evidence: collected.evidence, exists: () => true }),
+        ),
+      ).toEqual([testId({ file: result.file, name: "sometimes" })]);
+    },
+  );
 
   test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));

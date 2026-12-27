@@ -41,12 +41,14 @@ import {
   testFileCandidates,
 } from "./ci-failure-digest";
 import {
+  CI_WORKFLOW,
   DIGEST_EVIDENCE,
   type EvidenceArtifact,
   FLAKE_REPORT_EVIDENCE,
   flakeReportFileSchema,
   HISTORY_WINDOW_DAYS,
   QUARANTINE_EVIDENCE,
+  RANDOM_ORDER_WORKFLOW,
 } from "./flaky-test-evidence";
 import {
   annotationData,
@@ -71,7 +73,6 @@ export const PROPOSAL_THRESHOLD = 3;
 export const PROPOSED_QUARANTINE_DAYS = 14;
 export const HISTORY_ARTIFACT = "flaky-test-history";
 export const HISTORY_FILE = "flaky-test-history.json";
-const CI_WORKFLOW = "ci.yml";
 const FULL_DEPTH_WORKFLOWS = ["main-heavy.yml", "main-pr-depth.yml"] as const;
 const SHOWN_OBSERVATIONS = 10;
 
@@ -84,7 +85,8 @@ const sourceFields = {
 const observationSchema = v.variant("kind", [
   // Failed in a CI attempt; a later attempt on the same commit succeeded.
   v.strictObject({ kind: v.literal("retry-pass"), ...sourceFields }),
-  // Failed in some, not all, repeats of the changed-test flake gate.
+  // Failed in some, not all, repeats of the changed-test flake gate or of the
+  // nightly random order.
   v.strictObject({
     kind: v.literal("repeat-flake"),
     ...sourceFields,
@@ -1006,7 +1008,11 @@ const listWorkflowRuns = async ({
     now.getUTCMonth(),
     now.getUTCDate(),
   );
-  for (const workflow of [CI_WORKFLOW, ...FULL_DEPTH_WORKFLOWS]) {
+  for (const workflow of [
+    CI_WORKFLOW,
+    ...FULL_DEPTH_WORKFLOWS,
+    RANDOM_ORDER_WORKFLOW,
+  ]) {
     for (let day = firstDay; day <= lastDay; day += DAY_MS) {
       const runs = await listCreatedRuns({
         gh,

@@ -26,6 +26,12 @@ Increments do not add up for files that each boot an embedded Postgres: a finish
 
 The runner warns when a shared batch's measured peak passes 80% of its cap: its plan came from a stale or missing measurement, so refresh the table before the batch nears the cap (warned at 90%, failed above 100%).
 
+## Random order
+
+Every night the same workflow also runs one seventh of the API test files with their tests in random order (`apps/api/scripts/nightly-test-order.ts`). The file name alone decides which seventh a file is in, so each file has its turn once in seven nights and a new file moves no other one. The night's number is the seed; the run prints it. Files with a failed test run once more in the usual order on the same commit. A test that fails in only one of the two runs goes to the [flaky-test history](maintenance/flaky-test-quarantine.md) and leaves the job green with a warning. A test that fails in both, or a run that stops without naming a failed test, fails the job. No pull request waits for it. Manual dispatch offers it as the scope `order`.
+
+The job has no PostgreSQL or other service. Tests that need one do not run there, and the summary says in how many files.
+
 ## Hung-process diagnostics
 
 The API runner prints each child's timestamp, lane, PID and file list as soon as it starts, even when completed batch output is grouped. CI streams Turbo output and uploads an `api-test-diagnostics-<shard>` artifact on failure, timeout or cancellation. It includes the dry execution plan, task output, per-child JUnit XML, rolling raw logs, `active.json`, and `failure.json` when a watchdog or signal stops the run. Artifacts expire after seven days.

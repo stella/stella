@@ -10,7 +10,13 @@ import { DIGEST_ARTIFACT } from "./ci-failure-digest";
 
 export const HISTORY_WINDOW_DAYS = 7;
 
+export const CI_WORKFLOW = "ci.yml";
+/** Runs one seventh of the API test files in random order every night. */
+export const RANDOM_ORDER_WORKFLOW = "api-test-memory.yml";
+
 export type EvidenceArtifact = {
+  /** The workflows that upload it. */
+  readonly workflows: readonly string[];
   /** The name the upload step gives it. */
   readonly artifact: string;
   /** The file in it, or the extension of its files. */
@@ -19,12 +25,14 @@ export type EvidenceArtifact = {
 
 /** The failed tests and checks of a CI attempt. */
 export const DIGEST_EVIDENCE = {
+  workflows: [CI_WORKFLOW],
   artifact: DIGEST_ARTIFACT,
   file: `${DIGEST_ARTIFACT}.json`,
 } as const satisfies EvidenceArtifact;
 
 /** How often each repeated test failed on one commit. */
 export const FLAKE_REPORT_EVIDENCE = {
+  workflows: [CI_WORKFLOW, RANDOM_ORDER_WORKFLOW],
   artifact: "flake-gate-report",
   file: "flake-gate-report.json",
 } as const satisfies EvidenceArtifact;
@@ -48,6 +56,7 @@ export const quarantineArtifactName = (
 
 /** The outcomes of quarantined tests: one artifact per ci-tests matrix job. */
 export const QUARANTINE_EVIDENCE = FULL_TEST_JOB_SHARDS.map((shard) => ({
+  workflows: [CI_WORKFLOW],
   artifact: quarantineArtifactName(shard),
   file: ".jsonl",
 })) satisfies EvidenceArtifact[];
