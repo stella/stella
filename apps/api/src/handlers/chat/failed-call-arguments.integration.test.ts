@@ -186,10 +186,12 @@ test("a stop keeps why a call cut off inside its arguments failed", async () => 
     await expectStoredArguments({ harness, threadId });
     const { metadata, parts } = await harness.lastAssistant(threadId);
     expect(metadata?.turnOutcome).toMatchObject({ type: "cancelled" });
-    expect(parts.slice(0, 2)).toMatchObject([
-      { id: FAILED_CALL_ID, output: { error: CUT_OFF_CALL_ERROR } },
-      { error: CUT_OFF_CALL_ERROR, toolCallId: FAILED_CALL_ID },
-    ]);
+    for (const shown of [parts, client.messages().at(-1)?.parts]) {
+      expect(shown?.slice(0, 2)).toMatchObject([
+        { id: FAILED_CALL_ID, output: { error: CUT_OFF_CALL_ERROR } },
+        { error: CUT_OFF_CALL_ERROR, toolCallId: FAILED_CALL_ID },
+      ]);
+    }
     const page = await harness.openWebClient(threadId);
     try {
       harness.script(threadId, [DONE]);
