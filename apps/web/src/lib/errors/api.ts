@@ -680,6 +680,10 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
     "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.memberLimitReached]:
+    "errors.apiCodes.ssoMemberLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved]:
+    "errors.apiCodes.ssoRequestProviderRemoved",
   [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
     "errors.apiCodes.ssoAlreadyReviewed",
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
@@ -766,6 +770,7 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_replacement_live: "billing.invoices.removal.replacementLive",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

@@ -296,7 +296,7 @@ const creditedLinesPinDocument = async (
 ) =>
   (next.documentType !== existing.documentType ||
     next.originalInvoiceId !== existing.originalInvoiceId) &&
-  (await invoiceHasCreditedLines(tx, existing.id, "any"))
+  (await invoiceHasCreditedLines(tx, existing.id))
     ? new HandlerError({
         status: 409,
         code: "invoice_line_not_creditable",

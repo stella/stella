@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
     "fields": {
       "calculating": "Skaičiuojama…",
-      "errored": "Klaida",
+      "errored": "Nepavyko atsakyti",
       "formatNotSupported": "Formatas nepalaikomas",
       "recordChoose": "{count, plural, one {Patvirtinkite # atitikmenį} few {Pasirinkite iš # atitikmenų} many {Pasirinkite iš # atitikmens} other {Pasirinkite iš # atitikmenų}}",
       "recordCount": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
@@ -1588,9 +1588,11 @@
         "locked": "Užrakinta",
         "unlock": "Atrakinti langelį"
       },
+      "pageNumbers": "Puslapių numeriai",
       "portraitDescription": "Pasukite įrenginį šonu, kad matytumėte visą lentelę, arba vis tiek rodykite ją čia.",
       "portraitReveal": "Vis tiek rodyti",
       "portraitTitle": "Pasukite į gulsčią režimą",
+      "rowHeight": "Eilutės aukštis",
       "tightContent": "Kompaktiškai",
       "wrapContent": "Laužyti tekstą"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "Eksportuoti XLSX",
       "filter": "Filtruoti",
       "filterByPlaceholder": "Filtruoti pagal…",
+      "filterLimit": "Filtrų riba rodinyje: {limit, number}. Norėdami pridėti kitą, vieną pašalinkite.",
       "filtersWithCount": "{count, plural, one {# filtras} few {# filtrai} other {# filtrų} many {# filtrų}}",
       "findAllColumns": "Visi stulpeliai",
       "findColumnMetadataNotSearchable": "Šį stulpelį rikiuokite, o ne jame ieškokite",
@@ -1710,6 +1713,7 @@
         "week": "Savaitė"
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
+      "view": "Rodinys",
       "viewSettings": "Rodinio nustatymai",
       "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
       "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",

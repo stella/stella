@@ -25,7 +25,6 @@ import {
   STORM_WATCH_GLOBAL,
   type StormWatchRead,
 } from "../helpers/storm-watch-contract";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 // What the watch sees does not depend on the theme or reading direction.
 const MEASURED_PROJECT = "light-ltr";
@@ -41,36 +40,41 @@ const read = async (page: Page): Promise<StormWatchRead> => {
   return result;
 };
 
-// The click refills the bucket, so a loop drains it only after a few seconds,
-// longer on a slow machine where frames come slower: read until it has.
-const readUntilReported = async (page: Page): Promise<StormWatchRead> => {
-  let watched: StormWatchRead | undefined;
-  await expect
-    .poll(
-      async () => {
-        watched = await read(page);
-        return watched.report.reported.length;
-      },
-      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
-    )
-    .toBeGreaterThan(0);
-  if (watched === undefined) {
-    throw new TypeError("The storm watch was never read");
-  }
+// The watch captures its clock at startup. Install the clock first so that
+// the real React loop and the bucket refill advance on the same frame timeline,
+// even when the runner delivers fewer commits per second than the refill.
+const readFrameLoop = async (page: Page) => {
+  await page.clock.install();
+  // This fixture spends one input credit (40). storm-ledger.test.ts checks
+  // the full 120-token bucket and the five-token-per-second refill exactly.
+  await addStormWatch(page.context(), "storm-watch-frame-loop");
+  await page.goto("/dev?visual=storm-watch", {
+    waitUntil: "domcontentloaded",
+  });
+  await page
+    .locator('[data-playground-section="storm-watch:frame-loop"]')
+    .getByRole("button")
+    .click();
+
+  const [watched] = await Promise.all([
+    read(page),
+    page.clock.runFor(DEFAULT_QUIESCENCE_LIMITS.timeoutMs),
+  ]);
+  expect(watched.report.reported.length).toBeGreaterThan(0);
   return watched;
 };
 
-test.beforeEach(async ({ context }, testInfo) => {
+test.beforeEach(() => {
   test.skip(
-    testInfo.project.name !== MEASURED_PROJECT,
+    test.info().project.name !== MEASURED_PROJECT,
     `The storm watch is checked in the ${MEASURED_PROJECT} project only.`,
   );
-  await addStormWatch(context);
 });
 
 test("menus opened and closed as fast as a test can are not a storm", async ({
   page,
 }) => {
+  await addStormWatch(page.context());
   await page.goto("/dev?visual=menu-commits", {
     waitUntil: "domcontentloaded",
   });
@@ -96,15 +100,7 @@ test("menus opened and closed as fast as a test can are not a storm", async ({
 test("a loop at frame rate that nothing feeds is a storm, and the report names it", async ({
   page,
 }) => {
-  await page.goto("/dev?visual=storm-watch", {
-    waitUntil: "domcontentloaded",
-  });
-  await page
-    .locator('[data-playground-section="storm-watch:frame-loop"]')
-    .getByRole("button")
-    .click();
-
-  const watched = await readUntilReported(page);
+  const watched = await readFrameLoop(page);
   const [unstimulated] = watched.report.reported;
   expect(unstimulated, "an unstimulated violation").toBeDefined();
   expect(unstimulated?.components.map(({ name }) => name)).toContain(
@@ -116,6 +112,7 @@ test("a loop at frame rate that nothing feeds is a storm, and the report names i
 test("a loop too slow for any rate threshold still never goes quiet", async ({
   page,
 }) => {
+  await addStormWatch(page.context());
   await page.goto("/dev?visual=storm-watch", {
     waitUntil: "domcontentloaded",
   });
@@ -137,15 +134,7 @@ test("a storm on a page the test opened and closed still counts", async ({
   page,
 }) => {
   const beside = await context.newPage();
-  await beside.goto("/dev?visual=storm-watch", {
-    waitUntil: "domcontentloaded",
-  });
-  await beside
-    .locator('[data-playground-section="storm-watch:frame-loop"]')
-    .getByRole("button")
-    .click();
-  // The page has reported before it closes.
-  await readUntilReported(beside);
+  await readFrameLoop(beside);
   await beside.close();
 
   const checks = await stormWatchChecks(context, page);

@@ -8,6 +8,7 @@ import { createTestState } from "@stll/test-state";
 import { chatThreads, templates } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
@@ -160,6 +161,53 @@ describe("a value named in several turns of an anonymized chat", () => {
     expect(JSON.stringify(rows.at(3)?.parts)).toContain(
       `It is a label; I wrote to ${ADDRESS}.`,
     );
+    await harness.close();
+  });
+
+  test("leaves the field names of an answer to a question as they are", async () => {
+    // The thread knows a value spelled like a field of the answer.
+    const { harness, prompts, threadId } = createThread(async ({ fields }) => {
+      const recognised = fields.includes("answers");
+      return await Promise.resolve(
+        Result.ok({
+          entityCount: recognised ? 1 : 0,
+          fields: fields.map((field) =>
+            field === "answers" ? "[PERSON_1]" : field,
+          ),
+          redactionMap: new Map(recognised ? [["[PERSON_1]", "answers"]] : []),
+        }),
+      );
+    });
+    const question = "Which list?";
+    const page = await harness.openWebClient(threadId);
+    harness.script(threadId, [
+      {
+        type: "tool-call",
+        toolCallId: "call-ask",
+        toolName: ASK_USER_TOOL_NAME,
+        arguments: JSON.stringify({
+          analysis: "Two lists.",
+          questions: [{ question, reason: "To pick one." }],
+        }),
+      },
+    ]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "answers", anonymized);
+    harness.script(threadId, [answer("Thank you.")]);
+    await page.answer("call-ask", {
+      answers: [{ question, answer: "answers" }],
+    });
+    page.dispose();
+
+    expect(prompts()).toHaveLength(2);
+    const result = prompts()
+      .at(1)
+      ?.find((message) => message.includes('"role":"tool"'));
+    expect(result).toContain("answers");
+    // The value itself is prepared, as it is in the member's message.
+    const placeholder = /\[PERSON_\d+\]/u.exec(result ?? "")?.at(0);
+    expect(placeholder).toBeDefined();
+    expect(prompts().at(1)?.at(0)).toContain(String(placeholder));
+    expect(result).toContain(question);
     await harness.close();
   });
 });

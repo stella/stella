@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
     "fields": {
       "calculating": "Calculando…",
-      "errored": "Erro",
+      "errored": "Não foi possível responder",
       "formatNotSupported": "Formato não suportado",
       "recordChoose": "{count, plural, one {Confirmar # correspondência} many {Escolher entre # correspondências} other {Escolher entre # correspondências}}",
       "recordCount": "{count, plural, one {# registro} many {# registros} other {# registros}}",
@@ -1588,9 +1588,11 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear célula"
       },
+      "pageNumbers": "Números de página",
       "portraitDescription": "Gire o dispositivo para ver a tabela inteira ou mostre-a aqui mesmo assim.",
       "portraitReveal": "Mostrar mesmo assim",
       "portraitTitle": "Gire para horizontal",
+      "rowHeight": "Altura da linha",
       "tightContent": "Compacto",
       "wrapContent": "Quebrar linhas"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",
       "filterByPlaceholder": "Filtrar por…",
+      "filterLimit": "Uma exibição pode ter no máximo {limit, number} filtros. Remova um para adicionar outro.",
       "filtersWithCount": "{count, plural, one {# filtro} other {# filtros} many {# filtros}}",
       "findAllColumns": "Todas as colunas",
       "findColumnMetadataNotSearchable": "Ordene esta coluna em vez de localizar nela",
@@ -1710,6 +1713,7 @@
         "week": "Semana"
       },
       "useTemplate": "Usar predefinição…",
+      "view": "Exibição",
       "viewSettings": "Configurações da visualização",
       "viewSettingsFiltersActive": "Configurações da visualização, filtros ativos",
       "viewSettingsFiltersAndSortActive": "Configurações da visualização, filtros e ordenação ativos",

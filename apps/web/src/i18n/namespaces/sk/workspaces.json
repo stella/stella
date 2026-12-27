@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
       "calculating": "Počíta sa…",
-      "errored": "Chyba",
+      "errored": "Nepodarilo sa odpovedať",
       "formatNotSupported": "Formát nie je podporovaný",
       "recordChoose": "{count, plural, one {Potvrďte # zhodu} few {Vyberte z # zhôd} many {Vyberte z # zhody} other {Vyberte z # zhôd}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}}",
@@ -1588,9 +1588,11 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
+      "pageNumbers": "Čísla strán",
       "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
       "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
+      "rowHeight": "Výška riadka",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "Exportovať XLSX",
       "filter": "Filtrovať",
       "filterByPlaceholder": "Filtrovať podľa…",
+      "filterLimit": "Limit filtrov v zobrazení: {limit, number}. Ak chcete pridať ďalší, jeden odstráňte.",
       "filtersWithCount": "{count, plural, one {# filter} few {# filtre} other {# filtrov} many {# filtra}}",
       "findAllColumns": "Všetky stĺpce",
       "findColumnMetadataNotSearchable": "Tento stĺpec radšej zoraďte, než v ňom hľadajte",
@@ -1710,6 +1713,7 @@
         "week": "Týždeň"
       },
       "useTemplate": "Použiť predvoľbu…",
+      "view": "Zobrazenie",
       "viewSettings": "Nastavenia zobrazenia",
       "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
       "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",

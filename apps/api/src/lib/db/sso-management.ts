@@ -61,6 +61,7 @@ import {
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { leadingRows } from "@/api/lib/db/leading-rows";
+import { countOrganizationActiveSeats } from "@/api/lib/db/member-admission/member-limits";
 import {
   readBounded,
   readCapped,
@@ -75,7 +76,6 @@ import {
 } from "@/api/lib/db/sso-provider-config";
 import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
-  countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
   toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";

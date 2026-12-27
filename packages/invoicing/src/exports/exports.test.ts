@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
+import { allocateAdvanceDeduction } from "../advance-deduction";
 import {
   ADVANCE_INVOICE,
   CREDIT_NOTE,
@@ -568,13 +569,107 @@ describe("final invoices after paid advances", () => {
     }
   });
 
-  test("the summary table reads the amount due after the deduction", () => {
-    const table = buildInvoiceSummaryTable([FINAL], "en");
-    const cells = table.rows.at(0) ?? [];
-    expect(cells).toContainEqual({
-      type: "amount",
-      amountMinor: 7_260_000,
-      currency: "CZK",
-    });
+  test.each([
+    [
+      "en",
+      ["Deducted advances", "Net deducted", "VAT deducted", "Total deducted"],
+    ],
+    [
+      "cs",
+      [
+        "Odečtené zálohy",
+        "Odečteno bez DPH",
+        "Odečtená DPH",
+        "Odečteno celkem",
+      ],
+    ],
+  ] as const)(
+    "the %s summary names the advance and keeps issued totals separate",
+    (lang, labels) => {
+      const summary = buildInvoiceSummaryTable(
+        [FINAL, CREDIT_NOTE, EURO_INVOICE],
+        lang,
+      );
+      expect(summary.headers.slice(19)).toEqual([...labels]);
+      expect(summary.rows.map((row) => row.length)).toEqual([23, 23, 23]);
+      const [final, credit, foreign] = summary.rows;
+      expect(final?.at(15)).toMatchObject({
+        type: "amount",
+        amountMinor: 7_260_000,
+      });
+      expect(final?.slice(19)).toEqual([
+        { type: "text", value: "ZF-2026-0007 (2026-08-31)" },
+        { type: "amount", amountMinor: 4_000_000, currency: "CZK" },
+        { type: "amount", amountMinor: 840_000, currency: "CZK" },
+        { type: "amount", amountMinor: 4_840_000, currency: "CZK" },
+      ]);
+      expect(credit?.at(15)).toMatchObject({
+        type: "amount",
+        amountMinor: -121_000,
+      });
+      expect(credit?.at(19)).toEqual({ type: "text", value: "" });
+      expect(credit?.at(22)).toEqual({
+        type: "amount",
+        amountMinor: 0,
+        currency: "CZK",
+      });
+      expect(foreign?.at(22)).toEqual({
+        type: "amount",
+        amountMinor: 0,
+        currency: "EUR",
+      });
+    },
+  );
+
+  test("deducted amounts reconcile the summary to work lines across VAT bands", () => {
+    assertProperty(
+      "deducted amounts reconcile the summary to work lines across VAT bands",
+      fc.property(
+        fc.tuple(
+          fc.integer({ min: 100, max: 90_000 }),
+          fc.integer({ min: 100, max: 90_000 }),
+        ),
+        (amounts) => {
+          const advanceDeductions = amounts.flatMap((amount, index) =>
+            allocateAdvanceDeduction({
+              advance: MIXED_RATES_INVOICE.totals.vatBreakdown,
+              alreadyDeducted: [],
+              amountMinor: cents(amount),
+            })
+              .unwrap("Each partial advance fits the billed amounts")
+              .map((band) => ({
+                ...band,
+                advanceNumber: index === 0 ? "001" : "002",
+                advanceIssueDate: "2023-10-12",
+              })),
+          );
+          const record = exportRecord({
+            number: "20230019",
+            lines: MIXED_RATES_INVOICE.lines,
+            advanceDeductions,
+          });
+          const [row] = buildInvoiceSummaryTable([record], "en").rows;
+          const lines = buildInvoiceLinesTable([record], "en").rows;
+          expect(lines).toHaveLength(record.lines.length);
+          expect(row?.at(19)).toEqual({
+            type: "text",
+            value: "001 (2023-10-12), 002 (2023-10-12)",
+          });
+          const amount = (cell: InvoiceTableCell | undefined) => {
+            if (cell?.type !== "amount") {
+              throw new TypeError("Expected an amount in the invoice currency");
+            }
+            return cell.amountMinor;
+          };
+          for (const index of [0, 1, 2]) {
+            expect(
+              amount(row?.at(13 + index)) + amount(row?.at(20 + index)),
+            ).toBe(
+              lines.reduce((sum, line) => sum + amount(line.at(8 + index)), 0),
+            );
+          }
+        },
+      ),
+    );
   });
 });

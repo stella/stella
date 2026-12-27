@@ -661,9 +661,9 @@ class StellaInputMethodService :
     activeJobInputSessionId = null
     when (outcome) {
       "text", "partial" -> {
-        lastTextPartial = outcome == "partial"
-        val inserted = takeDictation(text?.trim().orEmpty(), canAutoInsert)
-        if (lastTextPartial) {
+        val partial = outcome == "partial"
+        val inserted = takeDictation(text?.trim().orEmpty(), partial, canAutoInsert)
+        if (partial) {
           showTranscriptionFailure()
         } else if (inserted) {
           performHaptic(HapticKind.SUCCESS)
@@ -684,10 +684,12 @@ class StellaInputMethodService :
   /** Inserts the text, or offers it under Paste, which then takes the place of Undo. */
   private fun takeDictation(
     text: String,
+    partial: Boolean,
     canAutoInsert: Boolean,
   ): Boolean {
     if (text.isEmpty()) return false
     lastText = text
+    lastTextPartial = partial
     lastTextAtMs = System.currentTimeMillis()
     val inserted = canAutoInsert && currentInputConnection?.commitText(text, 1) == true
     if (inserted) {

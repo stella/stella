@@ -1,3 +1,4 @@
+import { advanceDeductionTotals } from "../advance-deduction";
 import {
   countryCodeOf,
   czechVatBandOf,
@@ -57,6 +58,10 @@ const LABELS = {
     variableSymbol: "Variable symbol",
     originalNumber: "Corrects invoice",
     reference: "Reference",
+    deductedAdvances: "Deducted advances",
+    deductedNet: "Net deducted",
+    deductedVat: "VAT deducted",
+    deductedGross: "Total deducted",
     position: "Line",
     description: "Description",
     quantity: "Quantity",
@@ -99,6 +104,10 @@ const LABELS = {
     variableSymbol: "Variabilní symbol",
     originalNumber: "Opravuje fakturu",
     reference: "Reference",
+    deductedAdvances: "Odečtené zálohy",
+    deductedNet: "Odečteno bez DPH",
+    deductedVat: "Odečtená DPH",
+    deductedGross: "Odečteno celkem",
     position: "Řádek",
     description: "Popis",
     quantity: "Množství",
@@ -122,6 +131,24 @@ const LABELS = {
     sources: { manual: "Ruční", time_entry: "Výkaz", expense: "Náklad" },
   },
 } as const;
+
+// A paid advance can span several VAT bands. Name it once, count each
+// band and keep these amounts off the individual matters' work lines.
+const advanceCells = ({ advanceDeductions, currency }: InvoiceExportRecord) => {
+  const references = new Set(
+    advanceDeductions.map(
+      ({ advanceNumber, advanceIssueDate }) =>
+        `${advanceNumber} (${advanceIssueDate})`,
+    ),
+  );
+  const totals = advanceDeductionTotals(advanceDeductions);
+  return [
+    textCell([...references].join(", ")),
+    amountCell(totals.netAmountMinor, currency),
+    amountCell(totals.vatAmountMinor, currency),
+    amountCell(totals.grossAmountMinor, currency),
+  ];
+};
 
 /** One row per invoice, with its parties, dates and totals. */
 export const buildInvoiceSummaryTable = (
@@ -150,6 +177,10 @@ export const buildInvoiceSummaryTable = (
       t.variableSymbol,
       t.originalNumber,
       t.reference,
+      t.deductedAdvances,
+      t.deductedNet,
+      t.deductedVat,
+      t.deductedGross,
     ],
     rows: records.map((record) => [
       textCell(record.number),
@@ -179,6 +210,7 @@ export const buildInvoiceSummaryTable = (
       textCell(variableSymbolOf(record)),
       textCell(record.originalNumber),
       textCell(record.reference),
+      ...advanceCells(record),
     ]),
   };
 };

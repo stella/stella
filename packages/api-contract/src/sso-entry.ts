@@ -59,6 +59,10 @@ export const SSO_SETTINGS_REFUSAL_CODE = {
   samlMetadataFetchFailed: "sso_saml_metadata_fetch_failed",
   pendingNotFound: "pending_not_found",
   seatLimitReached: "seat_limit_reached",
+  /** The plan's member bound, or the most members any organization has. */
+  memberLimitReached: "member_limit_reached",
+  /** The provider the person asked to join through no longer exists. */
+  requestProviderRemoved: "sso_request_provider_removed",
   /** Another administrator already approved or declined the request. */
   alreadyReviewed: "already_reviewed",
   scimTokenNotFound: "scim_token_not_found",
