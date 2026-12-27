@@ -1835,6 +1835,6 @@ test("without a company name the cloud model is described only when selected", a
   await page.getByRole("button", { name: t.thisComputer }).click();
   await expect(note).toHaveCount(0);
   await expect(
-    page.getByText(t.localMissingCloud, { exact: true }),
+    page.getByRole("paragraph").filter({ hasText: t.localMissingCloud }),
   ).toBeVisible();
 });
