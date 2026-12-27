@@ -443,6 +443,56 @@ describe("shared ratchet scan", () => {
     expect(() => scan(null)).toThrow("is missing");
   });
 
+  test("the chat page's action gaps only shrink, name by name", () => {
+    const metric =
+      RATCHET_METRICS.find(({ id }) => id === "chat-page-action-gaps") ??
+      panic("Chat page action gaps metric is missing");
+    const file = "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+    const scan = (source: string | null) => {
+      const root = mkdtempSync(path.join(tmpdir(), "ratchet-action-gaps-"));
+      try {
+        if (source !== null) {
+          mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          writeFileSync(path.join(root, file), source);
+        }
+        return scanTree({ tree: openSourceTree(root), metrics: [metric] })
+          .snapshot;
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const list = (names: readonly string[]) =>
+      `const CHAT_PAGE_ACTION_GAPS = ${JSON.stringify(names)} as const satisfies readonly ChatUserAction[];`;
+    const baseline = scan(list(["copy", "export"]));
+    const allowed = (names: readonly string[]) =>
+      assessMeasurements({
+        current: scan(list(names)),
+        baseline,
+        metrics: [metric],
+      }).allowed;
+    expect(allowed(["copy", "export"])).toBe(true);
+    expect(allowed(["copy"])).toBe(true);
+    expect(allowed([])).toBe(true);
+    expect(allowed(["copy", "fork"])).toBe(false);
+    expect(allowed(["copy", "export", "fork"])).toBe(false);
+
+    // Exporting the list changes no count, and another list is not it.
+    expect(scan(`export ${list(["copy", "export"])}`)).toEqual(baseline);
+    expect(
+      scan(`const OTHER = ["x"] as const;\n${list(["copy", "export"])}`),
+    ).toEqual(baseline);
+
+    // A list that is not literal, or is gone, never counts as empty.
+    expect(() => scan(list(["copy"]).replace("[", '[...["fork"], '))).toThrow(
+      "is not a list of literal entries",
+    );
+    expect(() =>
+      scan(list(["copy"]).replace("CHAT_PAGE_ACTION_GAPS", "RENAMED")),
+    ).toThrow("holds no list");
+    expect(() => scan("")).toThrow("holds no list");
+    expect(() => scan(null)).toThrow("is missing");
+  });
+
   test("counters parse through the shared per-file memo", async () => {
     // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second parse gives the same counts and only costs time
     const counters = await Bun.file(
