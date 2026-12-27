@@ -45,7 +45,9 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
 import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
   createSealedRereadRunTx,
@@ -1475,6 +1477,16 @@ if (!databaseUrl || !runPostgresTests) {
       const before = await picture();
       expect(await runList(ctx, runId, controls)).toBe(0);
       const changed = await picture();
+      await scopedDb(
+        async (tx) =>
+          await replaceDecisionJudges(tx, { decisionId: row.id, judges: [] }),
+      );
+      expect(
+        await db
+          .select()
+          .from(caseLawDecisionJudges)
+          .where(eq(caseLawDecisionJudges.decisionId, row.id)),
+      ).toHaveLength(0);
       const results: unknown[] = [];
       const restore = async (apply: boolean) =>
         await restoreList(ctx, runId, {
@@ -1634,6 +1646,16 @@ if (!databaseUrl || !runPostgresTests) {
     }, 60_000);
     test("restore the complete decision and its objects from a kept snapshot", async () => {
       const { row, ctx } = await storedFixture();
+      const d = caseLawDecisions;
+      const match = eq(d.id, row.id);
+      await db
+        .update(d)
+        .set({
+          parsedSourceHash: d.sourceHash,
+          parsedSourceHashVersion: 1,
+          parsedSourceRawS3Key: d.sourceRawS3Key,
+        })
+        .where(match);
       // Projection epochs fence index workers and cannot move backwards.
       const {
         projectionEpoch,
@@ -1677,6 +1699,13 @@ if (!databaseUrl || !runPostgresTests) {
       const { runId } = await seal(ctx, [row.id]);
       expect(await runList(ctx, runId, controls)).toBe(0);
       expect((await read()).corpus).not.toEqual(before.corpus);
+      const claim = await createDbAnalysisStore(db).claim({
+        decisionId: row.id,
+        observed: null,
+        fingerprint: "f".repeat(64),
+      });
+      expect(claim).not.toBeNull();
+      await db.update(d).set({ sourceDocumentId: row.id }).where(match);
       expect(await restoreList(ctx, runId, { ...controls, apply: true })).toBe(
         0,
       );
