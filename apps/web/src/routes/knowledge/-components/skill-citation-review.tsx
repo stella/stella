@@ -28,6 +28,7 @@ import {
   createStatuteLinkTarget,
   isPublicStatutePageCountry,
 } from "@/lib/statutes/statute-route";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillCitationText } from "./skill-citation-text";
 
@@ -84,24 +85,30 @@ export const SkillCitationReview = ({
   const options = skillCitationReviewOptions(activeOrganizationId, id, skillId);
   const format = useFormatter();
   const decide = useMutation({
-    mutationFn: async (body: {
-      key: string;
-      checked: boolean;
-      expectedCopyVersion: string;
-    }) =>
-      await invokeAppOnlyWrite(
-        "skill-builds.skills.citation-review.create",
-        async () => {
-          const skill = api["skill-builds"].skills({
-            skillId: toSafeId<"agentSkill">(skillId),
-          });
-          return unwrapApiResponse(await skill["citation-review"].post(body));
-        },
-      ),
+    mutationFn: resourceMutation({
+      mutation: "decideSkillCitation",
+      queryClient: cache,
+      scope: { type: "organization" },
+      mutationFn: async (body: {
+        key: string;
+        checked: boolean;
+        expectedCopyVersion: string;
+      }) =>
+        await invokeAppOnlyWrite(
+          "skill-builds.skills.citation-review.create",
+          async () => {
+            const skill = api["skill-builds"].skills({
+              skillId: toSafeId<"agentSkill">(skillId),
+            });
+            return unwrapApiResponse(await skill["citation-review"].post(body));
+          },
+        ),
+    }),
     onSuccess: ({ checkedAt }) => setRecent(checkedAt),
-    onError: (error) => notifyUserError(error, t("failed")),
-    onSettled: async () =>
-      await cache.invalidateQueries({ queryKey: options.queryKey }),
+    onError: async (error) => {
+      notifyUserError(error, t("failed"));
+      await cache.invalidateQueries({ queryKey: options.queryKey });
+    },
   });
   const remaining = review.items.filter((item) => item.checkedAt === null);
   const checked = review.items.filter((item) => item.checkedAt !== null);

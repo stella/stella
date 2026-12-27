@@ -1,9 +1,9 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 
-import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   expectedCopyVersionSchema,
   skillConflict,
@@ -24,6 +24,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
+import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { reviewState } from "./review-state";
 import { skillBuildSkillParamsSchema } from "./schema";
@@ -85,7 +86,7 @@ const writeConfig = {
   precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: skillRealtimeUpdates,
+  realtime: organizationResourceSetUpdates(RESOURCE_TYPE.AGENT_SKILL),
   mcp: { type: "internal", reason: "human_confirmation" },
   params: skillBuildSkillParamsSchema,
   body: v.strictObject({

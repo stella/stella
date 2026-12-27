@@ -640,6 +640,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // The author's own edit of the build, starting it when there is none; the
   // build read takes the answer in place.
+  decideSkillCitation: { resources: [RESOURCE_TYPE.AGENT_SKILL] },
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
