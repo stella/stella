@@ -3,7 +3,10 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import {
   getPublicReadStatementTimeoutMs,
   runWithPublicReadScope,
@@ -25,12 +28,12 @@ import {
   RENEW_SCRIPT,
 } from "./concurrency-lease";
 import {
-  createPublicReadLines,
   PUBLIC_READ_RETRY_CAP_MS,
   type PublicReadSlotWait,
   WAITING_READS_PER_SLOT,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
+import { createPublicReadLines } from "./mcp-public-read-lines";
 
 const caller = {
   organizationId: toSafeId<"organization">("private_org"),
@@ -597,11 +600,13 @@ describe("a read that finds no free slot", () => {
     limit?: number;
     signal?: AbortSignal;
     remote?: boolean;
+    clientId?: string;
     timing?: ReturnType<typeof createManualTiming>["timing"];
   };
 
   const setup = () => {
     const clock = createManualTiming();
+    const lines = createPublicReadLines();
     const slots = createFakePublicReadSlots(clock.timing.now);
     const started: number[] = [];
     let running = 0;
@@ -613,6 +618,7 @@ describe("a read that finds no free slot", () => {
       limit = LIMIT,
       signal,
       remote,
+      clientId = caller.clientId,
       timing = clock.timing,
     }: ReadOptions = {}) => {
       const id = arrivals++;
@@ -620,11 +626,11 @@ describe("a read that finds no free slot", () => {
       const finished = Promise.withResolvers<undefined>();
       const state: { waitedMs?: number; answeredAfterMs?: number } = {};
       const outcome = withMcpPublicReadAdmission({
-        caller,
+        caller: { ...caller, clientId },
         limit,
         wait,
         timing,
-        ...(remote ? { lines: createPublicReadLines() } : {}),
+        lines: remote ? createPublicReadLines() : lines,
         // The middle of the spread: every poll comes after `POLL_MS`.
         random: () => 0.5,
         redis: slots.redis,
@@ -661,6 +667,7 @@ describe("a read that finds no free slot", () => {
     };
     return {
       ...clock,
+      lines,
       slots,
       read,
       started,
@@ -672,6 +679,95 @@ describe("a read that finds no free slot", () => {
     status: "error",
     error: { reason: "busy", code: "action_concurrency_busy" },
   };
+
+  test("100 short calls tolerate 110 ms acquisitions in FIFO order", async () => {
+    const { read, slots, advance, timing, started, mostRunning } = setup();
+    const send = slots.redis.send;
+    slots.redis.send = async (command, args) => {
+      if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
+        await new Promise<void>((resolve) => {
+          timing.schedule(resolve, 110);
+        });
+      }
+      return await send(command, args);
+    };
+    const calls = Array.from({ length: 100 }, () =>
+      read({ wait: { type: "bounded", maxMs: 10_000 }, readMs: 1 }),
+    );
+    await advance(10_200);
+    expect(started).toEqual(calls.map(({ id }) => id));
+    expect(mostRunning()).toBe(4);
+    expect(
+      (
+        await Promise.all(calls.map(async ({ outcome }) => await outcome))
+      ).every(Result.isOk),
+    ).toBe(true);
+  });
+
+  test("five full lines leave the sixth caller's free slots available", async () => {
+    const { read, advance, started } = setup();
+    const fill = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        read({ clientId: String(i % 5), readMs: 90 }),
+      );
+    const holders = fill(20);
+    await advance(0);
+    const full = fill(500);
+    await advance(0);
+    const fresh = Array.from({ length: LIMIT }, () => read({ readMs: 1 }));
+    const extra = read({ readMs: 1 });
+    await advance(1);
+    const immediate = fresh.every(({ id }) => started.includes(id));
+    await advance(3000);
+    expect(immediate).toBe(true);
+    expect(await extra.outcome).toMatchObject(busy);
+    expect(started).toHaveLength(holders.length + full.length + LIMIT);
+  });
+
+  test("a later acquisition cannot pass an outstanding reply", async () => {
+    const { read, slots, advance, started } = setup();
+    const send = slots.redis.send;
+    const gate = Promise.withResolvers<undefined>();
+    slots.redis.send = async (command, args) => {
+      const reply = await send(command, args);
+      if (slots.attempts() === 1) {
+        await gate.promise;
+      }
+      return reply;
+    };
+    const first = read({ readMs: 1 });
+    await advance(0);
+    const second = read({ readMs: 1 });
+    await advance(0);
+    expect(slots.attempts()).toBe(2);
+    expect(started).toEqual([]);
+    gate.resolve(undefined);
+    await advance(1);
+    expect(started).toEqual([first.id, second.id]);
+  });
+
+  test("drain answers waiters immediately and lets running reads finish", async () => {
+    const { read, lines, advance, started } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const queued = read({ limit: 1 });
+    lines.drain.abort();
+    await advance(0);
+    for (const call of [queued, read()]) {
+      const result = await call.outcome;
+      expect(result).toMatchObject(busy);
+      if (Result.isError(result) && ActionAdmissionError.is(result.error)) {
+        expect(actionAdmissionRefusal(result.error)).toMatchObject({
+          retryable: true,
+          message: "Too many searches are waiting right now.",
+          hint: `Try again after ${PUBLIC_READ_RETRY_CAP_MS} ms.`,
+        });
+      }
+    }
+    holder.finish();
+    expect(Result.isOk(await holder.outcome)).toBe(true);
+    expect(started).toEqual([holder.id]);
+  });
 
   test("ten reads sent together all answer, four at a time, in arrival order", async () => {
     const { read, advance, slots, started, mostRunning } = setup();

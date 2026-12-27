@@ -1172,7 +1172,22 @@ export const createMcpHttpRequestHandler = ({
   recordMcpSessionInitialized,
   resolveMcpSessionContext,
 }: McpServerDependencies) => {
-  const calls = new Map<string, AbortController>();
+  const calls = new Map<string, Set<AbortController>>();
+  // Stateless clients can share both the credential and the id.
+  // Only the connection can resolve an ambiguous cancellation.
+  const cancelCall = (key: string) => {
+    const matches = calls.get(key);
+    if (matches?.size === 1) {
+      matches.values().next().value?.abort();
+    }
+  };
+  const removeCall = (key: string, controller: AbortController) => {
+    const matches = calls.get(key);
+    matches?.delete(controller);
+    if (matches?.size === 0) {
+      calls.delete(key);
+    }
+  };
   type ToolsCallRequestOptions = {
     toolRequest: CallToolRequest;
     requestContext: ServerContext;
@@ -1989,14 +2004,19 @@ export const createMcpHttpRequestHandler = ({
               // Each POST has a fresh SDK server. Match cancellation only within
               // this handler, mode and credential, never by RPC id alone.
               const key = (id: RequestId) =>
-                sha256Hex(token) + JSON.stringify([mode, id]);
+                sha256Hex(token) +
+                JSON.stringify([
+                  mode,
+                  request.headers.get("mcp-session-id"),
+                  id,
+                ]);
               if (
                 isJSONRPCNotification(parsedBody) &&
                 parsedBody.method === "notifications/cancelled"
               ) {
                 const id = parsedBody.params?.["requestId"];
                 if (typeof id === "string" || typeof id === "number") {
-                  calls.get(key(id))?.abort();
+                  cancelCall(key(id));
                 }
               }
               const controller = new AbortController();
@@ -2025,7 +2045,8 @@ export const createMcpHttpRequestHandler = ({
                 );
               const id = requestId === null ? undefined : key(requestId);
               if (id !== undefined) {
-                calls.set(id, controller);
+                const matches = calls.get(id) ?? new Set<AbortController>();
+                calls.set(id, matches.add(controller));
               }
               let response: Response;
               try {
@@ -2034,8 +2055,8 @@ export const createMcpHttpRequestHandler = ({
                     ? await dispatch()
                     : await withTenantActionSizePolicy(policy, dispatch);
               } finally {
-                if (id !== undefined && calls.get(id) === controller) {
-                  calls.delete(id);
+                if (id !== undefined) {
+                  removeCall(id, controller);
                 }
               }
 

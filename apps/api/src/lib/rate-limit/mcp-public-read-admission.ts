@@ -24,12 +24,14 @@ import {
   RELEASE_SCRIPT,
   withAcquiredConcurrencyLease,
 } from "./concurrency-lease";
+import {
+  type createPublicReadLines,
+  getPublicReadLines,
+} from "./mcp-public-read-lines";
 
 const PUBLIC_READ_LEASE_MS = 30_000;
 export const PUBLIC_READ_RETRY_CAP_MS = 5000;
 
-// Bound retained request state to five full default queues per API process.
-const PROCESS_WAIT_LIMIT = 500;
 const SLOT_POLL_MIN_MS = 75;
 const SLOT_POLL_MAX_MS = 125;
 /** How long a place in the line outlives its last attempt: a poll, a command
@@ -150,16 +152,6 @@ export type PublicReadSlotWait =
   /** A request waits on it: at most `maxMs`, and not at all behind a full line. */
   | { type: "bounded"; maxMs: number };
 
-type Line = { running: number; queue: Set<(value: undefined) => void> };
-
-// Strict FIFO locally. Only the head competes for a persistent store rank,
-// so order across processes is approximate. Local releases need no polling.
-export const createPublicReadLines = () => ({
-  callers: new Map<string, Line>(),
-  waiting: 0,
-});
-const processLines = createPublicReadLines();
-
 type StoreReply = Result<unknown, unknown>;
 
 const startWaitEnd = (
@@ -215,47 +207,35 @@ const awaitSlot = async ({
   random,
   signal,
 }: AwaitSlotOptions) => {
-  const line = lines.callers.get(slot) ?? {
-    running: 0,
-    queue: new Set<(value: undefined) => void>(),
-  };
-
-  const queued = line.running + line.queue.size >= limit;
-  if (
-    line.queue.size >= lineLength ||
-    lines.waiting >= PROCESS_WAIT_LIMIT ||
-    (queued && maxMs <= 0)
-  ) {
+  const turn = lines.join({
+    slot,
+    limit,
+    lineLength: maxMs > 0 ? lineLength : 0,
+  });
+  if (!turn) {
     onWaited?.(0);
     return {
       type: "refused",
-      error: concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS),
+      error: concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS, "public_read"),
     } as const;
   }
-  lines.callers.set(slot, line);
   const started = timing.now();
   const deadline = maxMs > 0 ? started + maxMs : Infinity;
-  const end = startWaitEnd(deadline, timing, signal);
-  const turn = Promise.withResolvers<undefined>();
-
-  const advance = () => {
-    if (line.running < limit) {
-      line.queue.values().next().value?.(undefined);
-    }
-    if (!line.running && !line.queue.size) {
-      lines.callers.delete(slot);
-    }
-  };
-  lines.waiting++;
-  line.queue.add(turn.resolve);
-  const behind = maxMs > 0 && (queued || line.queue.size > 1);
+  const drain = lines.drain.signal;
+  const end = startWaitEnd(
+    deadline,
+    timing,
+    signal ? AbortSignal.any([signal, drain]) : drain,
+  );
+  let behind = turn.queued;
   let refusal: ReturnType<typeof concurrencyBusyError> | undefined;
   let attemptAt = started;
 
   const acquire = async () => {
     let last: Promise<StoreReply> | undefined;
     if (behind) {
-      await Promise.race([turn.promise, end.reached]);
+      await Promise.race([turn.start, end.reached]);
+      turn.uncount();
     }
     while (!end.isOver()) {
       attemptAt = timing.now();
@@ -264,21 +244,35 @@ const awaitSlot = async ({
       if (reply === "ended" || end.isOver()) {
         break;
       }
+      const waiting = Result.isOk(reply)
+        ? concurrencyWaitingRefusal(reply.value)
+        : null;
+      if (!turn.first() && !waiting) {
+        behind = true;
+        await Promise.race([turn.grant, end.reached]);
+        if (end.isOver()) {
+          break;
+        }
+      }
       if (Result.isError(reply)) {
         return { type: "uncertain", reason: "unavailable" } as const;
       }
       if (reply.value === 1) {
         return { type: "leased" } as const;
       }
-      const waiting = concurrencyWaitingRefusal(reply.value);
+
       if (!waiting || maxMs <= 0) {
-        const busy = waiting ?? concurrencyBusyRefusal(reply.value);
+        const busy =
+          waiting ?? concurrencyBusyRefusal(reply.value, "public_read");
         return busy
           ? ({ type: "refused", error: busy } as const)
           : ({ type: "uncertain", reason: "invalid_reply" } as const);
       }
 
       refusal = waiting;
+      if (!turn.countWait()) {
+        break;
+      }
       const polled = Promise.withResolvers<undefined>();
       const cancelPoll = timing.schedule(
         () => {
@@ -302,26 +296,18 @@ const awaitSlot = async ({
     }
     const error: unknown = signal?.aborted
       ? signal.reason
-      : (refusal ?? concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS));
+      : (refusal ??
+        concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS, "public_read"));
     return { type: "refused", error } as const;
   };
   const acquired = await acquire();
   end.stop();
-  line.queue.delete(turn.resolve);
-  lines.waiting--;
-  if (acquired.type !== "refused") {
-    line.running++;
-  }
-  advance();
+  turn.finish(acquired.type !== "refused");
   onWaited?.(behind || refusal || end.isOver() ? timing.now() - started : 0);
   if (acquired.type === "refused") {
     return acquired;
   }
-  const release = () => {
-    line.running--;
-    advance();
-  };
-  return { ...acquired, attemptAt, release };
+  return { ...acquired, attemptAt, release: turn.release };
 };
 
 type McpPublicReadAdmissionOptions<T> = {
@@ -351,7 +337,7 @@ export const withMcpPublicReadAdmission = async <T>({
   run,
   wait = { type: "none" },
   onWaited,
-  lines = processLines,
+  lines = getPublicReadLines(),
   limit = env.MCP_PUBLIC_READ_CALLER_CONCURRENCY,
   leaseMs = PUBLIC_READ_LEASE_MS,
   timing = defaultAdmissionTiming,

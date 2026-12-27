@@ -30,10 +30,10 @@ import {
   RENEW_SCRIPT,
 } from "./concurrency-lease";
 import {
-  createPublicReadLines,
   PUBLIC_READ_RETRY_CAP_MS,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
+import { createPublicReadLines } from "./mcp-public-read-lines";
 
 const property =
   "mixed public reads keep caller order, deadlines and free slots";
@@ -380,7 +380,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             expect(result).toEqual(leased(id));
           } else {
             expectBusy(result);
-            expect(timing.now()).toBe(id >= 100 ? 0 : maxMs);
+            expect(timing.now()).toBe(id >= 104 ? 0 : maxMs);
           }
           return Result.isOk(result) && id !== size;
         });
