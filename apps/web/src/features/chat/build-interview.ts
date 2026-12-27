@@ -6,6 +6,10 @@ import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
 import type { OpenChatQuestion } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import {
+  createQuestionPicks,
+  type QuestionPicks,
+} from "@/features/chat/chat-question-drafts";
 import type { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
@@ -27,7 +31,7 @@ export type BuildInterview = {
 // can take its chat's question, and only while that card is waiting.
 type Receiver = Builder & { show: (interview: BuildInterview) => void };
 type Picks = Record<number, AskUserDraft>;
-type Returned = Builder & { toolCallId: string; picks: Picks };
+type Returned = Builder & { toolCallId: string; picks: QuestionPicks };
 const useReceiver = create<{
   receiverSlot: Receiver | null;
   returned: Returned | null;
@@ -127,7 +131,7 @@ export const useBuildInterview = (
                 userId,
                 threadId,
                 toolCallId: interview.question.toolCallId,
-                picks,
+                picks: createQuestionPicks(picks),
               }
             : null,
       });

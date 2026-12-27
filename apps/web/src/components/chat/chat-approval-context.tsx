@@ -2,7 +2,6 @@ import { createContext, use } from "react";
 
 import { panic } from "better-result";
 
-import type { AskUserDraft } from "@stll/api-contract/chat-ask-user-draft";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
@@ -14,6 +13,7 @@ import type {
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
 import type { ChatQuestionAnswers } from "@/features/chat/chat-question-answers";
+import type { QuestionPicks } from "@/features/chat/chat-question-drafts";
 import type {
   ChatBrowserGate,
   ChatSendMessageOptions,
@@ -58,7 +58,7 @@ type ChatApprovalContextValue = {
   questionAnswers: ChatQuestionAnswers;
   buildPicks?: {
     toolCallId: string;
-    picks: Record<number, AskUserDraft>;
+    picks: QuestionPicks;
   } | null;
   /**
    * The approvals the thread already waited on when the page opened it
