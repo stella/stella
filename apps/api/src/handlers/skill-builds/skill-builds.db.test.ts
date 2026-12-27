@@ -14,8 +14,12 @@ import {
 import getSkillCitationCheck from "@/api/handlers/skill-builds/citation-check";
 import createSkillBuild from "@/api/handlers/skill-builds/create";
 import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
+import {
+  decideCitation,
+  readCitationReview,
+} from "@/api/handlers/skill-builds/review";
 import updateSkillBuild from "@/api/handlers/skill-builds/update";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -435,6 +439,119 @@ describe("what a build outlives", () => {
 });
 
 describe("what a skill's readers learn", () => {
+  test("the build author confirms one matching sentence, other readers see its attribution", async () => {
+    const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
+    const basis = "b".repeat(64);
+    const sentence = "The notice period in clause 8.2 is six months.";
+    const skillId = await insertTestSkill(testDb, {
+      ...editor,
+      scope: "team",
+      body: sentence,
+      contentHash: basis,
+    });
+    const build = await start(createSafeId<"chatThread">(), editor);
+    await storeChecks(build.id, { skillId, checkBasis: basis });
+    const checks = [
+      {
+        path: "SKILL.md",
+        citation: "clause 8.2",
+        state: "unverified" as const,
+      },
+      { path: "SKILL.md", citation: "clause 8.3", state: "checked" as const },
+    ];
+    const updated = await scopedQuery(
+      [],
+      ids.orgA,
+      async (tx) =>
+        await writeBuild(testTransaction(tx), {
+          changes: { checks },
+          id: build.id,
+          owner: editor,
+          expectedUpdatedAt: build.updatedAt,
+          interfaceLanguage: "en",
+          recordAuditEvent: async () => undefined,
+        }),
+      editor.userId,
+    );
+    expect(updated.isOk()).toBe(true);
+    const readReview = async (caller: Caller) =>
+      succeeded(
+        await readCitationReview.handler(
+          skillHandlerContext(contextFor(caller, { params: { skillId } })),
+        ),
+      ).review;
+    const events: AuditEvent[] = [];
+    const decide = async (
+      caller: Caller,
+      key: string,
+      checked: boolean,
+      expectedCopyVersion: string,
+    ) =>
+      await decideCitation.handler(
+        skillHandlerContext({
+          ...contextFor(caller, {
+            params: { skillId },
+            body: { key, checked, expectedCopyVersion },
+          }),
+          auditEvents: events,
+        }),
+      );
+    const current = await readReview(editor);
+    const item = current?.items.at(0) ?? panic("Expected an open citation");
+    expect(item).toMatchObject({
+      sentence,
+      checkedAt: null,
+      citation: "clause 8.2",
+    });
+    const version =
+      current?.copyVersion ?? panic("Expected the published copy");
+    expect(
+      handlerFailure(await decide(colleague(), item.key, true, version))?.code,
+    ).toBe(404);
+    expect(events).toHaveLength(0);
+    succeeded(await decide(editor, item.key, true, version));
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain(sentence);
+    const other = await readReview(colleague());
+    expect(other).toMatchObject({
+      checked: 1,
+      open: 0,
+      stella: 1,
+      canCheck: false,
+      reviewer: expect.any(String),
+    });
+    const checked = other?.items.at(0) ?? panic("Expected attributed citation");
+    expect(checked.checkedAt).toEqual(expect.any(String));
+    expect(
+      handlerFailure(await decide(editor, item.key, true, version))?.code,
+    ).toBe(409);
+    succeeded(await decide(editor, checked.key, false, version));
+    expect(events).toHaveLength(2);
+    expect(await readReview(colleague())).toMatchObject({
+      checked: 0,
+      open: 1,
+      stella: 1,
+    });
+    const reopened =
+      (await readReview(editor))?.items.at(0) ??
+      panic("Expected an open citation");
+    expect(reopened.key).not.toBe(item.key);
+    succeeded(await decide(editor, reopened.key, true, version));
+    await testDb
+      .update(agentSkills)
+      .set({
+        body: sentence.replace("six", "nine"),
+        contentHash: "c".repeat(64),
+      })
+      .where(eq(agentSkills.id, skillId));
+    expect(await readReview(colleague())).toMatchObject({
+      checked: 0,
+      open: 2,
+      stella: 0,
+      items: [],
+    });
+  });
+
   test("a check stays with the copy it covered, even after a later build edit", async () => {
     const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
     const basis = "a".repeat(64);

@@ -9,6 +9,7 @@ import {
   stella,
   userOrganizationPolicies,
 } from "@/api/db/rls";
+import type { CitationReview } from "@/api/lib/agent-skills/citation-review";
 
 import {
   agentSkillChildPolicies,
@@ -104,6 +105,8 @@ export const agentSkills = p.pgTable(
     // draft's count it names the copy a client read (`copy-version.ts`).
     copyWrites: p.integer("copy_writes").notNull().default(1),
     // A check follows one copy, independently of edits to settings.
+    // Human checks are separate from the build's own result.
+    citationReview: jsonb("citation_review").$type<CitationReview>(),
     citationsCheckedBuildId: safeUuid<"skillBuild">(
       "citations_checked_build_id",
     ),

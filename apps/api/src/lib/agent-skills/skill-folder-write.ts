@@ -46,6 +46,7 @@ import {
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
+  AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   type AuditEvent,
   type AuditRecorder,
@@ -765,6 +766,7 @@ export const writeSkillCheckSummary = async (
       .update(agentSkills)
       .set({
         updatedBy: editor.userId,
+        citationReview: null,
         citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
         citationsCheckedHash: cleared ? null : build.checkBasis,
         citationsCheckedBuildId: cleared ? null : build.id,
@@ -783,4 +785,40 @@ export const writeSkillCheckSummary = async (
   }
   // A check and its summary are one audited change to the same skill.
   await recordAuditEvent(tx, event);
+};
+
+/** One confirmed citation, under the parent lock. No quotation in the event. */
+export const writeCitationReview = async (
+  tx: Transaction,
+  skill: SkillRow,
+  {
+    review,
+    key,
+    old,
+    checkedAt,
+  }: {
+    review: NonNullable<SkillRow["citationReview"]>;
+    key: string;
+    old: string | null;
+    checkedAt: string | null;
+  },
+  recordAuditEvent: AuditRecorder,
+) => {
+  await tx
+    .update(agentSkills)
+    .set({ citationReview: review, updatedBy: review.reviewerId })
+    .where(
+      and(
+        eq(agentSkills.organizationId, skill.organizationId),
+        eq(agentSkills.id, skill.id),
+      ),
+    );
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: skill.id,
+    changes: {
+      citationCheck: { old: { key, checkedAt: old }, new: { key, checkedAt } },
+    },
+  });
 };
