@@ -1018,6 +1018,10 @@ const PAIR_CHANGES = [
     change: "its docket key was rebuilt",
     set: { docketFamilyKey: "changed:docket" },
   },
+  {
+    change: "its text was withdrawn",
+    set: { textWithdrawnAt: new Date("2026-06-07") },
+  },
   { change: "its date was withdrawn", set: { decisionDate: null } },
   { change: "a third publication arrived", set: null },
 ] as const;
