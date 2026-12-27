@@ -64,9 +64,15 @@ const mountSave = ({
   });
   const version = createClauseVersion(revision(A));
   const hook = renderHook(
-    ({ initialBody }) =>
+    ({
+      initialBody,
+      stamp = updatedAt,
+    }: {
+      initialBody: ClauseParagraph[];
+      stamp?: string;
+    }) =>
       useClauseBodySave({
-        initialHead: revision(initialBody),
+        initialHead: { body: initialBody, updatedAt: stamp },
         version,
         readHead: readHead ? async () => revision(await readHead()) : undefined,
         onPersisted,
@@ -475,6 +481,27 @@ describe("clause body publication", () => {
     await save.tick();
     expect(save.requests).toHaveLength(0);
   });
+  test.each([
+    { stamp: "2025-12-31T23:59:00Z", expected: REMOTE },
+    { stamp: "2026-01-01T00:01:00Z", expected: C },
+  ])(
+    "Use the saved text takes the newer of a conflict read and a delivery at $stamp",
+    async ({ stamp, expected }) => {
+      const save = mountSave({ readHead: async () => REMOTE });
+      await save.change(B);
+      const { outcome } = await save.start(async () =>
+        save.result.current.flush(),
+      );
+      await save.whenStarted(0);
+      act(() => save.rerender({ initialBody: C, stamp }));
+      await save.settle(0, outcome, CONFLICT);
+      expect(await outcome).toBe(false);
+      act(() => save.result.current.takeTheirs());
+      expect(save.result.current.body).toEqual(expected);
+      await save.tick();
+      expect(save.requests).toHaveLength(1);
+    },
+  );
   test("409 refetches the head and offers a recoverable choice", async () => {
     const read = Promise.withResolvers<ClauseParagraph[]>();
     const reading = Promise.withResolvers<undefined>();

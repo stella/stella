@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { Temporal } from "@stll/time";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
@@ -164,6 +165,16 @@ const useClauseBodyQueue = ({
   return {
     enqueue,
     hasPending: () => pending.current > 0,
+    // A successful conflict read supersedes earlier queued deliveries. A
+    // fresher delivery may also have arrived while that read was in flight.
+    recovered: (head: ClauseRevision) => {
+      const delivery = deferredHead.current;
+      deferredHead.current = null;
+      return delivery &&
+        Temporal.Instant.compare(delivery.updatedAt, head.updatedAt) > 0
+        ? delivery
+        : head;
+    },
     acknowledge: (next: ClauseParagraph[]) => {
       if (pending.current > 0) {
         queuedAcknowledgements.current.add(bodyKey(next));
@@ -335,7 +346,9 @@ export const useClauseBodySave = ({
   };
   const { write, recoverConflict } = useClauseBodyTransport({
     persist,
-    readHead,
+    readHead: readHead
+      ? async () => queue.recovered(await readHead())
+      : undefined,
     getLive: () => live.current.body,
     getPersisted: version.read,
     hasConflict: () => conflictRef.current.status === "choice",
