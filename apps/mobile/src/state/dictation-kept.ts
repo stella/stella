@@ -71,7 +71,17 @@ type KeptState =
       /** Whether something said is missing from it. */
       readonly partly: boolean;
       readonly recoveredAt: number;
-    };
+    }
+  /** No words came of it, which no field has told the person yet. */
+  | { readonly type: "nothing"; readonly notice: NothingNotice };
+
+/**
+ * `silent`: nothing was said; `failed`: something was, and is gone. A field
+ * shows one notice, so they are told in this order: the graver one stays.
+ */
+export const NOTHING_NOTICES = ["silent", "failed"] as const;
+
+export type NothingNotice = (typeof NOTHING_NOTICES)[number];
 
 /**
  * A kept dictation with what it is transcribed with, as when it was
@@ -142,6 +152,10 @@ export const keptDictationSchema = v.object({
       // Kept before this was: nothing known to be missing.
       partly: v.optional(v.boolean(), false),
       recoveredAt: v.number(),
+    }),
+    v.object({
+      type: v.literal("nothing"),
+      notice: v.picklist(NOTHING_NOTICES),
     }),
   ]),
 });

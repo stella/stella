@@ -11,6 +11,7 @@ import type { ModelClass } from "@/state/dictation-fallback";
 import {
   keptFor,
   lacksPiece,
+  NOTHING_NOTICES,
   recordingsToTranscribe,
   RECOVERED_OFFER_MS,
   refusalOf,
@@ -23,6 +24,7 @@ import type {
   KeptDictation,
   KeptPiece,
   KeptRefusal,
+  NothingNotice,
   PieceFailure,
 } from "@/state/dictation-kept";
 
@@ -128,8 +130,9 @@ type Entry = {
 type KeptOwner = {
   /** Takes a dictation's text; false while the field takes none. */
   readonly deliver: (dictated: Dictated) => boolean;
-  /** A dictation came to no text, and something said is missing from it. */
-  readonly onNothingLeft: () => void;
+  readonly field: DictationField;
+  /** A dictation came to no text, which this field tells the person. */
+  readonly onNothing: (notice: NothingNotice) => void;
 };
 
 /** What the store's helpers share. */
@@ -187,10 +190,12 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
     /**
      * An open field, which gets the text of each dictation it keeps. While
      * it takes none (`deliver` says false, as while its draft is sent), the
-     * text is offered for pasting instead.
+     * text is offered for pasting instead. It also tells the person of
+     * dictations of its kind that came to nothing with no field open.
      */
     own: (owner: string, field: KeptOwner) => {
       store.owners.set(owner, field);
+      tellNothing(store);
       store.publish();
       return () => {
         store.owners.delete(owner);
@@ -279,14 +284,19 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 };
 
 const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
-  [...entries.values()].map(({ kept, retrying, needsPerson }) => {
+  [...entries.values()].flatMap(({ kept, retrying, needsPerson }) => {
+    const status = statusOf(kept.state, retrying, needsPerson);
     const owner = ownerOf.get(kept.id);
-    return {
-      id: kept.id,
-      field: kept.field,
-      owner: owner !== undefined && owners.has(owner) ? owner : null,
-      status: statusOf(kept, retrying, needsPerson),
-    };
+    return status === null
+      ? []
+      : [
+          {
+            id: kept.id,
+            field: kept.field,
+            owner: owner !== undefined && owners.has(owner) ? owner : null,
+            status,
+          },
+        ];
   });
 
 const newEntry = (kept: KeptDictation, failures: number): Entry => ({
@@ -318,6 +328,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
     store.entries.set(kept.id, entry);
     offer(store, entry);
   }
+  tellNothing(store);
   store.publish();
   return true;
 };
@@ -439,6 +450,31 @@ const openOwner = (store: Store, id: string): KeptOwner | undefined => {
   return owner === undefined ? undefined : store.owners.get(owner);
 };
 
+/**
+ * Tells of each dictation that came to nothing: the field it was dictated
+ * into, or another open one of its kind. With none open it stays.
+ */
+const tellNothing = (store: Store) => {
+  const nothings = [...store.entries.values()].flatMap(({ kept }) =>
+    kept.state.type === "nothing"
+      ? [{ id: kept.id, field: kept.field, notice: kept.state.notice }]
+      : [],
+  );
+  for (const { id, field, notice } of nothings.toSorted(
+    (one, other) =>
+      NOTHING_NOTICES.indexOf(one.notice) -
+      NOTHING_NOTICES.indexOf(other.notice),
+  )) {
+    const teller =
+      openOwner(store, id) ??
+      [...store.owners.values()].find((owner) => owner.field === field);
+    if (teller !== undefined) {
+      drop(store, id);
+      teller.onNothing(notice);
+    }
+  }
+};
+
 /** A transcribed text goes to its open field, else it is offered. */
 const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   const previous = entry.kept;
@@ -531,10 +567,14 @@ const runRetry = async (store: Store, entry: Entry) => {
       settle(store, entry, { ...outcome.dictated, partly });
       break;
     case "silent":
-      if (partly) {
-        openOwner(store, kept.id)?.onNothingLeft();
+      entry.kept = {
+        ...kept,
+        state: { type: "nothing", notice: partly ? "failed" : "silent" },
+      };
+      if (store.deps.files.update(entry.kept)) {
+        removeRecordings(store.deps, kept, []);
       }
-      drop(store, kept.id);
+      tellNothing(store);
       break;
     case "failed": {
       const refused = !retriesByItself(outcome.error);
@@ -565,12 +605,16 @@ const runRetry = async (store: Store, entry: Entry) => {
   store.publish();
 };
 
+/** Null for one that is only told of, not shown. */
 const statusOf = (
-  kept: KeptDictation,
+  state: KeptDictation["state"],
   retrying: boolean,
   needsPerson: boolean,
-): KeptStatus => {
-  if (kept.state.type === "recovered") {
+): KeptStatus | null => {
+  if (state.type === "nothing") {
+    return null;
+  }
+  if (state.type === "recovered") {
     return "recovered";
   }
   if (retrying) {
@@ -579,5 +623,5 @@ const statusOf = (
   if (!needsPerson) {
     return "waiting";
   }
-  return kept.state.refusedFor === "model" ? "needs-model" : "needs-person";
+  return state.refusedFor === "model" ? "needs-model" : "needs-person";
 };

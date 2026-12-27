@@ -6,7 +6,7 @@ import { ApiRequestError } from "@/state/api-request";
 import type { Dictated } from "@/state/dictation";
 
 import { keptDictationSchema, RECOVERED_OFFER_MS } from "./dictation-kept";
-import type { KeptDictation } from "./dictation-kept";
+import type { DictationField, KeptDictation } from "./dictation-kept";
 import { createKeptDictations } from "./kept-dictations";
 import type { FinishedPiece, KeptFiles, RetryOutcome } from "./kept-dictations";
 
@@ -112,11 +112,12 @@ const offline = (): RetryOutcome => ({
   error: new ApiRequestError({ message: "synthetic offline" }),
 });
 
-/** An open field that is told of no missing speech in this test. */
+/** An open field that is told of no empty dictation in this test. */
 const takes = (deliver: (dictated: Dictated) => boolean) => ({
+  field: SETUP.field,
   deliver,
-  onNothingLeft: () => {
-    throw new TypeError("a field was told of missing speech");
+  onNothing: () => {
+    throw new TypeError("a field was told of an empty dictation");
   },
 });
 
@@ -192,24 +193,77 @@ describe("kept dictations", () => {
     expect(offered.store.take("kept-1")).toEqual({ ...whole, partly: true });
   });
 
-  test("a field is told when a missing piece is all that is left", async () => {
-    for (const [pieces, told] of [
-      [FIRST_AND_LOST, 1],
-      [[{ type: "audio", uri: "file:///tmp/piece.m4a" }], 0],
-    ] as const) {
-      const kept = setUp({ outcomes: [{ type: "silent" }] });
-      let times = 0;
-      kept.store.own("field-1", {
+  const EMPTY = [
+    { pieces: FIRST_AND_LOST, notice: "failed" },
+    {
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      notice: "silent",
+    },
+  ] as const;
+
+  const listener = (field: DictationField = SETUP.field) => {
+    const told: string[] = [];
+    return {
+      told,
+      owner: {
+        field,
         deliver: () => true,
-        onNothingLeft: () => {
-          times += 1;
+        onNothing: (notice: string) => {
+          told.push(notice);
         },
-      });
+      },
+    };
+  };
+
+  test.each(EMPTY)(
+    "a retry without words tells its open field, once ($notice)",
+    async ({ pieces, notice }) => {
+      const kept = setUp({ outcomes: [{ type: "silent" }] });
+      const other = listener();
+      const own = listener();
+      kept.store.own("field-0", other.owner);
+      kept.store.own("field-1", own.owner);
       keepOne(kept, pieces);
       await kept.store.retry(["kept-1"]);
-      expect(times).toBe(told);
+      kept.store.own("field-2", other.owner);
+      expect(own.told).toEqual([notice]);
+      expect(other.told).toEqual([]);
+      expect(kept.disk.described.size).toBe(0);
       expect(kept.store.views()).toEqual([]);
+    },
+  );
+
+  test.each(EMPTY)(
+    "a retry without words waits for a field of its kind, over a restart too ($notice)",
+    async ({ pieces, notice }) => {
+      const before = setUp({ outcomes: [{ type: "silent" }] });
+      keepOne(before, pieces);
+      await before.store.retry(["kept-1"]);
+      expect(before.store.views()).toEqual([]);
+
+      const after = setUp({ initial: readBack(before.disk), outcomes: [] });
+      const elsewhere = listener("task");
+      after.store.own("task", elsewhere.owner);
+      await after.store.load();
+      expect(elsewhere.told).toEqual([]);
+      expect(after.disk.described.size).toBe(1);
+
+      const later = listener();
+      after.store.own("later", later.owner);
+      expect(later.told).toEqual([notice]);
+      expect(after.disk.described.size).toBe(0);
+    },
+  );
+
+  test("missing speech is told of last, so its notice stays", async () => {
+    const kept = setUp({ outcomes: [] });
+    for (const { pieces } of EMPTY) {
+      keepOne(kept, pieces);
     }
+    await kept.store.retry(["kept-1", "kept-2"]);
+    const { told, owner } = listener();
+    kept.store.own("later", owner);
+    expect(told).toEqual(["silent", "failed"]);
   });
 
   test("a text kept before missing pieces were stored reads as whole", () => {

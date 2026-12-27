@@ -249,9 +249,7 @@ export const useDictation = (
     kept,
     field,
     onText,
-    onPartly: () => {
-      setNotice("failed");
-    },
+    setNotice,
     disabled,
   });
 
@@ -560,14 +558,14 @@ const useKeptControls = ({
   kept,
   field,
   onText,
-  onPartly,
+  setNotice,
   disabled,
 }: {
   kept: KeptDictations | null;
   field: DictationField;
   onText: (dictated: Dictated) => void;
-  /** Something said is missing from the text, or from a dictation without one. */
-  onPartly: () => void;
+  /** Something said is missing from a text, or a dictation came to none. */
+  setNotice: (notice: DictationNotice) => void;
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
@@ -576,10 +574,9 @@ const useKeptControls = ({
   const deliver = useLatest((dictated: Dictated) => {
     onText(dictated);
     if (dictated.partly) {
-      onPartly();
+      setNotice("failed");
     }
   });
-  const nothingLeft = useLatest(onPartly);
   const taking = useLatest(!disabled);
   useExternalSyncEffect(
     () =>
@@ -590,11 +587,10 @@ const useKeptControls = ({
           }
           return taking.current;
         },
-        onNothingLeft: () => {
-          nothingLeft.current();
-        },
+        field,
+        onNothing: setNotice,
       }),
-    [kept, owner, deliver, nothingLeft, taking],
+    [kept, owner, field, deliver, setNotice, taking],
   );
   const views = useSyncExternalStore(
     kept?.subscribe ?? NO_SUBSCRIPTION,
