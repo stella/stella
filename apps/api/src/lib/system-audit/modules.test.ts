@@ -13,6 +13,9 @@ const REPO_ROOT = path.resolve(import.meta.dir, "../../../../..");
 const API_SOURCE = path.join(REPO_ROOT, "apps/api/src");
 const RECORD_CALL =
   /\brecordSystemAudit\(\s*[A-Za-z_$][\w$]*,\s*"(?<actor>system:[a-z0-9-]+)"/gu;
+// The row built for the module's own actor is the row its insert awaits.
+const BUILT_ROW_INSERT =
+  /const (?<row>\w+) =\s*systemAuditRow\(AUDIT_ACTOR,(?:(?!\nexport )[\s\S])*?\bawait \w+\s*\.insert\(systemAuditRuns\)\s*\.values\(\{\s*\.\.\.\k<row>,/u;
 const RAW_RUN_ACTOR = /\bconst AUDIT_ACTOR = "(?<actor>system:[a-z0-9-]+)"/gu;
 
 /** Each production file that records through `recordSystemAudit`, by actor. */
@@ -28,9 +31,9 @@ const recordersByActor = (): Map<
     }
     const source = readFileSync(path.join(API_SOURCE, file), "utf-8");
     const rawRunRecorders =
-      (source.includes("INSERT INTO public.system_audit_runs") ||
-        source.includes(".insert(systemAuditRuns)")) &&
-      source.includes("systemAuditRow(AUDIT_ACTOR,")
+      (source.includes("INSERT INTO public.system_audit_runs") &&
+        source.includes("systemAuditRow(AUDIT_ACTOR,")) ||
+      BUILT_ROW_INSERT.test(source)
         ? [...source.matchAll(RAW_RUN_ACTOR)]
         : [];
     for (const match of [...source.matchAll(RECORD_CALL), ...rawRunRecorders]) {
@@ -44,6 +47,22 @@ const recordersByActor = (): Map<
   }
   return recorders;
 };
+
+test("a built audit row counts only when its own insert is awaited", () => {
+  const built = "const row =\n systemAuditRow(AUDIT_ACTOR, {});\n";
+  expect(
+    BUILT_ROW_INSERT.test(
+      `${built}await tx.insert(systemAuditRuns).values({\n ...row,\n id });`,
+    ),
+  ).toBe(true);
+  for (const insert of [
+    "await tx.insert(systemAuditRuns).values({ ...other, id });",
+    "tx.insert(systemAuditRuns).values({ ...row, id });",
+    "await tx.insert(systemAuditRuns).values(other);",
+  ]) {
+    expect(BUILT_ROW_INSERT.test(built + insert)).toBe(false);
+  }
+});
 
 test("every registered system module exists", () => {
   for (const file of Object.keys(SYSTEM_AUDIT_MODULES)) {
