@@ -144,7 +144,7 @@
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereUnreadable": "Aplikacja nie mogła wczytać kolejnego kroku. Odśwież czat lub otwórz go w przeglądarce, aby kontynuować.",
-    "emptyTitle": "Brak rozmów",
+    "emptyDescription": "Pytaj o swoje sprawy i dokumenty, a do każdej odpowiedzi wracaj później.",
     "failure": {
       "aiDeadlineExceeded": "AI nie odpowiedziała na czas. Spróbuj ponownie za chwilę.",
       "aiOutputInvalid": "Odpowiedź AI miała nieoczekiwany format. Spróbuj ponownie.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Plik bez nazwy"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Co zmienia nowy wyrok?",
+      "notice": "Jaki jest okres wypowiedzenia w umowie najmu?",
+      "reply": "Przygotuj odpowiedź do pełnomocnika drugiej strony"
+    },
+    "example": "Przykład"
+  },
   "header": {
     "search": "Szukaj"
   },
@@ -1069,8 +1077,7 @@
     "create": "Utwórz",
     "createFailed": "Nie udało się utworzyć sprawy. Spróbuj ponownie.",
     "duplicatesFailed": "Nie udało się sprawdzić spraw o podobnej nazwie.",
-    "emptyDescription": "Tutaj pojawią się Twoje ostatnie sprawy.",
-    "emptyTitle": "Nie ma jeszcze spraw",
+    "emptyDescription": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
     "findClient": "Znajdź lub dodaj kontakt",
     "groupBy": "Grupuj według",
     "loadFailed": "Nie udało się wczytać Twoich spraw.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "termin {day}",
     "dueTitle": "Termin",
-    "emptyDescription": "Tutaj pojawią się otwarte zadania przypisane do Ciebie.",
     "emptyFilteredDescription": "Zadania pasujące do tego filtra pojawią się tutaj.",
     "emptyFilteredTitle": "Brak zadań",
     "emptyTitle": "Brak otwartych zadań",

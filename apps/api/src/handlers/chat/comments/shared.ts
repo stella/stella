@@ -11,7 +11,6 @@ import { chatThreads, comments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { shareThreadWithMemberOnTx } from "@/api/handlers/chat/thread-shares/share-on-tx";
 import {
-  chatThreadNotFoundError,
   type OwnedThread,
   refuseCoworkOnComputerOnTx,
   refuseFirstShareWhileTurnRunsOnTx,
@@ -20,6 +19,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  chatThreadNotFoundError,
   type ChatThreadReader,
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";

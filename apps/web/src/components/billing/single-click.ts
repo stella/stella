@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 
 /** How soon after a press the next one belongs to it, as systems count. */
-const DOUBLE_PRESS_MS = 500;
+export const DOUBLE_PRESS_MS = 500;
 
 /** How far apart the two taps of one finger may land. */
 const DOUBLE_PRESS_PX = 40;

@@ -2858,8 +2858,6 @@ const config = {
         "apps/landing/src/components/ProductPage.astro",
         "apps/landing/src/pages/security.astro",
         "apps/landing/src/pages/support.astro",
-        "apps/web/src/routes/tools/-index.page.tsx",
-        "apps/web/src/routes/tools/-index.pending.tsx",
         ".oxlint-plugins/__fixtures__/narrative-prose-component.fixture.tsx",
       ],
       rules: {
@@ -4123,12 +4121,12 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
@@ -6993,7 +6991,6 @@ const config = {
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/components/sidebar.tsx",
         "apps/web/src/routes/__root.tsx",
-        "apps/web/src/routes/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/-public/**/*.{ts,tsx}",
         "apps/web/src/features/knowledge/public/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/tools_.*.{ts,tsx}",

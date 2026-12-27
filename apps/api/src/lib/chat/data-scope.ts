@@ -1,13 +1,18 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
+import type { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
+import { abortableTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatThreadNotFoundError } from "@/api/lib/chat/thread-access";
 import { assertChatRowBeforeMatterRows } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type ExpandThreadDataScopeInput = {
   safeDb: SafeDb;
@@ -17,7 +22,10 @@ type ExpandThreadDataScopeInput = {
   threadWorkspaceId: SafeId<"workspace"> | null;
 };
 
-type ExpandThreadDataScopeResult = Result<SafeId<"workspace">[], SafeDbError>;
+type ExpandThreadDataScopeResult = Result<
+  SafeId<"workspace">[],
+  HandlerError | SafeDbError
+>;
 
 type ExpandThreadDataScopeOnTxInput = Omit<
   ExpandThreadDataScopeInput,
@@ -39,6 +47,10 @@ type ReviseThreadDataScopeOnTxInput = {
   tx: Transaction;
 };
 
+/**
+ * The thread's matters, from the row this transaction holds. A thread that is
+ * gone, or no longer the caller's to write, aborts as not found.
+ */
 const lockThreadDataScopeOnTx = async ({
   threadId,
   tx,
@@ -56,7 +68,7 @@ const lockThreadDataScopeOnTx = async ({
       .for("update")
   ).at(0);
   if (lockedThread === undefined) {
-    return panic("Cannot update data scope for a missing chat thread");
+    abortTransaction(chatThreadNotFoundError());
   }
   return lockedThread.dataWorkspaceIds;
 };
@@ -217,8 +229,9 @@ export const expandThreadDataScope = async ({
   newWorkspaceIds,
   recordAuditEvent,
   threadWorkspaceId,
-}: ExpandThreadDataScopeInput): Promise<ExpandThreadDataScopeResult> => {
-  const updateResult = await safeDb(
+}: ExpandThreadDataScopeInput): Promise<ExpandThreadDataScopeResult> =>
+  await abortableTx(
+    safeDb,
     async (tx) =>
       await expandThreadDataScopeOnTx({
         newWorkspaceIds,
@@ -228,9 +241,3 @@ export const expandThreadDataScope = async ({
         tx,
       }),
   );
-
-  if (Result.isError(updateResult)) {
-    return Result.err(updateResult.error);
-  }
-  return Result.ok(updateResult.value);
-};

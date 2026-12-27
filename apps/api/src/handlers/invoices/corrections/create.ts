@@ -73,7 +73,6 @@ const createInvoiceCorrection = createSafeHandler(
             workspaceId,
             invoiceId: params.invoiceId,
             creditNoteDate: body.creditNoteDate,
-            now: new Date(),
             recordAuditEvent,
           }),
       ),

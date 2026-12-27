@@ -328,7 +328,6 @@ const updateInvoiceLine = createSafeHandler(
           const totals = await recalculateInvoiceTotals(
             tx,
             { invoiceId: params.invoiceId, workspaceId, lineChange },
-            now,
             recordAuditEvent,
           );
 

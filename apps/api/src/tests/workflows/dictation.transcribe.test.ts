@@ -40,7 +40,9 @@ testRlsWriteWorkflow(
     const input = (target: typeof matterId) => {
       const request = new Request(
         "https://stella.test/v1/dictation/transcribe",
-        { method: "POST" },
+        {
+          method: "POST",
+        },
       );
       return createTestHandlerContext<Parameters<typeof transcribe.handler>[0]>(
         {
@@ -154,6 +156,11 @@ testRlsWriteWorkflow(
           isByok: row.isByok,
           unitsConsumed: row.unitsConsumed,
           rawUsageMicroUnits: row.rawUsageMicroUnits,
+          modelProvider: row.modelProvider,
+          modelId: row.modelId,
+          requestedModelId: row.requestedModelId,
+          inputTokens: row.inputTokens,
+          outputTokens: row.outputTokens,
         })),
         audits: audits.map((row) => ({
           organizationId: row.organizationId,
@@ -212,6 +219,12 @@ testRlsWriteWorkflow(
                 // units of 1/100,000 USD.
                 unitsConsumed: 0,
                 rawUsageMicroUnits: 110,
+                modelProvider: "openrouter",
+                modelId,
+                requestedModelId: null,
+                // Audio is measured in seconds, so no tokens are reported.
+                inputTokens: null,
+                outputTokens: null,
               },
             ],
             audits: [

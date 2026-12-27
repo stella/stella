@@ -73,7 +73,10 @@ test(
       });
     await expect(line(RENT)).toBeVisible(ready);
     await page
-      .getByRole("button", { exact: true, name: "Translate" })
+      .getByRole("button", { exact: true, name: "Document actions" })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { exact: true, name: "Translate" })
       .click(ready);
     const dialog = page.getByRole("dialog", { name: "Translate document" });
     await expect(

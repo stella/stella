@@ -2433,6 +2433,34 @@ describe("anonymization placeholders across a thread's requests", () => {
     );
   });
 
+  test.each(["strict", "lenient"] as const)(
+    "writes an original that holds a placeholder's spelling as it stands (%s)",
+    (mode) => {
+      const boundary = createThreadBoundary([]);
+      if (boundary.type !== "anonymized") {
+        throw new TypeError("Expected an anonymized boundary");
+      }
+      boundary.redactionMap.set("[ORGANIZATION_1]", "Fund [PERSON_1]");
+      boundary.redactionMap.set("[PERSON_1]", "Alice");
+      const restored: unknown[] = [];
+
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          { note: "[ORGANIZATION_1] and [PERSON_1]" },
+          mode,
+          (pair) => {
+            restored.push(pair);
+          },
+        ),
+      ).toEqual({ note: "Fund [PERSON_1] and Alice" });
+      expect(restored).toEqual([
+        { original: "Fund [PERSON_1]", placeholder: "[ORGANIZATION_1]" },
+        { original: "Alice", placeholder: "[PERSON_1]" },
+      ]);
+    },
+  );
+
   test("does not restore an omitted historical placeholder", () => {
     const boundary = createThreadBoundary([
       { placeholder: "[PERSON_1]", original: "Alice" },

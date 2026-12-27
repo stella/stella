@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -13,6 +20,7 @@ import { selectedTestJobs } from "./ci-affected-selection";
 import {
   parseApiTestImpact,
   planCiApiTests,
+  selectCiApiTests,
   serializeApiTestFilesOutput,
 } from "./ci-api-test-plan";
 import { PLAN_SELECTION_LIMITS } from "./plan-output-codec";
@@ -30,6 +38,72 @@ const matrixShards = (plan: ReturnType<typeof planCiApiTests>) => {
   }
   return plan.matrix.shard;
 };
+
+test("a selection without its generated sources or durations runs every API test", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "api-plan-inputs-"));
+  try {
+    const file = (name: string, contents: string) => {
+      const target = path.join(directory, name);
+      writeFileSync(target, contents);
+      return target;
+    };
+    const recorded = file(
+      "recorded.json",
+      '{"src/a.test.ts":{"seconds":2,"source":"measured"}}',
+    );
+    for (const folder of ["apps/api/src/tests", "packages", "apps/web"]) {
+      mkdirSync(path.join(directory, folder), { recursive: true });
+    }
+    file(
+      "turbo.json",
+      '{"tasks":{"@stll/api#test":{"inputs":["$TURBO_DEFAULT$"]}}}',
+    );
+    file("apps/api/package.json", '{"name":"@stll/api"}');
+    file("apps/api/src/tests/setup-env.ts", "export {};");
+    file("apps/api/src/a.ts", "export const a = 1;");
+    file("apps/api/src/a.test.ts", 'import "./a";');
+    file("apps/api/src/b.test.ts", "export {};");
+    const plan = (
+      durationPath: string | undefined,
+      runtimeSourcesReady: boolean,
+    ) =>
+      planCiApiTests({
+        event: "pull_request",
+        scopeUnknown: false,
+        testJobs: FULL_TEST_JOB_SHARDS,
+        select: () =>
+          selectCiApiTests({
+            changed: ["apps/api/src/a.ts"],
+            durationPath,
+            root: directory,
+            runtimeSourcesReady,
+          }),
+      });
+    expect(plan(recorded, true).impact).toEqual({
+      mode: "selected",
+      files: ["src/a.test.ts"],
+      shards: 1,
+    });
+    for (const [durationPath, ready] of [
+      [recorded, false],
+      [undefined, true],
+      ["", true],
+      [path.join(directory, "absent.json"), true],
+      [file("broken.json", "{"), true],
+      [file("empty.json", "{}"), true],
+    ] as const) {
+      const { impact, ...rest } = plan(durationPath, ready);
+      expect(impact, String(durationPath)).toEqual({
+        mode: "all",
+        files: [],
+        shards: 12,
+      });
+      expect(rest.type).toBe("run");
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("pull requests omit idle API runners and keep the rest/web runners", () => {
   const plan = planCiApiTests({

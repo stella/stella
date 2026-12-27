@@ -3,6 +3,7 @@
 // pane built, provided that request targets a configured stella origin.
 
 import { env } from "@/env";
+import { showInSignInWindow } from "@/i18n/sign-in-window";
 import { readDialogStartTarget } from "@/lib/oauth/authorize";
 
 const target = readDialogStartTarget({
@@ -11,8 +12,7 @@ const target = readDialogStartTarget({
 });
 
 if (target === null) {
-  document.body.textContent =
-    "This sign-in link is not valid. Close this window and try again from Outlook.";
+  showInSignInWindow("invalidLink");
 } else {
   window.location.replace(target);
 }

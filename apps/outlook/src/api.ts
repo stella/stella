@@ -181,6 +181,8 @@ export const putPresignedEmail = async (
   await abortUpload(dependencies, workspaceId, uploadId);
   const status = Result.isOk(putResult) ? putResult.value.status : 502;
   throw new OutlookAPIError({
+    // The storage's answer is no text for people; the pane has its own words.
+    explanation: "none",
     message: Result.isOk(putResult)
       ? `Upload failed (${status})`
       : "Upload failed",

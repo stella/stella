@@ -219,7 +219,10 @@ const frameOwnerOf = (routesById: object, routeId: string): unknown => {
   ) {
     const scope = frameScopeOf(route);
     if (scope !== undefined) {
-      if (scope === APP_FRAME_SCOPE.knowledge) {
+      if (
+        scope === APP_FRAME_SCOPE.knowledge ||
+        scope === APP_FRAME_SCOPE.published
+      ) {
         return isPublicKnowledgeEnabled() ? scope : APP_FRAME_SCOPE.member;
       }
       const layoutId: unknown = route.id;
@@ -235,13 +238,21 @@ const frameOwnerOf = (routesById: object, routeId: string): unknown => {
  */
 export const leavesAppFrame = (
   routesById: object,
-  move: { current: { routeId: string }; next: { routeId: string } },
+  move: Record<"current" | "next", { pathname: string; routeId: string }>,
 ): boolean => {
   const current = frameOwnerOf(routesById, move.current.routeId);
+  // Opened before its visitor was known, a published page keeps the visitors'
+  // frame until it is left.
+  if (current === APP_FRAME_SCOPE.published) {
+    return move.current.pathname !== move.next.pathname;
+  }
   const next = frameOwnerOf(routesById, move.next.routeId);
   return (
     current !== next &&
-    !(current === APP_FRAME_SCOPE.knowledge && next === APP_FRAME_SCOPE.member)
+    !(
+      current === APP_FRAME_SCOPE.knowledge &&
+      (next === APP_FRAME_SCOPE.member || next === APP_FRAME_SCOPE.published)
+    )
   );
 };
 

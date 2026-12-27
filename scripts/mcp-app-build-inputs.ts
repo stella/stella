@@ -88,14 +88,17 @@ const outputGlobs = MCP_APP_OWNERS.flatMap(({ outputs }) => outputs).map(
   (pattern) => new Bun.Glob(pattern),
 );
 
+export const isMcpAppBuildInput = (file: string) =>
+  inputGlobs.some((glob) => glob.match(file)) &&
+  !excludedGlobs.some((glob) => glob.match(file));
+
 /** Repository files the build read that no input pattern covers. */
 export const uncoveredMcpAppReads = (files: readonly string[]) =>
   files.filter(
     (file) =>
       !file.includes("node_modules/") &&
       !outputGlobs.some((glob) => glob.match(file)) &&
-      (!inputGlobs.some((glob) => glob.match(file)) ||
-        excludedGlobs.some((glob) => glob.match(file))),
+      !isMcpAppBuildInput(file),
   );
 
 /** The repository modules the build scripts themselves import. */
