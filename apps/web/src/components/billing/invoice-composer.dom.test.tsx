@@ -1076,31 +1076,34 @@ test("the composer keeps its currency while work in it is offered", async () => 
   });
 });
 
-test("an unfinished date blocks the issue step until corrected", async () => {
-  await mountAtDetailsStep([]);
-  const field = screen.getByRole("textbox", {
-    name: messages.billing.invoices.invoiceDate,
-  });
-  await act(async () => {
-    fireEvent.change(field, { target: { value: "31/31" } });
-  });
-  await act(async () => {
-    fireEvent.blur(field);
-  });
-  await click(messages.billing.invoiceComposer.continueToIssue);
-  expect(field).toHaveProperty("value", "31/31");
-  expect(field.getAttribute("aria-invalid")).toBe("true");
-  expect(
-    screen.queryByRole("button", {
-      name: messages.billing.invoiceComposer.issueInvoice,
-    }),
-  ).toBeNull();
-  await act(async () => {
-    fireEvent.change(field, { target: { value: "2026-10-30" } });
-  });
-  await act(async () => {
-    fireEvent.blur(field);
-  });
-  await click(messages.billing.invoiceComposer.continueToIssue);
-  expect(button(messages.billing.invoiceComposer.issueInvoice)).toBeDefined();
-});
+test.each(["31/31", ""])(
+  "a refused invoice date (%s) blocks the issue step until corrected",
+  async (draft) => {
+    await mountAtDetailsStep([]);
+    const field = screen.getByRole("textbox", {
+      name: messages.billing.invoices.invoiceDate,
+    });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: draft } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(field).toHaveProperty("value", draft);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.invoiceComposer.issueInvoice,
+      }),
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "2026-10-30" } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(button(messages.billing.invoiceComposer.issueInvoice)).toBeDefined();
+  },
+);

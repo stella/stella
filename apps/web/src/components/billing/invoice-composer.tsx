@@ -1567,9 +1567,12 @@ const DetailsStep = ({
               <DatePickerPopover
                 dateInputLabel={t("billing.invoices.invoiceDate")}
                 day="organization"
-                onChange={(value) =>
-                  onInvoiceDate(value ?? prefill.invoiceDate)
-                }
+                hideClear
+                onChange={(value) => {
+                  if (value !== null) {
+                    onInvoiceDate(value);
+                  }
+                }}
                 value={invoiceDate}
                 variant="field"
               />

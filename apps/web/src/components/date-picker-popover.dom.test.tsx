@@ -179,3 +179,38 @@ test("a failed read of the organization's day is named and can be retried", asyn
     zone.mockRestore();
   }
 });
+
+test("an external day supersedes a draft and disabling closes the calendar", async () => {
+  const picked: (string | null)[] = [];
+  const picker = (value: string, disabled = false) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en-US" timeZone="UTC">
+        <DatePickerPopover
+          day="personal"
+          variant="field"
+          disabled={disabled}
+          value={value}
+          onChange={(next) => picked.push(next)}
+        />
+      </FormattingProvider>
+    </IntlProvider>
+  );
+  const first = "2026-03-05";
+  const { rerender } = render(picker(first));
+  const field = () => screen.getByRole("textbox");
+  fireEvent.change(field(), { target: { value: "3/12/2026" } });
+  expect(field()).toHaveProperty("value", "3/12/2026");
+  rerender(picker("2026-04-07"));
+  expect(field()).toHaveProperty("value", "April 7, 2026");
+  rerender(picker(first));
+  expect(field()).toHaveProperty("value", "March 5, 2026");
+  fireEvent.blur(field());
+  fireEvent.click(screen.getByRole("button"));
+  await screen.findByRole("grid");
+  rerender(picker(first, true));
+  await waitFor(() => expect(screen.queryByRole("grid") === null).toBe(true));
+  expect(isDisabledControl(field())).toBe(true);
+  rerender(picker(first));
+  expect(screen.queryByRole("grid") === null).toBe(true);
+  expect(picked).toEqual([]);
+});

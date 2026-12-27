@@ -514,6 +514,8 @@ type DatePickerPopoverProps = {
   focusTriggerOnOpen?: boolean;
   /** Enables direct date entry, with host-localized validation. */
   dateInputLabel?: string;
+  /** Enables typing in a form field. Bordered range filters keep their button. */
+  editable?: boolean;
   fieldLabels?: {
     language: string;
     hint: string;
@@ -1188,7 +1190,11 @@ const DatePickerPopover = (props: DatePickerPopoverProps) => {
     props.noFuture && (!props.maxDate || props.maxDate > today)
       ? today
       : props.maxDate;
-  if (props.variant === "field" && props.mode !== DATE_PICKER_MODE.dateTime) {
+  if (
+    props.editable &&
+    props.variant === "field" &&
+    props.mode !== DATE_PICKER_MODE.dateTime
+  ) {
     return (
       <DateField
         {...props}

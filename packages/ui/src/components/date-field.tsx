@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { useKeyedState } from "../effects/effects";
 import { containedEventHandler } from "../hooks/use-contained-handler";
 import { cn } from "../lib/utils";
 import { dateReader } from "./date-field.logic";
@@ -21,7 +22,7 @@ type DateFieldProps = DatePickerPopoverProps & {
   }) => ReactNode;
 };
 
-type Draft = { base: string; text: string; editing: boolean };
+type Draft = { text: string; editing: boolean };
 
 /** The owning form only receives a calendar day. A partial or refused edit
  * lives here until corrected, cancelled or replaced from the calendar. */
@@ -51,14 +52,16 @@ export const DateField = ({
 }: DateFieldProps) => {
   const input = useRef<HTMLInputElement>(null);
   const noteId = useId();
-  const [picking, setPicking] = useState(defaultOpen ?? false);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [picking, setPicking] = useKeyedState(
+    Boolean(disabled),
+    defaultOpen ?? false,
+  );
+  const [active, setDraft] = useKeyedState<Draft | null>(date, null);
   const language = fieldLabels?.language ?? locale;
   const reader = useMemo(
     () => dateReader(locale, language),
     [locale, language],
   );
-  const active = draft?.base === date ? draft : null;
   const text = active?.text ?? (date ? reader.format(date) : "");
   const reading = active ? reader.read(active.text, today) : null;
   const problem = () => {
@@ -145,7 +148,6 @@ export const DateField = ({
           value={text}
           onChange={(event) =>
             setDraft({
-              base: date,
               text: event.currentTarget.value,
               editing: true,
             })
@@ -173,9 +175,12 @@ export const DateField = ({
         <InputGroupAddon align="inline-end">
           {children({
             input,
-            open: open ?? picking,
+            open: !disabled && (open ?? picking),
             onOpenChange: showPicker,
             onChange: (next) => {
+              if (disabled) {
+                return;
+              }
               discard();
               showPicker(false);
               onChange(next);

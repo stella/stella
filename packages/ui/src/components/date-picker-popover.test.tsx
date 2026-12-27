@@ -39,8 +39,18 @@ describe("DatePickerPopover trigger", () => {
       renderToStaticMarkup(<DatePickerPopover onChange={noop} value={null} />),
     );
     const field = renderToStaticMarkup(
+      <DatePickerPopover
+        editable
+        onChange={noop}
+        value={null}
+        variant="field"
+      />,
+    );
+    const filter = renderToStaticMarkup(
       <DatePickerPopover onChange={noop} value={null} variant="field" />,
     );
+    expect(filter).not.toContain("<input");
+    expect(triggerTag(filter)).toContain("border-input");
     expect(field).toContain('data-slot="input-group"');
     expect(field).toContain('data-align="inline-end"');
     expect(field.indexOf("<input")).toBeGreaterThan(0);

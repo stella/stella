@@ -67,6 +67,7 @@ const DatePickerFixture = () => {
         <DatePickerPopover
           id="field"
           labelledBy="field-label"
+          editable
           variant="field"
           locale="en-US"
           onChange={setFormDate}
@@ -78,6 +79,7 @@ const DatePickerFixture = () => {
         <DatePickerPopover
           id="empty-field"
           labelledBy="empty-field-label"
+          editable
           variant="field"
           locale="en-US"
           onChange={noop}

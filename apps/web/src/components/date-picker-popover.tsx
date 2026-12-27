@@ -47,6 +47,7 @@ const LocalizedDatePicker = ({
   return (
     <UIDatePickerPopover
       {...props}
+      editable={props.variant === "field"}
       fieldLabels={{
         language,
         hint: t("common.datePicker.hint"),
