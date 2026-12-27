@@ -1,0 +1,114 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { getUiLocaleDirection, UI_LOCALES } from "@stll/locales";
+import {
+  findCoveredWords,
+  findSetupFaults,
+} from "@stll/ui/setup-screen-checks";
+
+import { CATALOGS } from "@/i18n/catalogs";
+
+import { answerJson, openTaskPane } from "./task-pane";
+
+/** The narrowest pane Outlook opens, where a long translation shows first. */
+const WIDTH = 320;
+
+const EMAIL = {
+  body: "Can we accept a cap of 100% of annual fees?",
+  id: "message-1",
+  kind: "received",
+  subject: "Supply agreement: the liability cap",
+} as const;
+const MATTERS = {
+  workspaces: [
+    {
+      client: null,
+      color: null,
+      id: "0190a1b2-0000-7000-8000-000000000001",
+      lastActivityAt: null,
+      name: "Supply agreement",
+      reference: null,
+    },
+  ],
+};
+
+/** The words and controls that reach past the pane's sides. */
+const outsideThePane = async (page: Page): Promise<string[]> =>
+  await page.evaluate(() =>
+    [...document.querySelectorAll("button, a, p, h1, h2, li, span")]
+      .filter((element) => {
+        const { left, right, width } = element.getBoundingClientRect();
+        return width > 1 && (left < -1 || right > window.innerWidth + 1);
+      })
+      .map((element) => element.textContent),
+  );
+
+for (const locale of UI_LOCALES) {
+  const words = CATALOGS[locale].outlook;
+
+  test(`the sign-in fits the narrowest pane in ${locale}`, async ({ page }) => {
+    await openTaskPane(page, {
+      dialogs: "supported",
+      language: locale,
+      start: "later",
+      width: WIDTH,
+    });
+    await expect(
+      page.getByRole("heading", { level: 1, name: words.signInTitle }),
+    ).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.locator("html")).toHaveAttribute(
+      "dir",
+      getUiLocaleDirection(locale),
+    );
+    const pane = page.locator("body");
+    await expect.poll(async () => await findSetupFaults(pane)).toEqual([]);
+    await expect.poll(async () => await findCoveredWords(pane)).toEqual([]);
+  });
+
+  test(`an email and its matter fit the narrowest pane in ${locale}`, async ({
+    page,
+  }) => {
+    await openTaskPane(page, {
+      dialogs: "supported",
+      language: locale,
+      session: {
+        answer: async (route) => {
+          await answerJson(route, MATTERS);
+        },
+        messages: [EMAIL],
+      },
+      start: "later",
+      width: WIDTH,
+    });
+    const file = page.getByRole("button", { exact: true, name: words.file });
+    await expect(file).toBeVisible();
+    await expect(page.getByText(words.suggestedMatter)).toBeVisible();
+    await expect(page.getByText(words.answersUse)).toBeVisible();
+    expect(await outsideThePane(page)).toEqual([]);
+
+    await page.getByRole("button", { name: words.moreActions }).click();
+    await expect(
+      page.getByRole("menuitem", { name: words.signOut }),
+    ).toBeVisible();
+    expect(await outsideThePane(page)).toEqual([]);
+  });
+}
+
+test.describe("the sign-in window", () => {
+  test.use({ locale: "cs-CZ" });
+
+  test("speaks the browser's language", async ({ page }) => {
+    await openTaskPane(page, {
+      dialogs: "supported",
+      start: "later",
+      width: WIDTH,
+    });
+    await page.goto(new URL("/auth/start.html", page.url()).href);
+    await expect(
+      page.getByText(CATALOGS.cs.signInWindow.invalidLink),
+    ).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "cs");
+  });
+});
