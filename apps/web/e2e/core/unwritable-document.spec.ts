@@ -163,13 +163,39 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
     await opened.show(second);
     await expect(second.getByText(copy.notice)).toBeVisible(ready);
     await picture(second, "second-tab");
+    await second.setViewportSize({ width: 1920, height: 1080 });
     await second
       .getByRole("button", { name: messages.inspector.moveToMain, exact: true })
       .click(ready);
     await expect(
-      second.locator('[data-slot="inspector-panel-header"]'),
-    ).toBeHidden(ready);
-    await expect(second.getByText(copy.notice)).toBeVisible(ready);
+      second.getByRole("button", {
+        name: messages.workspaces.pdf.backToPeek,
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    const notice = second.getByRole("status").filter({ hasText: copy.notice });
+    const save = notice.getByRole("button", {
+      name: messages.clauses.saveAsVersion,
+      exact: true,
+    });
+    const download = notice.getByRole("button", {
+      name: messages.common.download,
+      exact: true,
+    });
+    await expect(save).toBeVisible(ready);
+    await expect(download).toBeVisible(ready);
+    await expect
+      .poll(async () => {
+        const primary = await save.boundingBox();
+        const secondary = await download.boundingBox();
+        return (
+          primary !== null &&
+          secondary !== null &&
+          primary.x > secondary.x &&
+          Math.abs(primary.y - secondary.y) < 1
+        );
+      }, ready)
+      .toBe(true);
     await picture(second, "wide-copy");
     await second.close();
   });
