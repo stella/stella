@@ -102,8 +102,13 @@ test(
       ).toBeVisible(ready);
 
       await page.goto(address, { waitUntil: "commit" });
+      const permissions = page.locator('[data-slot="permission-row"]').filter({
+        has: page.getByText("Can read", { exact: true }),
+      });
       await expect(
-        page.getByText("Read and search access", { exact: true }),
+        permissions.getByText("Documents, matters and contacts and search", {
+          exact: true,
+        }),
       ).toBeVisible(ready);
       const code = page.getByRole("textbox", {
         name: "Enter the code shown by your agent",
