@@ -574,7 +574,7 @@ test("a member's close retires the cleanup records it wrote, and no other", asyn
     Result.unwrap(
       await memberDb(
         async (tx) =>
-          await scheduleDesktopEditCheckpointCleanup(tx, {
+          await scheduleDesktopEditCheckpointCleanup(testTransaction(tx), {
             now: new Date(clock.now()),
             sessions: [checkpoint()],
           }),
@@ -598,7 +598,7 @@ test("a member's close retires the cleanup records it wrote, and no other", asyn
       await memberDb(
         async (tx) =>
           await retireOwedObjectDeletionsInTransaction({
-            tx,
+            tx: testTransaction(tx),
             intentIds: written,
           }),
       ),
