@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import { inDocumentTarget } from "@stll/case-law-parsers/note-call-links";
 import {
   hasInlineChildren,
@@ -104,28 +102,6 @@ export const projectCorpusFulltext = (
     : pieces.join("") + fulltext.slice(written);
 };
 
-/** The only stored words admitted to a search projection. */
-type StoredIndexSource =
-  // Images, flat tables and legacy runs have no inline representation.
-  | { reason: "no-inlines"; block: InlineText }
-  // An absent or structurally unusable AST leaves the publisher text alone.
-  | { reason: "no-ast"; ast: null; text: string };
-
-export const storedIndexText = (source: StoredIndexSource): string => {
-  switch (source.reason) {
-    case "no-inlines":
-      if (source.block.inlines?.length) {
-        return panic("Index text requires inline projection");
-      }
-      return source.block.plainText;
-    case "no-ast":
-      return source.text;
-    default:
-      source satisfies never;
-      return panic("Unhandled index text source");
-  }
-};
-
 /** One plain-text projection for corpus readers and passage indexing. */
 export const corpusBlockTextProjection = (
   blocks: readonly CorpusPlainTextBlock[],
@@ -138,21 +114,16 @@ export const corpusBlockTextProjection = (
         : [[anchorId, noteLabelKey(note.label)] as const],
     ),
   );
-  const inlineText = (block: InlineText): string => {
-    const { inlines } = block;
-    const projected =
-      inlines === undefined || !noteLabels.size
-        ? undefined
-        : noteCallsAsText(inlines, noteLabels);
-    if (projected !== undefined) {
-      return projectPlainText(projected);
+  const inlineText = ({ inlines, plainText }: InlineText): string => {
+    if (inlines === undefined) {
+      return plainText;
     }
-    if (purpose === "read") {
-      return block.plainText;
-    }
-    return inlines?.length
-      ? projectPlainText(inlines)
-      : storedIndexText({ reason: "no-inlines", block });
+    const projected = noteLabels.size
+      ? noteCallsAsText(inlines, noteLabels)
+      : undefined;
+    return projected !== undefined || purpose === "index"
+      ? projectPlainText(projected ?? inlines)
+      : plainText;
   };
   return (block) => {
     if (purpose === "read" && noteLabels.size === 0) {

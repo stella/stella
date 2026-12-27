@@ -1,57 +1,65 @@
-import { panic } from "better-result";
-
+import {
+  fulltextBlocksBelow,
+  visibleDecisionParts,
+} from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   type Block,
-  documentParts,
   hasUsableAst,
+  isApparatusRole,
 } from "@stll/legal-ast/document-ast";
 
-import {
-  corpusBlockTextProjection,
-  storedIndexText,
-} from "@/api/lib/case-law/corpus-plain-text";
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 
-/** Keep chunk boundaries on the reader's stored lengths. Only the words change. */
-export const caseLawIndexText = (payload: CorpusDocumentPayload) => {
-  const ast = hasUsableAst(payload.ast) ? payload.ast : null;
-  const projected = new Map<Block, string>();
-  const fallbackText =
-    ast === null
-      ? storedIndexText({ reason: "no-ast", ast, text: payload.text })
-      : "";
+export const caseLawIndexText = ({
+  ast: raw,
+  text: fallbackText,
+}: CorpusDocumentPayload) => {
+  const ast = hasUsableAst(raw) ? raw : null;
+  const editions: string[][] = [];
+  const apparatus: Block[] = [];
+  const byAnchor = new Map<string, string>();
   const chunks = chunkDocument({ ast, fallbackText }, (blocks) => {
     const project = corpusBlockTextProjection(blocks, "index");
+    const edition: string[] = [];
+    editions.push(edition);
     return (block) => {
       const text = project(block);
-      projected.set(block, text);
+      edition.push(text);
+      byAnchor.set(block.anchorId, text);
+      if (
+        blocks === ast?.blocks &&
+        block.type === "paragraph" &&
+        isApparatusRole(block.role)
+      ) {
+        apparatus.push({ ...block, plainText: text });
+      }
       return text;
     };
   });
-  const textOf = (block: Block) =>
-    projected.get(block) ?? panic("Unprojected case-law block");
+  if (chunks.every(({ anchorId }) => anchorId === null)) {
+    editions.splice(0, editions.length, [fallbackText]);
+  } else {
+    const { visibleBlocks } = visibleDecisionParts(ast);
+    if (visibleBlocks.every(isCaseNumberLine)) {
+      const below = fulltextBlocksBelow(visibleBlocks, fallbackText)
+        .map(({ plainText }) => plainText)
+        .join("\n\n");
+      if (below.trim()) {
+        editions.push([below]);
+        for (const chunk of chunkDocument({ ast: null, fallbackText: below })) {
+          chunks.push({ ...chunk, seq: chunks.length });
+        }
+      }
+    }
+  }
   return {
     chunks,
-    publisherAst:
-      ast === null
-        ? null
-        : {
-            ...ast,
-            blocks: ast.blocks.map((block) =>
-              block.type === "paragraph"
-                ? { ...block, plainText: textOf(block) }
-                : block,
-            ),
-          },
-    editionTexts: () => {
-      if (ast === null) {
-        return [fallbackText];
-      }
-      const { primary, editions } = documentParts(ast);
-      return [primary, ...editions.map(({ blocks }) => blocks)].map((blocks) =>
-        blocks.map(textOf).join("\n\n"),
-      );
-    },
+    ast,
+    byAnchor,
+    publisherAst: ast && { ...ast, blocks: apparatus },
+    editionTexts: () => editions.map((texts) => texts.join("\n\n")),
   };
 };

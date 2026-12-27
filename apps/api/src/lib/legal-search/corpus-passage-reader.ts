@@ -14,7 +14,6 @@ import { and, inArray } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import { caseLawDecisions } from "@/api/db/schema";
@@ -27,6 +26,7 @@ import {
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
+import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import { readCorpusForRecovery } from "@/api/lib/legal-search/corpus-storage";
 import { prefetchCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
@@ -50,7 +50,7 @@ type CorpusPassageRequest = {
 
 /** The passage, or why there is none. Every miss is a value, not a throw. */
 export type CorpusPassageResult =
-  | { status: "found"; documentId: string; seq: number; text: string }
+  | { status: "found"; documentId: string; seq: number | null; text: string }
   /** The hit carries no anchor, so no single passage is named. */
   | { status: "unanchored"; documentId: string }
   /** The decision is gone, or its payload pointer was never written. */
@@ -59,28 +59,37 @@ export type CorpusPassageResult =
   | { status: "anchor_not_found"; documentId: string; anchorId: string };
 
 type PassageSelection =
-  | { status: "found"; seq: number; text: string }
+  | { status: "found"; seq: number | null; text: string }
   | { status: "anchor_not_found" };
 
-/** The passage of this payload that starts at `anchorId`. Pure. */
-export const selectCorpusPassage = ({
-  ast,
-  text,
-  anchorId,
-}: {
+const passageLookup = (payload: {
   ast: DocumentAst | EmptyAst | null;
   text: string;
-  anchorId: string;
-}): PassageSelection => {
-  const chunks = chunkDocument({
-    ast: hasUsableAst(ast) ? ast : null,
-    fallbackText: text,
-  });
-  const chunk = chunks.find((candidate) => candidate.anchorId === anchorId);
-  return chunk === undefined
-    ? { status: "anchor_not_found" }
-    : { status: "found", seq: chunk.seq, text: chunk.text };
+}) => {
+  const { chunks, ast, byAnchor } = caseLawIndexText(payload);
+  let legacy: typeof chunks | undefined;
+  return (anchorId: string): PassageSelection => {
+    const matches = (chunk: (typeof chunks)[number]) =>
+      chunk.anchorId === anchorId;
+    // Until v11 retires, an older hit can name a different opening block.
+    const chunk =
+      chunks.find(matches) ??
+      (legacy ??= chunkDocument({ ast, fallbackText: "" })).find(matches);
+    if (chunk) {
+      return { status: "found", seq: chunk.seq, text: chunk.text };
+    }
+    const text = byAnchor.get(anchorId);
+    return text === undefined
+      ? { status: "anchor_not_found" }
+      : { status: "found", seq: null, text };
+  };
 };
+
+export const selectCorpusPassage = ({
+  anchorId,
+  ...payload
+}: Parameters<typeof passageLookup>[0] & { anchorId: string }) =>
+  passageLookup(payload)(anchorId);
 
 /** Payload pointers for the named decisions, in one statement. */
 export const readCaseLawPassagePointersTx = async (
@@ -174,7 +183,7 @@ type ReadCorpusPassagesOptions = {
 };
 
 /** A decision's payload, as the chunker takes it. */
-type LoadedPayload = { ast: DocumentAst | EmptyAst | null; text: string };
+type LoadedPayload = ReturnType<typeof passageLookup>;
 
 /** Both halves of one decision's payload; no AST pointer means no AST. */
 const loadPayload = async ({
@@ -192,7 +201,7 @@ const loadPayload = async ({
     source.readText(textKey, owner),
     astKey === null ? null : source.readAst(astKey, owner),
   ]);
-  return { text, ast };
+  return passageLookup({ text, ast });
 };
 
 /**
@@ -259,7 +268,7 @@ export const readCorpusPassages = async ({
     if (payload === null) {
       return { status: "no_payload", documentId };
     }
-    const selected = selectCorpusPassage({ ...payload, anchorId });
+    const selected = payload(anchorId);
     return selected.status === "found"
       ? { status: "found", documentId, seq: selected.seq, text: selected.text }
       : { status: "anchor_not_found", documentId, anchorId };

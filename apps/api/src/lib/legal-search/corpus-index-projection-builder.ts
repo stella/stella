@@ -100,9 +100,19 @@ type SharedProjectionDocument = {
   is_opening: boolean;
 };
 
+type CaseLawGeneration = BuildCaseLawOptions["manifest"]["generation"];
+// Desired state sees metadata alone and cannot judge the digest of passage text.
+type PassageGeneration =
+  | { [PROJECTION_GENERATION_FIELD]: "case_law_v13"; text_sha256: string }
+  | {
+      [PROJECTION_GENERATION_FIELD]?: Exclude<
+        CaseLawGeneration,
+        "case_law_v13"
+      >;
+      text_sha256?: never;
+    };
+
 type CaseLawProjectionDocument = SharedProjectionDocument & {
-  [PROJECTION_GENERATION_FIELD]?: string;
-  text_sha256?: string;
   chunk_id?: string;
   anchor_id?: string;
   case_number?: string;
@@ -121,7 +131,8 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   [DECISION_TERMS_PARTIAL_FIELD]?: true;
   [PASSAGE_KIND_FIELD]?: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
   [COPY_EPOCH_FIELD]?: number;
-} & RankingSignalFields;
+} & RankingSignalFields &
+  PassageGeneration;
 
 /** What a generation carrying ranking signals writes on every passage. */
 type RankingSignalFields = {
@@ -609,9 +620,6 @@ export const buildCaseLawProjection = (
   const groupContract = groupContractProjection(options, editionTexts);
   const shared = {
     ...sharedFields(input, revision),
-    ...(generationField === null
-      ? {}
-      : { [generationField]: manifest.generation }),
     ...groupContract.fields,
     ...copyEpoch(manifest, projectionEpoch),
     ...identifierFields(mapped, input),
@@ -653,8 +661,21 @@ export const buildCaseLawProjection = (
     if (!chunk.otherEdition) {
       decisionTerms.add(text, textStem);
     }
+    let generation: PassageGeneration;
+    if (manifest.generation === "case_law_v13") {
+      generation = {
+        [PROJECTION_GENERATION_FIELD]: manifest.generation,
+        text_sha256: sha256Hex(text),
+      };
+    } else {
+      generation =
+        generationField === null
+          ? {}
+          : { [generationField]: manifest.generation };
+    }
     documents.push({
       ...shared,
+      ...generation,
       ...signals,
       // The manifest owns whether passages can be addressed independently;
       // the revision clause keeps this stable sequence inside its applied copy.
@@ -662,9 +683,6 @@ export const buildCaseLawProjection = (
         ? { chunk_id: `${input.documentId}:${chunk.seq}` }
         : {}),
       text,
-      ...(manifest.generation === "case_law_v13"
-        ? { text_sha256: sha256Hex(text) }
-        : {}),
       is_opening: chunk.seq === 0,
       ...(passageKind === null
         ? {}
