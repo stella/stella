@@ -68,7 +68,26 @@ const ATTACHMENT_PATTERN = new RegExp(
 /** The Latin comma and the Arabic one. */
 const COMMA = "[,،]";
 const MAYBE_GAP = `${SPACE}{0,${MAX_GAP}}`;
-const DAY_SUFFIX = String.raw`(?:st|nd|rd|th|er)${WORD_END}|\.?[ºª°]|-[\p{L}\p{M}]{1,8}${WORD_END}`;
+// Only a Hungarian ending belongs to the day. In "June 15-July 2"
+// the hyphen instead separates two dates.
+const HUNGARIAN_ENDING = anyOf([
+  "án",
+  "én",
+  "jén",
+  "ig",
+  "jéig",
+  "tól",
+  "től",
+  "jétől",
+  "ra",
+  "re",
+  "jére",
+  "i",
+  "ai",
+  "ei",
+  "jei",
+]);
+const DAY_SUFFIX = String.raw`(?:st|nd|rd|th|er)${WORD_END}|\.?[ºª°]|-${HUNGARIAN_ENDING}${WORD_END}`;
 /** "8", "8th", "1er", "1.º", Hungarian "8-án". */
 const BARE_DAY = String.raw`\p{Nd}{1,2}(?!\p{Nd})(?:${DAY_SUFFIX})?`;
 /** The same, and "8." where a month follows. */

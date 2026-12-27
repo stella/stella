@@ -281,3 +281,11 @@ test("keeps direction marks, date abbreviations and decomposed endings", () => {
     expect(datesIn(date)).toEqual([date]);
   }
 });
+
+test("a hyphen between months keeps both dates", () => {
+  expect(datesIn("June 15-July 2")).toEqual(["June 15", "July 2"]);
+  expect(datesIn("January 8-February 10, 2027")).toEqual([
+    "January 8",
+    "February 10, 2027",
+  ]);
+});
