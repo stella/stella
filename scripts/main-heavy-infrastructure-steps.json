@@ -1,6 +1,6 @@
 {
   "ci-plan": {
-    "displayName": { "prefix": "", "suffix": "" },
+    "displayName": { "prefix": "ci-plan", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check changed file scope",

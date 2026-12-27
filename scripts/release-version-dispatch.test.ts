@@ -43,3 +43,10 @@ test("the verified RC artifact run dispatches all three proof workflows", () => 
     expect(run).toContain(workflow);
   }
 });
+
+test("maintaining version packages leaves publication unarmed", () => {
+  const jobs = field(Bun.YAML.parse(read("release-pr.yml")), "jobs");
+  const version = field(jobs, "version");
+  expect(field(version, "uses")).toContain("changeset-release-pr.yml");
+  expect(field(field(version, "with"), "auto-merge-command")).toBeUndefined();
+});

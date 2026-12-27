@@ -376,6 +376,28 @@ lists, code blocks and later paragraphs remain in the package changelog.
 Changeset frontmatter remains authoritative for package bumps and attribution;
 release preparation does not infer package relevance from accumulated changes.
 
+### Publishing shared packages between releases
+
+Shared npm packages normally ship with the application release. The Version
+Packages pull request opens with auto-merge off. Routine updates can show
+`version-waiting` while the required `ci-result` remains outstanding.
+
+For an explicitly approved publication before the next release, confirm with
+the release operator that no release is underway. Check for open
+`release/v*` pull requests, including drafts. If any are open, wait.
+Review the changesets and package versions on the updater bot's
+`changeset-release/main` pull request into `main`. Get approval for that
+exact commit, then enable auto-merge using its full SHA:
+
+```sh
+gh pr merge changeset-release/main --auto --match-head-commit "$approved_sha"
+```
+
+This starts full CI. Let the required checks and merge queue finish before
+starting a release. If the head changes, check the new diff and obtain fresh
+approval. Merging publishes eligible shared packages through the normal
+push to `main`. The CLI follows its separate release checks below.
+
 ## API and CLI Compatibility
 
 MCP protected-resource discovery publishes `stella_contract`, containing a
@@ -399,8 +421,8 @@ Before expanding the CLI contract:
 
 1. Add the API behavior and scopes, then update the API revision or capability.
 2. Regenerate and commit the CLI contract snapshot.
-3. Let the release commit apply the changeset, or merge the Version Packages
-   pull request, so the CLI carries its new version.
+3. Let the release commit apply the changeset, or use the approved publication
+   procedure above, so the CLI carries its new version.
 4. Ship that API in a stable release.
 5. Let the post-release exact-tarball canary publish the CLI.
 

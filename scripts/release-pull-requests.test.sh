@@ -16,7 +16,7 @@ for argument in "$@"; do
     exit 1
   fi
 done
-[[ "$*" == 'pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository' ]] || exit 1
+[[ "$*" == 'pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository,headRefName' ]] || exit 1
 printf '%s\n' "$STELLA_TEST_PULL_REQUESTS"
 EOF
 chmod +x "$stub_dir/gh"
@@ -68,3 +68,12 @@ if PATH="$stub_dir:$PATH" bash "$subject" >/dev/null 2>&1; then
   echo "FAIL requires --repo" >&2
   exit 1
 fi
+
+overlap='[{"number":12,"headRefName":"changeset-release/main","title":"chore: version packages","isCrossRepository":false},
+          {"number":13,"headRefName":"release/v1.0.0","title":"chore: release v1.0.0","isCrossRepository":false}]'
+for number in 12 14; do
+  if VERSION_QUEUE_CHAIN='[{"pr":12}]' STELLA_TEST_PULL_REQUESTS="$overlap" PATH="$stub_dir:$PATH" bash "$subject" --repo stella/stella --number "$number"; then
+    echo "FAIL version publication overlaps a release" >&2
+    exit 1
+  fi
+done

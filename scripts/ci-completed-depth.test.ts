@@ -242,6 +242,7 @@ type LookupOptions = {
   comparison?: unknown;
   groupRef?: string;
   pull?: typeof pr & { auto_merge?: unknown };
+  liveVersion?: unknown;
   /** The label a labeled/unlabeled event carries. */
   label?: string;
   evidence?: unknown;
@@ -278,6 +279,7 @@ const decide = async ({
   runFailure = false,
   sourceRun = successfulRun,
   pull = pr,
+  liveVersion,
   label,
   queueDepth = "full",
   comparison = { status: "ahead", merge_base_commit: { sha: pull.head.sha } },
@@ -353,6 +355,7 @@ const decide = async ({
       info: () => {},
     },
     github: {
+      graphql: async () => ({ repository: { pullRequest: liveVersion } }),
       paginate: async (
         method: (request: unknown) => Promise<{ data: unknown }>,
         request: unknown,
@@ -550,6 +553,7 @@ test("reused depth prevents every nonstructural CI job and expensive planner ste
         "inputs.heavy_only": false,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.result": "success",
+        "needs.ci-plan.outputs.version_deferred": "",
         "needs.ci-plan.outputs.run_required": "false",
         "steps.completed-depth.outputs.run_required": "false",
         "steps.completed-depth.outputs.armed": "false",
@@ -2241,4 +2245,78 @@ test("armed proof matches the latest attempt and both tested input trees", async
     });
     expect(outputs.get("armed_proof"), JSON.stringify(options)).toBeUndefined();
   }
+});
+
+test("only idle version batches wait without a completion receipt", async () => {
+  const pull = {
+    ...pr,
+    state: "open",
+    draft: false,
+    auto_merge: null,
+    title: "chore: version packages",
+    user: { type: "Bot", login: "stella-provenance-updater[bot]" },
+    head: {
+      ...pr.head,
+      ref: "changeset-release/main",
+      repo: { id: 456, full_name: "stella/stella" },
+    },
+    base: { ...pr.base, ref: "main", repo: { id: 456 } },
+  };
+  const liveVersion = {
+    state: "OPEN",
+    isDraft: false,
+    title: pull.title,
+    headRefOid: pull.head.sha,
+    baseRefOid: pull.base.sha,
+    baseRefName: "main",
+    autoMergeRequest: null,
+    mergeQueueEntry: null,
+    labels: { nodes: [], pageInfo: { hasNextPage: false } },
+  };
+  for (const action of ["opened", "synchronize", "labeled", "unlabeled"]) {
+    const { outputs } = await decide({
+      action,
+      label: "chore",
+      pull,
+      liveVersion,
+    });
+    expect(outputs.get("version_deferred")).toBe("true");
+    expect(outputs.get("run_required")).toBe("false");
+    expect(outputs.has("marker")).toBe(false);
+  }
+  for (const options of [
+    { action: "reopened" },
+    { action: "ready_for_review" },
+    { action: "auto_merge_enabled" },
+    { action: "labeled", label: "merge-armed" },
+    { action: "unlabeled", label: "prove-fix" },
+    { liveVersion: undefined },
+    { liveVersion: { ...liveVersion, headRefOid: pr.base.sha } },
+    { liveVersion: { ...liveVersion, autoMergeRequest: {} } },
+    { liveVersion: { ...liveVersion, mergeQueueEntry: {} } },
+    { pull: { ...pull, auto_merge: {} } },
+    { pull: { ...pull, user: { ...pull.user, type: "User" } } },
+    {
+      pull: {
+        ...pull,
+        head: { ...pull.head, repo: { id: 789, full_name: "other/stella" } },
+      },
+    },
+    { pull: { ...pull, head: { ...pull.head, ref: "release/v1.0.0" } } },
+    { pull: { ...pull, labels: [{ name: "merge-armed" }] } },
+    { event: "merge_group" },
+    { event: "workflow_dispatch" },
+  ]) {
+    const { outputs } = await decide({
+      action: "synchronize",
+      pull,
+      liveVersion,
+      ...options,
+    });
+    expect(outputs.has("version_deferred")).toBe(false);
+    expect(outputs.get("run_required")).toBe("true");
+  }
+  const queued = await decide({ action: "enqueued", pull, liveVersion });
+  expect(queued.outputs.has("version_deferred")).toBe(false);
+  expect(queued.outputs.get("queue_validation")).toBe("true");
 });

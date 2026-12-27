@@ -66,6 +66,7 @@ type Options = {
   currentTime?: string;
   event?: string;
   action?: string;
+  headRef?: string;
 };
 const decide = async ({
   variable = "on",
@@ -73,6 +74,7 @@ const decide = async ({
   currentTime = "2026-10-09T12:00:00Z",
   event = "pull_request",
   action = "synchronize",
+  headRef = "feature",
 }: Options = {}) => {
   const now = Date.parse(currentTime);
   class FixedDate extends Date {
@@ -88,7 +90,10 @@ const decide = async ({
         CI_PR_DEPTH_PILOT_CERTIFIED_UNTIL: certifiedUntil,
       },
     },
-    context: { eventName: event, payload: { action } },
+    context: {
+      eventName: event,
+      payload: { action, pull_request: { head: { ref: headRef } } },
+    },
     core: {
       setOutput: (key: string, value: string) => outputs.set(key, value),
       notice: (message: string) => notices.push(message),
@@ -99,6 +104,11 @@ const decide = async ({
 
 test("coverage profile requires a current repository certification", async () => {
   const cases = [
+    {
+      name: "version packages retain normal coverage",
+      options: { headRef: "changeset-release/main" },
+      expected: "normal-v1",
+    },
     {
       name: "variable off",
       options: { variable: "off" },
@@ -207,6 +217,7 @@ const conditionContext = (
     "vars.CI_POSTGRES_PR_SELECTION": "",
     "vars.QUEUE_BROWSER_SUITES": "",
     "needs.ci-plan.outputs.coverage_profile": profile,
+    "needs.ci-plan.outputs.version_deferred": "",
     "needs.ci-plan.outputs.run_required": "true",
     "needs.ci-plan.outputs.pr_depth_reused": "false",
     "needs.ci-plan.outputs.pilot_fast_jobs": JSON.stringify(fastJobs(workflow)),

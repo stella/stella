@@ -3521,7 +3521,18 @@ test("metadata runs report the required result while scope-changing labels still
     ciJobs["ci-result"],
   );
   expect(result.if).toBe("always()");
-  expect(result.name).toBe("ci-result");
+  for (const deferred of ["true", "false", ""]) {
+    expect(
+      evaluateExpression(bareExpression(result.name), {
+        values: {
+          "needs.ci-plan.outputs.version_deferred": deferred,
+          "github.event_name": "pull_request",
+          "github.head_ref": "changeset-release/main",
+          "github.event.pull_request.draft": false,
+        },
+      }),
+    ).toBe(deferred === "true" ? "version-waiting" : "ci-result");
+  }
   expect(plan.outputs["metadata_only"]).toBe(
     `\${{ steps.completed-depth.outputs.metadata_only }}`,
   );
@@ -4738,6 +4749,7 @@ const runsAtDepth = (
         "inputs.heavy_only": heavyOnly === true,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.pr_depth_reused": prDepthReused,
+        "needs.ci-plan.outputs.version_deferred": "",
         // An unarmed pull request; a merge group without armed proof.
         "needs.ci-plan.outputs.heavy_proof": String(
           event !== EVENT.pullRequest || armed,
@@ -8829,6 +8841,7 @@ const armedRuns = (
         "inputs.heavy_only": event === EVENT.workflowDispatch,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.heavy_proof": heavyProof,
+        "needs.ci-plan.outputs.version_deferred": "",
         "needs.ci-plan.outputs.armed_delta":
           event === EVENT.pullRequest && heavyProof === "true"
             ? "true"

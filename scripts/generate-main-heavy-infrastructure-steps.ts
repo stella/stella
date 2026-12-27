@@ -57,6 +57,10 @@ const displayNamePattern = (id: string, name: unknown) => {
   if (close === -1) {
     panic(`Unclosed matrix expression in job ${id}`);
   }
+  // A fully computed name would otherwise match every subsequent job.
+  if (expression === 0 && close + 2 === name.length) {
+    return { prefix: id, suffix: "" };
+  }
   return { prefix: name.slice(0, expression), suffix: name.slice(close + 2) };
 };
 

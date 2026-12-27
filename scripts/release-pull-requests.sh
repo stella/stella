@@ -44,9 +44,19 @@ fi
 # A complete listing is required before reporting that no release is open.
 listing_limit=500
 pull_requests=$(gh pr list --repo "$repo" --state open --base main \
-  --limit "$listing_limit" --json number,title,isDraft,isCrossRepository)
+  --limit "$listing_limit" --json number,title,isDraft,isCrossRepository,headRefName)
 if [[ "$(jq 'length' <<<"$pull_requests")" -ge "$listing_limit" ]]; then
   echo "release-pull-requests.sh: open pull request listing reached the $listing_limit limit; refusing partial release state" >&2
+  exit 1
+fi
+# A version batch and a release consume the same changesets. Keep the
+# version check red throughout a release, including a mixed queue group.
+if [[ -n "$number" ]] && jq -e --argjson number "$number" --argjson chain "${VERSION_QUEUE_CHAIN:-null}" '
+  map(select(.isCrossRepository == false)) |
+  any(.[]; (.headRefName // "") | startswith("release/v")) and
+  any(.[]; .headRefName == "changeset-release/main" and
+    (.number as $pr | $pr == $number or any($chain[]?; .pr == $pr)))' <<< "$pull_requests" >/dev/null; then
+  echo "Version publication waits until the open release is complete." >&2
   exit 1
 fi
 releases=$(jq -r '[
