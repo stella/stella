@@ -19,7 +19,7 @@ import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
-import { deleteS3Keys } from "@/api/lib/files/utils";
+import { deleteS3Keys, isDelayedByLegalHold } from "@/api/lib/files/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -120,9 +120,13 @@ const drainAccountDeletionEffects = async ({
   const deleteResult = await deps.deleteS3Keys(claim.s3Keys);
   if (Result.isError(deleteResult)) {
     await deps.failChunk(claim, deleteResult.error);
-    throw deleteResult.error;
+    // The chunk is tried again after the hold; the chunks behind it go now.
+    if (!isDelayedByLegalHold(deleteResult.error)) {
+      throw deleteResult.error;
+    }
+  } else {
+    await deps.completeChunk(claim);
   }
-  await deps.completeChunk(claim);
   await drainAccountDeletionEffects({
     deps,
     remaining: remaining - 1,

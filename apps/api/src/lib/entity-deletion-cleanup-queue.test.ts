@@ -1,6 +1,7 @@
 import { type Result as BetterResult, Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -8,6 +9,8 @@ import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion
 import { ENTITY_DELETION_EFFECT_KIND } from "@/api/lib/entity-deletion-effect-store";
 import type { EntityDeletionEffectClaim } from "@/api/lib/entity-deletion-effect-store";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { S3Error } from "@/api/lib/files/utils";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 type RequestStatus = "pending" | "processing" | "completed" | "failed";
@@ -85,6 +88,33 @@ describe("entity deletion cleanup queue", () => {
       expect.objectContaining({ message: "storage unavailable" }),
     );
     expect(completeChunk).not.toHaveBeenCalled();
+  });
+
+  test("goes on to the next chunk when a hold delays one", async () => {
+    const next = { ...claim, s3Keys: ["free"] };
+    claimChunk.mockReset();
+    claimChunk.mockImplementationOnce(async () => claim);
+    claimChunk.mockImplementationOnce(async () => next);
+    claimChunk.mockImplementation(async () => null);
+    deleteS3KeysMock.mockImplementationOnce(async () =>
+      Result.err(
+        new S3Error({
+          message: "Failed to delete S3 objects",
+          cause: new LegalHoldActiveError({
+            code: LEGAL_HOLD_ACTIVE,
+            message: "An active legal hold prevents deletion.",
+            holds: [],
+          }),
+        }),
+      ),
+    );
+
+    await processEntityDeletionCleanupRequest(requestId, cleanupDeps);
+
+    expect(failChunk).toHaveBeenCalledTimes(1);
+    expect(failChunk).toHaveBeenCalledWith(claim, expect.any(S3Error));
+    expect(completeChunk).toHaveBeenCalledTimes(1);
+    expect(completeChunk).toHaveBeenCalledWith(next);
   });
 
   test("retires storage keys only after cleanup completes", async () => {
