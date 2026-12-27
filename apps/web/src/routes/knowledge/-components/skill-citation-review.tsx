@@ -84,26 +84,27 @@ export const SkillCitationReview = ({
   const cache = useQueryClient();
   const options = skillCitationReviewOptions(activeOrganizationId, id, skillId);
   const format = useFormatter();
+  const writeDecision = resourceMutation({
+    mutation: "decideSkillCitation",
+    queryClient: cache,
+    scope: { type: "organization" },
+    mutationFn: async (body: {
+      key: string;
+      checked: boolean;
+      expectedCopyVersion: string;
+    }) =>
+      await invokeAppOnlyWrite(
+        "skill-builds.skills.citation-review.create",
+        async () => {
+          const skill = api["skill-builds"].skills({
+            skillId: toSafeId<"agentSkill">(skillId),
+          });
+          return unwrapApiResponse(await skill["citation-review"].post(body));
+        },
+      ),
+  });
   const decide = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "decideSkillCitation",
-      queryClient: cache,
-      scope: { type: "organization" },
-      mutationFn: async (body: {
-        key: string;
-        checked: boolean;
-        expectedCopyVersion: string;
-      }) =>
-        await invokeAppOnlyWrite(
-          "skill-builds.skills.citation-review.create",
-          async () => {
-            const skill = api["skill-builds"].skills({
-              skillId: toSafeId<"agentSkill">(skillId),
-            });
-            return unwrapApiResponse(await skill["citation-review"].post(body));
-          },
-        ),
-    }),
+    mutationFn: writeDecision,
     onSuccess: ({ checkedAt }) => setRecent(checkedAt),
     onError: (error) => notifyUserError(error, t("failed")),
     // Wait for the next key before enabling another decision.
