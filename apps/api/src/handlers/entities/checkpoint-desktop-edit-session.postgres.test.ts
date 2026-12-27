@@ -28,6 +28,7 @@ import {
   documentReviewFindings,
   documentReviewRuns,
   docxSuggestions,
+  entities,
   entityVersions,
   fields,
   workspaceMembers,
@@ -75,6 +76,9 @@ import {
   finalizeExpiredDocxDraft,
 } from "./finalize-desktop-edit-session";
 import openDesktopEditSession from "./open-desktop-edit-session";
+import releaseDesktopEditLock from "./release-desktop-edit-lock";
+import requestDesktopEditTakeover from "./request-desktop-edit-takeover";
+import { respondDesktopEditTakeoverHandler } from "./respond-desktop-edit-takeover";
 
 const clock = createTestClock();
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -176,33 +180,34 @@ const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       .where(eq(fields.id, document.fieldId));
     store.put(envBase.S3_BUCKET, document.key, base, DOCX_MIME_TYPE);
 
-    const open = async ({
-      as,
-      onExpiry,
-      force,
-    }: {
+    const signedIn = (as: typeof f.userId) => ({
+      safeDb: f.safeDb,
+      scopedDb: f.scopedDb,
+      audit: f.recordAuditEvent,
+      workspaceId: f.workspaceId,
+      session: { activeOrganizationId: f.organizationId },
+      user: { id: as },
+    });
+    const target = {
+      entityId: document.entityId,
+      propertyId: field.propertyId,
+    };
+    type OpenOptions = {
       as: typeof f.userId;
       onExpiry: "expire" | "finalize";
       force?: boolean;
-    }) => {
-      const opened = await openDesktopEditSession.handler(
+    };
+    const requestOpen = async ({ as, onExpiry, force }: OpenOptions) =>
+      await openDesktopEditSession.handler(
         createTestHandlerContext<
           Parameters<typeof openDesktopEditSession.handler>[0]
         >({
-          safeDb: f.safeDb,
-          scopedDb: f.scopedDb,
-          audit: f.recordAuditEvent,
-          workspaceId: f.workspaceId,
-          session: { activeOrganizationId: f.organizationId },
-          user: { id: as },
-          body: {
-            entityId: document.entityId,
-            propertyId: field.propertyId,
-            onExpiry,
-            ...(force && { force }),
-          },
+          ...signedIn(as),
+          body: { ...target, onExpiry, ...(force && { force }) },
         }),
       );
+    const open = async (options: OpenOptions) => {
+      const opened = await requestOpen(options);
       return isHttpStatusResponse(opened)
         ? panic("The edit session did not open")
         : opened;
@@ -233,6 +238,32 @@ const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       document,
       store,
       open,
+      requestOpen,
+      requestTakeover: async (as: typeof f.userId) =>
+        await requestDesktopEditTakeover.handler(
+          createTestHandlerContext<
+            Parameters<typeof requestDesktopEditTakeover.handler>[0]
+          >({ ...signedIn(as), body: target }),
+        ),
+      release: async (as: typeof f.userId) =>
+        await releaseDesktopEditLock.handler(
+          createTestHandlerContext<
+            Parameters<typeof releaseDesktopEditLock.handler>[0]
+          >({ ...signedIn(as), body: target }),
+        ),
+      answerTakeover: async (
+        { sessionId }: Awaited<ReturnType<typeof open>>,
+        sessionToken: string,
+        approved: boolean,
+      ) =>
+        await respondDesktopEditTakeoverHandler({
+          sessionId,
+          body: { sessionToken, approved },
+          request: new Request("http://localhost/desktop-edit/takeover", {
+            method: "POST",
+          }),
+          server: null,
+        }),
       send,
       /** A checkpoint that must be stored, and the token it answers with. */
       save: async (...args: Parameters<typeof send>) => {
@@ -530,30 +561,179 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     },
   );
 
-  test.each(["a new save", "a save sent again"] as const)(
-    "refuses %s when access ends while it waits for the lock",
-    async (request) => {
-      const opened = await openBrowser();
+  type SavedEdit = {
+    opened: Awaited<ReturnType<typeof openBrowser>>;
+    token: string;
+  };
+
+  /** Every step a client sends on an edit, and who sends it. */
+  const EDIT_STEPS = {
+    "a new save": {
+      onExpiry: "finalize",
+      by: "holder",
+      send: async ({ opened, token }) =>
+        await fixture.send(opened, second, token),
+    },
+    "a save sent again": {
+      onExpiry: "finalize",
+      by: "holder",
+      send: async ({ opened }) => await fixture.send(opened, first),
+    },
+    "a finish": {
+      onExpiry: "finalize",
+      by: "holder",
+      send: async ({ opened, token }) => await fixture.finish(opened, token),
+    },
+    "a finish from Word": {
+      onExpiry: "expire",
+      by: "holder",
+      send: async ({ opened, token }) => await fixture.finish(opened, token),
+    },
+    "a discard": {
+      onExpiry: "finalize",
+      by: "holder",
+      send: async ({ opened, token }) =>
+        await fixture.finish(opened, token, "discard"),
+    },
+    "a release": {
+      onExpiry: "expire",
+      by: "holder",
+      send: async () => await fixture.release(fixture.f.userId),
+    },
+    "an opening": {
+      onExpiry: "finalize",
+      by: "colleague",
+      send: async () =>
+        await fixture.requestOpen({
+          as: fixture.colleagueId,
+          onExpiry: "finalize",
+        }),
+    },
+    "a reopening": {
+      onExpiry: "finalize",
+      by: "holder",
+      send: async () =>
+        await fixture.requestOpen({
+          as: fixture.f.userId,
+          onExpiry: "finalize",
+        }),
+    },
+    "an approved takeover": {
+      onExpiry: "expire",
+      by: "holder",
+      send: async ({ opened, token }) =>
+        await fixture.answerTakeover(opened, token, true),
+    },
+    "a denied takeover": {
+      onExpiry: "expire",
+      by: "holder",
+      send: async ({ opened, token }) =>
+        await fixture.answerTakeover(opened, token, false),
+    },
+    "a takeover request": {
+      onExpiry: "finalize",
+      by: "colleague",
+      send: async () => await fixture.requestTakeover(fixture.colleagueId),
+    },
+    "a forced takeover": {
+      onExpiry: "expire",
+      by: "colleague",
+      send: async () =>
+        await fixture.requestOpen({
+          as: fixture.colleagueId,
+          onExpiry: "expire",
+          force: true,
+        }),
+    },
+  } as const satisfies Record<
+    string,
+    {
+      onExpiry: "expire" | "finalize";
+      by: "holder" | "colleague";
+      send: (edit: SavedEdit) => Promise<unknown>;
+    }
+  >;
+
+  // The steps that lock the edit alone, and the one that has no edit to lock.
+  const ONLY_THE_EDIT = [
+    "a release",
+    "an approved takeover",
+    "a denied takeover",
+    "a takeover request",
+  ];
+  const ONLY_THE_MATTER = ["an opening"];
+
+  test.each(
+    Object.entries(EDIT_STEPS).flatMap(([step, sent]) =>
+      (["matter", "edit"] as const)
+        .filter(
+          (lock) =>
+            !(lock === "matter" ? ONLY_THE_EDIT : ONLY_THE_MATTER).includes(
+              step,
+            ),
+        )
+        .map((lock) => ({ step, lock, ...sent })),
+    ),
+  )(
+    "refuses $step when access ends while it waits for the $lock",
+    async ({ step, lock, by, onExpiry, send }) => {
+      const opened = await fixture.open({ as: fixture.f.userId, onExpiry });
       const { rotatedSessionToken } = await fixture.save(opened, first);
+      const session = eq(desktopEditSessions.id, opened.sessionId);
+      if (step === "a discard") {
+        const { document, f } = fixture;
+        const newer = createSafeId<"entityVersion">();
+        await rootDb.insert(entityVersions).values({
+          id: newer,
+          entityId: document.entityId,
+          workspaceId: f.workspaceId,
+          versionNumber: 2,
+        });
+        await rootDb
+          .update(entities)
+          .set({ currentVersionId: newer })
+          .where(eq(entities.id, document.entityId));
+      }
+      if (step === "an approved takeover" || step === "a denied takeover") {
+        await rootDb
+          .update(desktopEditSessions)
+          .set({
+            takeoverRequestedBy: fixture.colleagueId,
+            takeoverRequestedAt: new Date(clock.now()),
+          })
+          .where(session);
+      }
       const before = await fixture.read();
       const { sent } = await rootDb.transaction(async (holder) => {
-        await holder
-          .select({ id: workspaces.id })
-          .from(workspaces)
-          .where(eq(workspaces.id, fixture.f.workspaceId))
-          .for("update");
-        const waiting =
-          request === "a new save"
-            ? fixture.send(opened, second, rotatedSessionToken)
-            : fixture.send(opened, first);
+        if (lock === "matter") {
+          await holder
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, fixture.f.workspaceId))
+            .for("update");
+        } else {
+          await holder
+            .select({ id: desktopEditSessions.id })
+            .from(desktopEditSessions)
+            .where(session)
+            .for("update");
+        }
+        const waiting = send({ opened, token: rotatedSessionToken });
         await waitForExternalState({
-          description: "the authorized save waits for the matter's row",
+          description: `the authorized step waits for the ${lock}`,
           read: async () =>
             (await countHeldLockWaiters(
               async (text) => await holder.execute(sql.raw(text)),
             )) > 0,
         });
-        await holder.delete(member).where(eq(member.userId, fixture.f.userId));
+        await holder
+          .delete(member)
+          .where(
+            eq(
+              member.userId,
+              by === "holder" ? fixture.f.userId : fixture.colleagueId,
+            ),
+          );
         return { sent: waiting };
       });
       expect(await sent).toMatchObject({ code: 403 });

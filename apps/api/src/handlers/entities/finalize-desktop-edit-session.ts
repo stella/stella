@@ -280,6 +280,12 @@ const finalizationAudit = (
   return { recordAuditEvent, bindings };
 };
 
+const PERMISSION_REVOKED = {
+  code: "desktop_edit_session_permission_revoked",
+  message: "Desktop edit permission was revoked. Reopen the file from stella.",
+  statusCode: 403,
+} as const;
+
 const finalizeSession = async (options: FinalizeSessionOptions) => {
   const { sessionId, authorizedSession, tokenHash } = options;
 
@@ -305,11 +311,8 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
 
   if (authorizedSession.status === "permission-revoked") {
-    return status(403, {
-      code: "desktop_edit_session_permission_revoked",
-      message:
-        "Desktop edit permission was revoked. Reopen the file from stella.",
-    });
+    const { statusCode, ...body } = PERMISSION_REVOKED;
+    return status(statusCode, body);
   }
 
   const canonicalMimeType = desktopEditMimeTypeForFileType(
@@ -436,15 +439,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
       if (
         access.type !== "held" ||
-        !access.workspaceIds.includes(bindings.workspaceId) ||
-        !(await canSessionCreatorStillEdit(tx, sessionId))
+        !access.workspaceIds.includes(bindings.workspaceId)
       ) {
-        return {
-          error: {
-            message: "Desktop edit permission was revoked.",
-            statusCode: 403,
-          },
-        } as const;
+        return { error: PERMISSION_REVOKED } as const;
       }
     }
     await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
@@ -487,6 +484,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           statusCode: 404,
         },
       } as const;
+    }
+    // Access may have ended while this step waited for the lock.
+    if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
+      return { error: PERMISSION_REVOKED } as const;
     }
 
     if (editSession.sessionTokenHash !== tokenHash) {

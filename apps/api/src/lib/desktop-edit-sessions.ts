@@ -601,6 +601,48 @@ export const canSessionCreatorStillEdit = async (
   return session !== undefined && canWriteWorkspaceEntities(session);
 };
 
+type CanMemberStillEditOptions = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * {@link canSessionCreatorStillEdit} for a signed-in member who does not hold
+ * the edit yet: one who opens it, or asks to take it over.
+ */
+export const canMemberStillEdit = async (
+  tx: Pick<Transaction, "select">,
+  { organizationId, userId, workspaceId }: CanMemberStillEditOptions,
+) => {
+  const matters = await tx
+    .select({
+      organizationRole: member.role,
+      reachesMatter: memberReachesMatterSql(
+        { organizationId, userId },
+        workspaces.id,
+      ),
+    })
+    .from(workspaces)
+    .leftJoin(
+      member,
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, workspaces.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+
+  const matter = matters.at(0);
+  return matter !== undefined && canWriteWorkspaceEntities(matter);
+};
+
 /**
  * The session creator's current access and any pending takeover request, read
  * in the session's own scoped transaction (see
