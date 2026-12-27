@@ -232,12 +232,9 @@ describe("a skill picked for an email", () => {
       query: { workspaceId },
     });
     const skill =
-      "skills" in menu
+      ("skills" in menu
         ? menu.skills.find((row) => row.slug === "of-the-matter")?.chat.id
-        : undefined;
-    if (!skill) {
-      return panic("Expected a selectable matter skill");
-    }
+        : undefined) ?? panic("Expected a selectable matter skill");
     const queries: string[] = [];
     const ask = createAskEmail(
       () => ({
