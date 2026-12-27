@@ -599,7 +599,7 @@ const ancillaryRecords = (
       : fields.amount(value, { path: at, width: 8 });
   const lawyerFee = ancillaryClaims?.lawyerFee;
   const lawyerFeePath = `${path}.ancillaryClaims.lawyerFee`;
-  const others = ancillaryClaims?.others ?? [];
+  const others = ancillaryClaims?.others;
   return [
     ...(expenses === undefined
       ? []
@@ -642,14 +642,16 @@ const ancillaryRecords = (
             ...ancillaryInterest(fields, lawyerFee, lawyerFeePath),
           ]),
         ]),
-    ...others.map((claim, index) => {
-      const at = `${path}.ancillaryClaims.others[${String(index)}]`;
-      return applicationRecord("ANF", "00", [
-        fields.amount(claim.amount, { path: `${at}.amount`, width: 8 }),
-        fields.text(claim.reason, { path: `${at}.reason`, width: 35 }),
-        ...ancillaryInterest(fields, claim, at),
-      ]);
-    }),
+    ...(others === undefined
+      ? []
+      : others.map((claim, index) => {
+          const at = `${path}.ancillaryClaims.others[${String(index)}]`;
+          return applicationRecord("ANF", "00", [
+            fields.amount(claim.amount, { path: `${at}.amount`, width: 8 }),
+            fields.text(claim.reason, { path: `${at}.reason`, width: 35 }),
+            ...ancillaryInterest(fields, claim, at),
+          ]);
+        })),
   ];
 };
 
