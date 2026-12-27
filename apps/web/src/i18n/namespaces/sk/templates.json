@@ -338,6 +338,7 @@
     "rejectChange": "Odmietnuť zmenu",
     "removeLink": "Odstrániť odkaz",
     "renderErrorDescription": "Túto časť dokumentu sa nepodarilo zobraziť. Načítajte stránku znova a ak sa to bude opakovať, dajte nám vedieť.",
+    "resumedOlderVersion": "Vaše uložené úpravy vychádzajú z verzie {baseVersion}; aktuálna je už verzia {currentVersion}.",
     "saveCheckpointFailedDescription": "DOCX bol vytvorený lokálne, ale aplikácii stella sa nepodarilo nahrať kontrolný bod. Nechajte editor otvorený a skúste uložiť znova.",
     "saveCheckpointFailedTitle": "Uloženie sa nepodarilo nahrať",
     "saveEditorUnavailableDescription": "Editor ešte nie je pripravený. Počkajte, kým sa dokument načíta, a skúste uložiť znova.",

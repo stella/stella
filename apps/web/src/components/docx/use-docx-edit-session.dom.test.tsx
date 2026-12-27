@@ -42,6 +42,7 @@ const {
   RouterContextProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useComposedRefs } = await import("@stll/ui/effects-refs");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
@@ -256,6 +257,7 @@ const mount = (
     resumedFromCheckpoint: boolean;
     read: () => Promise<Response>;
     heldSuggestions?: { id: string; appliedMode: "direct" }[];
+    newerVersionNumber?: number | null;
   },
   editor: SnapshotEditor | null = null,
   onSaved?: (fieldId: string) => void,
@@ -291,6 +293,8 @@ const mount = (
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
           resumedFromCheckpoint: download?.resumedFromCheckpoint ?? false,
+          baseVersionNumber: 2,
+          newerVersionNumber: download?.newerVersionNumber,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
           heldSuggestions: download?.heldSuggestions ?? [],
@@ -416,18 +420,20 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <RouterContextProvider router={router}>
-            <Editor
-              editor={editor}
-              leave={leave}
-              onClose={onClose}
-              onSaved={onSaved}
-              sessionRef={sessionRef}
-              setAutosaveStatus={(status) => {
-                autosaveStatuses.push(status);
-              }}
-            />
-          </RouterContextProvider>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <RouterContextProvider router={router}>
+              <Editor
+                editor={editor}
+                leave={leave}
+                onClose={onClose}
+                onSaved={onSaved}
+                sessionRef={sessionRef}
+                setAutosaveStatus={(status) => {
+                  autosaveStatuses.push(status);
+                }}
+              />
+            </RouterContextProvider>
+          </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -653,6 +659,36 @@ test("credentials cannot write or seal a resumed draft before its bytes arrive",
   });
   expect(server.checkpoints).toHaveLength(1);
 });
+
+// `undefined` is a server of the release before this field.
+test.each([
+  {
+    newerVersionNumber: 4,
+    told: [
+      "Your saved edits started from version 2; version 4 is now current.",
+    ],
+  },
+  { newerVersionNumber: null, told: [] },
+  { newerVersionNumber: undefined, told: [] },
+])(
+  "a resumed draft names the current version when it is newer: $newerVersionNumber",
+  async ({ newerVersionNumber, told }) => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      const server = mount(FINALIZED, {
+        resumedFromCheckpoint: true,
+        read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+        ...(newerVersionNumber !== undefined && { newerVersionNumber }),
+      });
+      await server.opened();
+      expect(addToast.mock.calls).toEqual(
+        told.map((title) => [expect.objectContaining({ title })]),
+      );
+    } finally {
+      addToast.mockRestore();
+    }
+  },
+);
 
 test("unmount leaves a persisted browser draft available for recovery", async () => {
   const server = mount();

@@ -4373,6 +4373,7 @@
   "folio.rejectChange": "Reject Change",
   "folio.removeLink": "Remove link",
   "folio.renderErrorDescription": "Something went wrong showing this part of the document. Reload the page; if it keeps happening, let us know.",
+  "folio.resumedOlderVersion": "Your saved edits started from version {baseVersion}; version {currentVersion} is now current.",
   "folio.saveCheckpointFailedDescription": "The DOCX was created locally, but stella could not upload the checkpoint. Keep the editor open and try saving again.",
   "folio.saveCheckpointFailedTitle": "Could not upload save",
   "folio.saveEditorUnavailableDescription": "The editor is not ready yet. Wait for the document to finish loading, then try saving again.",

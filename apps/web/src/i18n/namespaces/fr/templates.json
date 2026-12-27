@@ -338,6 +338,7 @@
     "rejectChange": "Rejeter la modification",
     "removeLink": "Supprimer le lien",
     "renderErrorDescription": "Impossible d’afficher cette partie du document. Rechargez la page et, si le problème se reproduit, prévenez-nous.",
+    "resumedOlderVersion": "Vos modifications enregistrées partent de la version {baseVersion} ; la version actuelle est désormais la {currentVersion}.",
     "saveCheckpointFailedDescription": "Le DOCX a été créé localement, mais stella n’a pas pu téléverser le point de sauvegarde. Laissez l’éditeur ouvert et réessayez d’enregistrer.",
     "saveCheckpointFailedTitle": "Impossible de téléverser la sauvegarde",
     "saveEditorUnavailableDescription": "L’éditeur n’est pas encore prêt. Attendez la fin du chargement du document, puis réessayez d’enregistrer.",

@@ -338,6 +338,7 @@
     "rejectChange": "Noraidīt izmaiņu",
     "removeLink": "Noņemt saiti",
     "renderErrorDescription": "Neizdevās parādīt šo dokumenta daļu. Pārlādējiet lapu un, ja tas atkārtojas, dariet mums zināmu.",
+    "resumedOlderVersion": "Jūsu saglabāto izmaiņu pamatā ir versija {baseVersion}; pašreizējā jau ir versija {currentVersion}.",
     "saveCheckpointFailedDescription": "DOCX tika izveidots lokāli, taču stella nevarēja augšupielādēt kontrolpunktu. Atstājiet redaktoru atvērtu un mēģiniet saglabāt vēlreiz.",
     "saveCheckpointFailedTitle": "Neizdevās augšupielādēt saglabāto",
     "saveEditorUnavailableDescription": "Redaktors vēl nav gatavs. Pagaidiet, līdz dokuments ir ielādēts, un tad mēģiniet saglabāt vēlreiz.",
