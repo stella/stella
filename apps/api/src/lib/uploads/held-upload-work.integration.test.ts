@@ -341,7 +341,7 @@ test("a folder issued in a held matter owes each of its files", async () => {
     }),
   );
   if (!("files" in answer)) {
-    return panic("The folder was refused", answer);
+    panic("The folder was refused", answer);
   }
   expect((await owedUploads()).toSorted()).toEqual(
     answer.files.map(({ uploadId }) => String(uploadId)).toSorted(),
