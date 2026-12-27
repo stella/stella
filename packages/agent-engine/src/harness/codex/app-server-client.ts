@@ -24,9 +24,14 @@ import {
 
 class AppServerRequestError extends TaggedError("AppServerRequestError")<{
   reason: "rejected" | "closed" | "timed_out";
+  admission: "queue_full" | "unknown";
   code: number | null;
   message: string;
 }> {}
+
+const QUEUE_FULL_CODE = -32_001;
+const QUEUE_FULL_MESSAGE = "Server overloaded; retry later.";
+const QUEUE_RETRY_DELAYS_MS = [100, 300];
 
 export type AppServerHandlers = {
   notification: (method: string, params: unknown) => void;
@@ -100,7 +105,7 @@ export const startAppServer = ({
   env,
   handlers,
 }: StartAppServerOptions): Result<AppServerClient, HarnessSpawnError> => {
-  const state = { nextId: 1 };
+  const state = { nextId: 1, stopping: false };
   const answerHooks = new Map<
     CodexRequestId,
     (answer: AppServerAnswer) => void
@@ -126,6 +131,13 @@ export const startAppServer = ({
         ? Result.err(
             new AppServerRequestError({
               reason: "rejected",
+              // Only this exact refusal means the request was never enqueued.
+              admission:
+                message.error.code === QUEUE_FULL_CODE &&
+                message.error.message === QUEUE_FULL_MESSAGE &&
+                !("data" in message.error)
+                  ? "queue_full"
+                  : "unknown",
               code: message.error.code,
               message: message.error.message,
             }),
@@ -149,36 +161,72 @@ export const startAppServer = ({
     name: "codex-app-server",
     protocol: { channel: "codex", log: protocolLog },
     unanswered: (reason, message) =>
-      new AppServerRequestError({ reason, code: null, message }),
+      new AppServerRequestError({
+        reason,
+        admission: "unknown",
+        code: null,
+        message,
+      }),
     message: dispatch,
     violation: handlers.violation,
-    exit: handlers.exit,
+    exit: (exit) => {
+      state.stopping = true;
+      handlers.exit(exit);
+    },
   });
   if (Result.isError(started)) {
     return started;
   }
   const server = started.value;
 
+  const send: AppServerClient["request"] = async (...call) => {
+    const [method, params, onAnswer] = call;
+    const id = state.nextId;
+    state.nextId += 1;
+    if (onAnswer !== undefined) {
+      answerHooks.set(id, onAnswer);
+    }
+    const answer = await server.request(
+      id,
+      method,
+      { id, method, params },
+      STARTUP_REQUESTS.has(method) ? deadlines.startupRequestMs : undefined,
+    );
+    // Unanswered (timed out, closed): the hook hears it here instead.
+    if (answerHooks.delete(id)) {
+      onAnswer?.(answer);
+    }
+    return answer;
+  };
+
   return Result.ok({
     pid: server.pid,
     request: async (
       ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
     ) => {
-      const [method, params, onAnswer] = call;
-      const id = state.nextId;
-      state.nextId += 1;
-      if (onAnswer !== undefined) {
-        answerHooks.set(id, onAnswer);
+      let answer = await send(...call);
+      const [method, , onAnswer] = call;
+      // A steer or interrupt can lose its target during backoff. An answer
+      // hook has already observed the rejection in wire order.
+      if (
+        onAnswer !== undefined ||
+        !(
+          STARTUP_REQUESTS.has(method) ||
+          method === "turn/start" ||
+          method === "account/read"
+        )
+      ) {
+        return answer;
       }
-      const answer = await server.request(
-        id,
-        method,
-        { id, method, params },
-        STARTUP_REQUESTS.has(method) ? deadlines.startupRequestMs : undefined,
-      );
-      // Unanswered (timed out, closed): the hook hears it here instead.
-      if (answerHooks.delete(id)) {
-        onAnswer?.(answer);
+      for (const delay of QUEUE_RETRY_DELAYS_MS) {
+        if (Result.isOk(answer) || answer.error.admission !== "queue_full") {
+          break;
+        }
+        await Bun.sleep(delay);
+        if (state.stopping || server.missedDeadline()) {
+          break;
+        }
+        answer = await send(...call);
       }
       return answer;
     },
@@ -193,7 +241,13 @@ export const startAppServer = ({
     },
     exited: server.exited,
     missedDeadline: server.missedDeadline,
-    closeInput: server.closeInput,
-    kill: server.kill,
+    closeInput: () => {
+      state.stopping = true;
+      server.closeInput();
+    },
+    kill: () => {
+      state.stopping = true;
+      return server.kill();
+    },
   });
 };
