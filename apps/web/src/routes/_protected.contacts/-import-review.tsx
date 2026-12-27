@@ -37,6 +37,7 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { cn } from "@stll/ui/utils";
 
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -438,12 +439,11 @@ export const useImportReview = ({
   const [validation, setValidation] = useState<ImportReviewValidation>({
     status: "settled",
   });
-  const [isImporting, setIsImporting] = useState(false);
+  const committing = useSingleFlight();
   const [isSeeding, setIsSeeding] = useState(false);
   // Edits outpace the network: only the newest validation may write issues
   // back, otherwise a slow answer would repaint issues for rows that moved.
   const validationGeneration = useRef(0);
-  const committing = useRef(false);
 
   const requestValidation = async (
     pending: ImportReviewSeedRow[],
@@ -562,7 +562,7 @@ export const useImportReview = ({
   const revise = (
     change: (previous: ImportReviewRow[]) => ImportReviewRow[],
   ) => {
-    if (committing.current || isSeeding) {
+    if (committing.isPending() || isSeeding) {
       return;
     }
     validationGeneration.current += 1;
@@ -590,7 +590,7 @@ export const useImportReview = ({
     if (
       rows.length === 1 &&
       rows.at(0)?.id === id &&
-      !committing.current &&
+      !committing.isPending() &&
       !isSeeding
     ) {
       validationGeneration.current += 1;
@@ -617,11 +617,11 @@ export const useImportReview = ({
   const canImport =
     validRows.length > 0 &&
     validation.status === "settled" &&
-    !isImporting &&
+    !committing.pending &&
     !isSeeding;
 
   const commit = async () => {
-    if (!canImport || committing.current) {
+    if (!canImport) {
       return;
     }
     const generation = validationGeneration.current;
@@ -630,9 +630,7 @@ export const useImportReview = ({
       rows: validRows.map(({ candidate }) => toWireCandidate(candidate)),
     } satisfies ImportCommitPayload;
 
-    committing.current = true;
-    try {
-      setIsImporting(true);
+    await committing.run(async () => {
       const outcome = await Result.tryPromise(async () => {
         const request = await resolveContactImportRequest({ payload, scope });
         if (generation !== validationGeneration.current) {
@@ -671,10 +669,7 @@ export const useImportReview = ({
       setResults(outcome.value);
       setRows([]);
       await onImported?.();
-    } finally {
-      committing.current = false;
-      setIsImporting(false);
-    }
+    });
   };
 
   return {
@@ -688,7 +683,7 @@ export const useImportReview = ({
     validation,
     validCount: validRows.length,
     errorCount,
-    isImporting,
+    isImporting: committing.pending,
     isSeeding,
     canImport,
     seed,
