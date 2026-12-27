@@ -44,10 +44,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
-import {
-  expectedUpdatedAtSchema,
-  VERSION_CONFLICT_ERROR_CODE,
-} from "@/api/lib/optimistic-concurrency";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
@@ -564,6 +561,7 @@ export const updateTaskHandler = async function* ({
 }: UpdateTaskHandlerProps) {
   return yield* applyTaskUpdate({ ...props, features });
 };
+
 const checkTaskVersion = (
   task: typeof entities.$inferSelect | undefined,
   expectedUpdatedAt: string | undefined,
@@ -579,7 +577,6 @@ const checkTaskVersion = (
     resource: "Task",
   });
 };
-
 
 const applyTaskUpdate = async function* ({
   safeDb,
