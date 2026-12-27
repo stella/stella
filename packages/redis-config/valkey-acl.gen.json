@@ -16,7 +16,6 @@
       "bull:document-translation-runs:*",
       "bull:entity-deletion-cleanup:*",
       "bull:file-derivatives:*",
-      "bull:flow-run:*",
       "bull:legal-list-generation-runs:*",
       "bull:legal-list-verification-runs:*",
       "bull:notification-emails:*",
