@@ -113,6 +113,7 @@ import {
   openContractProgram,
 } from "./lib/web-api-program";
 import {
+  assertWebApiInputBoundary,
   uncoveredCompilerInputs,
   webApiDependencyOutputs,
   webApiTurboInputs,
@@ -2136,6 +2137,7 @@ const main = async () => {
     recorder,
   });
   const stamp = recorder.stamp(context);
+  assertWebApiInputBoundary(stamp, REPO_ROOT);
   const uncovered = uncoveredCompilerInputs(
     stamp,
     REPO_ROOT,
