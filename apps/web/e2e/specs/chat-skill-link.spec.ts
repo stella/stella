@@ -68,13 +68,11 @@ test("a skill link opens a fresh draft and stops selecting the skill after remov
   const menu = await response;
   expect(menu.status()).toBe(200);
   const parsed = parseOutlookAISkillsResponse(await menu.json());
-  if (!parsed.success) {
-    return panic("Invalid chat menu");
-  }
+  const choices = parsed.success
+    ? parsed.output.skills
+    : panic("Invalid chat menu");
   expect(
-    parsed.output.skills.some(
-      (item) => item.installedId === id || item.chat.id === link,
-    ),
+    choices.some((item) => item.installedId === id || item.chat.id === link),
   ).toBe(false);
   expect(page.url()).not.toBe(first);
   await expect(
