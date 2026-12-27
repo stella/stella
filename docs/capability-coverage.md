@@ -683,6 +683,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `signals.dismissals.create` | write | stella:matters_write | — | generic invoke → `stella capability signals dismissals-create` | `POST /v1/signals/:signalId/dismissals` |
 | `signals.get` | read | stella:read | — | generic invoke → `stella capability signals get` | `GET /v1/signals/:signalId` |
 | `signals.list` | read | stella:read | — | generic invoke → `stella capability signals list` | `GET /v1/signals` |
+| `signals.reopenings.create` | write | stella:matters_write | — | generic invoke → `stella capability signals reopenings-create` | `POST /v1/signals/:signalId/reopenings` |
 | `signals.requests.create` | write | stella:matters_write | — | generic invoke → `stella capability signals requests-create` | `POST /v1/signals/requests` |
 | `signals.snoozes.create` | write | stella:matters_write | — | generic invoke → `stella capability signals snoozes-create` | `POST /v1/signals/:signalId/snoozes` |
 

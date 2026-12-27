@@ -3671,6 +3671,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "signals", "reopenings-create"],
+    "description": "Take back the answer to an inbox signal: it is open again for whoever had it. Refused for one accepted as a task or a matter, which is reopened there.",
+    "name": "capability:signals.reopenings.create",
+    "title": "signals.reopenings.create"
+  },
+  {
+    "access": "write",
     "command": ["capability", "signals", "requests-create"],
     "description": "Post a manual request into the inbox: a piece of work for the legal team, optionally scoped to a matter and assigned to a colleague.",
     "name": "capability:signals.requests.create",
