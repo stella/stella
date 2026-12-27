@@ -168,7 +168,7 @@
         "assistant": "Assistenzaufgaben",
         "background": "Hintergrundaufgaben",
         "chat": "Chat",
-        "count": "{kind} {count, number} Mal",
+        "count": "{kind} {count, plural, one {# Mal} other {# Mal}}",
         "privateLine": "Nur für Sie sichtbar: {details} im {month}",
         "research": "Recherche",
         "subtotal": "Zwischensumme ohne Steuer",

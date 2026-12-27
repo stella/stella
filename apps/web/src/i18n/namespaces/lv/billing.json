@@ -168,11 +168,11 @@
         "assistant": "asistenta uzdevumi",
         "background": "fona uzdevumi",
         "chat": "tērzēšana",
-        "count": "{kind} ({count, number})",
+        "count": "{kind} {count, plural, zero {# reižu} one {# reizi} other {# reizes}}",
         "privateLine": "Redzat tikai jūs: {details} ({month})",
         "research": "izpēte",
         "subtotal": "Starpsumma bez nodokļiem",
-        "title": "Piezīme par MI",
+        "title": "Piezīme par AI izmantošanu",
         "transcription": "transkripcija"
       },
       "billedHours": "Apmaksājamās stundas",

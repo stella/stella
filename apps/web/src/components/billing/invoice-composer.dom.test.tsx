@@ -166,11 +166,18 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     if (path.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
-      const months = new URL(request.url).searchParams
-        .get("months")
-        ?.split(",");
+      const body: unknown = await request.json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("months" in body) ||
+        !Array.isArray(body.months)
+      ) {
+        return panic("Expected selected invoice months");
+      }
+      const { months } = body;
       return Response.json(
-        activity.filter((row) => months?.includes(row.month)),
+        activity.filter((row) => months.includes(row.month)),
       );
     }
     requests.push(`${request.method} ${path}`);

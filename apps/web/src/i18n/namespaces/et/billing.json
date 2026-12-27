@@ -169,7 +169,7 @@
         "background": "taustülesanded",
         "chat": "vestlus",
         "count": "{kind} {count, plural, one {# kord} other {# korda}}",
-        "privateLine": "Ainult sulle nähtav: {details} ({month})",
+        "privateLine": "Ainult Teile nähtav: {details} ({month})",
         "research": "uurimistöö",
         "subtotal": "Vahesumma enne makse",
         "title": "Märkus tehisintellekti kohta",

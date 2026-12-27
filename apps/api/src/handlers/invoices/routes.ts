@@ -26,7 +26,7 @@ import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 const gatedInvoicesRoute = routes(
   {
     "/": { GET: readInvoices, PUT: createInvoice },
-    "/ai-activity": { GET: invoiceAiActivity },
+    "/ai-activity": { POST: invoiceAiActivity },
     "/prefill": { GET: prefillInvoice },
     "/export": { POST: exportInvoices },
     "/:invoiceId": {

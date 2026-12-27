@@ -1003,18 +1003,14 @@ test("a draft suggests only the drafter's own work on this matter in billed mont
     .returning({ id: usageEvents.id });
   try {
     const rows = await invoiceAiActivity.handler(
-      context(invoiceAiActivity.handler, {}, { query: { months: "2026-09" } }),
+      context(invoiceAiActivity.handler, { months: ["2026-09"] }),
     );
     expect(rows).toEqual([
       { month: "2026-09", purpose: "chat", uses: 2 },
       { month: "2026-09", purpose: "doc_review", uses: 1 },
     ]);
     const spanning = await invoiceAiActivity.handler(
-      context(
-        invoiceAiActivity.handler,
-        {},
-        { query: { months: "2026-09,2026-10" } },
-      ),
+      context(invoiceAiActivity.handler, { months: ["2026-09", "2026-10"] }),
     );
     expect(spanning).toEqual([
       { month: "2026-09", purpose: "chat", uses: 2 },

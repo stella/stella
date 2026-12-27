@@ -168,7 +168,7 @@
         "assistant": "asistento užduotys",
         "background": "foninės užduotys",
         "chat": "pokalbis",
-        "count": "{kind} ({count, number})",
+        "count": "{kind} {count, plural, one {# kartą} few {# kartus} many {# karto} other {# kartų}}",
         "privateLine": "Matote tik jūs: {details} ({month})",
         "research": "tyrimas",
         "subtotal": "Tarpinė suma be mokesčių",

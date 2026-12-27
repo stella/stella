@@ -168,11 +168,11 @@
         "assistant": "asszisztensi feladatok",
         "background": "háttérfeladatok",
         "chat": "csevegés",
-        "count": "{kind} {count, number} alkalommal",
+        "count": "{kind} {count, plural, one {# alkalommal} other {# alkalommal}}",
         "privateLine": "Csak Ön látja: {details} ({month})",
         "research": "kutatás",
         "subtotal": "Adó nélküli részösszeg",
-        "title": "Megjegyzés az MI-ről",
+        "title": "Megjegyzés az AI használatáról",
         "transcription": "átírás"
       },
       "billedHours": "Számlázott órák",

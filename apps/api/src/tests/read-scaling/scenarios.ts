@@ -114,9 +114,10 @@ export const readScalingScenarios = [
               organizationId,
               userId,
             }),
-            query: { months: "2026-03" },
+            body: { months: ["2026-03"] },
             request: new Request(
               "https://example.test/v1/invoices/draft/ai-activity",
+              { method: "POST" },
             ),
             route:
               "/v1/invoices/:workspaceId/ai-activity" satisfies ApiRoutePath,

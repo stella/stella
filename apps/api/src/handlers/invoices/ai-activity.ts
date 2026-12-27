@@ -19,22 +19,22 @@ const invoiceAiActivity = createSafeHandler(
     featureAccess: { featureId: "time-billing", type: "required" },
     mcp: { type: "internal", reason: "billing_ui" },
     access: "read",
-    query: v.object({
+    body: v.object({
       months: v.pipe(
-        v.string(),
-        v.maxLength(2 * LIMITS.invoiceSourceItemsPerKind * 8),
-        v.check((value) => value.split(",").every((item) => month.test(item))),
+        v.array(v.pipe(v.string(), v.maxLength(7), v.regex(month))),
+        v.minLength(1),
+        v.maxLength(2 * LIMITS.invoiceSourceItemsPerKind),
       ),
     }),
   },
-  async function* ({ safeDb, session, user, workspaceId, query }) {
+  async function* ({ safeDb, session, user, workspaceId, body }) {
     const rows = yield* Result.await(
       safeDb(async (tx) =>
         readInvoiceAiActivity(tx, {
           organizationId: session.activeOrganizationId,
           workspaceId,
           userId: user.id,
-          months: query.months.split(","),
+          months: body.months,
         }),
       ),
     );

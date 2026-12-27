@@ -335,7 +335,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/invoices/:workspaceId/:invoiceId": "crud",
   "GET /v1/invoices/:workspaceId/:invoiceId/sends": "crud",
   "GET /v1/invoices/:workspaceId/:invoiceId/payments": "crud",
-  "GET /v1/invoices/:workspaceId/ai-activity": "crud",
+  "POST /v1/invoices/:workspaceId/ai-activity": "crud",
   "GET /v1/invoices/:workspaceId/prefill": "crud",
   "GET /v1/law/:country/citations/resolve": "search",
   "GET /v1/law/sitemap/shards": "batch",

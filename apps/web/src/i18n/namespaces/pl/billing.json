@@ -168,7 +168,7 @@
         "assistant": "zadania asystenta",
         "background": "zadania w tle",
         "chat": "czat",
-        "count": "{kind} {count, plural, one {# raz} other {# razy}}",
+        "count": "{kind} {count, plural, one {# raz} few {# razy} many {# razy} other {# razy}}",
         "privateLine": "Tylko Ty to widzisz: {details} ({month})",
         "research": "analiza",
         "subtotal": "Suma częściowa netto",

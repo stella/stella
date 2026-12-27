@@ -168,11 +168,11 @@
         "assistant": "attività dell’assistente",
         "background": "attività in background",
         "chat": "conversazione",
-        "count": "{kind} {count, plural, one {# volta} other {# volte}}",
+        "count": "{kind} {count, plural, one {# volta} many {# volte} other {# volte}}",
         "privateLine": "Solo tu vedi questi dati: {details} ({month})",
         "research": "ricerca",
         "subtotal": "Subtotale al netto delle imposte",
-        "title": "Nota sull’IA",
+        "title": "Nota sull’uso dell’AI",
         "transcription": "trascrizione"
       },
       "billedHours": "Ore fatturate",

@@ -321,11 +321,10 @@ export const invoiceActivityOptions = (
         }
         const invoices = api.invoices({ workspaceId });
         return unwrapApiResponse(
-          await invoices["ai-activity"].get({
-            grant,
-            query: { months },
-            fetch: { signal },
-          }),
+          await invoices["ai-activity"].post(
+            { months: months.split(",") },
+            { fetch: { signal } },
+          ),
         );
       },
     }),
