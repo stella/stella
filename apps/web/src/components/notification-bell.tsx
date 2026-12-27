@@ -107,7 +107,9 @@ export const NotificationBell = ({
   const snapshot =
     data === undefined
       ? null
-      : notificationSnapshot(data.pages, notificationItemKey);
+      : notificationSnapshot(data.pages, (row) =>
+          row.kind === null ? row.groupKey : notificationItemKey(row),
+        );
   const unreadCount = snapshot?.unreadCount ?? 0;
 
   useUnreadFaviconDot(unreadCount > 0);
@@ -485,7 +487,10 @@ const NotificationAvatar = ({
 }: {
   notification: Notification;
 }) => {
-  const { icon: Icon, tone } = NOTIFICATION_MARK[notification.kind];
+  const { icon: Icon, tone } =
+    notification.kind === null
+      ? { icon: BellIcon, tone: null }
+      : NOTIFICATION_MARK[notification.kind];
   const actorName = notificationActor(notification);
   if (actorName === null) {
     return (
@@ -817,6 +822,8 @@ const NotificationMessage = ({
     <BidiText className="font-medium">{chunks}</BidiText>
   );
   switch (kind) {
+    case null:
+      return t("notifications.cannotOpen");
     case NOTIFICATION_KIND.MENTION:
       return t.rich("notifications.kind.mention", {
         actorName: parameter(metadata, "actorName"),
