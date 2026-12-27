@@ -15,13 +15,16 @@ export type CitationAnchor = {
   revision: number;
   checkedAt: string | null;
 };
-export type CitationReview = {
+type CitationSnapshot = {
   reviewerId: string;
   generation: number;
   basis: string;
   stella: number;
   unresolved: number;
   anchors: CitationAnchor[];
+};
+export type CitationReview = CitationSnapshot & {
+  pending?: { hash: string; snapshot: CitationSnapshot };
 };
 type SkillReviewFile = { path: string; content: string };
 
@@ -247,4 +250,28 @@ export const publishedCitations = (
       (anchor) => prior.get(identity(anchor)) ?? anchor,
     ),
   };
+};
+
+// The draft cannot replace the decisions that apply to today's publication.
+// Keep just one set of pending positions. Neither copy contains quotations.
+export const stageCitationReview = (
+  published: CitationReview,
+  draft: CitationReview,
+  hash: string,
+): CitationReview => ({
+  ...published,
+  basis: draft.basis,
+  generation: draft.generation,
+  pending: { hash, snapshot: draft },
+});
+
+export const publishCitationReview = (
+  review: CitationReview,
+  hash: string,
+): CitationReview => {
+  if (review.pending?.hash !== hash) {
+    return review;
+  }
+  const { pending, ...published } = review;
+  return publishedCitations(published, pending.snapshot);
 };

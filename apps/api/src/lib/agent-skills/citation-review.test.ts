@@ -4,8 +4,10 @@ import { ok } from "node:assert";
 import {
   anchorCitations,
   citationRows,
+  publishCitationReview,
   publishedCitations,
   recheckCitations,
+  stageCitationReview,
 } from "./citation-review";
 
 const path = "SKILL.md";
@@ -138,4 +140,23 @@ test("rechecking a draft makes its new citations available on publication", () =
     { citation: "clause 9", checkedAt: null },
   ]);
   expect(published.unresolved).toBe(0);
+});
+
+test("a draft recheck changes the visible decisions only on matching publication", () => {
+  const prior = anchorCitations([check], files, "before", "author");
+  const mark = prior.anchors.at(0);
+  ok(mark);
+  mark.checkedAt = "2026-12-27T09:00:00Z";
+  const change = sentence.replace("six", "nine");
+  const changed = [{ path, content: change }];
+  const draft = anchorCitations([check], changed, "new", "author");
+  const staged = stageCitationReview(prior, draft, "draft");
+  expect(citationRows(staged, files).at(0)?.checkedAt).toBe(mark.checkedAt);
+  expect(publishCitationReview(staged, "other")).toBe(staged);
+  const applied = publishCitationReview(staged, "draft");
+  expect(applied.pending).toBeUndefined();
+  expect(citationRows(applied, changed).at(0)?.checkedAt).toBeNull();
+  expect(
+    citationRows(applied, [{ path, content: `Other text. ${change}` }]),
+  ).toHaveLength(1);
 });

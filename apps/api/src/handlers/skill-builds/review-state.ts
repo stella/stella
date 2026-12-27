@@ -88,11 +88,9 @@ export const reviewState = async (
       owned !== undefined &&
       snapshot.reviewerId === access.userId &&
       skillEditAccess({ ...access, skill }) === "content";
-    // An open item may have been located in a draft. Until it becomes
-    // current, show only previously confirmed rows still in the publication.
-    const rows = citationRows(snapshot, texts).filter(
-      (row) => current || row.checkedAt !== null,
-    );
+    // Only the published positions participate, including after an
+    // unrelated edit. A draft's pending positions remain inaccessible.
+    const rows = citationRows(snapshot, texts);
     const passages = rows.flatMap((row) => (row.passage ? [row.passage] : []));
     const pins = passages.length
       ? await tx

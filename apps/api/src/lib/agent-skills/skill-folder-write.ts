@@ -20,9 +20,11 @@ import {
 import type { Transaction } from "@/api/db/types";
 import {
   anchorCitations,
+  publishCitationReview,
   publishedCitations,
   recheckCitations,
   reviewBasis,
+  stageCitationReview,
 } from "@/api/lib/agent-skills/citation-review";
 import {
   type prepareSkillCitations,
@@ -729,12 +731,21 @@ export const writePublishedFolder = async (
 
   // The hash covers the row and its files and goes out in the same write:
   // the revision trigger snapshots whatever hash the row carries.
+  const contentHash = await skillContentHashAfter(tx, { patch: text, skillId });
   const [row] = await tx
     .update(agentSkills)
     .set({
       ...text,
       ...release,
-      contentHash: await skillContentHashAfter(tx, { patch: text, skillId }),
+      contentHash,
+      ...(published.citationReview?.pending?.hash === contentHash
+        ? {
+            citationReview: publishCitationReview(
+              published.citationReview,
+              contentHash,
+            ),
+          }
+        : {}),
       copyWrites: sql`${agentSkills.copyWrites} + 1`,
       updatedBy: editorId,
     })
@@ -760,7 +771,13 @@ export const writePublishedFolder = async (
 const locateRecheckedCitations = async (
   tx: Transaction,
   build: Pick<typeof skillBuilds.$inferSelect, "checks" | "checkBasis">,
-  review: NonNullable<SkillRow["citationReview"]>,
+  {
+    review,
+    previous,
+  }: {
+    review: NonNullable<SkillRow["citationReview"]>;
+    previous: NonNullable<SkillRow["citationReview"]>;
+  },
   ids: {
     skillId: SafeId<"agentSkill">;
     organizationId: SafeId<"organization">;
@@ -782,9 +799,11 @@ const locateRecheckedCitations = async (
   }
   const files = await readSkillFolderFiles(tx, { ...ids, state });
   if (files.isErr()) {
-    return review;
+    return state === "draft"
+      ? stageCitationReview(previous, review, copy.contentHash)
+      : review;
   }
-  return publishedCitations(
+  const matched = publishedCitations(
     review,
     anchorCitations(
       build.checks,
@@ -793,6 +812,9 @@ const locateRecheckedCitations = async (
       review.reviewerId,
     ),
   );
+  return state === "draft"
+    ? stageCitationReview(previous, matched, copy.contentHash)
+    : matched;
 };
 
 /** Keep the linked skill's check timestamp in Postgres, including its microseconds. */
@@ -846,12 +868,18 @@ export const writeSkillCheckSummary = async (
             reviewBasis(build.id, build.checkedAt, build.checkBasis),
           )
         : null;
-    const review = retained
-      ? await locateRecheckedCitations(tx, build, retained, {
-          skillId: build.skillId,
-          organizationId: editor.organizationId,
-        })
-      : null;
+    const review =
+      retained && previous
+        ? await locateRecheckedCitations(
+            tx,
+            build,
+            { review: retained, previous },
+            {
+              skillId: build.skillId,
+              organizationId: editor.organizationId,
+            },
+          )
+        : null;
     const written = await tx
       .update(agentSkills)
       .set({
