@@ -1,3 +1,5 @@
+import { LIMITS } from "@/api/lib/limits";
+
 export type SandboxLimits = {
   /**
    * Budget for the script's OWN wall clock: everything except the time it
@@ -19,6 +21,8 @@ export type SandboxLimits = {
   maxStackBytes: number;
   maxHostCalls: number;
   maxReturnBytes: number;
+  /** How long a script may wait to start, over every queue it waits in. */
+  maxQueueWaitMs: number;
 };
 
 export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = {
@@ -29,4 +33,5 @@ export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = {
   maxStackBytes: 256 * 1024,
   maxHostCalls: 50,
   maxReturnBytes: 64 * 1024,
+  maxQueueWaitMs: LIMITS.workPoolChatScriptMaxWaitMs,
 };

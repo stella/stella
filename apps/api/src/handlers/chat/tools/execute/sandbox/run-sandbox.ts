@@ -227,15 +227,30 @@ const cancelledError = () =>
 type AdmitScriptOptions<T> = {
   concurrencyKey: string;
   signal: AbortSignal | undefined;
+  maxQueueWaitMs: number;
   run: (signal: AbortSignal) => Promise<Result<T, SandboxError>>;
 };
 
-/** Runs `run` in the key's slot and then one of the process's. */
+/**
+ * Runs `run` in the key's slot and then one of the process's. One deadline
+ * covers the wait for both and ends when `run` starts.
+ */
 const admitScript = async <T>({
   concurrencyKey,
   signal,
+  maxQueueWaitMs,
   run,
 }: AdmitScriptOptions<T>): Promise<Result<T, SandboxError>> => {
+  const queueDeadline = new AbortController();
+  const queueTimer = setTimeout(() => queueDeadline.abort(), maxQueueWaitMs);
+  const waitSignal =
+    signal === undefined
+      ? queueDeadline.signal
+      : AbortSignal.any([signal, queueDeadline.signal]);
+  const refusal = (reason: string) =>
+    reason === "aborted" && !queueDeadline.signal.aborted
+      ? cancelledError()
+      : busyError();
   let budget = budgetByKey.get(concurrencyKey);
   if (budget === undefined) {
     budget = createWorkBudget({
@@ -246,22 +261,22 @@ const admitScript = async <T>({
     });
     budgetByKey.set(concurrencyKey, budget);
   }
-  const waiting = budget.acquire(signal === undefined ? {} : { signal });
+  const waiting = budget.acquire({ signal: waitSignal });
   notifyQueueListeners();
   const acquired = await waiting;
   if (acquired.type === "refused") {
+    clearTimeout(queueTimer);
     forgetIdleBudget(concurrencyKey);
-    return Result.err(
-      acquired.reason === "aborted" ? cancelledError() : busyError(),
-    );
+    return Result.err(refusal(acquired.reason));
   }
 
   const queuedBefore = readWorkPoolMetrics()[SCRIPT_POOL].queued;
   const admitting = admitWork({
     pool: SCRIPT_POOL,
     kind: "script",
-    signal,
+    signal: waitSignal,
     run: async (admission) => {
+      clearTimeout(queueTimer);
       keysQueuedInPool.delete(concurrencyKey);
       return { ran: await run(admission.signal) };
     },
@@ -271,6 +286,7 @@ const admitScript = async <T>({
     notifyQueueListeners();
   }
   const admitted = await admitting;
+  clearTimeout(queueTimer);
   keysQueuedInPool.delete(concurrencyKey);
   acquired.release();
   forgetIdleBudget(concurrencyKey);
@@ -281,9 +297,7 @@ const admitScript = async <T>({
   if (admitted.error._tag === "UnhandledException") {
     return panic("A script run threw", admitted.error);
   }
-  return Result.err(
-    admitted.error.reason === "aborted" ? cancelledError() : busyError(),
-  );
+  return Result.err(refusal(admitted.error.reason));
 };
 
 export const runSandbox = async ({
@@ -306,6 +320,7 @@ export const runSandbox = async ({
   const result = await admitScript({
     concurrencyKey,
     signal,
+    maxQueueWaitMs: limits.maxQueueWaitMs,
     run: async (runSignal) => {
       const startedAt = performance.now();
       admittedAt = startedAt;

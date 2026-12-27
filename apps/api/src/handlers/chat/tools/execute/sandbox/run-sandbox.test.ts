@@ -1067,6 +1067,52 @@ describe("runSandbox", () => {
     expect((await first).isOk()).toBe(true);
   });
 
+  it("counts the wait for the user's slot and for the process's as one", async () => {
+    const gate = createHoldGate(["mine", "other", "third"]);
+    const hold = async (label: string, concurrencyKey: string) =>
+      await runSandbox({
+        concurrencyKey,
+        source: `return (await read.hold({ label: "${label}" })) !== null;`,
+        registry: gate.registry,
+      });
+    const mine = hold("mine", "waits-twice");
+    const other = hold("other", "other");
+    await gate.whenStarted("mine");
+    await gate.whenStarted("other");
+    const third = hold("third", "third");
+    await whenSandboxAdmissionQueued("third");
+
+    const refused: string[] = [];
+    const wait = async (concurrencyKey: string) => {
+      const result = await runSandbox({
+        concurrencyKey,
+        source: "return 1;",
+        registry: baseRegistry,
+        limits: { maxQueueWaitMs: 2000 },
+      });
+      refused.push(concurrencyKey);
+      return result.isErr() && result.error.reason;
+    };
+    const waitsTwice = wait("waits-twice");
+    await whenSandboxAdmissionQueued("waits-twice");
+    const waitsOnce = wait("waits-once");
+    await whenSandboxAdmissionQueued("waits-once");
+    // The third user takes the slot this frees, so the first wait goes on in
+    // the process's queue. It began first, so it ends first; a limit that
+    // started again there would end last.
+    gate.release("mine");
+    const reasons = await Promise.all([waitsTwice, waitsOnce]);
+    // Released before the assertions, so a failure leaves no slot held.
+    await gate.whenStarted("third");
+    gate.release("other");
+    gate.release("third");
+    expect(reasons).toEqual(["busy", "busy"]);
+    expect(refused).toEqual(["waits-twice", "waits-once"]);
+    for (const held of [mine, other, third]) {
+      expect((await held).isOk()).toBe(true);
+    }
+  });
+
   it("serves another user while a script is busy", async () => {
     const gate = createHoldGate(["busy"]);
     const caller = new AbortController();
