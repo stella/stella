@@ -103,8 +103,8 @@ export type RefusedAcceptance = {
 export type MembershipWriteDependencies = {
   /** Records as whoever makes the request, or the service without one. */
   auditRecorderFor: (change: MembershipChange) => AuditRecorder;
-  /** Throws what the endpoint answers when the person cannot join. */
-  refuseAdmission: (refused: RefusedAcceptance) => Promise<never>;
+  /** What the endpoint answers when the person cannot join. */
+  admissionRefusal: (refused: RefusedAcceptance) => Promise<APIError>;
 };
 
 type AuditRecorderFor = MembershipWriteDependencies["auditRecorderFor"];
@@ -202,7 +202,7 @@ const changeInvitation = async <Value>({
 
 /** The one way an invitation makes a member; answers with their membership. */
 const completeAcceptance = async (
-  { auditRecorderFor, refuseAdmission }: MembershipWriteDependencies,
+  { auditRecorderFor, admissionRefusal }: MembershipWriteDependencies,
   { invitationId, role, admission }: Acceptance,
 ): Promise<string> => {
   const { organizationId, userId } = admission;
@@ -217,7 +217,7 @@ const completeAcceptance = async (
     now: new Date(),
   });
   if (outcome.status === "refused") {
-    return await refuseAdmission({
+    throw await admissionRefusal({
       tx,
       organizationId,
       reason: outcome.reason,

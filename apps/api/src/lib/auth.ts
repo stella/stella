@@ -2170,9 +2170,9 @@ export const createAuth = (
                 request: endpoint?.request,
               });
             },
-            refuseAdmission: async (refused) => {
+            admissionRefusal: async (refused) => {
               if (refused.reason === "account_deleted") {
-                throw new APIError("FORBIDDEN", {
+                return new APIError("FORBIDDEN", {
                   code: "account_deleted",
                   message: "This account is being deleted.",
                 });
@@ -2184,7 +2184,7 @@ export const createAuth = (
               );
               // Nothing the organization set bounds it: it has the most
               // members any organization can have.
-              throw APIError.from(
+              return APIError.from(
                 "FORBIDDEN",
                 organizationPlugin.$ERROR_CODES
                   .ORGANIZATION_MEMBERSHIP_LIMIT_REACHED,
