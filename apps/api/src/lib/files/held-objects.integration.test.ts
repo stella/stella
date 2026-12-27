@@ -1,10 +1,11 @@
 import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
+import { organization } from "@/api/db/auth-schema";
 import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
@@ -13,13 +14,18 @@ import {
   legalHolds,
   pendingUploads,
 } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { createSafeId } from "@/api/lib/branded-types";
-import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import {
+  reconcileBufferObjectCleanupIntents,
+  retireOwedObjectDeletionsInTransaction,
+} from "@/api/lib/buffer-intent-reconciliation";
 import {
   deleteOrganizationFilesWithSignal,
   deleteOrganizationFileWithSignal,
 } from "@/api/lib/files/delete-organization-file";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { legacyTmpUploadKey, tmpUploadKey } from "@/api/lib/uploads/runtime";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { retainedObjectsAcross } from "@/api/lib/workspaces/legal-holds/holds";
@@ -553,4 +559,73 @@ describe("an object that a row of a held matter names", () => {
       await forget();
     }
   });
+});
+
+test("a member's close retires the cleanup records it wrote, and no other", async () => {
+  const memberDb = createSafeDb(db, [ids.wsA1], ids.orgA, ids.userA1);
+  const checkpoint = () => ({
+    checkpointFileId: createSafeId<"userFile">(),
+    checkpointSizeBytes: 7,
+    fileType: "docx" as const,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  });
+  const schedule = async () =>
+    Result.unwrap(
+      await memberDb(
+        async (tx) =>
+          await scheduleDesktopEditCheckpointCleanup(tx, {
+            now: new Date(clock.now()),
+            sessions: [checkpoint()],
+          }),
+      ),
+    );
+  const written = await schedule();
+  const others = await schedule();
+  const left = async () =>
+    (
+      await db
+        .select({ id: bufferObjectCleanupIntents.id })
+        .from(bufferObjectCleanupIntents)
+        .where(inArray(bufferObjectCleanupIntents.id, [...written, ...others]))
+    ).map(({ id }) => id);
+  try {
+    expect((await left()).toSorted()).toEqual(
+      [...written, ...others].toSorted(),
+    );
+    // The request role's column grants decide whether this may run at all.
+    Result.unwrap(
+      await memberDb(
+        async (tx) =>
+          await retireOwedObjectDeletionsInTransaction({
+            tx,
+            intentIds: written,
+          }),
+      ),
+    );
+    expect(await left()).toEqual(others);
+  } finally {
+    await db
+      .delete(bufferObjectCleanupIntents)
+      .where(inArray(bufferObjectCleanupIntents.id, others));
+  }
+});
+
+test("an organization whose id no generator made owns its objects by its row", async () => {
+  const organizationId = toSafeId<"organization">(
+    `fixed-id-${Bun.randomUUIDv7()}`,
+  );
+  const key = `${organizationId}/${ids.wsA1}/${createSafeId<"userFile">()}.pdf`;
+  fake.put(envBase.S3_BUCKET, key, "content");
+  expect(Result.isError(await erase(key))).toBe(true);
+  expect(stored(key)).toBe(true);
+
+  await db.insert(organization).values({
+    id: organizationId,
+    name: "Fixed",
+    slug: organizationId,
+    createdAt: new Date(clock.now()),
+  });
+  Result.unwrap(await erase(key));
+  expect(stored(key)).toBe(false);
 });

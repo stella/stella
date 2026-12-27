@@ -910,6 +910,12 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           expect(result).toMatchObject({
             outcome: kind === "finalized" ? "finalized" : "no_changes",
           });
+          // Object and record go together: `intents` is empty above.
+          expect(
+            fixture.store.objects.has(
+              `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+            ),
+          ).toBe(false);
         }
         if (kind === "finalized") {
           expect(state.versions).toHaveLength(2);

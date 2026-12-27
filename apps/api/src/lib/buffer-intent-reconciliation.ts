@@ -545,20 +545,20 @@ export const retirePublishedObjectCleanupIntentsInTransaction = async ({
     tx,
   });
 
-/** Retire the writer-free cleanup an object owed, once the object is gone. */
-export const retireDeletedObjectCleanupIntentsInTransaction = async ({
-  objectKey,
+/**
+ * Retire the writer-free cleanup an object owed, once the object is gone. By
+ * id: the request role may not read the keys or owners of these rows.
+ */
+export const retireOwedObjectDeletionsInTransaction = async ({
+  intentIds,
   tx,
-  workspaceId,
 }: {
-  objectKey: string;
+  intentIds: readonly SafeId<"pendingUpload">[];
   tx: Transaction;
-  workspaceId: SafeId<"workspace">;
 }): Promise<void> => {
   await retireObjectCleanupIntents(
     tx,
-    eq(bufferObjectCleanupIntents.workspaceId, workspaceId),
-    eq(bufferObjectCleanupIntents.objectKey, objectKey),
+    inArray(bufferObjectCleanupIntents.id, [...intentIds]),
     eq(
       bufferObjectCleanupIntents.status,
       BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
