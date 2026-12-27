@@ -1352,6 +1352,41 @@ const latestArtifactSchema = v.object({
   ),
 });
 
+/** The run of this repository's branches that published the newest history. */
+const latestHistoryRun = async ({
+  gh,
+  repository,
+}: Pick<LatestHistoryOptions, "gh" | "repository">): Promise<
+  Result<number | undefined, GhCommandError>
+> => {
+  // The listing is newest first, and a short page is the last one.
+  for (let page = 1; ; page += 1) {
+    const listed = await gh([
+      "api",
+      `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}&page=${page}`,
+    ]);
+    if (listed.isErr()) {
+      return listed;
+    }
+    const { artifacts } = v.parse(
+      latestArtifactSchema,
+      JSON.parse(listed.value),
+    );
+    for (const { expired, workflow_run: run } of artifacts) {
+      if (
+        !expired &&
+        run !== null &&
+        run.head_repository_id === run.repository_id
+      ) {
+        return Result.ok(run.id);
+      }
+    }
+    if (artifacts.length < ARTIFACT_PAGE_SIZE) {
+      return Result.ok(undefined);
+    }
+  }
+};
+
 /** The newest history the scheduled scan published, if any is retained. */
 export const fetchLatestHistory = async ({
   gh,
@@ -1360,30 +1395,18 @@ export const fetchLatestHistory = async ({
 }: LatestHistoryOptions): Promise<
   Result<History | undefined, GhCommandError>
 > => {
-  const listed = await gh([
-    "api",
-    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}`,
-  ]);
-  if (listed.isErr()) {
-    return listed;
+  const runId = await latestHistoryRun({ gh, repository });
+  if (runId.isErr()) {
+    return runId;
   }
-  const latest = v
-    .parse(latestArtifactSchema, JSON.parse(listed.value))
-    .artifacts.find(
-      // The scan publishes from a run of this repository's branches.
-      ({ expired, workflow_run }) =>
-        !expired &&
-        workflow_run !== null &&
-        workflow_run.head_repository_id === workflow_run.repository_id,
-    );
-  if (latest?.workflow_run === undefined || latest.workflow_run === null) {
+  if (runId.value === undefined) {
     return Result.ok(undefined);
   }
   const dir = path.join(workdir, HISTORY_ARTIFACT);
   const fetched = await gh([
     "run",
     "download",
-    String(latest.workflow_run.id),
+    String(runId.value),
     "--repo",
     repository,
     "--name",

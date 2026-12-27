@@ -1100,7 +1100,9 @@ describe("evidence collection", () => {
     expect(collected.isOk()).toBe(true);
   });
 
-  test("the latest history that a run of this repository's branches published is read", async () => {
+  const latestHistory = async (
+    pages: readonly (readonly { id: number; head: number; expired?: true }[])[],
+  ) => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
     const history = {
@@ -1108,34 +1110,77 @@ describe("evidence collection", () => {
       tests: { [ID]: [retryPass(1)] },
       flakyChecks: [],
     };
+    const downloads: string[] = [];
+    let listings = 0;
     const gh: Gh = async (args) => {
       if (args.at(0) === "run") {
-        expect(args.at(2)).toBe("7");
         const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        downloads.push(args.at(2) ?? "");
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, HISTORY_FILE), JSON.stringify(history));
         return Result.ok("");
       }
-      expect(args.at(-1)).toContain(`name=${HISTORY_ARTIFACT}`);
+      const query = new URL(args.at(-1) ?? "", "https://api.github.com/")
+        .searchParams;
+      expect(query.get("name")).toBe(HISTORY_ARTIFACT);
+      listings += 1;
       return Result.ok(
         JSON.stringify({
-          artifacts: [
-            { id: 6, repository_id: 1, head_repository_id: 2 },
-            { id: 7, repository_id: 1, head_repository_id: 1 },
-            { id: 8, repository_id: 1, head_repository_id: 1 },
-          ].map((workflowRun) => ({
-            expired: false,
-            workflow_run: workflowRun,
-          })),
+          artifacts: (pages.at(Number(query.get("page")) - 1) ?? []).map(
+            ({ id, head, expired = false }) => ({
+              expired,
+              workflow_run: { id, repository_id: 1, head_repository_id: head },
+            }),
+          ),
         }),
       );
     };
-    const fetched = await fetchLatestHistory({
-      gh,
-      repository: "stella/stella",
-      workdir,
-    });
-    expect(fetched.isOk() ? fetched.value : undefined).toEqual(history);
+    const fetched = (
+      await fetchLatestHistory({ gh, repository: "stella/stella", workdir })
+    ).unwrap();
+    return { downloads, isRead: Bun.deepEquals(fetched, history), listings };
+  };
+  const otherPage = Array.from({ length: 100 }, (_, index) => ({
+    id: 1000 + index,
+    head: 2,
+  }));
+
+  test("the latest history that a run of this repository's branches published is read", async () => {
+    expect(
+      await latestHistory([
+        [
+          { id: 5, head: 2 },
+          { id: 6, head: 1, expired: true },
+          { id: 7, head: 1 },
+          { id: 8, head: 1 },
+        ],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 1 });
+  });
+
+  test("the latest history is looked for page by page until one is found", async () => {
+    expect(
+      await latestHistory([
+        otherPage,
+        otherPage,
+        [{ id: 7, head: 1 }],
+        [{ id: 8, head: 1 }],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 3 });
+  });
+
+  test("without a history the lookup ends with the pages", async () => {
+    for (const [pages, listings] of [
+      [[], 1],
+      [[otherPage], 2],
+      [[otherPage, [{ id: 9, head: 2 }]], 2],
+    ] as const) {
+      expect(await latestHistory(pages)).toEqual({
+        downloads: [],
+        isRead: false,
+        listings,
+      });
+    }
   });
 });
 
