@@ -27,7 +27,10 @@ import { queryView } from "@/lib/query-view.logic";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 import { ActivityProtection } from "./monthly-activity-protection";
-import { monthlyActivityOptions } from "./monthly-activity-query";
+import {
+  hasCurrentActivity,
+  monthlyActivityOptions,
+} from "./monthly-activity-query";
 import type { ActivityReport } from "./monthly-activity-query";
 import { ActivityResults } from "./monthly-activity-results";
 
@@ -183,9 +186,7 @@ function MonthReport({
   }
   const view = queryView(current);
   const report =
-    view.type === "items" && view.refetchError === undefined
-      ? view.items
-      : null;
+    view.type === "items" && hasCurrentActivity(current) ? view.items : null;
   let lead = firm ? a("firm") : a("own");
   if (report?.type === "activity") {
     lead =
@@ -202,7 +203,7 @@ function MonthReport({
   const points = periods
     .flatMap((period, index) => {
       const result = queries[index];
-      if (result?.status !== "success" || !result.data) {
+      if (!result || !hasCurrentActivity(result) || !result.data) {
         return [];
       }
       const row = result.data;

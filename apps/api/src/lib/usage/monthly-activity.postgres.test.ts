@@ -170,6 +170,13 @@ if (!databaseUrl || !runPostgres) {
               activeWorkspaceIds: [base, workspaceId],
             };
             expect(await readMonthlyActivity(tx, own)).toEqual(personal);
+            const firstDay = Temporal.PlainDate.from("2026-03-01");
+            expect(
+              await readMonthlyActivity(tx, { ...own, today: firstDay }),
+            ).toEqual(personal);
+            expect(
+              await readMonthlyActivity(tx, { ...open, today: firstDay }),
+            ).toEqual({ type: "withheld" });
             expect(await readMonthlyActivity(tx, firm)).toEqual({
               type: "withheld",
             });
@@ -304,20 +311,18 @@ if (!databaseUrl || !runPostgres) {
             await tx.insert(workspaces).values(removed);
             for (const [index, matter] of removed.entries()) {
               const people = [userId, ...peers].slice(index * 2, index * 2 + 3);
-              await tx
-                .insert(usageEvents)
-                .values(
-                  people.map((id) => ({
-                    ...event,
-                    workspaceId: matter.id,
-                    userId: id,
-                    createdAt: new Date("2026-01-10T12:00:00Z"),
-                    modelProvider: "openai" as const,
-                    modelId: "sample",
-                    inputTokens: 10,
-                    outputTokens: 20,
-                  })),
-                );
+              await tx.insert(usageEvents).values(
+                people.map((id) => ({
+                  ...event,
+                  workspaceId: matter.id,
+                  userId: id,
+                  createdAt: new Date("2026-01-10T12:00:00Z"),
+                  modelProvider: "openai" as const,
+                  modelId: "sample",
+                  inputTokens: 10,
+                  outputTokens: 20,
+                })),
+              );
             }
             const january = {
               ...firm,

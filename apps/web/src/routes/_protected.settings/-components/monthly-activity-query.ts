@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type UseQueryResult } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
@@ -6,6 +6,13 @@ import { env } from "@/env";
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
+export const hasCurrentActivity = (
+  query: Pick<UseQueryResult, "status" | "fetchStatus" | "isPlaceholderData">,
+) =>
+  query.status === "success" &&
+  query.fetchStatus === "idle" &&
+  !query.isPlaceholderData;
 
 type ActivitySelection = {
   summary?: boolean;

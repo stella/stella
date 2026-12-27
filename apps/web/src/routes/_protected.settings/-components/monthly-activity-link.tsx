@@ -13,7 +13,10 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useDayReading } from "@/lib/organization/day-reading";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
-import { monthlyActivityOptions } from "./monthly-activity-query";
+import {
+  hasCurrentActivity,
+  monthlyActivityOptions,
+} from "./monthly-activity-query";
 
 type Props = { audience: "organization" | "self" };
 function ActivityTotal({
@@ -44,7 +47,7 @@ function ActivityTotal({
     }),
   );
   let value: string | undefined;
-  if (report.isSuccess) {
+  if (hasCurrentActivity(report)) {
     value =
       report.data?.type === "summary"
         ? a("times", { count: report.data.uses })

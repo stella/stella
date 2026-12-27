@@ -47,7 +47,8 @@ export const visibleActivity = ({
   const startOfMonth = (period: Temporal.PlainYearMonth) =>
     period.toPlainDate({ day: 1 }).toZonedDateTime(zone).toInstant();
   const next = startOfMonth(month.add({ months: 1 }));
-  const cutoff = today.toZonedDateTime(zone).toInstant();
+  const endDay = audience.type === "self" ? today.add({ days: 1 }) : today;
+  const cutoff = endDay.toZonedDateTime(zone).toInstant();
   return {
     matter: and(
       eq(workspaces.organizationId, organizationId),
