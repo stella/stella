@@ -1047,7 +1047,7 @@
         "failed": "Vuelve a abrir la cita para revisar el texto actual.",
         "mark": "Es correcto",
         "missing": "stella no tiene una copia de esta fuente.",
-        "pending": "{count, plural, one {# cita por comprobar} other {# citas por comprobar}}",
+        "pending": "{count, plural, one {# cita por comprobar} many {# citas por comprobar} other {# citas por comprobar}}",
         "scope": "Última revisión de citas",
         "source": "En la fuente",
         "title": "Revisar las citas",

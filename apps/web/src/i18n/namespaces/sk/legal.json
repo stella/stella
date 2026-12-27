@@ -1047,7 +1047,7 @@
         "failed": "Otvorte citáciu znova a skontrolujte aktuálny text.",
         "mark": "Je to správne",
         "missing": "stella nemá kópiu tohto zdroja.",
-        "pending": "{count, plural, one {# citácia na kontrolu} few {# citácie na kontrolu} other {# citácií na kontrolu}}",
+        "pending": "{count, plural, one {# citácia na kontrolu} few {# citácie na kontrolu} many {# citácie na kontrolu} other {# citácií na kontrolu}}",
         "scope": "Posledná kontrola citácií",
         "source": "V zdroji",
         "title": "Skontrolovať citácie",

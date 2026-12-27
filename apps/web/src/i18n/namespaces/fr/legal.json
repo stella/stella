@@ -1047,7 +1047,7 @@
         "failed": "Rouvrez la citation pour vérifier le texte actuel.",
         "mark": "C’est exact",
         "missing": "stella n’a pas de copie de cette source.",
-        "pending": "{count, plural, one {# citation à vérifier} other {# citations à vérifier}}",
+        "pending": "{count, plural, one {# citation à vérifier} many {# citations à vérifier} other {# citations à vérifier}}",
         "scope": "Dernière vérification des citations",
         "source": "Dans la source",
         "title": "Vérifier les citations",
