@@ -7,10 +7,12 @@ import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
-  statedUntilSchema,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
-import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
+import {
+  provisionWordingOnDaySchema,
+  statedUntilSchema,
+} from "@stll/api-contract/provision-wording-on-day";
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";

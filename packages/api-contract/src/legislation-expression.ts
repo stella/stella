@@ -1,7 +1,3 @@
-import * as v from "valibot";
-
-import { boundedDaySchema } from "./provision-wording-on-day";
-
 /**
  * What a stored legislation version is, and whether its publisher window can
  * answer a point-in-time read. One declaration for the database CHECKs, the
@@ -104,11 +100,10 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES = [
   ...LEGISLATION_WINDOW_DISPOSITION_BASES.withdrawn,
 ] as const satisfies readonly LegislationWindowDispositionBasis[];
 
-// The source vouches for the open wording only before this day.
-export const statedUntilSchema = v.strictObject({
-  type: v.literal("stated-until"),
-  on: boundedDaySchema,
-});
+export const STATED_UNTIL = "stated-until" as const;
+
+/** The source vouches for the open wording only before this day. */
+export type StatedUntil = { type: typeof STATED_UNTIL; on: string };
 
 /** What a version's window says of its end. */
 export type LegislationWindowEnd =
@@ -118,7 +113,7 @@ export type LegislationWindowEnd =
   | { type: "ended"; on: string }
   /** It has ended, on a day its source does not state. */
   | { type: "not-stated" }
-  | v.InferOutput<typeof statedUntilSchema>;
+  | StatedUntil;
 
 type ClaimWindow = {
   versionValidTo: string | null;
@@ -149,7 +144,7 @@ export const legislationWindowEnd = ({
   }
   return claimCutoff === null
     ? { type: "open" }
-    : { type: "stated-until", on: claimCutoff };
+    : { type: STATED_UNTIL, on: claimCutoff };
 };
 
 export const statedUntilFields = ({
@@ -166,7 +161,7 @@ export const statedUntilFields = ({
     claimCutoff,
     windowDispositionBasis,
   });
-  return windowEnd.type === "stated-until" ? { windowEnd } : {};
+  return windowEnd.type === STATED_UNTIL ? { windowEnd } : {};
 };
 
 export const claimFields = (

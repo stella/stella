@@ -10,9 +10,9 @@ import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
-  statedUntilSchema,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { statedUntilSchema } from "@stll/api-contract/provision-wording-on-day";
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 import type { TextGapKind } from "@stll/legal-ast/inline";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";

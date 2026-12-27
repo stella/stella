@@ -6,7 +6,6 @@ import {
 } from "@stll/api-contract/case-law-body-source-shape";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
-import { statedUntilSchema } from "@stll/api-contract/legislation-expression";
 import {
   READER_PAGE_MAX_CHARS,
   READER_PROVISION_ANCHOR_MAX_CHARS,
@@ -16,6 +15,7 @@ import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-s
 import {
   boundedDaySchema,
   provisionWordingOnDaySchema,
+  statedUntilSchema,
 } from "@stll/api-contract/provision-wording-on-day";
 import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";

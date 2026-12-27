@@ -3,11 +3,9 @@ import * as v from "valibot";
 import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
 import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
-import {
-  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
-  statedUntilSchema,
-} from "./legislation-expression";
+import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "./legislation-status";
+import { statedUntilSchema } from "./provision-wording-on-day";
 
 export const WORDING_MISS = {
   beforeFirst: "before_first_wording",
