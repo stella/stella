@@ -403,7 +403,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
           activeOrganizationId: other.organizationId,
         },
       });
-      expect(answer).toEqual({ copies: [] });
+      expect(answer).toEqual({ copies: [], nextCursor: null });
       expect(await seen(author)).toEqual([{ id, revision: 1 }]);
     } finally {
       await other.dispose();
@@ -979,17 +979,17 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     try {
       expect(await keep(author, id, 2, second)).toBe(200);
       expect(await keep(author, copyId(), 1, first)).toBe(200);
-      const page = await listCopies.handler(listInput(author));
-      if (isHttpStatusResponse(page)) {
-        return panic("The author cannot read held copies");
-      }
+      const pageOfCopies = async (before?: CopyId) => {
+        const response = await listCopies.handler(listInput(author, before));
+        return isHttpStatusResponse(response)
+          ? panic("The author cannot read held copies")
+          : response;
+      };
+      const page = await pageOfCopies();
       expect(page.copies).toHaveLength(100);
       const last = page.copies.at(-1) ?? panic("Missing last copy");
       expect(page.nextCursor).toBe(last.id);
-      const rest = await listCopies.handler(listInput(author, last.id));
-      if (isHttpStatusResponse(rest)) {
-        return panic("The author cannot read earlier held copies");
-      }
+      const rest = await pageOfCopies(last.id);
       expect(rest.nextCursor).toBeNull();
       expect(
         new Set([...page.copies, ...rest.copies].map((row) => row.id)).size,
