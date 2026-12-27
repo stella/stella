@@ -199,6 +199,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Template last-editor attribution, kept like its created_by: account deletion soft-deletes the user row, and the library shows a departed editor as no one.",
   },
   {
+    table: "unsaved_document_copies",
+    column: "created_by",
+    onDelete: "set null",
+    note: "The copy belongs to the document and follows its retention and legal holds. The anonymized author reference grants no access after account deletion and cannot be reassigned to another member. A hard deletion clears it.",
+  },
+  {
     table: "usage_events",
     column: "user_id",
     onDelete: "restrict",
