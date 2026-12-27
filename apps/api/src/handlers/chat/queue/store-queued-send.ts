@@ -137,6 +137,7 @@ type QueuedSendOutcome =
       item: ChatQueueItem;
       hold: ChatQueueHold | null;
     }
+  | { type: "thread-gone" }
   | { type: "turn-running" }
   | {
       type: "not-admitted";
@@ -206,12 +207,22 @@ export const storeQueuedSendOnTx = async ({
   userId,
 }: StoreQueuedSendOnTxOptions): Promise<QueuedSendOutcome> => {
   // As before a turn starts: one whose lease lapsed ends here.
-  if (
-    heldSend !== undefined &&
-    (await reserveChatTurnOnTx({ pings: heldSend.pings, threadId, tx })) !==
-      "reserved"
-  ) {
-    return { type: "turn-running" };
+  if (heldSend !== undefined) {
+    const reservation = await reserveChatTurnOnTx({
+      pings: heldSend.pings,
+      threadId,
+      tx,
+    });
+    switch (reservation) {
+      case "reserved":
+        break;
+      case "thread-gone":
+      case "turn-running":
+        return { type: reservation };
+      default:
+        reservation satisfies never;
+        return panic("Unhandled chat turn reservation");
+    }
   }
   const message = {
     id: send.message.id,
@@ -324,6 +335,8 @@ export const settleQueuedSend = async ({
     switch (result.type) {
       case "stored":
         return Result.ok(result);
+      case "thread-gone":
+        return Result.err(chatThreadNotFound());
       case "turn-running":
         return Result.err(refuseChatTurn("turn-running"));
       case "not-admitted":

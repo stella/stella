@@ -14,7 +14,9 @@ import { createTestClock } from "@stll/test-kit";
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  CHAT_SUBAGENT_RUN_RETENTION_MS,
   chatMessages,
+  chatQueuedMessages,
   chatSubagentRuns,
   chatThreads,
   chatThreadShares,
@@ -27,13 +29,19 @@ import {
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
 import { finalizeAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
-import { ChatTurnNotOwnedError } from "@/api/handlers/chat/chat-turn-persistence";
+import {
+  ChatTurnNotOwnedError,
+  insertChatTurnAcceptanceOnTx,
+} from "@/api/handlers/chat/chat-turn-persistence";
+import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
+import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   settleSubagentRun,
   startSubagentRun,
 } from "@/api/handlers/chat/subagent-runs";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   expandThreadDataScope,
   expandThreadDataScopeOnTx,
@@ -41,6 +49,10 @@ import {
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { EMPTY_CHAT_THREAD_NAMES_READ } from "@/api/lib/chat/thread-names";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { logger } from "@/api/lib/observability/logger";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { sweepChatSubagentRuns } from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
@@ -362,6 +374,83 @@ const endWhileWaiting = async (
   await open.done;
 };
 
+/** A message `userId` queued in the chat, with a file its enqueue stored. */
+const queueMessageWithFile = async (
+  db: GatedTestDb,
+  data: Fixture,
+  userId: Fixture["ownerId"],
+) => {
+  const messageId = createSafeId<"chatMessage">();
+  const fileId = createSafeId<"userFile">();
+  await db.insert(userFiles).values({
+    id: fileId,
+    userId,
+    fileName: "annex.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 10,
+    sha256Hex: sha256Hex(fileId),
+    s3Key: createUserFileKey({
+      organizationId: data.organizationId,
+      fileId,
+      mimeType: "application/pdf",
+    }),
+    threadId: data.chatId,
+  });
+  await db.transaction(async (tx) => {
+    await enqueueChatMessageOnTx({
+      id: messageId,
+      send: {
+        sendMode: "anonymized",
+        message: {
+          id: messageId,
+          role: "user",
+          parts: [{ type: "text", content: "See the annex." }],
+        },
+      },
+      senderUserId: userId,
+      threadId: data.chatId,
+      tx: testTransaction(tx),
+      uploadedFileIds: [fileId],
+    });
+  });
+  return { messageId, fileId };
+};
+
+/** A run of a chat that ended long enough ago for the sweep to delete it. */
+const expiredRun = async (
+  db: GatedTestDb,
+  data: Fixture,
+  threadId: Fixture["chatId"],
+) => {
+  const id = createSafeId<"chatSubagentRun">();
+  await db.insert(chatSubagentRuns).values({
+    documentScope: "all",
+    effort: "standard",
+    id,
+    leaseToken: createSafeId<"chatSubagentRunLease">(),
+    organizationId: data.organizationId,
+    readAttribution: "attributed",
+    readWorkspaceIds: [],
+    status: "completed",
+    threadId,
+    transcript: [],
+    updatedAt: new Date(clock.now() - CHAT_SUBAGENT_RUN_RETENTION_MS - 60_000),
+    userId: data.ownerId,
+  });
+  return id;
+};
+
+const sweepRuns = async (db: GatedTestDb) => {
+  await sweepChatSubagentRuns(
+    asTestRaw<SchedulerTaskContext>({
+      db,
+      dueAt: DueSlot.of({ nextRunAt: new Date(clock.now()) }),
+      logger,
+      signal: new AbortController().signal,
+    }),
+  );
+};
+
 const NOTHING_SHOWN = {
   matters: { newWorkspaceIds: [] },
   names: {
@@ -513,6 +602,143 @@ describe.skipIf(!runPostgresTests)(
             await deletion.finish();
           }
         });
+      });
+    });
+
+    describe.each([
+      { member: "its owner", memberOf: (data: Fixture) => data.ownerId },
+      { member: "a colleague", memberOf: (data: Fixture) => data.colleagueId },
+    ])("a queued message $member removes", ({ memberOf }) => {
+      test.each([...WRITERS])(
+        "waits for $writer that drew on a held matter, and keeps its file",
+        async ({ open }) => {
+          await withFixture(async ({ data, db, openDb }) => {
+            const userId = memberOf(data);
+            const { fileId, messageId } = await queueMessageWithFile(
+              db,
+              data,
+              userId,
+            );
+            const work = await open(openDb(), data);
+            try {
+              await work.worked;
+              const removal = cancelQueuedChatMessage.handler(
+                createTestHandlerContext<
+                  Parameters<typeof cancelQueuedChatMessage.handler>[0]
+                >({
+                  audit: async () => {},
+                  safeDb: requestDb(openDb(), data, userId),
+                  scopedDb: NO_DB,
+                  session: { activeOrganizationId: data.organizationId },
+                  user: { id: userId },
+                  params: { threadId: data.chatId, messageId },
+                  query: { files: "delete", revision: 0 },
+                }),
+              );
+              await endWhileWaiting(db, work, removal);
+              expect(await removal).toMatchObject({
+                message: { id: messageId },
+              });
+              expect({
+                file: await db.$count(userFiles, eq(userFiles.id, fileId)),
+                queued: await db.$count(
+                  chatQueuedMessages,
+                  eq(chatQueuedMessages.id, messageId),
+                ),
+                objectsQueued: (await data.left()).objectsQueued,
+              }).toEqual({ file: 1, queued: 0, objectsQueued: 0 });
+            } finally {
+              await work.finish();
+              await db.delete(userFiles).where(eq(userFiles.id, fileId));
+            }
+          });
+        },
+      );
+    });
+
+    test.each([...WRITERS])(
+      "the run sweep leaves a chat in use by $writer, and clears the others",
+      async ({ open }) => {
+        await withFixture(async ({ data, db, openDb }) => {
+          const kept = await expiredRun(db, data, data.chatId);
+          const cleared = await expiredRun(db, data, data.otherChatId);
+          const left = async () => {
+            const rows = await db
+              .select({ id: chatSubagentRuns.id })
+              .from(chatSubagentRuns)
+              .where(inArray(chatSubagentRuns.id, [kept, cleared]));
+            return rows.map(({ id }) => id);
+          };
+          const work = await open(openDb(), data);
+          try {
+            await work.worked;
+            const sweep = sweepRuns(openDb());
+            await waitUntilWaitingOrSettled(db, {
+              waits: someoneWaitsFor(await work.pid),
+              settles: sweep,
+            });
+            expect(Bun.peek.status(sweep)).toBe("fulfilled");
+            expect(await left()).toEqual([kept]);
+            await work.finish();
+            await work.done;
+            // The hold the chat now draws on keeps the run from here on.
+            await sweepRuns(openDb());
+            expect(await left()).toEqual([kept]);
+          } finally {
+            await work.finish();
+          }
+        });
+      },
+    );
+
+    test("the run sweep clears a chat it left once nothing holds it", async () => {
+      await withFixture(async ({ data, db, openDb }) => {
+        const run = await expiredRun(db, data, data.otherChatId);
+        const left = async () =>
+          await db.$count(chatSubagentRuns, eq(chatSubagentRuns.id, run));
+        const work = openWork(openDb(), async (tx) => {
+          await tx
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(eq(chatThreads.id, data.otherChatId))
+            .for("update");
+        });
+        try {
+          await work.worked;
+          await sweepRuns(openDb());
+          expect(await left()).toBe(1);
+          await work.finish();
+          await work.done;
+          await sweepRuns(openDb());
+          expect(await left()).toBe(0);
+        } finally {
+          await work.finish();
+        }
+      });
+    });
+
+    test("a turn is not accepted in a chat that is gone, and hears why", async () => {
+      await withFixture(async ({ data, db }) => {
+        const accepted = await withChatRunPings(
+          async (pings) =>
+            await db.transaction(
+              async (tx) =>
+                await insertChatTurnAcceptanceOnTx({
+                  acceptance: {
+                    id: createSafeId<"chatTurn">(),
+                    source: { type: "member" },
+                    organizationId: data.organizationId,
+                    threadId: createSafeId<"chatThread">(),
+                    userId: data.ownerId,
+                    userMessageId: createSafeId<"chatMessage">(),
+                    workspaceId: null,
+                  },
+                  pings,
+                  tx: testTransaction(tx),
+                }),
+            ),
+        );
+        expect(accepted).toEqual({ type: "thread-gone" });
       });
     });
 

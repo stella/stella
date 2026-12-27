@@ -270,14 +270,27 @@ const applyChatTurnWritesOnTx = async ({
 }): Promise<
   Result<ChatTurnWrites, ChatTurnStopRequestedError | ChatTurnNotOwnedError>
 > => {
-  const accepted =
-    acceptance === undefined
-      ? undefined
-      : await insertChatTurnAcceptanceOnTx({ acceptance, pings, tx });
-  if (accepted?.type === "refused") {
-    panic("Chat turn acceptance lost its reserved thread slot");
+  const writes: ChatTurnWrites = { superseded: undefined };
+  if (acceptance !== undefined) {
+    // `openMessageWriteOnTx` reserved the slot, and holds the chat's row.
+    const accepted = await insertChatTurnAcceptanceOnTx({
+      acceptance,
+      pings,
+      tx,
+    });
+    switch (accepted.type) {
+      case "accepted":
+        writes.superseded = accepted.superseded;
+        break;
+      case "refused":
+        return panic("Chat turn acceptance lost its reserved thread slot");
+      case "thread-gone":
+        return panic("Chat turn acceptance lost the chat it holds");
+      default:
+        accepted satisfies never;
+        return panic("Unhandled chat turn acceptance");
+    }
   }
-  const writes = { superseded: accepted?.superseded };
   if (settlement === undefined) {
     return Result.ok(writes);
   }

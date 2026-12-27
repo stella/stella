@@ -837,6 +837,7 @@ const cutShortHeldMessageOnTx = async ({
  */
 export type ChatTurnAcceptanceResult =
   | { type: "refused" }
+  | { type: "thread-gone" }
   | {
       superseded: PersistableTerminalAssistantMessage | undefined;
       type: "accepted";
@@ -865,8 +866,16 @@ export const insertChatTurnAcceptanceOnTx = async ({
     threadId: acceptance.threadId,
     tx,
   });
-  if (reservation !== "reserved") {
-    return { type: "refused" };
+  switch (reservation) {
+    case "reserved":
+      break;
+    case "thread-gone":
+      return { type: "thread-gone" };
+    case "turn-running":
+      return { type: "refused" };
+    default:
+      reservation satisfies never;
+      return panic("Unhandled chat turn reservation");
   }
   const awaiting = await tx.query.chatTurns.findFirst({
     where: {

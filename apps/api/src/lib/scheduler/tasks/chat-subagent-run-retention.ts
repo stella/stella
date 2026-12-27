@@ -4,7 +4,9 @@ import {
   CHAT_SUBAGENT_RUN_RETENTION_MS,
   chatSubagentRuns,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockIdleChatThreadsOnTx,
   withAggregateTransaction,
   withSkipLockedBatch,
 } from "@/api/lib/db/aggregate-lock";
@@ -32,8 +34,9 @@ const expiredRuns = (cutoff: string) =>
  * `updated_at` index and deleted by key, so a run reads the expired rows
  * only, however many live ones there are; each is checked against its
  * organization's active holds through their partial index. The batch is
- * claimed and deleted under its organizations' hold fences, so a hold placed
- * after the read still keeps its runs.
+ * claimed and deleted under its organizations' hold fences and its chats'
+ * rows, so a hold placed after the read, or a matter a chat drew on since,
+ * still keeps its runs. A chat in use keeps its runs until the next sweep.
  */
 const deleteExpiredChatSubagentRuns = async (
   db: SchedulerDb,
@@ -48,6 +51,7 @@ const deleteExpiredChatSubagentRuns = async (
           .select({
             id: chatSubagentRuns.id,
             organizationId: chatSubagentRuns.organizationId,
+            threadId: chatSubagentRuns.threadId,
           })
           .from(chatSubagentRuns)
           .where(expiredRuns(cutoff))
@@ -61,6 +65,7 @@ const deleteExpiredChatSubagentRuns = async (
   if (batch.length === 0) {
     return 0;
   }
+  let idleThreadIds: SafeId<"chatThread">[] = [];
   // due-rows: the same transaction deletes the runs no hold keeps
   return await withSkipLockedBatch({
     database: db,
@@ -69,6 +74,10 @@ const deleteExpiredChatSubagentRuns = async (
       await shareLegalHoldFences({
         tx,
         organizationIds: batch.map((row) => row.organizationId),
+      });
+      idleThreadIds = await lockIdleChatThreadsOnTx({
+        tx,
+        threadIds: batch.map((row) => row.threadId),
       });
     },
     select: (tx) =>
@@ -81,6 +90,7 @@ const deleteExpiredChatSubagentRuns = async (
               chatSubagentRuns.id,
               batch.map(({ id }) => id),
             ),
+            inArray(chatSubagentRuns.threadId, idleThreadIds),
             expiredRuns(cutoff),
           ),
         )

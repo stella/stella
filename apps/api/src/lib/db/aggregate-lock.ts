@@ -1057,6 +1057,16 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
   );
 };
 
+/** The `chatThread` aggregate is the chat's row, whichever call locks it. */
+const retainAggregateChatRow = (
+  history: LockHistory,
+  options: RowLockOptions,
+): void => {
+  if (options.aggregate === "chatThread" && options.mode === "update") {
+    history.chatRows.add(options.id.id);
+  }
+};
+
 /**
  * A chat's stored-content fence comes before its row. The provider call that
  * holds the fence locks the row on a session of its own, so Postgres sees no
@@ -2986,6 +2996,7 @@ const acquireAggregateLock = async (
           );
           if (rows.length > 0) {
             retainLock(childHistory, lock);
+            retainAggregateChatRow(childHistory, options);
           }
           completeAcquisition(childHistory);
           return rows.length === 0
@@ -3007,6 +3018,7 @@ const acquireAggregateLock = async (
   );
   if (rows.length > 0) {
     retainLock(history, lock);
+    retainAggregateChatRow(history, options);
   }
   completeAcquisition(history);
   return rows.length > 0 ? { status: "locked" } : { status: "missing" };
@@ -5662,6 +5674,33 @@ export const lockChatThreadsNoWaitOnTx = async ({
   }
 };
 
+/**
+ * Lock those of the chats no other transaction holds, and answer with them.
+ * For a sweep: a chat in use is left for its next run, so the sweep neither
+ * waits nor fails.
+ */
+export const lockIdleChatThreadsOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsOptions): Promise<SafeId<"chatThread">[]> => {
+  const ids = [...new Set(threadIds)];
+  for (const threadId of ids) {
+    assertChatRowBeforeMatterRows(tx, threadId);
+  }
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, ids))
+    .orderBy(asc(chatThreads.id))
+    .limit(ids.length)
+    .for("update", { skipLocked: true });
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
+  return locked.map(({ id }) => id);
+};
+
 /** Whether this transaction locked the row of each of the chats. */
 export const holdsChatThreadRows = (
   tx: object,
@@ -5678,6 +5717,19 @@ export const holdsChatThreadRows = (
     }
   }
   return threadIds.every((id) => held.has(id));
+};
+
+/**
+ * For a step of a caller's transaction that reads what a hold keeps of the
+ * chat and then deletes: the caller holds the chat's row by then.
+ */
+export const requireChatThreadRow = (
+  tx: object,
+  threadId: SafeId<"chatThread">,
+): void => {
+  if (!holdsChatThreadRows(tx, [threadId])) {
+    panic("Lock the chat's row before reading what a hold keeps of it");
+  }
 };
 
 /**

@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { getColumnTable, getTableName, is, SQL } from "drizzle-orm";
-import { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,48 @@ const PROTECTED_TABLES: ReadonlySet<string> = new Set([
   ...RETAINED_THROUGH_OTHERS,
 ]);
 
+const columnKey = (column: PgColumn): string =>
+  `${getTableName(getColumnTable(column))}.${column.name}`;
+
+/**
+ * The tables whose every row is a chat or belongs to one, as `IsOfChat` says
+ * for the types: a column that is never null and holds a chat's id. The keys
+ * say which columns do, each leading to `chat_threads.id`, through another
+ * table's key or directly.
+ */
+const chatOwnedTables = (): string[] => {
+  const tables = Object.entries(schema).flatMap(([name, value]) =>
+    is(value, PgTable) ? [{ ...getTableConfig(value), name }] : [],
+  );
+  const links = tables
+    .flatMap(({ foreignKeys }) => foreignKeys)
+    .flatMap((key) => {
+      const { columns, foreignColumns } = key.reference();
+      return columns.map((column, index) => ({
+        from: columnKey(column),
+        to: columnKey(
+          foreignColumns.at(index) ?? panic("A key pairs its columns"),
+        ),
+      }));
+    });
+  const ofChat = new Set([columnKey(schema.chatThreads.id)]);
+  let known = 0;
+  while (known !== ofChat.size) {
+    known = ofChat.size;
+    for (const { from, to } of links) {
+      if (ofChat.has(to)) {
+        ofChat.add(from);
+      }
+    }
+  }
+  return tables.flatMap(({ columns, name }) =>
+    columns.some((column) => column.notNull && ofChat.has(columnKey(column)))
+      ? [name]
+      : [],
+  );
+};
+const CHAT_OWNED_TABLES: ReadonlySet<string> = new Set(chatOwnedTables());
+
 /** The tables whose columns a rule reads from the statement it stands in. */
 const columnTables = (chunk: unknown): string[] => {
   if (is(chunk, SQL)) {
@@ -157,6 +199,7 @@ const HOLD_CHECKS = new Set(["heldContactIds", "requireNoHold"]);
 /**
  * Checks a domain module makes for its own deletes: each takes the fence,
  * reads the `...Held` rule after it, and says what the delete must keep.
+ * Each takes the chat's row with the fence.
  */
 const DOMAIN_HOLD_CHECKS = new Map([
   ["chatRewriteKeepingOnTx", "/chat/thread-shares/rewrites"],
@@ -169,9 +212,10 @@ const HOLD_FENCES = new Set([
   "shareLegalHoldFences",
 ]);
 /**
- * The calls that hold a chat's row for the rest of the transaction. What a
- * chat drew on is written under its row, so a deletion of the chat holds it
- * before it reads the hold: the check then covers all the chat ever held.
+ * The calls that hold a chat's row for the rest of the transaction, or stop
+ * unless the caller does. What a chat drew on is written under its row, so a
+ * deletion of the chat, or of what belongs to it, holds the row before it
+ * reads the hold: the check then covers all the chat ever held.
  */
 const CHAT_ROW_LOCKS = new Set([
   "lockChatThreadForHistoryRewrite",
@@ -179,12 +223,18 @@ const CHAT_ROW_LOCKS = new Set([
   "lockChatThreadWithLegalHoldFence",
   "lockChatThreadsBeforeMatterOnTx",
   "lockChatThreadsNoWaitOnTx",
+  "lockIdleChatThreadsOnTx",
+  "requireChatThreadRow",
 ]);
-/** The chat deletes that need no row, by module and function. */
+/** The deletes of what is a chat's that need no row, by module and function. */
 const CHAT_ROW_EXCEPTIONS = new Map([
   [
     "lib/organization-storage-teardown.ts#completeOrganizationDeletion",
     "Any active hold of the organization refuses its deletion, whatever a chat in it drew on.",
+  ],
+  [
+    "lib/review-organization/reset-scope.ts#sweepReviewOrganization",
+    "Any active hold of the organization refuses its reset, whatever a chat in it drew on.",
   ],
   [
     "scripts/seed-dev.ts#seed",
@@ -430,7 +480,7 @@ type Deletion = {
   location: string;
   /** The top-level function or constant the delete is in. */
   within: string | undefined;
-  /** A delete of chats, whose rows no call holds before the hold is read. */
+  /** A delete of what is a chat's, whose row no call holds before the hold is read. */
   unheldChat: boolean;
   /** The calls the delete is, or is chained into, an argument of. */
   passedTo: string[];
@@ -464,6 +514,7 @@ const censusSource = (
         statement.source.value.endsWith(domainModule)
       ) {
         ownerChecks.add(local);
+        chatRowCalls.add(local);
       }
       if (
         CHAT_ROW_LOCKS.has(imported) &&
@@ -718,7 +769,8 @@ const censusSource = (
     const owner = transactionOwner(node);
     const lastCheck = checks.get(owner)?.findLast((at) => at < node.start);
     const heldFrom = chatRowsFrom.get(owner);
-    return heldFrom !== undefined && heldFrom < (lastCheck ?? node.start);
+    // A domain's check takes the row itself, so the two may be one call.
+    return heldFrom !== undefined && heldFrom <= (lastCheck ?? node.start);
   };
   const topLevelName = (node: Node): string | undefined => {
     let name: string | undefined;
@@ -748,7 +800,7 @@ const censusSource = (
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
       within: topLevelName(node),
-      unheldChat: name === "chatThreads" && !holdsChatRow(node),
+      unheldChat: CHAT_OWNED_TABLES.has(name) && !holdsChatRow(node),
       passedTo: receivingCalls(node),
       guarded: checked || (excludesHeld && fenced),
       unfenced: !checked && excludesHeld && !fenced,
@@ -954,8 +1006,8 @@ const uncoveredModule = (path: string, source: string): string[] => {
 };
 
 /**
- * The deletes of chats whose rows nothing holds before the hold is read. One
- * that runs through its module's owner is held there (`holdGovernedRows`).
+ * The deletes of chats, and of what belongs to one, where nothing holds the
+ * chat's row before the hold is read. One that runs through its module's owner is held there (`holdGovernedRows`).
  */
 const unheldChatDeletes = (path: string, source: string) =>
   censusSource(source, path)
@@ -1358,6 +1410,35 @@ describe("legal hold deletion path census", () => {
         ).map(({ owner }) => owner),
         body,
       ).toEqual(held ? [] : [`${path}#remove`]);
+    }
+  });
+
+  test("a delete of what belongs to a chat holds the chat's row too", () => {
+    const path = "handlers/chat/fixture.ts";
+    const check = "await requireNoHold({ tx, organizationId, target });";
+    for (const table of ["userFiles", "chatSubagentRuns", "chatMessages"]) {
+      const remove = `await tx.delete(${table}).where(where);`;
+      for (const [body, held] of [
+        [`requireChatThreadRow(tx, threadId); ${check} ${remove}`, true],
+        [`await chatRewriteKeepingOnTx({ tx }); ${remove}`, true],
+        [
+          `await withSkipLockedBatch({ prepare: async (tx) => { await lockIdleChatThreadsOnTx({ threadIds, tx }); }, run: async (tx) => { ${remove} } });`,
+          true,
+        ],
+        [`${check} ${remove}`, false],
+        [`${check} requireChatThreadRow(tx, threadId); ${remove}`, false],
+      ] as const) {
+        expect(
+          unheldChatDeletes(
+            path,
+            `import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+             import { chatRewriteKeepingOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
+             import { lockIdleChatThreadsOnTx, requireChatThreadRow } from "@/api/lib/db/aggregate-lock";
+             export const remove = async (tx) => { ${body} };`,
+          ).map(({ owner }) => owner),
+          `${table}: ${body}`,
+        ).toEqual(held ? [] : [`${path}#remove`]);
+      }
     }
   });
 
