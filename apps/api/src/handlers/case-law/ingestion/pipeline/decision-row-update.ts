@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
@@ -705,6 +706,13 @@ export const describeDecisionRow = ({
 const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
   inputProvenance.type === "stored" && !!inputProvenance.replacement;
 
+/** The columns a retained graph is resolved by stay as they are stored. */
+const withoutGraphKeys = ({
+  citationKey: _citationKey,
+  languageGroupKey: _languageGroupKey,
+  ...columns
+}: PgUpdateSetSource<typeof caseLawDecisions>) => columns;
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -793,13 +801,12 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
   )`;
   const set = {
-    ...describedColumns,
+    ...(retainsGraph(write)
+      ? withoutGraphKeys(describedColumns)
+      : describedColumns),
     ...(preservesExistingDetail || retainsGraph(write)
       ? {}
       : { docketFamilyKey }),
-    ...(retainsGraph(write)
-      ? { citationKey: undefined, languageGroupKey: undefined }
-      : {}),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}

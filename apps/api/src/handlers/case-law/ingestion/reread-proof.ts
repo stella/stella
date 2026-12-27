@@ -1,13 +1,14 @@
+import { panic } from "better-result";
 import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   caseLawDecisions as d,
   caseLawRereadItems as items,
-  systemAuditRuns as audits,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
-import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
+import { systemAuditRow } from "@/api/lib/system-audit/record";
 
 // Apart from the restore: the online pipeline reads these proofs and must not
 // import the bulk writers a restore uses.
@@ -15,7 +16,7 @@ export type RereadItem = Pick<
   typeof items.$inferSelect,
   "runId" | "decisionId"
 >;
-export const actor = "system:case-law-reread";
+export const AUDIT_ACTOR = "system:case-law-reread";
 export const state = decisionStateSql(getColumns(d));
 export type Phase = "written" | "restored";
 // One indexed receipt per transaction. Bind every column and satellite
@@ -36,22 +37,26 @@ export const receipt = (
   decisionId: string,
   phase: Phase,
 ) =>
-  sql`left(${digest(sql`concat_ws('/',${actor}::text,${phase}::text,${runId}::text,${decisionId}::text)`)},32)::uuid`;
+  sql`left(${digest(sql`concat_ws('/',${AUDIT_ACTOR}::text,${phase}::text,${runId}::text,${decisionId}::text)`)},32)::uuid`;
 
 export async function recordRereadTx(
   tx: Transaction,
   { runId, decisionId }: RereadItem,
   phase: Phase,
 ) {
+  const row =
+    systemAuditRow(AUDIT_ACTOR, {
+      subject: runId,
+      changedIds: [decisionId],
+      counts: {
+        written: phase === "written" ? 1 : 0,
+        restored: phase === "restored" ? 1 : 0,
+      },
+    }) ?? panic("A reread phase changes one decision");
   // audit: skip — this insert is the reread audit itself.
-  await tx.insert(audits).values({
-    actor,
+  await tx.insert(systemAuditRuns).values({
+    ...row,
     id: receipt(runId, decisionId, phase),
-    changedIds: [decisionId],
-    counts: {
-      written: phase === "written" ? 1 : 0,
-      restored: phase === "restored" ? 1 : 0,
-    } satisfies SystemAuditCounts<typeof actor>,
     subject: sql`(select ${runId}::text || '/' || ${digest(state)} from ${d} where ${d.id}=${decisionId})`,
   });
 }

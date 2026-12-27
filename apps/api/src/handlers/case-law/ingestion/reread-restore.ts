@@ -32,7 +32,7 @@ import {
   BULK_LOAD_OBSERVATION,
 } from "./pipeline/source-observation";
 import {
-  actor,
+  AUDIT_ACTOR,
   digest,
   type Phase,
   receipt,
@@ -99,7 +99,7 @@ export async function restoreDecision(
       }
       const order = sql`(i.prior_state->>'newObservationOrder')::bigint`;
       const proof = (phase: Phase) =>
-        sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${actor})`;
+        sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
       const [row] = await tx
         .select({
           mirror: d.corpusMirrorStatus,

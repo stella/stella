@@ -28,7 +28,8 @@ const recordersByActor = (): Map<
     }
     const source = readFileSync(path.join(API_SOURCE, file), "utf-8");
     const rawRunRecorders =
-      source.includes("INSERT INTO public.system_audit_runs") &&
+      (source.includes("INSERT INTO public.system_audit_runs") ||
+        source.includes(".insert(systemAuditRuns)")) &&
       source.includes("systemAuditRow(AUDIT_ACTOR,")
         ? [...source.matchAll(RAW_RUN_ACTOR)]
         : [];
