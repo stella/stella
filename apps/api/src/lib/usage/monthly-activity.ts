@@ -3,6 +3,7 @@ import { count, countDistinct, sql } from "drizzle-orm";
 import { USAGE_ACTION_TYPES, usageEvents, workspaces } from "@/api/db/schema";
 import type { UsageActionType } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isOpenFirmMonth,
@@ -11,9 +12,14 @@ import {
 } from "@/api/lib/usage/visible-activity";
 import type { ActivityReader } from "@/api/lib/usage/visible-activity";
 
+// Headline, every purpose and one matter beyond the page.
+const SUMMARY_LIMIT =
+  USAGE_ACTION_TYPES.length + 2 + LIMITS.matterActivityPageSizeMax;
+
 export const monthlyActivityQuery = (
   tx: Transaction,
   reader: ActivityReader,
+  limit = SUMMARY_LIMIT,
 ) => {
   const events = usageEvents;
   const { audience } = reader;
@@ -73,7 +79,7 @@ export const monthlyActivityQuery = (
       actions.name,
       actions.matter,
     )
-    .limit(USAGE_ACTION_TYPES.length + 2 + LIMITS.matterActivityPageSizeMax);
+    .limit(limit);
 };
 
 export const readMonthlyActivity = async (
@@ -84,7 +90,10 @@ export const readMonthlyActivity = async (
   if (isOpenFirmMonth(reader)) {
     return { type: "withheld" } as const;
   }
-  const rows = await monthlyActivityQuery(tx, reader);
+  const rows = await readLeading(
+    (limit) => monthlyActivityQuery(tx, reader, limit),
+    SUMMARY_LIMIT,
+  );
   const total = rows.find((row) => !row.byMatter && row.purpose === null);
   if (
     !total ||

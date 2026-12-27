@@ -22,75 +22,80 @@ type Fixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 const scenario = (audience: "organization" | "self") => {
   const definition =
     audience === "self" ? getOwnActivity : getOrganizationActivity;
-  return {
-    name: `monthly AI activity for ${audience}`,
-    definition,
-    expectedRows: 1,
-    measure: async ({ db, organizationId, userId, size, safeDb }: Fixture) => {
-      const workspaceId = createSafeId<"workspace">();
-      await db.insert(workspaces).values({
-        id: workspaceId,
+  return async ({ db, organizationId, userId, size, safeDb }: Fixture) => {
+    const workspaceId = createSafeId<"workspace">();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      organizationId,
+      name: "Read matter",
+      reference: workspaceId,
+      visibility: "all_members",
+    });
+    const periodStart = new Date("2026-03-01T00:00:00Z");
+    await db.insert(usageEvents).values(
+      Array.from({ length: size }, () => ({
+        workspaceId,
         organizationId,
-        name: "Read matter",
-        reference: workspaceId,
-        visibility: "all_members",
-      });
-      const periodStart = new Date("2026-03-01T00:00:00Z");
-      await db.insert(usageEvents).values(
-        Array.from({ length: size }, () => ({
-          workspaceId,
-          organizationId,
-          userId: audience === "self" ? userId : mintAuthProviderId<"user">(),
-          periodStart,
-          periodEnd: new Date("2026-04-01T00:00:00Z"),
-          createdAt: new Date("2026-03-15T00:00:00Z"),
-          actionType: "chat" as const,
-          modelRole: "chat",
-          serviceTier: "standard" as const,
-          unitsConsumed: 1,
-        })),
-      );
-      const context = createTestHandlerContext<
-        Parameters<typeof definition.handler>[0]
-      >({
-        session: { activeOrganizationId: organizationId },
-        user: { id: userId },
-        memberRole: sessionMemberRole("owner"),
-        safeDb,
-        scopedDb: NO_DB,
-        audit: createAuditRecorder({
-          userId,
-          organizationId,
-          workspaceId: null,
-          request: new Request("https://example.test/usage/activity/self"),
-          server: null,
-        }),
-        getActiveWorkspaceIds: async () => await Promise.resolve([workspaceId]),
-        query: { month: "2026-03" },
-      });
-      return await runWithMeasuredQueryCounter(async (counter) => {
-        const response = await definition.handler(context);
-        if (
-          response instanceof HttpStatusResponse ||
-          response.type !== "activity" ||
-          response.uses !== size ||
-          response.audience !== audience
-        ) {
-          return panic(
-            "Expected one monthly summary covering every seeded action",
-          );
-        }
-        return {
-          statements: counter.count,
-          transactionRoundTrips: counter.transactions,
-          responseBytes: Buffer.byteLength(JSON.stringify(response)),
-          rows: response.matters.length,
-        };
-      });
-    },
+        userId: audience === "self" ? userId : mintAuthProviderId<"user">(),
+        periodStart,
+        periodEnd: new Date("2026-04-01T00:00:00Z"),
+        createdAt: new Date("2026-03-15T00:00:00Z"),
+        actionType: "chat" as const,
+        modelRole: "chat",
+        serviceTier: "standard" as const,
+        unitsConsumed: 1,
+      })),
+    );
+    const context = createTestHandlerContext<
+      Parameters<typeof definition.handler>[0]
+    >({
+      session: { activeOrganizationId: organizationId },
+      user: { id: userId },
+      memberRole: sessionMemberRole("owner"),
+      safeDb,
+      scopedDb: NO_DB,
+      audit: createAuditRecorder({
+        userId,
+        organizationId,
+        workspaceId: null,
+        request: new Request("https://example.test/usage/activity/self"),
+        server: null,
+      }),
+      getActiveWorkspaceIds: async () => await Promise.resolve([workspaceId]),
+      query: { month: "2026-03" },
+    });
+    return await runWithMeasuredQueryCounter(async (counter) => {
+      const response = await definition.handler(context);
+      if (
+        response instanceof HttpStatusResponse ||
+        response.type !== "activity" ||
+        response.uses !== size ||
+        response.audience !== audience
+      ) {
+        return panic(
+          "Expected one monthly summary covering every seeded action",
+        );
+      }
+      return {
+        statements: counter.count,
+        transactionRoundTrips: counter.transactions,
+        responseBytes: Buffer.byteLength(JSON.stringify(response)),
+        rows: response.matters.length,
+      };
+    });
   };
 };
 export const monthlyActivityScenarios = [
-  scenario("organization"),
-  scenario("self"),
+  {
+    name: "monthly AI activity for organization",
+    definition: getOrganizationActivity,
+    expectedRows: 1,
+    measure: scenario("organization"),
+  },
+  {
+    name: "monthly AI activity for self",
+    definition: getOwnActivity,
+    expectedRows: 1,
+    measure: scenario("self"),
+  },
 ];

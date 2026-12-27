@@ -4,6 +4,7 @@ import { getModelRate, MODEL_RATE_UNITS_PER_USD } from "@stll/ai-catalog";
 
 import { usageEvents as events, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import {
   isOpenFirmMonth,
   MIN_CONTRIBUTORS,
@@ -35,7 +36,11 @@ const modelCost = ({ direct, name, estimate, tokens }: ModelSpend) => {
   return { type: "estimated", usd: estimate } as const;
 };
 
-export const monthlyModelQuery = (tx: Transaction, reader: ActivityReader) => {
+export const monthlyModelQuery = (
+  tx: Transaction,
+  reader: ActivityReader,
+  limit = boundedReadLimit(MAX_MODEL_ROWS),
+) => {
   const scope = visibleActivity(reader);
   // A deployment label is chosen by the organization and may identify a person.
   const model = sql<
@@ -88,7 +93,7 @@ export const monthlyModelQuery = (tx: Transaction, reader: ActivityReader) => {
     .from(perMatter)
     .groupBy(perMatter.provider, perMatter.model, perMatter.direct)
     .orderBy(perMatter.provider, perMatter.model, perMatter.direct)
-    .limit(MAX_MODEL_ROWS + 1);
+    .limit(limit);
 };
 
 export const readMonthlyModels = async (
@@ -98,16 +103,20 @@ export const readMonthlyModels = async (
   if (isOpenFirmMonth(reader)) {
     return { type: "withheld" } as const;
   }
-  const rows = await monthlyModelQuery(tx, reader);
+  const result = await readBounded(
+    (limit) => monthlyModelQuery(tx, reader, limit),
+    MAX_MODEL_ROWS,
+  );
+  if (result.type === "overflow") {
+    return reader.audience.type === "organization"
+      ? ({ type: "withheld" } as const)
+      : ({ type: "too_many_models" } as const);
+  }
+  const { rows } = result;
   if (rows.length === 0) {
     return reader.audience.type === "organization"
       ? ({ type: "withheld" } as const)
       : ({ type: "empty" } as const);
-  }
-  if (rows.length > MAX_MODEL_ROWS) {
-    return reader.audience.type === "organization"
-      ? ({ type: "withheld" } as const)
-      : ({ type: "too_many_models" } as const);
   }
   if (
     reader.audience.type === "organization" &&
