@@ -123,7 +123,6 @@
   "apps/web/src/features/chat/chat-runtime.ts#createChatRuntime/steerLocalTurn/send POST /v1/chat/threads/:/turns/:/steer": 1,
   "apps/web/src/features/chat/chat-runtime.ts#requestChatTurnStop/ask POST /v1/chat/threads/:/turns/:/cancel": 1,
   "apps/web/src/features/chat/chat-tool-grants.ts#storeChatToolGrant POST /v1/chat/tool-grants": 1,
-  "apps/web/src/features/chat/components/chat-web-search-toggle.tsx#useSetChatWebSearch PATCH /v1/chat/threads/:": 1,
   "apps/web/src/features/chat/hooks/use-chat-session.ts#uploadDocumentDraft POST /v1/entities/:/upload-generated-document": 1,
   "apps/web/src/features/chat/hooks/use-chat-session.ts#useChatSession POST /v1/chat/threads/:/secrets/:": 1,
   "apps/web/src/features/chat/hooks/use-rename-chat-thread.ts#useRenameChatThread PATCH /v1/chat/threads/:/title": 1,

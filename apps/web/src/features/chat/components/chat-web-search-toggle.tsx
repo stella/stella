@@ -1,5 +1,5 @@
 import type { Query } from "@tanstack/react-query";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -15,6 +15,7 @@ import {
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { restoreChatWebSearchQuerySnapshots } from "./chat-web-search-toggle.logic";
 
@@ -53,7 +54,12 @@ export const useSetChatWebSearch = (
   const filters = {
     predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
   };
-  const { mutate } = useMutation({
+  const { mutate } = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Changes one setting of the thread; onSettled reads the thread again.",
+    },
     meta: {
       showsAhead: [
         {
