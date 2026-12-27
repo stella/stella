@@ -372,10 +372,16 @@ test("coming back to the page shows what the app has by then", async () => {
   const { ui } = await openConsent(
     consentAddress("stella:read stella:matters_write stella:documents_write"),
   );
-  expect(await isOn(ui, canChange)).toBe(true);
-  await flip(ui, canChange);
-  await flip(ui, canChange);
-  expect(await isOn(ui, canChange)).toBe(true);
+  const heldSwitch = await ui.findByRole("switch", { checked: true });
+  const heldName = heldSwitch.getAttribute("aria-label") ?? "";
+  expect(heldName).toContain(canChange);
+  expect(heldName.toLowerCase()).toContain(
+    messages.consent.summaryMattersWrite.toLowerCase(),
+  );
+  await flip(ui, heldName);
+  expect(await isOn(ui, heldName)).toBe(false);
+  await flip(ui, heldName);
+  expect(await isOn(ui, heldName)).toBe(true);
   held = [];
   await act(async () => {
     window.dispatchEvent(new Event("visibilitychange"));
