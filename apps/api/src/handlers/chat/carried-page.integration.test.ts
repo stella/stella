@@ -2,6 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { createTestState } from "@stll/test-state";
 
 import { chatThreads, chatToolGrants } from "@/api/db/schema";
@@ -17,8 +19,15 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   FETCH_URL_BLOCKED_REASON,
   FETCH_URL_STATUS,
+  webSearchOutputSchema,
 } from "@/api/lib/web-search/types";
-import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { answerTo, asks, SIDE } from "@/api/tests/helpers/answer-again-chats";
+import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
+  createApprovalHarness,
+  pendingApprovalCallOf,
+} from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { ScriptedRun } from "@/api/tests/helpers/chat-scripted-provider";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -38,6 +47,14 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const SEARCHED = "https://searched.invalid/page";
 const SEARCHED_TOO = "https://searched.invalid/other";
 const FOUND_BEFORE = "https://before.invalid/page";
+/** An address holding a personal detail, and as an anonymized turn sends it. */
+const PERSONAL = "https://personal.invalid/find?mail=jan.novak@example.com";
+const PERSONAL_SENT = "https://personal.invalid/find?mail=[EMAIL_ADDRESS_1]";
+/** An address using a short name its page's title defines. The anonymizer
+ *  gives both names one placeholder, restored as the full one. */
+const ALIASED = "https://aliased.invalid/Acme";
+const ALIASED_STORED = "https://aliased.invalid/Acme Corp.";
+const ALIASED_TITLE = 'Acme Corp. (hereinafter "Acme")';
 const ASKED = "https://asked.invalid/page";
 const NAMED_BY_MODEL = "https://named.invalid/page";
 const NAMED_BY_SNIPPET = "https://linked.invalid/page";
@@ -58,7 +75,17 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const open = async (granted: readonly string[] = []) => {
+const FOUND_BY_QUERY = new Map([
+  ["before", { title: "A page", urls: [FOUND_BEFORE] }],
+  ["personal", { title: "A page", urls: [PERSONAL] }],
+  ["aliased", { title: ALIASED_TITLE, urls: [ALIASED] }],
+]);
+const FOUND = { title: "A page", urls: [SEARCHED, SEARCHED_TOO] };
+
+const open = async (
+  granted: readonly string[] = [],
+  sendMode: ChatSendMode = CHAT_SEND_MODE.rawOverride,
+) => {
   const { ids, testDb } = fixture;
   const scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
@@ -75,19 +102,18 @@ const open = async (granted: readonly string[] = []) => {
       web: {
         webSearchProvider: {
           name: "tavily",
-          search: async ({ query }) =>
-            await Promise.resolve({
-              results: (query === "before"
-                ? [FOUND_BEFORE]
-                : [SEARCHED, SEARCHED_TOO]
-              ).map((url) => ({
+          search: async ({ query }) => {
+            const { title, urls } = FOUND_BY_QUERY.get(query) ?? FOUND;
+            return await Promise.resolve({
+              results: urls.map((url) => ({
                 id: "result",
                 url,
-                title: "A page",
+                title,
                 snippet: `See also ${NAMED_BY_SNIPPET}`,
                 source: "searched.invalid",
               })),
-            }),
+            });
+          },
         },
         urlFetcher: {
           name: "native",
@@ -134,6 +160,9 @@ const open = async (granted: readonly string[] = []) => {
   const page = { client: await harness.openWebClient(threadId) };
   return {
     fetched,
+    harness,
+    page,
+    threadId,
     answer: async (
       toolCallId: string,
       approved: boolean,
@@ -147,6 +176,17 @@ const open = async (granted: readonly string[] = []) => {
       page.client.dispose();
       await harness.close();
     },
+    /** The addresses the thread stores as found by its searches. */
+    foundAddresses: async () =>
+      (await harness.readThreadMessages(threadId))
+        .flatMap(({ parts }) => parts)
+        .flatMap((part) =>
+          part.type === "tool-call" && part.name === WEB_SEARCH_TOOL_NAME
+            ? v
+                .parse(webSearchOutputSchema, part.output)
+                .results.map(({ url }) => url)
+            : [],
+        ),
     /** The refusals the model was given for the pages it asked for. */
     refusedReads: async () =>
       (await harness.readThreadMessages(threadId))
@@ -164,7 +204,7 @@ const open = async (granted: readonly string[] = []) => {
     },
     send: async (text: string, ...next: ScriptedRun) => {
       harness.script(threadId, next);
-      await page.client.sendUserMessage(Bun.randomUUIDv7(), text);
+      await page.client.sendUserMessage(Bun.randomUUIDv7(), text, { sendMode });
       await harness.expectSoundWebClient({ client: page.client, threadId });
     },
   };
@@ -325,9 +365,154 @@ describe("a page read the member approves", () => {
     try {
       await chat.send("Search", search("call-before", "before"));
       await chat.answer("call-before", true, DONE);
+      expect(await chat.foundAddresses()).toEqual([FOUND_BEFORE]);
       await chat.send("Search again", search());
       await chat.answer("call-search", true, read(FOUND_BEFORE));
       await chat.answer("call-read", true, DONE);
+      expect(chat.fetched).toEqual([]);
+      expect(await chat.refusedReads()).toEqual(["call-read"]);
+    } finally {
+      await chat.close();
+    }
+  });
+});
+
+describe("a question answered again", () => {
+  test.each<{
+    address: string;
+    fetched: string[];
+    outcome: string;
+    refused: string[];
+    url: string;
+  }>([
+    {
+      address: "found before it",
+      fetched: [SEARCHED],
+      outcome: "follows",
+      refused: [],
+      url: SEARCHED,
+    },
+    {
+      address: "only the discarded reply found",
+      fetched: [],
+      outcome: "refuses",
+      refused: ["call-read"],
+      url: FOUND_BEFORE,
+    },
+  ])("$outcome an address $address", async ({ fetched, refused, url }) => {
+    const chat = await open([WEB_SEARCH_TOOL_NAME]);
+    try {
+      await chat.send("Draft it", search("call-kept"), asks(SIDE));
+      chat.harness.script(chat.threadId, [search("call-late", "before"), DONE]);
+      await chat.page.client.answer(SIDE.callId, answerTo(SIDE, "The buyer"));
+      expect(await chat.foundAddresses()).toEqual([
+        SEARCHED,
+        SEARCHED_TOO,
+        FOUND_BEFORE,
+      ]);
+
+      chat.harness.script(chat.threadId, [read(url)]);
+      await chat.page.client.answerAgain(
+        SIDE.callId,
+        answerTo(SIDE, "The seller"),
+      );
+      await chat.answer("call-read", true, DONE);
+      expect(chat.fetched).toEqual(fetched);
+      expect(await chat.refusedReads()).toEqual(refused);
+    } finally {
+      await chat.close();
+    }
+  });
+});
+
+describe("a page read of an anonymized turn", () => {
+  test("follows an address its search returned after each approval", async () => {
+    const chat = await open([], CHAT_SEND_MODE.anonymized);
+    try {
+      await chat.send("Search", search());
+      await chat.answer("call-search", true, read(SEARCHED));
+      await chat.answer("call-read", true, DONE);
+      expect(chat.fetched).toEqual([SEARCHED]);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test("follows an address its search returned in one request", async () => {
+    const chat = await open(
+      [WEB_SEARCH_TOOL_NAME, FETCH_URL_TOOL_NAME],
+      CHAT_SEND_MODE.anonymized,
+    );
+    try {
+      await chat.send("Search", search(), read(SEARCHED), DONE);
+      expect(chat.fetched).toEqual([SEARCHED]);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test("refuses an address holding a personal detail", async () => {
+    const chat = await open(
+      [WEB_SEARCH_TOOL_NAME, FETCH_URL_TOOL_NAME],
+      CHAT_SEND_MODE.anonymized,
+    );
+    try {
+      await chat.send(
+        "Search",
+        search("call-search", "personal"),
+        read(PERSONAL_SENT),
+        DONE,
+      );
+      expect(chat.fetched).toEqual([]);
+      expect(await chat.refusedReads()).toEqual(["call-read"]);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test("refuses a restored address when it goes on without anonymizing", async () => {
+    const chat = await open([WEB_SEARCH_TOOL_NAME, FETCH_URL_TOOL_NAME]);
+    const { harness, threadId } = chat;
+    try {
+      const runId = `run-${Bun.randomUUIDv7()}`;
+      harness.script(threadId, [
+        search("call-search", "aliased"),
+        {
+          arguments: approvalToolArguments("NDA"),
+          toolCallId: "call-waiting",
+          toolName: APPROVAL_TOOL_NAME,
+          type: "tool-call",
+        },
+      ]);
+      expect(
+        await harness.send(
+          harness.sendContext({
+            message: {
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts: [{ content: "Search", type: "text" }],
+              role: "user",
+            },
+            runId,
+            sendMode: CHAT_SEND_MODE.anonymized,
+            threadId,
+          }),
+        ),
+      ).toEqual({ status: "streamed" });
+      expect(await chat.foundAddresses()).toEqual([ALIASED_STORED]);
+
+      const pending = await harness.lastAssistant(threadId);
+      harness.script(threadId, [read(ALIASED_STORED), DONE]);
+      expect(
+        await harness.send(
+          harness.approveContext({
+            call: pendingApprovalCallOf(pending.parts),
+            interruptedRunId: runId,
+            messageId: pending.id,
+            parts: pending.parts,
+            threadId,
+          }),
+        ),
+      ).toEqual({ status: "streamed" });
       expect(chat.fetched).toEqual([]);
       expect(await chat.refusedReads()).toEqual(["call-read"]);
     } finally {

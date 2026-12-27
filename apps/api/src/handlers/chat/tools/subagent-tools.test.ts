@@ -109,6 +109,10 @@ describe("projectToolMapForSubagent", () => {
         writingTool("web_search", sideEffects),
         CHAT_TOOL_POLICY_KIND.external,
       ),
+      fetch_url: withPolicy(
+        writingTool("fetch_url", sideEffects),
+        CHAT_TOOL_POLICY_KIND.external,
+      ),
     };
 
     const buffer = createSubagentProposalBuffer();
@@ -120,6 +124,7 @@ describe("projectToolMapForSubagent", () => {
     // Every tool survives the projection (reads live, writes as wrappers).
     expect(Object.keys(projected).toSorted()).toEqual([
       "delete_matter",
+      "fetch_url",
       "lookup_company_registry",
       "read_document",
       "save_matter",
@@ -145,6 +150,7 @@ describe("projectToolMapForSubagent", () => {
         .toSorted(),
     ).toEqual([
       "delete_matter",
+      "fetch_url",
       "lookup_company_registry",
       "save_matter",
       "web_search",
