@@ -654,24 +654,30 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     }
   >;
 
-  // The steps that lock the edit alone, and the one that has no edit to lock.
   const ONLY_THE_EDIT = [
     "a release",
     "an approved takeover",
     "a denied takeover",
     "a takeover request",
   ];
-  const ONLY_THE_MATTER = ["an opening"];
+  /** The steps that do not lock it before they ask for access. */
+  const NOT_WAITING_FOR = {
+    matter: ONLY_THE_EDIT,
+    edit: ["an opening"],
+    document: [
+      ...ONLY_THE_EDIT,
+      "a new save",
+      "a save sent again",
+      "an opening",
+      "a reopening",
+      "a forced takeover",
+    ],
+  };
 
   test.each(
     Object.entries(EDIT_STEPS).flatMap(([step, sent]) =>
-      (["matter", "edit"] as const)
-        .filter(
-          (lock) =>
-            !(lock === "matter" ? ONLY_THE_EDIT : ONLY_THE_MATTER).includes(
-              step,
-            ),
-        )
+      (["matter", "edit", "document"] as const)
+        .filter((lock) => !NOT_WAITING_FOR[lock].includes(step))
         .map((lock) => ({ step, lock, ...sent })),
     ),
   )(
@@ -711,6 +717,12 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             .from(workspaces)
             .where(eq(workspaces.id, fixture.f.workspaceId))
             .for("update");
+        } else if (lock === "document") {
+          await holder
+            .select({ id: entities.id })
+            .from(entities)
+            .where(eq(entities.id, fixture.document.entityId))
+            .for("update");
         } else {
           await holder
             .select({ id: desktopEditSessions.id })
@@ -740,6 +752,34 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       expect(await fixture.read()).toEqual(before);
     },
   );
+
+  test("an approval leaves the edit with its holder once the asker has no access", async () => {
+    const opened = await fixture.open({
+      as: fixture.f.userId,
+      onExpiry: "expire",
+    });
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    const { session: held } = await fixture.read();
+    await fixture.requestTakeover(fixture.colleagueId);
+    expect((await fixture.read()).session.takeoverRequestedBy).toBe(
+      fixture.colleagueId,
+    );
+    await rootDb.delete(member).where(eq(member.userId, fixture.colleagueId));
+
+    const NOTHING_PENDING = {
+      code: 404,
+      response: { message: "No pending takeover request." },
+    };
+    expect(
+      await fixture.answerTakeover(opened, rotatedSessionToken, true),
+    ).toMatchObject(NOTHING_PENDING);
+    // The same edit as before the request: its holder, token and draft.
+    expect((await fixture.read()).session).toEqual(held);
+    expect(
+      await fixture.answerTakeover(opened, rotatedSessionToken, true),
+    ).toMatchObject(NOTHING_PENDING);
+    await fixture.save(opened, second, rotatedSessionToken);
+  });
 
   test.each([
     ["within a day", "answered"],

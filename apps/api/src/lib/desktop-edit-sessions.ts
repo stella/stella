@@ -565,6 +565,11 @@ export const readFinishedDesktopEditSession = async ({
   return nothingUnpublished ? { outcome: "no_changes" } : null;
 };
 
+/**
+ * Whether the edit's holder may still write in its matter. A step asks once it
+ * holds the locks it takes; access that ends between this answer and the
+ * commit counts as ended just after the step.
+ */
 export const canSessionCreatorStillEdit = async (
   tx: Pick<Transaction, "select">,
   sessionId: SafeId<"desktopEditSession">,
@@ -609,7 +614,7 @@ type CanMemberStillEditOptions = {
 
 /**
  * {@link canSessionCreatorStillEdit} for a signed-in member who does not hold
- * the edit yet: one who opens it, or asks to take it over.
+ * the edit yet: one who opens it, asks to take it over, or is to be given it.
  */
 export const canMemberStillEdit = async (
   tx: Pick<Transaction, "select">,

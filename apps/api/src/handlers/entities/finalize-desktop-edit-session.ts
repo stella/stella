@@ -485,7 +485,21 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         },
       } as const;
     }
-    // Access may have ended while this step waited for the lock.
+    const lockedEntities = await tx
+      .select({
+        currentVersionId: entities.currentVersionId,
+        docSequence: entities.docSequence,
+        id: entities.id,
+      })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.id, editSession.entityId),
+          eq(entities.workspaceId, authorizedSession.value.workspaceId),
+        ),
+      )
+      .for("update");
+    // Access may have ended while this step waited for the locks above.
     if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
       return { error: PERMISSION_REVOKED } as const;
     }
@@ -518,7 +532,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       } as const;
     }
 
-    return { editSession, rooms };
+    return { editSession, entity: lockedEntities.at(0), rooms };
   };
 
   type LockedEditSession = Extract<
@@ -647,7 +661,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       if (locked.error !== undefined) {
         return { error: locked.error } as const;
       }
-      const { editSession, rooms } = locked;
+      const { editSession, entity, rooms } = locked;
       if (
         editSession.checkpointSha256Hex === null ||
         editSession.checkpointSizeBytes === null ||
@@ -663,23 +677,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           outcome: "no_changes",
         } as const;
       }
-
-      const lockedEntities = await tx
-        .select({
-          currentVersionId: entities.currentVersionId,
-          docSequence: entities.docSequence,
-          id: entities.id,
-        })
-        .from(entities)
-        .where(
-          and(
-            eq(entities.id, editSession.entityId),
-            eq(entities.workspaceId, authorizedSession.value.workspaceId),
-          ),
-        )
-        .for("update");
-
-      const entity = lockedEntities.at(0);
 
       if (!entity) {
         return {
