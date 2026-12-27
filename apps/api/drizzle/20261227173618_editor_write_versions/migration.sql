@@ -54,5 +54,8 @@ FOR EACH ROW EXECUTE FUNCTION public.advance_editor_revision();--> statement-bre
 CREATE TRIGGER advance_editor_version BEFORE UPDATE ON public.saved_searches
 FOR EACH ROW EXECUTE FUNCTION public.advance_editor_revision();--> statement-breakpoint
 
-CREATE TRIGGER advance_editor_version BEFORE UPDATE ON public.skill_builds
+-- Linking the first saved skill (skill_id and check_basis) preserves the checked draft.
+CREATE TRIGGER advance_editor_version BEFORE UPDATE OF
+  mode, country, language, book_use, sources, folders, checks, checked_at, updated_at
+ON public.skill_builds
 FOR EACH ROW EXECUTE FUNCTION public.advance_editor_revision();
