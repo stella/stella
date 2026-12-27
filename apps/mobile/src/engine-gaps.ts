@@ -33,9 +33,8 @@ const keepsNames = Array.from(
 );
 if (keepsNames.includes(false)) {
   // What every built-in iterator inherits: `for of` and the iterator helpers.
-  const iteratorPrototype: object = Object.getPrototypeOf(
-    Object.getPrototypeOf([][Symbol.iterator]()),
-  );
+  const prototypeOf: (value: object) => object = Object.getPrototypeOf;
+  const iteratorPrototype = prototypeOf(prototypeOf([][Symbol.iterator]()));
   Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
     configurable: true,
     value(this: RegExp, input: unknown): unknown {
