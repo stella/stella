@@ -88,7 +88,7 @@ const htmlOf = ({ marks, calls }: Generated): string => {
   const notes = marks
     .map(
       (mark, index) =>
-        `<div class="footnote" id="n${index + 1}" label="${mark}"><p>Note ${index}.</p></div>`,
+        `<div class="footnote" id="n${index + 1}" label="${mark ?? panic("HTML notes require a generated label")}"><p>Note ${index}.</p></div>`,
     )
     .join("");
   return `<div class="opinion"><p>Held${body}</p>${notes}</div>`;
