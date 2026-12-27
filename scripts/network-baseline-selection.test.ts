@@ -481,7 +481,7 @@ test("page requests do not grow with the recorded history", async () => {
   const oldest = recordedRuns.at(-1) ?? expect.unreachable("recorded runs");
   // Each replay owns its directory. Run the three history sizes together
   // while keeping the selector and its read-everything control separate.
-  const pagesRead = (selectorSource?: string) =>
+  const pagesRead = async (selectorSource?: string) =>
     Promise.all(
       [0, 1, 12].map(async (olderPages) => {
         const older = Array.from(
