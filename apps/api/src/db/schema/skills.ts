@@ -712,9 +712,7 @@ const skillLawMemberSettingsOwner = sql`current_user = (SELECT pg_catalog.pg_get
 export const agentSkillLawMemberSettings = p.pgTable(
   "agent_skill_law_member_settings",
   {
-    organizationId: safeOrganizationId("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: safeOrganizationId("organization_id").notNull(),
     userId: p
       .text("user_id")
       .notNull()
@@ -738,6 +736,13 @@ export const agentSkillLawMemberSettings = p.pgTable(
   },
   (t) => [
     p.primaryKey({ columns: [t.organizationId, t.userId] }),
+    p
+      .foreignKey({
+        name: "agent_skill_law_member_settings_organization_fk",
+        columns: [t.organizationId],
+        foreignColumns: [organization.id],
+      })
+      .onDelete("cascade"),
     // The agreement ends with the membership, whichever way that ends.
     p
       .foreignKey({

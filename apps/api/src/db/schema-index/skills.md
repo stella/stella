@@ -176,12 +176,12 @@ Whether a member's computer may write an organization's law suggestions.
 
 ```text
 agent_skill_law_member_settings.organization_id  safeOrganizationId  fk,not null       skills.ts:715
-agent_skill_law_member_settings.user_id          text                fk,not null       skills.ts:718
-agent_skill_law_member_settings.answer           text                not null          skills.ts:722
-agent_skill_law_member_settings.answered_at      timestamptz         not null          skills.ts:725
-agent_skill_law_member_settings.paused_until     timestamptz         null              skills.ts:727  Their computer takes none before then; set when the member stops one.
-agent_skill_law_member_settings.last_run_at      timestamptz         null              skills.ts:729  When their computer last began one, for taking turns.
-agent_skill_law_member_settings.running_run_id   uuid                null              skills.ts:734  The run writing one now.
-agent_skill_law_member_settings.running_until    timestamptz         null              skills.ts:736  After this the run is over, whatever became of the process that ran it.
-agent_skill_law_member_settings.updated_at       timestamptz         default,not null  skills.ts:737
+agent_skill_law_member_settings.user_id          text                fk,not null       skills.ts:716
+agent_skill_law_member_settings.answer           text                not null          skills.ts:720
+agent_skill_law_member_settings.answered_at      timestamptz         not null          skills.ts:723
+agent_skill_law_member_settings.paused_until     timestamptz         null              skills.ts:725  Their computer takes none before then; set when the member stops one.
+agent_skill_law_member_settings.last_run_at      timestamptz         null              skills.ts:727  When their computer last began one, for taking turns.
+agent_skill_law_member_settings.running_run_id   uuid                null              skills.ts:732  The run writing one now.
+agent_skill_law_member_settings.running_until    timestamptz         null              skills.ts:734  After this the run is over, whatever became of the process that ran it.
+agent_skill_law_member_settings.updated_at       timestamptz         default,not null  skills.ts:735
 ```

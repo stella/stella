@@ -1113,7 +1113,6 @@ const driveLawSuggestion = async (deps: ProofCompletionDeps) => {
         catch: (error: unknown) => error,
       }),
     completionDeps: deps,
-    generateObject: deps(safeDb).generateObject,
   };
   const input = {
     organizationId,

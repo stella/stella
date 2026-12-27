@@ -13,6 +13,7 @@ import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { ComputerGap } from "@/api/lib/ai-execution/action-place";
 import {
+  type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerObjectDeps,
   generateCustomerObject,
@@ -165,8 +166,10 @@ export type LawRevisionServices = {
   databases: (member: MemberIds) => { scopedDb: ScopedDb; safeDb: SafeDb };
   loadSettings: typeof loadOrgAISettings;
   createAdmitter: typeof createModelActionAdmitter;
-  completionDeps: typeof customerCompletionDeps;
-  generateObject: CustomerObjectDeps["generateObject"];
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<Pick<CustomerObjectDeps, "generateObject">>;
 };
 
 const RUNNING_SERVICES: LawRevisionServices = {
@@ -177,7 +180,6 @@ const RUNNING_SERVICES: LawRevisionServices = {
   loadSettings: async (tx, member) => await loadOrgAISettings(tx, member),
   createAdmitter: (options) => createModelActionAdmitter(options),
   completionDeps: (safeDb) => customerCompletionDeps(safeDb),
-  generateObject: async (cloud) => await generateTanStackObjectForTask(cloud),
 };
 
 /**
@@ -276,6 +278,8 @@ const generateRevision = async (
                 signal === undefined ? lease : AbortSignal.any([signal, lease]),
             },
             {
+              generateObject: async (cloud) =>
+                await generateTanStackObjectForTask(cloud),
               ...services.completionDeps(safeDb),
               ...(onComputer
                 ? {
@@ -286,7 +290,6 @@ const generateRevision = async (
                     runTaken: place.runTaken,
                   }
                 : {}),
-              generateObject: services.generateObject,
             },
           );
           ran.execution = answered.execution;

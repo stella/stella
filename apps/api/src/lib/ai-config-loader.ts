@@ -385,7 +385,7 @@ export const loadOrgSettingsForAuth = async (
     row?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY;
   const desktopAIActions = desktopAIActionPolicyOf(row);
   const lawSuggestions =
-    row === undefined || row.lawSuggestionsEnabledAt === null ? "off" : "on";
+    (row?.lawSuggestionsEnabledAt ?? null) === null ? "off" : "on";
   if (!(await memberMayUseAI(db, organizationId, userId))) {
     return {
       orgAIConfig,

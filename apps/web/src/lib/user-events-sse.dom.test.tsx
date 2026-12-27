@@ -276,9 +276,9 @@ test("a change of the member's law suggestions reads their answer only", async (
 
   // Nothing on the page asks for it.
   await waitFor(() =>
-    expect(
-      view.queryClient.getQueryData<unknown>(view.lawSuggestionComputer),
-    ).toEqual({ running: "running" }),
+    expect(view.queryClient.getQueryData(view.lawSuggestionComputer)).toEqual({
+      running: "running",
+    }),
   );
   expect(reads()).toBe(1);
   expect(view.isStale(view.notifications)).toBe(false);

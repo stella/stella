@@ -4,7 +4,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- Whether a member's computer may write an organization's law suggestions. No
 -- row: the member was never asked.
 CREATE TABLE "agent_skill_law_member_settings" (
-  "organization_id" varchar(128) NOT NULL REFERENCES "organization"("id") ON DELETE CASCADE,
+  "organization_id" varchar(128) NOT NULL,
   "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
   "answer" text NOT NULL,
   "answered_at" timestamptz NOT NULL,
@@ -14,6 +14,7 @@ CREATE TABLE "agent_skill_law_member_settings" (
   "running_until" timestamptz,
   "updated_at" timestamptz DEFAULT now() NOT NULL,
   PRIMARY KEY ("organization_id", "user_id"),
+  CONSTRAINT "agent_skill_law_member_settings_organization_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
   CONSTRAINT "agent_skill_law_member_settings_member_fk" FOREIGN KEY ("organization_id", "user_id") REFERENCES "member"("organization_id", "user_id") ON DELETE CASCADE,
   CONSTRAINT "agent_skill_law_member_settings_answer_check" CHECK ("answer" IN ('agreed', 'declined')),
   CONSTRAINT "agent_skill_law_member_settings_running_check" CHECK (("running_run_id" IS NULL) = ("running_until" IS NULL) AND ("running_run_id" IS NULL OR "answer" = 'agreed'))
