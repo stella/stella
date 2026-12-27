@@ -10,6 +10,7 @@ import type { Dictated } from "@/state/dictation";
 import type { ModelClass } from "@/state/dictation-fallback";
 import {
   keptFor,
+  lacksPiece,
   recordingsToTranscribe,
   RECOVERED_OFFER_MS,
   refusalOf,
@@ -41,7 +42,10 @@ export type KeptFiles = {
 /** What one retry of a waiting dictation came to. */
 export type RetryOutcome =
   /** Every piece has its text, joined and tidied as the person chose. */
-  | { readonly type: "transcribed"; readonly dictated: Dictated }
+  | {
+      readonly type: "transcribed";
+      readonly dictated: Omit<Dictated, "partly">;
+    }
   /** Every piece has its text, and none has words. */
   | { readonly type: "silent" }
   /** Some recordings are still without text: `pieces` keeps those that have one. */
@@ -83,7 +87,8 @@ export type KeptView = {
 /** A finished dictation's pieces, as `keep` takes them. */
 export type FinishedPiece =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "audio"; readonly uri: string };
+  | { readonly type: "audio"; readonly uri: string }
+  | { readonly type: "lost" };
 
 /** What a kept dictation is transcribed with, as when it was recorded. */
 export type KeptSetup = {
@@ -119,12 +124,19 @@ type Entry = {
   inFlight: Promise<void> | null;
 };
 
+/** An open field. */
+type KeptOwner = {
+  /** Takes a dictation's text; false while the field takes none. */
+  readonly deliver: (dictated: Dictated) => boolean;
+  /** A dictation came to no text, and something said is missing from it. */
+  readonly onNothingLeft: () => void;
+};
+
 /** What the store's helpers share. */
 type Store = {
   readonly deps: KeptDictationsDeps;
   readonly entries: Map<string, Entry>;
-  /** Open fields, each with where its texts go; false while it takes none. */
-  readonly owners: Map<string, (dictated: Dictated) => boolean>;
+  readonly owners: Map<string, KeptOwner>;
   /** The field each kept dictation was dictated into. */
   readonly ownerOf: Map<string, string>;
   readonly publish: () => void;
@@ -177,8 +189,8 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
      * it takes none (`deliver` says false, as while its draft is sent), the
      * text is offered for pasting instead.
      */
-    own: (owner: string, deliver: (dictated: Dictated) => boolean) => {
-      store.owners.set(owner, deliver);
+    own: (owner: string, field: KeptOwner) => {
+      store.owners.set(owner, field);
       store.publish();
       return () => {
         store.owners.delete(owner);
@@ -207,7 +219,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       setup: KeptSetup;
       dictated: Dictated;
     }) => {
-      if (store.owners.get(owner)?.(dictated) !== true) {
+      if (store.owners.get(owner)?.deliver(dictated) !== true) {
         offerText(store, setup, dictated);
       }
     },
@@ -251,7 +263,8 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       }
       drop(store, id);
       store.publish();
-      return { text: kept.state.text, names: kept.state.names };
+      const { text, names, partly } = kept.state;
+      return { text, names, partly };
     },
 
     stop: () => {
@@ -338,7 +351,7 @@ const keepFinished = (
       refused,
       refusedFor,
       pieces: pieces.map((piece, index) => {
-        if (piece.type === "text") {
+        if (piece.type !== "audio") {
           return piece;
         }
         const file = `${index}.m4a`;
@@ -366,7 +379,7 @@ const keepFinished = (
 const offerText = (
   store: Store,
   setup: KeptSetup,
-  { text, names }: Dictated,
+  { text, names, partly }: Dictated,
 ) => {
   const { deps } = store;
   if (store.stopped) {
@@ -379,7 +392,7 @@ const offerText = (
     userId: deps.account.userId,
     ...setup,
     keptAt: recoveredAt,
-    state: { type: "recovered", text, names, recoveredAt },
+    state: { type: "recovered", text, names, partly, recoveredAt },
   };
   if (deps.files.keep(kept, [])) {
     const entry = newEntry(kept, 0);
@@ -420,12 +433,16 @@ const offer = (store: Store, entry: Entry) => {
   );
 };
 
+/** The field a kept dictation was dictated into, while it is open. */
+const openOwner = (store: Store, id: string): KeptOwner | undefined => {
+  const owner = store.ownerOf.get(id);
+  return owner === undefined ? undefined : store.owners.get(owner);
+};
+
 /** A transcribed text goes to its open field, else it is offered. */
 const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   const previous = entry.kept;
-  const owner = store.ownerOf.get(previous.id);
-  const deliver = owner === undefined ? undefined : store.owners.get(owner);
-  if (deliver?.(dictated) === true) {
+  if (openOwner(store, previous.id)?.deliver(dictated) === true) {
     drop(store, previous.id);
     return;
   }
@@ -446,6 +463,7 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
       type: "recovered",
       text: dictated.text,
       names: dictated.names,
+      partly: dictated.partly,
       recoveredAt: store.deps.now(),
     },
   };
@@ -502,6 +520,7 @@ const runRetry = async (store: Store, entry: Entry) => {
     }
   };
   const outcome = await retry();
+  const partly = lacksPiece(kept.state.pieces);
   // Discarded, or the account signed out, while it was transcribed.
   if (store.stopped || store.entries.get(kept.id) !== entry) {
     store.publish();
@@ -509,9 +528,12 @@ const runRetry = async (store: Store, entry: Entry) => {
   }
   switch (outcome.type) {
     case "transcribed":
-      settle(store, entry, outcome.dictated);
+      settle(store, entry, { ...outcome.dictated, partly });
       break;
     case "silent":
+      if (partly) {
+        openOwner(store, kept.id)?.onNothingLeft();
+      }
       drop(store, kept.id);
       break;
     case "failed": {

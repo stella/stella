@@ -31,6 +31,7 @@ import {
   transcribePiece,
 } from "@/components/dictation-transcription";
 import { useKeptDictations } from "@/components/kept-dictations";
+import { monotonicMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -71,6 +72,13 @@ import {
   readDictationChoice,
 } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
+import {
+  createPieceClock,
+  recordingLeaves,
+  recordNext,
+  systemStop,
+} from "@/state/dictation-recording";
+import type { PieceClock, StopMeaning } from "@/state/dictation-recording";
 import type {
   FinishedPiece,
   KeptDictations,
@@ -118,20 +126,11 @@ const RECORDING_MODE = {
   allowsBackgroundRecording: true,
 } as const;
 
-/**
- * A dictation the system ends (a call, Siri, the microphone unplugged) is
- * transcribed once this much was heard; anything shorter was no dictation.
- */
-const SYSTEM_STOP_KEEPS_MS = 300;
-
 /** Gives the microphone back, so other apps' audio resumes. */
 const releaseMicrophone = async () => {
   releaseDictationRoute();
   await setAudioModeAsync({ allowsRecording: false });
 };
-
-/** What the next stop of the recorder means. */
-type StopMeaning = "cut" | "finish" | "cancel";
 
 /** What every piece of one dictation is transcribed with. */
 type DictationSetup = {
@@ -158,6 +157,8 @@ type Run = {
   readonly pieces: Promise<PieceOutcome>[];
   /** How long the current piece has run, as last reported. */
   pieceMs: number;
+  /** Says how long the current piece ran, whatever was reported. */
+  readonly clock: PieceClock;
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
   signal: SignalWatch;
@@ -172,7 +173,7 @@ type PieceOutcome =
       readonly uri: string;
       readonly error: PieceFailure;
     }
-  /** The system's audio restarted and took the recording with it. */
+  /** Something may have been said that no recording holds. */
   | { readonly type: "lost" };
 
 /**
@@ -248,6 +249,9 @@ export const useDictation = (
     kept,
     field,
     onText,
+    onPartly: () => {
+      setNotice("failed");
+    },
     disabled,
   });
 
@@ -286,17 +290,16 @@ export const useDictation = (
     const how = meaning.current;
     meaning.current = "cut";
     const current = run.current;
-    filePiece({ current, status, how });
+    const { goesOn } = filePiece({ current, status, how });
     if (current === null) {
       return;
     }
     const finishedMs = current.doneMs;
     setDoneMs(finishedMs);
-    const ended =
-      how !== "cut" || status.hasError || finishedMs >= DICTATION_TOTAL_MAX_MS;
-    const next = ended
-      ? conclude(current, how === "cancel" ? "cancel" : "finish")
-      : continueRecording({ recorder, current, meaning, run, live, conclude });
+    const next =
+      goesOn && finishedMs < DICTATION_TOTAL_MAX_MS
+        ? continueRecording({ recorder, current, meaning, run, live, conclude })
+        : conclude(current, how === "cancel" ? "cancel" : "finish");
     next
       .catch(() => {
         setNotice("failed");
@@ -320,6 +323,7 @@ export const useDictation = (
       return;
     }
     stopping.current = true;
+    run.current?.clock.stop();
     await recorder.stop();
   };
 
@@ -332,10 +336,8 @@ export const useDictation = (
     if (current === null || meaning.current !== "cut") {
       return;
     }
-    // The recorder's own count, as the last reading may be 250 ms old.
-    const pieceMs = live.current ? recorder.getStatus().durationMillis : 0;
-    const heardMs = current.doneMs + Math.max(current.pieceMs, pieceMs);
-    stop(heardMs >= SYSTEM_STOP_KEEPS_MS ? "finish" : "cancel").catch(fail);
+    const { clock, doneMs: finishedMs } = current;
+    stop(systemStop({ doneMs: finishedMs, ranMs: clock.ranMs() })).catch(fail);
   });
 
   useCutAtPauses(reading, (latest) => {
@@ -371,7 +373,7 @@ export const useDictation = (
     meaning.current = "cut";
     setDoneMs(0);
     setNoSignal(false);
-    run.current = newRun({
+    const current = newRun({
       // Read while the person speaks, so the first piece waits for nothing.
       setup: readSetup(source, preferences, async () =>
         matterId === undefined ? [] : await matterTerms(source, matterId),
@@ -380,6 +382,8 @@ export const useDictation = (
       matterId,
       locale,
     });
+    run.current = current;
+    current.clock.begin();
     recorder.record({ forDuration: DICTATION_MAX_SECONDS });
     live.current = true;
     tapForDictation();
@@ -399,18 +403,7 @@ export const useDictation = (
   return {
     phase,
     notice,
-    // Between pieces the recorder still reports one `doneMs` counts.
-    elapsedMs:
-      phase === "recording"
-        ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
-        : 0,
-    /** How loud the microphone hears the person, 0 to 1, while recording. */
-    level:
-      phase === "recording" && reading.isRecording
-        ? meterShare(reading.metering)
-        : 0,
-    /** The microphone gives no signal at all: muted, taken, or broken. */
-    noSignal: phase === "recording" && noSignal,
+    ...readoutOf({ phase, reading, doneMs, noSignal }),
     start: press.start,
     finish: press.finish,
     cancel: press.cancel,
@@ -422,6 +415,31 @@ export const useDictation = (
       setNotice(undefined);
     },
     ...keptControls,
+  };
+};
+
+/** What the composer shows while a dictation records. */
+const readoutOf = ({
+  phase,
+  reading,
+  doneMs,
+  noSignal,
+}: {
+  phase: DictationPhase;
+  reading: RecorderState;
+  doneMs: number;
+  noSignal: boolean;
+}) => {
+  const recording = phase === "recording";
+  return {
+    // Between pieces the recorder still reports one `doneMs` counts.
+    elapsedMs: recording
+      ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
+      : 0,
+    /** How loud the microphone hears the person, 0 to 1, while recording. */
+    level: recording && reading.isRecording ? meterShare(reading.metering) : 0,
+    /** The microphone gives no signal at all: muted, taken, or broken. */
+    noSignal: recording && noSignal,
   };
 };
 
@@ -443,6 +461,7 @@ const newRun = ({
   doneMs: 0,
   pieces: [],
   pieceMs: 0,
+  clock: createPieceClock(monotonicMilliseconds),
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
 });
@@ -486,9 +505,6 @@ const settleGathered = ({
 }) => {
   switch (gathered.type) {
     case "text":
-      if (gathered.partly) {
-        setNotice("failed");
-      }
       if (kept === null) {
         deliver(gathered.dictated);
       } else {
@@ -544,27 +560,41 @@ const useKeptControls = ({
   kept,
   field,
   onText,
+  onPartly,
   disabled,
 }: {
   kept: KeptDictations | null;
   field: DictationField;
   onText: (dictated: Dictated) => void;
+  /** Something said is missing from the text, or from a dictation without one. */
+  onPartly: () => void;
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
   // The latest `onText` and whether the field takes text, for a dictation
   // that ends after a render changed them.
-  const deliver = useLatest(onText);
+  const deliver = useLatest((dictated: Dictated) => {
+    onText(dictated);
+    if (dictated.partly) {
+      onPartly();
+    }
+  });
+  const nothingLeft = useLatest(onPartly);
   const taking = useLatest(!disabled);
   useExternalSyncEffect(
     () =>
-      kept?.own(owner, (dictated) => {
-        if (taking.current) {
-          deliver.current(dictated);
-        }
-        return taking.current;
+      kept?.own(owner, {
+        deliver: (dictated) => {
+          if (taking.current) {
+            deliver.current(dictated);
+          }
+          return taking.current;
+        },
+        onNothingLeft: () => {
+          nothingLeft.current();
+        },
       }),
-    [kept, owner, deliver, taking],
+    [kept, owner, deliver, nothingLeft, taking],
   );
   const views = useSyncExternalStore(
     kept?.subscribe ?? NO_SUBSCRIPTION,
@@ -644,34 +674,39 @@ const discardWhenSettled = (pieces: readonly Promise<PieceOutcome>[]) => {
 };
 
 /**
- * Files the piece the recorder just finished under the dictation: its
- * text to come, or, when the system's audio restarted and took it, its
- * loss, which the person hears of. A recording with no dictation to go to
- * is deleted.
+ * Files the piece the recorder just finished under the dictation: its text
+ * to come, and a gap where the recorder kept no audio, which the person
+ * hears of. A recording with no dictation to go to is deleted. Says whether
+ * the dictation goes on.
  */
 const filePiece = ({
   current,
-  status: { hasError, mediaServicesDidReset, url },
+  status,
   how,
 }: {
   current: Run | null;
   status: RecordingStatus;
   how: StopMeaning;
 }) => {
-  if (url !== null) {
-    if (current === null || hasError || how === "cancel") {
-      discardRecording(url);
-    } else {
-      current.pieces.push(pieceOutcome(current.setup, url, current.matterId));
-    }
-  } else if (current !== null && mediaServicesDidReset === true) {
+  const ranMs = current?.clock.end() ?? 0;
+  const { audio, gap, goesOn } = recordingLeaves(status, {
+    meaning: how,
+    ranMs,
+  });
+  if (current !== null && audio !== null) {
+    current.pieces.push(pieceOutcome(current.setup, audio, current.matterId));
+  } else if (status.url !== null) {
+    discardRecording(status.url);
+  }
+  if (current !== null && gap) {
     current.pieces.push(Promise.resolve({ type: "lost" }));
   }
   if (current !== null) {
-    current.doneMs += current.pieceMs;
+    current.doneMs += ranMs;
     current.pieceMs = 0;
     current.watch = NO_PAUSE;
   }
+  return { goesOn };
 };
 
 /** How opening the microphone for a dictation went. */
@@ -750,20 +785,25 @@ const continueRecording = async ({
   live: { current: boolean };
   conclude: (current: Run, how: "finish" | "cancel") => Promise<void>;
 }) => {
-  const prepared = await Result.tryPromise(async () => {
-    await recorder.prepareToRecordAsync();
-    routeForDictation(current.builtInMicrophone);
+  const next = await recordNext({
+    prepare: async () => {
+      await recorder.prepareToRecordAsync();
+      routeForDictation(current.builtInMicrophone);
+    },
+    record: () => {
+      current.clock.begin();
+      recorder.record({ forDuration: DICTATION_MAX_SECONDS });
+    },
+    wanted: () => meaning.current === "cut" && run.current === current,
   });
-  if (
-    prepared.isErr() ||
-    meaning.current !== "cut" ||
-    run.current !== current
-  ) {
-    await conclude(current, meaning.current === "cancel" ? "cancel" : "finish");
+  if (next === "recording") {
+    live.current = true;
     return;
   }
-  recorder.record({ forDuration: DICTATION_MAX_SECONDS });
-  live.current = true;
+  if (next === "gap") {
+    current.pieces.push(Promise.resolve({ type: "lost" }));
+  }
+  await conclude(current, meaning.current === "cancel" ? "cancel" : "finish");
 };
 
 /**
@@ -885,12 +925,7 @@ const nextStop = (current: Run, { durationMillis, metering }: Reading) => {
 
 /** What a finished dictation comes to. */
 type Gathered =
-  /** Its text, `partly` when the system lost a piece on the way. */
-  | {
-      readonly type: "text";
-      readonly dictated: Dictated;
-      readonly partly: boolean;
-    }
+  | { readonly type: "text"; readonly dictated: Dictated }
   | { readonly type: "nothing"; readonly notice: "failed" | "silent" }
   /**
    * A piece could not be transcribed: the dictation is kept, and retries
@@ -929,7 +964,7 @@ const gatherText = async (
           case "failed":
             return [{ type: "audio", uri: outcome.uri }];
           case "lost":
-            return [];
+            return [{ type: "lost" }];
           default:
             outcome satisfies never;
             return panic("A piece came to no known outcome");
@@ -962,7 +997,7 @@ const gatherText = async (
     joined,
     locale: current.locale,
   });
-  return { type: "text", dictated, partly };
+  return { type: "text", dictated: { ...dictated, partly } };
 };
 
 /**
