@@ -560,7 +560,10 @@ export const extractMailboxStreamText = async ({
 export const extractFileText = async (
   file: ScannedFile,
   context: Record<string, string> | undefined,
-  options: Pick<ExtractFileTextResultOptions, "maxChars" | "zipNameCodePage">,
+  options: Pick<
+    ExtractFileTextResultOptions,
+    "maxChars" | "signal" | "zipNameCodePage"
+  >,
 ): Promise<string | null> => {
   const first = await extractFileTextResult(file, options);
   if (!Result.isError(first)) {

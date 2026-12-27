@@ -18,6 +18,10 @@
 //! except the stretches stella AI answered while such a fallback is still
 //! possible. A cancelled dictation discards every text, finished or not.
 //!
+//! A stretch that held speech but came back empty is decoded again together
+//! with the stretches beside it as soon as the next one has its text, so only
+//! the latest stretches are held for it however long the dictation runs.
+//!
 //! A hands-free dictation listening for a stop phrase tells the thread of
 //! each long pause; it then sends stella AI what waits, within a budget of
 //! requests by recording time, and answers whether the text so far ends
@@ -67,8 +71,10 @@ const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
 /// Maximum 16 kHz audio combined into a single seam re-decode clip.
 const MAX_SEAM_WINDOW_SAMPLES: usize = 30 * MODEL_SAMPLE_RATE as usize;
-/// Maximum total 16 kHz audio retained for whole-clip recovery when a
-/// sustained-speech pause chunk decodes empty (~7.7 MB for 2 minutes).
+/// Maximum 16 kHz audio decoded again to recover a sustained-speech pause
+/// chunk that decoded empty (~7.7 MB for 2 minutes): the chunk with its
+/// neighbours, which always fit because one chunk is about half a minute at
+/// most, or the whole dictation while it is this short.
 const MAX_RECOVERY_AUDIO_SAMPLES: usize = 120 * MODEL_SAMPLE_RATE as usize;
 
 /// Stock closing phrases speech models invent on quiet or near-silent audio.
@@ -270,15 +276,6 @@ impl Transcripts {
       .collect()
   }
 
-  fn last_non_empty_ends_with_question(&self) -> bool {
-    self
-      .0
-      .values()
-      .rev()
-      .find(|text| !text.is_empty())
-      .is_some_and(|text| ends_with_question(text))
-  }
-
   fn has_question_seam(&self) -> bool {
     self.0.values().any(|text| ends_with_question(text))
   }
@@ -289,6 +286,12 @@ impl Transcripts {
       .range((std::ops::Bound::Excluded(index), std::ops::Bound::Unbounded))
       .next()
       .map(|(&next, _)| next)
+  }
+
+  /// Whether `index` held speech that decoded to nothing. Only such chunks
+  /// have an empty text: silence and stock phrases are never inserted.
+  fn is_gap(&self, index: usize) -> bool {
+    self.get(index).is_some_and(str::is_empty)
   }
 
   /// Replaces the chunks in `window` with a single re-decoded transcript.
@@ -333,6 +336,17 @@ struct Kept {
   gated_only: bool,
 }
 
+/// The audio of one entry of the texts.
+struct Span {
+  index: usize,
+  samples: Vec<f32>,
+}
+
+/// How much a transcript says, whatever its punctuation, spacing and script.
+fn spoken_length(text: &str) -> usize {
+  text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
 /// One dictation's transcription, stretch by stretch.
 pub struct Transcription<T> {
   transcriber: T,
@@ -350,8 +364,11 @@ pub struct Transcription<T> {
   /// until finish.
   seam_audio: BTreeMap<usize, Vec<f32>>,
   seam_audio_samples: usize,
-  /// Bounded whole-clip audio retained across stretches so a dictation whose
-  /// sustained-speech pause chunk decoded empty can retry as one clip on finish.
+  /// The latest entry with text, then every gap and question after it: what
+  /// a gap is decoded again with once its next neighbour is known.
+  gap_window: Vec<Span>,
+  /// Bounded whole-clip audio retained across stretches so a dictation with a
+  /// gap its neighbours did not recover can retry as one clip on finish.
   recovery_audio: Vec<f32>,
   recovery_chunks: usize,
   recovery_overflow: bool,
@@ -382,6 +399,7 @@ impl<T: Transcribe> Transcription<T> {
       kept: Vec::new(),
       seam_audio: BTreeMap::new(),
       seam_audio_samples: 0,
+      gap_window: Vec::new(),
       recovery_audio: Vec::new(),
       recovery_chunks: 0,
       recovery_overflow: false,
@@ -509,6 +527,7 @@ impl<T: Transcribe> Transcription<T> {
   }
 
   fn clear_recovery(&mut self) {
+    self.gap_window.clear();
     self.recovery_audio.clear();
     self.recovery_chunks = 0;
     self.recovery_overflow = false;
@@ -574,25 +593,149 @@ impl<T: Transcribe> Transcription<T> {
     if gated_only && is_silence_hallucination(trimmed) {
       return;
     }
-    if !gated_only && trimmed.is_empty() {
-      self.needs_whole_clip_retry = true;
-    }
-    let follows_question =
-      self.texts.last_non_empty_ends_with_question() || self.texts.has_question_seam();
-    let ends_question = ends_with_question(trimmed);
     self.texts.insert(index, trimmed);
-    if (ends_question || follows_question)
+    self.retain_seam_audio(index, samples);
+    self.refresh_preview();
+    self.recover_gaps(index, samples);
+  }
+
+  /// Keeps an entry's audio for [`Self::repair_question_seams`] when it ends
+  /// in a question or follows one, within the budget.
+  fn retain_seam_audio(&mut self, index: usize, samples: &[f32]) {
+    if self.texts.has_question_seam()
       && self.seam_audio_samples.saturating_add(samples.len()) <= MAX_SEAM_AUDIO_SAMPLES
     {
       self.seam_audio_samples += samples.len();
       self.seam_audio.insert(index, samples.to_vec());
     }
-    self.refresh_preview();
   }
 
-  /// Retries the entire dictation as one clip when a sustained-speech pause
-  /// chunk decoded empty, returning true if the whole-clip retry replaced the
-  /// chunked transcript.
+  fn release_seam_audio(&mut self, index: usize) {
+    if let Some(span) = self.seam_audio.remove(&index) {
+      self.seam_audio_samples -= span.len();
+    }
+  }
+
+  fn gap_waits(&self) -> bool {
+    self
+      .gap_window
+      .iter()
+      .any(|span| self.texts.is_gap(span.index))
+  }
+
+  fn gap_window_fits(&self, samples: &[f32]) -> bool {
+    let held = self
+      .gap_window
+      .iter()
+      .map(|span| span.samples.len())
+      .sum::<usize>();
+    held.saturating_add(samples.len()) <= MAX_RECOVERY_AUDIO_SAMPLES
+  }
+
+  /// Holds the newest entry's audio while a gap may need it, and decodes a
+  /// gap again once the entry after it has text. A question may have been cut
+  /// short, so the window runs on through it, as a question seam's does.
+  fn recover_gaps(&mut self, index: usize, samples: &[f32]) {
+    if !self.gap_window_fits(samples) {
+      // The entry before a gap may already span several chunks; the gap then
+      // goes with the entry after it alone.
+      let gap_is_last = self
+        .gap_window
+        .last()
+        .is_some_and(|span| self.texts.is_gap(span.index));
+      let gap_is_first = self
+        .gap_window
+        .first()
+        .is_some_and(|span| self.texts.is_gap(span.index));
+      if gap_is_last && !gap_is_first {
+        self.gap_window.remove(0);
+      }
+      if !self.gap_window_fits(samples) {
+        self.repair_gaps();
+      }
+      if !self.gap_window_fits(samples) {
+        self.gap_window.clear();
+      }
+    }
+    let gap = self.texts.is_gap(index);
+    if !gap && !self.gap_waits() {
+      self.gap_window.clear();
+    }
+    self.gap_window.push(Span {
+      index,
+      samples: samples.to_vec(),
+    });
+    let asks = self.texts.get(index).is_some_and(ends_with_question);
+    if !gap && !asks {
+      self.repair_gaps();
+    }
+  }
+
+  /// Decodes the held window as one clip when it holds a gap, and splices the
+  /// text in when it says more than the entries did. Otherwise they stay as
+  /// they are, for the whole-clip retry to improve on. The newest entry with
+  /// text stays held, as the neighbour of a gap still to come.
+  fn repair_gaps(&mut self) {
+    if !self.gap_waits() {
+      return;
+    }
+    let mut spans = std::mem::take(&mut self.gap_window);
+    let window = spans.iter().map(|span| span.index).collect::<Vec<_>>();
+    if let [first, _, ..] = window[..] {
+      let clip = spans
+        .iter()
+        .flat_map(|span| span.samples.iter().copied())
+        .collect::<Vec<_>>();
+      let said = window
+        .iter()
+        .filter_map(|&index| self.texts.get(index))
+        .map(spoken_length)
+        .sum::<usize>();
+      if let Some(text) = self.decode_again(&clip)
+        && spoken_length(&text) > said
+      {
+        self.texts.splice_window(&window, &text);
+        for &index in &window {
+          self.release_seam_audio(index);
+        }
+        self.retain_seam_audio(first, &clip);
+        self.gap_window.push(Span {
+          index: first,
+          samples: clip,
+        });
+        self.refresh_preview();
+        return;
+      }
+    }
+    self.needs_whole_clip_retry = true;
+    self
+      .gap_window
+      .extend(spans.pop().filter(|span| !self.texts.is_gap(span.index)));
+  }
+
+  /// Decodes audio that already has a text once more; `None` when that fails,
+  /// says nothing or says only what models invent on silence.
+  fn decode_again(&mut self, clip: &[f32]) -> Option<String> {
+    let text = match self.attempt {
+      Attempt::Cloud => {
+        self.tally.requests += 1;
+        self.transcriber.cloud(clip)
+      }
+      Attempt::Local => self.transcriber.local(clip),
+    }?;
+    let trimmed = strip_trailing_subtitle_credit(&text);
+    (!is_silence_hallucination(trimmed)).then(|| trimmed.to_string())
+  }
+
+  /// Whether the held window is everything the whole-clip retry would decode,
+  /// so decoding both would ask the same thing twice.
+  const fn gap_window_is_whole_clip(&self) -> bool {
+    !self.recovery_overflow && self.gap_window.len() == self.recovery_chunks
+  }
+
+  /// Retries the entire dictation as one clip when decoding a gap with its
+  /// neighbours did not recover it, returning true if the whole-clip retry
+  /// replaced the chunked transcript.
   fn retry_whole_clip_if_needed(&mut self) -> bool {
     if !self.needs_whole_clip_retry
       || self.recovery_overflow
@@ -604,22 +747,11 @@ impl<T: Transcribe> Transcription<T> {
     }
     let clip = std::mem::take(&mut self.recovery_audio);
     self.clear_recovery();
-    let retried = match self.attempt {
-      Attempt::Cloud => {
-        self.tally.requests += 1;
-        self.transcriber.cloud(&clip)
-      }
-      Attempt::Local => self.transcriber.local(&clip),
-    };
-    let Some(text) = retried else {
+    let Some(text) = self.decode_again(&clip) else {
       return false;
     };
-    let trimmed = strip_trailing_subtitle_credit(&text);
-    if trimmed.is_empty() || is_silence_hallucination(trimmed) {
-      return false;
-    }
     self.texts = Transcripts::default();
-    self.texts.insert(0, trimmed);
+    self.texts.insert(0, &text);
     self.seam_audio.clear();
     self.seam_audio_samples = 0;
     self.refresh_preview();
@@ -653,34 +785,20 @@ impl<T: Transcribe> Transcription<T> {
       if !complete || total == 0 || total > MAX_SEAM_WINDOW_SAMPLES {
         continue;
       }
-      let window_has_words = window
-        .iter()
-        .any(|&index| self.texts.get(index).is_some_and(|text| !text.is_empty()));
       let mut clip = Vec::with_capacity(total);
       for &index in &window {
         if let Some(span) = self.seam_audio.get(&index) {
           clip.extend_from_slice(span);
         }
       }
-      let repaired = match self.attempt {
-        Attempt::Cloud => {
-          self.tally.requests += 1;
-          self.transcriber.cloud(&clip)
-        }
-        Attempt::Local => self.transcriber.local(&clip),
-      };
-      let Some(text) = repaired else {
+      let Some(text) = self.decode_again(&clip) else {
         continue;
       };
-      let trimmed = strip_trailing_subtitle_credit(&text);
-      if trimmed.is_empty() || (window_has_words && is_silence_hallucination(trimmed)) {
-        continue;
-      }
-      self.texts.splice_window(&window, trimmed);
+      self.texts.splice_window(&window, &text);
       let Some(&first) = window.first() else {
         continue;
       };
-      if ends_with_question(trimmed)
+      if ends_with_question(&text)
         && let Some(next_idx) = self.texts.next_index_after(first)
       {
         let merges_front = queue
@@ -759,8 +877,15 @@ impl<T: Transcribe> Transcription<T> {
   /// what the transcription did.
   pub fn finish_tallied(mut self) -> (Result<String, Failure>, T, Tally) {
     self.upload();
-    if self.failure.is_none() && !self.retry_whole_clip_if_needed() {
-      self.repair_question_seams();
+    if self.failure.is_none() {
+      if self.gap_window_is_whole_clip() {
+        self.needs_whole_clip_retry |= self.gap_waits();
+      } else {
+        self.repair_gaps();
+      }
+      if !self.retry_whole_clip_if_needed() {
+        self.repair_question_seams();
+      }
     }
     let result = match self.failure {
       Some(failure) => Err(failure),
@@ -988,10 +1113,14 @@ mod tests {
   /// The audio that is worth the first request.
   const FIRST_UPLOAD: usize = FIRST_UPLOAD_MILLIS / 1_000 * SECOND;
 
-  /// A tone loud enough to count as speech.
+  /// A tone loud enough to count as speech that rises and falls four times
+  /// a second, as syllables do.
   fn tone(length: usize) -> Vec<f32> {
     (0..length)
-      .map(|index| 0.3 * ((index as f32) * 0.05).sin())
+      .map(|index| {
+        let swell = (std::f32::consts::TAU * 4.0 * index as f32 / SECOND as f32).sin();
+        0.3 * (0.6 + 0.4 * swell) * ((index as f32) * 0.05).sin()
+      })
       .collect()
   }
 
@@ -1749,6 +1878,42 @@ mod tests {
     assert!(fake.cloud_lengths[0] > quiet.cloud_lengths[0]);
   }
 
+  #[test]
+  fn a_long_recording_of_steady_noise_sends_nothing_to_be_transcribed() {
+    use crate::{
+      dictation_pauses::Segmenter,
+      dictation_test_sounds::{Noise, Seeded, Voice, length, noise, over, speech},
+    };
+
+    // Longer than one chunk, so the recording is cut while it goes on.
+    let whole = length(80.0);
+    let transcribed = |audio: &[f32], destination: Destination| {
+      let transcription = Transcription::new(Fake::default(), destination, true);
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
+      let mut segmenter = Segmenter::new(MODEL_SAMPLE_RATE);
+      for block in audio.chunks(1_600) {
+        for stretch in segmenter.push(block) {
+          live.send(stretch);
+        }
+      }
+      live.send_rest(segmenter.finish());
+      assert_eq!(live.sent(), 2, "cut once");
+      let (_, fake) = live.finish().unwrap();
+      fake.local_calls.len() + fake.cloud_calls.len()
+    };
+    for (seed, kind) in [(1, Noise::White), (2, Noise::Hum)] {
+      for destination in [Destination::Local, Destination::Cloud] {
+        let mut random = Seeded::new(seed);
+        let steady = noise(&mut random, kind, whole, -35.0);
+        assert_eq!(transcribed(&steady, destination), 0, "{kind:?}");
+        let sentence = speech(&mut random, Voice::Voiced, length(3.0), -30.0);
+        let spoken = over(steady, length(10.0), &sentence);
+        assert_eq!(transcribed(&spoken, destination), 1, "{kind:?}");
+      }
+    }
+  }
+
   /// Room noise with the click of the key coming up in it.
   fn release_click(rate: u32) -> Vec<f32> {
     use crate::dictation_audio::tone_at_dbfs;
@@ -2182,6 +2347,192 @@ mod tests {
       scripted.local_lengths,
       vec![SECOND, SECOND, SECOND, 3 * SECOND]
     );
+  }
+
+  /// How a [`Reader`] answers a clip that holds more than one stretch.
+  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  enum Redecode {
+    Words,
+    Fails,
+    Empty,
+    Stock,
+  }
+
+  /// What a [`Reader`] says of one stretch by itself.
+  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  enum Said {
+    Word,
+    Question,
+    Nothing,
+  }
+
+  /// Reads one word per second-long stretch: a stretch by itself says what
+  /// `alone` lists for it, a longer clip every word it holds.
+  struct Reader {
+    alone: Vec<Said>,
+    redecode: Redecode,
+    calls: Vec<(Attempt, usize)>,
+  }
+
+  impl Reader {
+    fn read(&mut self, attempt: Attempt, samples: &[f32]) -> Option<String> {
+      self.calls.push((attempt, samples.len()));
+      let names = samples.chunks(SECOND).map(name).collect::<Vec<_>>();
+      if let [only] = names.as_slice() {
+        return Some(match self.alone[*only] {
+          Said::Word => format!("w{only}"),
+          Said::Question => format!("w{only}?"),
+          Said::Nothing => String::new(),
+        });
+      }
+      match self.redecode {
+        Redecode::Words => Some(words(names)),
+        Redecode::Fails => None,
+        Redecode::Empty => Some(String::new()),
+        Redecode::Stock => Some("Thank you.".to_string()),
+      }
+    }
+  }
+
+  impl Transcribe for Reader {
+    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+      self.read(Attempt::Cloud, samples)
+    }
+
+    fn local(&mut self, samples: &[f32]) -> Option<String> {
+      self.read(Attempt::Local, samples)
+    }
+  }
+
+  fn words(names: impl IntoIterator<Item = usize>) -> String {
+    names
+      .into_iter()
+      .map(|name| format!("w{name}"))
+      .collect::<Vec<_>>()
+      .join(" ")
+  }
+
+  /// Every way `count` stretches can each say a word, a question or nothing.
+  fn every_dictation(count: u32) -> impl Iterator<Item = Vec<Said>> {
+    (0..3usize.pow(count)).map(move |case| {
+      (0..count)
+        .map(|place| match case / 3usize.pow(place) % 3 {
+          0 => Said::Word,
+          1 => Said::Question,
+          _ => Said::Nothing,
+        })
+        .collect()
+    })
+  }
+
+  #[test]
+  fn an_empty_stretch_is_recovered_or_leaves_every_other_word_in_place() {
+    for alone in every_dictation(5) {
+      for destination in [Destination::Local, Destination::Cloud] {
+        for longer_than_recovery in [false, true] {
+          for redecode in [
+            Redecode::Words,
+            Redecode::Fails,
+            Redecode::Empty,
+            Redecode::Stock,
+          ] {
+            let case =
+              format!("{alone:?} {destination:?} {longer_than_recovery} {redecode:?}");
+            let reader = Reader {
+              alone: alone.clone(),
+              redecode,
+              calls: Vec::new(),
+            };
+            let mut transcription = Transcription::new(reader, destination, true);
+            // What more than two minutes of earlier audio leaves behind.
+            transcription.recovery_overflow = longer_than_recovery;
+            for index in 0..alone.len() {
+              transcription.add(index, stretch(index), Speech::Sustained);
+              transcription.upload();
+            }
+            let (result, reader, tally) = transcription.finish_tallied();
+            let expected = words((0..alone.len()).filter(|&index| {
+              redecode == Redecode::Words || alone[index] != Said::Nothing
+            }));
+            assert_eq!(result.unwrap().replace('?', ""), expected, "{case}");
+            let cloud = reader
+              .calls
+              .iter()
+              .filter(|(attempt, _)| *attempt == Attempt::Cloud)
+              .count();
+            assert_eq!(tally.requests, cloud, "{case}");
+            assert!(!tally.fell_back, "{case}");
+            if destination == Destination::Cloud {
+              assert_eq!(cloud, reader.calls.len(), "{case}");
+            }
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn an_empty_stretch_late_in_a_long_dictation_is_decoded_with_its_neighbours() {
+    let long_stretch = 25 * SECOND;
+    let scripted = Scripted::new([
+      Some("One."),
+      Some("Two."),
+      Some("Three."),
+      Some("Four."),
+      Some("Five."),
+      Some("Six"),
+      Some(""),
+      Some("eight."),
+      Some("Six seven eight."),
+      Some("Nine."),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    for index in 0..9 {
+      transcription.add(index, speech(index, long_stretch), Speech::Sustained);
+    }
+    let (result, scripted) = transcription.finish();
+    assert_eq!(
+      result,
+      Ok("One. Two. Three. Four. Five. Six seven eight. Nine.".to_string())
+    );
+    assert_eq!(
+      scripted.local_lengths.iter().max(),
+      Some(&(3 * long_stretch)),
+      "only the empty stretch and its neighbours are decoded again"
+    );
+  }
+
+  #[test]
+  fn audio_held_for_empty_stretches_stays_bounded() {
+    // Nothing, every other and every third stretch says something.
+    for every in [usize::MAX, 2, 3] {
+      for redecode in [Redecode::Words, Redecode::Fails] {
+        let count = 40;
+        let reader = Reader {
+          alone: vec![Said::Nothing; count],
+          redecode,
+          calls: Vec::new(),
+        };
+        let mut transcription = Transcription::new(reader, Destination::Local, true);
+        for index in 0..count {
+          let text = if index % every == 1 { "word" } else { "" };
+          transcription.record_chunk(index, &speech(index, 25 * SECOND), text, false);
+          let held = transcription
+            .gap_window
+            .iter()
+            .map(|span| span.samples.len())
+            .sum::<usize>();
+          assert!(held <= MAX_RECOVERY_AUDIO_SAMPLES);
+        }
+        let reader = transcription.discard();
+        assert!(
+          reader
+            .calls
+            .iter()
+            .all(|(_, length)| *length <= MAX_RECOVERY_AUDIO_SAMPLES)
+        );
+      }
+    }
   }
 
   #[test]

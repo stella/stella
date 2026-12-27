@@ -15,6 +15,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   entities,
+  timeEntries,
   WORK_OBLIGATION_STATUS,
   workObligationEvents,
   workObligations,
@@ -31,6 +32,7 @@ import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adap
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { cents } from "@/api/lib/money";
 import {
   authorizedMemberRole,
   SESSION_CREDENTIAL,
@@ -53,12 +55,14 @@ beforeEach(() => {
   broadcastMock.mockClear();
   broadcastSessionEventMock.mockClear();
   closeSessionConnectionsMock.mockClear();
+  endRunsWithoutAccessSoonMock.mockClear();
   revokeWorkspaceSseAccessMock.mockClear();
 });
 
 const broadcastSessionEventMock = mock(() => undefined);
 const closeSessionConnectionsMock = mock(() => undefined);
 const broadcastMock = mock(() => undefined);
+const endRunsWithoutAccessSoonMock = mock(() => undefined);
 const revokeWorkspaceSseAccessMock = mock(async () => undefined);
 const dependencies = {
   broadcastSessionEvent: broadcastSessionEventMock,
@@ -67,6 +71,7 @@ const dependencies = {
       broadcastEvent: broadcastMock,
     }),
   closeSessionConnections: closeSessionConnectionsMock,
+  endRunsWithoutAccessSoon: endRunsWithoutAccessSoonMock,
   revokeWorkspaceSseAccess: revokeWorkspaceSseAccessMock,
 } satisfies NonNullable<
   Parameters<typeof removeWorkspaceMemberHandler>[0]["dependencies"]
@@ -247,10 +252,106 @@ describe("removeWorkspaceMemberHandler RLS integration", () => {
         expect(broadcastSessionEventMock).not.toHaveBeenCalled();
         expect(closeSessionConnectionsMock).not.toHaveBeenCalled();
         expect(broadcastMock).not.toHaveBeenCalled();
+        expect(endRunsWithoutAccessSoonMock).toHaveBeenCalledWith({
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        });
         expect(revokeWorkspaceSseAccessMock).toHaveBeenCalledWith(
           ids.wsA2,
           ids.userA1,
         );
+
+        outerTx.rollback();
+      });
+    } catch (error) {
+      if (error instanceof TransactionRollbackError) {
+        return;
+      }
+      throw error;
+    }
+
+    throw new Error("Expected the integration test transaction to roll back");
+  });
+
+  test("a member whose timer still runs is not removed until it stops", async () => {
+    try {
+      await testDb.transaction(async (outerTx) => {
+        await outerTx
+          .update(workspaces)
+          .set({ leadUserId: ids.userA1 })
+          .where(eq(workspaces.id, ids.wsA2));
+        const timerId = createSafeId<"timeEntry">();
+        await outerTx.insert(timeEntries).values({
+          id: timerId,
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA2,
+          userId: ids.userA1,
+          dateWorked: "2026-09-01",
+          timezoneId: "UTC",
+          durationMinutes: 1,
+          billedMinutes: 1,
+          narrative: "Reviewing the lease",
+          rateAtEntry: cents(0),
+          currency: "EUR",
+          source: "timer",
+          timerStartedAt: new Date("2026-09-01T10:00:00Z"),
+        });
+        const read = async () => ({
+          members: await outerTx
+            .select()
+            .from(workspaceMembers)
+            .where(eq(workspaceMembers.workspaceId, ids.wsA2))
+            .orderBy(workspaceMembers.id),
+          matter: await outerTx
+            .select()
+            .from(workspaces)
+            .where(eq(workspaces.id, ids.wsA2)),
+          timer: await outerTx
+            .select()
+            .from(timeEntries)
+            .where(eq(timeEntries.id, timerId)),
+          audited: await outerTx.$count(
+            auditLogs,
+            eq(auditLogs.organizationId, ids.orgA),
+          ),
+        });
+        const before = await read();
+        expect(before.members.map(({ userId }) => userId)).toContain(
+          ids.userA1,
+        );
+
+        const result = await Result.gen(() =>
+          removeWorkspaceMemberHandler({
+            safeDb: asTestRaw<SafeDb>(
+              createMembershipSafeDb(markRlsDatabase(outerTx), {
+                organizationId: ids.orgA,
+                serverValidatedWorkspaceIds: [ids.wsA2],
+                userId: ids.userA2,
+              }),
+            ),
+            workspaceId: ids.wsA2,
+            userId: ids.userA1,
+            actorUserId: ids.userA2,
+            recordAuditEvent: createAuditRecorder({
+              organizationId: ids.orgA,
+              workspaceId: ids.wsA2,
+              userId: ids.userA2,
+              request: new Request(
+                `https://api.example.test/v1/workspaces/${ids.wsA2}/members/${ids.userA1}`,
+              ),
+              server: null,
+            }),
+            dependencies,
+          }),
+        );
+        expect(result.isErr() ? result.error : null).toMatchObject({
+          status: 409,
+          message: "Stop the member's active timer before removing them",
+        });
+
+        await outerTx.execute(sql`RESET ROLE`);
+        expect(await read()).toEqual(before);
+        expect(revokeWorkspaceSseAccessMock).not.toHaveBeenCalled();
 
         outerTx.rollback();
       });

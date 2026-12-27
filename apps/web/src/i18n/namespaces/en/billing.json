@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Approve # entry} other {Approve all # entries}}",
       "approveSelected": "Approve {count, plural, one {# selected entry} other {# selected entries}}",
       "billedTotal": "{duration} billed",
-      "empty": "Nothing on this matter is waiting for approval.",
+      "changedFrom": "{field}, before: <bdi>{value}</bdi>",
+      "choiceLeft": "The entries you selected are no longer in this list.",
+      "empty": "Nothing on this matter is waiting for approval",
       "emptyWeek": "Nothing is waiting for approval this week. Submitted time shows up here.",
       "everyone": "Everyone",
       "failed": "The change was not saved. Try again.",
+      "goOnWithChange": "Go on with the new version",
+      "loggedDuration": "{duration} logged",
       "myTime": "My time",
       "pending": "{count, plural, one {# entry to approve} other {# entries to approve}}",
       "refusals": {
+        "changed": "This entry changed. Have a look and approve again.",
         "invalidEntry": "Add a description and check the work date, then approve the entry.",
         "notApprover": "Only the entry's assigned approver or an administrator can approve it.",
         "notFound": "This entry no longer exists. Refresh the list.",
@@ -39,6 +44,7 @@
       "returnComment": "Reason for returning",
       "returnCommentRequired": "Enter a reason for returning the time.",
       "returnRefusals": {
+        "changed": "This entry changed. Have a look and return it again.",
         "invalidEntry": "Check the entry's work date, then return it.",
         "notApprover": "Only the entry's assigned approver or an administrator can return it.",
         "notFound": "This entry no longer exists, so it cannot be returned. Refresh the list.",
@@ -48,6 +54,7 @@
         "wrongStatus": "Billed or written-off time cannot be returned to its timekeeper."
       },
       "returnSelected": "Return {count, plural, one {# selected entry} other {# selected entries}}",
+      "roundedUpFrom": "Rounded up from {duration}",
       "selectEntry": "Select entry",
       "timeEntries": "Time entries",
       "title": "Approvals"
@@ -95,7 +102,6 @@
       "teamCodes": "Team billing codes",
       "teamCodesDescription": "Offered in every matter beside the matter's own codes."
     },
-    "decimalHours": "({hours}h)",
     "deleteSelected": "Delete selected",
     "duration": "Duration",
     "editEntry": "Edit entry",
@@ -103,6 +109,7 @@
     "enterNarrative": "Enter a description first.",
     "enterNarrativeName": "Enter a name for this description.",
     "expenses": {
+      "addExpense": "Add expense",
       "categories": {
         "courier": "Courier",
         "expert_witness": "Expert witness",
@@ -115,9 +122,9 @@
       "deleteConsequence": "The expense of {amount} will be deleted. This cannot be undone.",
       "deleteExpense": "Delete expense",
       "descriptionPlaceholder": "Describe the expense…",
+      "editExpense": "Edit expense",
       "invoiceDescription": "Invoice description",
-      "markup": "Markup (%)",
-      "noExpenses": "No expenses for this period"
+      "markup": "Markup (%)"
     },
     "exportLEDES": "Export LEDES",
     "exportPDF": "Export PDF",
@@ -135,6 +142,7 @@
       "durationSummary": "Worked {elapsed} · {billedMinutes} min billed",
       "matterInaccessible": "Choose a matter you can access.",
       "narrativeRequired": "Add a description before confirming time.",
+      "originalEntryChanged": "The time entry linked to this timer has changed. Review that entry, then discard the timer.",
       "pause": "Pause",
       "periodLocked": "This month is locked. Ask an administrator to unlock it.",
       "resume": "Resume",
@@ -164,11 +172,9 @@
       "issuedTitle": "Invoice {number} issued",
       "issuedWithoutNumberTitle": "Invoice issued",
       "lines": "Invoice lines",
-      "loggedHours": "{hours} h logged",
+      "loggedHours": "{hours} logged",
       "noCharge": "No charge",
       "noClient": "This matter has no client, so the invoice has no buyer yet.",
-      "noExpenses": "No approved, unbilled expenses on this matter.",
-      "noTime": "No approved, unbilled time on this matter.",
       "noVat": "No VAT",
       "notReadyDescription": "You can save a draft now and issue it once this is set up.",
       "notReadyTitle": "Not ready to issue",
@@ -176,7 +182,7 @@
       "openInvoice": "Open invoice",
       "otherCurrency": "{count, plural, one {# item is} other {# items are}} recorded in another currency than {currency} and stay unbilled for a separate invoice.",
       "outsideScope": "Outside the scope of VAT, 0 %",
-      "pendingApprovals": "{count, plural, one {# item is awaiting approval} other {# items are awaiting approval}}. Review approvals.",
+      "pendingApprovals": "Review {count, plural, one {# waiting item} other {# waiting items}}",
       "rate": "Rate",
       "readyDescription": "Issuing assigns the next number from your number series and locks the invoice. A draft can still be edited.",
       "readyTitle": "Ready to issue",
@@ -197,9 +203,8 @@
       "tax": "Tax and currency",
       "taxableSupplyDate": "Taxable supply date",
       "timeEntries": "Time entries",
-      "timeSummary": "{count, plural, one {# entry} other {# entries}} · {hours} h",
+      "timeSummary": "{count, plural, one {# entry} other {# entries}} · {hours}",
       "title": "New invoice",
-      "totalsSummary": "Excl. VAT {net} · VAT {vat} · Total {total}",
       "vat": "VAT treatment",
       "vatRate": "{rate} % VAT",
       "vatReasons": {
@@ -211,7 +216,8 @@
         "outsideScope": "The client's VAT ID is registered outside the EU, so the place of supply is abroad",
         "reverseCharge": "The client's VAT ID is registered in another country",
         "sellerNotVatPayer": "The seller is not a VAT payer"
-      }
+      },
+      "vatSummary": "Excl. VAT {net} · VAT {vat}"
     },
     "invoiceNarrative": "Invoice narrative",
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",
@@ -223,6 +229,7 @@
         "fillIn": "Enter a description and an amount"
       },
       "allDocuments": "All document types",
+      "amountInclVat": "Amount incl. VAT",
       "confirmDelete": "This will permanently delete this draft invoice and unlink all entries. This action cannot be undone.",
       "confirmVoid": "Voiding this invoice will unlink all time entries and expenses, reverting them to their previous status.",
       "createInvoice": "Create invoice",
@@ -273,8 +280,8 @@
         "xlsxLines": "Invoice lines (XLSX)"
       },
       "finalize": "Finalize",
+      "finalizedHere": "Invoice {number} is finalized. If you revert it to draft, it keeps this number.",
       "invoiceDate": "Invoice date",
-      "invoiceDetail": "Invoice detail",
       "invoiceNumber": "Invoice number",
       "issueCreditNote": "Issue credit note",
       "lineOverrides": {
@@ -285,14 +292,19 @@
       "linkedExpenses": "Linked expenses",
       "linkedTimeEntries": "Linked time entries",
       "markSent": "Mark as sent",
+      "markSentConsequence": "stella does not send anything. After this, the invoice can no longer go back to draft.",
+      "markSentTitle": "Mark this invoice as sent?",
       "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
+      "noNumberYet": "No number yet",
+      "nothingOutstanding": "Nothing outstanding",
+      "overdue": "Payment overdue",
+      "overdueCount": "{count, plural, one {# invoice overdue} other {# invoices overdue}}",
       "paidAt": "Paid at",
       "payments": {
         "amountTooHigh": "The amount is more than the outstanding {amount}.",
         "confirmVoid": "The payment stays on record as voided and no longer counts towards this invoice.",
         "credited": "Credited",
-        "empty": "No payments recorded yet",
         "method": "Payment method",
         "methods": {
           "bank_transfer": "Bank transfer",
@@ -301,12 +313,13 @@
           "other": "Other method"
         },
         "outstandingAmount": "Outstanding {amount}",
+        "outstandingOf": "Outstanding {amount} of {total}",
+        "paidAmount": "Paid {amount}",
         "paidOn": "Payment date",
         "partiallyPaid": "Partially paid",
         "record": "Record payment",
         "refundAmount": "Refund due {amount}",
         "refundDue": "Refund due",
-        "summary": "Paid {paid}, outstanding {outstanding}",
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
@@ -342,7 +355,6 @@
       "sendByEmail": "Send by email",
       "sending": {
         "failed": "The invoice could not be sent",
-        "historyEmpty": "This invoice has not been sent by email yet.",
         "historyTitle": "Sent by email",
         "linkInfo": "The recipients get a secure link to view and download the invoice. Nothing is attached to the email.",
         "linkStatus": {
@@ -370,7 +382,6 @@
         "revokeConfirm": "The recipients will no longer be able to open the invoice with this link. Send the invoice again to give them a new one.",
         "revokeTitle": "Revoke this link?",
         "revoked": "Link revoked",
-        "sendAgain": "Send again",
         "sent": "Invoice sent",
         "sentBy": "{date}, sent by {name}",
         "sentPartial": "Invoice sent, but these addresses could not be reached: {addresses}",
@@ -397,11 +408,25 @@
     "markNonBillableSelected": "Mark non-billable",
     "matterRequired": "Please select a matter",
     "minutes": "Minutes",
+    "month": {
+      "addExpenseOn": "Add expense: {date}",
+      "closed": "Closed month",
+      "expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client",
+      "lastExpense": "Last expense on {date}",
+      "lastLogged": "Last logged on {date}",
+      "logTimeOn": "Log time: {date}",
+      "loggedByYou": "Logged by you",
+      "noExpenses": "No expenses in this month",
+      "noTime": "No time logged in this month",
+      "notBillable": "{amount} not billable",
+      "timeDescription": "Log the time you spend on this matter, so none of it is missing from the invoice",
+      "tooOld": "Too old to change"
+    },
     "moveEntryHint": "Saving moves the entry to this matter and prices it with this matter's rates.",
     "narrative": "Narrative",
     "narrativePlaceholder": "Describe the work performed…",
     "noActiveTimer": "No active timer",
-    "noEntries": "No time entries for this period",
+    "noEntries": "No time logged on this day",
     "nonBillable": "Non-billable",
     "numberSeries": {
       "add": "Add number series",
@@ -431,15 +456,19 @@
       "title": "Number series"
     },
     "quickEntry": {
+      "changed": "This entry changed. Have a look and try again.",
       "editWindowLimit": "Time can be recorded up to {days, plural, one {# day} other {# days}} back, from {date}. For older dates, ask an administrator.",
       "entrySaved": "Time entry saved",
       "expenseSaved": "Expense saved",
       "expenseTitle": "Add expense",
       "futureDate": "Choose today or an earlier date.",
+      "gone": "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
       "invalidDate": "Choose a valid work date.",
       "lockedThroughLimit": "Time is locked through {date}. Choose a later date.",
       "minimumUnit": "Time is rounded up to the minimum billing unit.",
       "narrativeRequired": "Add a description before saving time.",
+      "noLongerDraft": "This entry can no longer be changed. What you typed is still here to copy.",
+      "notReadAgain": "The changed entry could not be read. What you typed is still here. Save again to retry.",
       "outsideEditWindow": "This date is outside the editing window. Ask an administrator to make the change.",
       "periodLocked": "This month is locked.",
       "positiveDurationRequired": "Enter a duration greater than zero.",
@@ -448,6 +477,9 @@
       "recordedOutsideWindow": "This entry is more than {days, plural, one {# day} other {# days}} old, so you cannot change it or move it to another day. Ask an administrator to do it.",
       "saveAndAddExpense": "Save and add expense",
       "saveAndNew": "Save and add another",
+      "storedNow": "Changed meanwhile to: <bdi>{value}</bdi>",
+      "unopenedItem": "an item you cannot open",
+      "useStored": "Use this",
       "viewDay": "View day"
     },
     "rates": {
@@ -502,7 +534,6 @@
     "refunds": {
       "confirmVoid": "The amount will be due again.",
       "date": "Refund date",
-      "empty": "No refunds recorded",
       "record": "Record refund",
       "summary": "Refunded {amount}",
       "title": "Refunds",
@@ -585,13 +616,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# action} other {# actions}}",
       "activeVsLogged": "{active} active · {logged} logged",
+      "activityTitle": "Suggested from <detail>your activity</detail>",
       "alreadyCovered": "Already covered by logged time",
       "engagedTime": "{duration} engaged",
       "keyboardHint": "Enter accepts, E edits before accepting, Delete dismisses",
+      "noneThisDay": "No suggestions for this day.",
+      "nothingRecorded": "Nothing is recorded until you accept it.",
+      "onlyYou": "Only you can see these",
       "privacyNote": "Only you can see these. Nothing is recorded until you accept it.",
       "title": "Suggested from your activity",
       "unnamedRecord": "Matter record"
     },
+    "timeAndExpenses": "Time and expenses",
     "timeEntry": {
       "checkRate": "Check the hourly rate and currency."
     },
@@ -661,6 +697,8 @@
     "writeOff": "Write off"
   },
   "contacts": {
+    "addDetails": "Add details",
+    "addNote": "Add a note",
     "alsoPartyIn": "Also appears as party in {count, plural, one {# other matter} other {# other matters}}",
     "attorneys": {
       "none": "Not assigned",
@@ -671,10 +709,12 @@
     "billing": {
       "addBankAccount": "Add bank account",
       "noBillingData": "No billing details set.",
+      "ratePerHour": "{amount} per hour",
       "removeBankAccount": "Remove bank account",
       "selectCurrencyForRate": "Select a currency to set an hourly rate.",
       "title": "Billing details"
     },
+    "changedMeanwhile": "This changed while you were editing, so your version was not saved. Check what the page shows now and try again.",
     "columns": {
       "phone": "Phone"
     },
@@ -686,13 +726,10 @@
       "addresses": "Addresses",
       "alreadyExists": "This contact method already exists.",
       "dataBoxPlaceholder": "Data box ID",
-      "dataBoxes": "Data boxes",
       "emailPlaceholder": "name@example.com",
-      "emails": "Emails",
       "invalidDataBox": "Data box ID must be 7 letters or digits.",
       "invalidEmail": "Enter a valid e-mail address.",
       "phonePlaceholder": "+420…",
-      "phones": "Phones",
       "title": "Communication"
     },
     "create": {
@@ -712,7 +749,6 @@
     "createPerson": "Create \"{name}\" as person",
     "customFields": {
       "addField": "Add field",
-      "empty": "No custom fields yet.",
       "label": "Field name",
       "labelPlaceholder": "Field name",
       "labelRequired": "Field name is required.",
@@ -802,7 +838,6 @@
         "semicolon": "Semicolon-separated",
         "tab": "Tab-separated"
       },
-      "description": "Match columns to stella fields, review every row, then import all valid contacts.",
       "dropFile": "Drop your contacts file here",
       "fields": {
         "address_line_1": "Address line 1",
@@ -874,10 +909,9 @@
     },
     "invalidDateOfBirth": "Enter a valid date of birth.",
     "invalidNationalityCodes": "Enter valid nationality codes.",
-    "mattersAsClient": "Matters as client",
     "newContact": "New contact",
+    "noActiveMatters": "No active matters",
     "noContactsFound": "No contacts found",
-    "noMattersAsClient": "This contact is not a client on any matter.",
     "personalDetails": "Personal details",
     "phoneTypes": {
       "fax": "Fax",
@@ -902,7 +936,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "This invoice has been credited in full; nothing is due.",
+    "credited": "This invoice has been credited in full",
+    "creditedDescription": "Nothing is due.",
     "downloadEInvoice": {
       "isdoc": "Download ISDOC",
       "peppol_sk": "Download e-invoice (Peppol)",
@@ -923,8 +958,9 @@
         "title": "This link is no longer available"
       }
     },
-    "overpaid": "You have paid {amount} more than is due; the sender owes you that amount.",
-    "paid": "This invoice has been paid.",
+    "overpaid": "You have paid {amount} more than is due",
+    "overpaidDescription": "The sender owes you that amount.",
+    "paid": "This invoice has been paid",
     "paymentQr": "Payment QR code",
     "validUntil": "This link is valid until {date}."
   }

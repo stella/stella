@@ -78,19 +78,22 @@ export const ActionFace = ({
   icon,
   label,
   labelFromSm = false,
+  size = "sm",
   variant,
   width,
 }: {
   icon: ReactNode;
   label: PendingTextKey;
   labelFromSm?: boolean | undefined;
+  /** `xs` in a collection toolbar. */
+  size?: "xs" | "sm" | undefined;
   variant: "default" | "outline" | "ghost";
   /** The bar's width, roughly the label's. */
   width: string;
 }) => {
   const text = <PendingText barClassName={width} id={label} />;
   return (
-    <ButtonFace size="sm" variant={variant}>
+    <ButtonFace size={size} variant={variant}>
       {icon}
       {labelFromSm ? <span className="hidden sm:inline">{text}</span> : text}
     </ButtonFace>

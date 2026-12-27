@@ -1133,17 +1133,17 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
             </>
           )}
           {suggestion.status === "stale" && (
-            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("common.stale")}
             </span>
           )}
           {suggestion.status === "accepted" && (
-            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.accepted")}
             </span>
           )}
           {suggestion.status === "rejected" && (
-            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.rejected")}
             </span>
           )}

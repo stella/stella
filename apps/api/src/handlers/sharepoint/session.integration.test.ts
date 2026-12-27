@@ -323,6 +323,7 @@ const readThenWrite = async (between: () => void | Promise<void>) =>
       itemId: LETTER_ID,
       bytes: fakeGraphBytes("the next version"),
       ifMatch: LETTER_TAGS.eTag,
+      signal: null,
     });
     return written.mapError(({ refusal }) => writeRefusalError(refusal));
   });
@@ -541,6 +542,7 @@ describe("work that outlasts its token", () => {
             itemId: LETTER_ID,
             bytes,
             ifMatch: LETTER_TAGS.eTag,
+            signal: null,
           }),
         ),
       );

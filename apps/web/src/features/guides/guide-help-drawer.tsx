@@ -9,7 +9,7 @@ import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { DiscordLogoIcon, GitHubLogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { BookTextIcon, MailIcon } from "@stll/ui/icons";
+import { BookTextIcon, KeyboardIcon, MailIcon } from "@stll/ui/icons";
 import {
   Sheet,
   SheetFooter,
@@ -38,6 +38,7 @@ import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
+import { useKeyboardShortcutsDialogStore } from "@/lib/keyboard-shortcuts-dialog-store";
 import { CONTACT_EMAIL } from "@/lib/platform/contact";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -216,14 +217,20 @@ export const GuideHelpDrawer = ({
             />
           )}
         </SheetPanel>
-        <GuideSupportFooter />
+        <GuideSupportFooter onLeave={() => onOpenChange(false)} />
       </SheetPopup>
     </Sheet>
   );
 };
 
-const GuideSupportFooter = () => {
+type GuideSupportFooterProps = {
+  /** Closes the drawer, before another dialog takes its place. */
+  onLeave: () => void;
+};
+
+export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
   const t = useTranslations();
+  const openShortcuts = useKeyboardShortcutsDialogStore((state) => state.open);
 
   return (
     <SheetFooter className="flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
@@ -279,7 +286,18 @@ const GuideSupportFooter = () => {
           {t("common.documentation")}
         </Button>
       </div>
-      <div className="border-border flex justify-center border-t pt-2">
+      <div className="border-border flex flex-col items-center gap-2 border-t pt-2">
+        <Button
+          onClick={() => {
+            onLeave();
+            openShortcuts();
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          <KeyboardIcon />
+          {t("navigation.shortcutsDialog.title")}
+        </Button>
         <Button
           render={
             <a

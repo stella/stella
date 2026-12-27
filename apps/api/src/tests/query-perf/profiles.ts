@@ -10,6 +10,7 @@ export type QueryPerfProfileId =
   | "citation_window"
   | "corpus"
   | "global_search"
+  | "owed_work"
   | "redaction"
   | "request"
   | "search_score"

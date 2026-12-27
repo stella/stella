@@ -212,11 +212,7 @@ export const PublicLawAskInChat = ({
 
   return (
     <CapabilityAction
-      action={
-        user === null
-          ? { capability: null }
-          : { capability: "ai", actionKind: "chat.send" }
-      }
+      action={user === null ? { capability: null } : { capability: "chat" }}
       surface="control"
     >
       {(capabilityProps) => (

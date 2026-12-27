@@ -69,6 +69,19 @@ describe("SettingsRow", () => {
     expect(idsIn(markup)).toContain(ids.description);
   });
 
+  test("only a filling control takes its own full line in a narrow window", () => {
+    const row = (control?: "end" | "fill") =>
+      renderToStaticMarkup(
+        <SettingsRow control={control} title="Name">
+          Field
+        </SettingsRow>,
+      );
+
+    expect(row("fill")).toContain("max-sm:w-full");
+    expect(row("end")).not.toContain("max-sm:w-full");
+    expect(row()).toBe(row("end"));
+  });
+
   test("a plain row is not a label and draws no empty control slot", () => {
     const markup = renderToStaticMarkup(
       <SettingsRow description="my.stll.app" title="Server" />,

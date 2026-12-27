@@ -13,6 +13,7 @@ import {
 } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { openGlobalSearch } from "../helpers/global-search";
+import { matterAgenda } from "../helpers/matter-page";
 import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
@@ -301,12 +302,7 @@ test.describe("global create actions", () => {
         .toBe(name);
 
       await page.reload({ waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
-      });
+      const upcoming = matterAgenda(page);
       // The row's accessible name can also include the assignee.
       await upcoming
         .getByRole("button")

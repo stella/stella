@@ -16710,7 +16710,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test("save_contact rejects an update without fields before accessing persistence", async () => {
     let reads = 0;
     const result = await handleMcpToolCall({
-      args: { contact_id: CONTACT_ID },
+      args: {
+        contact_id: CONTACT_ID,
+        expected_updated_at: "2026-01-01T00:00:00.000Z",
+      },
       context: createContext({
         scopedDb: async () => {
           reads += 1;
@@ -16724,6 +16727,19 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(reads).toBe(0);
     expect(JSON.stringify(result.content)).toContain(
       "Provide at least one field to change",
+    );
+  });
+
+  test("save_contact asks for the version an update was read at", async () => {
+    const result = await handleMcpToolCall({
+      args: { contact_id: CONTACT_ID, notes: "met at conference" },
+      context: createContext(),
+      toolName: "save_contact",
+    });
+
+    expectValidationMessage(
+      result,
+      "Conflict: `expected_updated_at` (expected_updated_at is required to update a contact; read it with read_contact).",
     );
   });
 

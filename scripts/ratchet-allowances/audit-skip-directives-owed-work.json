@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Recording owed work and settling it (claims, retry times, ends) is bookkeeping with one writer each. The write that owes the work and the work itself record their own audit events."
+}

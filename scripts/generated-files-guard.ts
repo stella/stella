@@ -583,6 +583,26 @@ export const affectedGeneratorIds = (
   return affected;
 };
 
+const isRunByHand = (
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => !env["CI"] && env["CI_COMPARISON_BASE"] === undefined;
+
+/**
+ * The branch that a run compares with when no plan names a base. A run by hand
+ * compares with main, so it checks what the branch touched. CI without a pull
+ * request, and a plan that asks for the whole repository with an empty base,
+ * check every family.
+ */
+export const comparisonBranch = (
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined => {
+  const baseRef = env["GITHUB_BASE_REF"]?.trim();
+  if (baseRef) {
+    return baseRef;
+  }
+  return isRunByHand(env) ? "main" : undefined;
+};
+
 const comparisonBase = (): string | undefined => {
   const requested = process.env["CI_COMPARISON_BASE"]?.trim();
   if (requested) {
@@ -592,8 +612,8 @@ const comparisonBase = (): string | undefined => {
     );
     return result.exitCode === 0 ? requested : undefined;
   }
-  const baseRef = process.env["GITHUB_BASE_REF"]?.trim();
-  if (!baseRef) {
+  const baseRef = comparisonBranch(process.env);
+  if (baseRef === undefined) {
     return undefined;
   }
   const result = Bun.spawnSync(
@@ -869,7 +889,8 @@ const guardB = async () => {
   const delegated = delegatedGeneratorIds(process.env[DELEGATED_CHECKS_ENV]);
   const unchanged = unchangedGeneratorIds(process.env[UNCHANGED_CHECKS_ENV]);
   const base = comparisonBase();
-  const workingTree = process.env["STELLA_VERIFY_LOCAL"] === "true";
+  const workingTree =
+    process.env["STELLA_VERIFY_LOCAL"] === "true" || isRunByHand(process.env);
   const changed =
     base === undefined ? null : changedSince({ base, workingTree });
   const affected = affectedGeneratorIds(

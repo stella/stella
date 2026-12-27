@@ -58,7 +58,7 @@ export const CaseLawIndexLayout = ({
   title: ReactNode;
   toolbar: ReactNode;
 }) => (
-  <main
+  <div
     aria-busy={pending || undefined}
     className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
   >
@@ -80,7 +80,7 @@ export const CaseLawIndexLayout = ({
       {aboveResults}
       {results}
     </div>
-  </main>
+  </div>
 );
 
 /**

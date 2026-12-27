@@ -27,13 +27,12 @@ import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskDetailOptions, taskKeys } from "@/lib/workspaces/queries/tasks";
 
 /**
- * Saves a status picked from a task's context menu, wherever that menu opens.
- * The menu keeps the status it opened with, so the status to go back to is
+ * Saves a status picked from a task's context menu or its circle. The menu keeps the status it opened with, so the status to go back to is
  * read when the change is made. The returned promise, not a per-call
  * `onSuccess`, keeps the completion toast alive after the menu closes; a
  * failure is reported by the mutation's own `onError`.
  */
-const useTaskStatusChange = (workspaceId: string) => {
+export const useTaskStatusChange = (workspaceId: string) => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -83,7 +82,7 @@ const useTaskStatusChange = (workspaceId: string) => {
     },
   });
 
-  return (taskId: string, status: TaskStatus, shown: TaskStatus) => {
+  return async (taskId: string, status: TaskStatus, shown: TaskStatus) => {
     const { queryKey } = taskDetailOptions({
       workspaceId,
       taskId,
@@ -93,32 +92,29 @@ const useTaskStatusChange = (workspaceId: string) => {
     const stored = read();
     const previous = isTaskStatus(stored) ? stored : shown;
     const previousKnown = !mutation.isPending;
-    const save = async () => {
-      const saved = await Result.tryPromise(
-        async () =>
-          await mutation.mutateAsync({
+    const saved = await Result.tryPromise(
+      async () =>
+        await mutation.mutateAsync({
+          taskId,
+          status,
+          workspaceId,
+          entityId: taskId,
+        }),
+    );
+    if (Result.isOk(saved)) {
+      notifyTaskCompletion({
+        currentStatus: read,
+        next: status,
+        previous: previousKnown ? previous : null,
+        restore: (restored) =>
+          mutation.mutate({
             taskId,
-            status,
+            status: restored,
             workspaceId,
             entityId: taskId,
           }),
-      );
-      if (Result.isOk(saved)) {
-        notifyTaskCompletion({
-          currentStatus: read,
-          next: status,
-          previous: previousKnown ? previous : null,
-          restore: (restored) =>
-            mutation.mutate({
-              taskId,
-              status: restored,
-              workspaceId,
-              entityId: taskId,
-            }),
-        });
-      }
-    };
-    detached(save(), "task-status-menu.status");
+      });
+    }
   };
 };
 
@@ -143,7 +139,10 @@ export const useTaskStatusAction = (workspaceId: string) => {
           label: t(`tasks.statusValues.${option}`),
           onClick: () => {
             if (option !== status) {
-              changeTaskStatus(taskId, option, status);
+              detached(
+                changeTaskStatus(taskId, option, status),
+                "task-status-menu.status",
+              );
             }
           },
         };

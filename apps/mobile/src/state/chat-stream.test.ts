@@ -24,7 +24,10 @@ import {
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_STEER_TOOL,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,
@@ -510,6 +513,7 @@ describe("drawing an answer from its events", () => {
       contextNotice: null,
       localRunRequests: [],
       localRunNotices: [],
+      localRunSilent: false,
     });
     expect(answerEntry(answer, "2026-10-20T10:00:00.000Z")).toEqual({
       id: ANSWER_ID,
@@ -839,8 +843,9 @@ describe("drawing an answer from its events", () => {
 describe("answering the latest message again", () => {
   const PARTS = [{ type: "text", content: "Which leases end this year?" }];
 
-  test("sends the stored message back as a regeneration; the server knows where the thread runs", () => {
+  test("sends the stored message back as a regeneration, which says where the thread was shown to run", () => {
     const body = chatRegenerateBody({
+      shownPlace: { kind: "cloud" },
       anonymized: false,
       matterId: undefined,
       retry: {
@@ -855,6 +860,7 @@ describe("answering the latest message again", () => {
       threadId: THREAD_ID,
       runId: "run-2",
       sendMode: "rawOverride",
+      shownPlace: { kind: "cloud" },
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
     });
@@ -1035,6 +1041,14 @@ const streamingFetch = (
   };
 };
 
+const CODEX: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
 describe("sending a message", () => {
   test("posts the envelope and streams the answer, naming the turn first", async () => {
     const order: string[] = [];
@@ -1117,6 +1131,44 @@ describe("sending a message", () => {
       "Bearer access-0",
       "Bearer access-1",
     ]);
+  });
+
+  test("names where the turn runs, and tries again as the same message wherever that try would run", async () => {
+    const commands = newCommands();
+    const { calls, fetch } = streamingFetch(() => {
+      throw new TypeError("Network request failed");
+    });
+    const named: string[] = [];
+    for (const runTarget of [undefined, CODEX]) {
+      await sendChatMessage({
+        anonymized: false,
+        commands,
+        fetch,
+        matterId: undefined,
+        newMessageId: `message-${named.length}`,
+        onEvent: () => {},
+        onMessageId: (messageId) => {
+          named.push(messageId);
+        },
+        onTurn: () => {},
+        runId: "run-1",
+        runTarget,
+        shownPlace: { kind: "local", harness: "codex" },
+        signal: new AbortController().signal,
+        source: sourceFor(),
+        text: "Hello",
+        threadId: THREAD_ID,
+        wait: async () => await Promise.resolve(),
+      });
+    }
+    expect(named).toEqual(["message-0", "message-0"]);
+    const last: unknown = JSON.parse(String(calls.at(-1)?.body));
+    expect(last).toMatchObject({
+      forwardedProps: {
+        runTarget: CODEX,
+        shownPlace: { kind: "local", harness: "codex" },
+      },
+    });
   });
 
   test("reports the status of a refused send", async () => {
@@ -1640,6 +1692,8 @@ describe("recovering the current turn", () => {
       };
     });
     const events: ChatEvent[] = [];
+    /** How many events had come each time no stream was open. */
+    const unheardAfter: number[] = [];
     const options = {
       source: sourceFor(),
       threadId: THREAD_ID,
@@ -1648,6 +1702,9 @@ describe("recovering the current turn", () => {
       lastEventId: "4",
       onEvent: (event: ChatEvent) => {
         events.push(event);
+      },
+      onUnheard: () => {
+        unheardAfter.push(events.length);
       },
       active: () => true,
       streaming: () => reduce(events).status === "streaming",
@@ -1658,9 +1715,33 @@ describe("recovering the current turn", () => {
       options,
       pending,
       reader,
+      unheardAfter,
       waiting: waiting.promise,
     };
   };
+
+  test("every stream that breaks leaves the run unheard, not only the first", async () => {
+    const { events, options, reader, unheardAfter } = recovery();
+    let probes = 0;
+    let joins = 0;
+    const join = streamingFetch(() => {
+      joins += 1;
+      return new Response(
+        streamOf([sse(RUN_EVENTS.slice(3 + joins, 4 + joins), 4 + joins)]),
+      );
+    });
+    const resumed = await reader.resume({
+      ...options,
+      fetch: async () => {
+        probes += 1;
+        return Response.json({ type: probes < 3 ? "running" : "transcript" });
+      },
+      streamingFetch: join.fetch,
+    });
+    expect(resumed.isOk()).toBe(true);
+    expect(events).toHaveLength(2);
+    expect(unheardAfter).toEqual([0, 1, 2]);
+  });
 
   test("a network wake interrupts backoff once and resumes after the last delivered event", async () => {
     const { events, options, pending, reader, waiting } = recovery();
@@ -2098,4 +2179,46 @@ test("stream and cancel requests propagate an unavailable session", async () => 
     "SignedOutError",
   );
   expect(requests).toBe(0);
+});
+
+test("a 202 queued send response finishes cleanly with queued true", async () => {
+  const events: unknown[] = [];
+  const turns: string[] = [];
+  const fetch: StreamFetch = async () =>
+    Response.json(
+      {
+        queued: true,
+        item: { id: MESSAGE_ID, position: 1 },
+        hold: { reason: "computer-away" },
+      },
+      { status: 202 },
+    );
+  const sent = await sendChatMessage({
+    anonymized: false,
+    commands: createChatCommandLedger({
+      digest: async (content) => content,
+    }),
+    fetch,
+    files: [],
+    matterId: undefined,
+    newMessageId: MESSAGE_ID,
+    onEvent: (event) => {
+      events.push(event);
+    },
+    onMessageId: () => {},
+    onTurn: (turnId) => {
+      turns.push(turnId);
+    },
+    runId: "run-1",
+    signal: new AbortController().signal,
+    source: sourceFor(),
+    text: "Run later",
+    threadId: THREAD_ID,
+  });
+  expect(sent.isOk()).toBe(true);
+  if (sent.isOk()) {
+    expect(sent.value).toEqual({ lastEventId: undefined, queued: true });
+  }
+  expect(events).toEqual([]);
+  expect(turns).toEqual([]);
 });

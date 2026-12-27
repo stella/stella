@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
+
 import en from "@/i18n/langs/en.json";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -44,6 +46,21 @@ test("an untyped failure caught the same way keeps the caller's fallback", async
     throw new TypeError("Expected the call to fail");
   }
   expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
+});
+
+test("a request that ran out of time says so instead of the caller's fallback", () => {
+  expect(
+    userErrorFromThrown(
+      toAPIError({
+        status: 503,
+        value: {
+          code: REQUEST_OUT_OF_TIME_CODE,
+          message: "The request ran out of time before it was done.",
+        },
+      }),
+      FALLBACK,
+    ),
+  ).toBe(en.transportErrors.timeout);
 });
 
 test.each([

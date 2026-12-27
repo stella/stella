@@ -543,11 +543,9 @@ export const plainWrapperRead = () => usePlainQuery({ queryKey: ["plain"], query
 `,
     },
   ];
-  expect(
-    violations(wrongFixture).filter(
-      ({ file }) => file === "apps/web/src/features.ts",
-    ),
-  ).toHaveLength(2);
+  expect(violations(wrongFixture).map(({ id }) => id)).toEqual([
+    "apps/web/src/features.ts:plainWrapperRead:usePlainQuery:reader",
+  ]);
 });
 
 test("custom query wrapper coverage requires tagged options to reach every reader", () => {
@@ -580,10 +578,568 @@ export const wrappedRead = () => useWrappedQuery(tagged);
     "apps/web/src/features.ts:wrappedRead:useWrappedQuery:reader";
   expect(ignoringFindings).toContain(callerId);
   expect(forwardingFindings).not.toContain(callerId);
-  expect(forwardingFindings).toEqual([
-    "apps/web/src/features.ts:useWrappedQuery:useQuery:reader",
-  ]);
+  expect(forwardingFindings).toEqual([]);
 });
+
+const FEATURES = "apps/web/src/features.ts";
+const HELPERS = "apps/web/src/helpers.ts";
+const TAGGED_READ = `resourceQueryOptions(
+  { queryKey: ["tagged"], queryFn: async () => [] },
+  { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
+)`;
+const PLAIN_READ = `({ queryKey: ["plain"], queryFn: async () => [] })`;
+
+/** The entries found in a module of helpers and in the module that uses it. */
+const helperFindings = (helpers: string, features: string) => {
+  const imports = `
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+`;
+  return violations([
+    ...validSources.slice(0, 3),
+    { file: HELPERS, text: `${imports}${helpers}` },
+    { file: FEATURES, text: `${imports}${features}` },
+  ]).map(({ id }) => id);
+};
+
+const FORWARDING_READ = `${HELPERS}:useForwarded:useQuery:reader`;
+
+test.each([
+  {
+    name: "returns the options",
+    fresh: `(options) => options`,
+    findings: [],
+  },
+  {
+    name: "returns the options with an allowed override",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return options;
+  }
+  return { ...options, staleTime: 1 };
+}`,
+    findings: [],
+  },
+  {
+    name: "drops the declaration",
+    fresh: `(options) => ({ queryKey: options.queryKey, queryFn: options.queryFn })`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "drops the declaration on one way out",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return { queryKey: options.queryKey, queryFn: options.queryFn };
+  }
+  return options;
+}`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "replaces the declaration",
+    fresh: `(options) => ({ ...options, meta: {} })`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "can end without a return",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return options;
+  }
+}`,
+    findings: [FORWARDING_READ],
+  },
+])(
+  "a read through a helper that $name reports $findings",
+  ({ fresh, findings }) => {
+    expect(
+      helperFindings(
+        `
+const fresh = ${fresh};
+export const useForwarded = (options: unknown) => useQuery(fresh(options));
+`,
+        `
+import { useForwarded } from "@/helpers";
+export const read = () => useForwarded(${TAGGED_READ});
+`,
+      ),
+    ).toEqual(
+      findings.length === 0
+        ? []
+        : [`${FEATURES}:read:useForwarded:reader`, ...findings],
+    );
+  },
+);
+
+test.each([
+  {
+    name: "called with declared options",
+    use: `export const read = () => useForwarded(${TAGGED_READ});`,
+    findings: [],
+  },
+  {
+    name: "called with plain options",
+    use: `export const read = () => useForwarded(${PLAIN_READ});`,
+    findings: [`${FEATURES}:read:useForwarded:reader`],
+  },
+  {
+    name: "kept in an object",
+    use: `export const readers = { useForwarded };`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "passed on as a value",
+    use: `export const read = (run) => run(useForwarded);`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "exported again",
+    use: `export { useForwarded as useOther } from "@/helpers";`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "reached through its module",
+    use: `import * as helpers from "@/helpers";
+export const read = () => helpers.useForwarded(${PLAIN_READ});`,
+    findings: [FORWARDING_READ],
+  },
+  { name: "used nowhere", use: "", findings: [FORWARDING_READ] },
+])("a forwarding helper $name reports $findings", ({ use, findings }) => {
+  const found = helperFindings(
+    `export const useForwarded = (options: unknown) => useQuery(options);`,
+    `
+import { useForwarded } from "@/helpers";
+${use}
+`,
+  );
+  for (const finding of findings) {
+    expect(found).toContain(finding);
+  }
+  expect(found.length > 0).toBe(findings.length > 0);
+});
+
+test.each([
+  {
+    name: "falls back to options of its own",
+    parameters: `options: unknown = ${PLAIN_READ}`,
+    body: "useQuery(options)",
+  },
+  {
+    name: "collects its arguments",
+    parameters: "...options: unknown[]",
+    body: "useQuery(options)",
+  },
+])("a forwarding helper that $name is not followed", ({ parameters, body }) => {
+  expect(
+    helperFindings(
+      `export const useForwarded = (${parameters}) => ${body};`,
+      `
+import { useForwarded } from "@/helpers";
+export const read = () => useForwarded(${TAGGED_READ});
+`,
+    ),
+  ).toContain(FORWARDING_READ);
+});
+
+test("a forwarding helper another module loads with import() is not followed", () => {
+  expect(
+    helperFindings(
+      `
+export const useForwarded = (options: unknown) => useQuery(options);
+export const read = () => useForwarded(${TAGGED_READ});
+`,
+      `
+export const read = async () => {
+  const { useForwarded } = await import("@/helpers");
+  return useForwarded(${PLAIN_READ});
+};
+`,
+    ),
+  ).toContain(FORWARDING_READ);
+});
+
+const DECLARED_BARE = `resourceQueryOptions({}, { type: "independent" })`;
+
+test.each([
+  {
+    name: "a key and function before a declaration without them",
+    options: `{ queryKey: ["plain"], queryFn: async () => 1, ...${DECLARED_BARE} }`,
+    isDeclared: false,
+  },
+  {
+    name: "a computed name before the declaration",
+    options: `{ ["query" + "Fn"]: async () => 1, ...${DECLARED_BARE} }`,
+    isDeclared: false,
+  },
+  {
+    name: "plain options spread before the declaration",
+    options: `{ ...${PLAIN_READ}, ...${DECLARED_BARE} }`,
+    isDeclared: false,
+  },
+  {
+    name: "an unknown spread before the declaration",
+    options: `{ ...unknownOptions, ...${DECLARED_BARE} }`,
+    isDeclared: false,
+  },
+  {
+    name: "allowed settings on both sides of the declaration",
+    options: `{ initialDataUpdatedAt: 1, ...${TAGGED_READ}, enabled: false }`,
+    isDeclared: true,
+  },
+])("a read with $name is declared: $isDeclared", ({ options, isDeclared }) => {
+  expect(
+    helperFindings("", `export const read = () => useQuery(${options});`),
+  ).toEqual(isDeclared ? [] : [`${FEATURES}:read:useQuery:reader`]);
+});
+
+const LIST_READERS = [
+  {
+    callee: "useQueries",
+    call: (list: string) => `useQueries({ queries: ${list} })`,
+  },
+  {
+    callee: "useSuspenseQueries",
+    call: (list: string) => `useSuspenseQueries({ queries: ${list} })`,
+  },
+  {
+    callee: "QueriesObserver",
+    call: (list: string) => `new QueriesObserver(client, ${list})`,
+  },
+];
+const LISTS = [
+  { name: "declared", list: `[${TAGGED_READ}]`, isDeclared: true },
+  { name: "empty", list: "[]", isDeclared: true },
+  {
+    name: "partly plain",
+    list: `[${TAGGED_READ}, ${PLAIN_READ}]`,
+    isDeclared: false,
+  },
+  {
+    name: "mapped to declared",
+    list: `ids.map((id) => ({ ...${TAGGED_READ}, enabled: id !== null }))`,
+    isDeclared: true,
+  },
+  {
+    name: "mapped to plain",
+    list: `ids.map(() => (${PLAIN_READ}))`,
+    isDeclared: false,
+  },
+  {
+    name: "mapped to plain on one way out",
+    list: `ids.map((id) => { if (id) { return ${PLAIN_READ}; } return ${TAGGED_READ}; })`,
+    isDeclared: false,
+  },
+  {
+    name: "flat-mapped to declared",
+    list: `ids.flatMap((id) => (id ? [${TAGGED_READ}] : []))`,
+    isDeclared: true,
+  },
+  {
+    name: "spread with plain",
+    list: `[${TAGGED_READ}, ...(on ? [${PLAIN_READ}] : [])]`,
+    isDeclared: false,
+  },
+  {
+    name: "built elsewhere",
+    list: `ids.map(optionsOf)`,
+    isDeclared: false,
+  },
+];
+
+test.each(
+  LIST_READERS.flatMap((reader) =>
+    LISTS.map((list) => ({ ...reader, ...list })),
+  ),
+)("$callee of a $name list is declared: $isDeclared", (args) => {
+  const { callee, call, list, isDeclared } = args;
+  expect(
+    helperFindings("", `export const read = () => ${call(list)};`),
+  ).toEqual(isDeclared ? [] : [`${FEATURES}:read:${callee}:reader`]);
+});
+
+test.each([
+  { name: "only read", change: "", isDeclared: true },
+  {
+    name: "added to",
+    change: `queries.push(${PLAIN_READ});`,
+    isDeclared: false,
+  },
+  { name: "handed on", change: "fill(queries);", isDeclared: false },
+])("a constant list that is $name is followed: $isDeclared", (args) => {
+  expect(
+    helperFindings(
+      "",
+      `
+export const read = (list) => {
+  const queries = [${TAGGED_READ}];
+  ${args.change}
+  other({ queries: list.queries });
+  return useQueries({ queries });
+};
+`,
+    ),
+  ).toEqual(args.isDeclared ? [] : [`${FEATURES}:read:useQueries:reader`]);
+});
+
+test.each(["QueryObserver", "InfiniteQueryObserver"])(
+  "a %s declares what it observes",
+  (observer) => {
+    const finding = `${FEATURES}:read:${observer}:reader`;
+    const read = (options: string) =>
+      helperFindings(
+        "",
+        `export const read = () => new ${observer}(client, ${options}).subscribe(noop);`,
+      );
+    expect(read(TAGGED_READ)).toEqual([]);
+    expect(read(PLAIN_READ)).toEqual([finding]);
+    expect(
+      helperFindings(
+        "",
+        `
+import { ${observer} as Observer } from "@tanstack/react-query";
+export const read = () => new Observer(client, ${PLAIN_READ});
+export const declared = () => new Observer(client, ${TAGGED_READ});
+`,
+      ),
+    ).toEqual([`${FEATURES}:read:Observer:reader`]);
+  },
+);
+
+test("an imported list reader keeps its shape under another name", () => {
+  expect(
+    helperFindings(
+      "",
+      `
+import { useQueries as useLists } from "@tanstack/react-query";
+export const declared = () => useLists({ queries: [${TAGGED_READ}] });
+export const read = () => useLists({ queries: [${PLAIN_READ}] });
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:useLists:reader`]);
+});
+
+test.each([
+  {
+    name: "a list",
+    use: `useQueries({ queries: [], ["que" + "ries"]: [${PLAIN_READ}] })`,
+    finding: "useQueries",
+  },
+  {
+    name: "a constant's member",
+    use: "useQuery(rows.page)",
+    finding: "useQuery",
+  },
+])("a computed name beside $name can replace it", ({ use, finding }) => {
+  expect(
+    helperFindings(
+      "",
+      `
+const rows = { page: ${TAGGED_READ}, ["pa" + "ge"]: ${PLAIN_READ} } as const;
+export const read = () => ${use};
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:${finding}:reader`]);
+});
+
+test("a computed name beside a scope's own can replace it", () => {
+  const findings = helperFindings(
+    "",
+    `
+export const read = () => useQuery(resourceQueryOptions(
+  { queryKey: ["tagged"], queryFn: async () => [] },
+  { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "workspace", workspaceId, ["workspace" + "Id"]: other } },
+));
+`,
+  );
+  expect(findings).toContain(`${FEATURES}:read:useQuery:reader`);
+});
+
+test.each([
+  {
+    name: "new declared options",
+    use: `observer.setOptions(${TAGGED_READ});`,
+    method: undefined,
+  },
+  {
+    name: "new plain options",
+    use: `observer.setOptions(${PLAIN_READ});`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "its own options",
+    use: `const options = observer.options;
+  observer.setOptions({ ...options, placeholderData: () => undefined });
+  observer.setOptions(options);`,
+    method: undefined,
+  },
+  {
+    name: "its own options with another function",
+    use: `observer.setOptions({ ...observer.options, queryFn: async () => 1 });`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "another observer's options",
+    use: `observer.setOptions(other.options);`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "a plain list",
+    use: `observer.setQueries([${PLAIN_READ}]);`,
+    method: "observer.setQueries",
+  },
+  {
+    name: "a declared list",
+    use: `observer.setQueries([${TAGGED_READ}]);`,
+    method: undefined,
+  },
+])("an observer given $name reports $method", ({ use, method }) => {
+  for (const made of [
+    `new QueryObserver(client, ${TAGGED_READ})`,
+    "query.observers[0]",
+    "makeObserver()",
+  ]) {
+    expect(
+      helperFindings(
+        "",
+        `
+export const read = (client, query, other) => {
+  const observer = ${made};
+  ${use}
+};
+`,
+      ),
+    ).toEqual(
+      method === undefined ? [] : [`${FEATURES}:read:${method}:reader`],
+    );
+  }
+});
+
+test.each([
+  {
+    name: "another package made",
+    source: `const editor = useEditor({});`,
+    findings: [],
+  },
+  {
+    name: "that can be replaced",
+    source: `let editor = useEditor({});`,
+    findings: [`${FEATURES}:read:editor.setOptions:reader`],
+  },
+])("setOptions of a value $name reports $findings", ({ source, findings }) => {
+  expect(
+    helperFindings(
+      "",
+      `
+import { useEditor } from "@tiptap/react";
+export const read = () => {
+  ${source}
+  editor.setOptions({});
+};
+`,
+    ),
+  ).toEqual([...findings]);
+});
+
+test("a list from an object's own map is not followed", () => {
+  expect(
+    helperFindings(
+      "",
+      `
+const made = { map: () => [${PLAIN_READ}] };
+export const read = () => useQueries({ queries: made.map(() => ${TAGGED_READ}) });
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:useQueries:reader`]);
+});
+
+test("a prefetch hook declares what it reads", () => {
+  expect(
+    helperFindings(
+      "",
+      `export const read = () => usePrefetchQuery(${PLAIN_READ});`,
+    ),
+  ).toEqual([`${FEATURES}:read:usePrefetchQuery:reader`]);
+});
+
+test.each([
+  { name: "constant", rows: `{ page: declared } as const`, isFollowed: true },
+  { name: "plain", rows: `{ page: plain } as const`, isFollowed: false },
+  {
+    name: "spread over",
+    rows: `{ page: declared, ...other }`,
+    isFollowed: false,
+  },
+  {
+    name: "reassigned where it is written",
+    rows: `{ page: declared }`,
+    helpers: `rows.page = plain;`,
+    isFollowed: false,
+  },
+  {
+    name: "reassigned where it is imported",
+    rows: `{ page: declared }`,
+    features: `rows.page = plain;`,
+    isFollowed: false,
+  },
+  {
+    name: "replaced through Object.assign",
+    rows: `{ page: declared }`,
+    features: `Object.assign(rows, { page: plain });`,
+    isFollowed: false,
+  },
+])(
+  "options from a member of an object that is $name are followed: $isFollowed",
+  ({ rows, helpers = "", features = "", isFollowed }) => {
+    expect(
+      helperFindings(
+        `
+const declared = () => ${TAGGED_READ};
+export const plain = () => ${PLAIN_READ};
+const other = { page: plain };
+export const rows = ${rows};
+${helpers}
+`,
+        `
+import { plain, rows } from "@/helpers";
+${features}
+export const read = () => useQuery({ ...rows.page(), enabled: true });
+`,
+      ),
+    ).toEqual(isFollowed ? [] : [`${FEATURES}:read:useQuery:reader`]);
+  },
+);
+
+test.each([
+  { name: "a declared read", second: TAGGED_READ, isCovered: true },
+  { name: "one plain read", second: PLAIN_READ, isCovered: false },
+])(
+  "a hook whose returned function runs $name is covered: $isCovered",
+  ({ second, isCovered }) => {
+    const caller = `${FEATURES}:read:useStart:reader`;
+    const found = helperFindings(
+      `
+export const useStart = () => {
+  const queryClient = useQueryClient();
+  const start = async () => {
+    await queryClient.fetchQuery(${TAGGED_READ});
+    await queryClient.fetchQuery(${second});
+  };
+  return { start };
+};
+`,
+      `
+import { useStart } from "@/helpers";
+export const read = () => useStart();
+`,
+    );
+    if (isCovered) {
+      expect(found).toEqual([]);
+    } else {
+      expect(found).toContain(caller);
+    }
+  },
+);
 
 test("query wrappers lose coverage when their options parameter or aliases are mutated", () => {
   const fixture = (mutation: string) => [

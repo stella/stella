@@ -30,6 +30,13 @@ export const readOrganizations = async (api: APIRequestContext) =>
     };
   });
 
+const requestAuditExport = async (request: APIRequestContext) => {
+  const requested = await request.post(
+    `${E2E_API_ORIGIN}/v1${AUDIT_EXPORT_PATH}`,
+  );
+  expect(requested.ok(), await requested.text()).toBe(true);
+};
+
 /**
  * Delete the request context's active organization the way an owner does:
  * export its audit log, wait for the archive, download it, then delete.
@@ -38,14 +45,22 @@ export const deleteTestOrganization = async (
   request: APIRequestContext,
   organizationId: string,
 ): Promise<void> => {
-  const requested = await request.post(
-    `${E2E_API_ORIGIN}/v1${AUDIT_EXPORT_PATH}`,
-  );
-  expect(requested.ok(), await requested.text()).toBe(true);
+  await requestAuditExport(request);
   await expect
     .poll(
-      async () =>
-        (await apiGet<AuditExportLatest>(request, AUDIT_EXPORT_PATH)).latest,
+      async () => {
+        const { latest } = await apiGet<AuditExportLatest>(
+          request,
+          AUDIT_EXPORT_PATH,
+        );
+        // Scheduled work, such as the check of a new client against the
+        // sanctions lists, may write to the log after the archive was made.
+        // It then stays outdated until the owner asks for a new one.
+        if (latest?.status === "ready" && latest.coversCurrentTrail === false) {
+          await requestAuditExport(request);
+        }
+        return latest;
+      },
       { timeout: AUDIT_EXPORT_READY_TIMEOUT_MS },
     )
     .toMatchObject({ status: "ready", coversCurrentTrail: true });

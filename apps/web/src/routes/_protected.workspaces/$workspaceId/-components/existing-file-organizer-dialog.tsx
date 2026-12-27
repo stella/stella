@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -76,6 +76,7 @@ import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspacesKeys } from "@/lib/workspaces/queries";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   buildFileNameSuggestions,
   normalizeFolderPath,
@@ -716,38 +717,43 @@ const ExistingFileOrganizerBody = ({
     try {
       const { locale: requestLocale, userInstructions: trimmedInstructions } =
         getSuggestionRequestContext();
-      const data = await queryClient.query({
-        queryKey: [
-          ...entitiesKeys.all(workspaceId),
-          "organize-suggestions",
-          requestKey,
-          suggestionRequestFolders,
-          suggestionRequestFiles,
-          requestLocale,
-          trimmedInstructions,
-          suggestMatter,
-        ],
-        queryFn: async ({ signal }) => {
-          const entitiesApi = api.entities({
-            workspaceId: toSafeId<"workspace">(workspaceId),
-          });
+      const data = await queryClient.query(
+        resourceQueryOptions(
+          queryOptions({
+            queryKey: [
+              ...entitiesKeys.all(workspaceId),
+              "organize-suggestions",
+              requestKey,
+              suggestionRequestFolders,
+              suggestionRequestFiles,
+              requestLocale,
+              trimmedInstructions,
+              suggestMatter,
+            ],
+            queryFn: async ({ signal }) => {
+              const entitiesApi = api.entities({
+                workspaceId: toSafeId<"workspace">(workspaceId),
+              });
 
-          const response = await entitiesApi["organize-suggestions"].post(
-            {
-              existingFolders: suggestionRequestFolders,
-              files: suggestionRequestFiles,
-              locale: requestLocale,
-              ...(suggestMatter ? { suggestMatter: true } : {}),
-              ...(trimmedInstructions.length > 0
-                ? { userInstructions: trimmedInstructions }
-                : {}),
+              const response = await entitiesApi["organize-suggestions"].post(
+                {
+                  existingFolders: suggestionRequestFolders,
+                  files: suggestionRequestFiles,
+                  locale: requestLocale,
+                  ...(suggestMatter ? { suggestMatter: true } : {}),
+                  ...(trimmedInstructions.length > 0
+                    ? { userInstructions: trimmedInstructions }
+                    : {}),
+                },
+                { fetch: { signal } },
+              );
+
+              return unwrapApiResponse(response);
             },
-            { fetch: { signal } },
-          );
-
-          return unwrapApiResponse(response);
-        },
-      });
+          }),
+          { type: "no-live-refresh" },
+        ),
+      );
 
       const aiSuggestions = new Map(
         data.suggestions.map((suggestion) => [suggestion.entityId, suggestion]),
@@ -1865,10 +1871,10 @@ const ensureFolders = async ({
           name: segment,
           parentId: parentSafeId,
         } as const,
-        send: async (body) =>
+        send: async (body, request) =>
           api
             .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .put(body),
+            .put(body, request),
       });
 
       const newEntityId: string = unwrapApiResponse(response).entityId;

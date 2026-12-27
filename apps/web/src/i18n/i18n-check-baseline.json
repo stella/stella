@@ -54,6 +54,7 @@
     "templates.studio.filledByPerson",
     "workspaces.properties.optionsLabel",
     "workspaces.properties.person",
+    "workspaces.reference",
     "workspaces.views.filter"
   ],
   "duplicateValues": [
@@ -154,8 +155,6 @@
     "guides.status.skipped",
     "inbox.view.new",
     "inspector.anonymization.deleteAction",
-    "inspector.anonymization.labelPickerAriaLabel",
-    "inspector.anonymization.labelPickerEmpty",
     "inspector.anonymization.labelPickerPlaceholder",
     "inspector.facet.anonymization",
     "inspector.matterPicker.allMatters",
@@ -249,9 +248,6 @@
     "settings.account.title",
     "settings.connections.cliLoginLabel",
     "settings.organization.anonymization.deleteAction",
-    "settings.organization.anonymization.labelPickerAriaLabel",
-    "settings.organization.anonymization.labelPickerEmpty",
-    "settings.organization.anonymization.labelPickerPlaceholder",
     "settings.organization.anonymization.title",
     "settings.organization.auditLogsPerformerPeople",
     "settings.organization.auditResourceKinds.property",
@@ -290,7 +286,6 @@
     "templates.studio.namePlaceholder",
     "templates.studio.slashEmpty",
     "templates.tags",
-    "translate.settings.apiKeyLabel",
     "translate.settings.tierFree",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
@@ -336,13 +331,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "appearance.neutral": [
-      "de"
-    ],
-    "appearance.palette": [
-      "de",
-      "fr"
     ],
     "appearance.system": [
       "de"
@@ -394,9 +382,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "billing.decimalHours": [
-      "it"
     ],
     "billing.total": [
       "es",
@@ -501,10 +486,6 @@
     "common.clauses": [
       "fr"
     ],
-    "common.colorPicker.colors.cyan": [
-      "de",
-      "fr"
-    ],
     "common.colorPicker.colors.fuchsia": [
       "de",
       "fr"
@@ -562,6 +543,9 @@
     ],
     "common.name": [
       "de"
+    ],
+    "common.note": [
+      "fr"
     ],
     "common.notes": [
       "fr"
@@ -1041,6 +1025,10 @@
       "es",
       "pt-BR"
     ],
+    "search.registryDetails.register": [
+      "de",
+      "et"
+    ],
     "settings.account.desktop": [
       "de",
       "it"
@@ -1079,6 +1067,15 @@
     ],
     "settings.organization.dictation.exportFileName": [
       "it"
+    ],
+    "settings.organization.logo": [
+      "cs",
+      "de",
+      "et",
+      "fr",
+      "it",
+      "pl",
+      "sk"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"
@@ -1367,9 +1364,6 @@
       "de",
       "fr",
       "pl"
-    ],
-    "common.note": [
-      "fr"
     ]
   },
   "unusedKeys": []

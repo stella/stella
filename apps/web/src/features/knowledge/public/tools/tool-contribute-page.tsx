@@ -411,12 +411,12 @@ const AddSkillForm = () => {
       >
         <div className="flex gap-2">
           <Input
-            className="font-mono uppercase"
+            className="font-mono"
             dir="ltr"
             id="skill-jurisdictions"
             maxLength={CATALOGUE_JURISDICTION_LENGTH}
             onChange={(event) =>
-              setJurisdictionInput(event.currentTarget.value)
+              setJurisdictionInput(event.currentTarget.value.toUpperCase())
             }
             onKeyDown={(event) => {
               if (event.key === "Enter") {

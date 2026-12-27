@@ -293,8 +293,11 @@ const CreateMatterDialogBody = ({
             ref={nameInputRef}
             onChange={(e) => setName(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) {
+                return;
+              }
+              e.preventDefault();
+              if (canSubmit) {
                 detached(handleSubmit(), "create-matter-dialog.submit");
               }
             }}
@@ -384,6 +387,7 @@ const CreateMatterDialogBody = ({
           {t("common.cancel")}
         </DialogClose>
         <Button
+          enterSends={name.trim() !== ""}
           disabled={!canSubmit}
           disabledReason={t("common.creating")}
           loading={createWorkspace.isPending}

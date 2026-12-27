@@ -38,7 +38,6 @@ import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 
 const MODEL_TASK = "pdf";
-const TIMEOUT_MS = 60_000;
 
 // Bumped whenever `SYSTEM_PROMPT` or `proposedPartySchema` changes shape, so
 // a row cached under an earlier prompt is recomputed instead of read as
@@ -98,6 +97,7 @@ export type DetectReviewPartiesArgs = {
   serviceTier: AIRequestServiceTier;
   usageMetering: AIUsageMetering;
   abortSignal: AbortSignal;
+  deadlineMs: number;
 };
 
 /** Reads one document and answers with its parties. No references, no
@@ -114,6 +114,7 @@ export const detectReviewParties = async ({
   serviceTier,
   usageMetering,
   abortSignal,
+  deadlineMs,
 }: DetectReviewPartiesArgs): Promise<
   Result<ReviewParty[], WorkflowIntegrationError>
 > => {
@@ -176,7 +177,7 @@ export const detectReviewParties = async ({
           },
         ],
         abortSignal,
-        deadlineMs: TIMEOUT_MS,
+        deadlineMs,
         outputSchema: proposedPartiesSchema,
       });
       return normalizeParties(output.parties);

@@ -26,6 +26,11 @@ import {
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
 import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
+import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
@@ -68,6 +73,7 @@ const config = {
     "Consumes AI usage.",
   permissions: FIELD_VALUE_WRITE_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(TIMEOUT_MS),
   access: "write",
   realtime: fieldRealtimeUpdates,
   mcp: {
@@ -96,6 +102,15 @@ const config = {
       "Writes each cell in its own writeFieldValue transaction, which takes the entity row and cell locks; no invariant spans cells.",
   },
 } satisfies WorkspaceHandlerConfig;
+
+type CellPosition = {
+  entityId: SafeId<"entity">;
+  propertyId: SafeId<"property">;
+};
+
+/** Where the next call goes on: behind this cell, in the order of the read. */
+const cursorAfter = ({ entityId, propertyId }: CellPosition) =>
+  encodePaginationCursor([entityId, propertyId]);
 
 type TranslatableCell = { fieldId: string; text: string };
 
@@ -140,6 +155,61 @@ const translateCells = async (
   return accepted;
 };
 
+type SettleCellsOptions<TCell> = {
+  cells: readonly TCell[];
+  /** The accepted translations, by field id. */
+  translated: ReadonlyMap<string, string>;
+  write: (cell: TCell, value: string) => Promise<Result<unknown, unknown>>;
+};
+
+/**
+ * Writes the translations in the order of the cells, until the request is out
+ * of time. A cell that cannot be written counts as failed; the cells written
+ * before it stay written and are reported.
+ */
+const settleCells = async <TCell extends TranslatableCell & CellPosition>({
+  cells,
+  translated,
+  write,
+}: SettleCellsOptions<TCell>) => {
+  let written = 0;
+  let unchanged = 0;
+  let failed = 0;
+  let last: TCell | null = null;
+  const changedEntityIds = new Set<SafeId<"entity">>();
+  const settled = (stoppedAfter: TCell | null) => ({
+    translated: written,
+    unchanged,
+    failed,
+    changedEntityIds: [...changedEntityIds],
+    stoppedAfter,
+  });
+  for (const cell of cells) {
+    const text = translated.get(cell.fieldId);
+    if (text === undefined) {
+      failed += 1;
+    } else if (text === cell.text) {
+      unchanged += 1;
+    } else {
+      // await-in-loop: the cells are written in order, so a stop leaves one
+      // position to go on from.
+      const result = await write(cell, text);
+      if (Result.isOk(result)) {
+        written += 1;
+        changedEntityIds.add(cell.entityId);
+      } else if (!(result.error instanceof RequestOutOfTimeError)) {
+        failed += 1;
+      } else if (written === 0) {
+        return Result.err(result.error);
+      } else {
+        return Result.ok(settled(last));
+      }
+    }
+    last = cell;
+  }
+  return Result.ok(settled(null));
+};
+
 const cellsTranslate = createSafeHandler(
   config,
   async function* ({
@@ -154,6 +224,10 @@ const cellsTranslate = createSafeHandler(
     workspaceId,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: TIMEOUT_MS,
+      signal: request.signal,
+    });
     const {
       managedAIResidency,
       orgAIConfig,
@@ -233,9 +307,7 @@ const cellsTranslate = createSafeHandler(
     const batch = rows.slice(0, BATCH_SIZE);
     const last = batch.at(-1);
     const nextCursor =
-      rows.length > BATCH_SIZE && last !== undefined
-        ? encodePaginationCursor([last.entityId, last.propertyId])
-        : null;
+      rows.length > BATCH_SIZE && last !== undefined ? cursorAfter(last) : null;
 
     const cells = batch.flatMap((row) =>
       row.toolType === "ai-model" &&
@@ -262,10 +334,7 @@ const cellsTranslate = createSafeHandler(
       orgAIConfig,
       managedAIResidency,
       promptCachingEnabled,
-      abortSignal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(TIMEOUT_MS),
-      ]),
+      abortSignal: budget.signal,
       scopeKey: workspaceId,
       usageMetering: {
         actionType: "chat",
@@ -288,8 +357,8 @@ const cellsTranslate = createSafeHandler(
         context,
       });
 
-    const translated = yield* Result.await(
-      Result.tryPromise({
+    const translated = yield* (
+      await Result.tryPromise({
         try: async () => await translateCells(cells, translate),
         catch: (cause) =>
           new HandlerError({
@@ -298,49 +367,41 @@ const cellsTranslate = createSafeHandler(
             message: "Could not translate the answers. Please try again.",
             cause,
           }),
-      }),
-    );
+      })
+    ).mapError(budget.explain);
 
-    let written = 0;
-    let unchanged = 0;
-    const changedEntityIds = new Set<SafeId<"entity">>();
-    for (const cell of cells) {
-      const text = translated.get(cell.fieldId);
-      if (text === undefined) {
-        continue;
-      }
-      if (text === cell.text) {
-        unchanged += 1;
-        continue;
-      }
-      // A cell that cannot be written counts as failed; the cells written
-      // before it stay written and are reported.
+    const settled = await settleCells({
+      cells,
+      translated,
       // Each answer is its own writeFieldValue transaction (entity and cell
       // locks, override, audit); a request holds at most BATCH_SIZE of them.
-      const result = await Result.gen(() =>
-        writeFieldValue({
-          safeDb,
-          authority: memberRole,
-          workspaceId,
-          userId: user.id,
-          recordAuditEvent,
-          entityId: cell.entityId,
-          propertyId: cell.propertyId,
-          content: { version: 1, type: "text", value: text },
-          expectedFieldId: cell.fieldId,
-        }),
-      );
-      if (Result.isOk(result)) {
-        written += 1;
-        changedEntityIds.add(cell.entityId);
-      }
+      write: async ({ entityId, propertyId, fieldId }, value) =>
+        await budget.store(
+          async () =>
+            await Result.gen(() =>
+              writeFieldValue({
+                safeDb,
+                authority: memberRole,
+                workspaceId,
+                userId: user.id,
+                recordAuditEvent,
+                entityId,
+                propertyId,
+                content: { version: 1, type: "text", value },
+                expectedFieldId: fieldId,
+              }),
+            ),
+        ),
+    });
+    if (Result.isError(settled)) {
+      return Result.err(settled.error);
     }
+    const { stoppedAfter, ...counts } = settled.value;
     return Result.ok({
-      translated: written,
-      unchanged,
-      failed: cells.length - written - unchanged,
-      changedEntityIds: [...changedEntityIds],
-      nextCursor,
+      ...counts,
+      // Out of time, the next call goes on with the first cell not reached.
+      nextCursor:
+        stoppedAfter === null ? nextCursor : cursorAfter(stoppedAfter),
     });
   },
 );

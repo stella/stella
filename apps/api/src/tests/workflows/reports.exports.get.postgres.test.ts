@@ -95,6 +95,7 @@ testPostgresWriteWorkflow(
             success: {
               status: "completed",
               error: null,
+              errorCode: null,
               resultEntityId: null,
               resultFieldId: null,
               download: null,

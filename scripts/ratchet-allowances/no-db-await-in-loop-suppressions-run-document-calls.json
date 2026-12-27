@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/mcp/run-document-calls.ts",
+  "delta": 1,
+  "reason": "A run waits for the page beside its document to take and answer one call. The wait reads that one call again after each ring, or after a second without one, and ends with the claim or answer time."
+}

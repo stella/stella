@@ -518,8 +518,8 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       // serializes the whole element into the terminal, ballooning the dev log
       // to gigabytes and OOM-killing the dev server. Owning the scroll is what
       // `outerScrollRef` answers; a table that merely draws no end filler
-      // still scrolls itself.
-      inlineFlow
+      // still scrolls itself. An empty table clips instead of scrolling.
+      inlineFlow || showsEmptyState
         ? () => undefined
         : autoScrollForElements({
             element,
@@ -567,7 +567,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
         },
       }),
     );
-  }, [handleColumnReorder, inlineFlow, tableWrapper]);
+  }, [handleColumnReorder, inlineFlow, showsEmptyState, tableWrapper]);
 
   useLayoutSyncEffect(() => {
     const element = tableWrapper;

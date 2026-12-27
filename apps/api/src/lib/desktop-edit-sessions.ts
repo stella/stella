@@ -28,6 +28,7 @@ import {
   hashOpaqueToken,
 } from "@/api/lib/entities/opaque-tokens";
 import { canWriteWorkspaceEntities } from "@/api/lib/entities/workspace-entity-write-access";
+import type { FolioCollabRoomsOnReplace } from "@/api/lib/folio-collab-rooms";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { requireSessionCredentialIssuer } from "@/api/lib/synthetic-principal/credential-policy";
@@ -648,16 +649,25 @@ type VersionConflictOptions = {
     "fileType" | "onExpiry" | "baseVersionId"
   >;
   currentVersionId: SafeId<"entityVersion"> | null;
+  /** What the document's shared edits hold against a new version. */
+  sharedEdit: FolioCollabRoomsOnReplace["type"];
   onConflict: "discard" | undefined;
 };
 
-/** A browser has no local copy. Only a second, explicit request can retire a divergent draft. */
+/**
+ * A draft diverges when the document has a newer version, or when a shared
+ * edit holds text that a version of the draft would leave behind. A browser
+ * has no local copy. Only a second, explicit request can retire a divergent
+ * draft.
+ */
 export const resolveEditVersionConflict = ({
   session,
   currentVersionId,
+  sharedEdit,
   onConflict,
 }: VersionConflictOptions) => {
-  const diverged = session.baseVersionId !== currentVersionId;
+  const diverged =
+    session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
   const browser =
     session.onExpiry === "finalize" && session.fileType === "docx";
   if (onConflict === "discard") {

@@ -19,14 +19,18 @@ import type { AppFrameScope } from "./-app-frame-scope";
  * - `neutral`: the same skeleton as `checking` around a redirect into the
  *   member frame, which shows its target's pending view there.
  * - `auth`: the shared sign-in header, introduction and form column.
- * - `none`: the route renders its own shell (public law, …), so
+ * - `none`: the page is one of its own (consent, an invoice link, …), so
  *   the root adds nothing.
+ * - `shell`: the layout renders the workspace shell itself (public law, …).
+ *   The root adds nothing either, and until that shell is drawn, what stands
+ *   in its place has the main landmark.
  * - `unresolved`: the frame depends on who is visiting; read the session and
  *   ask again with `audience`.
  */
 export type AppFrame =
   | "auth"
   | "none"
+  | "shell"
   | "member"
   | "public"
   | "published"
@@ -78,6 +82,8 @@ export const selectAppFrame = ({
       // in, not a bare step before it. No frame mounts, so nothing is read
       // for a visitor it then sends to sign in.
       return redirectScope === APP_FRAME_SCOPE.member ? "neutral" : "none";
+    case APP_FRAME_SCOPE.shell:
+      return "shell";
     case APP_FRAME_SCOPE.member:
       return hasRouteUser ? "member" : "checking";
     case APP_FRAME_SCOPE.knowledge:
@@ -135,6 +141,7 @@ export const frameVisitor = (
     case "unresolved":
     case "auth":
     case "none":
+    case "shell":
       return null;
     default: {
       frame satisfies never;

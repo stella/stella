@@ -56,6 +56,7 @@ const THREAD = {
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: "2026-05-16T08:00:00.000Z",
   decision: { type: "present" as const, badge: DECISION },
+  hasSentMessages: true,
   origin: "original" as const,
   pinState: "unpinned" as const,
   readState: "read" as const,

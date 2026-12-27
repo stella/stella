@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { isChatPart } from "@/api/handlers/chat/chat-message-parts";
@@ -61,7 +62,7 @@ const approvalCall = (
   fields: Partial<Pick<ToolCallPart, "output" | "state">> = {},
 ): ToolCallPart => ({
   approval: {
-    id: `approval_${id}`,
+    id: engineApprovalId(id),
     needsApproval: true,
     ...(approval === undefined ? {} : { approved: approval }),
   },

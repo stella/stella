@@ -82,7 +82,7 @@ const requestSeries = async (
   headers: Record<string, string> = {},
 ) => {
   const scopedDb = driverScopedDb(
-    createScopedDb(testDb, [], ids.orgA, ids.userA1),
+    createScopedDb(testDb, [], ids.orgA, ids.userAdmin),
   );
   return await createNumberSeries.handler(
     createTestHandlerContext<CreateContext>({
@@ -91,7 +91,7 @@ const requestSeries = async (
       audit: auditRecorderDouble(),
       memberRole: sessionMemberRole("owner"),
       session: { activeOrganizationId: ids.orgA },
-      user: { id: ids.userA1 },
+      user: { id: ids.userAdmin },
       body,
       params: {},
       query: {},
@@ -126,6 +126,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   await enrolTimeBilling(testDb, [
     { userId: ids.userA1, organizationId: ids.orgA },
+    { userId: ids.userAdmin, organizationId: ids.orgA },
   ]);
 });
 

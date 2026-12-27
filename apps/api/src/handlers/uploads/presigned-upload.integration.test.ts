@@ -766,7 +766,8 @@ describe("presigned upload mutation flow", () => {
       {
         content: expect.objectContaining({
           type: "file",
-          fileName: "protected.zip",
+          fileName: "entityA1.zip",
+          uploadedFileName: "protected.zip",
           scanWarnings: [UNSCANNED_CONTENT_WARNING.encrypted],
         }),
       },

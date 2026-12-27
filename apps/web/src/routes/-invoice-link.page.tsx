@@ -6,17 +6,16 @@ import {
 } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { FrameDescription, FrameTitle } from "@stll/ui/frame";
-import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
+import { List } from "@stll/ui/list-shell";
 import { OutcomeScreen } from "@stll/ui/outcome-screen";
 
+import { CopyControl } from "@/components/copy-control";
 import { useFormatter } from "@/i18n/formatting-context";
 import { invoiceLinkDownload, invoiceLinkView } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
@@ -34,16 +33,11 @@ import {
 import type { InvoiceLinkFile } from "./-invoice-link.logic";
 import {
   InvoiceFact,
+  InvoiceFactGroup,
   InvoiceLinkShell,
   InvoiceSummaryPending,
   InvoiceSummaryShape,
 } from "./-invoice-link.pending";
-
-/** The `invoiceLink` message stating each settled outcome. */
-const SETTLEMENT_STATEMENT = {
-  paid: "paid",
-  credited: "credited",
-} as const;
 
 const viewInvoice = invoiceLinkView.open;
 
@@ -174,6 +168,21 @@ export const InvoiceSummary = ({
   });
   const { eInvoice } = invoice.files;
 
+  const { payment } = invoice;
+  const total = invoice.totals.at(-1);
+  // What is due stands in the title; it joins the facts only where payments
+  // or credits make it differ from the total.
+  const partlySettled =
+    payment !== null && payment.amountDue.value !== total?.value;
+  const facts = [
+    ...(invoice.buyer === null ? [] : [invoice.buyer]),
+    ...invoice.meta,
+    ...invoice.totals,
+    ...(partlySettled ? [payment.amountDue] : []),
+  ];
+  const inInvoiceLanguage = { dir: invoice.dir, lang: invoice.language };
+  const statement = settlementStatement(invoice, t);
+
   return (
     <InvoiceSummaryShape
       expiry={t("validUntil", {
@@ -183,92 +192,31 @@ export const InvoiceSummary = ({
         ),
       })}
       facts={
-        <div
-          className="flex flex-col gap-4"
-          dir={invoice.dir}
-          lang={invoice.language}
+        <InvoiceFactGroup
+          title={
+            statement === null && payment === null ? undefined : (
+              <span {...inInvoiceLanguage}>{invoice.title}</span>
+            )
+          }
         >
-          {invoice.buyer === null ? null : (
-            <p className="text-sm">{invoice.buyer}</p>
-          )}
-          <DetailsGrid>
-            {invoice.meta.map((field) => (
+          <List {...inInvoiceLanguage}>
+            {facts.map((field) => (
               <InvoiceFact
-                emphasis="none"
                 key={field.label}
                 label={field.label}
                 value={field.value}
               />
             ))}
-            {invoice.totals.map((field, index) => (
-              <InvoiceFact
-                emphasis={
-                  index === invoice.totals.length - 1 ? "amount-due" : "none"
-                }
-                key={field.label}
-                label={field.label}
-                value={field.value}
-              />
-            ))}
-          </DetailsGrid>
-          {invoice.settlement.kind === "open" ? null : (
-            <p className="text-sm font-medium">
-              {invoice.settlement.kind === "overpaid"
-                ? t("overpaid", { amount: invoice.settlement.refund })
-                : t(SETTLEMENT_STATEMENT[invoice.settlement.kind])}
-            </p>
-          )}
+          </List>
           {invoice.refunded && (
-            <p className="text-sm tabular-nums">
+            <p className="text-muted-foreground px-1 text-sm tabular-nums">
               {rootT("billing.refunds.summary", { amount: invoice.refunded })}
             </p>
           )}
-          {invoice.payment === null ? null : (
-            <section className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex flex-col gap-2">
-                <Heading level={2} variant="label">
-                  {invoice.payment.label}
-                </Heading>
-                <DetailsGrid>
-                  {invoice.payment.fields.map((field) => (
-                    <DetailsItem key={field.label} label={field.label}>
-                      <span className="tabular-nums" dir="ltr">
-                        {field.value}
-                      </span>
-                    </DetailsItem>
-                  ))}
-                </DetailsGrid>
-                {invoice.payment.accountNumber === null ? null : (
-                  <p className="text-sm tabular-nums" dir="ltr">
-                    {invoice.payment.accountNumber}
-                  </p>
-                )}
-              </div>
-              {invoice.payment.qrSvg === null ? null : (
-                <img
-                  alt={t("paymentQr")}
-                  className="size-36 shrink-0"
-                  src={qrImageSource(invoice.payment.qrSvg)}
-                />
-              )}
-            </section>
-          )}
-        </div>
+        </InvoiceFactGroup>
       }
       files={
         <>
-          <Button
-            loading={download.isPending && download.variables.file === "pdf"}
-            onClick={() =>
-              download.mutate({
-                file: "pdf",
-                fileName: invoice.files.pdf.fileName,
-              })
-            }
-          >
-            <DownloadIcon className="size-4" />
-            {rootT("templates.downloadPdf")}
-          </Button>
           {eInvoice === null ? null : (
             <Button
               loading={
@@ -280,22 +228,135 @@ export const InvoiceSummary = ({
                   fileName: eInvoice.fileName,
                 })
               }
-              variant="outline"
+              variant="ghost"
             >
-              <DownloadIcon className="size-4" />
               {t(`downloadEInvoice.${eInvoice.format}`)}
             </Button>
           )}
+          <Button
+            loading={download.isPending && download.variables.file === "pdf"}
+            onClick={() =>
+              download.mutate({
+                file: "pdf",
+                fileName: invoice.files.pdf.fileName,
+              })
+            }
+          >
+            <DownloadIcon />
+            {rootT("templates.downloadPdf")}
+          </Button>
         </>
       }
-      header={
-        <div dir={invoice.dir} lang={invoice.language}>
-          <FrameTitle>{invoice.title}</FrameTitle>
-          {invoice.seller === null ? null : (
-            <FrameDescription>{invoice.seller}</FrameDescription>
-          )}
-        </div>
+      line={
+        statement?.line ??
+        (payment === null || payment.dueBy === null ? null : (
+          <span {...inInvoiceLanguage}>
+            {payment.dueBy.label} {payment.dueBy.value}
+          </span>
+        ))
+      }
+      payment={
+        payment === null ? null : (
+          <PaymentRequest {...inInvoiceLanguage} payment={payment} />
+        )
+      }
+      seller={<span {...inInvoiceLanguage}>{invoice.seller}</span>}
+      title={
+        statement?.title ??
+        (payment === null ? (
+          <span {...inInvoiceLanguage}>{invoice.title}</span>
+        ) : (
+          <span className="tabular-nums" {...inInvoiceLanguage}>
+            <span className="sr-only">{payment.amountDue.label} </span>
+            {payment.amountDue.value}
+          </span>
+        ))
       }
     />
+  );
+};
+
+/** Why nothing is due, or null while something is. */
+const settlementStatement = (
+  { settlement }: InvoiceLinkView,
+  t: ReturnType<typeof useTranslations<"invoiceLink">>,
+): { title: string; line: string | null } | null => {
+  switch (settlement.kind) {
+    case "open":
+      return null;
+    case "paid":
+      return { title: t("paid"), line: null };
+    case "credited":
+      return { title: t("credited"), line: t("creditedDescription") };
+    case "overpaid":
+      return {
+        title: t("overpaid", { amount: settlement.refund }),
+        line: t("overpaidDescription"),
+      };
+    default:
+      settlement satisfies never;
+      return panic("Unhandled invoice settlement");
+  }
+};
+
+/** Where to send the money, each value ready to copy, and the QR code. */
+const PaymentRequest = ({
+  dir,
+  lang,
+  payment,
+}: {
+  dir: InvoiceLinkView["dir"];
+  lang: string;
+  payment: NonNullable<InvoiceLinkView["payment"]>;
+}) => {
+  const t = useTranslations();
+  if (payment.details.length === 0 && payment.qrSvg === null) {
+    return null;
+  }
+  return (
+    <InvoiceFactGroup
+      title={
+        <span dir={dir} lang={lang}>
+          {payment.label}
+        </span>
+      }
+    >
+      <div className="bg-background ring-border divide-border flex overflow-hidden rounded-xl ring-1 max-sm:flex-col max-sm:divide-y sm:divide-x">
+        {payment.details.length > 0 && (
+          <ul
+            className="divide-border min-w-0 flex-1 divide-y"
+            dir={dir}
+            lang={lang}
+          >
+            {payment.details.map(({ label, value }) => (
+              <InvoiceFact
+                copy={
+                  <CopyControl
+                    accessibleLabel={`${t("common.copy")}: ${label}`}
+                    iconOnly
+                    label={t("common.copy")}
+                    size="icon-sm"
+                    text={value}
+                    variant="ghost"
+                  />
+                }
+                key={label}
+                label={label}
+                value={<span dir="ltr">{value}</span>}
+              />
+            ))}
+          </ul>
+        )}
+        {payment.qrSvg !== null && (
+          <div className="flex items-center justify-center p-3">
+            <img
+              alt={t("invoiceLink.paymentQr")}
+              className="size-28 rounded-md"
+              src={qrImageSource(payment.qrSvg)}
+            />
+          </div>
+        )}
+      </div>
+    </InvoiceFactGroup>
   );
 };

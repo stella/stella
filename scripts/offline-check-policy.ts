@@ -306,6 +306,15 @@ const packageCheckEntry = (words: readonly string[]) => {
   return undefined;
 };
 
+const OFFLINE_WORKSPACE_FORMAT = JSON.stringify([
+  "cargo",
+  "--offline",
+  "fmt",
+  "--manifest-path",
+  "apps/desktop/src-tauri/Cargo.toml",
+  "--all",
+  "--check",
+]);
 const NATIVE_OFFLINE_SUBCOMMANDS: ReadonlySet<string> = new Set(["fmt"]);
 
 /** Enumerate every check invocation, including shell substitutions and parallel groups. */
@@ -331,8 +340,9 @@ export const enumerateOfflineChecks = (
         const words = programWords(event.words);
         const command = JSON.stringify(words);
         if (
-          words.at(0) === "bun" &&
-          NATIVE_OFFLINE_SUBCOMMANDS.has(words.at(1) ?? "")
+          (words.at(0) === "bun" &&
+            NATIVE_OFFLINE_SUBCOMMANDS.has(words.at(1) ?? "")) ||
+          command === OFFLINE_WORKSPACE_FORMAT
         ) {
           checks.push({ command, protected: true, entry: null });
           continue;

@@ -40,12 +40,15 @@ const readEvidenceMessages = async (locale: string) => {
     typeof catalog.folio !== "object" ||
     catalog.folio === null ||
     !("insertEvidence" in catalog.folio) ||
-    typeof catalog.folio.insertEvidence !== "string"
+    typeof catalog.folio.insertEvidence !== "string" ||
+    !("moreFormatting" in catalog.folio) ||
+    typeof catalog.folio.moreFormatting !== "string"
   ) {
     throw new Error(`Missing evidence test labels for ${locale}`);
   }
   return {
     insertEvidence: catalog.folio.insertEvidence,
+    moreFormatting: catalog.folio.moreFormatting,
   };
 };
 
@@ -243,10 +246,15 @@ for (const locale of ["cs", "en", "ar"] as const) {
         locale === "ar" ? "rtl" : "ltr",
       );
 
-      const evidenceButton = page.getByRole("button", {
-        name: messages.insertEvidence,
-      });
-      await evidenceButton.click();
+      const openEvidence = async () => {
+        await page
+          .getByRole("button", { name: messages.moreFormatting })
+          .click();
+        await page
+          .getByRole("button", { name: messages.insertEvidence })
+          .click();
+      };
+      await openEvidence();
       const evidenceDialog = page.getByRole("dialog", {
         name: messages.insertEvidence,
       });
@@ -299,7 +307,7 @@ for (const locale of ["cs", "en", "ar"] as const) {
         page.locator('[aria-label="Document content"][contenteditable="true"]'),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
 
-      await evidenceButton.click();
+      await openEvidence();
       const reloadedDialog = page.getByRole("dialog", {
         name: messages.insertEvidence,
       });
@@ -323,7 +331,7 @@ for (const locale of ["cs", "en", "ar"] as const) {
       await page
         .locator('[aria-label="Document content"][contenteditable="true"]')
         .press("Control+End");
-      await evidenceButton.click();
+      await openEvidence();
       await reloadedDialog
         .getByRole("button", {
           name: "evidence-second-source.docx",

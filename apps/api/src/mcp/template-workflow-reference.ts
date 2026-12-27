@@ -180,7 +180,8 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
       '`state: "decided"` with `decidedBy` and the `value` its block would ' +
       "be gated on (`probability` is present only when `decidedBy` is " +
       '`decision_model`), or `state: "undecided"` with a `reason` ' +
-      "(`no_decision_model`, `below_floor`, `failed`, `refusal`). Only the decision " +
+      "(`no_decision_model`, `below_floor`, `failed`, `refusal`, or " +
+      "`at_generation` when only the fill decides it). Only the decision " +
       "model runs, so it costs a fraction of a fill. Skip this step for a " +
       "template whose `conditions[]` carries no `ai` entry. Disagree with an " +
       "answer, or want one settled rather than guessed? Put the boolean in " +

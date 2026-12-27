@@ -3,7 +3,9 @@
  * the nearest declaration from the leaf up wins.
  *
  * - `auth`: the sign-in frame.
- * - `none`: the route renders its own shell.
+ * - `none`: the page is one of its own, and draws its main landmark in every
+ *   state.
+ * - `shell`: the layout draws the workspace shell, which has the main landmark.
  * - `member`: signed-in pages.
  * - `knowledge`: pages that depend on who is visiting, so the server sends
  *   only their loading view.
@@ -14,6 +16,7 @@
 export const APP_FRAME_SCOPE = {
   auth: "auth",
   none: "none",
+  shell: "shell",
   member: "member",
   knowledge: "knowledge",
   published: "published",

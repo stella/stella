@@ -9,6 +9,7 @@ const tags = {
   listCheck: "@core-list-check",
   libraryImport: "@core-library-import",
   libraryShelf: "@core-library-shelf",
+  libraryLinkCheck: "@core-library-link-check",
 } as const;
 
 export const contactsArea = {
@@ -108,6 +109,14 @@ export const contactsArea = {
       "library-annotations",
       "library-edition",
     ],
+    [tags.libraryLinkCheck]: [
+      "check-library-import",
+      "check-library-import",
+      "commit-library-import",
+      "library-edition",
+      "navigation",
+      "library-citations",
+    ],
   },
   writes: {
     "create-contact": {
@@ -141,6 +150,10 @@ export const contactsArea = {
     "create-claim-review": {
       pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-reviews$/u,
       domain: "lists",
+    },
+    "check-library-import": {
+      pattern: /^POST \/v1\/library\/imports\/inspect$/u,
+      domain: "library",
     },
     "commit-library-import": {
       pattern: /^POST \/v1\/library\/imports\/commit$/u,
@@ -191,6 +204,10 @@ export const contactsArea = {
     "library-works": { pattern: /^GET \/v1\/library\/works$/u },
     "library-edition": {
       pattern: /^GET \/v1\/library\/editions\/(?<editionId>[^/]+)$/u,
+    },
+    "library-citations": {
+      pattern:
+        /^GET \/v1\/library\/editions\/(?<editionId>[^/]+)\/sections\/(?<sectionId>[^/]+)\/citations$/u,
     },
     "library-annotations": {
       pattern:

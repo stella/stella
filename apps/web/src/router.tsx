@@ -27,7 +27,10 @@ import {
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
-import { listenForSessionDocumentRestore } from "@/lib/account/session-document";
+import {
+  endSessionPage,
+  listenForSessionDocumentRestore,
+} from "@/lib/account/session-document";
 import { listenForSessionChange } from "@/lib/account/session-signal";
 import { createAnalyticsValue } from "@/lib/analytics/provider";
 import {
@@ -92,6 +95,7 @@ export function getRouter() {
           document.removeEventListener("visibilitychange", onChange);
         };
       },
+      endPage: endSessionPage,
       reloadDocument,
     });
   }

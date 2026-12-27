@@ -33,6 +33,7 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
+import { TaskComments } from "@/components/workspaces/tasks/task-comments";
 import { notifyTaskCompletion } from "@/components/workspaces/tasks/task-completion-toast";
 import {
   isListItemType,
@@ -978,6 +979,8 @@ const TaskDetailPanelContent = ({
 
         {/* Links */}
         <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
+
+        <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
     </div>
   );

@@ -25,7 +25,7 @@ const WAITING_TYPE = "Comfort letter";
 const SENT_BY_API = "Letter of wishes";
 const SHARED_WORD = "Osprey";
 const NOT_ALLOWED = "You do not have permission to do this.";
-const NOT_FOUND = "We could not find what you requested.";
+const NOT_FOUND = "This page is not available";
 // What the role menu says each role may do.
 const ROLES = {
   admin: "Manages members, invitations, and organization settings.",

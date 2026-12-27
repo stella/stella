@@ -261,7 +261,7 @@ export const RunLauncher = ({
           ))}
         </div>
         {exceedsInputEntitiesLimit && (
-          <p className="text-xs text-[var(--option-red-fg)]">
+          <p className="text-destructive-foreground text-xs">
             {t("flows.runs.tooManyInputDocuments", {
               max: format.number(FLOW_RUN_INPUT_ENTITIES_MAX),
             })}

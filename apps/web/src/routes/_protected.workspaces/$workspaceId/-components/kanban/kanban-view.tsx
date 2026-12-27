@@ -156,13 +156,13 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     if (taskCreationPendingRef.current) {
       return null;
     }
-    taskCreationPendingRef.current = true;
-    setIsTaskCreationPending(true);
     const inspector = useInspectorTabsStore.getState();
     const pendingTaskId = inspector.openPendingTask({
       workspaceId,
       label: t("tasks.newTask"),
     });
+    taskCreationPendingRef.current = true;
+    setIsTaskCreationPending(true);
     const body = taskStatus
       ? {
           name: "",

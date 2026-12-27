@@ -60,6 +60,11 @@ const LOCKED_LOADERS = [
     imported: "lockSkillFolder",
     revisions: ["copyVersion"],
   },
+  {
+    module: "apps/api/src/handlers/organization-settings/ai-config-revision.ts",
+    imported: "lockAIConfig",
+    revisions: ["revision"],
+  },
 ] as const;
 type LockedProjection = "all" | ReadonlySet<string>;
 type LexicalScope = ReadonlyMap<string, Node | undefined>;

@@ -4,7 +4,10 @@
     "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
-    "scripts/api-test-memory-workflow.test.ts": [".github/workflows/**"],
+    "scripts/api-test-memory-workflow.test.ts": [
+      ".github/workflows/**",
+      "scripts/gh-retry.sh"
+    ],
     "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/api-worker-imports.test.ts": ["**"],
@@ -83,9 +86,23 @@
     ],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
+    "scripts/check-hadolint.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-hadolint.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
     "scripts/check-instruction-references.test.ts": ["**"],
     "scripts/check-journeys.test.ts": ["**"],
+    "scripts/check-kotlin.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-kotlin.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-local-skill-overrides.test.sh": ["**"],
     "scripts/check-lockfile-release-ages.test.ts": ["**"],
     "scripts/check-marketing-content.test.ts": ["**"],
@@ -147,6 +164,10 @@
     "scripts/check-split-buttons.test.ts": ["**"],
     "scripts/check-staged-secrets.test.ts": ["**"],
     "scripts/check-staging-deploy-decision.test.ts": ["**"],
+    "scripts/check-sources.test.sh": [
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/tracked-sources.ts"
+    ],
     "scripts/check-standalone-lockfiles.test.ts": ["**"],
     "scripts/check-standalone-negated-shell.test.ts": ["**"],
     "scripts/check-stll-quarantine-excludes.test.ts": ["**"],
@@ -369,9 +390,14 @@
     "scripts/journey-coverage.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
+    "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
+    "scripts/load-verdict-tables.test.ts": [
+      "apps/api/scripts/**",
+      "apps/api/src/**"
+    ],
     "scripts/local-readiness-curl.test.ts": ["**"],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
@@ -497,6 +523,9 @@
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
+    "scripts/refresh-rust-toolchain.test.sh": [
+      "scripts/ci/refresh-rust-toolchain.sh"
+    ],
     "scripts/refresh-upstream-pins.test.ts": [
       ".github/workflows/refresh-upstream-pins.yml",
       "packages/deadlines/scripts/export-holidays.py",
@@ -546,6 +575,11 @@
       "scripts/render-web-build-args.sh"
     ],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
+    "scripts/request-wait-census.test.ts": [
+      "apps/api/src/**",
+      "apps/web/src/**",
+      "packages/**"
+    ],
     "scripts/require-hook-deps.test.ts": ["**"],
     "scripts/require-json-import-attribute.test.ts": ["**"],
     "scripts/resolution-ranges.test.ts": ["**"],
@@ -576,6 +610,8 @@
     "scripts/sha256-migration-ledger.test.ts": ["**"],
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
+    "scripts/sky-palette.test.ts": ["**"],
+    "scripts/slow-tests.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
     "scripts/source-globs.test.ts": ["**"],
     "scripts/sparse-checkout-dependencies.test.ts": ["**"],
@@ -653,6 +689,7 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/waits-inside-act.test.ts": ["**"],
     "scripts/wasm-container-toolchain.test.ts": ["**"],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
@@ -685,6 +722,7 @@
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
+    "scripts/bounded-child.test.ts": "Runs shell commands in a temporary directory; uses only its static import closure.",
     "scripts/bundle-startup-build.test.ts": "Builds its route files, chunks, sourcemaps and Start manifest in a temporary fixture; uses only its static import closure.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
     "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",

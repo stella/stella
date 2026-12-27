@@ -111,13 +111,10 @@
 }
 
 /* Paper-like background for the reader.
-   Starts from the semantic card token so it adapts to all
-   palette × theme combinations (neutral, nord, flexoki) and
-   blends in a touch of the foreground so the paper stays
-   visually distinct from its surface even in the neutral
-   palette, where --card and --background both resolve to
-   white. Nord/Flexoki already separate card from background
-   and the extra blend here is effectively imperceptible. */
+   Starts from the semantic card token so it follows the theme, and
+   blends in a touch of the foreground so the paper stays visually
+   distinct from its surface in light mode, where --card and
+   --background both resolve to white. */
 :where(body, .reader-paper) {
   --reader-paper-color: color-mix(
     in srgb,
@@ -164,7 +161,9 @@ body:has([data-slot="reader-document-column"].reader-paper) {
 
 @media (max-width: 639px) {
   [data-slot="reader-document-column"] {
-    padding-inline: 0.75rem;
+    /* The outline's ticks stand at the inline end, up to 1rem wide; the text
+       keeps clear of them. */
+    padding-inline: 0.75rem 1.25rem;
   }
 }
 

@@ -32,3 +32,25 @@ export const listRowMatches = (
     .join("\n");
   return words.every((word) => shown.includes(word));
 };
+
+/**
+ * The people a query asks for, by name or email: those with a name that has a
+ * word starting with it come first, each group in the order it was given.
+ */
+export const peopleMatching = <TPerson extends { name: string; email: string }>(
+  people: readonly TPerson[],
+  query: string,
+): TPerson[] => {
+  const start = foldSearchMatchText(query.trim());
+  const named: TPerson[] = [];
+  const others: TPerson[] = [];
+  for (const person of people) {
+    if (!listRowMatches([person.name, person.email], query)) {
+      continue;
+    }
+    const words = foldSearchMatchText(person.name).split(/\s+/u);
+    const group = words.some((word) => word.startsWith(start)) ? named : others;
+    group.push(person);
+  }
+  return [...named, ...others];
+};

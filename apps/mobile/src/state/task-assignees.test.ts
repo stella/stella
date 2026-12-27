@@ -11,6 +11,7 @@ import {
 
 import { ApiRequestError, createPutIntent } from "./api-request";
 import {
+  assigneesWithoutAccess,
   chosenAssignees,
   chosenDueDate,
   createTask,
@@ -205,7 +206,7 @@ describe("task assignees", () => {
     ]);
   });
 
-  test("only chosen people who are the matter's members get a new task, in the members' order", () => {
+  test("only chosen people who can open the matter get a new task, in the list's order", () => {
     const members = [
       { userId: "user-3", user: { id: "user-3", name: "Member Three" } },
       { userId: "user-1", user: { id: "user-1", name: "Member One" } },
@@ -218,7 +219,20 @@ describe("task assignees", () => {
     expect(chosenAssignees(new Set(["user-1"]), [])).toEqual([]);
   });
 
-  test("a new task leaves its assignees to the server only when there is no member list", () => {
+  test("an assignee who can no longer open the matter is told apart from the people offered", () => {
+    const assignees = [
+      { userId: "user-1", name: "Person One" },
+      { userId: "user-9", name: "Person Nine" },
+    ];
+    expect(
+      assigneesWithoutAccess(assignees, [
+        { userId: "user-1" },
+        { userId: "user-2" },
+      ]),
+    ).toEqual([{ userId: "user-9", name: "Person Nine" }]);
+  });
+
+  test("a new task leaves its assignees to the server only when there is no list of people", () => {
     const members = [
       { userId: "user-1", user: { id: "user-1", name: "Member One" } },
       { userId: "user-2", user: null },

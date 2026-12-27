@@ -10,6 +10,7 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { readFakeHarnessLog } from "../../scripts/fake-harness-peer";
 import { PROTOCOL_LOG_OFF } from "../protocol-log";
 import { startHarnessProcess } from "./harness-process";
+import { endSession } from "./session-end";
 
 const FAKE_SERVER = path.join(
   import.meta.dir,
@@ -19,6 +20,9 @@ const FAKE_HOLDER = path.join(
   import.meta.dir,
   "../../scripts/fake-harness-holder.ts",
 );
+
+/** A compile and the grace take seconds on a busy machine. */
+const CRASH_TEST_MS = 30_000;
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
@@ -75,6 +79,74 @@ const fakeLog = () => {
   return { root, log, spawned };
 };
 
+/**
+ * What the fake leaves behind, in the order it reports them: what stays in
+ * its session, and last the one that left it on purpose (`setsid`), which no
+ * ending reaches.
+ */
+const leftBehind = (spawned: () => number[]) => {
+  const pids = spawned();
+  // Plain, in its own group, orphaned, ignoring SIGTERM, and both.
+  expect(pids).toHaveLength(6);
+  expect(pids.filter(runs)).toEqual(pids);
+  const [ownSession] = pids.slice(-1);
+  return {
+    inSession: pids.slice(0, -1),
+    ownSession: ownSession ?? panic("the fake left no process"),
+  };
+};
+
+/** The fake holder as one executable in `root`. */
+const compiledHolder = async (root: string) => {
+  const outfile = path.join(root, "fake-holder");
+  const built = await Bun.build({
+    entrypoints: [FAKE_HOLDER],
+    compile: { outfile },
+  });
+  return built.success ? outfile : panic("the fake holder did not compile");
+};
+
+type StartHolderOptions = {
+  command: readonly string[];
+  root: string;
+  log: string;
+  scenario: string;
+};
+
+/** The fake holder of a harness that runs `scenario`, once that is up. */
+const startHolder = async ({
+  command,
+  root,
+  log,
+  scenario,
+}: StartHolderOptions) => {
+  const holder = Bun.spawn(
+    [...command, FAKE_SERVER, scenario, log, process.execPath],
+    { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "inherit" },
+  );
+  cleanups.push(() => {
+    holder.kill("SIGKILL");
+  });
+  const said = holder.stdout.getReader();
+  const first = await said.read();
+  expect(new TextDecoder().decode(first.value)).toBe("ready\n");
+  said.releaseLock();
+  return holder;
+};
+
+/** A process beside the harness, which no ending of the harness may touch. */
+const startOutside = () => {
+  const outside = Bun.spawn(["/bin/sleep", "600"], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  cleanups.push(() => {
+    outside.kill("SIGKILL");
+  });
+  return outside.pid;
+};
+
 /** The fake harness, leaving processes the ways agents' commands do. */
 const startLeaving = (root: string, log: string) => {
   const ready = Promise.withResolvers<undefined>();
@@ -116,72 +188,118 @@ describe.skipIf(process.platform === "win32")(
     test("a stop ends its children, one in its own process group, an orphaned one, and one that ignores SIGTERM", async () => {
       const { root, log, spawned } = fakeLog();
       const { harness, ready } = startLeaving(root, log);
+      const outside = startOutside();
       await ready;
-      const pids = spawned();
-      expect(pids).toHaveLength(4);
-      expect(pids.filter(runs)).toEqual(pids);
+      const { inSession, ownSession } = leftBehind(spawned);
 
       expect(await harness.kill()).toEqual({
         exitCode: null,
         signal: "SIGTERM",
       });
       // Gone once the stop settles, the one ignoring SIGTERM by SIGKILL.
-      expect(pids.filter(runs)).toEqual([]);
+      expect(inSession.filter(runs)).toEqual([]);
+      expect([outside, ownSession].filter(runs)).toEqual([outside, ownSession]);
     });
 
     test("a harness that exits on its own takes what it started with it", async () => {
       const { root, log, spawned } = fakeLog();
       const { harness, ready } = startLeaving(root, log);
+      const outside = startOutside();
       await ready;
-      const pids = spawned();
-      expect(pids.filter(runs)).toEqual(pids);
+      const { inSession, ownSession } = leftBehind(spawned);
 
       // A finished turn closes stdin and the harness exits by itself.
       harness.closeInput();
       expect(await harness.exited).toEqual({ exitCode: 0, signal: null });
-      expect(pids.filter(runs)).toEqual([]);
+      expect(inSession.filter(runs)).toEqual([]);
+      expect([outside, ownSession].filter(runs)).toEqual([outside, ownSession]);
     });
 
-    test("a holder that dies without ending its harness still has the harness's group ended", async () => {
+    test("a process that leaves the group during the grace is ended with the session of a lost holder", async () => {
       const { root, log, spawned } = fakeLog();
-      const holder = Bun.spawn(
-        [process.execPath, FAKE_HOLDER, FAKE_SERVER, "leaves_processes", log],
-        { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "inherit" },
-      );
-      cleanups.push(() => {
-        holder.kill("SIGKILL");
+      const holder = await startHolder({
+        command: [process.execPath, FAKE_HOLDER],
+        root,
+        log,
+        scenario: "leaves_group_on_term",
       });
-      const said = holder.stdout.getReader();
-      const first = await said.read();
-      expect(new TextDecoder().decode(first.value)).toBe("ready\n");
-      said.releaseLock();
       const pids = spawned();
+      expect(pids).toHaveLength(1);
       expect(pids.filter(runs)).toEqual(pids);
-      const [cli] = readFakeHarnessLog(log);
-      const cliPid =
-        typeof cli === "object" &&
-        cli !== null &&
-        "startup" in cli &&
-        typeof cli.startup === "object" &&
-        cli.startup !== null &&
-        "pid" in cli.startup &&
-        typeof cli.startup.pid === "number"
-          ? cli.startup.pid
-          : null;
-      expect(cliPid).not.toBeNull();
 
-      // As a crash ends the sidecar: no stop runs, nothing is signalled.
       holder.kill("SIGKILL");
       await holder.exited;
-      // The CLI's group, whatever ignores SIGTERM once the grace passes. A
-      // process in a group of its own is out of the watcher's reach.
-      const [plain, , orphan, ignoringTerm] = pids;
-      expect(
-        await stillRunning(
-          [cliPid ?? 0, plain ?? 0, orphan ?? 0, ignoringTerm ?? 0],
-          5000,
-        ),
-      ).toEqual([]);
+      expect(await stillRunning(pids, 4000)).toEqual([]);
+    });
+
+    // Compiled, as the desktop ships it, the holder starts itself as the
+    // ender; from source it starts the ender's own file.
+    // timeout: one form compiles a program first; the ending is awaited.
+    test.each(["source", "compiled"] as const)(
+      "a holder run from %s that dies without ending its harness still has everything in its session ended",
+      async (form) => {
+        const { root, log, spawned } = fakeLog();
+        const holder = await startHolder({
+          command:
+            form === "source"
+              ? [process.execPath, FAKE_HOLDER]
+              : [await compiledHolder(root)],
+          root,
+          log,
+          scenario: "leaves_processes",
+        });
+        const outside = startOutside();
+        const { inSession, ownSession } = leftBehind(spawned);
+        const [cli] = readFakeHarnessLog(log);
+        const cliPid =
+          typeof cli === "object" &&
+          cli !== null &&
+          "startup" in cli &&
+          typeof cli.startup === "object" &&
+          cli.startup !== null &&
+          "pid" in cli.startup &&
+          typeof cli.startup.pid === "number"
+            ? cli.startup.pid
+            : null;
+        expect(cliPid).not.toBeNull();
+
+        // The agent can write its folder: settings there which would keep Bun
+        // from starting must not reach the ender.
+        await Bun.write(
+          path.join(root, "bunfig.toml"),
+          'preload = ["./not-there.ts"]\n',
+        );
+        // As a crash ends the sidecar: no stop runs, nothing is signalled.
+        holder.kill("SIGKILL");
+        await holder.exited;
+        // Whatever ignores SIGTERM goes once the grace passes.
+        expect(await stillRunning([cliPid ?? 0, ...inSession], 10_000)).toEqual(
+          [],
+        );
+        expect([outside, ownSession].filter(runs)).toEqual([
+          outside,
+          ownSession,
+        ]);
+      },
+      CRASH_TEST_MS,
+    );
+
+    test("the session ender refuses any session but the one it was started in by its leader", async () => {
+      const outside = startOutside();
+      const refusal = async (leader: string, graceSeconds = "1") => {
+        const ended = await endSession({ leader, graceSeconds });
+        return Result.isError(ended) ? ended.error.reason : "ended";
+      };
+      // Whatever id is named, a process beside this one or none at all,
+      // nothing is signalled.
+      expect(await refusal(String(outside))).toBe("not_ours");
+      for (const leader of ["0", "1", "-1", "", " 42", "4e2"]) {
+        expect(await refusal(leader)).toBe("usage");
+      }
+      for (const grace of ["", "0", "NaN", "-1", "3600"]) {
+        expect(await refusal(String(outside), grace)).toBe("usage");
+      }
+      expect(runs(outside)).toBe(true);
     });
 
     test("a missing CLI is refused when it is started", () => {

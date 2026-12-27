@@ -1,10 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { SHAREPOINT_SYNC_AVAILABILITY } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import roomMessages from "@/features/data-room/i18n/langs/en.json" with { type: "json" };
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -208,6 +211,26 @@ test("files-bar mode shows Upload files and SharePoint import beside Add when Sh
   ).toBeDefined();
 });
 
+test("the data room preview shows relative paths before upload", async () => {
+  await mount({ sharepoint: "absent", toolbarMode: "files-bar" });
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: roomMessages.dataRoomImport.title }),
+  );
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.folder }),
+  );
+  const picker = document.querySelector('input[type="file"]');
+  if (!picker) {
+    panic("Missing folder picker");
+  }
+  const file = new File(["text"], "lease.txt");
+  Object.defineProperty(file, "webkitRelativePath", {
+    value: "Room/Contracts/lease.txt",
+  });
+  fireEvent.change(picker, { target: { files: [file] } });
+  expect(await screen.findByText("Room/Contracts/lease.txt")).toBeDefined();
+});
+
 test("files-bar mode hides SharePoint import when the integration is unavailable", async () => {
   await mount({ sharepoint: "absent", toolbarMode: "files-bar" });
 
@@ -243,11 +266,11 @@ test.each([
       }),
     );
     const create = async (attempt: number) => {
-      const button = await screen.findByRole("button", {
-        name: messages.styleSets.create,
-      });
-      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-      fireEvent.click(button);
+      await pressWhenEnabled(() =>
+        screen.getByRole("button", {
+          name: messages.styleSets.create,
+        }),
+      );
       await waitFor(() => expect(creates).toHaveLength(attempt));
     };
     await create(1);

@@ -28,6 +28,7 @@ import { roleOptions } from "@/lib/auth-queries";
 import { installCatalogueEntry } from "@/lib/catalogue-install";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { publicToolInstallPath } from "@/lib/knowledge/public-tools-path";
 import {
   catalogueKeys,
@@ -151,12 +152,19 @@ export const AddToStella = ({
     buttonLabelKey = "catalogue.unavailable";
   }
 
+  const submit = useIdempotentSubmit();
   const mutation = useMutation({
     mutationFn: resourceMutation({
       mutation: "installCatalogueEntry",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async () => await installCatalogueEntry(entry),
+      mutationFn: async () =>
+        await submit.run({
+          operation: "catalogue.install",
+          body: { kind: entry.kind, slug: entry.slug },
+          send: async (_body, replay) =>
+            await installCatalogueEntry(entry, replay),
+        }),
     }),
     onSuccess: async () => {
       await Promise.all([

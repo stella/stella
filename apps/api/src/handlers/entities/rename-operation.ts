@@ -1,15 +1,16 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entities, fields } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { nameDocumentFile } from "@/api/lib/entities/document-file-name";
 import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
@@ -48,22 +49,24 @@ export const createRenameEntityHandler = ({
   }: RenameEntityHandlerProps) {
     const txResult = yield* Result.await(
       safeDb(async (tx) => {
-        const entityRows = await tx
-          .select({
-            id: entities.id,
-            kind: entities.kind,
-            name: entities.name,
-            readOnly: entities.readOnly,
-          })
-          .from(entities)
-          .where(
-            and(
-              eq(entities.id, body.entityId),
-              eq(entities.workspaceId, workspaceId),
-            ),
-          )
-          .for("update");
-        const entity = entityRows.at(0);
+        const entityLock = await withAggregateRowQuery({
+          tx,
+          aggregate: "entity",
+          id: { id: body.entityId, workspaceId },
+          mode: "update",
+          select: (lockTx) =>
+            lockTx
+              .select({
+                id: entities.id,
+                workspaceId: entities.workspaceId,
+                currentVersionId: entities.currentVersionId,
+                kind: entities.kind,
+                name: entities.name,
+                readOnly: entities.readOnly,
+              })
+              .from(entities),
+        });
+        const entity = entityLock.rows.at(0);
 
         if (
           !entity ||
@@ -136,46 +139,17 @@ export const createRenameEntityHandler = ({
           `);
         }
 
-        // Also update the file field's fileName so the table
-        // column (which reads content.fileName) stays in sync.
-        const fileField = await tx.query.entities
-          .findFirst({
-            where: { id: { eq: body.entityId } },
-            columns: { id: true },
-            with: {
-              currentVersion: {
-                columns: { id: true },
-                with: {
-                  fields: {
-                    columns: { id: true, content: true },
-                  },
-                },
-              },
-            },
-          })
-          .then((e) => {
-            const cv =
-              e?.currentVersion ?? panic("Entity has no currentVersion");
-            return cv.fields.find((f) => f.content.type === "file");
-          });
-
-        const renamedFileName = sanitizeFilename(name);
+        // The table column reads the file's own name, so it follows.
         const file =
-          name !== "" && fileField?.content.type === "file"
-            ? { fieldId: fileField.id, fileName: renamedFileName }
-            : null;
-
-        if (fileField?.content.type === "file" && file) {
-          await tx
-            .update(fields)
-            .set({
-              content: {
-                ...fileField.content,
-                fileName: renamedFileName,
-              },
-            })
-            .where(eq(fields.id, fileField.id));
-        }
+          name === ""
+            ? null
+            : await nameDocumentFile(tx, {
+                workspaceId,
+                entityVersionId:
+                  entity.currentVersionId ??
+                  panic("Entity has no currentVersion"),
+                name,
+              });
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

@@ -12,7 +12,7 @@ import {
 
 import { withQueryPerfFixture } from "./fixture";
 import {
-  scaleViolations,
+  readScaleViolations,
   scheduledJobBudgetProblems,
   writeScaleViolations,
 } from "./measurement";
@@ -104,14 +104,7 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
             panic("Missing redaction measurements");
           }
           expect([
-            ...scaleViolations({
-              size: size.readMetrics.sharedBlocks,
-              double: double.readMetrics.sharedBlocks,
-              indexSearches: {
-                size: size.readIndexSearches,
-                double: double.readIndexSearches,
-              },
-            }),
+            ...readScaleViolations({ size, double }),
             ...writeScaleViolations({ size, double }),
           ]).toEqual([]);
         },

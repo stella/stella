@@ -560,15 +560,92 @@ describe("invoice payments", () => {
     expect((await readStored(invoiceId))?.status).toBe(status);
   });
 
-  test("a payment dated after today is refused", async () => {
+  test("a payment dated today in the organization's time zone is taken, one dated a day later is refused", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
-    const tomorrow = Temporal.Now.plainDateISO("Pacific/Kiritimati")
-      .add({ days: 1 })
-      .toString();
-    expect(
-      await record(invoiceId, { amount: 100, paidOn: tomorrow }),
-    ).toMatchObject({ code: 422 });
-    expect(await storedPayments(invoiceId)).toEqual([]);
+    // Until 10:00 UTC it is still yesterday in Pago Pago (UTC-11); from then
+    // on it is already tomorrow on Kiritimati (UTC+14). The organization's day
+    // is therefore never the UTC day, and never ends while the test runs.
+    const zone =
+      Temporal.Now.zonedDateTimeISO("UTC").hour < 10
+        ? "Pacific/Pago_Pago"
+        : "Pacific/Kiritimati";
+    const timeZone = parseTimeZoneId(zone) ?? panic("Unknown test time zone");
+    const settings = await testDb.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: ids.orgA } },
+      columns: { timeZone: true },
+    });
+    await testDb
+      .insert(organizationSettings)
+      .values({ organizationId: ids.orgA, timeZone })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { timeZone },
+      });
+    try {
+      const today = Temporal.Now.plainDateISO(zone);
+      expect(
+        await record(invoiceId, {
+          amount: 100,
+          paidOn: today.add({ days: 1 }).toString(),
+        }),
+      ).toMatchObject({
+        code: 422,
+        response: { message: "A payment cannot be dated in the future" },
+      });
+      expect(await storedPayments(invoiceId)).toEqual([]);
+      paymentIdOf(
+        await record(invoiceId, { amount: 100, paidOn: today.toString() }),
+      );
+      expect(await storedPayments(invoiceId)).toEqual([
+        { amount: cents(100), voided: null },
+      ]);
+    } finally {
+      if (settings === undefined) {
+        await testDb
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      } else {
+        await testDb
+          .update(organizationSettings)
+          .set({ timeZone: settings.timeZone })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      }
+    }
+  });
+
+  test("a paid invoice stays paid while its payments cover what a credit note leaves of it", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    await record(invoiceId, { amount: 7000 });
+    const last = paymentIdOf(await record(invoiceId, { amount: 3000 }));
+    await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      documentType: "credit_note",
+      originalInvoiceId: invoiceId,
+      totalAmount: -3000,
+    });
+    // 100.00 less 30.00 credited is the 70.00 the first payment brought.
+    expect(await voidPayment(invoiceId, last)).toMatchObject({ id: last });
+    expect((await readStored(invoiceId))?.status).toBe(INVOICE_STATUS.PAID);
+  });
+
+  test("a refund may leave on the day of its credit note, but not for a void original", async () => {
+    const day = "2026-06-23";
+    const refundOf = async (original: SafeId<"invoice">) =>
+      await record(
+        await seedInvoice({
+          status: INVOICE_STATUS.SENT,
+          documentType: "credit_note",
+          originalInvoiceId: original,
+          totalAmount: -2500,
+        }),
+        { amount: 2500, paidOn: day },
+      );
+    const paid = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    await record(paid, { amount: 10_000, paidOn: day });
+    paymentIdOf(await refundOf(paid));
+
+    const voided = await seedInvoice({ status: INVOICE_STATUS.VOID });
+    expect(await refundOf(voided)).toMatchObject({ code: 404 });
   });
 
   test("voiding a payment keeps its record and returns a paid invoice to sent", async () => {

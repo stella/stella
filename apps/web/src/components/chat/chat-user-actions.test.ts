@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -15,7 +16,11 @@ import { APIError } from "@/lib/errors/api";
 const message = (
   id: string,
   role: "assistant" | "user",
-): PersistedChatMessage => ({ id, parts: [], role });
+): PersistedChatMessage => ({
+  id,
+  parts: [],
+  role,
+});
 
 describe("chat user actions", () => {
   test("names every session handler a control calls", () => {
@@ -65,7 +70,7 @@ describe("assistant message actions", () => {
 
   test("hold retry back while the answer waits on the user", () => {
     const pendingApproval = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("call-1"), needsApproval: true },
       arguments: "{}",
       id: "call-1",
       input: {},

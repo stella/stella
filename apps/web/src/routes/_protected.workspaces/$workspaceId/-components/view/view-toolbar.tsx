@@ -864,12 +864,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
           <MenuGroupLabel>
             {t("workspaces.playbooks.projection")}
           </MenuGroupLabel>
-          <MenuRadioGroup
-            onValueChange={(value) => {
-              setProjection(value === "none" ? "none" : "columns");
-            }}
-            value={projection}
-          >
+          <MenuRadioGroup onValueChange={setProjection} value={projection}>
             <MenuRadioItem closeOnClick={false} value="columns">
               {t("workspaces.playbooks.projectionColumns")}
             </MenuRadioItem>

@@ -40,7 +40,7 @@ const UPLOAD_PATHS = [
     writes: "scanWarnings: file.scanWarnings ?? undefined,",
   },
   {
-    path: "handlers/files/part-save-scan.ts",
+    path: "lib/file-scan/scan-file-for-save.ts",
     surface: "file parts saved to a matter",
     reads: "scanWarnings: scanResult.value.scanWarnings ?? undefined,",
     writes: "scanWarnings: scanResult.value.scanWarnings ?? undefined,",
@@ -50,6 +50,12 @@ const UPLOAD_PATHS = [
     surface: "file parts saved to a matter",
     reads: "const { scanned, scanWarnings } = yield* Result.await(",
     writes: "        scanWarnings,\n",
+  },
+  {
+    path: "handlers/chat/file-documents/save-to-matter.ts",
+    surface: "chat files saved to a matter",
+    reads: "const { scanned, scanWarnings } = yield* Result.await(",
+    writes: "          scanWarnings,\n",
   },
   {
     path: "handlers/sharepoint/store-drive-item.ts",

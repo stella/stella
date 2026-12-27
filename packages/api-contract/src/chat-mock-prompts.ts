@@ -22,6 +22,8 @@ export const MOCK_CHAT_PROMPT = {
   checkAnonymizedRequest:
     "Confirm the request carries no protected name please",
   modelUnavailable: "Simulate unavailable model error please",
+  moveSkillFile:
+    "Move this file to the rules folder and say when it is reviewed please",
   checkMemory: "Check whether my saved preference is active please",
 } as const;
 

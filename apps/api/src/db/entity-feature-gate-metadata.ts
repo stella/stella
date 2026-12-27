@@ -175,6 +175,21 @@ const ownerOnlySelect = (table: PgTable, policy: PgPolicy) =>
   // only the table owner and therefore add no application SELECT alternative.
   ownerOnlyExpression(table, policy.using);
 
+/**
+ * A policy that admits only rows of no matter: a comment in a chat thread, read
+ * by whoever reads the thread. Such a row has no matter scope to store or to
+ * lose, so the policy neither widens the rows of a matter nor says anything of
+ * their scope.
+ */
+const NO_WORKSPACE_SQL = compactSql("workspace_id IS NULL");
+const admitsOnlyRowsOfNoWorkspace = (policy: PgPolicy) =>
+  [policy.using, policy.withCheck].every(
+    (expression) =>
+      expression === undefined ||
+      conjunctionTerms(policySql(expression)).includes(NO_WORKSPACE_SQL),
+  ) &&
+  (policy.using !== undefined || policy.withCheck !== undefined);
+
 const assertCacheableParent = (table: PgTable) => {
   const policies = getTableConfig(table).policies.filter(
     (policy) =>
@@ -183,7 +198,8 @@ const assertCacheableParent = (table: PgTable) => {
       (policy.for === undefined ||
         policy.for === "select" ||
         policy.for === "all") &&
-      !ownerOnlySelect(table, policy),
+      !ownerOnlySelect(table, policy) &&
+      (policy.as === "restrictive" || !admitsOnlyRowsOfNoWorkspace(policy)),
   );
   const permissive = policies.filter((policy) => policy.as !== "restrictive");
   const signatures = permissive.map((policy) =>
@@ -248,7 +264,9 @@ const policyScopesColumn = (
     return true;
   }
   const permissive = selectPolicies.filter(
-    (policy) => policy.as !== "restrictive",
+    (policy) =>
+      policy.as !== "restrictive" &&
+      !(scope === "workspace" && admitsOnlyRowsOfNoWorkspace(policy)),
   );
   return permissive.length > 0 && permissive.every(scopes);
 };
@@ -275,7 +293,11 @@ const assertWriteScope = (
               (policy.for === "insert" ? undefined : policy.using),
           )),
     );
-    const permissive = policies.filter((policy) => policy.as !== "restrictive");
+    const permissive = policies.filter(
+      (policy) =>
+        policy.as !== "restrictive" &&
+        !(scope === "workspace" && admitsOnlyRowsOfNoWorkspace(policy)),
+    );
     const restrictive = policies.filter(
       (policy) => policy.as === "restrictive",
     );

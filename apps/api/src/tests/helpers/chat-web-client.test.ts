@@ -1,6 +1,7 @@
 import type { ToolCallState, UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 
@@ -141,7 +142,9 @@ const toolCall = ({
   state,
   type: "tool-call",
   ...(input === undefined ? {} : { input }),
-  ...(approval ? { approval: { id: "approval-1", needsApproval: true } } : {}),
+  ...(approval
+    ? { approval: { id: engineApprovalId("call-1"), needsApproval: true } }
+    : {}),
 });
 
 describe("the live view's cards", () => {

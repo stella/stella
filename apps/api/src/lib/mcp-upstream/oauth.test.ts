@@ -12,6 +12,7 @@ import {
   buildMcpClientMetadataDocument,
   buildOAuthClientRegistrationRequest,
   clientRegistrationMode,
+  createPkce,
   discoverOAuthMetadata,
   discoverOAuthMetadataForApproval,
   endpointsRequiringConfirmation,
@@ -1077,6 +1078,10 @@ describe("clientRegistrationMode", () => {
       ),
     ).toEqual({ type: "unsupported" });
   });
+});
+
+test("two upstream PKCE verifiers differ", () => {
+  expect(createPkce().codeVerifier).not.toBe(createPkce().codeVerifier);
 });
 
 describe("buildMcpClientMetadataDocument", () => {

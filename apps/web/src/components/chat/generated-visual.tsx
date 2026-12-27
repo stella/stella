@@ -60,7 +60,7 @@ const GeneratedVisualFrame = ({
   threadRef,
 }: GeneratedVisualFrameProps) => {
   const t = useTranslations();
-  const { resolvedTheme, palette } = useTheme();
+  const { resolvedTheme } = useTheme();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(320);
   const [confirmUrl, setConfirmUrl] = useState<string | null>(null);
@@ -153,7 +153,7 @@ const GeneratedVisualFrame = ({
       attributeFilter: ["class", "style"],
     });
     return () => observer.disconnect();
-  }, [resolvedTheme, palette, syncTheme]);
+  }, [resolvedTheme, syncTheme]);
   const receive = useLatestCallback((event: MessageEvent<unknown>) => {
     if (!page.data) {
       return;

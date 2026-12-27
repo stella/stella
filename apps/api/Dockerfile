@@ -71,6 +71,7 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # embeds the MCP App bundles built above and validates the API environment
 # when it loads. The committed example environment supplies static
 # validation defaults; no runtime configuration enters the derived catalog.
+# hadolint ignore=SC2209
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
 # Compile on the runner architecture. Both services use the image's pinned Bun runtime.
 # The API loads the separately bundled sanctions and recording workers from disk.
@@ -440,6 +441,7 @@ RUN mkdir -p /app/bundles/runtime/workers && \
 # directory adds more than 200 MB of unreachable files. The materializer
 # imports the same lookup manifest as the runtime image-layout test, so the
 # worker and container cannot drift onto different package paths.
+# hadolint ignore=DL3003
 RUN cd apps/api && \
     bun src/scripts/materialize-runtime-worker-native-assets.ts \
       "$TARGETARCH" /app/runtime-onnx
@@ -454,6 +456,7 @@ RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
 # replace this stage with the same files from a private registry copy
 # (scripts/ci-service-images.ts); every other build downloads them here.
 FROM builder AS ocr-models-fetch
+# hadolint ignore=DL3003
 RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 
 FROM scratch AS ocr-models
@@ -467,6 +470,7 @@ ADD --checksum=sha256:55ac23cd434accd27cfbbb78e44f45a87eecf9ab10c6d737fa08b640c1
 RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
 RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
@@ -529,6 +533,7 @@ CMD ["bun", "--aot-program-file", "/app/server.aot"]
 # below re-selects the runner and forces this stage into the build by copying
 # its marker.
 FROM builder AS runtime-asset-fixtures
+# hadolint ignore=DL3003
 RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-smoke.zfo
 
 FROM runner AS runtime-asset-smoke

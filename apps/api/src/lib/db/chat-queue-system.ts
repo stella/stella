@@ -9,7 +9,12 @@ import {
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
-import { chatQueuedMessages, chatQueueHolds, chatTurns } from "@/api/db/schema";
+import {
+  chatQueuedMessages,
+  chatQueueHolds,
+  chatThreads,
+  chatTurns,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -18,12 +23,12 @@ import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
-  releaseComputerAwayHoldOfHeadOnTx,
+  nextQueuedMessageIdSql,
 } from "@/api/lib/db/chat-queue-gate";
+import { memberReachesChatThreadMattersSql } from "@/api/lib/db/chat-thread-people";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * The queue's reads and writes that no member's connection can make: which
@@ -42,7 +47,7 @@ type DueQueueHead = DueQueuedChatMessage & {
 };
 
 /**
- * The thread's first queued message when the drain may try it: no active turn,
+ * The thread's next queued message when the drain may try it: no active turn,
  * and either no hold or a `computer-away` hold (`readDrainableChatQueueHeadOnTx`
  * decides again under the member's own connection and the thread lock).
  */
@@ -64,12 +69,11 @@ export const readDueQueueHeadOnTx = async ({
       .from(chatQueuedMessages)
       .where(
         and(
-          eq(chatQueuedMessages.threadId, threadId),
+          eq(chatQueuedMessages.id, nextQueuedMessageIdSql(threadId)),
           sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} <> ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
           sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
         ),
       )
-      .orderBy(asc(chatQueuedMessages.position))
       .limit(1)
   ).at(0);
   return head === undefined
@@ -120,8 +124,8 @@ export const sweepThreadsWithDueQueueOnTx = async ({
 };
 
 /**
- * Threads held for `computer-away` whose head queued message (`position = 1`)
- * belongs to `(organizationId, userId)` and has no active turn. Read-only:
+ * Threads held for `computer-away` whose next queued message belongs to
+ * `(organizationId, userId)` and has no active turn. Read-only:
  * the drain alone decides whether each thread's message can go now.
  */
 export const readComputerAwayThreadsOfSenderOnTx = async ({
@@ -139,8 +143,13 @@ export const readComputerAwayThreadsOfSenderOnTx = async ({
     .innerJoin(
       chatQueuedMessages,
       and(
+        // The sender's few threads first: which message is next is read of
+        // those alone.
         eq(chatQueuedMessages.threadId, chatQueueHolds.threadId),
-        eq(chatQueuedMessages.position, 1),
+        eq(
+          chatQueuedMessages.id,
+          nextQueuedMessageIdSql(chatQueueHolds.threadId),
+        ),
       ),
     )
     .where(
@@ -198,11 +207,12 @@ const CHAT_QUEUE_AUDIENCE_LIMIT = 500;
  * Who reads the queues of `threadIds` in `organizationId`, so a change one of
  * them makes reaches the others' open chats: each thread's owner, every
  * member a share of one of `roles` names, and every member who reaches the
- * matter a matter share of one of `roles` names. Which roles read the queue
- * is the reader view's decision (`QUEUE_READING_ROLES`). No member's
- * connection can list these: a co-worker sees only the share that names
- * them. Ids only; each member reads the queue again under their own row
- * policies, so a member listed here who lost the thread since reads nothing.
+ * matter a matter share of one of `roles` names, as far as each of them reads
+ * the thread (the rule `memberReadsChatThreadSql` states). Which roles read the queue is the
+ * reader view's decision (`QUEUE_READING_ROLES`). No member's connection can
+ * list these: a co-worker sees only the share that names them. Ids only; each
+ * member reads the queue again under their own row policies, so a member
+ * listed here who lost the thread since reads nothing.
  */
 export const readChatQueueAudienceOnTx = async ({
   organizationId,
@@ -223,48 +233,39 @@ export const readChatQueueAudienceOnTx = async ({
     sql`, `,
   );
   const sharedRole = sql`cts.role = ANY(${`{${roles.join(",")}}`}::text[])`;
-  // A participant reads the queue only while they reach the thread's matter
-  // and every matter pinned to it, as its row policies require.
-  const reachesThread = (userId: SQL) => sql`(
-    (ct.workspace_id IS NULL OR ${memberReachesMatterSql(
-      { organizationId, userId },
-      sql`ct.workspace_id`,
-    )})
-    AND NOT EXISTS (
-      SELECT 1 FROM unnest(ct.context_matter_ids) AS pin(workspace_id)
-      WHERE NOT ${memberReachesMatterSql(
-        { organizationId, userId },
-        sql`pin.workspace_id`,
-      )}
-    )
-  )`;
+  // Each branch below proves the thread is the member's own or shared with
+  // them; the rest of the thread's read rule is its matters.
+  const reachesMatters = (userId: SQL) =>
+    memberReachesChatThreadMattersSql({ organizationId, userId });
   const rows = executedRows(
     await tx.execute(sql`
       SELECT audience.user_id
       FROM (
-        SELECT ct.user_id, 0 AS rank
-        FROM chat_threads ct
-        WHERE ct.id IN (${threads}) AND ct.organization_id = ${organizationId}
+        SELECT ${chatThreads.userId} AS user_id, 0 AS rank
+        FROM ${chatThreads}
+        WHERE ${chatThreads.id} IN (${threads})
+          AND ${reachesMatters(sql`${chatThreads.userId}`)}
         UNION ALL
         SELECT cts.user_id, 1 AS rank
         FROM chat_thread_shares cts
-        JOIN chat_threads ct ON ct.id = cts.thread_id
+        JOIN ${chatThreads} ON ${chatThreads.id} = cts.thread_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.member}
           AND cts.user_id IS NOT NULL
-          AND ${reachesThread(sql`cts.user_id`)}
+          AND ${reachesMatters(sql`cts.user_id`)}
         UNION ALL
         SELECT m.user_id, 2 AS rank
         FROM chat_thread_shares cts
-        JOIN chat_threads ct ON ct.id = cts.thread_id
+        JOIN ${chatThreads} ON ${chatThreads.id} = cts.thread_id
+          AND ${chatThreads.workspaceId} = cts.workspace_id
         JOIN member m ON m.organization_id = cts.organization_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
-          AND ${reachesThread(sql`m.user_id`)}
+          AND ${reachesMatters(sql`m.user_id`)}
       ) audience
       GROUP BY audience.user_id
       ORDER BY min(audience.rank), audience.user_id
@@ -296,8 +297,8 @@ export const holdQueueOfUnavailableMemberOnTx = async ({
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
     return;
   }
-  await releaseComputerAwayHoldOfHeadOnTx({ head, threadId, tx });
   await holdDueChatQueueOnTx({
+    allowComputerAway: true,
     head,
     hold: {
       reason: CHAT_QUEUE_HOLD_REASON.sendRefused,

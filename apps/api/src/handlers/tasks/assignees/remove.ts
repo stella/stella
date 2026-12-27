@@ -11,6 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { removeTaskAssignment } from "@/api/lib/tasks/assignment-membership";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 
 const removeAssigneeBodySchema = v.object({
   taskId: resourceIdSchema("entity"),
@@ -53,20 +54,23 @@ export const removeAssigneeHandler = async function* ({
         );
       }
 
-      await removeTaskAssignment({
+      const removed = await removeTaskAssignment({
         tx,
         workspaceId,
         entityId: body.taskId,
         userId: body.userId,
       });
 
+      if (!removed) {
+        return Result.ok(undefined);
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
         resourceId: body.taskId,
         metadata: {
           kind: "task",
-          change: "assignee-removed",
+          change: TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
           assigneeUserId: body.userId,
         },
       });

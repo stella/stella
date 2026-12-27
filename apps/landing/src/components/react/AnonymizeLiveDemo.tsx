@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { panic } from "better-result";
 
-import type { ChatAnonPair } from "@stll/anonymize-chat";
+import type { ChatAnonEntityLabel, ChatAnonPair } from "@stll/anonymize-chat";
 import { Button } from "@stll/ui/button";
 import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import { HighlightedTextarea } from "@stll/ui/highlighted-textarea";
@@ -79,7 +79,7 @@ type Bucket =
 // Maps the pipeline's label vocabulary (DEFAULT_CHAT_ANON_ENTITY_LABELS in
 // @stll/anonymize-chat) onto a smaller set of display buckets, so the
 // legend stays legible instead of listing all ~20 labels.
-const LABEL_TO_BUCKET: Record<string, Bucket> = {
+const LABEL_TO_BUCKET = {
   person: "person",
   organization: "organization",
   "phone number": "phone",
@@ -96,18 +96,21 @@ const LABEL_TO_BUCKET: Record<string, Bucket> = {
   "national identification number": "id",
   "social security number": "id",
   "registration number": "id",
+  "case number": "id",
+  "reference number": "id",
   "credit card number": "id",
   "passport number": "id",
   crypto: "id",
   "monetary amount": "amount",
   "land parcel": "address",
   misc: "misc",
-};
+} as const satisfies Record<ChatAnonEntityLabel, Bucket>;
+
+const isMappedLabel = (label: string): label is ChatAnonEntityLabel =>
+  Object.hasOwn(LABEL_TO_BUCKET, label);
 
 const bucketOf = (label: string): Bucket =>
-  Object.hasOwn(LABEL_TO_BUCKET, label)
-    ? (LABEL_TO_BUCKET[label] ?? "misc")
-    : "misc";
+  isMappedLabel(label) ? LABEL_TO_BUCKET[label] : "misc";
 
 // person/organization/id keep the exact hues from the static section-1
 // preview (AnonymizationPreview.tsx) for visual continuity between the

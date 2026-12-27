@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
-    "assertedOriginal": "Eredeti fejlécek (a továbbító közlése szerint)",
     "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
+      "none": "Nincs elérhető ellenőrzés",
       "pass": "Sikeres",
       "unknown": "Nem megállapított"
     },
     "backToList": "Vissza a levelezéshez",
+    "copyAddress": "Ügy e-mail-címének másolása",
     "courtPortal": {
       "details": "Illessze be egy kézbesítés adatait. Ezeket szövegfájlként mentjük a kiválasztott EPOK-igazolással és mellékletekkel együtt.",
       "invalid": "Az Identyfikator és a Sygnatura egyszer szerepeljen, külön sorban, összesen legfeljebb {limit, number} karakterben.",
@@ -56,7 +57,7 @@
       },
       "title": "Elutasított kézbesítések"
     },
-    "empty": "Még nincs levelezés.",
+    "emptyDescription": "Az ügynek küldött e-mailek a mellékletekkel együtt itt maradnak, így senkinek sem kell a postafiókban keresnie.",
     "filers": "Benyújtók",
     "forwardedBy": "Továbbította: <address>{sender}</address>",
     "forwardedByAuthenticated": "Továbbította: <address>{sender}</address> · hitelesítve",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Válasszon olvasható e-Doręczenia ZIP-fájlt egyetlen PPSA-E üzenettel PDF-ben, legfeljebb {size, number} MB méretben és {entries, number} bejegyzéssel.",
     "markHandled": "Megjelölés elintézettként",
     "markNew": "Megjelölés újként",
+    "newMessages": "{count, plural, one {{shown} új üzenet} other {{shown} új üzenet}}",
     "noAddress": "Nincs aktív e-mail-cím.",
     "openSourceFile": "E-mail-fájl megnyitása",
     "originalSender": "Eredeti feladó",
@@ -76,9 +78,11 @@
     "rotateAddress": "Cím cseréje",
     "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
     "rotateTitle": "Lecseréli a következő címet: {address}?",
+    "senderUnconfirmed": "Lehet, hogy ez az üzenet valójában nem innen érkezett: <address>{sender}</address>.",
     "sentAt": "Elküldve",
+    "sentTo": "Címzett: <name>{recipients}</name>",
+    "sentToWithCopies": "Címzett: <name>{recipients}</name>, másolat: <name>{copies}</name>",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
-    "statedInFile": "Fejlécek (a fájl szerint)",
     "states": {
       "handled": "Elintézett"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Verzió törlése",
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
+    "documentActions": "Dokumentumműveletek",
     "downloadRedline": "Redline letöltése",
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
     "editLatestVersionDescription": "Ez nem az aktuális verzió. A böngészőben való szerkesztéshez először tegye a legújabb verzióvá, majd oldja fel a szerkesztéshez.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Nincs fájl ebben a verzióban",
     "noFullScreenPreview": "Ehhez a fájltípushoz nincs teljes képernyős előnézet.",
     "noLabel": "Nincs címke",
+    "peopleInDocument": "{count, plural, one {# személy a dokumentumban} other {# személy a dokumentumban}}",
     "recoveryDraftExpiry": "A másolat letöltésének határideje: {expiresAt}.",
     "recoveryDrafts": "Mentett piszkozatok",
     "recoveryDraftsFailed": "Nem sikerült betölteni a mentett piszkozatokat.",
@@ -252,6 +258,7 @@
     "showVersionList": "Verzióelőzmények megjelenítése",
     "uploadDate": "Feltöltés dátuma",
     "uploadNewVersion": "Új verzió feltöltése",
+    "uploadedAs": "Feltöltve ezen a néven: {name}",
     "uploadedBy": "Feltöltötte",
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
@@ -343,7 +350,6 @@
         "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
       },
       "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
-      "more": "és {count, plural, one {még # személy} other {még # személy}}",
       "readers": "Önön kívül:",
       "title": "Ki olvashatja majd ezeket a fájlokat?"
     },
@@ -553,6 +559,9 @@
       "reviewer": "Ellenőr"
     },
     "assignees": "Közreműködők",
+    "commentDeleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+    "commentSaveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+    "commentsLoadFailed": "A megjegyzések nem töltődtek be.",
     "completeWork": "Munka befejezése",
     "deadlines": "Határidők",
     "delegationReason": "A módosítás oka",
@@ -562,13 +571,16 @@
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
     "linkedEntities": "Kapcsolt elemek",
+    "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
     "newDeadline": "Új határidő",
     "newTask": "Új feladat",
+    "noAccess": "Nincs hozzáférése",
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
     "noLinks": "Nincsenek kapcsolt elemek",
+    "noPersonByName": "Nincs ilyen nevű személy",
     "noSubtasks": "Nincsenek alfeladatok",
     "noTasksAssigned": "Nincsenek hozzárendelt feladatok",
     "noWorkInQueue": "Nincs munka ebben a sorban",
@@ -577,6 +589,7 @@
     "overdue": "Lejárt",
     "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
+    "peopleLoadFailed": "A személyek listája nem töltődött be.",
     "priority": "Prioritás",
     "priorityValues": {
       "high": "Magas",
@@ -688,7 +701,9 @@
       "operation": "Művelet",
       "rootFolder": "(Gyökérmappa)",
       "sourceChanged": "Az elem áthelyezés közben megváltozott. Próbálja újra.",
+      "sourceFolderHoldsListItems": "Ez a mappa olyan elemeket tartalmaz, amelyek egy listához tartoznak. Vegye ki őket a mappából, majd helyezze át újra.",
       "sourceInUse": "Az elem jelenleg használatban van. Fejezze be a feldolgozást, szerkesztést, együttműködést vagy aláírást, majd próbálja újra.",
+      "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
@@ -937,8 +952,7 @@
       "fileCount": "{count, plural, one {# fájl} other {# fájl}}",
       "matchingFileCount": "{count, plural, one {# egyező fájl} other {# egyező fájl}}",
       "moveToRoot": "Húzza ide a gyökérszintre helyezéshez",
-      "newSubfolder": "Új almappa",
-      "noFilesYet": "Még nincsenek fájlok"
+      "newSubfolder": "Új almappa"
     },
     "filters": {
       "chips": {
@@ -1100,6 +1114,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
     "members": {
@@ -1135,7 +1150,18 @@
           "pending": "Jóváhagyás függőben",
           "rejected": "Jóváhagyás elutasítva"
         },
+        "assignees": {
+          "added": "{name} hozzárendelve ehhez:",
+          "addedUnnamed": "Felelős hozzárendelve ehhez:",
+          "removed": "{name} hozzárendelése megszüntetve itt:",
+          "removedUnnamed": "Felelős hozzárendelése megszüntetve itt:"
+        },
         "automatedService": "Automatizált szolgáltatás",
+        "comments": {
+          "added": "Megjegyzést írt ehhez:",
+          "deleted": "Törölt egy megjegyzést innen:",
+          "edited": "Szerkesztett egy megjegyzést itt:"
+        },
         "deletedUser": "Törölt felhasználó",
         "details": {
           "approval": "Jóváhagyás",
@@ -1153,8 +1179,12 @@
           "decided": "Eldöntött {count, plural, one {# megállapítást} other {# megállapítást}} ebben az ellenőrzésben:",
           "started": "Ellenőrzést indított ezen:"
         },
+        "documentTranslation": {
+          "started": "Fordítást indított ehhez:"
+        },
         "empty": "Ebben az ügyben még nincs tevékenység.",
         "fields": {
+          "assignee": "felelős",
           "dueDate": "határidő",
           "name": "név",
           "parentFolder": "szülőmappa",
@@ -1176,9 +1206,7 @@
           "team": "Csapat"
         },
         "list": {
-          "actor": "Szereplő",
-          "dateTime": "Dátum és idő",
-          "provenance": "Eredet"
+          "actor": "Szereplő"
         },
         "loading": "Betöltés…",
         "provenance": {
@@ -1197,6 +1225,7 @@
           "chat": "Csevegés",
           "mcp": "Csatlakoztatott eszköz"
         },
+        "targetDeleted": "törölve",
         "targets": {
           "automation": "automatizálás",
           "correspondence": "levelezés",
@@ -1232,13 +1261,12 @@
       "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
-      "nextDeadline": "Következő határidő",
+      "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
+      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
-      "totalDocuments": "Összes dokumentum",
       "totalItems": "Elemek",
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"
@@ -1385,7 +1413,6 @@
         "discardDescription": "Az oldalak módosításai elvesznek.",
         "discardTitle": "Elveti a módosításokat?",
         "documentLimit": "A rendező legfeljebb {maxSources} PDF-fájlt vagy {maxPages} oldalt támogat.",
-        "downloadCopy": "Másolat letöltése",
         "downloadSelectedPages": "Kijelölt oldalak letöltése",
         "duplicate": "Duplikálás",
         "editPages": "Oldalak szerkesztése",
@@ -1635,6 +1662,14 @@
         "loadingTemplates": "Sablonok betöltése…",
         "noTemplates": "Nincs elérhető jelentéssablon.",
         "openReport": "Jelentés megnyitása",
+        "page": {
+          "exportAgain": "Exportálja újra az ügyiratból.",
+          "failed": "A jelentést nem sikerült elkészíteni",
+          "gone": "Ez a jelentés már nem érhető el",
+          "preparing": "A jelentés készül",
+          "preparingDetail": "Elhagyhatja ezt az oldalt. A jelentés a háttérben készül.",
+          "title": "Jelentésexport"
+        },
         "submit": "Jelentés exportálása",
         "templateLabel": "Jelentéssablon",
         "title": "Jelentés exportálása",

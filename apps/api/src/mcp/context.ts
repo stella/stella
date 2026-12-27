@@ -66,11 +66,11 @@ import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/wor
 import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/workspace-members-read";
 import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type {
-  loadManagedAIResidency,
   loadOrgAIConfig,
   OrgAIConfigReader,
   OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import type { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anonymization-allowlist";
 import type { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -184,6 +184,8 @@ import type { McpChatTurn, ReadRunChatScope } from "@/api/mcp/chat-facts";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
+import { createRunDocumentCalls } from "@/api/mcp/run-document-calls";
+import type { RunDocumentCalls } from "@/api/mcp/run-document-calls";
 import type {
   claimTemplatePersistenceRequest,
   fingerprintTemplatePersistenceRequest,
@@ -229,9 +231,8 @@ export type McpRequestContext = {
     loadOrgSettingsForAuth?: (
       reader: OrgAIConfigReader,
     ) => Promise<OrgSettingsForAuth>;
-    loadManagedAIResidency?: (
-      organizationId: SafeId<"organization">,
-    ) => ReturnType<typeof loadManagedAIResidency>;
+    /** Replaces the AI action owner's collaborators. */
+    completionDeps?: (safeDb: SafeDb) => MemberCallsDeps;
     /** Replaces the scoped AI-config read, transaction included. */
     loadOrgAIConfig?: (
       reader: OrgAIConfigReader,
@@ -412,6 +413,8 @@ export type McpRequestContext = {
   readRunChatScope?: ReadRunChatScope | undefined;
   /** Whether that run may make a call its member approves (`memberApproval`). */
   admitRunCall?: AdmitAgentRunCall | undefined;
+  /** Changes to the document that run has open, made by the page showing it. */
+  runDocumentCalls?: RunDocumentCalls | undefined;
   /** The run such a call was admitted for, set for its handler alone. */
   runCall?: AdmittedAgentRunCall | undefined;
   /**
@@ -1082,6 +1085,11 @@ export const resolveMcpSessionContext = async (
           }),
           admitRunCall: async (call) =>
             await getDesktopRunnerControl().control.admitRunCall(call),
+          runDocumentCalls: createRunDocumentCalls({
+            ...getDesktopRunnerControl(),
+            owner: { organizationId, userId },
+            runId: session.credential.runId,
+          }),
           toolConfirmation: TOOL_CONFIRMATION.unavailable,
         }
       : {}),

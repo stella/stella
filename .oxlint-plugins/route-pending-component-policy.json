@@ -44,10 +44,11 @@
     "@stll/ui/skeleton",
     "@stll/ui/stella-mark",
     "@stll/ui/stella-wordmark",
-    "@stll/ui/step-progress",
+    "@stll/ui/step-progress-face",
     "@stll/ui/steps",
     "@stll/ui/table-shell",
     "@stll/ui/truncated-text-face",
+    "@stll/ui/use-screen-height",
     "@stll/ui/utils",
     "@stll/ui/view-toolbar-shell",
     "@stll/workspace-ui/responsive-action-toolbar",
@@ -62,6 +63,7 @@
     "@/components/pending-text",
     "@/components/workspaces/table/workspace-grid",
     "@/components/workspaces/table/workspace-table/skeleton-rows",
+    "@/features/correspondence/envelope-field",
     "@/features/knowledge/views/playbooks/playbooks-page-shape",
     "@/features/knowledge/views/templates/template-list-shape",
     "@/lib/consts",
@@ -75,6 +77,7 @@
   "pendingSafeNamedImports": {
     "@tanstack/react-router": ["useParams", "useSearch"],
     "@/env": ["env"],
+    "@/lib/beta-features": ["betaFeaturesAvailable"],
     "@/lib/redirect": ["isAcceptInvitationRedirect", "normalizeRedirectTo"],
     "@/routes/dev/-visual-metadata": ["resolveVisualName", "visualRegistry"],
     "@/lib/chrome-header-actions": ["ChromeHeaderActions"]

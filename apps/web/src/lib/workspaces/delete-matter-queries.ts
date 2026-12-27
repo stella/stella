@@ -2,6 +2,8 @@ import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { VISIBLE_WORKSPACE_STATUSES } from "@stll/api-contract/workspace-status";
+
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { detached } from "@/lib/detached";
 import { APIError, toAPIError } from "@/lib/errors/api";
@@ -10,6 +12,7 @@ import {
   workspaceOptions,
   workspacesNavigationOptions,
   workspacesOptions,
+  workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
 import type { WorkspaceNavigationCaller } from "@/lib/workspaces/queries.logic";
 
@@ -78,6 +81,48 @@ const empty = (query: Query) => {
     error: null,
     status: "pending",
   });
+};
+
+/** The matter list the query holds, if it holds one. */
+const matterListIn = (queryClient: QueryClient, query: Query) => {
+  const scope = declaredScope(query);
+  if (scope?.type !== "organization") {
+    return undefined;
+  }
+  for (const status of VISIBLE_WORKSPACE_STATUSES) {
+    const { queryKey } = workspacesRouteOptions(scope.organizationId, status);
+    if (hashKey(queryKey) === query.queryHash) {
+      return queryClient.getQueryData(queryKey);
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Takes the ended matter out of an answer at once. The matter list keeps its
+ * other matters: the matters page suspends on it, and React hides a suspended
+ * page together with the focus in it. The list is built field by field, so a
+ * new field has to be judged here. `creationCapacity` is the organization's
+ * limit and whether it is reached; it tells nothing of a single matter. Any
+ * other answer may tell of the matter without naming it, and is emptied.
+ */
+const takeOut = (
+  queryClient: QueryClient,
+  query: Query,
+  workspaceId: string,
+) => {
+  const list = matterListIn(queryClient, query);
+  if (list !== undefined) {
+    const rest = {
+      creationCapacity: list.creationCapacity,
+      workspaces: list.workspaces.filter(({ id }) => id !== workspaceId),
+    } satisfies typeof list;
+    if (!answerMentions(rest, workspaceId)) {
+      query.setState({ data: rest, isInvalidated: true });
+      return;
+    }
+  }
+  empty(query);
 };
 
 const MATTER_NOT_FOUND_STATUS = 404;
@@ -191,7 +236,7 @@ const dropKeptAnswers = (
       continue;
     }
     for (const observer of query.observers) {
-      const { options } = observer;
+      const options = observer.options;
       if (
         typeof options.placeholderData !== "function" ||
         !observer.getCurrentResult().isPlaceholderData
@@ -225,8 +270,9 @@ const dropKeptAnswers = (
  * it is declared to belong to another matter: it is only a cache, and a new
  * query is covered without being registered. An answer on screen that names the
  * matter is emptied and read again, so its view loads instead of showing the
- * old one; the others stay, so the reader's open work is left alone. A view of
- * the matter itself is refused instead: reading it again would only meet that.
+ * old one; the matter list only loses the matter meanwhile. The others stay, so
+ * the reader's open work is left alone. A view of the matter itself is refused
+ * instead: reading it again would only meet that.
  */
 export const dropEndedMatterAnswers = (
   queryClient: QueryClient,
@@ -239,7 +285,7 @@ export const dropEndedMatterAnswers = (
     if (!answerMentions(query.state.data, workspaceId)) {
       return;
     }
-    empty(query);
+    takeOut(queryClient, query, workspaceId);
     await queryClient.refetchQueries({
       type: "active",
       predicate: (candidate) => candidate === query,
@@ -258,12 +304,12 @@ export const dropEndedMatterAnswers = (
     if (query.state.fetchStatus !== "idle") {
       // Asked before the matter ended, perhaps: judged again once it answers.
       if (mentions) {
-        empty(query);
+        takeOut(queryClient, query, workspaceId);
       }
       detached(judgeOnceAnswered(query), "ended-matters.judge-answer");
     } else if (observed) {
       if (mentions) {
-        empty(query);
+        takeOut(queryClient, query, workspaceId);
         restarted.add(query);
       }
     } else if (mentions || !belongsToAnotherMatter(query, workspaceId)) {

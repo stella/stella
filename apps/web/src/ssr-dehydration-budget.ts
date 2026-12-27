@@ -1,6 +1,6 @@
 import type { Query } from "@tanstack/react-query";
 
-import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 
 import { shouldDehydrateServerQuery } from "@/lib/react-query";
 

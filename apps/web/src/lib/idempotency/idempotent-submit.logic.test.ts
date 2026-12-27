@@ -10,6 +10,7 @@ import {
   runDatedSubmit,
 } from "./idempotent-submit.logic";
 import type { SubmitDay } from "./idempotent-submit.logic";
+import { SubmissionFingerprint } from "./submission-fingerprint";
 
 describe("idempotent submit intent", () => {
   test("retries retain the key and success or reset starts a new intent", () => {
@@ -139,8 +140,12 @@ const runSubmitSequence = async (steps: readonly Step[]) => {
       dayOf(today);
     // A form opened now shows the day an automatic request would be sent with.
     expect(
-      state.sentDays.getState().get(state.undatedRequest(request))?.day ??
-        dayOf(today),
+      state.sentDays.getState().get(
+        state.undatedRequest({
+          fingerprint: SubmissionFingerprint.ofFileFree(request.body),
+          operation: request.operation,
+        }),
+      )?.day ?? dayOf(today),
     ).toBe(automaticDay);
     const day = picked === null ? automaticDay : dayOf(picked);
     const attempt: Attempt = {
@@ -293,6 +298,35 @@ test("picking the day a request was sent with repeats that request", async () =>
   expect(sent.at(1)).toEqual(sent.at(0));
   // The confirmed answer releases the automatic day with the key.
   await pay({ type: "automatic", today: dayOf(6) }, null);
+  expect(sent.at(2)?.day).toBe(dayOf(6));
+  expect(sent.at(2)?.key).not.toBe(sent.at(0)?.key);
+});
+
+test("a dated request with a file repeats its key and its day for the same file", async () => {
+  let sequence = 0;
+  const state = createSubmitState(() => {
+    sequence += 1;
+    return `key-${sequence}`;
+  });
+  const sent: { key: string; day: string }[] = [];
+  const pay = async (receipt: File, today: string) =>
+    await runDatedSubmit({
+      state,
+      operation: "invoice-1",
+      body: { receipt },
+      day: { type: "automatic", today },
+      send: async (_body, request) => {
+        sent.push({
+          key: request.headers["Idempotency-Key"],
+          day: request.day,
+        });
+        return await Promise.resolve({ error: { status: 409 } });
+      },
+    });
+  await pay(new File(["first"], "receipt.pdf"), dayOf(5));
+  await pay(new File(["first"], "receipt.pdf"), dayOf(6));
+  await pay(new File(["other"], "receipt.pdf"), dayOf(6));
+  expect(sent.at(1)).toEqual(sent.at(0));
   expect(sent.at(2)?.day).toBe(dayOf(6));
   expect(sent.at(2)?.key).not.toBe(sent.at(0)?.key);
 });

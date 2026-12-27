@@ -122,6 +122,8 @@ const snapshot = ({
   bodyText,
   cc: [],
   conversationId: null,
+  draftKind: "reply",
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: null,

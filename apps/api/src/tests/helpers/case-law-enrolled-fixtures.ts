@@ -3507,6 +3507,10 @@ export const plUokikFixture = ({
         ?.fields.find(({ label }) => label === PL_UOKIK_LABEL.DECISION_FILES)
         ?.files.at(0)?.name ?? panic("the pl-uokik page names no file");
     const pdfBytes = new Uint8Array(await Bun.file(file).arrayBuffer());
+    // The rulings on the page are read beside the decision: one page each.
+    const attachedBytes = new Uint8Array(
+      await Bun.file(PL_UOKIK_RULING_PDF).arrayBuffer(),
+    );
     const detailUrl = plUokikDetailUrl(PL_UOKIK_DECISION_UNID);
     const fileUrl =
       plUokikFileUrl(PL_UOKIK_DECISION_UNID, name) ??
@@ -3521,12 +3525,9 @@ export const plUokikFixture = ({
             }),
           );
         }
-        if (
-          href === fileUrl ||
-          href.includes(`/${PL_UOKIK_DECISION_UNID}/$FILE/`)
-        ) {
+        if (href.includes(`/${PL_UOKIK_DECISION_UNID}/$FILE/`)) {
           return await Promise.resolve(
-            new Response(pdfBytes, {
+            new Response(href === fileUrl ? pdfBytes : attachedBytes, {
               headers: { "Content-Type": "application/pdf" },
             }),
           );

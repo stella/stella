@@ -185,7 +185,15 @@ test("a filed upload refreshes an open empty correspondence list only in its own
     const stream = FakeEventSource.opened.at(-1);
     stream?.open();
     expect(client.getQueryData(current.queryKey)).toEqual([]);
-    stream?.push({ type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED });
+    // A page can be older than the API: what it does not know changes nothing.
+    stream?.push({ type: "correspondence.replaced" });
+    stream?.push({
+      type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
+      resourceType: "unknown",
+    });
+    await settleReads(client);
+    expect(client.getQueryData(current.queryKey)).toEqual([]);
+    stream?.push(resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.CORRESPONDENCE));
     await waitFor(() => {
       expect(client.getQueryData(current.queryKey)).toEqual(["filed message"]);
     });

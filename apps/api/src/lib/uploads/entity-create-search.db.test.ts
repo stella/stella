@@ -4,7 +4,7 @@
 // scheduled repair.
 
 import { panic } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { eq, notInArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -12,7 +12,6 @@ import { sha256Hex } from "@stll/sha256/node";
 import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
-import { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -30,6 +29,10 @@ import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  connectOwner,
+  disconnectOwner,
+} from "@/api/tests/helpers/owner-connection";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { runScheduledSearchRepair } from "@/api/tests/helpers/run-scheduled-search-repair";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -46,68 +49,6 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let store: FakeS3;
 let fixtureEntities: SafeId<"entity">[];
-let ownerConnection: { mockRestore: () => void }[] = [];
-
-const OWNER_CALLS = [
-  "delete",
-  "execute",
-  "insert",
-  "select",
-  "selectDistinct",
-  "transaction",
-  "update",
-] as const;
-
-type TableReads = Record<
-  string,
-  Record<"findFirst" | "findMany", (...args: unknown[]) => unknown>
->;
-
-/**
- * The refresh after the commit runs on the owner connection, detached from the
- * upload. Aim that connection at the test database, or, with `null`, have it
- * refuse every call so the refresh ends at once.
- */
-const connectOwner = (database: typeof rootDb | null) => {
-  disconnectOwner();
-  ownerConnection = OWNER_CALLS.map((call) =>
-    spyOn(rootDb, call).mockImplementation(
-      asTestRaw((...args: unknown[]): unknown => {
-        if (database === null) {
-          return panic("The owner connection is down");
-        }
-        const answer: unknown = Reflect.apply(database[call], database, args);
-        return answer;
-      }),
-    ),
-  );
-  if (database === null) {
-    return;
-  }
-  // Reads through the query builder go past the calls above.
-  const reads = asTestRaw<TableReads>(rootDb.query);
-  const answers = asTestRaw<TableReads>(database.query);
-  for (const table of Object.keys(reads)) {
-    const from = reads[table];
-    const to = answers[table];
-    if (from === undefined || to === undefined) {
-      panic(`${table} is missing from a database`);
-    }
-    for (const read of ["findFirst", "findMany"] as const) {
-      ownerConnection.push(
-        spyOn(from, read).mockImplementation((...args) =>
-          Reflect.apply(to[read], to, args),
-        ),
-      );
-    }
-  }
-};
-
-const disconnectOwner = () => {
-  for (const call of ownerConnection.splice(0)) {
-    call.mockRestore();
-  }
-};
 
 // timeout: starting the test database initializes the PGlite schema
 testState.beforeAll(async () => {

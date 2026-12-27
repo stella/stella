@@ -154,6 +154,10 @@ export const brandPersistedSharepointSyncConflictId = (
 ): SafeId<"sharepointSyncConflict"> =>
   toSafeId<"sharepointSyncConflict">(conflictId);
 
+export const brandPersistedSharepointWriteRunId = (
+  runId: string,
+): SafeId<"sharepointWriteRun"> => toSafeId<"sharepointWriteRun">(runId);
+
 export const brandPersistedBilingualTranslationRunId = (
   runId: string,
 ): SafeId<"bilingualTranslationRun"> =>
@@ -314,6 +318,11 @@ export const brandPersistedLegislationDocumentId = (
   legislationDocumentId: string,
 ): SafeId<"legislationDocument"> =>
   toSafeId<"legislationDocument">(legislationDocumentId);
+
+export const brandPersistedLegislationMatterLinkId = (
+  legislationMatterLinkId: string,
+): SafeId<"legislationMatterLink"> =>
+  toSafeId<"legislationMatterLink">(legislationMatterLinkId);
 
 /** A legislation source id an operator typed, or null when it is no UUID. */
 export const brandValidatedLegislationSourceId = (

@@ -151,6 +151,7 @@ const ChatThreadDomPage = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
   onSession(session);

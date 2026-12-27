@@ -18,10 +18,19 @@ export const editContactRow = async ({
   value,
   contactId,
 }: EditContactRowOptions) => {
-  const row = page
-    .locator("span", { hasText: new RegExp(`^${label}$`, "u") })
-    .first()
-    .locator("xpath=..");
+  // A field with nothing in it waits behind "Add details".
+  const add = page.getByRole("main").getByRole("button", {
+    name: "Add details",
+    exact: true,
+  });
+  const labels = page.locator("span", {
+    hasText: new RegExp(`^${label}$`, "u"),
+  });
+  await expect(add.or(labels.first()).first()).toBeVisible(ready);
+  if ((await labels.count()) === 0) {
+    await add.click(ready);
+  }
+  const row = labels.first().locator("xpath=..");
   await row.getByRole("button").click(ready);
   const input = row.getByRole("textbox");
   await expect(input).toBeVisible(ready);
@@ -38,4 +47,15 @@ export const editContactRow = async ({
   ]);
   expect(saved.ok()).toBe(true);
   await expect(row.getByRole("button")).toContainText(value, ready);
+};
+
+/** Asks to delete the open contact, from its menu of actions. */
+export const openDeleteContact = async (page: Page) => {
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Actions", exact: true })
+    .click(ready);
+  await page
+    .getByRole("menuitem", { name: "Delete contact", exact: true })
+    .click(ready);
 };

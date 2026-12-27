@@ -924,7 +924,12 @@ export class AcpTurnSession {
     // Updates of a session neither the turn's nor announced to it are not
     // this turn's.
     const child = this.sessionOf(sessionId);
-    if (child === undefined || !known.success) {
+    if (child === undefined) {
+      return;
+    }
+    // Not every update becomes an event: a thought is told once it ends.
+    this.lifecycle.heard();
+    if (!known.success) {
       return;
     }
     if (child === null) {

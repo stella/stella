@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# väide tugineb sellele faktile} other {# väidet tugineb sellele faktile}}",
       "empty": "Selles loendis pole veel fakte.",
-      "moreClaims": "{count, plural, one {veel # väide} other {veel # väidet}}",
       "undated": "Kuupäevata"
     },
     "claimDetail": {
@@ -423,7 +422,6 @@
       "unreadParts": "{count, plural, one {Dokumendi # osa ei õnnestunud lugeda, seega selle väiteid ei kontrollitud.} other {Dokumendi # osa ei õnnestunud lugeda, seega nende väiteid ei kontrollitud.}}"
     },
     "save": {
-      "failed": "Salvestamata",
       "failedTitle": "Teie muudatust ei salvestatud"
     },
     "scope": {

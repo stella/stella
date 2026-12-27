@@ -15,6 +15,10 @@ export const readerMessages = (hostLocale: string | undefined) => {
     messages: {
       sourceAttribution: messages["caseLaw.reader.sourceAttribution"],
       dissentByline: messages["caseLaw.viewer.dissentByline"],
+      headnoteByAi: messages["caseLaw.viewer.headnoteByAi"],
+      headnoteByCourt: messages["caseLaw.viewer.headnoteByCourt"],
+      headnoteFromSource: messages["caseLaw.viewer.headnoteFromSource"],
+      courtWordsPublished: messages["caseLaw.viewer.courtWordsPublished"],
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
@@ -29,6 +33,22 @@ export const readerMessages = (hostLocale: string | undefined) => {
     dissentByline: (names): ReactNode =>
       t.rich("dissentByline", {
         names: new Intl.ListFormat(formattingLocale).format([...names]),
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
+    headnoteByAi: (parts): ReactNode => t.rich("headnoteByAi", parts),
+    headnoteByCourt: (parts): ReactNode =>
+      t.rich("headnoteByCourt", {
+        ...parts,
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
+    headnoteFromSource: (parts): ReactNode =>
+      t.rich("headnoteFromSource", {
+        ...parts,
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
+    courtWordsPublished: (court): ReactNode =>
+      t.rich("courtWordsPublished", {
+        court,
         bdi: (children) => <bdi>{children}</bdi>,
       }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),

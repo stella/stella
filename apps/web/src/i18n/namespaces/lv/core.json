@@ -53,6 +53,7 @@
       "passportNumber": "Pases numurs",
       "person": "Persona",
       "phoneNumber": "Tālruņa numurs",
+      "referenceNumber": "Atsauces numurs",
       "registrationNumber": "Reģistrācijas numurs",
       "socialSecurityNumber": "Sociālās apdrošināšanas numurs",
       "taxIdentificationNumber": "Nodokļu maksātāja numurs"
@@ -77,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijas nosaukums",
     "changeColor": "Mainīt krāsu",
+    "changedTo": "mainīts uz",
     "chooseAction": "Atlasiet apstiprināmo darbību.",
     "chooseFile": "Izvēlēties failu",
     "citations": "Citējumi",
@@ -89,30 +91,20 @@
     "closeNotification": "Aizvērt paziņojumu",
     "closeTabNote": "Šo cilni varat aizvērt.",
     "colorPicker": {
-      "area": "Piesātinājums un spilgtums",
-      "areaValue": "Piesātinājums {saturation}%, spilgtums {brightness}%",
       "colors": {
         "amber": "Dzintara",
-        "black": "Melna",
         "blue": "Zila",
-        "cyan": "Ciāna",
-        "emerald": "Smaragda",
         "fuchsia": "Fuksija",
         "gray": "Pelēka",
         "green": "Zaļa",
         "indigo": "Indigo",
-        "lime": "Laima zaļa",
         "orange": "Oranža",
         "purple": "Purpura",
         "red": "Sarkana",
-        "sky": "Debeszila",
         "teal": "Zilganzaļa",
         "violet": "Violeta",
-        "white": "Balta",
         "yellow": "Dzeltena"
       },
-      "customHex": "Pielāgota heksadecimālā krāsa",
-      "hue": "Nokrāsa",
       "noColor": "Bez krāsas"
     },
     "columns": "Kolonnas",
@@ -124,8 +116,6 @@
     "connect": "Pievienot",
     "connected": "Pievienots",
     "connecting": "Notiek savienojuma izveide…",
-    "connectionLost": "Savienojums zaudēts",
-    "connectionLostDescription": "Zaudējām savienojumu ar serveri. Automātiska atkārtota mēģināšana.",
     "contactUs": "Sazinieties ar mums",
     "convertTo": "Pārvērst par",
     "copied": "Nokopēts",
@@ -189,6 +179,7 @@
     "done": "Gatavs",
     "doubleClickToRename": "Veiciet dubultklikšķi, lai pārdēvētu",
     "download": "Lejupielādēt",
+    "downloadCopy": "Lejupielādēt kopiju",
     "downloadOriginal": "Lejupielādēt oriģinālu",
     "downloading": "Notiek lejupielāde…",
     "dragAndDrop": {
@@ -251,6 +242,15 @@
           "draft": "Apelācijas sagatavošana",
           "number": "Rēķins {number}",
           "review": "Līguma pārbaude"
+        },
+        "mail": {
+          "client": {
+            "text": "Nosūtu parakstīto līgumu."
+          },
+          "court": {
+            "name": "Apgabaltiesa",
+            "text": "Tiesas sēde pārcelta uz 14. martu plkst. 9.00."
+          }
         },
         "matters": {
           "deadline": "Iesniegt apelācijas sūdzību",
@@ -381,8 +381,11 @@
     "legislation": "Normatīvie akti",
     "letterhead": {
       "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
+      "name": "Veidlapa",
       "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
+      "removeFailed": "Neizdevās noņemt veidlapu",
       "replace": "Aizstāt DOCX failu",
+      "saveFailed": "Neizdevās saglabāt veidlapu",
       "template": "Pievienot veidlapu, ja veidnē nav galveņu un kājeņu",
       "title": "Organizācijas veidlapa",
       "use": "Izmantot organizācijas veidlapu"
@@ -412,6 +415,7 @@
     "nextMatch": "Nākamā atbilstība",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Nav saglabājamu izmaiņu.",
+    "noConnection": "Nav savienojuma ar stella",
     "noDateToClear": "Nav norādīts datums, ko notīrīt.",
     "noFileChosen": "Nav izvēlēts neviens fails",
     "noFiltersToClear": "Nav iestatīti filtri, ko notīrīt.",
@@ -424,6 +428,7 @@
     "none": "Nav",
     "notConnected": "Nav pievienots",
     "notNow": "Ne tagad",
+    "notSaved": "Nav saglabāts",
     "notStated": "Nav norādīts",
     "note": "Piezīme",
     "notes": "Piezīmes",
@@ -438,6 +443,7 @@
     "organization": "Organizācija",
     "organizationName": "Organizācijas nosaukums",
     "organizations": "Organizācijas",
+    "otherPeople": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
     "outOfDate": "Novecojis",
     "outlineCollapse": "Sakļaut {entry}",
     "outlineExpand": "Izvērst {entry}",
@@ -459,6 +465,7 @@
     "reason": "Iemesls",
     "recommended": "Ieteiktie",
     "reconnect": "Pievienot vēlreiz",
+    "reconnectFailed": "Vairāki mēģinājumi atjaunot savienojumu neizdevās.",
     "reconnecting": "Atkārtota savienošana…",
     "reference": "Atsauce",
     "refresh": "Atsvaidzināt",
@@ -493,6 +500,11 @@
     "scrollToBottom": "Ritināt uz leju",
     "scrollToTop": "Ritināt uz augšu",
     "search": "Meklēt…",
+    "searchFinds": {
+      "countries": "Citas valstis atradīsiet ar meklēšanu.",
+      "languages": "Citas valodas atradīsiet ar meklēšanu.",
+      "timeZones": "Citas laika joslas atradīsiet ar meklēšanu."
+    },
     "searchIn": "Meklēt",
     "searchMembers": "Meklēt dalībniekus…",
     "selectAMatter": "Izvēlieties lietu",
@@ -507,6 +519,7 @@
     "selectTimeEntry": "Atlasiet laika uzskaites ierakstu.",
     "selected": "Atlasīts",
     "selectedCount": "{count, plural, zero {# atlasīti} one {# atlasīts} other {# atlasīti}}",
+    "sendAgain": "Sūtīt vēlreiz",
     "sending": "Notiek sūtīšana…",
     "settings": "Iestatījumi",
     "showAll": "Rādīt visu",
@@ -614,7 +627,7 @@
       "accountDeletionOtpExpired": "Verifikācijas koda derīguma termiņš ir beidzies. Pieprasiet jaunu kodu.",
       "accountDeletionOtpInvalid": "Nederīgs verifikācijas kods.",
       "accountDeletionSoleOwner": "Pirms konta dzēšanas nododiet īpašumtiesības vai dzēsiet organizācijas, kuru vienīgais īpašnieks esat.",
-      "accountDeletionTaskReassignmentInvalid": "Pārbaudiet katra aktīvā uzdevuma pārdali. Katram saņēmējam jābūt citam lietas dalībniekam, kurš vēl nav piešķirts uzdevumam.",
+      "accountDeletionTaskReassignmentInvalid": "Pārbaudiet katra aktīvā uzdevuma pārdali. Katram saņēmējam jābūt citai personai, kura var atvērt uzdevuma lietu un vēl nav piešķirta uzdevumam.",
       "accountDeletionTaskReassignmentLimitExceeded": "Jāpārdala pārāk daudz aktīvu uzdevumu. Pirms konta dzēšanas pabeidziet vai pārdaliet dažus uzdevumus.",
       "agentRunAnonymizedRefusal": "Aģents lasa jūsu dokumentus tādus, kādi tie ir, tāpēc tam adresētu ziņu nevar anonimizēt. Nosūtiet to bez anonimizācijas.",
       "aiConfigDecisionInvalid": "Lēmumu modeļa konfigurācija nav derīga. Pārbaudiet pakalpojuma sniedzēju un modeli.",
@@ -633,6 +646,8 @@
       "anonymizationTermConflict": "Viens termins sakrīt ar citu saraksta ierakstu, tikai rakstīts citādi. Izlaidiet to vai vispirms noņemiet otru ierakstu.",
       "anonymizationTermLimitReached": "Saraksts ir sasniedzis terminu limitu. Noņemiet terminus, kas vairs nav vajadzīgi, vai pievienojiet mazāk.",
       "browserSiteGrantLimitReached": "Var atļaut ne vairāk kā 100 vietnes. Vispirms noņemiet kādu sadaļā Iestatījumi, Savienojumi.",
+      "chatCommentMentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
+      "chatMessageNotFound": "Šī ziņojuma tērzēšanā vairs nav.",
       "chatQueueSenderFull": "Šajā tērzēšanā jau gaida tik daudz jūsu ziņu, cik var būt vienai personai. Pagaidiet, līdz dažas tiks nosūtītas.",
       "chatShareAlreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",
       "chatShareCoworkUnavailableForLocalRun": "Šī tērzēšana darbojas datorā, tāpēc to var kopīgot tikai lasīšanai. Lai tajā strādātu kopā, palaidiet to mākonī.",
@@ -657,6 +672,8 @@
       "clauseDirectivesInvalid": "Saistītā klauzulā ir nederīgas direktīvas. Pirms veidnes aizpildīšanas izlabojiet klauzulu.",
       "clauseDirectivesInvalidDetails": "Klauzulā {clauseName} laukā {slotName} ir nederīgas direktīvas. Atveriet klauzulu redaktoru, izlabojiet norādītās rindkopas un vēlreiz aizpildiet veidni.",
       "clauseDirectivesOverrideInvalidDetails": "Klauzulas {clauseName} aizstātais teksts laukā {slotName} satur nederīgas direktīvas. Izlabojiet šīs aizpildīšanas aizstāto tekstu un mēģiniet vēlreiz.",
+      "commentMentionDocumentClosed": "Dokuments vairs nav atvērts rediģēšanai, tāpēc pieminētajām personām netika paziņots. Atveriet to vēlreiz un pieminiet tās jaunā komentārā.",
+      "commentMentionNoAccess": "Kāda no pieminētajām personām nevar atvērt šo lietu. Noņemiet tās vārdu vai piešķiriet tai piekļuvi un mēģiniet vēlreiz.",
       "correspondenceSourceChanged": "Šī sarakste pa to laiku ir mainījusies. Pārlādējiet lapu un mēģiniet vēlreiz.",
       "deeplKeyRejected": "Saglabātā DeepL atslēga tika noraidīta. Aizstājiet to organizācijas iestatījumos.",
       "deeplQuotaExceeded": "Šīs organizācijas DeepL rakstzīmju kvota ir iztērēta.",
@@ -681,7 +698,7 @@
       "invoiceBuyerNameMissing": "Nav norādīts klienta nosaukums.",
       "invoiceBuyerVatIdMissing": "Rēķinam ar apgriezto maksāšanu vajadzīgs klienta PVN numurs.",
       "invoiceExemptionReasonMissing": "Katrai ar nodokli neapliekamai rindai vajadzīgs atbrīvojuma juridiskais pamats.",
-      "invoiceNumberSeriesMissing": "Iestatiet rēķinu noklusējuma numuru sēriju organizācijas iestatījumu sadaļā Numuru sērijas un pēc tam izrakstiet rēķinu.",
+      "invoiceNumberSeriesMissing": "Norēķinu iestatījumos iestatiet rēķinu noklusējuma numuru sēriju un pēc tam izrakstiet rēķinu.",
       "invoiceOriginalMissing": "Kredītrēķinam jāatsaucas uz izrakstīto rēķinu, ko tas labo.",
       "invoiceSellerAddressMissing": "Pārdevēja profilā vajadzīga pilna adrese: iela, pilsēta un valsts.",
       "invoiceSellerLogoUnreadable": "Pārdevēja profila logotipu nevar nolasīt. Augšupielādējiet to vēlreiz vai noņemiet to pārdevēja profilā.",
@@ -802,6 +819,7 @@
     "failedToSaveTemplate": "Neizdevās saglabāt veidni",
     "failedToStartWorkflow": "Neizdevās palaist darbplūsmu",
     "matterNotFound": "Lieta nav atrasta",
+    "printFailed": "Neizdevās izdrukāt dokumentu",
     "uploadFailed": "Augšupielāde neizdevās"
   },
   "feedback": {
@@ -904,10 +922,12 @@
   "routeError": {
     "backToMatters": "Atgriezties pie lietām",
     "copyReference": "Kopēt kļūdas atsauci",
-    "descriptionAdministrator": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai sazinieties ar administratoru, izmantojot tālāk norādīto atsauci.",
-    "descriptionNone": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām.",
-    "descriptionReport": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai ziņojiet par to, izmantojot tālāk norādīto atsauci.",
+    "descriptionAdministrator": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, nosūtiet administratoram atsauci no sadaļas Detaļas.",
+    "descriptionNone": "Pēc brīža mēģiniet vēlreiz.",
+    "descriptionReport": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, ziņojiet par to sadaļā Detaļas.",
     "errorReferencePending": "Uzgaidiet, līdz tiek parādīts kļūdas identifikators.",
+    "notAvailable": "Šī lapa nav pieejama",
+    "notAvailableDescription": "Tā ir pārvietota vai dzēsta, vai arī nav kopīgota ar jums.",
     "reference": "Kļūdas atsauce",
     "reportProblem": "Ziņot par problēmu",
     "title": "Šo lapu neizdevās atvērt"
@@ -974,11 +994,24 @@
     "registryCredentialUserAgent": "Kontaktinformācija SEC vajadzībām",
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
+      "actingClause": "Pārstāvības kārtība",
+      "courtFile": "Lietas numurs",
+      "dissolved": "Izbeigšanas datums",
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
+      "entered": "Reģistrācijas datums",
+      "established": "Dibināšanas datums",
+      "hideAddressParts": "Paslēpt adreses daļas",
       "informationalExtract": "Reģistrs šo izrakstu publicē tikai informatīvos nolūkos; tas nav oficiāls dokuments.",
+      "legalForm": "Juridiskā forma",
       "licenceNumber": "Licences numurs",
+      "nothingListed": "Nav ierakstu: {registers}",
+      "openInRegister": "Atvērt reģistrā",
+      "register": "Reģistrs",
+      "shareCapital": "Pamatkapitāls",
+      "showAddressParts": "Rādīt adreses daļas",
+      "statutoryBodies": "Pārvaldes institūcijas",
       "tradeLicence": "Darbības atļauja",
-      "tradeLicencesAbsent": "ARES nav norādīta neviena darbības atļauja.",
+      "tradeLicences": "Darbības atļaujas",
       "tradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami."
     },
     "registryKrsHint": "KRS meklē pēc reģistrācijas numura, nevis uzņēmuma nosaukuma. Ievadiet 10 ciparu KRS numuru, ieskaitot sākuma nulles (piem., 0000006865).",
@@ -1020,6 +1053,8 @@
     }
   },
   "session": {
+    "ended": "Jūsu sesija ir beigusies",
+    "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
     "noOrganization": {
@@ -1081,7 +1116,6 @@
   },
   "validation": {
     "invalidEmail": "Ievadiet derīgu e-pasta adresi.",
-    "organizationNameRequired": "Organizācijas nosaukums ir obligāts",
-    "slugFormat": "Slug drīkst saturēt tikai mazos burtus, ciparus un defises"
+    "organizationNameRequired": "Organizācijas nosaukums ir obligāts"
   }
 }

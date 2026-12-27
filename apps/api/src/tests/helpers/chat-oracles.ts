@@ -44,8 +44,8 @@ export const CHAT_ORACLE = {
   /** (b) Every interaction the stored thread offers is on screen and
    *  answerable in the live view. */
   liveInteractionsActionable: "chat.live.interactions-actionable",
-  /** (c) The live view equals the reload view, under the one documented
-   *  normalization. */
+  /** (c) The live view equals the reload view, its parts in the same
+   *  order. */
   liveEqualsReload: "chat.live.equals-reload",
   /** (d) Every tool call and result appears exactly once, live and reloaded. */
   liveToolPartsOnce: "chat.live.tool-parts-once",

@@ -593,17 +593,22 @@ describe("parseNsDecisionHtml", () => {
         <div align="center"><b>U S N E S E N Í</b></div>
         <p align="center"><b>Odůvodnění:</b></p>
         <p>Text.</p>
+        <table><tr><td>Jistina</td><td>100 Kč</td></tr></table>
       </body></html>`;
 
       const input = baseInput(html);
       const { documentAst, sourceMetadata } = parseNsDecisionHtml(input);
 
-      // Should have a related-proceedings table block
-      const tableBlocks = documentAst.blocks.filter(
-        (b) =>
-          b.type === "table" && "role" in b && b.role === "related-proceedings",
-      );
-      expect(tableBlocks.length).toBeGreaterThan(0);
+      // The publisher's table leads; a table of the decision carries no role.
+      const [first, ...rest] = documentAst.blocks;
+      expect(first).toMatchObject({
+        type: "table",
+        role: "related-proceedings",
+      });
+      const bodyTables = rest.filter((block) => block.type === "table");
+      expect(
+        bodyTables.map(({ role, plainText }) => [role, plainText]),
+      ).toEqual([[undefined, "Jistina\t100 Kč"]]);
 
       // Source metadata should contain parsed ústavní stížnost
       expect(sourceMetadata.ustavniStiznost).toBeDefined();

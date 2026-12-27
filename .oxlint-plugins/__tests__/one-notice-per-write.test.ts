@@ -151,12 +151,14 @@ const Caller = () => {
   });
 
   test("every notifier is exported by its owner", async () => {
+    // Parsed, not loaded: the module starts only with the web app's settings.
     const owner = await Bun.file(
       path.join(ROOT, "apps/web/src/lib/errors/user-toast.ts"),
     ).text();
-    for (const name of NOTIFIERS) {
-      expect(owner).toContain(`export const ${name} = `);
-    }
+    const { exports } = new Bun.Transpiler({ loader: "ts" }).scan(owner);
+    expect([...NOTIFIERS].filter((name) => !exports.includes(name))).toEqual(
+      [],
+    );
   });
 
   test("the rule reports the line of the second notice alone", async () => {

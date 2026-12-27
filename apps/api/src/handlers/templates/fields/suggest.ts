@@ -15,8 +15,11 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
+  SUGGEST_TIMEOUT_MS,
   type SuggestedTemplateField,
   suggestTemplateFields,
   type TemplateFieldsCompletionDeps,
@@ -44,6 +47,7 @@ const config = {
   // `suggest_template_fields`; a fill-only or read-only role must not reach it.
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SUGGEST_TIMEOUT_MS),
   realtime: noResourceSetUpdates(
     "The suggestions go back to the caller and nothing is stored until one is accepted and saved.",
   ),
@@ -82,10 +86,15 @@ export const createSuggestFields = (
       modelAdmission,
       session,
       body,
+      request,
       safeDb,
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: SUGGEST_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -114,11 +123,13 @@ export const createSuggestFields = (
         traceId: Bun.randomUUIDv7(),
       });
 
+      const deadlineMs = yield* budget.remaining();
       const suggested = yield* Result.await(
         Result.tryPromise({
           try: async () =>
             await suggestTemplateFields({
               completion: completionDeps(safeDb),
+              deadlineMs,
               admission: configuredModelAdmission({ modelAdmission }),
               documentText: trimmed,
               instructions,

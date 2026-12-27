@@ -52,7 +52,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@stll/ui/menu";
-import { optionColors } from "@stll/ui/option-color";
+import { paletteColorAt } from "@stll/ui/option-color";
 import {
   Select,
   SelectItem,
@@ -1972,9 +1972,7 @@ const SelectOptionsEditor = ({
           setOptions([
             ...content.options,
             {
-              color:
-                optionColors[content.options.length % optionColors.length] ??
-                "gray",
+              color: paletteColorAt(content.options.length),
               value: "",
             },
           ])

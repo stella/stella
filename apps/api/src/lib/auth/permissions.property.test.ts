@@ -50,6 +50,9 @@ const RESOURCE_ARBS = {
   clause: fc
     .subarray([...statements.clause], { minLength: 1 })
     .map((v): PermissionInput => ({ clause: v })),
+  comment: fc
+    .subarray([...statements.comment], { minLength: 1 })
+    .map((v): PermissionInput => ({ comment: v })),
   entity: fc
     .subarray([...statements.entity], { minLength: 1 })
     .map((v): PermissionInput => ({ entity: v })),

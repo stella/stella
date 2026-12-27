@@ -29,7 +29,7 @@ import {
   rowIdCursor,
 } from "@/api/lib/scheduler/due-row-walk";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
-import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
+import { lockAssignablePeople } from "@/api/lib/tasks/assignment-membership";
 import { isWorkObligationEligible } from "@/api/lib/work-obligations/eligibility";
 import {
   legacyWorkObligationCreatedEvents,
@@ -108,7 +108,7 @@ const lockCandidateTaskAssignees = async ({
     liveUsersByWorkspace.set(
       workspaceId,
       // db-await-in-loop: member locks are taken one workspace at a time in sorted order, bounded by the page's workspaces.
-      await lockTaskAssignmentMembers({ tx, workspaceId, userIds }),
+      await lockAssignablePeople({ tx, workspaceId, userIds }),
     );
   }
   return {

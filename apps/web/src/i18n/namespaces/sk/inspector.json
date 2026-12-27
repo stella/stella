@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# tvrdenie sa opiera o tento fakt} few {# tvrdenia sa opierajú o tento fakt} many {# tvrdenia sa opiera o tento fakt} other {# tvrdení sa opiera o tento fakt}}",
       "empty": "Tento zoznam zatiaľ nemá žiadne fakty.",
-      "moreClaims": "{count, plural, one {# ďalšie tvrdenie} few {# ďalšie tvrdenia} many {# ďalšieho tvrdenia} other {# ďalších tvrdení}}",
       "undated": "Bez dátumu"
     },
     "claimDetail": {
@@ -423,7 +422,6 @@
       "unreadParts": "{count, plural, one {# časť dokumentu sa nepodarilo prečítať, jej tvrdenia preto neboli overené.} few {# časti dokumentu sa nepodarilo prečítať, ich tvrdenia preto neboli overené.} many {# časti dokumentu sa nepodarilo prečítať, ich tvrdenia preto neboli overené.} other {# častí dokumentu sa nepodarilo prečítať, ich tvrdenia preto neboli overené.}}"
     },
     "save": {
-      "failed": "Neuložené",
       "failedTitle": "Vaša zmena sa neuložila"
     },
     "scope": {

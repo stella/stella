@@ -17,6 +17,7 @@ import {
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
+import { LIVE_REFRESH_INTERVAL_MS } from "@/lib/workspaces/live-refresh-interval";
 import {
   canInvalidateResourceQuery,
   canRefreshResourceQuery,
@@ -39,12 +40,6 @@ export type RealtimeRefreshScheduler = {
     context?: ResourceRefreshContext,
   ) => Promise<void>;
 };
-
-/**
- * A burst of live events (an import, an extraction) reads a query again at
- * most this often. The first event refreshes at once and the last always does.
- */
-export const LIVE_REFRESH_INTERVAL_MS = 1000;
 
 /**
  * How long a refresh waits for the saves its query shows ahead: as long as a

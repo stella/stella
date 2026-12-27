@@ -97,6 +97,7 @@ export const LawEntryBox = ({
               className={cn(trimmed.length === 0 && "opacity-50")}
               disabled={trimmed.length === 0}
               disabledReason={t("common.enterSearchQuery")}
+              enterSends={trimmed.length > 0}
               size="icon-round"
               tooltip={searchLabel}
               type="submit"

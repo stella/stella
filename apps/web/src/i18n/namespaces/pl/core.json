@@ -53,6 +53,7 @@
       "passportNumber": "Numer paszportu",
       "person": "Osoba",
       "phoneNumber": "Numer telefonu",
+      "referenceNumber": "Numer referencyjny",
       "registrationNumber": "Numer rejestrowy",
       "socialSecurityNumber": "Numer ubezpieczenia społecznego",
       "taxIdentificationNumber": "NIP"
@@ -77,6 +78,7 @@
     "category": "Kategoria",
     "categoryName": "Nazwa kategorii",
     "changeColor": "Zmień kolor",
+    "changedTo": "zmieniono na",
     "chooseAction": "Wybierz czynność do zatwierdzenia.",
     "chooseFile": "Wybierz plik",
     "citations": "Cytowania",
@@ -89,30 +91,20 @@
     "closeNotification": "Zamknij powiadomienie",
     "closeTabNote": "Możesz zamknąć tę kartę.",
     "colorPicker": {
-      "area": "Nasycenie i jasność",
-      "areaValue": "Nasycenie {saturation}%, jasność {brightness}%",
       "colors": {
         "amber": "Bursztynowy",
-        "black": "Czarny",
         "blue": "Niebieski",
-        "cyan": "Cyjan",
-        "emerald": "Szmaragdowy",
         "fuchsia": "Fuksja",
         "gray": "Szary",
         "green": "Zielony",
         "indigo": "Indygo",
-        "lime": "Limonkowy",
         "orange": "Pomarańczowy",
         "purple": "Purpurowy",
         "red": "Czerwony",
-        "sky": "Błękitny",
         "teal": "Morski",
         "violet": "Fioletowy",
-        "white": "Biały",
         "yellow": "Żółty"
       },
-      "customHex": "Własny kolor szesnastkowy",
-      "hue": "Odcień",
       "noColor": "Bez koloru"
     },
     "columns": "Kolumny",
@@ -124,8 +116,6 @@
     "connect": "Połącz",
     "connected": "Połączono",
     "connecting": "Łączenie…",
-    "connectionLost": "Utracono połączenie",
-    "connectionLostDescription": "Utracono połączenie z serwerem. Automatyczne ponowne łączenie.",
     "contactUs": "Skontaktuj się z nami",
     "convertTo": "Konwertuj na",
     "copied": "Skopiowano",
@@ -189,6 +179,7 @@
     "done": "Gotowe",
     "doubleClickToRename": "Kliknij dwukrotnie, aby zmienić nazwę",
     "download": "Pobierz",
+    "downloadCopy": "Pobierz kopię",
     "downloadOriginal": "Pobierz oryginał",
     "downloading": "Pobieranie…",
     "dragAndDrop": {
@@ -251,6 +242,15 @@
           "draft": "Sporządzenie apelacji",
           "number": "Faktura {number}",
           "review": "Weryfikacja umowy"
+        },
+        "mail": {
+          "client": {
+            "text": "Przesyłam podpisaną umowę."
+          },
+          "court": {
+            "name": "Sąd okręgowy",
+            "text": "Rozprawa zostaje przeniesiona na 14 marca na godz. 9:00."
+          }
         },
         "matters": {
           "deadline": "Wnieść apelację",
@@ -381,8 +381,11 @@
     "legislation": "Legislacja",
     "letterhead": {
       "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
+      "name": "Papier firmowy",
       "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
+      "removeFailed": "Nie udało się usunąć papieru firmowego",
       "replace": "Zastąp plik DOCX",
+      "saveFailed": "Nie udało się zapisać papieru firmowego",
       "template": "Dodaj papier firmowy, jeśli szablon nie ma nagłówków ani stopek",
       "title": "Papier firmowy organizacji",
       "use": "Użyj papieru firmowego organizacji"
@@ -412,6 +415,7 @@
     "nextMatch": "Następne wystąpienie",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Brak zmian do zapisania.",
+    "noConnection": "Brak połączenia z aplikacją stella",
     "noDateToClear": "Nie wpisano daty.",
     "noFileChosen": "Nie wybrano pliku",
     "noFiltersToClear": "Nie zastosowano filtrów.",
@@ -424,6 +428,7 @@
     "none": "Brak",
     "notConnected": "Nie połączono",
     "notNow": "Nie teraz",
+    "notSaved": "Nie zapisano",
     "notStated": "Nie podano",
     "note": "Notatka",
     "notes": "Notatki",
@@ -438,6 +443,7 @@
     "organization": "Organizacja",
     "organizationName": "Nazwa organizacji",
     "organizations": "Organizacje",
+    "otherPeople": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
     "outOfDate": "Nieaktualna",
     "outlineCollapse": "Zwiń sekcję {entry}",
     "outlineExpand": "Rozwiń sekcję {entry}",
@@ -459,6 +465,7 @@
     "reason": "Powód",
     "recommended": "Polecane",
     "reconnect": "Połącz ponownie",
+    "reconnectFailed": "Kilka prób ponownego połączenia nie powiodło się.",
     "reconnecting": "Ponowne łączenie…",
     "reference": "Numer referencyjny",
     "refresh": "Odśwież",
@@ -493,6 +500,11 @@
     "scrollToBottom": "Przewiń na dół",
     "scrollToTop": "Przewiń do góry",
     "search": "Szukaj…",
+    "searchFinds": {
+      "countries": "Inne kraje znajdziesz przez wyszukiwanie.",
+      "languages": "Inne języki znajdziesz przez wyszukiwanie.",
+      "timeZones": "Inne strefy czasowe znajdziesz przez wyszukiwanie."
+    },
     "searchIn": "Szukaj w",
     "searchMembers": "Szukaj członków…",
     "selectAMatter": "Wybierz sprawę",
@@ -507,6 +519,7 @@
     "selectTimeEntry": "Wybierz wpis czasu pracy.",
     "selected": "Zaznaczone",
     "selectedCount": "{count, plural, one {# zaznaczony} few {# zaznaczone} many {# zaznaczonych} other {# zaznaczonego}}",
+    "sendAgain": "Wyślij ponownie",
     "sending": "Wysyłanie…",
     "settings": "Ustawienia",
     "showAll": "Pokaż wszystko",
@@ -614,7 +627,7 @@
       "accountDeletionOtpExpired": "Kod weryfikacyjny wygasł. Poproś o nowy kod.",
       "accountDeletionOtpInvalid": "Nieprawidłowy kod weryfikacyjny.",
       "accountDeletionSoleOwner": "Przed usunięciem konta przenieś własność organizacji, których jesteś jedynym właścicielem, lub je usuń.",
-      "accountDeletionTaskReassignmentInvalid": "Sprawdź każde przeniesienie aktywnego zadania. Każda wskazana osoba musi być innym członkiem sprawy, który nie jest jeszcze przypisany do zadania.",
+      "accountDeletionTaskReassignmentInvalid": "Sprawdź każde przeniesienie aktywnego zadania. Każda wskazana osoba musi być kimś innym, kto może otworzyć sprawę zadania i nie jest jeszcze do niego przypisany.",
       "accountDeletionTaskReassignmentLimitExceeded": "Zbyt wiele aktywnych zadań wymaga przeniesienia. Przed usunięciem konta ukończ lub przenieś część zadań.",
       "agentRunAnonymizedRefusal": "Agent odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "aiConfigDecisionInvalid": "Konfiguracja modelu decyzyjnego jest nieprawidłowa. Sprawdź dostawcę i model.",
@@ -633,6 +646,8 @@
       "anonymizationTermConflict": "Jeden z terminów odpowiada innej pozycji na liście, zapisanej inaczej. Pomiń go albo najpierw usuń tamtą pozycję.",
       "anonymizationTermLimitReached": "Lista osiągnęła limit terminów. Usuń te, których już nie potrzebujesz, albo dodaj ich mniej.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
+      "chatCommentMentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "chatMessageNotFound": "Tej wiadomości nie ma już w czacie.",
       "chatQueueSenderFull": "W tym czacie czeka już tyle Twoich wiadomości, ile może mieć jedna osoba. Poczekaj, aż część zostanie wysłana.",
       "chatShareAlreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "chatShareCoworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",
@@ -657,6 +672,8 @@
       "clauseDirectivesInvalid": "Powiązana klauzula zawiera nieprawidłowe dyrektywy. Popraw klauzulę przed wypełnieniem szablonu.",
       "clauseDirectivesInvalidDetails": "Klauzula {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Otwórz edytor klauzul, popraw wskazane akapity i ponownie wypełnij szablon.",
       "clauseDirectivesOverrideInvalidDetails": "Zastąpiona treść klauzuli {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Popraw treść dla tego wypełnienia przed ponowną próbą.",
+      "commentMentionDocumentClosed": "Dokument nie jest już otwarty do edycji, więc wspomniane osoby nie zostały powiadomione. Otwórz go ponownie i wspomnij o nich w nowym komentarzu.",
+      "commentMentionNoAccess": "Jedna ze wspomnianych osób nie może otworzyć tej sprawy. Usuń jej imię lub daj jej dostęp i spróbuj ponownie.",
       "correspondenceSourceChanged": "Ta korespondencja zmieniła się w międzyczasie. Odśwież stronę i spróbuj ponownie.",
       "deeplKeyRejected": "Zapisany klucz DeepL został odrzucony. Zastąp go w ustawieniach organizacji.",
       "deeplQuotaExceeded": "Limit znaków DeepL dla tej organizacji został wyczerpany.",
@@ -681,7 +698,7 @@
       "invoiceBuyerNameMissing": "Brakuje nazwy klienta.",
       "invoiceBuyerVatIdMissing": "Faktura z odwrotnym obciążeniem wymaga numeru VAT klienta.",
       "invoiceExemptionReasonMissing": "Każda pozycja zwolniona z podatku wymaga podstawy prawnej zwolnienia.",
-      "invoiceNumberSeriesMissing": "Skonfiguruj domyślną serię numeracji faktur w ustawieniach organizacji w sekcji Serie numeracji, a następnie wystaw fakturę.",
+      "invoiceNumberSeriesMissing": "Skonfiguruj domyślną serię numeracji faktur w ustawieniach rozliczeń, a następnie wystaw fakturę.",
       "invoiceOriginalMissing": "Faktura korygująca musi wskazywać wystawioną fakturę, którą koryguje.",
       "invoiceSellerAddressMissing": "Profil sprzedawcy wymaga pełnego adresu: ulicy, miasta i kraju.",
       "invoiceSellerLogoUnreadable": "Nie można odczytać logo profilu sprzedawcy. Prześlij je ponownie lub usuń je w profilu sprzedawcy.",
@@ -802,6 +819,7 @@
     "failedToSaveTemplate": "Nie udało się zapisać szablonu",
     "failedToStartWorkflow": "Nie udało się uruchomić procesu",
     "matterNotFound": "Sprawa nie została znaleziona",
+    "printFailed": "Nie udało się wydrukować dokumentu",
     "uploadFailed": "Przesyłanie nie powiodło się"
   },
   "feedback": {
@@ -904,10 +922,12 @@
   "routeError": {
     "backToMatters": "Wróć do spraw",
     "copyReference": "Kopiuj identyfikator błędu",
-    "descriptionAdministrator": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub skontaktuj się z administratorem, podając poniższy identyfikator.",
-    "descriptionNone": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw.",
-    "descriptionReport": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub zgłoś go, podając poniższy identyfikator.",
+    "descriptionAdministrator": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, wyślij administratorowi identyfikator z sekcji Szczegóły.",
+    "descriptionNone": "Spróbuj ponownie za chwilę.",
+    "descriptionReport": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, zgłoś to w sekcji Szczegóły.",
     "errorReferencePending": "Poczekaj, aż pojawi się identyfikator błędu.",
+    "notAvailable": "Ta strona jest niedostępna",
+    "notAvailableDescription": "Została przeniesiona lub usunięta albo nie została Ci udostępniona.",
     "reference": "Identyfikator błędu",
     "reportProblem": "Zgłoś problem",
     "title": "Nie udało się otworzyć tej strony"
@@ -974,11 +994,24 @@
     "registryCredentialUserAgent": "Dane kontaktowe dla SEC",
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
+      "actingClause": "Sposób reprezentacji",
+      "courtFile": "Sygnatura akt",
+      "dissolved": "Data ustania",
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "entered": "Data wpisu",
+      "established": "Data powstania",
+      "hideAddressParts": "Ukryj części adresu",
       "informationalExtract": "Rejestr publikuje ten wyciąg wyłącznie informacyjnie; nie jest to dokument urzędowy.",
+      "legalForm": "Forma prawna",
       "licenceNumber": "Numer licencji",
+      "nothingListed": "Brak wpisów: {registers}",
+      "openInRegister": "Otwórz w rejestrze",
+      "register": "Rejestr",
+      "shareCapital": "Kapitał zakładowy",
+      "showAddressParts": "Pokaż części adresu",
+      "statutoryBodies": "Organy statutowe",
       "tradeLicence": "Uprawnienie do prowadzenia działalności",
-      "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
+      "tradeLicences": "Uprawnienia do prowadzenia działalności",
       "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."
     },
     "registryKrsHint": "KRS wyszukuje według numeru rejestrowego, a nie nazwy firmy. Wpisz 10-cyfrowy numer KRS, włącznie z zerami na początku (np. 0000006865).",
@@ -1020,6 +1053,8 @@
     }
   },
   "session": {
+    "ended": "Twoja sesja się zakończyła",
+    "endedDescription": "Po zalogowaniu wrócisz na tę stronę.",
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
     "noOrganization": {
@@ -1081,7 +1116,6 @@
   },
   "validation": {
     "invalidEmail": "Wpisz prawidłowy adres e-mail.",
-    "organizationNameRequired": "Nazwa organizacji jest wymagana",
-    "slugFormat": "Slug może zawierać tylko małe litery, cyfry i myślniki"
+    "organizationNameRequired": "Nazwa organizacji jest wymagana"
   }
 }

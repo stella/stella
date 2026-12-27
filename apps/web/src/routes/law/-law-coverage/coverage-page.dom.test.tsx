@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
-import { getByRole } from "@testing-library/dom";
+import { getAllByRole, getByRole } from "@testing-library/dom";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
@@ -589,11 +589,29 @@ describe("the coverage page states what it counts", () => {
     }
   });
 
-  test("completeness has a keyboard reachable column-header explanation", () => {
-    const markup = render(<CaseLawCoveragePage coverage={COVERAGE} />);
+  test("completeness has a keyboard reachable column-header explanation", async () => {
+    GlobalRegistrator.register();
+    const { document: testDocument } = globalThis;
+    try {
+      // safe-html: React renderToStaticMarkup escapes the coverage fixture values.
+      testDocument.body.innerHTML = render(
+        <CaseLawCoveragePage coverage={COVERAGE} />,
+      );
 
-    expect(markup).toContain('data-slot="tooltip-trigger"');
-    expect(markup).toContain('type="button"');
+      const name = messages.caseLaw.coverage.completeness;
+      const headers = getAllByRole(testDocument.body, "columnheader", { name });
+      expect(headers.length).toBeGreaterThan(0);
+      for (const header of headers) {
+        const help = getByRole(header, "button", { name });
+        // A native button: it takes focus, and Enter and Space open its card.
+        expect(help.tagName).toBe("BUTTON");
+        expect(help.tabIndex).toBe(0);
+        expect(help.getAttribute("aria-haspopup")).toBe("dialog");
+        expect(help.getAttribute("aria-expanded")).toBe("false");
+      }
+    } finally {
+      await unregisterDomEnvironment();
+    }
   });
 
   test("a country still in preparation is reported, not hidden", () => {

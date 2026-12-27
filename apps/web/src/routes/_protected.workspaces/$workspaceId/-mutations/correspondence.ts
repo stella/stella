@@ -9,7 +9,10 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
-import { correspondenceKeys } from "@/lib/workspaces/queries/correspondence";
+import {
+  correspondenceAddressOptions,
+  correspondenceKeys,
+} from "@/lib/workspaces/queries/correspondence";
 
 type UpdateCorrespondenceVars = {
   workspaceId: string;
@@ -85,13 +88,19 @@ export const useRotateCorrespondenceAddress = () => {
       workspaceId: string;
       /** The confirmation that replaces an address shows its own failure. */
       errorOwner: "toast" | "dialog";
-    }): Promise<void> => {
+    }) => {
       const response = await api
         .workspaces({ workspaceId })
         .correspondence.address.post();
-      unwrapApiResponse(response);
+      return unwrapApiResponse(response);
     },
-    onSuccess: async (_result, { workspaceId }) => {
+    onSuccess: async ({ address }, { workspaceId }) => {
+      // The page must know the new address even when it cannot be read back:
+      // asking for one again would end it.
+      queryClient.setQueryData(
+        correspondenceAddressOptions(workspaceId).queryKey,
+        { address, setupHint: null },
+      );
       await queryClient.invalidateQueries({
         queryKey: correspondenceKeys.address(workspaceId),
       });
@@ -127,6 +136,10 @@ export const useRevokeCorrespondenceAddress = () => {
       unwrapApiResponse(response);
     },
     onSuccess: async (_result, { workspaceId }) => {
+      queryClient.setQueryData(
+        correspondenceAddressOptions(workspaceId).queryKey,
+        { address: null, setupHint: null },
+      );
       await queryClient.invalidateQueries({
         queryKey: correspondenceKeys.address(workspaceId),
       });

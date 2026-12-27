@@ -37,6 +37,7 @@ const version = ({
     fieldId,
     propertyId: "property-1",
     fileName: `v${String(versionNumber)}.docx`,
+    uploadedFileName: null,
     mimeType,
     sizeBytes: 1,
   },

@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Pieņemt izmaiņu",
     "accessDenied": "Piekļuve liegta. Iespējams, jums nav tiesību piekļūt šim failam.",
+    "adjustZoom": "Mainīt tālummaiņu",
     "alignCenter": "Centrēt",
     "alignLeft": "Līdzināt pa kreisi",
     "alignRight": "Līdzināt pa labi",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Pievienot komentāru…",
       "cancel": "Atcelt",
+      "gone": "Šī komentāra dokumentā vairs nav.",
       "hideAll": "Slēpt komentārus",
+      "mentionsNotSent": "Neizdevās paziņot komentārā pieminētajām personām.",
       "moreReplies": "{count, plural, zero {vēl # atbildes} one {vēl # atbilde} other {vēl # atbildes}}",
       "noComments": "Vēl nav komentāru.",
       "reply": "Atbildēt",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Veiciet dubultklikšķi, lai pievienotu kājeni",
     "doubleClickHeader": "Veiciet dubultklikšķi, lai pievienotu galveni",
     "downloadCheckpoint": "Lejupielādēt kontrolkopiju",
+    "downloadCopyFailedDescription": "Jūsu teksts joprojām ir šajā logā. Mēģiniet vēlreiz.",
+    "downloadCopyFailedTitle": "Neizdevās lejupielādēt kopiju",
     "editAuthRequired": "Atsvaidziniet stella un pirms dokumenta rediģēšanas pierakstieties vēlreiz.",
     "editDownloadFailed": "Neizdevās lejupielādēt dokumentu rediģēšanai.",
     "editLink": "Rediģēt saiti",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Šis dokuments tika atvērts rediģēšanai citur, tāpēc šī cilne ir tikai lasāma.",
     "editSessionReleasedUnsaved": "Jūsu nesaglabātās izmaiņas paliek šeit.",
     "editSessionReopen": "Atkārtoti atvērt rediģēšanai",
-    "editor": {
-      "outlineDepthAll": "Visi līmeņi",
-      "outlineDepthLabel": "Virsrakstu dziļums",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Šī atsauce pieder citai lietai.",
     "evidenceReferences": "Pierādījumu atsauces",
     "evidenceUnavailable": "Šo pierādījuma atsauci šajā lietā nevar atvērt.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Papildu formatēšana",
     "nextChange": "Nākamā izmaiņa",
     "numberedList": "Numurēts saraksts",
+    "openCurrentVersion": "Atvērt pašreizējo versiju",
     "parseError": "Dokumentu neizdevās apstrādāt. Iespējams, tas ir bojāts vai neatbalstītā formātā.",
     "paste": "Ielīmēt",
     "pasteUnformatted": "Ielīmēt bez formatējuma",
@@ -495,6 +495,9 @@
     "undoShortcut": "Atsaukt (Ctrl+Z)",
     "unlockFile": "Atbloķēt failu",
     "unlockForEditing": "Atbloķēt rediģēšanai",
+    "unsentKeepCopy": "Pirms turpināt, lejupielādējiet kopiju, citādi varat tās zaudēt.",
+    "unsentNewerVersion": "Šim dokumentam tagad ir jaunāka versija, kurā nav jūsu pēdējo izmaiņu.",
+    "unsentStopped": "Kopīgā rediģēšana ir apstājusies, un jūsu pēdējās izmaiņas, iespējams, nav nosūtītas.",
     "unsupportedDocxEditDescription": "Šajā DOCX failā ir struktūras, ko Folio nevar droši pārrakstīt. Lai nesabojātu failu, lejupielādējiet to un rediģējiet programmā Word.",
     "unsupportedDocxEditTitle": "Rediģēšana bloķēta",
     "versionConflictDescription": "Ārpus šīs sadarbības telpas ir jaunāka versija. Kontrolkopija ir saglabāta un to var lejupielādēt.",
@@ -529,15 +532,12 @@
       "description": "Izvēlieties jaunu dokumentu stilus, firmas veidlapas un sākuma tekstu.",
       "designName": "Izkārtojuma nosaukums",
       "duplicate": "Šis nosaukums jau tiek izmantots. Izvēlieties citu nosaukumu.",
-      "empty": "Saglabājiet kombināciju, veidojot jaunu dokumentu.",
       "example": "Rādīt paraugtekstu tikai priekšskatījumā",
       "heading": "Sadaļas virsraksts",
       "inUse": "Vispirms noņemiet saglabāto izkārtojumu, kurā izmantots šis vienums.",
-      "letterhead": "Firmas veidlapa",
       "letterheadName": "Firmas veidlapas nosaukums",
       "letterheads": "Firmas veidlapas",
       "library": "Dokumenta izkārtojums",
-      "manageDefault": "Pārvaldīt organizācijas firmas veidlapu",
       "missing": "Stils vai firmas veidlapa vairs nav pieejama. Izvēlieties citu opciju.",
       "none": "Bez firmas veidlapas",
       "organizationDefault": "Izmantot kā noklusējumu jauniem šīs organizācijas dokumentiem",
@@ -563,7 +563,6 @@
     "description": "Atkārtoti izmantojams dokumentu formatējums veidnēm un jauniem dokumentiem",
     "editor": {
       "bodyText": "Pamatteksts",
-      "createFromStella": "Izveidot variantu no stella Style",
       "createTitle": "Izveidot stilu kopu",
       "description": "Pielāgojiet dokumenta formatējuma sistēmu un pirms saglabāšanas pārskatiet rezultātu.",
       "double": "Dubulta",
@@ -637,7 +636,6 @@
     "sourceDocument": "Avota DOCX",
     "stellaDescription": "Pilnīgs neitrāls stella juridisko dokumentu formatējums",
     "stellaStyle": "stella Style",
-    "title": "Stilu kopas",
     "untitledDocument": "Dokuments bez nosaukuma"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Nosacījumi",
     "configureFields": "Konfigurēt laukus",
     "confirmDelete": "Veidne tiks neatgriezeniski dzēsta.",
-    "copyCompanySpecification": "Kopēt uzņēmuma rekvizītus",
-    "copyRegistryResult": "Kopēt reģistra rezultātu",
     "correctFormErrors": "Vispirms izlabojiet atzīmētos laukus.",
     "createDocument": "Izveidot dokumentu",
     "createDocumentAnyway": "Tomēr izveidot",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Ierakstiet birku un nospiediet Enter",
     "tags": "Birkas",
     "templateDeleted": "Veidne dzēsta",
+    "templateLoadFailed": "Neizdevās atvērt veidni.",
     "templateName": "Veidnes nosaukums",
     "templateNamePlaceholder": "piem., Darba līgums",
     "templateRenamed": "Veidne pārsaukta",
@@ -1037,13 +1034,10 @@
       "title": "Tulkošana neizdevās"
     },
     "settings": {
-      "apiKeyLabel": "API atslēga",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Saglabātā atslēga",
-      "description": "Konfigurējiet DeepL API atslēgu, lai iespējotu dokumentu tulkošanu. Tiek atbalstītas gan Free, gan Pro atslēgas.",
+      "description": "Tulko dokumentus. Der gan Free, gan Pro atslēgas.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL tulkošana"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Saglabāts kā „{fileName}”",

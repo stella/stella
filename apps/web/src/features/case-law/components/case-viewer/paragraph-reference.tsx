@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -72,7 +73,9 @@ export const ParagraphReference = ({
         {/* The reference is chrome drawn inside the text: the reader's sans
             face, not the decision's serif. An inline button, so it wraps
             and copies with the passage. */}
-        <bdi className="reader-chrome">{reference.label}</bdi>
+        <bdi className="reader-chrome text-2xs align-super leading-none">
+          {reference.label}
+        </bdi>
       </PreviewCardTrigger>
       <PreviewCardPopup align="start" className="w-96 max-w-[calc(100vw-2rem)]">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -80,7 +83,7 @@ export const ParagraphReference = ({
             <div
               className="reader-body text-foreground flex flex-col gap-2 text-start text-sm leading-relaxed"
               data-paragraph-preview=""
-              lang={language}
+              {...documentLanguageProps(language)}
             >
               {preview.paragraphs.map(({ anchorId, number, text }, index) => (
                 <div className="flex items-baseline gap-2" key={anchorId}>

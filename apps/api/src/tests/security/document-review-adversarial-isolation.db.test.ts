@@ -79,7 +79,6 @@ import createColumn from "@/api/handlers/lists/columns/create";
 import readListById from "@/api/handlers/lists/get";
 import listGraphNodes from "@/api/handlers/lists/graph/nodes/list";
 import readItemActivity from "@/api/handlers/lists/items/activity/list";
-import createItemComment from "@/api/handlers/lists/items/comments/create";
 import readListItems from "@/api/handlers/lists/items/list";
 import reviewItem from "@/api/handlers/lists/items/reviews/update";
 import createItemSource from "@/api/handlers/lists/items/sources/create";
@@ -1377,23 +1376,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
             ),
         ],
         [
-          "createItemComment",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              createItemComment,
-              b.workspaceId,
-              {
-                body: {
-                  listId: b.listId,
-                  itemEntityId: b.itemEntityId,
-                  body: "Cross-tenant comment",
-                },
-              },
-              bypass,
-            ),
-        ],
-        [
           "reviewItem",
           async () =>
             await invokeWorkspaceHandler(
@@ -2296,22 +2278,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
               ),
           ],
           [
-            "createItemComment",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                createItemComment,
-                arch.workspaceId,
-                {
-                  body: {
-                    listId: arch.listId,
-                    itemEntityId: arch.itemEntityId,
-                    body: "Archived comment",
-                  },
-                },
-              ),
-          ],
-          [
             "reviewItem",
             async () =>
               await invokeWorkspaceHandler(
@@ -2585,22 +2551,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                   sourceEntityId: open.docId,
                   sourceEntityVersionId: open.docVersionId,
                   locator: { type: "document" },
-                },
-              },
-            ),
-        ],
-        [
-          "createItemComment",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.collabA,
-              createItemComment,
-              open.workspaceId,
-              {
-                body: {
-                  listId: open.listId,
-                  itemEntityId: open.itemEntityId,
-                  body: "External comment",
                 },
               },
             ),

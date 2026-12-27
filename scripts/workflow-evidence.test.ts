@@ -10,6 +10,7 @@ import {
   workflowTest,
 } from "./workflow-evidence";
 import {
+  expoInventory,
   modelActionInventory,
   workflowInventory,
   writeInventory,
@@ -439,6 +440,31 @@ test("a different write cannot stand in for an update using the same helper", ()
           : source(path),
     }),
   ).toEqual([]);
+});
+
+test("Expo entry links bind parameters and index screens without inferring navigation", () => {
+  const screens = [
+    "apps/mobile/src/app/matter/[id]/index.tsx",
+    "apps/mobile/src/app/matter/new.tsx",
+    "apps/mobile/src/app/(tabs)/tasks.tsx",
+    "apps/mobile/src/app/thread/[id].tsx",
+  ];
+  const flow = `appId: app.stll.mobile.dev
+---
+- openLink: "app.stll.dev:///matter/\${MATTER}?tab=files"
+- openLink: "app.stll.dev:///matter/\${MATTER}"
+- openLink: "app.stll.dev:///tasks"
+- openLink: "https://example.com/thread/\${ID}"
+- tapOn: "New matter"`;
+  const rows = expoInventory(screens, ["first.yaml", "second.yaml"], (path) =>
+    path === "first.yaml" ? flow : flow.replaceAll("/tasks", "/matter/new"),
+  );
+  expect(rows.map(({ flows }) => flows)).toEqual([
+    ["first.yaml", "second.yaml"],
+    ["second.yaml"],
+    ["first.yaml"],
+    [],
+  ]);
 });
 
 // Every section panics when its source yields nothing, so building the report

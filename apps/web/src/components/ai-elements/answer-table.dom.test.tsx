@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import english from "@/i18n/langs/en.json";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
@@ -97,16 +98,13 @@ test("a streaming table counts only what has arrived and holds its actions", () 
   for (const name of ["Copy table", "Download table", "Open full screen"]) {
     const control = view.getByRole("button", { name });
     // Disabled controls with a tooltip stay focusable, so they say so in ARIA.
-    expect(
-      control.hasAttribute("disabled") ||
-        control.getAttribute("aria-disabled") === "true",
-    ).toBe(true);
+    expect(isDisabledControl(control)).toBe(true);
   }
   // The same table once settled offers its actions.
   cleanup();
   const settled = mount("| Month | Hours |\n| --- | --- |\n| June | 12 |");
   const copy = settled.getByRole("button", { name: "Copy table" });
-  expect(copy.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(copy)).toBe(false);
   expect(copy.getAttribute("aria-disabled")).toBeNull();
 });
 

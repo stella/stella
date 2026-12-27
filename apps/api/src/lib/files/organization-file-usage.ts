@@ -72,29 +72,9 @@ const ORGANIZATION_FILE_USAGE_CODE = {
 type OrganizationFileUsageErrorCode =
   (typeof ORGANIZATION_FILE_USAGE_CODE)[OrganizationFileUsageErrorProps["reason"]];
 
-export class OrganizationFileUsageError extends HandlerError<409 | 503> {
-  declare code: OrganizationFileUsageErrorCode;
-  static {
-    declareFingerprintFields(this, ["reason"]);
-  }
-
-  readonly reason: OrganizationFileUsageErrorProps["reason"];
-
-  constructor({ message, reason, cause }: OrganizationFileUsageErrorProps) {
-    super({
-      message,
-      status: reason === "storage_unavailable" ? 503 : 409,
-      code: ORGANIZATION_FILE_USAGE_CODE[reason],
-      cause,
-    });
-    this.name = "OrganizationFileUsageError";
-    this.reason = reason;
-  }
-}
-
 /** Client status for a ledger outcome: full capacity is 413, contention 409. */
 export const organizationFileUsageResponseStatus = (
-  reason: OrganizationFileUsageError["reason"],
+  reason: OrganizationFileUsageErrorProps["reason"],
 ): 409 | 413 | 503 => {
   switch (reason) {
     case "capacity_exceeded":
@@ -110,6 +90,26 @@ export const organizationFileUsageResponseStatus = (
       return panic("Unhandled organization file usage reason");
   }
 };
+
+export class OrganizationFileUsageError extends HandlerError<409 | 413 | 503> {
+  declare code: OrganizationFileUsageErrorCode;
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+
+  readonly reason: OrganizationFileUsageErrorProps["reason"];
+
+  constructor({ message, reason, cause }: OrganizationFileUsageErrorProps) {
+    super({
+      message,
+      status: organizationFileUsageResponseStatus(reason),
+      code: ORGANIZATION_FILE_USAGE_CODE[reason],
+      cause,
+    });
+    this.name = "OrganizationFileUsageError";
+    this.reason = reason;
+  }
+}
 
 export const organizationFileUsageHandlerError = (
   error: OrganizationFileUsageError,

@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -35,8 +35,10 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
+  ISSUABLE_SELLER_PARTICULARS,
   removeIssuingSeller,
   seedIssuingSeller,
+  seedSellerProfile,
 } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -51,6 +53,7 @@ setDefaultTimeout(120_000);
 let testDb: TestDatabase;
 let ids: TestIds;
 let sellerId: SafeId<"sellerProfile">;
+let otherSellerId: SafeId<"sellerProfile">;
 const seededIds: SafeId<"invoice">[] = [];
 const VOIDED_AT = new Date("2026-10-21T10:00:00Z");
 
@@ -79,6 +82,13 @@ beforeAll(async () => {
     ])
     .onConflictDoNothing();
   sellerId = await seedIssuingSeller(testDb, ids.orgA);
+  otherSellerId = await seedSellerProfile(testDb, ids.orgA, {
+    legalName: "Kanzlei Isar",
+    ...ISSUABLE_SELLER_PARTICULARS,
+    country: "DE",
+    defaultCurrency: "USD",
+    isDefault: false,
+  });
 });
 
 afterAll(async () => {
@@ -95,6 +105,7 @@ afterAll(async () => {
     );
   }
   await removeIssuingSeller(testDb, sellerId);
+  await removeIssuingSeller(testDb, otherSellerId);
   await releaseRlsFixture();
 });
 
@@ -140,18 +151,51 @@ const contextFor = <TContext extends SafeHandlerLogContext>(
   });
 };
 
-/** An issued advance of 1 210 USD (1 000 net at 21 %) with `paid` received. */
-const seedPaidAdvance = async (paid: number) => {
+const recordPayment = async (
+  invoiceId: SafeId<"invoice">,
+  amount: number,
+  voided: { voidedAt: Date; voidedBy: SafeId<"user"> } | null = null,
+) => {
+  const id = createSafeId<"invoicePayment">();
+  await testDb.insert(invoicePayments).values({
+    id,
+    organizationId: ids.orgA,
+    invoiceId,
+    amount: cents(amount),
+    paidOn: "2026-10-02",
+    method: "bank_transfer",
+    origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
+    recordedBy: ids.userA1,
+    ...voided,
+  });
+  return id;
+};
+
+type VatLine = { vatRateBps: number; net: number; vat: number };
+type AdvanceOverrides = Partial<
+  Omit<typeof invoices.$inferInsert, "id" | "organizationId">
+> & { lines?: readonly VatLine[] };
+
+/** An issued advance, 12.10 USD (10.00 net at 21 %) by default, with `paid` received. */
+const seedPaidAdvance = async (
+  paid: number,
+  {
+    lines = [{ vatRateBps: 2100, net: 1000, vat: 210 }],
+    ...overrides
+  }: AdvanceOverrides = {},
+) => {
   const id = createSafeId<"invoice">();
   seededIds.push(id);
   const workspace = await testDb.query.workspaces.findFirst({
     where: { id: { eq: ids.wsA1 } },
     columns: { clientId: true },
   });
+  const net = lines.reduce((sum, line) => sum + line.net, 0);
+  const vat = lines.reduce((sum, line) => sum + line.vat, 0);
+  const workspaceId = overrides.workspaceId ?? ids.wsA1;
   await testDb.insert(invoices).values({
     id,
     organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
     clientId: workspace?.clientId ?? null,
     documentType: "advance",
     invoiceNumber: `ZF-${id.slice(-12)}`,
@@ -160,35 +204,31 @@ const seedPaidAdvance = async (paid: number) => {
     status: INVOICE_STATUS.FINALIZED,
     finalizedAt: new Date("2026-10-01T09:00:00Z"),
     sellerProfileId: sellerId,
-    netAmount: cents(1000),
-    vatAmount: cents(210),
-    totalAmount: cents(1210),
+    netAmount: cents(net),
+    vatAmount: cents(vat),
+    totalAmount: cents(net + vat),
+    ...overrides,
+    workspaceId,
   });
-  await testDb.insert(invoiceLines).values({
-    organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
-    invoiceId: id,
-    position: 1,
-    description: "Advance for the share purchase review",
-    quantity: "1",
-    unitPrice: cents(1000),
-    vatRateBps: 2100,
-    vatTreatment: "domestic_vat",
-    netAmount: cents(1000),
-    vatAmount: cents(210),
-    grossAmount: cents(1210),
-    source: "manual",
-  });
-  if (paid > 0) {
-    await testDb.insert(invoicePayments).values({
+  await testDb.insert(invoiceLines).values(
+    lines.map((line, position) => ({
       organizationId: ids.orgA,
+      workspaceId,
       invoiceId: id,
-      amount: cents(paid),
-      paidOn: "2026-10-02",
-      method: "bank_transfer",
-      origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
-      recordedBy: ids.userA1,
-    });
+      position,
+      description: "Advance for the share purchase review",
+      quantity: "1",
+      unitPrice: cents(line.net),
+      vatRateBps: line.vatRateBps,
+      vatTreatment: "domestic_vat" as const,
+      netAmount: cents(line.net),
+      vatAmount: cents(line.vat),
+      grossAmount: cents(line.net + line.vat),
+      source: "manual" as const,
+    })),
+  );
+  if (paid > 0) {
+    await recordPayment(id, paid);
   }
   return id;
 };
@@ -207,8 +247,12 @@ const createdId = (result: unknown) => {
   return id;
 };
 
-/** A draft final invoice with one 2 000 USD net line at 21 %. */
-const createFinalDraft = async () => {
+/** A draft final invoice, with one 20.00 USD net line at 21 % by default. */
+const createFinalDraft = async (
+  lines: readonly Pick<VatLine, "vatRateBps" | "net">[] = [
+    { vatRateBps: 2100, net: 2000 },
+  ],
+) => {
   const invoiceId = createdId(
     await createInvoice.handler(
       contextFor(createInvoice.handler, {
@@ -222,23 +266,62 @@ const createFinalDraft = async () => {
       }),
     ),
   );
-  await createLine.handler(
-    contextFor(createLine.handler, {
-      params: { workspaceId: ids.wsA1, invoiceId },
-      body: {
-        source: {
-          type: "manual",
-          description: "Share purchase review",
-          quantity: "1",
-          unitPriceMinor: 2000,
-        },
-        vatRateBps: 2100,
-        vatTreatment: "domestic_vat",
-      },
-    }),
-  );
+  for (const line of lines) {
+    expect(
+      await createLine.handler(
+        contextFor(createLine.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId },
+          body: {
+            source: {
+              type: "manual",
+              description: "Share purchase review",
+              quantity: "1",
+              unitPriceMinor: line.net,
+            },
+            vatRateBps: line.vatRateBps,
+            vatTreatment: "domestic_vat",
+          },
+        }),
+      ),
+    ).toHaveProperty("id");
+  }
   return invoiceId;
 };
+
+const change = async (
+  invoiceId: SafeId<"invoice">,
+  body: Record<string, unknown>,
+) =>
+  await updateInvoice.handler(
+    contextFor(updateInvoice.handler, {
+      params: { workspaceId: ids.wsA1, invoiceId },
+      body,
+    }),
+  );
+
+/** What an invoice deducts, one row per advance and VAT rate, highest rate first. */
+const storedDeductions = async (invoiceId: SafeId<"invoice">) =>
+  await testDb
+    .select({
+      advanceInvoiceId: invoiceAdvanceDeductions.advanceInvoiceId,
+      vatRateBps: invoiceAdvanceDeductions.vatRateBps,
+      net: invoiceAdvanceDeductions.netAmount,
+      vat: invoiceAdvanceDeductions.vatAmount,
+      gross: invoiceAdvanceDeductions.grossAmount,
+    })
+    .from(invoiceAdvanceDeductions)
+    .where(eq(invoiceAdvanceDeductions.invoiceId, invoiceId))
+    .orderBy(desc(invoiceAdvanceDeductions.vatRateBps));
+
+const storedTotal = async (invoiceId: SafeId<"invoice">) =>
+  (
+    await testDb.query.invoices.findFirst({
+      where: { id: { eq: invoiceId } },
+      columns: { totalAmount: true },
+    })
+  )?.totalAmount;
+
+const REFUSED = { response: { code: "advance_deduction_refused" } };
 
 const deduct = async (
   invoiceId: SafeId<"invoice">,
@@ -269,6 +352,342 @@ const transition = async (
       body: { action },
     }),
   );
+
+/** The advances a draft is offered, with what is left of each. */
+const offeredAdvances = async (invoiceId: SafeId<"invoice">) => {
+  const detail = await read(invoiceId);
+  if (
+    !("deductibleAdvances" in detail) ||
+    detail.deductibleAdvances.type !== "complete"
+  ) {
+    return panic("Expected every deductible advance", { detail });
+  }
+  return new Map(
+    detail.deductibleAdvances.rows.map((row) => [
+      row.id,
+      {
+        paid: Number(row.paidAmount),
+        deducted: Number(row.deductedAmount),
+        left: Number(row.deductibleAmount),
+      },
+    ]),
+  );
+};
+
+const seedCreditNote = async (
+  originalInvoiceId: SafeId<"invoice">,
+  status: "draft" | "void",
+) => {
+  const id = createSafeId<"invoice">();
+  seededIds.push(id);
+  await testDb.insert(invoices).values({
+    id,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    documentType: "credit_note",
+    originalInvoiceId,
+    invoiceNumber: `D-${id.slice(-12)}`,
+    invoiceDate: "2026-10-03",
+    currency: "USD",
+    sellerProfileId: sellerId,
+    status,
+    totalAmount: cents(-1210),
+  });
+};
+
+describe("which advances a final invoice can deduct", () => {
+  test.each([
+    INVOICE_STATUS.FINALIZED,
+    INVOICE_STATUS.SENT,
+    INVOICE_STATUS.PAID,
+  ])("a %s advance is offered and taken off", async (status) => {
+    const advanceId = await seedPaidAdvance(1210, { status });
+    const invoiceId = await createFinalDraft();
+    expect((await offeredAdvances(invoiceId)).get(advanceId)).toEqual({
+      paid: 1210,
+      deducted: 0,
+      left: 1210,
+    });
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1210 }]),
+    ).toEqual({ id: invoiceId });
+    expect(await storedTotal(invoiceId)).toBe(cents(1210));
+  });
+
+  test.each<[string, () => AdvanceOverrides]>([
+    [
+      "never issued",
+      () => ({ status: INVOICE_STATUS.DRAFT, finalizedAt: null }),
+    ],
+    ["void", () => ({ status: INVOICE_STATUS.VOID })],
+    ["an ordinary invoice", () => ({ documentType: "invoice" })],
+    ["issued by another seller", () => ({ sellerProfileId: otherSellerId })],
+    [
+      "for another client's matter",
+      () => ({ workspaceId: ids.wsA2, clientId: ids.contactA2 }),
+    ],
+    ["in another currency", () => ({ currency: "EUR" })],
+  ])(
+    "one that is %s is neither offered nor taken off",
+    async (_name, overrides) => {
+      const advanceId = await seedPaidAdvance(1210, overrides());
+      const invoiceId = await createFinalDraft();
+      expect((await offeredAdvances(invoiceId)).has(advanceId)).toBe(false);
+      expect(
+        await deduct(invoiceId, [
+          { advanceInvoiceId: advanceId, amount: 1210 },
+        ]),
+      ).toMatchObject({ code: 422, ...REFUSED });
+      expect(await storedDeductions(invoiceId)).toEqual([]);
+      expect(await storedTotal(invoiceId)).toBe(cents(2420));
+    },
+  );
+
+  test("a credit note takes its advance out of reach until it is voided", async () => {
+    const credited = await seedPaidAdvance(1210);
+    await seedCreditNote(credited, "draft");
+    const released = await seedPaidAdvance(1210);
+    await seedCreditNote(released, "void");
+    const invoiceId = await createFinalDraft();
+    const offered = await offeredAdvances(invoiceId);
+    expect([offered.has(credited), offered.has(released)]).toEqual([
+      false,
+      true,
+    ]);
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: credited, amount: 1 }]),
+    ).toMatchObject({ code: 422, ...REFUSED });
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: released, amount: 1210 }]),
+    ).toEqual({ id: invoiceId });
+  });
+
+  test("a refused replacement leaves the old deductions, the total and what is left of each advance", async () => {
+    const kept = await seedPaidAdvance(1210);
+    const short = await seedPaidAdvance(605);
+    const invoiceId = await createFinalDraft();
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: kept, amount: 1000 }]),
+    ).toEqual({ id: invoiceId });
+    const before = await storedDeductions(invoiceId);
+    // The first replacement would fit; the second is one cent over its advance.
+    expect(
+      await deduct(invoiceId, [
+        { advanceInvoiceId: kept, amount: 500 },
+        { advanceInvoiceId: short, amount: 606 },
+      ]),
+    ).toMatchObject({ code: 409, ...REFUSED });
+    expect(before.map(({ gross }) => Number(gross))).toEqual([1000]);
+    expect(await storedDeductions(invoiceId)).toEqual(before);
+    // 24.20 less the 10.00 it still deducts.
+    expect(await storedTotal(invoiceId)).toBe(cents(1420));
+    const offered = await offeredAdvances(await createFinalDraft());
+    expect([offered.get(kept)?.left, offered.get(short)?.left]).toEqual([
+      210, 605,
+    ]);
+  });
+
+  test("the same advance is never taken off twice in one request", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const invoiceId = await createFinalDraft();
+    expect(
+      await deduct(invoiceId, [
+        { advanceInvoiceId: advanceId, amount: 100 },
+        { advanceInvoiceId: advanceId, amount: 100 },
+      ]),
+    ).toMatchObject({ code: 422, ...REFUSED });
+    expect(await storedDeductions(invoiceId)).toEqual([]);
+  });
+
+  test("only a final invoice with a seller deducts anything", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    for (const pinned of [
+      { documentType: "advance" },
+      { sellerProfileId: null },
+    ]) {
+      const invoiceId = await createFinalDraft();
+      expect(await change(invoiceId, pinned)).toEqual({ id: invoiceId });
+      expect((await offeredAdvances(invoiceId)).size).toBe(0);
+      expect(
+        await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1 }]),
+      ).toMatchObject({ code: 422, ...REFUSED });
+    }
+  });
+});
+
+describe("how much of an advance is left", () => {
+  test("received money, less voided payments and what other invoices took", async () => {
+    const advanceId = await seedPaidAdvance(1000);
+    await recordPayment(advanceId, 210);
+    await recordPayment(advanceId, 500, {
+      voidedAt: VOIDED_AT,
+      voidedBy: ids.userA1,
+    });
+    const take = async (invoiceId: SafeId<"invoice">, amount: number) =>
+      await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount }]);
+    const first = await createFinalDraft();
+    const second = await createFinalDraft();
+    expect(await take(first, 400)).toEqual({ id: first });
+    expect((await offeredAdvances(second)).get(advanceId)).toEqual({
+      paid: 1210,
+      deducted: 400,
+      left: 810,
+    });
+    expect(await take(second, 811)).toMatchObject({
+      code: 409,
+      response: {
+        code: "advance_deduction_refused",
+        hint: expect.stringMatching(/^8\.10 USD of advance/u),
+      },
+    });
+    expect(await take(second, 810)).toEqual({ id: second });
+
+    // 210 / 1210 of 4.00 is 0.694; the second invoice gets all that is left,
+    // so the two together take off exactly the advance's 10.00 and 2.10.
+    expect(await storedDeductions(first)).toEqual([
+      {
+        advanceInvoiceId: advanceId,
+        vatRateBps: 2100,
+        net: cents(331),
+        vat: cents(69),
+        gross: cents(400),
+      },
+    ]);
+    expect(await storedDeductions(second)).toEqual([
+      {
+        advanceInvoiceId: advanceId,
+        vatRateBps: 2100,
+        net: cents(669),
+        vat: cents(141),
+        gross: cents(810),
+      },
+    ]);
+    expect(await read(advanceId)).toMatchObject({
+      deductedBy: {
+        type: "complete",
+        rows: [
+          { invoiceId: first, amount: 400 },
+          { invoiceId: second, amount: 810 },
+        ],
+      },
+    });
+    const third = await createFinalDraft();
+    expect((await offeredAdvances(third)).has(advanceId)).toBe(false);
+
+    // A replacement does not count the amount it replaces, and a refused one
+    // leaves that amount in place.
+    expect(await take(first, 400)).toEqual({ id: first });
+    expect(await take(first, 401)).toMatchObject({ code: 409, ...REFUSED });
+    expect(await storedDeductions(first)).toMatchObject([
+      { gross: cents(400) },
+    ]);
+    expect(await storedTotal(first)).toBe(cents(2020));
+  });
+
+  test("an advance at two VAT rates is taken off each rate in its share, VAT rounded half up", async () => {
+    // 10 000.00 at 21 % and 5 000.00 at 12 %: 17 700.00 in all.
+    const advanceId = await seedPaidAdvance(1_770_000, {
+      lines: [
+        { vatRateBps: 2100, net: 1_000_000, vat: 210_000 },
+        { vatRateBps: 1200, net: 500_000, vat: 60_000 },
+      ],
+    });
+    const invoiceId = await createFinalDraft([
+      { vatRateBps: 2100, net: 2_000_000 },
+      { vatRateBps: 1200, net: 1_000_000 },
+    ]);
+    expect(
+      await deduct(invoiceId, [
+        { advanceInvoiceId: advanceId, amount: 100_001 },
+      ]),
+    ).toEqual({ id: invoiceId });
+    // 12 100 / 17 700 of 1 000.01 is 683.623, 5 600 / 17 700 is 316.387: the
+    // odd cent goes to the larger remainder. VAT within them is 118.645 and
+    // 33.899.
+    expect(await storedDeductions(invoiceId)).toEqual([
+      {
+        advanceInvoiceId: advanceId,
+        vatRateBps: 2100,
+        net: cents(56_498),
+        vat: cents(11_864),
+        gross: cents(68_362),
+      },
+      {
+        advanceInvoiceId: advanceId,
+        vatRateBps: 1200,
+        net: cents(28_249),
+        vat: cents(3390),
+        gross: cents(31_639),
+      },
+    ]);
+    // 24 200.00 + 11 200.00 - 1 000.01.
+    const detail = await read(invoiceId);
+    expect(detail).toMatchObject({
+      totalAmount: 3_439_999,
+      advanceDeductions: [{ advanceInvoiceId: advanceId, amount: 100_001 }],
+      totals: {
+        netAmountMinor: 2_915_253,
+        vatAmountMinor: 524_746,
+        grossAmountMinor: 3_439_999,
+      },
+    });
+    if (!("advanceDeductions" in detail)) {
+      return panic("Expected an invoice detail", { detail });
+    }
+    // The read promises no order of the rates within an advance.
+    expect(
+      detail.advanceDeductions
+        .flatMap(({ buckets }) => buckets)
+        .toSorted((left, right) => right.vatRateBps - left.vatRateBps),
+    ).toEqual([
+      {
+        vatRateBps: 2100,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(56_498),
+        vatAmountMinor: cents(11_864),
+        grossAmountMinor: cents(68_362),
+      },
+      {
+        vatRateBps: 1200,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(28_249),
+        vatAmountMinor: cents(3390),
+        grossAmountMinor: cents(31_639),
+      },
+    ]);
+    return undefined;
+  });
+
+  test("an advance is not taken off work billed at another VAT rate", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const invoiceId = await createFinalDraft([{ vatRateBps: 1200, net: 2000 }]);
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1210 }]),
+    ).toMatchObject({ code: 409, ...REFUSED });
+    expect(await storedDeductions(invoiceId)).toEqual([]);
+    expect(await storedTotal(invoiceId)).toBe(cents(2240));
+  });
+
+  test("a deducted draft keeps the seller its advance came from, and its other fields stay free", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const invoiceId = await createFinalDraft();
+    await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1210 }]);
+    expect(
+      await change(invoiceId, { sellerProfileId: otherSellerId }),
+    ).toMatchObject({ code: 409, ...REFUSED });
+    expect(
+      await change(invoiceId, {
+        sellerProfileId: sellerId,
+        currency: "USD",
+        notes: "Balance after the advance",
+      }),
+    ).toEqual({ id: invoiceId });
+    expect(await storedTotal(invoiceId)).toBe(cents(1210));
+    // Taking the deductions off again asks for the whole amount.
+    expect(await deduct(invoiceId, [])).toEqual({ id: invoiceId });
+    expect(await storedTotal(invoiceId)).toBe(cents(2420));
+  });
+});
 
 describe("advance deductions", () => {
   test("a final invoice deducts a paid advance per VAT rate and asks for the rest", async () => {
@@ -443,6 +862,25 @@ describe("advance deductions", () => {
       .from(invoicePayments)
       .where(eq(invoicePayments.id, payment.id));
     expect(after?.voidedAt).toBeNull();
+  });
+
+  test("a payment the deductions do not need can be voided", async () => {
+    const advanceId = await seedPaidAdvance(1000);
+    const spareId = await recordPayment(advanceId, 210);
+    const invoiceId = await createFinalDraft();
+    await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1000 }]);
+    expect(
+      await voidPayment.handler(
+        contextFor(voidPayment.handler, {
+          params: {
+            workspaceId: ids.wsA1,
+            invoiceId: advanceId,
+            paymentId: spareId,
+          },
+          body: {},
+        }),
+      ),
+    ).toMatchObject({ id: spareId });
   });
 
   test("a payment a deduction depends on cannot move to another invoice or be deleted", async () => {

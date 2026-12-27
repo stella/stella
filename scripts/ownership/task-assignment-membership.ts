@@ -2,14 +2,14 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 
 export default {
   id: "task-assignment-membership",
-  capability: "Writing task assignments for current matter members",
+  capability: "Writing task assignments for people who can open the matter",
   owner: [
     "apps/api/src/lib/tasks/assignment-membership.ts",
     "apps/api/src/lib/member-assignment-offboarding.ts",
     "apps/api/src/lib/account-deletion-steps.ts",
   ],
   summary:
-    "Assignment writes validate held memberships in their write transaction. Removal clears assignments with former-assignee audit, preserving the task. Matter locks precede workflow run, step, obligation and entity locks; organization offboarding takes its organization membership before the matter prefix.",
+    "Assignment writes hold organization and matter memberships, then check access by the database rule in the same transaction. Removal clears assignments with former-assignee audit, preserving the task. Matter locks precede workflow run, step, obligation and entity locks; organization offboarding takes its organization membership before the matter prefix.",
   enforcement: {
     kind: "import",
     specifiers: [

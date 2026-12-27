@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
@@ -190,5 +191,210 @@ describe("sso-provisioning", () => {
     expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
       0,
     );
+  });
+
+  test.each([
+    {
+      reason: "admin_approval",
+      policy: { provisioningMode: "admin_approval", seatLimit: null },
+    },
+    {
+      reason: "seat_limit_reached",
+      policy: { provisioningMode: "jit_active", seatLimit: 1 },
+    },
+  ] as const)(
+    "a former member who signs in again asks to join like a newcomer: $reason",
+    async ({ reason, policy }) => {
+      const adminId = await insertUser(`${unique("adm3")}@law.example.com`);
+      const returning = await insertUser(`${unique("ret")}@law.example.com`);
+      const orgId = await insertOrg("Returning Firm");
+      await testDb.insert(member).values({
+        id: unique("mem"),
+        organizationId: orgId,
+        userId: adminId,
+        role: "owner",
+        createdAt: new Date(clock.now()),
+      });
+      const setPolicy = async (
+        next: Pick<
+          Parameters<typeof updateOrganizationSsoRequirement>[1],
+          "provisioningMode" | "seatLimit"
+        >,
+      ) =>
+        (
+          await updateOrganizationSsoRequirement(testDb, {
+            organizationId: orgId,
+            requirement: "optional",
+            ...next,
+          })
+        ).unwrap();
+      const signIn = async (email: string, name: string, now: Date) =>
+        await provisionSsoMemberOnSignIn(testDb, {
+          organizationId: orgId,
+          userId: returning,
+          email,
+          name,
+          ssoProviderId: null,
+          now,
+        });
+      const review = (pendingId: string) => ({
+        organizationId: orgId,
+        pendingId,
+        reviewedBy: adminId,
+        now: new Date(clock.now()),
+      });
+      const membership = and(
+        eq(member.organizationId, orgId),
+        eq(member.userId, returning),
+      );
+
+      await setPolicy({ provisioningMode: "admin_approval", seatLimit: null });
+      const first = await signIn(
+        "before@law.example.com",
+        "Name Before",
+        new Date("2026-01-01T00:00:00.000Z"),
+      );
+      if (first.status !== "pending") {
+        panic("the first sign-in left no request");
+      }
+      (
+        await approveOrganizationSsoPendingMember(
+          testDb,
+          review(first.pendingId),
+        )
+      ).unwrap();
+      const later = new Date("2026-02-01T00:00:00.000Z");
+      expect(
+        await signIn("after@law.example.com", "Name After", later),
+      ).toEqual({ status: "already_member" });
+
+      await testDb.delete(member).where(membership);
+      await setPolicy(policy);
+      const again = await signIn("after@law.example.com", "Name After", later);
+      if (again.status !== "pending") {
+        panic("the later sign-in left no request");
+      }
+      const waiting = [
+        {
+          id: again.pendingId,
+          userId: returning,
+          email: "after@law.example.com",
+          name: "Name After",
+          reason,
+          status: "pending" as const,
+          createdAt: later.toISOString(),
+        },
+      ];
+      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
+        waiting,
+      );
+
+      // Only a review of the new request counts, even with a seat to spare.
+      await setPolicy({ provisioningMode: "admin_approval", seatLimit: null });
+      for (const act of [
+        approveOrganizationSsoPendingMember,
+        rejectOrganizationSsoPendingMember,
+      ]) {
+        const late = await act(testDb, review(first.pendingId));
+        expect(late.isErr() && late.error.reason).toBe("pending_not_found");
+      }
+      expect(await testDb.$count(member, membership)).toBe(0);
+      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
+        waiting,
+      );
+
+      (
+        await approveOrganizationSsoPendingMember(
+          testDb,
+          review(again.pendingId),
+        )
+      ).unwrap();
+      expect(await testDb.$count(member, membership)).toBe(1);
+    },
+  );
+
+  test.each(["admin_approval", "jit_active"] as const)(
+    "a deleted account is answered like an uninvited person: %s",
+    async (provisioningMode) => {
+      const present = await insertUser(`${unique("pre")}@law.example.com`);
+      const deleted = await insertUser(`${unique("del")}@law.example.com`);
+      await testDb
+        .update(user)
+        .set({ deletedAt: new Date(clock.now()) })
+        .where(eq(user.id, deleted));
+      const orgId = await insertOrg("Answering Firm");
+      const signIn = async (
+        userId: typeof present,
+        mode: "invite_only" | typeof provisioningMode,
+      ) => {
+        (
+          await updateOrganizationSsoRequirement(testDb, {
+            organizationId: orgId,
+            requirement: "optional",
+            provisioningMode: mode,
+            seatLimit: null,
+          })
+        ).unwrap();
+        return await provisionSsoMemberOnSignIn(testDb, {
+          organizationId: orgId,
+          userId,
+          email: "person@law.example.com",
+          name: "Fixture Person",
+          ssoProviderId: null,
+          now: new Date(clock.now()),
+        });
+      };
+
+      const uninvited = await signIn(present, "invite_only");
+      expect(uninvited).toEqual({ status: "invite_only" });
+      expect(await signIn(deleted, provisioningMode)).toEqual(uninvited);
+      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
+        [],
+      );
+      expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
+    },
+  );
+
+  test("a rejected person who signs in again keeps their request and its date", async () => {
+    const adminId = await insertUser(`${unique("adm4")}@law.example.com`);
+    const applicant = await insertUser(`${unique("rej")}@law.example.com`);
+    const orgId = await insertOrg("Rejecting Firm");
+    await updateOrganizationSsoRequirement(testDb, {
+      organizationId: orgId,
+      requirement: "optional",
+      provisioningMode: "admin_approval",
+      seatLimit: null,
+    });
+    const requestedAt = new Date("2026-01-01T00:00:00.000Z");
+    const signIn = async (now: Date) =>
+      await provisionSsoMemberOnSignIn(testDb, {
+        organizationId: orgId,
+        userId: applicant,
+        email: "applicant@law.example.com",
+        name: "Fixture Person",
+        ssoProviderId: null,
+        now,
+      });
+    const first = await signIn(requestedAt);
+    if (first.status !== "pending") {
+      panic("the first sign-in left no request");
+    }
+    (
+      await rejectOrganizationSsoPendingMember(testDb, {
+        organizationId: orgId,
+        pendingId: first.pendingId,
+        reviewedBy: adminId,
+        now: new Date(clock.now()),
+      })
+    ).unwrap();
+
+    expect(await signIn(new Date("2026-02-01T00:00:00.000Z"))).toEqual(first);
+    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual([
+      expect.objectContaining({
+        id: first.pendingId,
+        createdAt: requestedAt.toISOString(),
+      }),
+    ]);
+    expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
   });
 });

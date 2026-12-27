@@ -28,7 +28,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { FlowStep } from "@/api/lib/flows/flow-types";
 import type { MemberRole } from "@/api/lib/member-roles";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { WORK_OBLIGATION_TRANSITIONS } from "@/api/lib/work-obligations/transitions";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -389,6 +392,107 @@ describe("work obligation assignment updates", () => {
       resourceId: entityId,
       changes: { workingTargetDate: { old: null, new: "2026-05-01" } },
     });
+  });
+
+  test("a task from before governed work gets its obligation with its first change", async () => {
+    const entityId = createSafeId<"entity">();
+    taskIds.push(entityId);
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "task",
+      name: "Older task",
+      status: "open",
+      createdBy: ids.userA1,
+    });
+    expect(
+      await updateWorkObligation.handler(
+        asTestRaw<UpdateContext>({
+          ...contextBase(ids.userA1),
+          body: { workingTargetDate: "2026-08-21" },
+          params: { workspaceId: ids.wsA1, entityId },
+          route:
+            "/v1/work-obligations/:workspaceId/:entityId" satisfies ApiRoutePath,
+        }),
+      ),
+    ).toEqual({ success: true });
+    expect(
+      await testDb.query.workObligations.findFirst({
+        where: { entityId: { eq: entityId } },
+        columns: { status: true, ownerUserId: true, workingTargetDate: true },
+      }),
+    ).toEqual({
+      status: WORK_OBLIGATION_STATUS.UNASSIGNED,
+      ownerUserId: null,
+      workingTargetDate: "2026-08-21",
+    });
+  });
+
+  test.each([
+    {
+      name: "a member",
+      authority: sessionMemberRole("member"),
+      may: "not take over",
+    },
+    {
+      name: "an admin credential without matter management",
+      authority: authorizedMemberRole({
+        role: "admin",
+        credential: { type: "attenuated", permissions: { entity: ["update"] } },
+      }),
+      may: "not take over",
+    },
+    {
+      name: "an admin credential with matter management",
+      authority: authorizedMemberRole({
+        role: "admin",
+        credential: {
+          type: "attenuated",
+          permissions: { entity: ["update"], workspace: ["update"] },
+        },
+      }),
+      may: "take over",
+    },
+    {
+      name: "an admin",
+      authority: sessionMemberRole("admin"),
+      may: "take over",
+    },
+  ])("$name may $may a colleague's work", async ({ authority, may }) => {
+    const entityId = await seedOpenWork(WORK_OBLIGATION_STATUS.ACTIVE);
+    await testDb
+      .update(workObligations)
+      .set({ ownerUserId: ids.userA2, acknowledgedByUserId: ids.userA2 })
+      .where(eq(workObligations.entityId, entityId));
+
+    const answer = await updateWorkObligation.handler(
+      asTestRaw<UpdateContext>({
+        ...contextBase(ids.userA1),
+        memberRole: authority,
+        body: { ownerUserId: ids.userA1, reason: "Taking this over" },
+        params: { workspaceId: ids.wsA1, entityId },
+        route:
+          "/v1/work-obligations/:workspaceId/:entityId" satisfies ApiRoutePath,
+      }),
+    );
+    const owner = await testDb.query.workObligations.findFirst({
+      where: { entityId: { eq: entityId } },
+      columns: { ownerUserId: true },
+    });
+
+    if (may === "take over") {
+      expect(answer).toEqual({ success: true });
+      expect(owner).toEqual({ ownerUserId: ids.userA1 });
+      return;
+    }
+    expect(answer).toEqual({
+      code: 403,
+      response: {
+        message:
+          "Only an admin or owner can reassign work already owned by someone else",
+      },
+    });
+    expect(owner).toEqual({ ownerUserId: ids.userA2 });
   });
 });
 

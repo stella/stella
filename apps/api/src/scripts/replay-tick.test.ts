@@ -210,6 +210,42 @@ describe("scheduled replay entrypoint", () => {
     expect(environment.CASE_LAW_REPLAY_KILL_SWITCH).toBe(false);
   });
 
+  test("tick failure log carries SQLSTATE and cancellation kind without raw error text", async () => {
+    const records: unknown[] = [];
+    const statementTimeout = Object.assign(
+      new Error("canceling statement due to statement timeout"),
+      { code: "ERR_POSTGRES_SERVER_ERROR", errno: "57014" },
+    );
+    const wrapped = new Error("secret-tick-error-text", {
+      cause: statementTimeout,
+    });
+    expect(
+      await runReplayTickScript({
+        args: [],
+        environment: enabledEnvironment,
+        enrolment: {
+          ...OFF_REPLAY_ENROLMENT_FIXTURE,
+          [ADAPTER_KEYS.CZ_US]: { mode: "dry-run", dailyBudget: 1 },
+        },
+        runEnabled: async () => {
+          throw wrapped;
+        },
+        log: (record) => {
+          records.push(record);
+        },
+      }),
+    ).toBe(1);
+    expect(records).toHaveLength(1);
+    expect(records.at(0)).toMatchObject({
+      event: "case_law.replay.tick",
+      status: "failed",
+      code: "unexpected",
+      pgCode: "57014",
+      pgCancellation: "statement_timeout",
+    });
+    expect(JSON.stringify(records)).not.toContain("secret-tick-error-text");
+  });
+
   test("failure reports and rejected setup exit nonzero; normal stops exit zero", async () => {
     for (const status of [
       "retryable",

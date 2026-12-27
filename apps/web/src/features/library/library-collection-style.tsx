@@ -3,23 +3,25 @@ import type { CSSProperties } from "react";
 import type { LibraryCollectionColor } from "@stll/api-contract/library";
 import {
   emptyColor,
-  type OptionColor,
+  type PaletteColor,
   resolveOptionColor,
 } from "@stll/ui/option-color";
 import { cn } from "@stll/ui/utils";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 
+// Eight stored names, eight colours of the palette: `emerald` takes the deep
+// blue, because the palette has one green-blue and `teal` holds it.
 const COLLECTION_OPTION_COLOR = {
   slate: "gray",
   blue: "blue",
-  emerald: "emerald",
-  amber: "amber",
-  rose: "red",
+  emerald: "indigo",
+  amber: "yellow",
+  rose: "fuchsia",
   violet: "violet",
   teal: "teal",
   orange: "orange",
-} as const satisfies Record<LibraryCollectionColor, OptionColor>;
+} as const satisfies Record<LibraryCollectionColor, PaletteColor>;
 
 export type CollectionColorTokens = {
   swatchStyle: CSSProperties;

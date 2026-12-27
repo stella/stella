@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
-import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -8,6 +7,7 @@ import { cn } from "@stll/ui/utils";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import Tooltip from "@/components/tooltip";
+import { UnverifiedCitationMark } from "@/components/unverified-citation-mark";
 import { useCreateBBoxes } from "@/components/workspaces/hooks/use-create-b-boxes";
 import type { Decision } from "@/features/case-law/components/decision-cells";
 import { DecisionPassageCitation } from "@/features/case-law/components/decision-passage-citation";
@@ -186,7 +186,6 @@ type DocxQuoteProps = {
 };
 
 const DocxQuote = ({ citation }: DocxQuoteProps) => {
-  const t = useTranslations();
   const requestBlockScroll = useInspectorCommandStore(
     (s) => s.requestBlockScroll,
   );
@@ -197,19 +196,14 @@ const DocxQuote = ({ citation }: DocxQuoteProps) => {
       : trimmed || "¶";
   if (citation.citationStatus === "unverified") {
     // No navigable block: render the model's quote as plain, non-clickable
-    // text with an "unverified" affordance so it is never mistaken for a
+    // text beside the "unverified" mark, so it is never mistaken for a
     // grounded source.
     return (
-      <Tooltip
-        content={t("common.unverifiedCitationHint")}
-        render={
-          <span className="text-muted-foreground text-2xs inline-flex max-w-[16rem] items-center gap-1 align-baseline font-medium italic underline decoration-dotted underline-offset-2">
-            <TruncatedText>
-              “{preview}” · {t("common.unverified")}
-            </TruncatedText>
-          </span>
-        }
-      />
+      <span className="text-muted-foreground text-2xs inline-flex max-w-[16rem] items-center gap-1 align-baseline font-medium">
+        <TruncatedText className="italic">“{preview}”</TruncatedText>
+        <span aria-hidden="true">·</span>
+        <UnverifiedCitationMark />
+      </span>
     );
   }
   return (

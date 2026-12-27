@@ -11,6 +11,6 @@ export const CompanyFormatShell = ({ children }: { children: ReactNode }) => (
 /** A company's record before the session and the registry are read. */
 export const CompanyFormatPending = framePendingView(() => (
   <CompanyFormatShell>
-    <CompanyRegistryPreviewPending />
+    <CompanyRegistryPreviewPending placement="page" />
   </CompanyFormatShell>
 ));

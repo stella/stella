@@ -5,9 +5,13 @@ import { readdir, readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { APIError } from "@/lib/errors/api";
-import { routeResourceResult } from "@/lib/errors/route-resource";
+import {
+  preloadRouteResource,
+  routeResourceResult,
+} from "@/lib/errors/route-resource";
 import {
   assertRouteNotFoundCensus,
+  filesRenderingShell,
   type LayoutNotFoundExemption,
   type RouteNotFoundCensusEntry,
   type RouteParamExemption,
@@ -49,6 +53,25 @@ for (const status of [403, 404]) {
     }
   });
 }
+
+test("a preload stops only for a missing resource, and leaves another failure to the page", async () => {
+  const preload = async (status: number) =>
+    await Result.tryPromise({
+      try: async () =>
+        await preloadRouteResource({
+          fingerprintKey: "test.loader:failure",
+          ids: [ID],
+          load: async () => {
+            throw new APIError({ status, message: "refused" });
+          },
+          routeTemplate: "/test",
+        }),
+      catch: (error: unknown) => error,
+    });
+  const missing = await preload(404);
+  expect(Result.isError(missing) && isNotFound(missing.error)).toBe(true);
+  expect(Result.isOk(await preload(503))).toBe(true);
+});
 
 test("a successful response that names no resource becomes not found", async () => {
   const result = routeResourceResult({
@@ -248,12 +271,17 @@ test("every parameterized route and child-bearing layout has a not-found policy"
     }
     return [{ file: file.slice(routesDirectory.length + 1), path, source }];
   });
+  const shellFiles = filesRenderingShell(await componentSources());
   const entries = routes.map((route) => ({
     ...route,
+    rendersShell: shellFiles.has(`routes/${route.file}`),
     hasChildren: routes.some(
       ({ path }) => path !== route.path && path.startsWith(`${route.path}/`),
     ),
   })) satisfies RouteNotFoundCensusEntry[];
+  expect(
+    entries.flatMap(({ path, rendersShell }) => (rendersShell ? [path] : [])),
+  ).toEqual(expect.arrayContaining(["/law", "/tools"]));
   const routerSource = await readFile(
     nodePath.join(import.meta.dir, "../../router.tsx"),
     "utf-8",
@@ -270,6 +298,128 @@ test("every parameterized route and child-bearing layout has a not-found policy"
   ).not.toThrow();
 });
 
+test("a file draws the shell itself or through a component that does", () => {
+  const files = filesRenderingShell(
+    new Map([
+      ["law.tsx", "component: () => <LawShell />"],
+      ["law-shell.tsx", "export const LawShell = () => <PublicShell />;"],
+      [
+        "public-shell.tsx",
+        "export function PublicShell() { return <WorkspaceShell /> }",
+      ],
+      ["plain.tsx", "export const Plain = () => <LawShellBar />;"],
+    ]),
+  );
+  expect([...files].toSorted()).toEqual([
+    "law-shell.tsx",
+    "law.tsx",
+    "public-shell.tsx",
+  ]);
+});
+
+test.each([
+  ["the frame itself", "", "component: () => <WorkspaceFrame topBar={bar} />"],
+  [
+    "a default export",
+    "export default function LawShell() { return <WorkspaceShell /> }",
+    'import Law from "@/law/shell";\ncomponent: () => <Law />',
+  ],
+  [
+    "a default export by name",
+    "const LawShell = () => <WorkspaceShell />;\nexport default LawShell;",
+    'import Law from "./law/shell";\ncomponent: () => <Law />',
+  ],
+  [
+    "an export list",
+    "const LawShell = () => <WorkspaceShell />;\nexport { LawShell };",
+    "component: () => <LawShell />",
+  ],
+  [
+    "a renamed export",
+    "const Shell = () => <WorkspaceShell />;\nexport { Shell as LawShell };",
+    "component: () => <LawShell />",
+  ],
+  [
+    "a renamed import",
+    "export const LawShell = () => <WorkspaceShell />;",
+    'import { LawShell as Law } from "@/law/shell";\ncomponent: () => <Law />',
+  ],
+])(
+  "a layout that opens the shell through %s is found",
+  (_way, shell, layout) => {
+    expect(
+      filesRenderingShell(
+        new Map([
+          ["law.tsx", layout],
+          ["law/shell.tsx", shell],
+        ]),
+      ).has("law.tsx"),
+    ).toBe(true);
+  },
+);
+
+test("the census holds a framed layout to the not-found page without a landmark", () => {
+  const census =
+    (scope: string, notFound = "", rendersShell = false) =>
+    () =>
+      assertRouteNotFoundCensus({
+        routes: [
+          {
+            file: "matters.tsx",
+            path: "/matters",
+            source: `staticData: { appFrame: APP_FRAME_SCOPE.${scope} },${notFound}`,
+            hasChildren: true,
+            rendersShell,
+          },
+        ],
+        resourcePaths: new Set(),
+        exemptions: [],
+        layoutExemptions: [],
+        routerSource: "defaultNotFoundComponent: DefaultNotFoundComponent",
+      });
+  for (const scope of ["auth", "member", "knowledge"]) {
+    expect(census(scope)).toThrow(/must declare PageNotFound/u);
+    expect(
+      census(scope, "notFoundComponent: DefaultNotFoundComponent,"),
+    ).toThrow(/must declare PageNotFound/u);
+    expect(census(scope, "notFoundComponent: PageNotFound,")).not.toThrow();
+    expect(census(scope, "notFoundComponent: PageNotFound }")).not.toThrow();
+    expect(census(scope, "notFoundComponent: PageNotFoundOld,")).toThrow(
+      /must declare PageNotFound/u,
+    );
+  }
+  expect(census("shell", "", true)).toThrow(/must declare PageNotFound/u);
+  expect(
+    census("shell", "notFoundComponent: PageNotFound,", true),
+  ).not.toThrow();
+  expect(census("none", "notFoundComponent: PageNotFound,", true)).toThrow(
+    /must name the frame scope/u,
+  );
+  expect(census("shell")).toThrow(/must name the frame scope/u);
+  for (const refusal of [
+    "throw notFound();",
+    "notFound({ throw: true });",
+    'notFound({ throw: true, routeId: "/law" });',
+    "notFound({\n  data: { reason },\n  throw: true,\n});",
+  ]) {
+    expect(
+      census("shell", `notFoundComponent: PageNotFound, ${refusal}`, true),
+    ).toThrow(/must name the root/u);
+  }
+  for (const refusal of [
+    "throw notFound({ routeId: rootRouteId });",
+    "notFound({ throw: true, routeId: rootRouteId });",
+  ]) {
+    expect(
+      census("shell", `notFoundComponent: PageNotFound, ${refusal}`, true),
+    ).not.toThrow();
+  }
+  expect(census("none")).not.toThrow();
+  expect(census("none", "notFoundComponent: PageNotFound,")).toThrow(
+    /must inherit/u,
+  );
+});
+
 test("the census rejects an unguarded resource route and a layout override", () => {
   const unguardedResource = [
     {
@@ -277,6 +427,7 @@ test("the census rejects an unguarded resource route and a layout override", () 
       path: "/matters/$matterId",
       source: "loader: async () => ({})",
       hasChildren: false,
+      rendersShell: false,
     },
   ] satisfies RouteNotFoundCensusEntry[];
   const redirectingLayout = [
@@ -285,6 +436,7 @@ test("the census rejects an unguarded resource route and a layout override", () 
       path: "/matters",
       source: "notFoundComponent: () => redirect({ to: '/' })",
       hasChildren: true,
+      rendersShell: false,
     },
   ] satisfies RouteNotFoundCensusEntry[];
 
@@ -316,6 +468,22 @@ test("the census rejects an unguarded resource route and a layout override", () 
     }),
   ).toThrow(/no longer names a layout/u);
 });
+
+/** Every component file of the app, by its path below `src`. */
+async function componentSources(): Promise<Map<string, string>> {
+  const root = nodePath.join(import.meta.dir, "../..");
+  const files = [...new Bun.Glob("**/*.tsx").scanSync(root)].filter(
+    (file) => !file.endsWith(".test.tsx"),
+  );
+  return new Map(
+    await Promise.all(
+      files.map(
+        async (file) =>
+          [file, await readFile(nodePath.join(root, file), "utf-8")] as const,
+      ),
+    ),
+  );
+}
 
 async function collectRouteFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });

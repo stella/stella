@@ -993,14 +993,14 @@ export const windowGeometryViolations = async (page: Page, inset: number) =>
  * The height and type size of every text control inside `scope`, buttons
  * and fields alike, measured on the box a reader sees. Switches, checkboxes,
  * tabs, the items of a segmented control and the row that unfolds a section
- * have scales of their own, and a fact with a tooltip is text, not a control.
+ * have scales of their own, and words with a detail card are text, not a control.
  */
 export const controlMetrics = async (page: Page, scope: string) =>
   await page.evaluate(
     (container) =>
       [
         ...document.querySelectorAll(
-          `${container} button:not([role=switch], [role=checkbox], [role=tab], [data-slot=toggle-group-item], [data-slot=accordion-trigger], [data-slot=combobox-trigger], [data-slot=tooltip-trigger].decoration-dotted), ${container} [data-slot=input-control]`,
+          `${container} button:not([role=switch], [role=checkbox], [role=tab], [data-slot=toggle-group-item], [data-slot=accordion-trigger], [data-slot=combobox-trigger], [data-slot=dotted-detail]), ${container} [data-slot=input-control]`,
         ),
       ]
         .filter((control) => control.getBoundingClientRect().height > 1)

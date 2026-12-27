@@ -1,6 +1,6 @@
 {
   "name": "@stll/money",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Branded minor-unit monetary amounts and currency-safe billing arithmetic.",
   "keywords": [
     "billing",
@@ -35,14 +35,15 @@
     ]
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./cents": "./src/cents.ts"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    "build": "rm -rf dist && bun build src/index.ts src/cents.ts --outdir=dist --target=node --packages=external --dts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",

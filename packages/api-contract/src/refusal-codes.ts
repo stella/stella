@@ -149,6 +149,9 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "./refusal-constants";
@@ -229,6 +232,9 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
+  | ValueOf<typeof MEMBER_ACCESS_LOST_CODE>
+  | typeof REQUEST_OUT_OF_TIME_CODE
+  | ValueOf<typeof MEMBER_AI_REFUSAL_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
   | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
@@ -357,9 +363,8 @@ export type StructuralApiRefusalCode =
   | "ai_config_provider_invalid"
   | "ai_config_provider_unavailable"
   | "ai_config_provider_validation_failed"
-  | "ai_config_stored_unreadable"
-  | "ai_member_assignment_required"
   | "already_reviewed"
+  | "annotation_request_id_used"
   | "anonymization_term_conflict"
   | "anonymization_term_limit_reached"
   | "attachment_required"
@@ -383,8 +388,14 @@ export type StructuralApiRefusalCode =
   | "clause_not_found"
   | "clause_variant_not_found"
   | "client_not_found"
+  | "chat_comment_mention_not_reader"
+  | "chat_message_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
+  | "comment_mention_document_closed"
+  | "comment_mention_invalid"
+  | "comment_mention_no_access"
+  | "comment_not_found"
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
@@ -428,6 +439,8 @@ export type StructuralApiRefusalCode =
   | "entity_limit_reached"
   | "entity_not_found"
   | "entity_read_only"
+  | "entity_transfer_folder_holds_list_items"
+  | "entity_transfer_list_item"
   | "entity_transfer_source_changed"
   | "entity_transfer_source_in_use"
   | "entity_transfer_source_limit"
@@ -469,6 +482,7 @@ export type StructuralApiRefusalCode =
   | "invalid_idempotency_key"
   | "invalid_internal_timer"
   | "invalid_language"
+  | "invalid_recipe_definition"
   | "invalid_time_locked_month"
   | "invalid_time_minimum_unit"
   | "invalid_time_zone"
@@ -522,6 +536,7 @@ export type StructuralApiRefusalCode =
   | "matter_cannot_store_documents"
   | "max_tokens"
   | "mcp_authorization_approval_required"
+  | "mcp_connection_not_found"
   | "mcp_oauth_binding_invalid"
   | "mcp_oauth_client_auth_unsupported"
   | "mcp_oauth_client_metadata_rejected"
@@ -657,6 +672,7 @@ export type StructuralApiRefusalCode =
   | "style_set_cleanup_pending"
   | "style_set_not_found"
   | "target_file_not_found"
+  | "task_not_found"
   | "template_clause_link_not_found"
   | "template_lookup_format_not_found"
   | "template_not_found"

@@ -1,11 +1,15 @@
 import { Result } from "better-result";
 
 import {
+  type ScheduleTimeout,
+  scheduleTimeout,
+} from "@stll/concurrency/schedule-timeout";
+
+import {
   type ProtocolChannel,
   type ProtocolLog,
   protocolTap,
 } from "../protocol-log";
-import { type CoalesceSchedule, scheduleTimeout } from "./chunk-coalescer";
 import { createLineReader } from "./json-lines";
 import {
   type HarnessSpawnError,
@@ -76,7 +80,7 @@ export type HarnessProcessDeadlines = {
    */
   terminateMs: number;
   /** Times the requests; the system's timers when unset. */
-  schedule?: CoalesceSchedule | undefined;
+  schedule?: ScheduleTimeout | undefined;
 };
 
 type StartHarnessProcessOptions<TError> = {

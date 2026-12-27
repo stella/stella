@@ -1,9 +1,8 @@
-import { Result } from "better-result";
 import { expect, spyOn } from "bun:test";
 
 import { settledWithin } from "@stll/test-kit";
 
-import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import * as derivativeOwner from "@/api/lib/file-derivative-queue";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -11,7 +10,7 @@ import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 // Read once, before any spy: a spy left by a fixture that never got to restore
 // it would otherwise end up calling itself.
 const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
-const diff = diffOwner.computeVersionDiffStats;
+const attemptDiff = versionDiffWork.attempt;
 
 type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
 
@@ -32,15 +31,11 @@ export const observeFinishTails = () => {
     }
   };
   const observed =
-    <TArgs extends unknown[], TValue>(
-      run: (...args: TArgs) => Promise<TValue>,
-      outcomeOf: (value: TValue) => TailOutcome,
-    ) =>
+    <TArgs extends unknown[]>(run: (...args: TArgs) => Promise<unknown>) =>
     async (...args: TArgs) => {
       try {
-        const value = await run(...args);
-        settle(outcomeOf(value));
-        return value;
+        await run(...args);
+        settle({ type: "success" });
       } catch (error) {
         settle({ type: "failure", error });
         throw error;
@@ -53,16 +48,20 @@ export const observeFinishTails = () => {
     ).mockImplementation(
       committedEnqueue(
         "enqueuePdfDerivativeOrMarkFailed",
-        observed(derivative, () => ({ type: "success" })),
+        observed(derivative),
       ),
     ),
-    spyOn(diffOwner, "computeVersionDiffStats").mockImplementation(
-      observed(diff, (counted) =>
-        Result.isError(counted)
-          ? { type: "failure", error: counted.error }
+    // The attempt also ends when a matter closed since leaves nothing to
+    // compare, so the wait follows the attempt rather than the comparison.
+    spyOn(versionDiffWork, "attempt").mockImplementation(async (...args) => {
+      const outcome = await attemptDiff(...args);
+      settle(
+        outcome.isErr()
+          ? { type: "failure", error: outcome.error }
           : { type: "success" },
-      ),
-    ),
+      );
+      return outcome;
+    }),
   ];
   return {
     /** Waits for every task of `finishes` published versions to succeed. */

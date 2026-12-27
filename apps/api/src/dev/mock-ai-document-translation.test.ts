@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
 import { mockTranslatedSegments } from "@/api/dev/mock-ai-document-translation";
+import {
+  cellTaggedText,
+  keepsBracketMarks,
+  unwrapCellTranslation,
+} from "@/api/handlers/workspaces/cells/translate-marks";
 import { translationLanguageInstruction } from "@/api/lib/bilingual/ai";
 
 test("every asked segment keeps its id and its markers", () => {
@@ -19,4 +24,21 @@ body:p2: [[stella-translation:b]]The rent: [[/stella-translation:b]][[stella-tra
     },
   ]);
   expect(mockTranslatedSegments("Summarise this contract.")).toBeNull();
+});
+
+const language = translationLanguageInstruction({
+  type: "automatic-source",
+  targetLang: "DE",
+});
+
+test("a table answer comes back translated with its own bracket marks only", () => {
+  const answer = "Thirty days [page 2]";
+  const [cell] =
+    mockTranslatedSegments(
+      `${language}\n\nSegments to translate:\nfield: ${cellTaggedText(answer)}`,
+    ) ?? [];
+  const text = unwrapCellTranslation(cell?.text ?? "");
+
+  expect(text).toBe(`DE: ${answer}`);
+  expect(keepsBracketMarks(answer, text ?? "")).toBe(true);
 });

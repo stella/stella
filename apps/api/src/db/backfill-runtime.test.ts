@@ -27,6 +27,7 @@ import {
   BACKFILL_TABLE_CONTENTION,
   type BackfillTableContention,
   createBackfillRuntime,
+  createDatabaseLoadVerdictReader,
   createScriptBackfillRuntime,
   decodeCheckpoint,
   onSuppliedSlot,
@@ -802,6 +803,42 @@ test.each([
         ioBalance: ioBalanceSignal(defaultConfig.hardFloor - 1),
       }),
     ).toEqual({ worked: false, held: true });
+  },
+);
+
+test.each([
+  { balance: ioBalanceSignal(100), busyWindows: [], kind: "normal" },
+  {
+    balance: ioBalanceSignal(defaultConfig.hardFloor - 1),
+    busyWindows: [],
+    kind: "stop",
+  },
+  {
+    balance: { ...ioBalanceSignal(100), kind: "unknown", value: null },
+    busyWindows: [],
+    kind: "unknown",
+  },
+  {
+    balance: ioBalanceSignal(100),
+    busyWindows: [{ start: "00:00", end: "23:59", timeZone: "UTC" }],
+    kind: "stop",
+  },
+] as const)(
+  "ordinary saves read $kind from the database's own load and name no table",
+  async ({ balance, busyWindows, kind }) => {
+    const readVerdict = createDatabaseLoadVerdictReader({
+      tableContention: BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES,
+      config: { ...defaultConfig, busyWindows },
+      clock: () => LOAD_OBSERVED_AT,
+      readEbsSignal: async () => await Promise.resolve(balance),
+      warn: () => {},
+    });
+    const verdict = await readVerdict();
+    expect(verdict.kind).toBe(kind);
+    expect(verdict.signals.map(({ indicator }) => indicator)).toEqual([
+      "ebs_balance",
+      "busy_window",
+    ]);
   },
 );
 

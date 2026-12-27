@@ -10,6 +10,7 @@ export const dockedChatMessagePage = {
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable" as const,
+  activeTurnApprovals: null,
   attachedFiles: { fileCount: 0, files: [] },
   forkProvenance: { type: "none" as const },
   messages: [
@@ -28,6 +29,7 @@ export const dockedChatMessagePage = {
   contextMatterIds: [],
   lastActivityAt: fixtureTime,
   threadRevision: null,
+  runTargetSource: "chat" as const,
   threadExists: true,
   usedAnonymization: false,
   webSearchAvailable: false,

@@ -21,10 +21,16 @@ import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { offerSkillsToModel } from "@/api/lib/agent-skills/invocation";
+import { REQUESTED_SKILLS_PRELOAD_MAX } from "@/api/lib/agent-skills/requested-skills";
 import { filterSkillsWithAvailableTools } from "@/api/lib/agent-skills/required-tools";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
 import { createSkillTools } from "@/api/lib/agent-skills/skill-tools";
-import { listAvailableChatSkillMetadata } from "@/api/lib/agent-skills/skills";
+import {
+  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+  type ChatSkillLoadError,
+  listAvailableChatSkillMetadata,
+  loadAvailableChatSkills,
+} from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ChatToolMap,
@@ -40,24 +46,14 @@ export type SkillToolsContext = {
 };
 
 /**
- * Returns the `load-skill` + `read-skill-resource` tool set when `prompt`
- * references at least one skill in the catalog, otherwise `undefined` so the
- * caller keeps its existing no-tools behaviour. The catalog is the one chat
- * serves: the caller's enabled team and private skills and the built-ins,
- * private first on a slug collision. `ctx` is omitted at boundaries that
- * cannot wire the skill identity; in that case skill refs stay inert (no
- * tools).
+ * The skills a one-shot generator may use for `prompt`, and the slugs its
+ * author linked: the caller's enabled team and private skills and the
+ * built-ins, private first on a slug collision.
  */
-export const maybeSkillTools = async (
-  prompt: string,
-  ctx: SkillToolsContext | undefined,
-): Promise<Result<ChatToolMap | undefined, SafeDbError>> => {
-  if (ctx === undefined) {
-    return Result.ok(undefined);
-  }
+const offeredSkills = async (prompt: string, ctx: SkillToolsContext) => {
   const referencedSlugs = new Set(extractSkillRefSlugs(prompt));
   if (referencedSlugs.size === 0) {
-    return Result.ok(undefined);
+    return Result.ok(null);
   }
   // A field generator has no conversation matter: unbound skills only.
   const listed = await listAvailableChatSkillMetadata({
@@ -78,6 +74,33 @@ export const maybeSkillTools = async (
       skills: listed.value,
     }),
   });
+  return Result.ok({ referencedSlugs, skills });
+};
+
+/**
+ * Returns the `load-skill` + `read-skill-resource` tool set when `prompt`
+ * references at least one skill in the catalog, otherwise `undefined` so the
+ * caller keeps its existing no-tools behaviour. The catalog is the one chat
+ * serves: the caller's enabled team and private skills and the built-ins,
+ * private first on a slug collision. `ctx` is omitted at boundaries that
+ * cannot wire the skill identity; in that case skill refs stay inert (no
+ * tools).
+ */
+export const maybeSkillTools = async (
+  prompt: string,
+  ctx: SkillToolsContext | undefined,
+): Promise<Result<ChatToolMap | undefined, SafeDbError>> => {
+  if (ctx === undefined) {
+    return Result.ok(undefined);
+  }
+  const offered = await offeredSkills(prompt, ctx);
+  if (Result.isError(offered)) {
+    return Result.err(offered.error);
+  }
+  if (offered.value === null) {
+    return Result.ok(undefined);
+  }
+  const { referencedSlugs, skills } = offered.value;
   if (!skills.some(({ name }) => referencedSlugs.has(name))) {
     return Result.ok(undefined);
   }
@@ -102,6 +125,88 @@ export const SKILL_REF_GENERATOR_GUIDANCE =
   `[label](${SKILL_REF_HREF_PREFIX}slug), call load-skill with that slug first, ` +
   "then apply the skill's methodology to draft this field. Do not narrate " +
   "loading the skill; return only the field value.";
+
+/**
+ * The linked skills' own text, for a model that has no tool to load them: the
+ * same skills, under the same rights, as `maybeSkillTools` offers, bounded as
+ * a message's own linked skills are. What is left out is named, so the model
+ * does not answer as if it had read it. Null where `prompt` links none.
+ */
+const linkedSkillsText = async (
+  prompt: string,
+  ctx: SkillToolsContext | undefined,
+): Promise<Result<string | null, ChatSkillLoadError>> => {
+  if (ctx === undefined) {
+    return Result.ok(null);
+  }
+  const offered = await offeredSkills(prompt, ctx);
+  if (Result.isError(offered)) {
+    return Result.err(offered.error);
+  }
+  if (offered.value === null) {
+    return Result.ok(null);
+  }
+  const { referencedSlugs, skills } = offered.value;
+  const available = skills
+    .map(({ name }) => name)
+    .filter((name) => referencedSlugs.has(name));
+  const loaded = await loadAvailableChatSkills({
+    ...ctx,
+    bindingScope: NO_SKILL_BINDING_SCOPE,
+    skillNames: available.slice(0, REQUESTED_SKILLS_PRELOAD_MAX),
+  });
+  if (Result.isError(loaded)) {
+    return Result.err(loaded.error);
+  }
+  const sections = [
+    `LINKED SKILLS: The instruction contains a link of the form [label](${SKILL_REF_HREF_PREFIX}slug). Apply that skill's method, given below, and do not narrate it.`,
+    ...[...loaded.value].map(([slug, { body, resources }]) => {
+      const cut = body.length > ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS;
+      const limits = cut
+        ? ` (first ${String(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS)} characters; the rest is cut)`
+        : "";
+      const files =
+        resources.length === 0
+          ? ""
+          : `\nIts further files are not included here: ${resources.map(({ path }) => path).join(", ")}. Work from the instructions alone.`;
+      return `SKILL ${slug} instructions${limits}:\n${body.slice(0, ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS)}${files}`;
+    }),
+  ];
+  const missing = [...referencedSlugs].filter(
+    (slug) => !loaded.value.has(slug),
+  );
+  if (missing.length > 0) {
+    sections.push(
+      `These linked skills are not available here: ${missing.join(", ")}. Answer without them.`,
+    );
+  }
+  return Result.ok(sections.join("\n\n"));
+};
+
+type PromptWithLinkedSkillsOptions = {
+  /** The author's instruction, whose links name the skills. */
+  instruction: string;
+  system: string | undefined;
+  prompt: string;
+  skillContext: SkillToolsContext | undefined;
+};
+
+/**
+ * What a member's computer is asked: the cloud model's own prompt, with the
+ * text of the linked skills in place of the tools that load them.
+ */
+export const promptWithLinkedSkills = async ({
+  instruction,
+  prompt,
+  skillContext,
+  system,
+}: PromptWithLinkedSkillsOptions) => {
+  const skills = await linkedSkillsText(instruction, skillContext);
+  return skills.map((text) => ({
+    system,
+    prompt: text === null ? prompt : `${text}\n\n${prompt}`,
+  }));
+};
 
 const CONDITION_SKILL_MAX_STEPS = 4;
 

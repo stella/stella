@@ -332,7 +332,7 @@ test("a later visit whose read fails says so and opens after a retry", async () 
   readFails = true;
   await openInvoice();
   const retry = await screen.findByRole("button", {
-    name: messages.common.tryAgain,
+    name: messages.common.retry,
   });
   expect(includeBoxes()).toEqual([]);
   readFails = false;
@@ -341,6 +341,23 @@ test("a later visit whose read fails says so and opens after a retry", async () 
     fireEvent.click(retry);
   });
   await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+});
+
+test("a first read that fails is said on the page, and Retry leads on", async () => {
+  readFails = true;
+  const { openInvoice } = await openMatter();
+  await openInvoice();
+  const retry = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  expect(
+    screen.getByRole("link", { name: messages.common.back }),
+  ).toBeDefined();
+  readFails = false;
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
 });
 
 test("a later visit offline says so and opens once back online", async () => {

@@ -13,6 +13,7 @@ import {
   REVIEW_FLAGS,
 } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
+import { documentAuthorName } from "@stll/api-contract/document-comment";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -234,7 +235,6 @@ import {
 } from "@/components/review-flags";
 import Tooltip from "@/components/tooltip";
 import { RunSizeConfirmDialog } from "@/components/usage/run-size-confirm-dialog";
-import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
@@ -287,7 +287,7 @@ const PlaybookReview = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const user = useAuthenticatedUser();
-  const author = getWordEditAuthorName(user);
+  const author = documentAuthorName(user);
   const navigate = useNavigate();
 
   const currentView = useCurrentWorkspaceView();
@@ -3989,10 +3989,7 @@ const FindingMoreMenu = ({
           <MoreHorizontalIcon className="size-4" />
         </MenuTrigger>
         <MenuPopup align="end" className="min-w-56">
-          <CapabilityAction
-            action={{ capability: "ai", actionKind: "chat.send" }}
-            surface="menu"
-          >
+          <CapabilityAction action={{ capability: "cloudChat" }} surface="menu">
             {(capabilityProps) => (
               <MenuItem onClick={onAskInChat} {...capabilityProps}>
                 <MessageSquareIcon className="size-3.5" />

@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { deferred } from "@stll/test-kit";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/consent" });
 const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider } =
@@ -129,7 +131,7 @@ test("an organization switch with a failed confirmation read leaves pending and 
       fireEvent.click(option);
     });
     await reached.promise;
-    expect(picker.hasAttribute("disabled")).toBe(true);
+    expect(isDisabledControl(picker)).toBe(true);
     await act(async () => {
       response.resolve(
         Response.json(
@@ -142,7 +144,7 @@ test("an organization switch with a failed confirmation read leaves pending and 
       );
     });
     await ui.findByText(messages.consent.error);
-    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(isDisabledControl(picker)).toBe(false));
     expect(switched).toHaveLength(1);
     expect(notice).toHaveBeenCalledTimes(1);
     expect(appRouter.state.location.pathname).toBe("/consent");

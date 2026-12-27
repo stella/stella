@@ -301,9 +301,9 @@ export const PersonAvatar = ({
   return (
     <span
       aria-hidden
-      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[9px] uppercase"
+      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[9px]"
     >
-      {firstGrapheme(name)}
+      {firstGrapheme(name).toUpperCase()}
     </span>
   );
 };

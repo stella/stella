@@ -488,10 +488,8 @@ export const KanbanColumnActions = ({
           <PopoverPopup anchor={menuTriggerRef} padding="xs" side="right">
             <ColorPickerContent
               columns={9}
-              defaultExpanded={false}
-              labels={colorPickerText.labels}
               onSelect={handleColorSelect}
-              presets={colorPickerText.presets}
+              presets={colorPickerText.optionPresets}
               value={optionColor}
             />
           </PopoverPopup>
@@ -608,9 +606,8 @@ export const KanbanColumnSwatch = ({
 
   return (
     <ColorPicker
-      labels={colorPickerText.labels}
       onSelect={onSelect}
-      presets={colorPickerText.presets}
+      presets={colorPickerText.optionPresets}
       side="bottom"
       trigger={
         <Button

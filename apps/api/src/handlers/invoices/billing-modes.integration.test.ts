@@ -591,6 +591,120 @@ test("finalize rechecks a lowered cap atomically and void releases covered marke
   });
 });
 
+test.each([
+  { creditedBy: "an amount of the fee line", refusal: 409 },
+  { creditedBy: "a line of its own", refusal: 422 },
+] as const)(
+  "a flat fee of 1 000.00 credited 400.00 by $creditedBy keeps the work it covers; only a full credit frees it",
+  async ({ creditedBy, refusal }) => {
+    await setArrangement("flat_fee", 100_000);
+    const covered = await seedEntry();
+    const feeId = invoiceIdFrom(await draft([covered]));
+    const act = async (
+      invoiceId: SafeId<"invoice">,
+      action: "finalize" | "void",
+    ) =>
+      expect(
+        await transitionInvoice.handler(
+          context(transitionInvoice.handler, { action }, { invoiceId }),
+        ),
+      ).toEqual({ id: invoiceId });
+    await act(feeId, "finalize");
+    const feeLine =
+      (await db.query.invoiceLines.findFirst({
+        where: { invoiceId: { eq: feeId } },
+      })) ?? panic("Flat fee line missing");
+    const credit = async (creditLines: Record<string, unknown>[]) => {
+      const result = await createInvoice.handler(
+        context(createInvoice.handler, {
+          documentType: "credit_note",
+          originalInvoiceId: feeId,
+          invoiceNumber: `A10-${createSafeId<"invoice">()}`,
+          invoiceDate: "2026-09-30",
+          currency: "USD",
+          timeEntryIds: [],
+          creditLines,
+        }),
+      );
+      if ("id" in result) {
+        invoiceIds.push(result.id);
+      }
+      return result;
+    };
+    // The fee less every credit note that is not void.
+    const billed = async () =>
+      (await db.select().from(invoices).where(inArray(invoices.id, invoiceIds)))
+        .filter((row) => row.status !== "void")
+        .reduce((sum, row) => sum + Number(row.totalAmount), 0);
+    const stillCovered = async () => {
+      expect(await entryRow(covered)).toMatchObject({
+        status: "billed",
+        invoiceId: feeId,
+        invoiceAttachment: INVOICE_ATTACHMENT.COVERED,
+      });
+      expect(await draft([covered])).toMatchObject({ code: 400 });
+    };
+
+    // Part of the fee.
+    const partId = invoiceIdFrom(
+      await credit(
+        creditedBy === "an amount of the fee line"
+          ? [{ type: "amount", lineId: feeLine.id, netAmountMinor: 40_000 }]
+          : [],
+      ),
+    );
+    if (creditedBy === "a line of its own") {
+      expect(
+        await createLine.handler(
+          context(
+            createLine.handler,
+            {
+              source: {
+                type: "manual",
+                description: "Agreed reduction",
+                quantity: "1",
+                unitPriceMinor: 40_000,
+              },
+              vatRateBps: feeLine.vatRateBps,
+              vatTreatment: feeLine.vatTreatment,
+            },
+            { invoiceId: partId },
+          ),
+        ),
+      ).toHaveProperty("id");
+    }
+    await stillCovered();
+    await act(partId, "finalize");
+    expect(await billed()).toBe(60_000);
+    await stillCovered();
+
+    // All of it on top of that part is refused and frees nothing.
+    expect(await credit([{ type: "full", lineId: feeLine.id }])).toMatchObject({
+      code: refusal,
+    });
+    expect(await billed()).toBe(60_000);
+    await stillCovered();
+
+    // With the part taken back, the whole fee can be credited, which frees the
+    // work once.
+    await act(partId, "void");
+    const fullId = invoiceIdFrom(
+      await credit([{ type: "full", lineId: feeLine.id }]),
+    );
+    await stillCovered();
+    await act(fullId, "finalize");
+    expect(await billed()).toBe(0);
+    expect(await entryRow(covered)).toMatchObject({
+      status: "approved",
+      invoiceId: null,
+      invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
+    });
+    invoiceIdFrom(await draft([covered]));
+    expect(await billed()).toBe(100_000);
+    expect(await draft([covered])).toMatchObject({ code: 400 });
+  },
+);
+
 test("capped invoices refuse foreign-currency time even when its charge is zero", async () => {
   await setArrangement("hourly", 1000);
   const entryId = await seedEntry();

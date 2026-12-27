@@ -1,6 +1,8 @@
 import type { InvoiceStatus } from "@stll/api-contract";
 import { parseLocaleMinorUnits } from "@stll/money";
 
+import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
+
 /**
  * An issued invoice takes payments while it is finalized or sent (firms often
  * send invoices outside stella); paid follows from the payments.
@@ -13,6 +15,18 @@ export const isPartiallyPaid = (invoice: {
   status: InvoiceStatus;
   paidAmount: number;
 }) => invoiceTakesPayments(invoice.status) && invoice.paidAmount > 0;
+
+/** Payments are recorded on a finalized or sent invoice that still owes. */
+export const canRecordInvoicePayment = (invoice: {
+  status: InvoiceStatus;
+  outstandingAmount: number;
+  refundLimit: number | null;
+  documentType: InvoiceDocumentType;
+}) =>
+  invoiceTakesPayments(invoice.status) &&
+  (invoice.documentType === "credit_note"
+    ? (invoice.refundLimit ?? 0) > 0
+    : invoice.outstandingAmount > 0);
 
 type PaymentAmountCheck =
   | { type: "ok"; amount: number }

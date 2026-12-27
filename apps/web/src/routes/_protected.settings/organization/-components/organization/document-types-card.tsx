@@ -34,12 +34,12 @@ import type { EntityAction } from "@stll/ui/entity-actions";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  FileTextIcon,
   GripVerticalIcon,
   PlusIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
 import {
@@ -56,16 +56,15 @@ import {
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   DocumentTypeRowFace,
-  DocumentTypeRows,
   DocumentTypesCardPending,
   DocumentTypesCardShell,
 } from "./document-types-card.pending";
@@ -235,12 +234,39 @@ export const DocumentTypesCard = () => {
     return <QueryViewFeedback view={settingsView} />;
   }
 
+  const adding = newLabel.trim().length > 0 || createMutation.isPending;
+
   return (
-    <DocumentTypesCardShell>
+    <>
       <QueryViewFeedback view={settingsView} />
-      {items.length > 0 ? (
-        <DocumentTypeRows>
-          {items.map((item, index) => (
+      <DocumentTypesCardShell
+        addForm={
+          <BlockingForm density="compact" layout="inline" onSubmit={submitNew}>
+            <Input
+              aria-label={t(
+                "settings.organization.documentTypes.addPlaceholder",
+              )}
+              onChange={(event) => setNewLabel(event.target.value)}
+              placeholder={t(
+                "settings.organization.documentTypes.addPlaceholder",
+              )}
+              value={newLabel}
+            />
+            {adding && (
+              <Button
+                disabled={createMutation.isPending}
+                disabledReason={t("common.creating")}
+                type="submit"
+              >
+                <PlusIcon />
+                {t("common.add")}
+              </Button>
+            )}
+          </BlockingForm>
+        }
+      >
+        {items.length > 0 ? (
+          items.map((item, index) => (
             <DocumentTypeRow
               canMoveDown={index < items.length - 1}
               canMoveUp={index > 0}
@@ -251,43 +277,11 @@ export const DocumentTypesCard = () => {
               onRequestDelete={() => setDeleteTarget(item)}
               type={item}
             />
-          ))}
-        </DocumentTypeRows>
-      ) : (
-        <div className="bg-muted/30 flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
-          <FileTextIcon
-            aria-hidden="true"
-            className="text-muted-foreground size-8"
-          />
-          <p className="text-foreground text-sm font-medium">
-            {t("settings.organization.documentTypes.empty")}
-          </p>
-          <p className="text-muted-foreground max-w-md text-xs">
-            {t("settings.organization.documentTypes.description")}
-          </p>
-        </div>
-      )}
-
-      <BlockingForm density="compact" layout="inline" onSubmit={submitNew}>
-        <Input
-          aria-label={t("settings.organization.documentTypes.addPlaceholder")}
-          onChange={(event) => setNewLabel(event.target.value)}
-          placeholder={t("settings.organization.documentTypes.addPlaceholder")}
-          value={newLabel}
-        />
-        <Button
-          disabled={newLabel.trim().length === 0 || createMutation.isPending}
-          disabledReason={
-            createMutation.isPending
-              ? t("common.creating")
-              : t("common.enterName")
-          }
-          type="submit"
-        >
-          <PlusIcon />
-          {t("common.add")}
-        </Button>
-      </BlockingForm>
+          ))
+        ) : (
+          <SettingsRow title={t("settings.organization.documentTypes.empty")} />
+        )}
+      </DocumentTypesCardShell>
 
       <AlertDialog
         onOpenChange={(open) => {
@@ -334,7 +328,7 @@ export const DocumentTypesCard = () => {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </DocumentTypesCardShell>
+    </>
   );
 };
 

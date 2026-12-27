@@ -183,6 +183,8 @@ test.each([
 
     await view.findByText(notice);
     expect(downloads.clicks).toEqual([]);
-    expect(choice.getAttribute("aria-disabled")).not.toBe("true");
+    await waitFor(() =>
+      expect(choice.getAttribute("aria-disabled")).not.toBe("true"),
+    );
   },
 );

@@ -203,6 +203,9 @@ export const ENUM_COLUMN_ROLES = {
     outcome: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
+  case_law_reread_items: {
+    prior_clear_reason: ATTRIBUTE,
+  },
   case_law_research_answers: {
     failure_reason: ATTRIBUTE,
   },
@@ -252,6 +255,10 @@ export const ENUM_COLUMN_ROLES = {
   chat_queue_holds: {
     reason: ATTRIBUTE,
   },
+  // The level a message was accepted at; an edit may lower it.
+  chat_queued_messages: {
+    accepted_approvals: ATTRIBUTE,
+  },
   chat_secrets: {
     decision: ATTRIBUTE,
   },
@@ -276,6 +283,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_code: ATTRIBUTE,
     interaction_type: ATTRIBUTE,
     interruption_reason: ATTRIBUTE,
+    placed_approvals: ATTRIBUTE,
   },
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a
@@ -404,6 +412,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   desktop_runner_events: {
     type: ATTRIBUTE,
+  },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
   },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
@@ -619,6 +630,15 @@ export const ENUM_COLUMN_ROLES = {
   legal_list_generation_sources: {
     entity_feature_gate: ATTRIBUTE,
   },
+  comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  document_comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   legal_list_item_comments: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -726,6 +746,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },
@@ -775,6 +796,9 @@ export const ENUM_COLUMN_ROLES = {
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  owed_work: {
+    kind: ATTRIBUTE,
   },
   pdf_hidden_text_checks: {
     entity_feature_gate: ATTRIBUTE,
@@ -868,6 +892,11 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     reason: ATTRIBUTE,
     resolution: ATTRIBUTE,
+  },
+  sharepoint_write_runs: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

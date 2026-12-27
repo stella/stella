@@ -8,6 +8,7 @@ import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-avail
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -445,9 +446,9 @@ test("streaming prevents opening an edit from the selection toolbar", async () =
     ).getAttribute("aria-disabled"),
   ).toBe("true");
   expect(
-    view
-      .getByRole("button", { name: messages.chat.selection.askInNewChat })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.chat.selection.askInNewChat }),
+    ),
   ).toBe(false);
   fireEvent.click(action);
   fireEvent.click(
@@ -480,9 +481,9 @@ test("an unresolved user-input turn disables editing while new-chat selection re
     ).getAttribute("aria-disabled"),
   ).toBe("true");
   expect(
-    view
-      .getByRole("button", { name: messages.chat.selection.askInNewChat })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.chat.selection.askInNewChat }),
+    ),
   ).toBe(false);
   fireEvent.click(edit);
   fireEvent.click(
@@ -506,9 +507,7 @@ test("formatting remains available to members without AI and opens a link instru
     }),
   );
   expect(
-    (await view.findByRole("button", { name: "Bold" })).hasAttribute(
-      "disabled",
-    ),
+    isDisabledControl(await view.findByRole("button", { name: "Bold" })),
   ).toBe(false);
   fireEvent.click(view.getByRole("button", { name: "Link address" }));
   expect(await view.findByRole("textbox")).toBeTruthy();
@@ -546,9 +545,9 @@ test("formats the selection cannot take are disabled with the reason", async () 
   }
   expect(view.queryByRole("alert")).toBeNull();
   expect(
-    view
-      .getByRole("button", { name: messages.chat.answerEdit.linkAddress })
-      .hasAttribute("aria-disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.chat.answerEdit.linkAddress }),
+    ),
   ).toBe(false);
 });
 

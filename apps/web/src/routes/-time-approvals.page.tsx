@@ -7,13 +7,12 @@ import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
-import {
-  plainDateEpoch,
-  SHORT_DATE,
-} from "@/components/billing/format-plain-date";
+import { useListDate } from "@/components/billing/use-list-date";
 import { WeekNavigator } from "@/components/billing/week-navigator";
 import { todayIn, weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ApproveChoice } from "@/features/time-review/approve-choice";
+import { ChoiceLeft } from "@/features/time-review/choice-left";
 import { ReturnSelected } from "@/features/time-review/return-selected";
 import {
   groupForReview,
@@ -22,10 +21,9 @@ import {
 } from "@/features/time-review/time-approvals.logic";
 import { TimeReviewRow } from "@/features/time-review/time-review-row";
 import {
-  type TimeReview,
+  type TimeReviews,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
-import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -66,6 +64,7 @@ type TimeApprovalsPageProps = {
 
 const reviewRowOf = (item: TimeApprovalItem): ReviewRowWithPerson => ({
   id: item.id,
+  updatedAt: item.updatedAt,
   workspaceId: item.workspaceId,
   timekeeperId: item.userId,
   timekeeperName: item.timekeeperName,
@@ -111,17 +110,18 @@ const FilterChips = ({
 
 const PersonSection = ({
   person,
-  review,
+  reviews,
+  weekStart,
 }: {
   person: PersonReview;
-  review: TimeReview;
+  reviews: TimeReviews;
+  weekStart: string;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const listDate = useListDate();
   const rows = person.days.flatMap((day) => day.rows);
-  // Checked entries narrow the approval; with none checked it covers them all.
-  const selected = review.selectedOf(rows);
-  const target = selected.length > 0 ? selected : rows;
+  const review = reviews.of(`${weekStart}:${person.timekeeperId ?? ""}`, rows);
+  const selected = rows.filter(review.isChecked);
   return (
     <TimeApprovalPerson label={person.timekeeperName ?? undefined}>
       <TimeApprovalPersonHeader
@@ -145,27 +145,16 @@ const PersonSection = ({
         actions={
           <>
             <ReturnSelected review={review} selected={selected} />
-            <Button
-              loading={target.some(({ id }) => review.isPending(id))}
-              onClick={() => review.approve(target)}
-              size="sm"
-            >
-              {selected.length > 0
-                ? t("billing.approval.approveSelected", {
-                    count: selected.length,
-                  })
-                : t("billing.approval.approveAll", { count: rows.length })}
-            </Button>
+            <ApproveChoice review={review} rows={rows} />
           </>
         }
       />
+      <ChoiceLeft review={review} rows={rows} />
       {person.days.map((day) => (
-        <TimeApprovalDay
-          date={format.dateTime(plainDateEpoch(day.date), SHORT_DATE)}
-          key={day.date}
-        >
+        <TimeApprovalDay date={listDate(day.date)} key={day.date}>
           {day.rows.map((row) => (
             <TimeReviewRow
+              frame="card"
               key={row.id}
               review={review}
               row={row}
@@ -213,7 +202,7 @@ export const TimeApprovalsPage = ({
     ...timeApprovalsQuery(organizationId, userId, week, filter),
     placeholderData: keepPreviousData,
   });
-  const review = useTimeReview();
+  const reviews = useTimeReview();
   const view = queryView(queue);
   const failed =
     !queue.isFetchNextPageError && queryViewError(view) !== undefined;
@@ -285,7 +274,8 @@ export const TimeApprovalsPage = ({
         <PersonSection
           key={person.timekeeperId ?? ""}
           person={person}
-          review={review}
+          reviews={reviews}
+          weekStart={week.start}
         />
       ))}
       {!waiting && queue.hasNextPage && (

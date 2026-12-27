@@ -1782,6 +1782,12 @@ export const OUTPUT_RULES = {
           "packages/heic-decoder/*",
           "packages/pst-reader/*",
           "packages/recording-wasm/*",
+          "packages/pdf-engine/*",
+          "scripts/ci/prepare-wasm-rust.sh",
+          "scripts/ci/wasm-locks.ts",
+          "scripts/ci/wasm-rust.sh",
+          ".cargo/config.toml",
+          "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",
           "apps/desktop/src-tauri/crates/recording/*",
           ".github/actions/cargo-deny/*",
           "bun.lock",
@@ -1866,6 +1872,10 @@ export const OUTPUT_RULES = {
       bool(
         p([
           "packages/scripts/*",
+          // The agent's process tree on Windows, which only runs there.
+          "packages/agent-engine/src/harness/process-tree.ts",
+          "packages/agent-engine/src/harness/windows-process-job*.ts",
+          "scripts/ci/test-windows-scripts.ps1",
           "scripts/ci-install*.ts",
           "package.json",
           "bun.lock",

@@ -21,6 +21,7 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
+import { endRunsWithoutMattersSoon } from "@/api/lib/desktop-runner/access-ended";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -363,12 +364,18 @@ export const executeAuthorizedWorkspaceDeletion = async (
 
 /**
  * The request entry point: binds the owner connection and the post-commit
- * search flush once, so the command above keeps both as required inputs.
+ * search flush once, so the command above keeps both as required inputs, and
+ * ends the runs on members' computers that hold the deleted matter.
  */
 export const executeAuthorizedWorkspaceDeletionWithRoot = async (
   options: ExecuteAuthorizedWorkspaceDeletionOptions,
-) =>
-  await executeAuthorizedWorkspaceDeletion(options, {
+) => {
+  const outcome = await executeAuthorizedWorkspaceDeletion(options, {
     database: rootDb,
     flushWorkspaceSearchRepairs,
   });
+  if (outcome.isOk() && outcome.value.status === "deleted") {
+    endRunsWithoutMattersSoon({ organizationId: options.organizationId });
+  }
+  return outcome;
+};

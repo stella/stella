@@ -262,6 +262,54 @@ const isInvoicePaymentRecordedInsertFence = (
     .replaceAll("invoice_payments.", "") ===
     `origin='${schema.INVOICE_PAYMENT_ORIGIN.RECORDED}'ANDrecorded_byISNOTNULL`;
 
+const AUTHOR_IS_CALLER =
+  "author_id=selectcurrent_setting'app.user_id',trueascurrent_setting";
+
+/** Each comment table's exact rule that only the comment's author writes. */
+const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
+  ["comments", AUTHOR_IS_CALLER],
+  [
+    "comment_mentions",
+    `existsselect1fromcommentscwherec.id=comment_mentions.comment_idandc.${AUTHOR_IS_CALLER}`,
+  ],
+]);
+
+/** Author fences only narrow the matter policies, on every write command. */
+const isCommentAuthorFence = (policy: RestrictivePolicy): boolean => {
+  const fence = COMMENT_AUTHOR_FENCES.get(policy.table_name);
+  if (fence === undefined) {
+    return false;
+  }
+  const fences = (expression: string | null) =>
+    expression
+      ?.replaceAll(/::text\b/gu, "")
+      .replaceAll(/["()\s]/gu, "")
+      .replaceAll("public.", "")
+      .toLowerCase() === fence;
+  switch (policy.policy_name) {
+    case `${policy.table_name}_author_insert`:
+      return (
+        policy.command === "a" &&
+        policy.using_expr === null &&
+        fences(policy.check_expr)
+      );
+    case `${policy.table_name}_author_update`:
+      return (
+        policy.command === "w" &&
+        fences(policy.using_expr) &&
+        fences(policy.check_expr)
+      );
+    case `${policy.table_name}_author_delete`:
+      return (
+        policy.command === "d" &&
+        policy.check_expr === null &&
+        fences(policy.using_expr)
+      );
+    default:
+      return false;
+  }
+};
+
 /** Other restrictive policies deny rows unless their canonical fence is exact. */
 const restrictivePolicyViolation = (
   policy: RestrictivePolicy,
@@ -270,7 +318,8 @@ const restrictivePolicyViolation = (
   const expr = policy.command === "a" ? policy.check_expr : policy.using_expr;
   if (
     isCompleteInvoiceFence(policy) ||
-    isInvoicePaymentRecordedInsertFence(policy)
+    isInvoicePaymentRecordedInsertFence(policy) ||
+    isCommentAuthorFence(policy)
   ) {
     return undefined;
   }
@@ -312,6 +361,18 @@ const isWorkspacePolicyExpression = (expr: string) =>
   expr.includes(SETTING_WORKSPACE_IDS) &&
   expr.includes(WORKSPACE_ACCESS_VIEW_NAME) &&
   !expr.includes("stella_workspace_is_authorized");
+
+const MATTER_OR_THREAD_TABLES = ["comments", "comment_mentions"];
+
+/** A row in a chat: read as its thread is, or (mentions) as its comment is. */
+const isThreadRowPolicyExpression = (table: string, expr: string) =>
+  expr.includes("workspace_id IS NULL") &&
+  (table === "comment_mentions"
+    ? expr.includes("c.id = comment_mentions.comment_id") &&
+      expr.includes("c.workspace_id IS NULL")
+    : expr.includes("ct.id = comments.thread_id") &&
+      expr.includes("chat_thread_shares") &&
+      expr.includes(SETTING_ORGANIZATION_ID));
 
 /** A row without a matter: the organization's, or (lines) its table's. */
 const isUnownedRowPolicyExpression = (table: string, expr: string) =>
@@ -358,6 +419,55 @@ describe("policy coverage", () => {
     ]) {
       expect(
         restrictivePolicyViolation({ ...policy, ...mutation }),
+      ).toBeDefined();
+    }
+  });
+
+  test("a comment author fence is exact on every write command", () => {
+    const author =
+      "(author_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))";
+    const remove = {
+      table_name: "comments",
+      policy_name: "comments_author_delete",
+      command: "d",
+      using_expr: author,
+      check_expr: null,
+    };
+    const update = {
+      ...remove,
+      policy_name: "comments_author_update",
+      command: "w",
+      check_expr: author,
+    };
+    expect(restrictivePolicyViolation(remove)).toBeUndefined();
+    expect(restrictivePolicyViolation(update)).toBeUndefined();
+    for (const using_expr of [
+      `(${author} OR true)`,
+      `(${author} OR (author_id IS NULL))`,
+      author.replace("app.user_id", "app.organization_id"),
+      author.replace("author_id", "workspace_id"),
+      "true",
+      null,
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...remove, using_expr }),
+      ).toBeDefined();
+    }
+    for (const mutation of [
+      { table_name: "comment_mentions" },
+      { table_name: "entities" },
+      { policy_name: "comments_author_insert" },
+      { command: "w" },
+      { command: "*" },
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...remove, ...mutation }),
+      ).toBeDefined();
+    }
+    // Whoever may take a row must also be who it is left to.
+    for (const check_expr of ["true", null]) {
+      expect(
+        restrictivePolicyViolation({ ...update, check_expr }),
       ).toBeDefined();
     }
   });
@@ -697,6 +807,8 @@ describe("policy coverage", () => {
     // card's lines pass with their table. The dedicated assertion below
     // checks both halves.
     ...MATTER_OR_ORGANIZATION_TABLES,
+    // Rows of a matter, or of a chat thread; asserted on their own below.
+    ...MATTER_OR_THREAD_TABLES,
   ]);
   const APPEND_ONLY = new Set([
     "audit_logs",
@@ -708,12 +820,16 @@ describe("policy coverage", () => {
     "entity_deletion_cleanup_requests",
     // A member appends their own library uses; only the counts are readable.
     "library_usage_events",
+    // A request records the work its write owes; the owner does it.
+    "owed_work",
     "template_deletion_cleanup_requests",
   ]);
   // History tables whose writes belong to a privileged operation.
   const SELECT_ONLY = new Set([
     "agent_skill_revisions",
     "agent_skill_grants",
+    // The worker counts the calls; the settings only read the day.
+    "agent_skill_law_call_days",
     "folio_collab_room_records",
   ]);
   const GLOBAL_CASE_LAW_TABLES = [
@@ -997,6 +1113,32 @@ describe("policy coverage", () => {
               !isUnownedRowPolicyExpression(table, expr),
           ),
         ).toEqual([]);
+      }
+    }
+  });
+
+  test("comment tables admit a row without a matter only through its chat", async () => {
+    const policies = await fetchStellaPolicies(testDb);
+    for (const table of MATTER_OR_THREAD_TABLES) {
+      const own = policies.filter((p) => p.table_name === table);
+      for (const pol of own.filter((p) => !p.permissive)) {
+        expect(restrictivePolicyViolation(pol)).toBeUndefined();
+      }
+      for (const command of ["r", "a", "w", "d"]) {
+        const expressions = own
+          .filter((p) => p.permissive && p.command === command)
+          .map((p) => (command === "a" ? p.check_expr : p.using_expr) ?? "");
+        const [inChat, others] = [
+          expressions.filter((expr) =>
+            isThreadRowPolicyExpression(table, expr),
+          ),
+          expressions.filter(
+            (expr) => !isThreadRowPolicyExpression(table, expr),
+          ),
+        ];
+        expect(inChat).toHaveLength(1);
+        expect(others.length).toBeGreaterThan(0);
+        expect(others.every(isWorkspacePolicyExpression)).toBe(true);
       }
     }
   });
@@ -1357,8 +1499,11 @@ describe("policy coverage", () => {
   // session for somebody who belongs to both.
   test("notifications pin both the recipient and the organization", async () => {
     const policies = await fetchStellaPolicies(testDb);
+    // The feature fence only narrows these, and pins no person or firm itself.
     const tablePolicies = policies.filter(
-      (p) => p.table_name === "notifications",
+      (p) =>
+        p.table_name === "notifications" &&
+        p.policy_name !== ENTITY_FEATURE_POLICY_NAME,
     );
     expect(new Set(tablePolicies.map((p) => p.command))).toEqual(
       new Set(["r", "a", "w", "d"]),

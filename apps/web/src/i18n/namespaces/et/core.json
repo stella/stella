@@ -53,6 +53,7 @@
       "passportNumber": "Passi number",
       "person": "Isik",
       "phoneNumber": "Telefoninumber",
+      "referenceNumber": "Viitenumber",
       "registrationNumber": "Registrikood",
       "socialSecurityNumber": "Sotsiaalkindlustuse number",
       "taxIdentificationNumber": "Maksukohustuslase number"
@@ -77,6 +78,7 @@
     "category": "Kategooria",
     "categoryName": "Kategooria nimi",
     "changeColor": "Muuda värvi",
+    "changedTo": "muudetud väärtuseks",
     "chooseAction": "Valige kinnitatav toiming.",
     "chooseFile": "Vali fail",
     "citations": "Viited",
@@ -89,30 +91,20 @@
     "closeNotification": "Sulge teavitus",
     "closeTabNote": "Võite selle vahekaardi sulgeda.",
     "colorPicker": {
-      "area": "Küllastus ja heledus",
-      "areaValue": "Küllastus {saturation}%, heledus {brightness}%",
       "colors": {
         "amber": "Merevaigukollane",
-        "black": "Must",
         "blue": "Sinine",
-        "cyan": "Tsüaan",
-        "emerald": "Smaragdroheline",
         "fuchsia": "Fuksia",
         "gray": "Hall",
         "green": "Roheline",
         "indigo": "Indigo",
-        "lime": "Laimiroheline",
         "orange": "Oranž",
         "purple": "Lilla",
         "red": "Punane",
-        "sky": "Taevasinine",
         "teal": "Sinakasroheline",
         "violet": "Violetne",
-        "white": "Valge",
         "yellow": "Kollane"
       },
-      "customHex": "Kohandatud värv hex-koodina",
-      "hue": "Värvitoon",
       "noColor": "Värv puudub"
     },
     "columns": "Veerud",
@@ -124,8 +116,6 @@
     "connect": "Ühenda",
     "connected": "Ühendatud",
     "connecting": "Ühendamine…",
-    "connectionLost": "Ühendus katkes",
-    "connectionLostDescription": "Kaotasime ühenduse serveriga. Proovime automaatselt uuesti.",
     "contactUs": "Võtke meiega ühendust",
     "convertTo": "Teisenda",
     "copied": "Kopeeritud",
@@ -189,6 +179,7 @@
     "done": "Valmis",
     "doubleClickToRename": "Topeltklõpsa ümbernimetamiseks",
     "download": "Laadi alla",
+    "downloadCopy": "Laadi koopia alla",
     "downloadOriginal": "Laadi originaal alla",
     "downloading": "Allalaadimine…",
     "dragAndDrop": {
@@ -251,6 +242,15 @@
           "draft": "Apellatsiooni koostamine",
           "number": "Arve {number}",
           "review": "Lepingu ülevaatus"
+        },
+        "mail": {
+          "client": {
+            "text": "Siin on allkirjastatud leping."
+          },
+          "court": {
+            "name": "Ringkonnakohus",
+            "text": "Istung viiakse üle 14. märtsile kell 9.00."
+          }
         },
         "matters": {
           "deadline": "Apellatsiooni esitamine",
@@ -381,8 +381,11 @@
     "legislation": "Õigusaktid",
     "letterhead": {
       "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
+      "name": "Kirjaplank",
       "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
+      "removeFailed": "Kirjaplanki ei saanud eemaldada",
       "replace": "Asenda DOCX-fail",
+      "saveFailed": "Kirjaplanki ei saanud salvestada",
       "template": "Lisa kirjaplank, kui mallil pole päiseid ega jaluseid",
       "title": "Organisatsiooni kirjaplank",
       "use": "Kasuta organisatsiooni kirjaplanki"
@@ -412,6 +415,7 @@
     "nextMatch": "Järgmine vaste",
     "noAuthor": "Autor puudub",
     "noChangesToSave": "Salvestatavaid muudatusi pole.",
+    "noConnection": "Ühendus rakendusega stella puudub",
     "noDateToClear": "Kustutatavat kuupäeva pole.",
     "noFileChosen": "Faili pole valitud",
     "noFiltersToClear": "Lähtestatavaid filtreid pole.",
@@ -424,6 +428,7 @@
     "none": "Puudub",
     "notConnected": "Pole ühendatud",
     "notNow": "Mitte praegu",
+    "notSaved": "Salvestamata",
     "notStated": "Pole märgitud",
     "note": "Märkus",
     "notes": "Märkused",
@@ -438,6 +443,7 @@
     "organization": "Organisatsioon",
     "organizationName": "Organisatsiooni nimi",
     "organizations": "Organisatsioonid",
+    "otherPeople": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
     "outOfDate": "Aegunud",
     "outlineCollapse": "Ahenda {entry}",
     "outlineExpand": "Laienda {entry}",
@@ -459,6 +465,7 @@
     "reason": "Põhjus",
     "recommended": "Soovitatud",
     "reconnect": "Ühenda uuesti",
+    "reconnectFailed": "Mitu taasühendamise katset ebaõnnestus.",
     "reconnecting": "Taasühendamine…",
     "reference": "Viide",
     "refresh": "Värskenda",
@@ -493,6 +500,11 @@
     "scrollToBottom": "Keri alla",
     "scrollToTop": "Keri üles",
     "search": "Otsi…",
+    "searchFinds": {
+      "countries": "Muud riigid leiad otsinguga.",
+      "languages": "Muud keeled leiad otsinguga.",
+      "timeZones": "Muud ajavööndid leiad otsinguga."
+    },
     "searchIn": "Otsi",
     "searchMembers": "Otsi liikmeid…",
     "selectAMatter": "Vali toimik",
@@ -507,6 +519,7 @@
     "selectTimeEntry": "Valige ajakanne.",
     "selected": "Valitud",
     "selectedCount": "{count, plural, one {# valitud} other {# valitud}}",
+    "sendAgain": "Saada uuesti",
     "sending": "Saatmine…",
     "settings": "Seaded",
     "showAll": "Näita kõiki",
@@ -614,7 +627,7 @@
       "accountDeletionOtpExpired": "Kinnituskood on aegunud. Taotlege uus kood.",
       "accountDeletionOtpInvalid": "Kinnituskood ei kehti.",
       "accountDeletionSoleOwner": "Enne konto kustutamist andke ainuomandis organisatsioonide omandiõigus üle või kustutage need.",
-      "accountDeletionTaskReassignmentInvalid": "Kontrollige iga aktiivse ülesande ümbermääramist. Iga uus vastutaja peab olema toimiku teine liige, kes pole veel ülesandele määratud.",
+      "accountDeletionTaskReassignmentInvalid": "Kontrollige iga aktiivse ülesande ümbermääramist. Iga uus vastutaja peab olema teine isik, kes saab ülesande toimikut avada ja pole veel ülesandele määratud.",
       "accountDeletionTaskReassignmentLimitExceeded": "Ümber tuleb määrata liiga palju aktiivseid ülesandeid. Enne konto kustutamist lõpetage või määrake ümber mõned ülesanded.",
       "agentRunAnonymizedRefusal": "Agent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "aiConfigDecisionInvalid": "Otsustusmudeli seadistus ei kehti. Kontrollige teenusepakkujat ja mudelit.",
@@ -633,6 +646,8 @@
       "anonymizationTermConflict": "Üks termin kattub keelduloendi teise kirjega, mis on lihtsalt teisiti kirjutatud. Jätke see välja või eemaldage enne teine kirje.",
       "anonymizationTermLimitReached": "Keelduloend on jõudnud terminite piirini. Eemaldage terminid, mida te enam ei vaja, või lisage neid vähem.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
+      "chatCommentMentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
+      "chatMessageNotFound": "Seda sõnumit vestluses enam pole.",
       "chatQueueSenderFull": "Selles vestluses ootab juba nii palju teie sõnumeid, kui ühel inimesel olla saab. Oodake, kuni mõni on saadetud.",
       "chatShareAlreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "chatShareCoworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",
@@ -657,6 +672,8 @@
       "clauseDirectivesInvalid": "Seotud klausel sisaldab vigaseid direktiive. Enne malli täitmist parandage klausel.",
       "clauseDirectivesInvalidDetails": "Klausel {clauseName} väljas {slotName} sisaldab vigaseid direktiive. Avage klausliredaktor, parandage nimetatud lõigud ja täitke mall uuesti.",
       "clauseDirectivesOverrideInvalidDetails": "Klausli {clauseName} asendustekst väljas {slotName} sisaldab vigaseid direktiive. Parandage selle täitmise asendustekst ja proovige uuesti.",
+      "commentMentionDocumentClosed": "Dokument ei ole enam muutmiseks avatud, seega mainitud inimesi ei teavitatud. Avage see uuesti ja mainige neid uues kommentaaris.",
+      "commentMentionNoAccess": "Üks mainitud inimestest ei saa seda toimikut avada. Eemaldage tema nimi või andke talle juurdepääs ja proovige uuesti.",
       "correspondenceSourceChanged": "See kirjavahetus on vahepeal muutunud. Laadige leht uuesti ja proovige uuesti.",
       "deeplKeyRejected": "Salvestatud DeepL-i võti lükati tagasi. Asendage see organisatsiooni seadetes.",
       "deeplQuotaExceeded": "Selle organisatsiooni DeepL-i tähemärgikvoot on ammendatud.",
@@ -681,7 +698,7 @@
       "invoiceBuyerNameMissing": "Kliendi nimi puudub.",
       "invoiceBuyerVatIdMissing": "Pöördmaksustatud arve vajab kliendi käibemaksukohustuslase numbrit.",
       "invoiceExemptionReasonMissing": "Iga maksuvaba rida vajab maksuvabastuse õiguslikku alust.",
-      "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
+      "invoiceNumberSeriesMissing": "Seadistage arvelduse seadetes arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
       "invoiceOriginalMissing": "Kreeditarve peab viitama väljastatud arvele, mida see parandab.",
       "invoiceSellerAddressMissing": "Müüja profiil vajab täielikku aadressi: tänav, linn ja riik.",
       "invoiceSellerLogoUnreadable": "Müüja profiili logo ei saa lugeda. Laadige see uuesti üles või eemaldage see müüja profiilis.",
@@ -802,6 +819,7 @@
     "failedToSaveTemplate": "Malli salvestamine ebaõnnestus",
     "failedToStartWorkflow": "Töövoo käivitamine ebaõnnestus",
     "matterNotFound": "Toimikut ei leitud",
+    "printFailed": "Dokumendi printimine ebaõnnestus",
     "uploadFailed": "Üleslaadimine ebaõnnestus"
   },
   "feedback": {
@@ -904,10 +922,12 @@
   "routeError": {
     "backToMatters": "Naase toimikute juurde",
     "copyReference": "Kopeeri vea viide",
-    "descriptionAdministrator": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või võta alloleva viitega ühendust administraatoriga.",
-    "descriptionNone": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde.",
-    "descriptionReport": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või teata sellest alloleva viitega.",
+    "descriptionAdministrator": "Proovige hetke pärast uuesti. Kui see kordub, saatke administraatorile viide jaotisest Üksikasjad.",
+    "descriptionNone": "Proovige hetke pärast uuesti.",
+    "descriptionReport": "Proovige hetke pärast uuesti. Kui see kordub, teatage sellest jaotises Üksikasjad.",
     "errorReferencePending": "Oodake, kuni kuvatakse vea viide.",
+    "notAvailable": "See leht ei ole saadaval",
+    "notAvailableDescription": "See on teisaldatud või kustutatud või ei ole seda teiega jagatud.",
     "reference": "Vea viide",
     "reportProblem": "Teata probleemist",
     "title": "Seda lehte ei saanud avada"
@@ -974,11 +994,24 @@
     "registryCredentialUserAgent": "SEC-i kontaktandmed",
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
+      "actingClause": "Esindusõigus",
+      "courtFile": "Toimiku number",
+      "dissolved": "Lõpetatud",
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
+      "entered": "Registrisse kantud",
+      "established": "Asutatud",
+      "hideAddressParts": "Peida aadressi osad",
       "informationalExtract": "Register avaldab selle väljavõtte üksnes teavitamise eesmärgil; see ei ole ametlik dokument.",
+      "legalForm": "Õiguslik vorm",
       "licenceNumber": "Litsentsi number",
+      "nothingListed": "Kanded puuduvad: {registers}",
+      "openInRegister": "Ava registris",
+      "register": "Register",
+      "shareCapital": "Osakapital",
+      "showAddressParts": "Näita aadressi osi",
+      "statutoryBodies": "Juhtorganid",
       "tradeLicence": "Tegevusluba",
-      "tradeLicencesAbsent": "ARESi andmetes pole ühtegi tegevusluba.",
+      "tradeLicences": "Tegevusload",
       "tradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad."
     },
     "registryKrsHint": "KRS otsib registrinumbri, mitte ettevõtte nime järgi. Sisestage 10-kohaline KRS-number koos algusnullidega (nt 0000006865).",
@@ -1020,6 +1053,8 @@
     }
   },
   "session": {
+    "ended": "Teie seanss on lõppenud",
+    "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
     "noOrganization": {
@@ -1081,7 +1116,6 @@
   },
   "validation": {
     "invalidEmail": "Sisestage kehtiv e-posti aadress.",
-    "organizationNameRequired": "Organisatsiooni nimi on kohustuslik",
-    "slugFormat": "Slug tohib sisaldada ainult väiketähti, numbreid ja sidekriipse"
+    "organizationNameRequired": "Organisatsiooni nimi on kohustuslik"
   }
 }

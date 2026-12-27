@@ -141,8 +141,8 @@ export const MARK_STYLE_VARIANT = {
 
 export const MARK_COLOR_TONE = {
   yellow: "option-yellow",
-  green: "option-green",
+  green: "option-teal",
   sky: "option-sky",
   violet: "option-violet",
-  red: "option-red",
+  red: "option-fuchsia",
 } as const satisfies Record<ReaderAnnotationColor, TextMarkTone>;

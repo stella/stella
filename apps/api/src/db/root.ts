@@ -60,6 +60,10 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
+import {
+  readChatThreadPeopleOnTx,
+  readChatThreadReadersOnTx,
+} from "@/api/lib/db/chat-thread-people";
 import { sweepHandedOverChatTurnsOnTx } from "@/api/lib/db/chat-turn-handover-system";
 import { recordLegalResolveAuditInTransaction } from "@/api/lib/db/legal-resolve-audit";
 import type { LegalResolveAudit } from "@/api/lib/db/legal-resolve-audit";
@@ -151,8 +155,14 @@ import {
   type RecordSecurityEmailDispatchOptions,
 } from "@/api/lib/email/security-email-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  OwedWork,
+  OwedWorkKey,
+  runOwedWork,
+} from "@/api/lib/idempotency/owed-work";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { createSanctionsPublicReadDb } from "@/api/lib/lists/sanctions/read-db";
+import type { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 import type { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { createRootPoolWindow } from "@/api/lib/observability/root-pool-window";
@@ -375,6 +385,25 @@ export const readChatQueueAudience = async (
     rootDb,
     async (tx) => await readChatQueueAudienceOnTx({ ...options, tx }),
   );
+/**
+ * Whom a comment in a thread can name, for someone who reads the thread: a
+ * participant's own connection sees only the share that names them.
+ */
+export const readChatThreadPeople = async (
+  options: Omit<Parameters<typeof readChatThreadPeopleOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadPeopleOnTx({ ...options, tx }),
+  );
+/** Everyone who reads a thread, whatever their role in it. Ids only. */
+export const readChatThreadReaders = async (
+  options: Omit<Parameters<typeof readChatThreadReadersOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadReadersOnTx({ ...options, tx }),
+  );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,
 ) =>
@@ -556,6 +585,36 @@ export const removeOrgMember = async ({
     await removeInTransaction(tx, removal);
   });
 };
+
+type RemoveOrgMcpConnectorOptions = {
+  removal: Parameters<typeof removeMcpConnector>[1];
+  /** The connector's removal, which this module cannot import at runtime. */
+  removeInTransaction: typeof removeMcpConnector;
+};
+
+/** Removes one connector with every member's connection to it, in one transaction. */
+export const removeOrgMcpConnector = async ({
+  removal,
+  removeInTransaction,
+}: RemoveOrgMcpConnectorOptions) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await removeInTransaction(tx, removal),
+  );
+
+type RunOwnerOwedWorkOptions = {
+  work: OwedWork;
+  key: OwedWorkKey;
+  /** The owed work's runner, which this module cannot import at runtime. */
+  runOwedWork: typeof runOwedWork;
+};
+
+/** Attempts one recorded piece of work after its request has ended. */
+export const runOwnerOwedWork = async ({
+  work,
+  key,
+  runOwedWork: attempt,
+}: RunOwnerOwedWorkOptions) => await attempt(rootDb, work, key);
 
 /** The auto-connect issuers: deny-stella control-plane rows, owner only. */
 export const readOrgAutoConnectSettings = async (

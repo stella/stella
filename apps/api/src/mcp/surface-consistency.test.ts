@@ -216,8 +216,13 @@ const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
 
 const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
 
+const capabilityInputs = capabilities.properties;
+
 /** What the surface uses of each table a name may wait in for its first use. */
 const USED_VOCABULARY = {
+  capabilityNonCalendarDateInputs: new Set(
+    nonCalendarDateCapabilityInputs(capabilityInputs, SURFACE_VOCABULARY),
+  ),
   idInputNames: new Set(inputProperties.map(({ name }) => name)),
   outputIdNames: new Set(outputProperties.map(({ name }) => name)),
   toolVerbs: new Set(
@@ -273,7 +278,6 @@ const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
 const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
-const capabilityInputs = capabilities.properties;
 
 // --- output casing -------------------------------------------------------
 
@@ -758,11 +762,13 @@ describe("MCP surface vocabulary", () => {
   ) => ({
     // In the ledger's order: awaitingFirstUse is its first table.
     awaitingFirstUse,
+    capabilityNonCalendarDateInputs: {},
     idInputNames: { matter_id: "a matter" },
     outputIdNames,
     toolVerbs: { read: "returns one record" },
   });
   const usedBefore = {
+    capabilityNonCalendarDateInputs: new Set<string>(),
     idInputNames: new Set(["matter_id"]),
     outputIdNames: new Set<string>(),
     toolVerbs: new Set(["read"]),
@@ -862,6 +868,31 @@ describe("MCP surface vocabulary", () => {
     expect(misnamedIn(parked)).toEqual(["read_review.reviewId"]);
     // Once an input takes it and its row goes, the output is that input's.
     expect(misnamedIn({ ...parked, awaitingFirstUse: {} })).toEqual([]);
+  });
+
+  test("a parked date input excuses none until a capability takes it", () => {
+    const path = "things.update.body.expectedUpdatedAt";
+    const parked = {
+      ...awaitingVocabulary(
+        {},
+        {
+          [`capabilityNonCalendarDateInputs.${path}`]:
+            "the update that lands next",
+        },
+      ),
+      capabilityNonCalendarDateInputs: { [path]: "a last update" },
+    };
+    const table = "capabilityNonCalendarDateInputs";
+    expect(activeVocabularyNames({ vocabulary: parked, table })).toEqual({});
+    expect(
+      settledAwaitingFirstUse({ vocabulary: parked, used: usedBefore }),
+    ).toEqual([]);
+    expect(
+      settledAwaitingFirstUse({
+        vocabulary: parked,
+        used: { ...usedBefore, [table]: new Set([path]) },
+      }),
+    ).toEqual([`${table}.${path} (used)`]);
   });
 
   test("a row goes once a tool uses its name", () => {
@@ -1204,7 +1235,7 @@ describe("MCP surface consistency", () => {
         vocabulary: SURFACE_VOCABULARY,
         used: USED_VOCABULARY,
       }),
-      "An awaitingFirstUse row names a name a tool now uses, or no entry of idInputNames, outputIdNames or toolVerbs. Remove it.",
+      "An awaitingFirstUse row names a name a tool now uses, or no entry of a table a name may wait in. Remove it.",
     ).toEqual([]);
   });
 
@@ -1455,7 +1486,10 @@ describe("MCP surface consistency", () => {
 
   test("a capability date input is an ISO calendar date", () => {
     const listed = meantAndExcused(
-      SURFACE_VOCABULARY.capabilityNonCalendarDateInputs,
+      activeVocabularyNames({
+        vocabulary: SURFACE_VOCABULARY,
+        table: "capabilityNonCalendarDateInputs",
+      }),
       SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate,
     );
     expect(

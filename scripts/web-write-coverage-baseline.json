@@ -211,7 +211,6 @@
   "apps/web/src/routes/_protected.settings/-components/account/two-factor-card.tsx#RegenerateBackupCodesDialog POST /two-factor/generate-backup-codes": 1,
   "apps/web/src/routes/_protected.settings/-components/account/two-factor-card.tsx#RegenerateBackupCodesDialog POST /v1/me/two-factor/send-otp": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/billing-drafts-card.tsx#BillingKnowledgeEditor PATCH /v1/skills/:/resources": 1,
-  "apps/web/src/routes/_protected.settings/organization/-components/organization/slug-card.tsx#OrganizationSlugCard POST /v1/organizations/slug": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/usage-plans-card.tsx#PolicyRow POST /v1/usage/hosted/setup": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document-from-style-set": 1,

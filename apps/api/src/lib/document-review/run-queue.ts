@@ -11,7 +11,7 @@ import { Result } from "better-result";
  * `(runId, positionId)`. A re-delivered job is therefore either a no-op or
  * writes exactly the rows it wrote before.
  */
-import { and, asc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { PermissionInput } from "@stll/permissions";
 
@@ -158,7 +158,17 @@ const failStuckRuns = async ({
         ),
         and(
           eq(documentReviewRuns.status, "queued"),
-          lt(documentReviewRuns.createdAt, queuedCutoff),
+          or(
+            lt(documentReviewRuns.createdAt, queuedCutoff),
+            // No job can act for a member who is gone.
+            and(
+              eq(
+                documentReviewRuns.executor,
+                DOCUMENT_REVIEW_RUN_EXECUTOR.WORKER,
+              ),
+              isNull(documentReviewRuns.requestedBy),
+            ),
+          ),
         ),
       ),
     )

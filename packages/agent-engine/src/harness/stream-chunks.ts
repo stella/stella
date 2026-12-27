@@ -19,6 +19,7 @@ import {
 import {
   type ChatLocalRunNotice,
   DESKTOP_RUNNER_NOTICE_EVENT,
+  type DesktopRunnerNotice,
   withChatLocalRunNotice,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
@@ -239,7 +240,9 @@ const shownAttempt = (count: number | null): number | null =>
     : null;
 
 /** A harness notice as the chat keeps it; a retry starts out under way. */
-const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
+const chatNotice = (
+  notice: Exclude<HarnessNotice, { kind: "silent" }>,
+): ChatLocalRunNotice => {
   switch (notice.kind) {
     case "retrying":
       return {
@@ -381,6 +384,10 @@ class ChunkMapper {
         );
         break;
       case "notice":
+        if (event.notice.kind === "silent") {
+          this.report(event.notice);
+          return;
+        }
         this.notice(chatNotice(event.notice));
         return;
       case "input.settled":
@@ -745,6 +752,10 @@ class ChunkMapper {
       return;
     }
     this.notices = next;
+    this.report(notice);
+  }
+
+  private report(notice: DesktopRunnerNotice) {
     this.ensureSegment();
     this.push({
       type: EventType.CUSTOM,

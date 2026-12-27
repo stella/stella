@@ -166,12 +166,21 @@ type ActiveWorkspaceBufferIntentOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
 } & (
-  { mode: "share" } | { mode: "update"; organizationId: SafeId<"organization"> }
+  | { mode: "share" }
+  | { mode: "key share" | "update"; organizationId: SafeId<"organization"> }
 );
 
 /**
- * Readers reserve intents under SHARE; publication takes UPDATE before child
- * locks so it never upgrades a SHARE fence later in the transaction.
+ * Holds the matter open for writes until the transaction ends. Pick the mode
+ * by what the transaction does next:
+ *
+ * - `share` only reserves an intent and locks nothing after it.
+ * - `key share` locks a room or a document next. A matter leaves `active`
+ *   only under its row's UPDATE lock, so this holds its status. SHARE would
+ *   also wait for a version writer that records the matter's last activity
+ *   while it holds that room.
+ * - `update` publishes: it takes the lock before child locks, so it never
+ *   upgrades one later in the transaction.
  */
 export const lockActiveWorkspaceForBufferIntent = async (
   options: ActiveWorkspaceBufferIntentOptions,

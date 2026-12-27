@@ -136,8 +136,10 @@ import {
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
+import { readDeliveredFiles } from "@/api/handlers/chat/delivered-files";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
+  buildDeliveredFilesSection,
   buildDocumentToRead,
   buildLocalRunActiveDraftPrompt,
   buildLocalRunActiveFilePrompt,
@@ -151,6 +153,7 @@ import {
 import type {
   LocalRunEditorText,
   LocalRunMatterScope,
+  LocalRunStellaTools,
 } from "@/api/handlers/chat/local-run-prompt";
 import type {
   LocalRunMcpTools,
@@ -174,6 +177,10 @@ import {
   scriptReadName,
   scriptReadRefParam,
 } from "@/api/handlers/chat/tools/execute/script-function-name";
+import {
+  SUGGEST_CHANGES_TOOL_NAME,
+  withoutTextRangeOperations,
+} from "@/api/handlers/chat/tools/folio-agent-tools";
 import type {
   RegistryReadToolName,
   RegistryWriteToolName,
@@ -279,6 +286,7 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   promptJson,
+  promptJsonLists,
   quotedPromptName,
   sanitizeForPrompt,
   sanitizePromptJsonText,
@@ -766,6 +774,26 @@ export const CLOUD_PROMPT_TARGET = {
   tools: DEFAULT_CHAT_TOOL_AVAILABILITY,
 } as const satisfies ChatPromptTarget;
 
+/** The chat's delivered files, for the one reader that can save them. */
+const deliveredFilesSection = async (
+  target: ChatPromptTarget,
+  thread: Parameters<typeof readDeliveredFiles>[0],
+): Promise<Result<PromptSection, SafeDbError>> => {
+  if (target.type !== "local_run" || !target.stellaTools.has("save_document")) {
+    return Result.ok(fixedPromptSection("deliveredFiles", ""));
+  }
+  const delivered = await readDeliveredFiles(thread);
+  return delivered.map((listing) =>
+    promptSection("deliveredFiles", (maxChars) =>
+      buildDeliveredFilesSection({
+        ...listing,
+        maxChars,
+        tools: target.stellaTools,
+      }),
+    ),
+  );
+};
+
 const LOCAL_RUN_IDENTITY =
   "You are a coding agent on the member's computer, working inside stella, a legal workspace. Answer directly; skip greetings and persona.";
 
@@ -1224,7 +1252,7 @@ type BuildChatSystemPromptProps = {
   practiceJurisdictions: readonly PracticeJurisdiction[];
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
-  messages: readonly Pick<ChatMessage, "id" | "role">[];
+  messages: readonly Pick<ChatMessage, "id" | "parts" | "role">[];
   /**
    * Skills the latest user message invokes explicitly (skill references, by
    * slug). A `manual` skill joins the turn's catalog only when invoked here
@@ -1648,6 +1676,33 @@ const activeSkillDocumentedReads = (
 ) =>
   activeSkillContext === null ? [] : activeSkillContext.documentedChatReads;
 
+type StoredAnswerSectionsOptions = {
+  messages: Parameters<typeof readChatRevisionContextChanges>[0]["messages"];
+  promptTarget: ChatPromptTarget;
+  thread: Parameters<typeof readDeliveredFiles>[0];
+};
+
+/** What the chat's stored answers left behind: their files and their edits. */
+const storedAnswerSections = async ({
+  messages,
+  promptTarget,
+  thread,
+}: StoredAnswerSectionsOptions): Promise<
+  Result<PromptSection[], SafeDbError>
+> =>
+  await Result.gen(async function* () {
+    const { safeDb, threadId } = thread;
+    const revisionChanges = yield* Result.await(
+      readChatRevisionContextChanges({ messages, threadId, safeDb }),
+    );
+    return Result.ok([
+      yield* Result.await(deliveredFilesSection(promptTarget, thread)),
+      promptSection("acceptedEdits", (maxChars) =>
+        buildChatRevisionNoteSection(revisionChanges, maxChars),
+      ),
+    ]);
+  });
+
 export const buildChatSystemPromptParts = async ({
   browserExtension = DEFAULT_BROWSER_EXTENSION,
   contextMode = CHAT_THREAD_CONTEXT_MODE.private,
@@ -1806,10 +1861,6 @@ export const buildChatSystemPromptParts = async ({
           )
         : "";
 
-    const revisionChanges = yield* Result.await(
-      readChatRevisionContextChanges({ messages, threadId, safeDb }),
-    );
-
     const untrustedParts: ChatUntrustedPromptParts = [
       // The workspace / global prompt builder may itself have
       // produced an untrusted half (matter-name interpolation, user
@@ -1854,9 +1905,13 @@ export const buildChatSystemPromptParts = async ({
       promptSection("memories", (maxChars) =>
         memorySection.length <= maxChars ? memorySection : MEMORIES_LEFT_OUT,
       ),
-      promptSection("acceptedEdits", (maxChars) =>
-        buildChatRevisionNoteSection(revisionChanges, maxChars),
-      ),
+      ...(yield* Result.await(
+        storedAnswerSections({
+          messages,
+          promptTarget,
+          thread: { caseLawDb, safeDb, threadId },
+        }),
+      )),
     ];
 
     return Result.ok({
@@ -2532,21 +2587,17 @@ const fitCitationBlocks = ({
   label,
   maxChars,
   rules,
-}: FitCitationBlocksOptions): string =>
-  fitUnits({
+}: FitCitationBlocksOptions): string => {
+  const listOf = promptJsonLists(blocks);
+  return fitUnits({
     maxChars,
     render: (shown) =>
       shown === 0
         ? ""
-        : [
-            ...rules,
-            `${label}:`,
-            "```json",
-            promptJson(blocks.slice(0, shown)),
-            "```",
-          ].join("\n"),
+        : [...rules, `${label}:`, "```json", listOf(shown), "```"].join("\n"),
     size: blocks.length,
   });
+};
 
 const buildActiveOfficeCitationPrompt = (
   activeFile: ActiveFilePromptContext,
@@ -2698,22 +2749,31 @@ const editableTextNotice = ({
 const editableBlockList = (label: string, { blocks }: EditableText): string =>
   [`${label}:`, "```json", promptJson(blocks), "```"].join("\n");
 
-/** The open document's text for a reader that has no edit operation to pin a
- *  block's hash, style or label to. */
-const localRunOpenText = ({ blockCount, blocks }: EditableText) => ({
-  blocks: blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
+/** The open document's text for a reader of it; what an edit operation pins a
+ *  block by is there only for a run that has one. */
+const localRunOpenText = (
+  { blockCount, blocks }: EditableText,
+  use: "read" | "suggest_changes" = "read",
+) => ({
+  blocks:
+    use === "suggest_changes"
+      ? blocks
+      : blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
   blockCount,
   blockTextMaxChars: ACTIVE_DOCX_EDIT_BLOCK_TEXT_MAX_CHARS,
 });
 
-const localRunEditorText = ({
-  docxEditSnapshot,
-  supportsDocxEdits,
-}: ActiveFilePromptContext): LocalRunEditorText => {
+const localRunEditorText = (
+  { docxEditSnapshot, supportsDocxEdits }: ActiveFilePromptContext,
+  tools: LocalRunStellaTools,
+): LocalRunEditorText => {
   if (docxEditSnapshot !== undefined) {
     return {
       type: "listed",
-      text: localRunOpenText(editableText(docxEditSnapshot)),
+      text: localRunOpenText(
+        editableText(docxEditSnapshot),
+        tools.has(SUGGEST_CHANGES_TOOL_NAME) ? "suggest_changes" : "read",
+      ),
     };
   }
   return { type: supportsDocxEdits === true ? "unseen" : "none" };
@@ -2829,12 +2889,6 @@ type BuildActiveDocxEditPromptProps = {
   toolAvailability: ChatToolAvailability;
 };
 
-/** They take a text range only the open file's `find_text` tool returns. */
-const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
-  "replaceRange",
-  "commentOnRange",
-]);
-
 /** What `suggest_changes` queues, less the operations this turn cannot aim. */
 const describeQueuedDocxOperations = ({
   folioAgentDocTools,
@@ -2844,14 +2898,7 @@ const describeQueuedDocxOperations = ({
       DOCX_SUGGESTION_SURFACE.fileOverlay
     ];
   return describeSuggestChangesCapabilities(
-    folioAgentDocTools
-      ? options
-      : {
-          ...options,
-          operationTypes: options.operationTypes.filter(
-            (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
-          ),
-        },
+    folioAgentDocTools ? options : withoutTextRangeOperations(options),
   );
 };
 
@@ -5099,7 +5146,7 @@ export const buildActiveFileSection = ({
     case "local_run":
       return buildLocalRunActiveFilePrompt({
         citationParts: activeFileCitationParts(activeFile, "reads_files"),
-        editor: localRunEditorText(activeFile),
+        editor: localRunEditorText(activeFile, promptTarget.stellaTools),
         entityId: activeFile.entityId,
         fileName: activeFile.fileName,
         maxChars,

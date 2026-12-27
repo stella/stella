@@ -52,7 +52,6 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "lists.verifications.claim-rechecks.bulk.create",
   "lists.verifications.create",
   "matters.cells.retry",
-  "matters.correspondence.update",
   "matters.workflow.start",
   "number-series.archive",
   "number-series.create",

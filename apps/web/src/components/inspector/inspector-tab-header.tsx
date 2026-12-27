@@ -115,6 +115,9 @@ type InspectorTabHeaderProps = {
    * name needs the whole row to stay readable.
    */
   actions?: readonly HeaderAction[];
+  /** How the saving of what the tab shows stands, before the actions. It
+   *  stays while the name is edited: a failed save must not hide. */
+  status?: ReactNode;
   onClose: () => void;
 };
 
@@ -125,6 +128,7 @@ export const InspectorTabHeader = ({
   rename,
   matter,
   actions = NO_HEADER_ACTIONS,
+  status,
   onClose,
 }: InspectorTabHeaderProps) => {
   const tCommon = useTranslations("common");
@@ -197,22 +201,25 @@ export const InspectorTabHeader = ({
         </>
       }
       trailing={
-        renaming ? null : (
-          <>
-            {visibleActions.map((action) => (
-              <Fragment key={action.id}>{action.render()}</Fragment>
-            ))}
-            <Button
-              aria-label={tCommon("close")}
-              onClick={onClose}
-              size="icon-xs"
-              title={tCommon("close")}
-              variant="ghost"
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </>
-        )
+        <>
+          {status}
+          {renaming ? null : (
+            <>
+              {visibleActions.map((action) => (
+                <Fragment key={action.id}>{action.render()}</Fragment>
+              ))}
+              <Button
+                aria-label={tCommon("close")}
+                onClick={onClose}
+                size="icon-xs"
+                title={tCommon("close")}
+                variant="ghost"
+              >
+                <XIcon className="size-3.5" />
+              </Button>
+            </>
+          )}
+        </>
       }
     />
   );

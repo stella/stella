@@ -55,6 +55,7 @@ export const documentTranslationProviderErrorCode = (
     case "local_runner_relinked":
     case "local_runner_turned_off":
     case "local_runner_unlinked":
+    case "local_runner_access_ended":
     case "local_runner_restoring":
     case "local_runner_folder_unavailable":
     case "local_runner_no_computer":

@@ -213,6 +213,7 @@ describe("organization file usage", () => {
         expect(denied.status).toBe("error");
         if (denied.status === "error") {
           expect(denied.error.reason).toBe("capacity_exceeded");
+          expect(denied.error.status).toBe(413);
         }
         expect(attempted).toContain(key(family, true));
         expect(attempted).not.toContain(key(family, false));

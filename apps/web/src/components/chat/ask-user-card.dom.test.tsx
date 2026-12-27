@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type {
   AskUserInput,
   AskUserOutput,
@@ -141,9 +142,6 @@ const mountCard = (
 
 const button = (name: string) => screen.getByRole("button", { name });
 const submitButton = () => button(messages.chat.askUser.submit);
-const isDisabled = (element: HTMLElement) =>
-  element.hasAttribute("disabled") ||
-  element.getAttribute("aria-disabled") === "true";
 const selectedCount = (count: number) =>
   count === 1 ? "1 selected" : `${String(count)} selected`;
 
@@ -166,22 +164,24 @@ describe("ask-user card multiple choice", () => {
     for (const option of documents.options) {
       expect(button(option).getAttribute("aria-pressed")).toBe("true");
     }
-    expect(isDisabled(button(messages.common.selectAll))).toBe(true);
+    expect(isDisabledControl(button(messages.common.selectAll))).toBe(true);
 
     fireEvent.click(button(messages.common.clearSelection));
     for (const option of documents.options) {
       expect(button(option).getAttribute("aria-pressed")).toBe("false");
     }
-    expect(isDisabled(button(messages.common.clearSelection))).toBe(true);
+    expect(isDisabledControl(button(messages.common.clearSelection))).toBe(
+      true,
+    );
   });
 
   test("sends only once every question is answered, with the ticked options", () => {
     const { submitted } = mountCard(pendingPart(input.questions));
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.click(button("NDA C"));
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.click(button("Tenant"));
-    expect(isDisabled(submitButton())).toBe(false);
+    expect(isDisabledControl(submitButton())).toBe(false);
     fireEvent.click(button("Lease A"));
     fireEvent.click(submitButton());
 
@@ -210,9 +210,9 @@ describe("ask-user card multiple choice", () => {
     const { submitted } = mountCard(
       pendingPart([{ question: "Anything else?", reason: "Scope." }]),
     );
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "No" },
     });
@@ -298,7 +298,7 @@ describe("ask-user card multiple choice", () => {
     expect(ownWords.getAttribute("value")).toBe("Every lease");
     expect(button("Landlord").getAttribute("aria-pressed")).toBe("false");
     expect(button("Tenant").getAttribute("aria-pressed")).toBe("false");
-    expect(isDisabled(button(messages.chat.askUser.rerun))).toBe(true);
+    expect(isDisabledControl(button(messages.chat.askUser.rerun))).toBe(true);
     fireEvent.click(button("Landlord"));
     fireEvent.click(button(messages.chat.askUser.rerun));
     expect(rerun).toEqual([

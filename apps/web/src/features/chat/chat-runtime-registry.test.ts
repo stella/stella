@@ -10,7 +10,9 @@ import {
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_REFUSAL,
@@ -21,7 +23,10 @@ import {
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
-import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
@@ -58,6 +63,8 @@ import {
   showReadChatMessages,
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
+import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
 import {
   commandRefusal,
   UNREAD_APPROVAL_CEILING,
@@ -129,13 +136,40 @@ describe("the runtime a surface shows now", () => {
     queryClient: QueryClient,
     data: ChatThreadFetched,
     surface: ChatSurfaceContext = context,
+    presence: ChatSurfacePresence = CHAT_SURFACE_PRESENCE.shown,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
       context: surface,
       data,
       key: threadRef,
+      presence,
       queryClient,
+    });
+
+  const fileOf = (fieldId: string) => ({
+    entityId: toSafeId<"entity">("11111111-1111-4111-8111-111111111111"),
+    fileFieldId: toSafeId<"field">(fieldId),
+    fileName: "Agreement.docx",
+  });
+  // A document's version, and the one that replaced it on the page.
+  const replaced = fileOf("11111111-1111-4111-8111-111111111112");
+  const successor = fileOf("11111111-1111-4111-8111-111111111113");
+  const replacedSurface = {
+    ...context,
+    getActiveFile: () => replaced,
+    getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.auto,
+  };
+  // It offers no edit until its document has loaded.
+  const loadingSurface = { ...context, getActiveFile: () => successor };
+  const shownSurface = {
+    ...loadingSurface,
+    getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.auto,
+  };
+  const queuedFrom = (runtime: ChatRuntime) =>
+    queuedChatSendOf(runtime, {
+      content: "Update the revised terms.",
+      id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d6"),
     });
 
   /** The chat is left long enough for its read, and its runtime, to go. */
@@ -187,6 +221,16 @@ describe("the runtime a surface shows now", () => {
         runTarget,
         threadRevision,
       });
+    /** The same chat read while its turn runs, at the level the server says. */
+    const running = (
+      questionId: string,
+      activeTurnApprovals: DesktopRunnerApprovalMode | null,
+      runTarget: ChatRunTarget,
+    ): ChatThreadFetched => ({
+      ...waiting(runTarget, questionId, questionId),
+      activeTurnApprovals,
+      activeTurnId: toSafeId<"chatTurn">(questionId),
+    });
     const FULL_AUTO = chatCloudRunTarget("full_auto");
 
     /**
@@ -199,7 +243,15 @@ describe("the runtime a surface shows now", () => {
         Response.json({ status: "hidden", maxApprovals: ceiling }),
     ) => {
       const sent: DesktopRunnerApprovalMode[] = [];
-      const server = { ceiling, sent };
+      /** The file field each answer named. */
+      const fields: (string | undefined)[] = [];
+      const server: {
+        ceiling: DesktopRunnerApprovalMode;
+        fields: typeof fields;
+        sent: typeof sent;
+        /** The level each turn is said to run at; null says none. */
+        turnLevel: DesktopRunnerApprovalMode | null;
+      } = { ceiling, fields, sent, turnLevel: null };
       globalThis.fetch = Object.assign(
         async (request: RequestInfo | URL, init?: RequestInit) => {
           const received = new Request(request, init);
@@ -210,12 +262,17 @@ describe("the runtime a surface shows now", () => {
           if (received.method !== "POST") {
             return Response.json({ message: "Not served" }, { status: 404 });
           }
-          const { approvals } = v.parse(
+          const { activeFile, runTarget } = v.parse(
             v.object({
-              forwardedProps: v.object({ runTarget: chatCloudRunTargetSchema }),
+              forwardedProps: v.object({
+                activeFile: v.optional(v.object({ fileFieldId: v.string() })),
+                runTarget: chatCloudRunTargetSchema,
+              }),
             }),
             await received.json(),
-          ).forwardedProps.runTarget;
+          ).forwardedProps;
+          const { approvals } = runTarget;
+          server.fields.push(activeFile?.fileFieldId);
           server.sent.push(approvals);
           return isApprovalModeWithin(approvals, server.ceiling)
             ? new Response(
@@ -231,7 +288,16 @@ describe("the runtime a surface shows now", () => {
                 ]
                   .map((event) => `data: ${JSON.stringify(event)}\n\n`)
                   .join(""),
-                { headers: { "Content-Type": "text/event-stream" } },
+                {
+                  headers: {
+                    "Content-Type": "text/event-stream",
+                    ...(server.turnLevel === null
+                      ? {}
+                      : {
+                          [CHAT_RESPONSE_HEADER.turnLevel]: server.turnLevel,
+                        }),
+                  },
+                },
               )
             : commandRefusal(
                 received,
@@ -265,6 +331,46 @@ describe("the runtime a surface shows now", () => {
       });
 
     test.each([
+      { state: "loaded", surface: shownSurface },
+      { state: "still loading", surface: loadingSurface },
+    ])(
+      "names the version that replaced its turn's, $state, as does a message queued before it",
+      async ({ surface }) => {
+        const queryClient = new QueryClient();
+        const server = serve("full_auto");
+        const data = waiting(CHAT_CLOUD_RUN_TARGET, "waiting");
+        const runtime = acquireFor(queryClient, data, replacedSurface);
+        expect(acquireFor(queryClient, data, surface)).toBe(runtime);
+        acquireFor(
+          queryClient,
+          data,
+          replacedSurface,
+          CHAT_SURFACE_PRESENCE.released,
+        );
+
+        expect(queuedFrom(runtime).activeFile).toEqual(successor);
+        expect(await answer(runtime)).toBe("sent");
+        expect(server.fields).toEqual([successor.fileFieldId]);
+        queryClient.clear();
+      },
+    );
+
+    test("keeps its turn's file on a page without one, where a queued message names none", async () => {
+      const queryClient = new QueryClient();
+      const server = serve("full_auto");
+      const data = waiting(CHAT_CLOUD_RUN_TARGET, "waiting");
+      const runtime = acquireFor(queryClient, data, replacedSurface);
+      // The chat moves to its own page, which renders more than once.
+      expect(acquireFor(queryClient, data)).toBe(runtime);
+      expect(acquireFor(queryClient, data)).toBe(runtime);
+
+      expect(queuedFrom(runtime).activeFile).toBeUndefined();
+      expect(await answer(runtime)).toBe("sent");
+      expect(server.fields).toEqual([replaced.fileFieldId]);
+      queryClient.clear();
+    });
+
+    test.each([
       { recorded: "plan", stored: localTarget, composer: localComposer },
       { recorded: "ask", stored: FULL_AUTO, composer: fullAutoComposer },
     ] as const)(
@@ -291,6 +397,42 @@ describe("the runtime a surface shows now", () => {
       },
     );
 
+    test.each(
+      DESKTOP_RUNNER_APPROVAL_MODES.flatMap((sentAt) =>
+        [...DESKTOP_RUNNER_APPROVAL_MODES, null].map((servedAt) => ({
+          sentAt,
+          servedAt,
+          level:
+            servedAt === null
+              ? sentAt
+              : approvalModeWithin({ mode: sentAt, ceiling: servedAt }),
+        })),
+      ),
+    )(
+      "sent at $sentAt to a server that runs its turn at $servedAt, keeps its browser steps to $level",
+      async ({ level, sentAt, servedAt }) => {
+        const questionId = toSafeId<"chatMessage">(
+          "22222222-2222-4222-8222-2222222222d1",
+        );
+        const queryClient = new QueryClient();
+        const server = serve("full_auto");
+        await readCeiling(queryClient);
+        const target = chatCloudRunTarget(sentAt);
+        const runtime = acquireFor(
+          queryClient,
+          waiting(target, `${sentAt} ${servedAt ?? "none"}`, questionId),
+          { ...context, getRunTarget: () => target },
+        );
+        recordBrowserTurnLevel(threadId, questionId, sentAt);
+        server.turnLevel = servedAt;
+        expect(await answer(runtime)).toBe("sent");
+        expect(server.sent).toEqual([sentAt]);
+        expect(browserTurnLevel(threadId, questionId)).toBe(level);
+        expect(runtime.browserGate.levelFor(CALL_ID)).toBe(level);
+        queryClient.clear();
+      },
+    );
+
     test.each([
       { picked: "plan", level: "plan" },
       { picked: "ask", level: "ask" },
@@ -310,6 +452,109 @@ describe("the runtime a surface shows now", () => {
       },
     );
 
+    describe("a turn that runs as the page loads", () => {
+      const turnA = "22222222-2222-4222-8222-2222222222a1";
+      const turnB = "22222222-2222-4222-8222-2222222222b1";
+      test("keeps the level it was placed at once its chat was raised, after a reload and in another tab", async () => {
+        serve("full_auto");
+        const data = running(turnA, "ask", FULL_AUTO);
+        for (const _tab of ["this one", "reloaded", "another"]) {
+          __resetChatRequestStateForTests();
+          const queryClient = new QueryClient();
+          await readCeiling(queryClient);
+          const { browserGate } = acquireFor(
+            queryClient,
+            data,
+            fullAutoComposer,
+          );
+          expect(browserGate.levelFor(CALL_ID)).toBe("ask");
+          queryClient.clear();
+        }
+      });
+
+      test("runs each of two queued messages at its own level", async () => {
+        serve("full_auto");
+        for (const [questionId, level] of [
+          [turnA, "plan"],
+          [turnB, "auto"],
+        ] as const) {
+          __resetChatRequestStateForTests();
+          const queryClient = new QueryClient();
+          await readCeiling(queryClient);
+          const { browserGate } = acquireFor(
+            queryClient,
+            running(questionId, level, FULL_AUTO),
+            fullAutoComposer,
+          );
+          expect(browserGate.levelFor(CALL_ID)).toBe(level);
+          queryClient.clear();
+        }
+      });
+
+      test("is joined, posted elsewhere, at the level the server says and not its chat's", async () => {
+        serve("full_auto");
+        const queryClient = new QueryClient();
+        await readCeiling(queryClient);
+        // The page showed the chat before the other tab's message ran.
+        const idle = acquireFor(
+          queryClient,
+          buildThreadData({ runTarget: FULL_AUTO, threadRevision: "idle" }),
+          fullAutoComposer,
+        );
+        const joined = acquireFor(
+          queryClient,
+          running(turnA, "auto", chatCloudRunTarget("plan")),
+          fullAutoComposer,
+        );
+        expect(joined).not.toBe(idle);
+        expect(joined.browserGate.levelFor(CALL_ID)).toBe("auto");
+        queryClient.clear();
+      });
+
+      test.each([
+        { stored: "plan", level: "plan" },
+        { stored: "ask", level: "ask" },
+        { stored: "auto", level: "ask" },
+        { stored: "full_auto", level: "ask" },
+      ] as const)(
+        "runs at $level while its level is unknown in a chat at $stored",
+        async ({ level, stored }) => {
+          serve("full_auto");
+          const queryClient = new QueryClient();
+          await readCeiling(queryClient);
+          const { browserGate } = acquireFor(
+            queryClient,
+            running(turnA, null, chatCloudRunTarget(stored)),
+            fullAutoComposer,
+          );
+          expect(browserGate.levelFor(CALL_ID)).toBe(level);
+          queryClient.clear();
+        },
+      );
+
+      test("runs at the lower of the level this tab sent it with and the server's", async () => {
+        serve("full_auto");
+        const questionId = "22222222-2222-4222-8222-2222222222c1";
+        for (const [placed, level] of [
+          ["full_auto", "auto"],
+          ["ask", "ask"],
+          [null, "auto"],
+        ] as const) {
+          __resetChatRequestStateForTests();
+          recordBrowserTurnLevel(threadId, questionId, "auto");
+          const queryClient = new QueryClient();
+          await readCeiling(queryClient);
+          const { browserGate } = acquireFor(
+            queryClient,
+            running(questionId, placed, FULL_AUTO),
+            fullAutoComposer,
+          );
+          expect(browserGate.levelFor(CALL_ID)).toBe(level);
+          queryClient.clear();
+        }
+      });
+    });
+
     describe("its browser steps", () => {
       // Turns of their own: another test's record says nothing about them.
       const turns = [
@@ -317,25 +562,27 @@ describe("the runtime a surface shows now", () => {
           source: "recorded for the turn",
           questionId: "22222222-2222-4222-8222-2222222222f1",
           stored: CHAT_CLOUD_RUN_TARGET,
+          placed: null,
           record: (questionId: string) => {
             recordBrowserTurnLevel(threadId, questionId, "full_auto");
           },
         },
         {
-          source: "stored on the thread",
+          source: "the server placed it at",
           questionId: "22222222-2222-4222-8222-2222222222f2",
           stored: FULL_AUTO,
+          placed: "full_auto",
           record: () => undefined,
         },
       ] as const;
       const openTurn = (
         queryClient: QueryClient,
-        { questionId, record, stored }: (typeof turns)[number],
+        { placed, questionId, record, stored }: (typeof turns)[number],
       ) => {
         record(questionId);
         return acquireFor(
           queryClient,
-          waiting(stored, "levels", questionId),
+          running(questionId, placed, stored),
           fullAutoComposer,
         ).browserGate;
       };
@@ -546,6 +793,64 @@ describe("the runtime a surface shows now", () => {
     expect(next.docxEditRepresentation).toBeUndefined();
     queryClient.clear();
   });
+
+  test.each([
+    { read: "the same thread read", revision: undefined },
+    { read: "a newer thread read", revision: "after-the-edit" },
+  ])(
+    "a replaced document rendering last, on $read, leaves the next request to the one shown",
+    ({ revision }) => {
+      const queryClient = new QueryClient();
+      const data = buildThreadData();
+      acquireFor(queryClient, data, replacedSurface);
+      acquireFor(queryClient, data, shownSurface);
+      const runtime = acquireFor(
+        queryClient,
+        revision === undefined
+          ? data
+          : buildThreadData({ threadRevision: revision }),
+        replacedSurface,
+        CHAT_SURFACE_PRESENCE.released,
+      );
+      expect(queuedFrom(runtime).activeFile).toEqual(successor);
+      queryClient.clear();
+    },
+  );
+
+  test.each([
+    { state: "loaded", surface: shownSurface },
+    { state: "still loading", surface: loadingSurface },
+  ])(
+    "a message queued while a turn streams describes the version that replaced the turn's, $state",
+    async ({ surface }) => {
+      const queryClient = new QueryClient();
+      const { restore, writable } = installMemberWaitStream();
+      const data = buildThreadData();
+      const runtime = acquireFor(queryClient, data, replacedSurface);
+      const started = (
+        await runtime.startRouteHandoffMessage({
+          content: "Revise the terms.",
+          id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d7"),
+        })
+      ).unwrap("The runtime is idle");
+      expect(runtime.getSnapshot().isLoading).toBe(true);
+
+      expect(acquireFor(queryClient, data, surface)).toBe(runtime);
+      acquireFor(
+        queryClient,
+        data,
+        replacedSurface,
+        CHAT_SURFACE_PRESENCE.released,
+      );
+      expect(queuedFrom(runtime).activeFile).toEqual(successor);
+
+      runtime.leave();
+      await writable.abort();
+      await started.stream;
+      restore();
+      queryClient.clear();
+    },
+  );
 
   const localTarget = {
     kind: "local",
@@ -808,6 +1113,7 @@ describe("the runtime a surface shows now", () => {
     await replayFromTruncation({
       chat: shown,
       replay: async () => await Promise.resolve(),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: {
         messageId: again,
@@ -1182,6 +1488,11 @@ describe("endSharedChatThreadOnDevice", () => {
           "m-1",
           "rw-1",
         ),
+        fileDocuments: chatKeys.fileDocuments(
+          activeOrganizationId,
+          "user-1",
+          ref,
+        ),
         shares: chatKeys.shares(activeOrganizationId, ref),
         recap: chatKeys.recap(activeOrganizationId, ref, "m-1"),
         suggestedPrompts: chatKeys.suggestedPrompts(
@@ -1232,6 +1543,12 @@ describe("endSharedChatThreadOnDevice", () => {
           messageId: "m-1",
           revision: 1,
         }),
+        comments: chatKeys.comments(activeOrganizationId, userId, ref.threadId),
+        commentPeople: chatKeys.commentPeople(
+          activeOrganizationId,
+          userId,
+          ref.threadId,
+        ),
         answerHistory: chatKeys.answerHistory({
           activeOrganizationId,
           userId,

@@ -96,7 +96,8 @@ const KEY_LABELS = {
     ctrl: "⌃",
     delete: "⌦",
     down: "↓",
-    enter: "↩",
+    // Not U+21A9: it has an emoji form, which browsers draw in colour.
+    enter: "↵",
     escape: "Esc",
     left: "←",
     mod: "⌘",

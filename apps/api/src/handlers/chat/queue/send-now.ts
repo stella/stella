@@ -26,7 +26,7 @@ import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement"
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
-  releaseChatQueueOnTx,
+  releaseQueueForMessageOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 
@@ -124,7 +124,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
                 tx,
               });
             }
-            await releaseChatQueueOnTx({ threadId, tx });
+            await releaseQueueForMessageOnTx({ messageId, threadId, tx });
             const active = (
               await tx
                 .select({ id: chatTurns.id })

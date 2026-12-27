@@ -90,6 +90,8 @@ const LEGAL_LIST_RELATIONS = [
   "legal_list_generation_sources",
   "legal_list_generation_candidates",
   "legal_list_generation_candidate_sources",
+  "comment_mentions",
+  "comments",
   "legal_list_item_comments",
   "legal_list_item_reviews",
 ] as const;

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/folio-collab-rooms.ts",
+  "delta": 1,
+  "reason": "The loop moved here from the restore handler, so that every version written outside a document's shared edits moves them on in one step. Each move is its own guarded transition with its own audit event, and a document has at most one shared edit per file column."
+}

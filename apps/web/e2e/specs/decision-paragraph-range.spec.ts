@@ -168,7 +168,9 @@ test.describe("reader chat decision citations", () => {
     const mainReader = page.locator(".reader-scroll").first();
     const paragraph = mainReader.locator('[data-anchor="p-28"]');
     await expect(paragraph).not.toBeInViewport();
-    await expect(panel.locator("main.reader-paper")).toHaveCount(0);
+    await expect(
+      panel.locator('.reader-paper[data-slot="reader-text-root"]'),
+    ).toHaveCount(0);
 
     const openCitation = async (target: typeof decision) => {
       const trigger = chat.locator(`[data-decision-citation="${target.id}"]`);
@@ -218,7 +220,9 @@ test.describe("reader chat decision citations", () => {
         });
     };
     await openCitation(decision);
-    await expect(panel.locator("main.reader-paper")).toHaveCount(0);
+    await expect(
+      panel.locator('.reader-paper[data-slot="reader-text-root"]'),
+    ).toHaveCount(0);
     await expect(chips).toHaveCount(chipCount);
     await expectLandingMarker(paragraph);
     await expect
@@ -230,19 +234,21 @@ test.describe("reader chat decision citations", () => {
     await expect(paragraph).not.toBeInViewport();
     await openCitation(decision);
     await expectLandingMarker(paragraph);
-    await expect(panel.locator("main.reader-paper")).toHaveCount(0);
+    await expect(
+      panel.locator('.reader-paper[data-slot="reader-text-root"]'),
+    ).toHaveCount(0);
     await expect(chips).toHaveCount(chipCount);
 
     await openCitation(otherDecision);
     await expect(chips).toHaveCount(chipCount + 1);
     const panelParagraph = panel.locator(
-      'main.reader-paper [data-anchor="p-28"]',
+      '.reader-paper[data-slot="reader-text-root"] [data-anchor="p-28"]',
     );
     await expectLandingMarker(panelParagraph);
     await panel
       .locator('[data-slot="scroll-area-viewport"]')
       .filter({
-        has: page.locator("main.reader-paper"),
+        has: page.locator('.reader-paper[data-slot="reader-text-root"]'),
       })
       .hover();
     await page.mouse.wheel(0, -100_000);
@@ -250,7 +256,9 @@ test.describe("reader chat decision citations", () => {
     await openCitation(otherDecision);
     await expectLandingMarker(panelParagraph);
     await expect(chips).toHaveCount(chipCount + 1);
-    await expect(panel.locator("main.reader-paper")).toHaveCount(1);
+    await expect(
+      panel.locator('.reader-paper[data-slot="reader-text-root"]'),
+    ).toHaveCount(1);
   });
 });
 

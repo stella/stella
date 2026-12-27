@@ -3,7 +3,6 @@ import { getColumns } from "drizzle-orm";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import {
-  corpusUploadCleanupDelayMs,
   PACK_MEMBER_POINTER,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -31,12 +30,6 @@ describe("case-law corpus upload intents", () => {
       // Not `parsed_source_raw_s3_key`: that is parse provenance.
       raw: "source_raw_s3_key",
     });
-  });
-
-  test("the wait between cleanup attempts doubles from a minute up to a day", () => {
-    expect(corpusUploadCleanupDelayMs(0)).toBe(60_000);
-    expect(corpusUploadCleanupDelayMs(1)).toBe(120_000);
-    expect(corpusUploadCleanupDelayMs(100)).toBe(86_400_000);
   });
 
   test("never deletes a key owned by a live row or active upload", () => {
@@ -104,13 +97,16 @@ describe("case-law corpus upload intents", () => {
 // Read as text: a second clock agrees with the database's until they drift, so
 // no result shows which one a lease was measured by.
 test("leases and cleanup times come from the database's clock alone, and cleanups skip each other's rows", async () => {
-  const [intents, locks] = await Promise.all(
-    ["case-law-corpus-upload-intents.ts", "../db/aggregate-lock.ts"].map(
-      async (file) => await Bun.file(new URL(file, import.meta.url)).text(),
-    ),
-  );
+  const [intents, locks] = await Promise.all([
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by leases taken while the process clock is hours away from the database's
+    Bun.file(
+      new URL("case-law-corpus-upload-intents.ts", import.meta.url),
+    ).text(),
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by two cleanups at once on two connections, while the process clock is hours away from the database's
+    Bun.file(new URL("../db/aggregate-lock.ts", import.meta.url)).text(),
+  ]);
   const claim = locks
-    ?.split("export const claimCaseLawCorpusUploadIntentCleanups")
+    .split("export const claimCaseLawCorpusUploadIntentCleanups")
     .at(1)
     ?.split("\nexport ")
     .at(0);

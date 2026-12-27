@@ -128,6 +128,7 @@ import { sharepointBrowseScalingScenarios } from "./sharepoint-browse";
 import { sharepointCapabilitiesScalingScenario } from "./sharepoint-capabilities";
 import { sharepointConflictScalingScenario } from "./sharepoint-conflicts";
 import { sharepointLinkScalingScenario } from "./sharepoint-links";
+import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
@@ -158,6 +159,10 @@ import {
   scalingCoverageViolations,
   withNewWriteRoutes,
 } from "./surface";
+import {
+  taskCommentsScalingScenario,
+  taskPeopleScalingScenario,
+} from "./task-comments";
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
@@ -250,6 +255,8 @@ const measuredApiScenarios = [
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
   memberCandidatesScalingScenario,
+  taskCommentsScalingScenario,
+  taskPeopleScalingScenario,
   hiddenTextScalingScenario,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,
@@ -272,6 +279,7 @@ const measuredApiScenarios = [
   ...sharepointBrowseScalingScenarios,
   sharepointLinkScalingScenario,
   sharepointConflictScalingScenario,
+  sharepointWriteRunScalingScenario,
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,

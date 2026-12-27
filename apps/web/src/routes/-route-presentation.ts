@@ -11,7 +11,13 @@ export type RouteBreadcrumb =
   | {
       type: "knowledge-detail";
       detail:
-        "clauses" | "library" | "playbooks" | "skill" | "templates" | "tool";
+        | "clauses"
+        | "company"
+        | "library"
+        | "playbooks"
+        | "skill"
+        | "templates"
+        | "tool";
     }
   | { type: "inherit" }
   | { type: "none" };
@@ -28,10 +34,23 @@ export type RouteSearchView = {
   param: string;
 };
 
+/**
+ * Where a page was opened from, held in one of its search params. While the
+ * param is set, the trail leads back there instead of through the page's own
+ * section.
+ */
+export type RouteSearchOrigin = {
+  /** Which record the page was opened from. */
+  origin: "contact";
+  /** The search param that holds the record's id. */
+  param: string;
+};
+
 export type RoutePresentation = {
   breadcrumb: RouteBreadcrumb;
   parent?: Extract<RouteBreadcrumb, { type: "label" }>;
   searchView?: RouteSearchView;
+  searchOrigin?: RouteSearchOrigin;
 };
 
 export const routePresentation = (
@@ -42,6 +61,13 @@ export const routePresentation = (
 
 /** A route whose search params open a view inside it, named in the trail. */
 export const routePresentationWithSearchView = (
-  breadcrumb: Extract<RouteBreadcrumb, { type: "label" }>,
+  presentation: RoutePresentation,
   searchView: RouteSearchView,
-): RoutePresentation => ({ breadcrumb, searchView });
+): RoutePresentation => ({ ...presentation, searchView });
+
+/** A page that records link to, whose trail leads back to the one it was
+ *  opened from. */
+export const routePresentationWithSearchOrigin = (
+  breadcrumb: RouteBreadcrumb,
+  searchOrigin: RouteSearchOrigin,
+): RoutePresentation => ({ breadcrumb, searchOrigin });

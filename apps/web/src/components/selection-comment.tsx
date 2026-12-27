@@ -174,6 +174,7 @@ export const SelectionCommentComposer = ({
                 </Button>
                 {/* An edit emptied of text deletes the comment; otherwise it saves. */}
                 <Button
+                  enterSends={!empty}
                   size="xs"
                   {...(draft.type === "edit" && empty
                     ? ({

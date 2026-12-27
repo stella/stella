@@ -2,14 +2,22 @@ import { useState } from "react";
 import type { ComponentProps } from "react";
 
 import { QueryClientProvider } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 
-import { InvoiceRemovalAction } from "@/features/billing/invoice-removal-action";
+import {
+  InvoiceRemovalDialogs,
+  useInvoiceRemovalStep,
+} from "@/features/billing/invoice-removal-action";
 import { roleOptions } from "@/lib/auth-queries";
 import { createAppQueryClient } from "@/lib/react-query";
 
-type RemovalFixture = ComponentProps<typeof InvoiceRemovalAction>;
+type RemovalFixture = Pick<
+  ComponentProps<typeof InvoiceRemovalDialogs>,
+  "invoice" | "workspaceId"
+>;
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000701";
 
@@ -49,6 +57,32 @@ const fixtures = [
   },
 ] as const satisfies readonly RemovalFixture[];
 
+const STEP_LABELS = {
+  delete: "billing.invoices.removal.deleteInvoice",
+  correct: "billing.invoices.removal.correctInvoice",
+} as const;
+
+const RemovalFixtureButton = ({ invoice, workspaceId }: RemovalFixture) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  const step = useInvoiceRemovalStep(invoice.removal);
+  return (
+    step !== null && (
+      <>
+        <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+          {t(STEP_LABELS[step])}
+        </Button>
+        <InvoiceRemovalDialogs
+          invoice={invoice}
+          onClose={() => setOpen(false)}
+          open={open ? step : null}
+          workspaceId={workspaceId}
+        />
+      </>
+    )
+  );
+};
+
 export const InvoiceRemovalPlayground = () => {
   const [client] = useState(() => {
     const queryClient = createAppQueryClient();
@@ -73,7 +107,7 @@ export const InvoiceRemovalPlayground = () => {
       <div className="flex flex-wrap items-center gap-2 p-4">
         {ready &&
           fixtures.map((fixture) => (
-            <InvoiceRemovalAction key={fixture.invoice.id} {...fixture} />
+            <RemovalFixtureButton key={fixture.invoice.id} {...fixture} />
           ))}
       </div>
     </QueryClientProvider>

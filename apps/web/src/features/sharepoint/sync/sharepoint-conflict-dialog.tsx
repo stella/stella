@@ -69,9 +69,17 @@ import {
   NOT_IN_SHAREPOINT_KEY,
   SHAREPOINT_CURRENT_VERSION,
 } from "./sharepoint-link-status.logic";
-import { postSharepointLink } from "./sharepoint-save-dialog";
+import {
+  postSharepointLink,
+  useSharepointSaveSubmit,
+} from "./sharepoint-save-dialog";
 import { sharepointCopyName } from "./sharepoint-save.logic";
+import { SHAREPOINT_WRITE_WAIT } from "./sharepoint-write-run";
 import { useSettledCurrentVersion } from "./use-settled-current-version";
+import {
+  useSharepointWriteWait,
+  useUnconfirmedWriteNotice,
+} from "./use-sharepoint-write-wait";
 
 /** Who opens the dialog: the editor after a refused push, or a "choose" button. */
 export type SharepointConflictPromptState = {
@@ -103,6 +111,8 @@ type KeptDocument = { entityId: string; fileName: string };
 type KeptCopyReport =
   | { type: "not_requested" }
   | { type: "saved" }
+  /** Nothing says whether SharePoint has the copy. */
+  | { type: "unanswered" }
   | { type: "failed"; error: Error };
 
 /**
@@ -126,11 +136,15 @@ const saveCopyBesideOriginal = async ({
   originalId,
   copy,
   confirmAccessWarning,
+  submit,
+  stillWaiting,
 }: {
   workspaceId: string;
   originalId: string;
   copy: KeptDocument;
   confirmAccessWarning: boolean;
+  submit: ReturnType<typeof useSharepointSaveSubmit>;
+  stillWaiting: () => boolean;
 }): Promise<KeptCopyOutcome> => {
   const saved = await Result.tryPromise({
     try: async () =>
@@ -145,6 +159,8 @@ const saveCopyBesideOriginal = async ({
           fileName: sharepointCopyName(copy.fileName),
           ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
+        submit,
+        stillWaiting,
       }),
     catch: (cause) =>
       cause instanceof Error
@@ -156,7 +172,18 @@ const saveCopyBesideOriginal = async ({
           }),
   });
   if (Result.isOk(saved)) {
-    return { type: "saved" };
+    switch (saved.value) {
+      case SHAREPOINT_WRITE_WAIT.ended:
+        return { type: "saved" };
+      case SHAREPOINT_WRITE_WAIT.unconfirmed:
+        return { type: "unanswered" };
+      // The member no longer waits to hear of it.
+      case SHAREPOINT_WRITE_WAIT.left:
+        return NOT_REQUESTED;
+      default:
+        saved.value satisfies never;
+        return panic("Unhandled SharePoint copy outcome");
+    }
   }
   // The organization asks who will read the copy: nothing was saved, so the
   // member confirms and the same copy goes again.
@@ -170,6 +197,7 @@ const saveCopyBesideOriginal = async ({
 const useKeptBothReport = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const notifyUnconfirmed = useUnconfirmedWriteNotice();
   return (report: KeptCopyReport) => {
     switch (report.type) {
       case "saved":
@@ -183,6 +211,13 @@ const useKeptBothReport = () => {
           type: "success",
           title: t("sharepoint.conflict.keptBoth"),
         });
+        return;
+      case "unanswered":
+        stellaToast.add({
+          type: "success",
+          title: t("sharepoint.conflict.keptBoth"),
+        });
+        notifyUnconfirmed();
         return;
       case "failed":
         stellaToast.add({
@@ -258,18 +293,22 @@ const compareConflictVersions = async ({
 };
 
 type ConflictDecisionOptions = {
+  workspaceId: string;
   onDecided: () => void;
   /** The copy waits for the member to confirm who will read it. */
   onCopyUnconfirmed: (copy: KeptDocument) => void;
 };
 
 const useConflictDecision = ({
+  workspaceId: matterId,
   onDecided,
   onCopyUnconfirmed,
 }: ConflictDecisionOptions) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const reportKeptBoth = useKeptBothReport();
+  const startWait = useSharepointWriteWait();
+  const submit = useSharepointSaveSubmit(matterId);
   return useResourceMutation({
     resource: { mutation: "resolveSharepointConflict" },
     mutationFn: async (variables: DecisionVariables) => {
@@ -301,6 +340,8 @@ const useConflictDecision = ({
               originalId: entityId,
               copy: resolved.keptDocument,
               confirmAccessWarning: false,
+              submit,
+              stillWaiting: startWait(),
             })
           : NOT_REQUESTED;
       return { decision, comparedVersion, result: resolved.result, savedCopy };
@@ -361,8 +402,10 @@ type ConfirmedCopyVariables = SharepointDocumentRef & {
 };
 
 /** Saves a kept copy again once the member confirmed who will read it. */
-const useConfirmedCopySave = (onSaved: () => void) => {
+const useConfirmedCopySave = (matterId: string, onSaved: () => void) => {
   const reportKeptBoth = useKeptBothReport();
+  const startWait = useSharepointWriteWait();
+  const submit = useSharepointSaveSubmit(matterId);
   return useResourceMutation({
     resource: { mutation: "createSharepointLink" },
     mutationFn: async ({
@@ -376,6 +419,8 @@ const useConfirmedCopySave = (onSaved: () => void) => {
         originalId,
         copy: { entityId, fileName },
         confirmAccessWarning: true,
+        submit,
+        stillWaiting: startWait(),
       }),
     onSuccess: (outcome) => {
       if (outcome.type === "unconfirmed") {
@@ -431,10 +476,11 @@ const SharepointConflictDialogBody = ({
     type: "closed",
   });
   const decide = useConflictDecision({
+    workspaceId,
     onDecided: onClose,
     onCopyUnconfirmed: (copy) => setCopyAccess({ type: "confirming", copy }),
   });
-  const saveCopy = useConfirmedCopySave(onClose);
+  const saveCopy = useConfirmedCopySave(workspaceId, onClose);
   const reportKeptBoth = useKeptBothReport();
   const access = useSharepointAccess();
   // The newest open conflict; an empty list means it was settled elsewhere.

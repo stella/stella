@@ -20,6 +20,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { readLinkedDecisionNames } from "@/api/lib/case-law/linked-decision-names";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withTenantActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -225,6 +226,7 @@ const readActivityOfWorkspaceA1 = async (
 describe("matter overview activity", () => {
   test("export completeness is independent of the tenant page size", async () => {
     const options = {
+      readDecisionNames: readLinkedDecisionNames,
       filters: toMatterActivityFilters({}),
       organizationId: ids.orgA,
       userId: ids.userA1,
@@ -273,7 +275,10 @@ describe("matter overview activity", () => {
     expect(items.map((item) => item.id)).toContain(activityInOwnMatter);
     expect(
       items.find((item) => item.id === activityInOwnMatter)?.performer,
-    ).toMatchObject({ id: ids.userA1, name: "User A1" });
+    ).toMatchObject({
+      id: ids.userA1,
+      name: "User A1",
+    });
   });
 
   test("composes action, actor, category, and date filters on the server", async () => {
@@ -423,7 +428,11 @@ describe("matter overview activity", () => {
 
     expect(
       items.find((activityItem) => activityItem.id === folderDeleteId)?.target,
-    ).toMatchObject({ deleted: true, kind: "folder", name: "Pleadings" });
+    ).toMatchObject({
+      deleted: true,
+      kind: "folder",
+      name: "Pleadings",
+    });
   });
 
   test("a deleted document keeps its MIME type via the audit snapshot", async () => {

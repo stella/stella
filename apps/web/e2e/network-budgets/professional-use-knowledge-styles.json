@@ -1,6 +1,6 @@
 {
   "route": "/knowledge/styles",
-  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The Styles page loads named letterheads and saved design choices once alongside style sets, without fetching document files.",
+  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The Styles page loads named letterheads and saved design choices once alongside style sets, without fetching document files. The organization's own letterhead is managed on this page, so its status and revision are read once, without its bytes.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -18,6 +18,7 @@
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/organization-settings/document-designs",
+      "GET /v1/organization-settings/letterhead",
       "GET /v1/signals/count",
       "GET /v1/style-sets",
       "GET /v1/time-entries/approval-queue",
@@ -39,6 +40,7 @@
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/organization-settings/document-designs": 1,
+      "GET /v1/organization-settings/letterhead": 1,
       "GET /v1/signals/count": 1,
       "GET /v1/style-sets": 1,
       "GET /v1/time-entries/approval-queue": 1,

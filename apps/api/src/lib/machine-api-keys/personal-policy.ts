@@ -27,6 +27,7 @@ const PERSONAL_WRITE_SCOPES = {
   clause: ["stella:knowledge_write"],
   libraryWork: ["stella:knowledge_write"],
   entity: ["stella:documents_write", "stella:matters_write"],
+  comment: ["stella:matters_write"],
   timeEntry: null,
   expense: null,
   view: ["stella:matters_write"],

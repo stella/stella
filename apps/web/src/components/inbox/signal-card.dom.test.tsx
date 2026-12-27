@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/signals";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { InboxSignal } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
@@ -162,7 +163,7 @@ const showCard = (
         const found = screen.getByRole("button", {
           name: messages.common.accept,
         });
-        expect(found.hasAttribute("disabled")).toBe(false);
+        expect(isDisabledControl(found)).toBe(false);
         expect(found.getAttribute("aria-disabled")).toBeNull();
         return found;
       });

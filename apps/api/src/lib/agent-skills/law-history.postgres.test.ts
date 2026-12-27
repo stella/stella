@@ -150,7 +150,16 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           other: "(2) Odvolací soud o odmítnutí vyrozumí účastníky.",
         });
         const expected = Result.ok({
-          items: [{ previously, now, inForce, versionKey, transitional: null }],
+          items: [
+            {
+              previously,
+              now,
+              inForce,
+              versionKey,
+              transitional: null,
+              recordedAt: expect.any(Date),
+            },
+          ],
           next: { id: versionId, opening: inForce },
         });
         expect(
@@ -225,6 +234,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 inForce: null,
                 transitional: null,
                 versionKey: sha256Hex(now),
+                recordedAt: null,
               },
             ],
             next: null,

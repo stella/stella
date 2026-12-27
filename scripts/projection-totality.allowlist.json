@@ -104,6 +104,10 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
+    "file": "apps/api/src/handlers/entities/checkpoint-folio-collab-room.ts",
+    "reason": "not a projection: stores a shared edit's checkpoint and answers its time, hash and link; the row type names the columns the write sets, nothing is read back to a client"
+  },
+  {
     "file": "apps/api/src/handlers/entities/copy-utils.ts",
     "reason": "not a projection: copies version rows between matters and returns only the new ids; the row type names the columns a move carries, nothing is sent to a client"
   },
@@ -430,5 +434,9 @@
   {
     "file": "apps/api/src/handlers/entities/hidden-text/get.ts",
     "reason": "not a row projection: the field row only decides access, and the answer is a typed union built by an exhaustive switch over the stored check's outcome; no row is returned"
+  },
+  {
+    "file": "apps/api/src/handlers/tasks/comments/list.ts",
+    "reason": "reads only the task's own id, to refuse a task the caller cannot open; the comment rows and their totality guards are in apps/api/src/lib/entities/comments/read.ts"
   }
 ]

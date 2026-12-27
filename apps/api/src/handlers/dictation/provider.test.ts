@@ -22,6 +22,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import * as capture from "@/api/lib/analytics/capture";
 import { fetchManagedOpenRouterTranscription } from "@/api/lib/chat/provider-data-policy";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { logger } from "@/api/lib/observability/logger";
 import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 
@@ -74,7 +75,7 @@ describe("transcription request contract", () => {
       method: "POST",
       body: "fixture",
       redirect: "follow",
-      timeout: { type: "headers", ms: 60_000 },
+      timeout: { type: "headers", ms: REQUEST_WORK_LIMIT_MS },
     } as const;
     try {
       globalThis.fetch = transport;
@@ -280,7 +281,10 @@ describe("transcription request contract", () => {
         });
         expect(init.redirect).toBe("error");
         expect(init.signal).toBeInstanceOf(AbortSignal);
-        expect(init.timeout).toEqual({ type: "headers", ms: 60_000 });
+        expect(init.timeout).toEqual({
+          type: "headers",
+          ms: REQUEST_WORK_LIMIT_MS,
+        });
         expect(typeof init.body).toBe("string");
         if (typeof init.body !== "string") {
           throw new TypeError("Expected JSON request body");

@@ -1,5 +1,25 @@
 # @stll/ui
 
+## 0.134.0
+
+### Minor Changes
+
+- [#12703](https://github.com/stella/stella/pull/12703) [`0065988`](https://github.com/stella/stella/commit/0065988b33a4384cf912b53e2333dcdb38a82649) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Button` takes `enterSends`: while Enter in the field beside it would send what is written, the button ends in the Enter arrow (an icon button shows it as its icon) and announces the shortcut. `Kbd` draws Enter as `↵`, which has no emoji form.
+
+- [#12630](https://github.com/stella/stella/pull/12630) [`b5b7f12`](https://github.com/stella/stella/commit/b5b7f122ecb5c543a8dfc2083df941d74d81a6e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's `action` takes an `alternative`: a second button beside the first, for a message with two ways to go on. Using either one uses up both.
+
+- [#12710](https://github.com/stella/stella/pull/12710) [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63) Thanks [@jan-kubica](https://github.com/jan-kubica)! - One palette, the sky palette, replaces the Nord and Flexoki themes: eight colours in light and dark, each with a tint, soft, main and text step. `ColorPicker` offers those and gray, without a free colour field; `HexColorPicker` is gone. The options of a list can also be red, amber or green, which are the status colours (`OPTION_PRESETS`, `optionColors`). `paletteColorOf` says which palette colour an older name paints.
+
+  Removed from `@stll/ui`: the entrypoints `./hex-color-picker` and `./components/hex-color-picker` with `HexColorPicker`, `HexColorPickerLabels` and `HexColorPickerProps`; the exports `./color-picker#ColorPickerLabels`, `./components/color-picker#ColorPickerLabels`, `./color-picker#DefaultColorName` and `./components/color-picker#DefaultColorName` (use `PresetColorName`).
+
+- [#12622](https://github.com/stella/stella/pull/12622) [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `Heading`, which owns the size and weight of every heading. The inspector's tab row draws the same strip as `Tabs`, and the selected tab moves faster.
+
+### Patch Changes
+
+- [#12692](https://github.com/stella/stella/pull/12692) [`93a6811`](https://github.com/stella/stella/commit/93a6811e9de25b5563ac3bd5aabc66b5cac4d45d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast raised while the first page mounts is shown once the provider listens.
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh icon, chat link parsing and fuzzy matching dependencies.
+
 ## 0.133.0
 
 ### Minor Changes

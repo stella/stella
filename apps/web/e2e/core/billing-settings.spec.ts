@@ -104,8 +104,6 @@ test(
       clientId: client.id,
     });
     const today = Temporal.Now.plainDateISO(BILLING_TIME_ZONE);
-    const row = (text: string) =>
-      page.getByRole("row").filter({ hasText: text });
     const item = (text: string) =>
       page.getByRole("listitem").filter({ hasText: text });
 
@@ -162,9 +160,14 @@ test(
     ).toEqual([{ code: "standard", rateBps: 2100 }]);
 
     const seriesKeys = await loseFirstReply(page, "/v1/number-series");
-    // The administration's address leads to the setting itself.
-    await page.goto("/admin/number-series", { waitUntil: "commit" });
-    await page.waitForURL("**/settings/organization/number-series", ready);
+    // Both old addresses lead to the setting itself.
+    for (const address of [
+      "/admin/number-series",
+      "/settings/organization/number-series",
+    ]) {
+      await page.goto(address, { waitUntil: "commit" });
+      await page.waitForURL(/\/settings\/organization\/billing#/u, ready);
+    }
     await page
       .getByRole("button", { name: "Add number series", exact: true })
       .click(ready);
@@ -185,7 +188,7 @@ test(
     await saveSeries.click(ready);
     await expect(series).toBeHidden(ready);
     expectOneKey(seriesKeys);
-    await expect(row(SERIES), "the series is listed once").toHaveCount(
+    await expect(item(SERIES), "the series is listed once").toHaveCount(
       1,
       ready,
     );
@@ -195,19 +198,21 @@ test(
       ),
       "the repeated number series is stored once",
     ).toHaveLength(1);
-    await row(SERIES)
+    await item(SERIES)
       .getByRole("button", { name: "Actions", exact: true })
       .click(ready);
     await page
       .getByRole("menuitem", { name: "Make default series", exact: true })
       .click(ready);
     await expect(
-      row(SERIES).getByText("Default series", { exact: true }),
+      item(SERIES).getByText("Default series", { exact: true }),
     ).toBeVisible(ready);
-    await row(SERIES)
+    await item(SERIES)
       .getByRole("button", { name: "Next number", exact: true })
       .click(ready);
-    await expect(row(SERIES).getByText(/^\d{4}-LIT-0001$/u)).toBeVisible(ready);
+    await expect(item(SERIES).getByText(/^\d{4}-LIT-0001$/u)).toBeVisible(
+      ready,
+    );
 
     await page.goto("/settings/organization/billing", { waitUntil: "commit" });
     await expect(item(first.legalName)).toContainText("Default seller", ready);
@@ -281,10 +286,11 @@ test(
       .click(ready);
     await page.getByRole("button", { name: "Continue to issue" }).click(ready);
     await expect(
-      page.getByText(
-        /^Excl\. VAT \D*1,800\.00\D* · VAT \D*378\.00\D* · Total \D*2,178\.00/u,
-      ),
+      page.getByRole("heading", { name: /^\D*2,178\.00\D*$/u }),
       "the policy's unit, the hourly rate and the VAT rate make the total",
+    ).toBeVisible(ready);
+    await expect(
+      page.getByText(/^Excl\. VAT \D*1,800\.00\D* · VAT \D*378\.00\D*$/u),
     ).toBeVisible(ready);
     await page
       .getByRole("button", { name: "Issue invoice", exact: true })

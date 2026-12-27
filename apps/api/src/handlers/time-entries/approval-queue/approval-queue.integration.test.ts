@@ -276,7 +276,7 @@ describe("approval queue authorization", () => {
   test("a batch commits eligible rows while refusing unauthorized, unavailable, and non-draft rows", async () => {
     const allowed = await seedEntry();
     const otherApprover = await seedEntry({ approverUserId: ids.userAdmin });
-    const alreadyApproved = await seedEntry({ status: "written_off" });
+    const writtenOff = await seedEntry({ status: "written_off" });
     const foreign = await seedEntry({
       organizationId: ids.orgB,
       workspaceId: ids.wsB1,
@@ -286,25 +286,20 @@ describe("approval queue authorization", () => {
     const result = await approveFor([
       allowed,
       otherApprover,
-      alreadyApproved,
+      writtenOff,
       foreign,
       missing,
     ]);
     if (!("results" in result)) {
       throw new Error(`unexpected approval: ${JSON.stringify(result)}`);
     }
-    expect(result.results).toHaveLength(5);
-    expect(result.results.find((row) => row.id === allowed)).toEqual({
-      id: allowed,
-      status: "approved",
-    });
-    for (const id of [otherApprover, alreadyApproved, foreign, missing]) {
-      expect(result.results.find((row) => row.id === id)).toMatchObject({
-        id,
-        status: "refused",
-        reason: expect.any(String),
-      });
-    }
+    expect(result.results).toEqual([
+      { id: allowed, status: "approved" },
+      { id: otherApprover, status: "refused", reason: "not_approver" },
+      { id: writtenOff, status: "refused", reason: "wrong_status" },
+      { id: foreign, status: "refused", reason: "not_found" },
+      { id: missing, status: "refused", reason: "not_found" },
+    ]);
     expect((await stored(foreign))?.status).toBe("submitted");
     expect((await stored(otherApprover))?.status).toBe("submitted");
     expect(await returnFor([otherApprover, foreign], "Please revise")).toEqual({
@@ -570,6 +565,66 @@ describe("approval queue pages", () => {
   });
 });
 
+describe("which work an approver can approve", () => {
+  test("submitted work and their own drafts, never unpriced, undescribed or future work", async () => {
+    const tomorrow = Temporal.Now.plainDateISO("UTC")
+      .add({ days: 1 })
+      .toString();
+    const cases = [
+      ["submitted work", {}, "approved"],
+      [
+        "the approver's own draft",
+        { status: "draft", userId: ids.userA2 },
+        "approved",
+      ],
+      ["another's draft", { status: "draft" }, "not_submitted"],
+      ["billed work", { status: "billed" }, "wrong_status"],
+      [
+        "billable client work without a price",
+        { billable: true, currency: UNPRICED_TIME_ENTRY_CURRENCY },
+        "unpriced",
+      ],
+      [
+        "client work that is not billable",
+        { billable: false, currency: UNPRICED_TIME_ENTRY_CURRENCY },
+        "approved",
+      ],
+      ["work without a narrative", { narrative: "  " }, "invalid_entry"],
+      ["work dated ahead", { dateWorked: tomorrow }, "invalid_entry"],
+    ] as const satisfies readonly (readonly [
+      string,
+      Parameters<typeof seedEntry>[0],
+      string,
+    ])[];
+    const seeded: {
+      name: string;
+      outcome: string;
+      id: SafeId<"timeEntry">;
+    }[] = [];
+    for (const [name, overrides, outcome] of cases) {
+      seeded.push({ name, outcome, id: await seedEntry(overrides) });
+    }
+    const result = await approveFor(seeded.map(({ id }) => id));
+    if (!("results" in result)) {
+      throw new Error(`unexpected approval: ${JSON.stringify(result)}`);
+    }
+    expect(
+      result.results.map((row, index) => [
+        seeded.at(index)?.name,
+        row.status === "refused" ? row.reason : row.status,
+      ]),
+    ).toEqual(seeded.map(({ name, outcome }) => [name, outcome]));
+    // Refused work keeps the status it had.
+    for (const [index, [, overrides, outcome]] of cases.entries()) {
+      const before = "status" in overrides ? overrides.status : "submitted";
+      const id = seeded.at(index)?.id;
+      expect(id && (await stored(id))?.status).toBe(
+        outcome === "approved" ? "approved" : before,
+      );
+    }
+  });
+});
+
 describe("approval lifecycle guards", () => {
   test("a locked month refuses approval and return without changing entries", async () => {
     const id = await seedEntry();
@@ -830,6 +885,27 @@ test("one approval batch reconciles each client matter independently and exclude
       .from(auditLogs)
       .where(inArray(auditLogs.workspaceId, matters)),
   ).toHaveLength(crossings.length);
+
+  // Returned work no longer counts towards its matter's cap.
+  expect(
+    await returnEntry.handler(
+      asTestRaw<ReturnCtx>({
+        ...ctx,
+        body: { ids: [first, internal], comment: "Please split the hearing" },
+      }),
+    ),
+  ).toEqual({
+    results: [
+      { id: first, status: "returned" },
+      { id: internal, status: "returned" },
+    ],
+  });
+  expect(
+    await db.query.billingArrangements.findFirst({
+      where: { workspaceId: { eq: firstMatter } },
+      columns: { capState: true, thresholdState: true },
+    }),
+  ).toEqual({ capState: "below", thresholdState: "below" });
 });
 
 describe("internal work approvals", () => {

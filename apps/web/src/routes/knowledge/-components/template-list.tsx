@@ -20,21 +20,24 @@ import {
   AiActionIcon,
   CheckIcon,
   DownloadIcon,
+  FileTextIcon,
   PencilLineIcon,
   PlusIcon,
   SquarePenIcon,
   TagIcon,
   Trash2Icon,
-  UploadIcon,
 } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
 import {
   templateFieldsScopeId,
   useUpdateTemplate,
 } from "@/features/knowledge/member/use-update-template";
+import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-status-message";
+import { TemplateImportContent } from "@/features/knowledge/views/templates/template-list-shape";
 import { TemplateLibraryView } from "@/features/knowledge/views/templates/template-list-view";
 import { TemplateRowView } from "@/features/knowledge/views/templates/template-row-view";
 import type {
@@ -82,6 +85,7 @@ type TemplateListProps = {
   onCreateBlank: () => void;
   onDiscovered: (file: File, schema: DiscoverData) => void;
   onLoadMore: () => void;
+  onRetry: () => void;
   onSelect: (template: KnowledgeTemplate) => void;
   /** A tab after the list title leading to the published catalogue. */
   catalogueTab?: ReactNode;
@@ -96,6 +100,7 @@ export const TemplateList = ({
   onCreateBlank,
   onDiscovered,
   onLoadMore,
+  onRetry,
   onSelect,
 }: TemplateListProps) => {
   const t = useTranslations();
@@ -156,15 +161,23 @@ export const TemplateList = ({
   return (
     <TemplateLibraryView
       actions={{
+        clearCategory: () => onCategorySelect(null),
         loadMore: onLoadMore,
+        retry: onRetry,
         dropFile: canCreateTemplate ? dropFile : undefined,
       }}
       catalogueTab={catalogueTab}
       emptyState={
-        <TemplateUpload
-          onCreateBlank={onCreateBlank}
-          onDiscovered={onDiscovered}
-        />
+        canCreateTemplate ? (
+          <TemplateUpload
+            onCreateBlank={onCreateBlank}
+            onDiscovered={onDiscovered}
+          />
+        ) : (
+          <KnowledgeStatusMessage>
+            {t("templates.noTemplates")}
+          </KnowledgeStatusMessage>
+        )
       }
       mobileFilters={(filter) => (
         <CategoryMobileFilterBar
@@ -215,6 +228,7 @@ export const TemplateList = ({
         canCreateTemplate && (
           <>
             <Button
+              aria-label={t("templates.importFromDocument")}
               disabled={discovering}
               disabledReason={t("common.loading")}
               onClick={() =>
@@ -223,20 +237,25 @@ export const TemplateList = ({
                   onPick: ([file]) => dropFile(file),
                 })
               }
-              size="sm"
+              size="xs"
               variant="outline"
             >
-              <UploadIcon />
-              {t("templates.importFromDocument")}
+              <TemplateImportContent
+                label={t("templates.importFromDocument")}
+              />
             </Button>
             <Button
+              aria-label={t("templates.newTemplate")}
               disabled={discovering}
               disabledReason={t("common.loading")}
               onClick={onCreateBlank}
-              size="sm"
+              size="xs"
             >
-              <PlusIcon />
-              {discovering ? t("common.loading") : t("templates.newTemplate")}
+              <CollectionCreateContent
+                label={
+                  discovering ? t("common.loading") : t("templates.newTemplate")
+                }
+              />
             </Button>
           </>
         )
@@ -329,10 +348,10 @@ const MemberTemplateRow = ({
 
   const rowActions: ContextMenuAction[] = [
     {
-      // Redundant with the whole-row click, but makes "you can edit this"
-      // explicit in both the right-click and ⋯ menus.
-      label: t("common.edit"),
-      icon: <SquarePenIcon />,
+      // Redundant with the whole-row click, but says in both the right-click
+      // and ⋯ menus what the click does.
+      label: canUpdateTemplate ? t("common.edit") : t("common.open"),
+      icon: canUpdateTemplate ? <SquarePenIcon /> : <FileTextIcon />,
       onClick: onSelect,
     },
   ];
@@ -419,7 +438,8 @@ const MemberTemplateRow = ({
         use: canUseTemplate ? () => setUseOpen(true) : undefined,
         describe: canUpdateTemplate ? () => setGuidanceOpen(true) : undefined,
         menu: rowActions,
-        dragStart: handleDragStart,
+        // A row is dragged onto a category, which changes the template.
+        dragStart: canUpdateTemplate ? handleDragStart : undefined,
       }}
       categoryName={categoryName}
       density={density}

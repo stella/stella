@@ -90,17 +90,7 @@
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
   {
-    "key": "DELETE /v1/mcp/connectors/:slug",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "DELETE /v1/me/oauth-connections/:consentId",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "DELETE /v1/organization-settings/ai-config",
     "count": 1,
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
@@ -1075,11 +1065,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/lists/:workspaceId/item-comments",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/lists/:workspaceId/item-reviews",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
@@ -1166,11 +1151,6 @@
   },
   {
     "key": "POST /v1/organization-settings",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/organization-settings/ai-config",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },

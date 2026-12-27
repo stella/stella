@@ -85,6 +85,7 @@ const useCatalogueTemplates = () => {
     selectedCategoryId: null,
     hasNextPage: false,
     isFetchingNextPage: false,
+    hasFailedRead: false,
   };
   const byKey = new Map(
     catalogue.map((template) => [catalogueTemplateKey(template), template]),

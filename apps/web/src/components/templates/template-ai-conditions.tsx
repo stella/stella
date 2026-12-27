@@ -44,6 +44,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type AiDecidedConditionsProps = {
   /** Server-side fill only: the endpoint reads the stored template. */
@@ -280,16 +281,19 @@ const decideConditionsOptions = ({
   key,
   context,
 }: DecideConditionsOptionsInput) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.decideConditions(
-      key.organizationId,
-      key.templateId,
-      key.valuesHash,
-    ),
-    queryFn: requestConditionDecisions(key, context.values),
-    // A decision over a given set of values does not change on its own, and
-    // the model call is not cheap: never re-ask for a form state already
-    // answered.
-    staleTime: STALE_TIME.FIVE.MINUTES,
-    retry: false,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.decideConditions(
+        key.organizationId,
+        key.templateId,
+        key.valuesHash,
+      ),
+      queryFn: requestConditionDecisions(key, context.values),
+      // A decision over a given set of values does not change on its own, and
+      // the model call is not cheap: never re-ask for a form state already
+      // answered.
+      staleTime: STALE_TIME.FIVE.MINUTES,
+      retry: false,
+    }),
+    { type: "no-live-refresh" },
+  );

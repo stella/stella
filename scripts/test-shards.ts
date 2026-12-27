@@ -38,6 +38,10 @@ export const TEST_SHARD_IDS = [
   "api-6",
   "api-7",
   "api-8",
+  "api-9",
+  "api-10",
+  "api-11",
+  "api-12",
   "rest",
   "web",
 ] as const;
@@ -53,6 +57,10 @@ export const TEST_JOB_SHARDS = {
   "api-6": ["api-6"],
   "api-7": ["api-7"],
   "api-8": ["api-8"],
+  "api-9": ["api-9"],
+  "api-10": ["api-10"],
+  "api-11": ["api-11"],
+  "api-12": ["api-12"],
   rest: ["rest"],
   web: ["web"],
 } as const satisfies Record<string, readonly TestShardId[]>;
@@ -72,6 +80,10 @@ export const TEST_SHARD_PACKAGES = {
   "api-6": ["@stll/api"],
   "api-7": ["@stll/api"],
   "api-8": ["@stll/api"],
+  "api-9": ["@stll/api"],
+  "api-10": ["@stll/api"],
+  "api-11": ["@stll/api"],
+  "api-12": ["@stll/api"],
   rest: null,
   web: ["@stll/web"],
 } as const satisfies Record<TestShardId, readonly string[] | null>;

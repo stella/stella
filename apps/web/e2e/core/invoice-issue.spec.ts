@@ -126,9 +126,10 @@ test(
     // The first number of the organization's only series, in the invoice's year.
     const number = `${invoiceDate.slice(0, 4)}-0001`;
     await expect(
-      page.getByText(
-        /^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D* · Total \D*6,534\.00/u,
-      ),
+      page.getByRole("heading", { name: /^\D*6,534\.00\D*$/u }),
+    ).toBeVisible(ready);
+    await expect(
+      page.getByText(/^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D*$/u),
     ).toBeVisible(ready);
 
     // Issue through the real endpoint, then drop only its reply. The page

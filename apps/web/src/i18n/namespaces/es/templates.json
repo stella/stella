@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Aceptar cambio",
     "accessDenied": "Acceso denegado. Es posible que no tenga permiso para acceder a este archivo.",
+    "adjustZoom": "Ajustar zoom",
     "alignCenter": "Centrar",
     "alignLeft": "Alinear a la izquierda",
     "alignRight": "Alinear a la derecha",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Añadir comentario…",
       "cancel": "Cancelar",
+      "gone": "Este comentario ya no está en el documento.",
       "hideAll": "Ocultar comentarios",
+      "mentionsNotSent": "No se pudo avisar a las personas mencionadas en el comentario.",
       "moreReplies": "{count, plural, one {# respuesta más} many {# respuestas más} other {# respuestas más}}",
       "noComments": "Aún no hay comentarios.",
       "reply": "Responder",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Haz doble clic para añadir un pie de página",
     "doubleClickHeader": "Haz doble clic para añadir un encabezado",
     "downloadCheckpoint": "Descargar punto de control",
+    "downloadCopyFailedDescription": "Su texto sigue en esta ventana. Inténtelo de nuevo.",
+    "downloadCopyFailedTitle": "No se pudo descargar la copia",
     "editAuthRequired": "Actualiza stella e inicia sesión de nuevo antes de editar este documento.",
     "editDownloadFailed": "No se pudo descargar el documento para editarlo.",
     "editLink": "Editar enlace",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Este documento se abrió para editarlo en otro lugar, por lo que esta pestaña es de solo lectura.",
     "editSessionReleasedUnsaved": "Sus cambios sin guardar se conservan aquí.",
     "editSessionReopen": "Volver a abrir para editar",
-    "editor": {
-      "outlineDepthAll": "Todos los niveles",
-      "outlineDepthLabel": "Profundidad del esquema",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Esta referencia pertenece a otro asunto.",
     "evidenceReferences": "Referencias de prueba",
     "evidenceUnavailable": "Esta referencia de prueba no se puede abrir en este asunto.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Más formato",
     "nextChange": "Cambio siguiente",
     "numberedList": "Lista numerada",
+    "openCurrentVersion": "Abrir la versión actual",
     "parseError": "No se pudo analizar el documento. Puede que esté dañado o en un formato no compatible.",
     "paste": "Pegar",
     "pasteUnformatted": "Pegar sin formato",
@@ -495,6 +495,9 @@
     "undoShortcut": "Deshacer (Ctrl+Z)",
     "unlockFile": "Desbloquear archivo",
     "unlockForEditing": "Desbloquear para editar",
+    "unsentKeepCopy": "Descargue una copia antes de continuar; de lo contrario, podría perderlos.",
+    "unsentNewerVersion": "Este documento tiene ahora una versión más reciente que no incluye sus últimos cambios.",
+    "unsentStopped": "La edición compartida se ha detenido y es posible que sus últimos cambios no se hayan enviado.",
     "unsupportedDocxEditDescription": "Este DOCX contiene estructuras que Folio no puede reescribir de forma segura. Para no dañar el archivo, descárgalo y edítalo en Word.",
     "unsupportedDocxEditTitle": "Edición bloqueada",
     "versionConflictDescription": "Existe una versión más reciente fuera de esta sala de colaboración. Tu punto de control está intacto y se puede descargar.",
@@ -529,15 +532,12 @@
       "description": "Elige estilos, papeles membretados y texto inicial para nuevos documentos.",
       "designName": "Nombre del diseño",
       "duplicate": "Este nombre ya está en uso. Elige otro nombre.",
-      "empty": "Guarda una combinación al crear un nuevo documento.",
       "example": "Mostrar texto de ejemplo solo en la vista previa",
       "heading": "Encabezado de sección",
       "inUse": "Elimina primero el diseño guardado que utiliza este elemento.",
-      "letterhead": "Papel membretado",
       "letterheadName": "Nombre del papel membretado",
       "letterheads": "Papeles membretados",
       "library": "Diseño de documento",
-      "manageDefault": "Gestionar el papel membretado de la organización",
       "missing": "Un estilo o papel membretado ya no está disponible. Elige otra opción.",
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
@@ -563,7 +563,6 @@
     "description": "Formato de documentos reutilizable para plantillas y documentos nuevos",
     "editor": {
       "bodyText": "Texto principal",
-      "createFromStella": "Crear una variante de stella Style",
       "createTitle": "Crear conjunto de estilos",
       "description": "Ajusta el sistema del documento y revisa el resultado antes de guardar.",
       "double": "Doble",
@@ -637,7 +636,6 @@
     "sourceDocument": "DOCX de origen",
     "stellaDescription": "Formato jurídico completo y neutro de stella",
     "stellaStyle": "stella Style",
-    "title": "Conjuntos de estilos",
     "untitledDocument": "Documento sin título"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Condiciones",
     "configureFields": "Configurar campos",
     "confirmDelete": "Esto eliminará la plantilla permanentemente.",
-    "copyCompanySpecification": "Copiar la identificación de la empresa",
-    "copyRegistryResult": "Copiar resultado del registro",
     "correctFormErrors": "Corrija primero los campos resaltados.",
     "createDocument": "Crear documento",
     "createDocumentAnyway": "Crear de todos modos",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Escribe una etiqueta y pulsa Enter",
     "tags": "Etiquetas",
     "templateDeleted": "Plantilla eliminada",
+    "templateLoadFailed": "No se pudo abrir la plantilla.",
     "templateName": "Nombre de la plantilla",
     "templateNamePlaceholder": "p. ej. Contrato de trabajo",
     "templateRenamed": "Plantilla renombrada",
@@ -1037,13 +1034,10 @@
       "title": "Error de traducción"
     },
     "settings": {
-      "apiKeyLabel": "Clave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clave guardada",
-      "description": "Configura una clave de API de DeepL para habilitar la traducción de documentos. Se admiten claves Free y Pro.",
+      "description": "Traduce documentos. Sirven las claves Free y Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traducción de DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Guardado como «{fileName}»",

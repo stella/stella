@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# teiginys grindžiamas šiuo faktu} few {# teiginiai grindžiami šiuo faktu} many {# teiginio grindžiama šiuo faktu} other {# teiginių grindžiama šiuo faktu}}",
       "empty": "Šiame sąraše dar nėra faktų.",
-      "moreClaims": "{count, plural, one {dar # teiginys} few {dar # teiginiai} many {dar # teiginio} other {dar # teiginių}}",
       "undated": "Be datos"
     },
     "claimDetail": {
@@ -423,7 +422,6 @@
       "unreadParts": "{count, plural, one {Nepavyko perskaityti # dokumento dalies, todėl jos teiginiai nepatikrinti.} few {Nepavyko perskaityti # dokumento dalių, todėl jų teiginiai nepatikrinti.} many {Nepavyko perskaityti # dokumento dalies, todėl jų teiginiai nepatikrinti.} other {Nepavyko perskaityti # dokumento dalių, todėl jų teiginiai nepatikrinti.}}"
     },
     "save": {
-      "failed": "Neišsaugota",
       "failedTitle": "Jūsų pakeitimas nebuvo išsaugotas"
     },
     "scope": {

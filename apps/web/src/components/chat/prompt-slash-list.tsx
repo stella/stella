@@ -179,7 +179,7 @@ export const PromptSlashList = ({
         <div className="max-h-72 space-y-1 overflow-y-auto" ref={listRef}>
           {indexedGroups.map((group) => (
             <div key={group.section}>
-              <div className="text-muted-foreground text-2xs px-2 py-1 font-medium tracking-wide uppercase">
+              <div className="text-muted-foreground text-2xs px-2 py-1 font-medium">
                 {t(SECTION_LABEL_KEYS[group.section])}
               </div>
               {group.items.map((item, itemIndex) => {

@@ -866,6 +866,12 @@ export const AskUserCard = ({
                 <Button
                   disabled={!canSend}
                   disabledReason={t("chat.askUser.answerRequired")}
+                  enterSends={input.questions.some((q, i) => {
+                    const draft = askUserDraftOf(drafts, i);
+                    return (
+                      answersInOwnWords(q, draft) && draft.text.trim() !== ""
+                    );
+                  })}
                   size="xs"
                   type="submit"
                 >

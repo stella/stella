@@ -98,8 +98,7 @@ type RunSignalOptions = {
 type ReadBackOptions = { invalidateMyWork: boolean };
 
 const ASK_ACTION = {
-  capability: "ai",
-  actionKind: "chat.send",
+  capability: "chat",
 } as const satisfies ActionDescriptor;
 
 export const SignalCard = ({

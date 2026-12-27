@@ -5,6 +5,7 @@ import { plugin } from "bun";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
 // The build defines these.
@@ -53,6 +54,8 @@ const {
   createRouter,
   RouterProvider,
 } = await import("@tanstack/react-router");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { DOCUMENT_OCR_AVAILABILITY } =
@@ -177,18 +180,22 @@ const renderShell = async (
   return { ...view, router };
 };
 
+const seedMember = () => {
+  client.setQueryData(
+    professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
+    {
+      status: "accepted",
+      statementVersion: "2026-10",
+      termsVersion: "2026-10",
+      acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
+    },
+  );
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+};
+
 const answerMember = () => {
   act(() => {
-    client.setQueryData(
-      professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
-      {
-        status: "accepted",
-        statementVersion: "2026-10",
-        termsVersion: "2026-10",
-        acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
-      },
-    );
-    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    seedMember();
   });
 };
 
@@ -416,3 +423,22 @@ test.each(PAGES)(
     }
   },
 );
+
+for (const audience of ["visitor", "member"]) {
+  for (const enabled of [false, true]) {
+    test(`the ${audience} sidebar follows public law availability (${String(enabled)})`, async () => {
+      deployment.setEnv("DEV", "");
+      deployment.setConfig("VITE_PUBLIC_LAW_ENABLED", enabled);
+      if (audience === "member") {
+        seedMember();
+      } else {
+        client.setQueryData(sessionOptions.queryKey, null);
+      }
+      const page = await renderShell();
+      await page.findByText(messages.common.matters);
+      expect(page.queryAllByText(messages.common.legalDatabase)).toHaveLength(
+        enabled ? 1 : 0,
+      );
+    });
+  }
+}

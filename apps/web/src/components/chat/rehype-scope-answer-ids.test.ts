@@ -5,6 +5,7 @@ import { defaultRehypePlugins } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { rehypeCodeFirstLine } from "@/components/chat/rehype-code-first-line";
 import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 import {
   ANSWER_ID_PREFIX,
@@ -151,9 +152,10 @@ describe("answer id scoping", () => {
     ).toEqual(answerBaseRehypePlugins("answer"));
   });
 
-  test("the answer chain keeps every Streamdown plugin, then scopes answer ids", () => {
+  test("the answer chain prepares code blocks, keeps every Streamdown plugin, then scopes answer ids", () => {
     const plugins = answerBaseRehypePlugins("answer");
     expect(plugins).toEqual([
+      rehypeCodeFirstLine,
       ...Object.values(defaultRehypePlugins),
       [rehypeScopeAnswerIds, "answer"],
     ]);

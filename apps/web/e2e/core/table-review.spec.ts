@@ -284,5 +284,9 @@ test(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
       "manually corrected cell must survive a column rerun",
     ).toBeVisible(ready);
+    expect(
+      await readCellValue(first.entityId),
+      "the corrected answer is stored after the last reload",
+    ).toBe(CORRECTED_ANSWER);
   },
 );

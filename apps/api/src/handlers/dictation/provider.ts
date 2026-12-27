@@ -18,8 +18,8 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
   TRANSCRIPTION_AUDIO_MEDIA_TYPES,
 } from "@stll/api-contract/transcription";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { isLanguageCode } from "@stll/locales";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -34,11 +34,12 @@ import {
   PROVIDER_DATA_POLICY,
 } from "@/api/lib/chat/provider-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { admittedDispatchSignal } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ModelDispatchScope } from "@/api/lib/rate-limit/model-dispatch-admission";
 
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
-export const PROVIDER_TIMEOUT_MS = 60_000;
+export const PROVIDER_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 const RETRY_AFTER_MS = 1000;
 const MAX_SAFE_SECONDS = Number.MAX_SAFE_INTEGER / 1000;
 const MIME_FORMATS = {
@@ -346,7 +347,7 @@ type RequestTranscriptionOptions = {
   send: (signal: AbortSignal) => Promise<Response>;
   normalize: (answer: unknown) => Result<TranscriptionResult, HandlerError>;
   signal: AbortSignal | undefined;
-  scheduleTimeout: WithTimeoutScheduler | undefined;
+  scheduleTimeout: ScheduleTimeout | undefined;
 };
 
 /**
@@ -430,7 +431,7 @@ type TranscribeAudioOptions = {
   scope: ModelDispatchScope;
   signal?: AbortSignal | undefined;
   fetch?: typeof fetchManagedOpenRouterTranscription | undefined;
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 type AdmittedTranscription = {

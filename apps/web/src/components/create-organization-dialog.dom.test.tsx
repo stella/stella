@@ -14,6 +14,7 @@ import {
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import type { TranslationKey } from "@/i18n/types";
@@ -759,9 +760,9 @@ test.each(Object.entries(UNKNOWN_CREATION_OUTCOMES))(
     const input = screen.getByRole("textbox", {
       name: messages.common.organizationName,
     });
-    expect(
-      input.hasAttribute("disabled") || input.hasAttribute("readonly"),
-    ).toBe(true);
+    expect(isDisabledControl(input) || input.hasAttribute("readonly")).toBe(
+      true,
+    );
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect(creationKeys).toHaveLength(1);
     expect(serverReceipts.size).toBe(1);
@@ -849,7 +850,7 @@ test.each(
     let input = screen.getByRole("textbox", {
       name: original.messages.common.organizationName,
     });
-    expect(input.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(input)).toBe(false);
     expect(input.hasAttribute("readonly")).toBe(false);
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect(creationKeys).toHaveLength(1);
@@ -872,7 +873,7 @@ test.each(
     input = screen.getByRole("textbox", {
       name: reopened.messages.common.organizationName,
     });
-    expect(input.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(input)).toBe(false);
     expect(input.hasAttribute("readonly")).toBe(false);
     expect(input.getAttribute("value")).toBe(exactDraft);
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -936,9 +937,7 @@ test("starting over after an unknown outcome requires confirmation and preserves
   let input = screen.getByRole("textbox", {
     name: messages.common.organizationName,
   });
-  expect(input.hasAttribute("disabled") || input.hasAttribute("readonly")).toBe(
-    true,
-  );
+  expect(isDisabledControl(input) || input.hasAttribute("readonly")).toBe(true);
   expect(input.getAttribute("value")).toBe(exactDraft);
 
   createOrganization(messages);
@@ -979,7 +978,7 @@ test("starting over after an unknown outcome requires confirmation and preserves
   input = screen.getByRole("textbox", {
     name: messages.common.organizationName,
   });
-  expect(input.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(input)).toBe(false);
   expect(input.hasAttribute("readonly")).toBe(false);
   expect(input.getAttribute("value")).toBe(exactDraft);
   createOutcome = "created";

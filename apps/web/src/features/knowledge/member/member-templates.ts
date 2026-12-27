@@ -31,8 +31,10 @@ const useTemplates = (
 ) => {
   const {
     data: templatesData,
-    isLoading,
+    isPending,
     isError,
+    isFetchNextPageError,
+    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -54,10 +56,10 @@ const useTemplates = (
       : [];
 
   const status = ((): KnowledgeSource<"templates">["status"] => {
-    if (isLoading) {
+    if (isPending) {
       return "loading";
     }
-    if (isError) {
+    if (templatesData === undefined) {
       return "error";
     }
     return "ready";
@@ -70,7 +72,9 @@ const useTemplates = (
     selectedCategoryId,
     hasNextPage,
     isFetchingNextPage,
+    hasFailedRead: isError && templatesData !== undefined,
     fetchNextPage,
+    retry: isFetchNextPageError ? fetchNextPage : refetch,
   };
 };
 
@@ -101,9 +105,15 @@ const useTemplateActions = () => {
         await submit.run({
           operation: "template-upload",
           body,
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability("templates.create", async (request) =>
-              api.templates.put(payload, request),
+              api.templates.put(payload, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
             ),
         }),
       ),
@@ -175,19 +185,14 @@ const useTemplateActions = () => {
     scope: { type: "organization" },
     mutationFn: async ({ packId, templateSlug }: CatalogueInstall) =>
       unwrapApiResponse(
-        await submit.run({
-          operation: `template-install:${packId}`,
-          body: { templateSlugs: [templateSlug] },
-          send: async (payload) =>
-            await invokeCapability(
-              "template-packs.installs.create",
-              async (request) =>
-                api["template-packs"]({ packId }).install.post(
-                  payload,
-                  request,
-                ),
+        await invokeCapability(
+          "template-packs.installs.create",
+          async (request) =>
+            api["template-packs"]({ packId }).install.post(
+              { templateSlugs: [templateSlug] },
+              request,
             ),
-        }),
+        ),
       ),
   });
 

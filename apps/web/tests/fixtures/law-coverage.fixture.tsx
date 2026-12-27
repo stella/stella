@@ -75,7 +75,8 @@ const router = createRouter({
 });
 
 createRoot(document.body).render(
-  <div style={{ height: "100dvh", display: "flex", flexDirection: "column" }}>
+  // The workspace shell draws the main landmark around the page.
+  <main style={{ height: "100dvh", display: "flex", flexDirection: "column" }}>
     <IntlProvider
       locale={locale}
       messages={messages[locale]}
@@ -85,5 +86,5 @@ createRoot(document.body).render(
         <RouterProvider router={router} />
       </FormattingProvider>
     </IntlProvider>
-  </div>,
+  </main>,
 );

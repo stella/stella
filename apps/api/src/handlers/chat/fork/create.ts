@@ -630,7 +630,7 @@ const copyUserFiles = async ({
   userId,
   workspaceIds,
 }: CopyUserFilesArgs): Promise<
-  Result<CopiedUserFiles, HandlerError<409 | 500 | 503>>
+  Result<CopiedUserFiles, HandlerError<409 | 413 | 500 | 503>>
 > => {
   const staged = stageUserFileCopies(files, organizationId);
   const cleanupIntentIds: SafeId<"pendingUpload">[] = [];

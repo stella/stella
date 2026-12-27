@@ -163,6 +163,7 @@ import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -4045,6 +4046,7 @@ const STREAMED_PATHS: readonly StreamedPath[] = [
     read: async ({ fieldId }, scopedDb) => {
       const result = await Result.gen(async function* () {
         return yield* readMarkedDownload({
+          budget: testRequestBudget(),
           fieldId,
           mode: "highlights",
           organizationId: ids.orgA,

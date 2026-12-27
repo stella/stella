@@ -5,7 +5,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json";
 import type { Role } from "@/lib/auth-client";
-import { settingsNavSections } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { settingsNavGroups } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { ALL_OPEN } from "@/routes/_protected.settings/-components/settings-shell/settings-nav.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 for (const name of ["__APP_VERSION__", "__APP_COMMIT_SHA__"]) {
@@ -50,13 +51,7 @@ const USER = {
   name: "Menu User",
 };
 
-const accessFor = (role: Role) => ({
-  role,
-  memory: true,
-  beta: true,
-  timeBilling: true,
-  usage: true,
-});
+const accessFor = (role: Role) => ({ ...ALL_OPEN, role });
 
 const ACTIVE_ORGANIZATION = {
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -189,19 +184,19 @@ test.each([
 );
 
 test("organization settings are visible to admins", () => {
-  expect(settingsNavSections(accessFor("admin")).map(({ id }) => id)).toContain(
+  expect(settingsNavGroups(accessFor("admin")).map(({ id }) => id)).toContain(
     "organization",
   );
 });
 
 test("organization settings are visible to owners", () => {
-  expect(settingsNavSections(accessFor("owner")).map(({ id }) => id)).toContain(
+  expect(settingsNavGroups(accessFor("owner")).map(({ id }) => id)).toContain(
     "organization",
   );
 });
 
 test("organization settings are hidden from members", () => {
-  expect(settingsNavSections(accessFor("member")).map(({ id }) => id)).toEqual([
-    "account",
+  expect(settingsNavGroups(accessFor("member")).map(({ id }) => id)).toEqual([
+    "you",
   ]);
 });

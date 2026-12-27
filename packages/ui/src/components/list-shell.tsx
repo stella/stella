@@ -111,6 +111,21 @@ const ListGroupAction = ({
   />
 );
 
+const LIST_SURFACE_CLASS =
+  "bg-background ring-border flex flex-col overflow-hidden rounded-xl shadow-xs/5 ring-1";
+
+/**
+ * The list's surface for content that is no single `List`: a leading line
+ * over its rows, or a table. Hairlines part what stands on it.
+ */
+const ListSurface = ({ className, ...props }: React.ComponentProps<"div">) => (
+  <div
+    className={cn(LIST_SURFACE_CLASS, "divide-y", className)}
+    data-slot="list-surface"
+    {...props}
+  />
+);
+
 /**
  * The surface. Depth comes from a ring plus a soft shadow, not a frame.
  *
@@ -122,7 +137,7 @@ const ListGroupAction = ({
 const List = ({ className, ...props }: React.ComponentProps<"ul">) => (
   <ul
     className={cn(
-      "bg-background ring-border flex flex-col overflow-hidden rounded-xl shadow-xs/5 ring-1",
+      LIST_SURFACE_CLASS,
       "[&>li:not(:first-child)]:border-border [&>li:not(:first-child)]:border-t",
       "[&>.contents[data-slot=entity-actions]:not(:first-child)>*]:border-border [&>.contents[data-slot=entity-actions]:not(:first-child)>*]:border-t",
       className,
@@ -226,6 +241,28 @@ const ListItemSkeleton = ({
   </li>
 );
 
+/**
+ * The strip that names the day over that day's rows, in a list that runs by
+ * day. It draws the rule under itself; the one above comes from the list that
+ * parts the days, so the first day needs no exception.
+ */
+const ListDayHeading = ({
+  children,
+  className,
+  ...props
+}: React.ComponentProps<"h2">) => (
+  <h2
+    className={cn(
+      "bg-muted/50 text-muted-foreground border-b px-4 py-2 text-xs font-normal tabular-nums",
+      className,
+    )}
+    data-slot="list-day-heading"
+    {...props}
+  >
+    {children}
+  </h2>
+);
+
 /** A group title whose text waits on data: a bar on the title's line. */
 const ListGroupTitlePending = () => (
   <span
@@ -239,6 +276,7 @@ const ListGroupTitlePending = () => (
 
 export {
   List,
+  ListDayHeading,
   ListGroup,
   ListGroupAction,
   ListGroupDescription,
@@ -248,5 +286,6 @@ export {
   ListGroupTitlePending,
   ListItemMedia,
   ListItemSkeleton,
+  ListSurface,
 };
 export type { ListGroupTitleTone };

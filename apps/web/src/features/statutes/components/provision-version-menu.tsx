@@ -126,6 +126,7 @@ export const ProvisionVersionMenu = ({
   return (
     <StatuteVersionMenuPopover
       onOpenChange={setOpen}
+      phoneName="trigger"
       triggerLabel={versionLabel(currentVersion)}
     >
       {historyAnchor.type === "unavailable" ? (
@@ -469,7 +470,7 @@ const VersionRow = ({
               )}
             </span>
             {labels.length === 0 ? null : (
-              <span className="text-2xs mt-0.5 block font-medium tracking-wide uppercase">
+              <span className="text-2xs mt-0.5 block font-medium">
                 {labels.map((label, index) => (
                   <span
                     className={cn(

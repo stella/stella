@@ -13,6 +13,7 @@ import { CORE_WORKFLOW } from "./workflows";
 const FIRST_TASK = "Order the land register extract";
 const SECOND_TASK = "Call the surveyor";
 const OPENED_TASK = "Draft the boundary agreement";
+const READ_AT_ONCE_TASK = "Return the borrowed keys";
 const EMAIL_ONLY_TASK = "Archive the site photographs";
 const LAST_TASK = "Send the signed agreement";
 
@@ -47,10 +48,12 @@ test(
           message: `${count} notifications are filed`,
         })
         .toBe(count);
-    const announcedByEmail = async () =>
-      (await readEmailsTo(request, owner.user.email)).filter(
-        ({ Subject }) => Subject === "A task was assigned to you",
-      ).length;
+    /** Which of these tasks an email told the owner of, once per email. */
+    const announcedByEmail = async (tasks: readonly string[]) =>
+      (await readEmailsTo(request, owner.user.email))
+        .filter(({ Subject }) => Subject === "A task was assigned to you")
+        .flatMap(({ Text }) => tasks.filter((name) => Text.includes(name)))
+        .toSorted();
     const bell = (name: string) =>
       page.getByRole("button", { name, exact: true });
     const panel = page.getByRole("dialog", {
@@ -93,6 +96,13 @@ test(
       });
     }
     expect((await readInbox()).unreadCount).toBe(3);
+    const unreadTasks = [FIRST_TASK, SECOND_TASK, OPENED_TASK].toSorted();
+    await expect
+      .poll(async () => await announcedByEmail(unreadTasks), {
+        ...ready,
+        message: "each task still unread is announced by one email",
+      })
+      .toEqual(unreadTasks);
 
     await page.goto("/workspaces", { waitUntil: "commit" });
     await bell("3 unread notifications").click(ready);
@@ -134,7 +144,18 @@ test(
     ).toBeVisible(ready);
     expect((await readInbox()).unreadCount).toBe(0);
 
-    // 2. Assigned tasks no longer show in the app; the email still goes out.
+    // 2. A notification read at once needs no email.
+    const readTaskId = await assign(READ_AT_ONCE_TASK);
+    await waitForInbox(4);
+    const newest = (await readInbox()).items.at(0);
+    expect(newest?.entityId).toBe(readTaskId);
+    const read = await apiAnswer(request, {
+      method: "PATCH",
+      path: `/notifications/${newest?.id ?? ""}/read`,
+    });
+    expect(read.status, read.body).toBe(200);
+
+    // 3. Assigned tasks no longer show in the app; the email still goes out.
     const openSettings = async () => {
       await page.goto("/settings/account/notifications", {
         waitUntil: "commit",
@@ -159,33 +180,32 @@ test(
       page.getByRole("checkbox", { name: "Mentions In-app", exact: true }),
     ).toBeChecked(ready);
 
-    await expect
-      .poll(announcedByEmail, {
-        ...ready,
-        message: "the first three tasks are announced by email",
-      })
-      .toBe(3);
     const emailOnlyTaskId = await assign(EMAIL_ONLY_TASK);
     await expect
-      .poll(announcedByEmail, {
+      .poll(async () => await announcedByEmail([EMAIL_ONLY_TASK]), {
         ...ready,
         message: "a task kept out of the app is still announced by email",
       })
-      .toBe(4);
+      .toEqual([EMAIL_ONLY_TASK]);
+    // Its email was due earlier than the one that just arrived.
+    expect(
+      await announcedByEmail([...unreadTasks, READ_AT_ONCE_TASK]),
+      "the task read at once is not announced, and no other one twice",
+    ).toEqual(unreadTasks);
     const listed = (await readInbox()).items.map(({ entityId }) => entityId);
     expect(
       listed,
       "a kind turned off in the app stays out of the list",
     ).not.toContain(emailOnlyTaskId);
-    expect(listed).toHaveLength(3);
+    expect(listed).toHaveLength(4);
 
-    // 3. Turned on again, the next task shows; the one in between does not.
+    // 4. Turned on again, the next task shows; the one in between does not.
     await switchInApp();
     const lastTaskId = await assign(LAST_TASK);
-    await waitForInbox(4);
+    await waitForInbox(5);
     await page.goto("/workspaces", { waitUntil: "commit" });
     await bell("1 unread notification").click(ready);
-    await expect(rows).toHaveCount(4, ready);
+    await expect(rows).toHaveCount(5, ready);
     const { items, unreadCount } = await readInbox();
     expect(unreadCount).toBe(1);
     expect(items.at(0)?.entityId).toBe(lastTaskId);

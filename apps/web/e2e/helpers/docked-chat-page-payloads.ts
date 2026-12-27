@@ -105,6 +105,7 @@ export const dockedChatPagePayloads = ({
   const report = {
     status: "completed" as const,
     error: null,
+    errorCode: null,
     resultEntityId: toSafeId<"entity">(resourceId),
     resultFieldId: null,
     downloadUrl: null,

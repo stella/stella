@@ -15,6 +15,8 @@ import type {
   OpenAICompatibleReplyStart,
   OpenAICompatibleToolCalling,
 } from "@stll/ai-catalog/deployment-capabilities";
+import { openAICompatibleEndpoint } from "@stll/api-contract/organization-ai-endpoint";
+import type { OrganizationAIEndpointResult } from "@stll/api-contract/organization-ai-endpoint";
 
 import {
   isOperatorPrivateOrigin,
@@ -64,9 +66,6 @@ export const openAICompatibleModelsSchema = v.pipe(
   ),
 );
 
-export type OpenAICompatibleBaseURLResult =
-  { ok: true; baseURL: string } | { ok: false; error: string };
-
 /**
  * The stored form of a server's base URL, `<origin><path>` without a
  * trailing slash: the `/v1` root the API's `/models` and `/chat/completions`
@@ -77,7 +76,7 @@ export type OpenAICompatibleBaseURLResult =
 export const normalizeOpenAICompatibleBaseURL = (
   rawEndpoint: string,
   network: OutboundNetworkPolicy,
-): OpenAICompatibleBaseURLResult => {
+): OrganizationAIEndpointResult => {
   const trimmed = rawEndpoint.trim();
   const candidate = URL.parse(trimmed);
   const parsed =
@@ -90,20 +89,7 @@ export const normalizeOpenAICompatibleBaseURL = (
       error: parsed.error.message.replace(/^URL\b/u, "Endpoint"),
     };
   }
-  const url = parsed.value;
-  if (url.username !== "" || url.password !== "") {
-    return { ok: false, error: "Endpoint must not contain credentials" };
-  }
-  if (url.search !== "" || url.hash !== "") {
-    return {
-      ok: false,
-      error: "Endpoint must not include query parameters or fragments",
-    };
-  }
-  return {
-    ok: true,
-    baseURL: `${url.origin}${trimTrailingSlashes(url.pathname)}`,
-  };
+  return openAICompatibleEndpoint(parsed.value);
 };
 
 /**
@@ -154,11 +140,3 @@ export const findOpenAICompatibleModel = (
   state.status === "validated"
     ? state.models.find((model) => model.id === id)
     : undefined;
-
-const trimTrailingSlashes = (value: string): string => {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === "/") {
-    end -= 1;
-  }
-  return value.slice(0, end);
-};

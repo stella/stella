@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
   INVOICE_LINE_SOURCE,
@@ -97,7 +98,12 @@ export const tVatTreatment = v.picklist([
  * whitespace-only value cannot stand in for the basis finalize requires.
  */
 export const tExemptionReason = v.nullable(
-  v.pipe(v.string(), v.minLength(1), v.maxLength(500), v.regex(/\S/u)),
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+    v.regex(/\S/u),
+  ),
 );
 
 true satisfies [VatTreatment] extends [v.InferOutput<typeof tVatTreatment>]
@@ -256,7 +262,7 @@ export const timeEntryLineDraft = (
   ),
   recordedDescription: lineDescription(entry.invoiceNarrative, entry.narrative),
   quantity: hoursQuantity(entry.billedMinutes),
-  unit: "h",
+  unit: INVOICE_HOUR_UNIT,
   unitPrice: entry.noCharge ? cents(0) : entry.rateAtEntry,
   netAmount: timeEntryAmount(entry),
   ...vat,

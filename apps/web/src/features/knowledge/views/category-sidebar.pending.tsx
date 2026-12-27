@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
+import { ButtonFace, TabsFace } from "@stll/ui/control-face";
 import { PlusIcon } from "@stll/ui/icons";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
@@ -46,19 +47,40 @@ export const CategorySidebarFooter = ({
   children: ReactNode;
 }) => <div className="border-t p-2">{children}</div>;
 
-/** The mobile row of filter buttons, in place of the sidebar; the live
- *  row scrolls sideways. */
+/** The mobile row of filters under the toolbar, in place of the sidebar. It
+ *  starts on the toolbar's and the list's edge and is as tall as the toolbar.
+ *  The live row slides when it is wider, and fades out where more follows. */
 export const CategoryMobileFilterBarFrame = ({
   children,
   rowClassName,
+  rowRef,
 }: {
   children: ReactNode;
   rowClassName?: string | undefined;
+  rowRef?: Ref<HTMLDivElement> | undefined;
 }) => (
-  <div className="border-b px-3 py-2 md:hidden">
-    <div className={cn("flex gap-1 pb-0.5", rowClassName)}>{children}</div>
+  <div
+    className={cn("flex shrink-0 border-b md:hidden", TOOLBAR_ROW_HEIGHT)}
+    data-slot="category-filter-bar"
+  >
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-1 overflow-hidden px-2",
+        rowClassName,
+      )}
+      ref={rowRef}
+    >
+      {children}
+    </div>
   </div>
 );
+
+/** A filter's name, in the type of the search field above the row. */
+export const CategoryMobileFilterLabel = ({
+  children,
+}: {
+  children: ReactNode;
+}) => <span className="text-base sm:text-xs">{children}</span>;
 
 /** Which fixed filter the section opens on, if any. */
 type CategoryPendingSelection = "all" | "uncategorized" | "category";
@@ -130,6 +152,12 @@ export const CategorySidebarPending = ({
   </CategorySidebarFrame>
 );
 
+/** The fixed filters, in the order of the strip. */
+const FIXED_SELECTIONS: readonly CategoryPendingSelection[] = [
+  "all",
+  "uncategorized",
+];
+
 /** The mobile filter row while the categories load. */
 export const CategoryMobileFilterBarPending = ({
   allLabel,
@@ -137,26 +165,34 @@ export const CategoryMobileFilterBarPending = ({
   selection,
 }: CategorySidebarPendingProps) => (
   <CategoryMobileFilterBarFrame>
-    <ButtonFace
-      className="shrink-0"
-      size="default"
-      variant={selection === "all" ? "default" : "outline"}
-    >
-      <TruncatedTextFace className="max-w-40">{allLabel}</TruncatedTextFace>
-    </ButtonFace>
-    <ButtonFace
-      className="shrink-0"
-      size="default"
-      variant={selection === "uncategorized" ? "default" : "outline"}
-    >
-      <TruncatedTextFace className="max-w-40">
-        <PendingText barClassName="w-20" id="common.uncategorized" />
-      </TruncatedTextFace>
-    </ButtonFace>
+    <span className="shrink-0">
+      <TabsFace
+        activeIndex={FIXED_SELECTIONS.indexOf(selection)}
+        size="sm"
+        tabs={[
+          {
+            key: "all",
+            label: (
+              <CategoryMobileFilterLabel>{allLabel}</CategoryMobileFilterLabel>
+            ),
+          },
+          {
+            key: "uncategorized",
+            label: (
+              <CategoryMobileFilterLabel>
+                <PendingText barClassName="w-20" id="common.uncategorized" />
+              </CategoryMobileFilterLabel>
+            ),
+          },
+        ]}
+      />
+    </span>
     {canCreate && (
-      <ButtonFace className="h-8 shrink-0" size="sm" variant="ghost">
+      <ButtonFace className="shrink-0" size="xs" variant="ghost">
         <PlusIcon />
-        <CreateCategoryLabel />
+        <CategoryMobileFilterLabel>
+          <CreateCategoryLabel />
+        </CategoryMobileFilterLabel>
       </ButtonFace>
     )}
   </CategoryMobileFilterBarFrame>

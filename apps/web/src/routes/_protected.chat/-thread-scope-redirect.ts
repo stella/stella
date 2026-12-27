@@ -3,7 +3,16 @@ import { readChatThreadScopeMismatch } from "@stll/api-contract/chat-thread-scop
 import { chatThreadRoute } from "@/lib/chat-thread-ref";
 import { APIError } from "@/lib/errors/api";
 
-export const readThreadScopeRedirect = (error: unknown, threadId: string) => {
+/** The chat a global link opens, and the comment it opens it at. */
+export type LinkedChatThread = {
+  commentId: string | undefined;
+  threadId: string;
+};
+
+export const readThreadScopeRedirect = (
+  error: unknown,
+  thread: LinkedChatThread,
+) => {
   const mismatch = APIError.is(error)
     ? readChatThreadScopeMismatch({
         code: error.code,
@@ -12,5 +21,5 @@ export const readThreadScopeRedirect = (error: unknown, threadId: string) => {
     : null;
   return mismatch === null
     ? null
-    : chatThreadRoute({ threadId, workspaceId: mismatch.workspaceId });
+    : chatThreadRoute({ ...thread, workspaceId: mismatch.workspaceId });
 };

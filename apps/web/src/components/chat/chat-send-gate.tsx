@@ -23,7 +23,10 @@ import {
 import type { AIAvailabilityStatus } from "@/components/require-ai-key";
 
 /** Where a chat's next turn runs: as its composer shows it, and at a send. */
-type ChatTurnTarget = Pick<ChatComposerModels, "runTarget" | "getRunTarget"> & {
+type ChatTurnTarget = Pick<
+  ChatComposerModels,
+  "runTarget" | "awaitRunTarget"
+> & {
   /** `null` where the member has no place to choose. */
   models: Pick<ChatComposerModels["models"], "state"> | null;
 };
@@ -41,9 +44,17 @@ export const pinnedToCloud = (
   return {
     models: null,
     runTarget,
-    getRunTarget: () => runTarget,
+    awaitRunTarget: async (isAvailable) =>
+      (await isAvailable(runTarget)) ? runTarget : null,
   } satisfies ChatTurnTarget;
 };
+
+/** Where a turn runs, or why it is held back; the member was told why. */
+export type ChatSendPlace =
+  | { type: "open"; runTarget: ChatRunTarget }
+  /** `choice-unsettled`: the chat's choice was not stored or read, or is
+   *  another one than was shown. */
+  | { type: "held"; reason: "ai-unavailable" | "choice-unsettled" };
 
 /**
  * Whether a chat can send, for the place its next turn runs. Everything that
@@ -54,8 +65,13 @@ export type ChatSendGate = {
   availability: AIAvailabilityStatus;
   /** Why Send is off, for its tooltip; `undefined` while it is on. */
   blockReason: string | undefined;
-  /** Asks again right before a send, for the target that turn carries. */
-  ensureAvailable: () => Promise<boolean>;
+  /**
+   * Asks again right before a send, for the chat shown at the call: where the
+   * turn runs, which the send carries as it is, or `null` to hold it back.
+   */
+  ensureAvailable: () => Promise<ChatRunTarget | null>;
+  /** The same question, for a caller that words the hold itself. */
+  awaitPlace: () => Promise<ChatSendPlace>;
 };
 
 /**
@@ -66,20 +82,42 @@ export type ChatSendGate = {
 export const useChatSendGate = ({
   models,
   runTarget,
-  getRunTarget,
+  awaitRunTarget,
 }: ChatTurnTarget): ChatSendGate => {
   const t = useTranslations();
   const gate = useAIKeyGate("chat.send");
   const cloudBlockReason = useCloudBlockReason();
   const needsCloudAnswer = (target: ChatRunTarget) =>
     target.kind === CHAT_RUN_TARGET_KIND.cloud || gate.memberBarred;
-  const ensureAvailable = async () =>
-    needsCloudAnswer(getRunTarget()) ? await gate.ensureAIAvailable() : true;
-  if (!needsCloudAnswer(runTarget)) {
+  const awaitPlace = async (): Promise<ChatSendPlace> => {
+    let reason: Extract<ChatSendPlace, { type: "held" }>["reason"] =
+      "choice-unsettled";
+    const target = await awaitRunTarget(async (asked) => {
+      const isAvailable =
+        !needsCloudAnswer(asked) || (await gate.ensureAIAvailable());
+      reason = isAvailable ? "choice-unsettled" : "ai-unavailable";
+      return isAvailable;
+    });
+    return target === null
+      ? { type: "held", reason }
+      : { type: "open", runTarget: target };
+  };
+  const ensureAvailable = async () => {
+    const place = await awaitPlace();
+    return place.type === "open" ? place.runTarget : null;
+  };
+  // A place that could not be read is read again by the send itself, so only
+  // what bars the member everywhere is said before it.
+  const isCloudAsked =
+    runTarget === null
+      ? models?.state.type === "loading" || gate.memberBarred
+      : needsCloudAnswer(runTarget);
+  if (!isCloudAsked) {
     return {
       availability: "available",
       blockReason: undefined,
       ensureAvailable,
+      awaitPlace,
     };
   }
   // A chat reads as in the cloud until its own choice is known, so nothing
@@ -89,19 +127,22 @@ export const useChatSendGate = ({
         availability: "pending",
         blockReason: t("common.loading"),
         ensureAvailable,
+        awaitPlace,
       }
     : {
         availability: gate.availability,
         blockReason: cloudBlockReason,
         ensureAvailable,
+        awaitPlace,
       };
 };
 
 /**
  * Asks for a provider when a page opens whose chat cannot send without one,
- * and again only if it could send in between: once per opened page, so another
- * chat started in it does not ask. The answer is read again while the page
- * stays open; the same "no" does not bring back a dialog the member closed.
+ * and again only if it could send in between. The page is where this is called,
+ * so call it outside anything keyed by the chat: another chat started in the
+ * page then does not ask. The answer is read again while the page stays open;
+ * the same "no" does not bring back a dialog the member closed.
  */
 export const useChatKeyPrompt = ({
   availability,

@@ -1,6 +1,8 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result, TaggedError } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { api } from "@/lib/api";
@@ -12,6 +14,7 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type BrowserSiteGrantsKey = {
   activeOrganizationId: string;
@@ -27,16 +30,26 @@ export const browserSiteGrantsOptions = ({
   activeOrganizationId,
   userId,
 }: BrowserSiteGrantsKey) =>
-  queryOptions({
-    queryKey: chatKeys.browserSiteGrants(activeOrganizationId, userId),
-    queryFn: async ({ signal }) => {
-      const response = await api.chat["browser-site-grants"].get({
-        fetch: { signal },
-      });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.browserSiteGrants(activeOrganizationId, userId),
+      queryFn: async ({ signal }) => {
+        const response = await api.chat["browser-site-grants"].get({
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.USER],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 type BrowserSiteGrantsResponse = Awaited<
   ReturnType<

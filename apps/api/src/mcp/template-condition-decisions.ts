@@ -19,7 +19,10 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { DECISION_UNDECIDED_REASON_CODES } from "@stll/api-contract/ai-decision-provider";
+import {
+  DECISION_UNDECIDED_REASON_CODES,
+  PREVIEW_UNDECIDED_REASON_CODES,
+} from "@stll/api-contract/ai-decision-provider";
 import type { ResolvedAiCondition } from "@stll/docx-engine/resolve-ai-conditions";
 
 import type { TemplateConditionAnswer } from "@/api/lib/templates/template-decide-conditions";
@@ -59,6 +62,20 @@ export const TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA = v.union([
 
 export type TemplateConditionDecisionOutput = v.InferInput<
   typeof TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA
+>;
+
+/** A previewed condition can also be one that only the fill decides. */
+export const TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA = v.union([
+  TEMPLATE_CONDITION_DECISION_MODEL_OUTPUT_SCHEMA,
+  TEMPLATE_CONDITION_NON_MODEL_OUTPUT_SCHEMA,
+  v.strictObject({
+    ...TEMPLATE_UNDECIDED_CONDITION_OUTPUT_SCHEMA.entries,
+    reason: v.picklist(Object.values(PREVIEW_UNDECIDED_REASON_CODES)),
+  }),
+]);
+
+export type TemplateConditionPreviewOutput = v.InferInput<
+  typeof TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA
 >;
 
 type TemplateUndecidedConditionOutput = v.InferInput<
@@ -117,7 +134,7 @@ export const toPreviewConditionDecision = ({
   path,
   label,
   decision,
-}: TemplateConditionAnswer): TemplateConditionDecisionOutput => {
+}: TemplateConditionAnswer): TemplateConditionPreviewOutput => {
   switch (decision.state) {
     case "decided":
       switch (decision.decidedBy) {
@@ -148,7 +165,7 @@ export const toPreviewConditionDecision = ({
         path,
         label,
         state: "undecided",
-        reason: DECISION_UNDECIDED_REASON_CODES[decision.reason],
+        reason: PREVIEW_UNDECIDED_REASON_CODES[decision.reason],
       };
     default:
       decision satisfies never;

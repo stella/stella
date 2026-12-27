@@ -11,6 +11,7 @@ import {
 
 import {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
@@ -108,7 +109,6 @@ const entity = resourceRef({
  */
 const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
   workspace: [
-    { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
     resourceUpdatedRealtimeEvent(entity),
     resourceDeletedRealtimeEvent(entity),
     resourcesChangedRealtimeEvent([resourceUpdatedChange(entity)]),
@@ -137,6 +137,7 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
   user: [
     newNotificationRealtimeEvent(),
     chatBackgroundTasksChangedRealtimeEvent(),
+    chatCommentsChangedRealtimeEvent(),
     chatQueueChangedRealtimeEvent(),
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),

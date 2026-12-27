@@ -44,7 +44,7 @@ const TermValue = ({ value, onShowInDocument }: TermValueProps) => {
     >
       <BidiText
         as="span"
-        className="hover:text-foreground text-start underline decoration-dotted underline-offset-2"
+        className="hover:text-foreground decoration-foreground-placeholder text-start underline underline-offset-2"
       >
         {value.text}
       </BidiText>
@@ -119,7 +119,7 @@ const TermSide = ({
  *  readable. */
 export const ColumnHeader = ({ label }: { label: string }) => (
   <TableHead align="end" scope="col">
-    <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block font-medium")}>
+    <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block")}>
       <TruncatedText>
         <BidiText as="span">{label}</BidiText>
       </TruncatedText>

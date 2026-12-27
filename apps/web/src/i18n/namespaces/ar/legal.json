@@ -27,7 +27,6 @@
       "generate": "توليد خلاصات الحكم بالذكاء الاصطناعي",
       "invitation": "مع حساب مجاني، يُعِدّ الذكاء الاصطناعي ملاحظات عمل حول هذا الحكم.",
       "noCurrentSection": "لا يوجد قسم حالي للانتقال إليه.",
-      "topics": "الموضوعات",
       "treatment": "المعالجة اللاحقة"
     },
     "analyzing": "جارٍ التحليل…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "الملخّص",
+      "abstractAndTopics": "الملخّص والموضوعات",
+      "aiWordsDetail": "هذه ليست كلمات المحكمة، ولم تعتمدها المحكمة. والعبرة بنص الحكم.",
+      "aiWordsTitle": "كتبه الذكاء الاصطناعي استنادًا إلى هذا الحكم",
       "appealReviews": {
         "conflict": "المعلومات المتعلقة بالمراجعة غير مكتملة أو متعارضة. يجب التحقق من نتيجة المراجعة.",
         "overturned": "أُلغي أو عُدّل",
@@ -400,8 +402,14 @@
       "citedBy": "مستشهَد به في",
       "citedDecisionPassage": "مقطع من القرار",
       "cites": "يستشهد بـ",
+      "courtWordsNotPart": "توضح المحكمة أن هذا النص للعلم فقط وليس جزءًا من الحكم.",
+      "courtWordsPublished": "المصدر: <bdi>{court}</bdi>. نُشر مع الحكم.",
+      "courtWordsTitle": "بقلم المحكمة",
       "dissentByline": "رأي مخالف: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, zero {الانتقال إلى الفقرات} one {الانتقال إلى الفقرة} two {الانتقال إلى الفقرتين} few {الانتقال إلى الفقرات} many {الانتقال إلى الفقرات} other {الانتقال إلى الفقرات}}",
+      "headnoteByAi": "<section>{label}</section>، <author>من كتابة الذكاء الاصطناعي</author>",
+      "headnoteByCourt": "<section>{label}</section>، <author>من كتابة <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>، <author>المصدر: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "المحامي العام",
         "dissenting": "رأي مخالف",
@@ -412,6 +420,8 @@
       "judges": "القضاة",
       "legalArea": "المجال القانوني",
       "legalSentence": "الجملة القانونية",
+      "legalSentenceAbstractAndTopics": "الجملة القانونية والملخّص والموضوعات",
+      "legalSentenceAndAbstract": "الجملة القانونية والملخّص",
       "metadataOmitted": "عدد العناصر المحذوفة أو المختصرة: {count, number}",
       "paragraphReference": "الفقرة {number}",
       "popularName": "الاسم الشائع",
@@ -1761,7 +1771,8 @@
       "citationWithQuote": "إحالة مع اقتباس",
       "quoteWithCitation": "اقتباس مع الإحالة",
       "textOnly": "النص فقط"
-    }
+    },
+    "textSize": "حجم النص"
   },
   "publicTools": {
     "addSkill": "إضافة مهارة",

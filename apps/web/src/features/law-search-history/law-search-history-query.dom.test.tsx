@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 import { stellaToast } from "@stll/ui/toast";
@@ -21,6 +22,12 @@ const { QueryClient, QueryClientProvider } =
 const { act, cleanup, fireEvent, render, renderHook, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { lawHistoryKeys, useLawHistory } =
   await import("./law-search-history-query");
 
@@ -488,5 +495,72 @@ test("a delayed second-client import cannot restore history cleared by the first
     transport.mockRestore();
     storage.removeItem(key);
     storage.removeItem(LAW_HISTORY_STORAGE_KEY);
+  }
+});
+
+test("a change of the person's account reads their history again", async () => {
+  const organizationId = MEMBER_SESSION.session.activeOrganizationId;
+  let query = "First query";
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          items: [
+            {
+              id: "history-1",
+              kind: "search",
+              query,
+              country: "CZE",
+              firstUsedAt: "2026-01-01T12:00:00Z",
+              lastUsedAt: "2026-01-01T12:00:00Z",
+              useCount: 1,
+            },
+          ],
+          nextCursor: null,
+          scope: { userId: MEMBER_SESSION.user.id, organizationId },
+        }),
+      { preconnect: () => undefined },
+    ),
+  );
+  const client = new QueryClient();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  try {
+    const { result } = renderHook(
+      () => useLawHistory({ filter: "all", country: "CZE" }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={messages} timeZone="UTC">
+              {children}
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.list).toMatchObject({ entries: [{ query }] }),
+    );
+    query = "Second query";
+    await act(async () => {
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        organizationResourceQueryActions({
+          queryClient: client,
+          organizationId,
+          resources: [RESOURCE_TYPE.USER],
+          owner: captureSessionQueryOwner(client),
+        }).map((action) => ({
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          ...action,
+        })),
+      );
+    });
+    await waitFor(() =>
+      expect(result.current.list).toMatchObject({ entries: [{ query }] }),
+    );
+  } finally {
+    cleanup();
+    transport.mockRestore();
+    client.clear();
   }
 });

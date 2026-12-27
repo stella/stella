@@ -1,7 +1,13 @@
+import { deepStrictEqual } from "node:assert";
+
 import updateTimeEntry from "@/api/handlers/time-entries/update";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  refusesStaleWrite,
+  storesOneOfTwo,
+} from "@/api/tests/helpers/stale-write";
 import { withTimeEntryWorkflow } from "@/api/tests/helpers/time-entry-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -11,7 +17,15 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withTimeEntryWorkflow(
       databaseUrl,
-      async ({ context, read, entryId, neighborId, userId, draft }) => {
+      async ({
+        context,
+        read,
+        entryId,
+        neighborId,
+        userId,
+        draft,
+        versionOf,
+      }) => {
         const input = (workItemId: SafeId<"entity"> | null) =>
           createTestHandlerContext<
             Parameters<typeof updateTimeEntry.handler>[0]
@@ -51,6 +65,32 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+
+        const correct = async (
+          expectedUpdatedAt: string | null,
+          change: { durationMinutes?: number; narrative?: string },
+        ) =>
+          await updateTimeEntry.handler(
+            createTestHandlerContext<
+              Parameters<typeof updateTimeEntry.handler>[0]
+            >({
+              ...context("PATCH", "owner"),
+              body: { id: neighborId, expectedUpdatedAt, ...change },
+            }),
+          );
+        const seen = await versionOf(neighborId);
+        await storesOneOfTwo([
+          correct(seen, { durationMinutes: 30 }),
+          correct(seen, { narrative: "Reviewed schedule" }),
+        ]);
+        await refusesStaleWrite({
+          read,
+          write: async () => await correct(seen, { durationMinutes: 90 }),
+        });
+        deepStrictEqual(
+          await correct(await versionOf(neighborId), { durationMinutes: 90 }),
+          { id: neighborId },
+        );
       },
     );
   },

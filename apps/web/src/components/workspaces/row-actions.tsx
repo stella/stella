@@ -1033,7 +1033,13 @@ export const RowActions = ({
       stellaToast.update(toastId, {
         title: t("common.duplicated"),
         ...(failedCount > 0
-          ? { description: t("errors.actionFailed"), type: "warning" }
+          ? {
+              description: userErrorFromThrown(
+                firstFailure,
+                t("errors.actionFailed"),
+              ),
+              type: "warning",
+            }
           : { type: "success" }),
       });
 
@@ -1412,10 +1418,7 @@ export const SelectionChatButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <CapabilityAction
-      action={{ capability: "ai", actionKind: "chat.send" }}
-      surface="control"
-    >
+    <CapabilityAction action={{ capability: "chat" }} surface="control">
       {(capabilityProps) => (
         <Button
           size="sm"
@@ -1817,9 +1820,7 @@ export const RowFeatureMenuActions = ({
         </MenuItem>
       )}
       {onChatAbout !== undefined && (
-        <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
-        >
+        <CapabilityAction action={{ capability: "chat" }}>
           {(capabilityProps) => (
             <MenuItem onClick={onChatAbout} {...capabilityProps}>
               <MessageSquareIcon />

@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
 import type {
+  DocumentCommentRef,
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
   NotificationEntityType,
@@ -46,9 +47,20 @@ type TotalEntityRefMap<
       entityType: NotificationEntityType | null;
       entityId: string | null;
       workspaceId: SafeId<"workspace"> | null;
+      commentId?: SafeId<"comment"> | null;
     }
   >,
 > = T;
+
+type ChatRef = {
+  entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
+  entityId: SafeId<"chatThread">;
+  /** The chat's matter; null for one outside any. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/** A comment in a chat: the chat, opened at the comment. */
+type ChatCommentRef = ChatRef & { commentId: SafeId<"comment"> };
 
 /**
  * What each kind points at. The pointer is derived from the kind, not chosen
@@ -58,17 +70,40 @@ type TotalEntityRefMap<
  * `workspaceId` travels with the pointer because every target route is
  * `/workspaces/:workspaceId/...`: an entity id alone is not addressable. It is
  * the matter the producer already validated, never a value off a request body.
+ *
+ * A kind that tells of a comment names it in `commentId`: the notification is
+ * deleted with the comment. Null for a comment kept outside `comments`; one
+ * written in a document's file is named by `documentComment` instead.
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
-  // document; each opens on its own surface.
-  [NOTIFICATION_KIND.MENTION]: {
-    entityType:
-      | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
-      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY;
+  // document, one on a task at the task, one in a chat at the chat; each opens
+  // on its own surface.
+  [NOTIFICATION_KIND.MENTION]:
+    | ({
+        entityId: SafeId<"entity">;
+        workspaceId: SafeId<"workspace">;
+      } & (
+        | {
+            entityType: typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT;
+            documentComment: DocumentCommentRef;
+          }
+        | {
+            entityType:
+              | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+              | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+            commentId: SafeId<"comment"> | null;
+          }
+      ))
+    | ChatCommentRef;
+  [NOTIFICATION_KIND.COMMENT]: {
+    entityType: "task";
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
+    commentId: SafeId<"comment">;
   };
+  [NOTIFICATION_KIND.CHAT_COMMENT]: ChatCommentRef;
+  [NOTIFICATION_KIND.CHAT_SHARED]: ChatRef;
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;
@@ -101,11 +136,7 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   };
   // The chat the member asked to hear about; a chat outside a matter has no
   // workspace, and the link opens it from the chat list.
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: {
-    entityType: "chat_thread";
-    entityId: SafeId<"chatThread">;
-    workspaceId: SafeId<"workspace"> | null;
-  };
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ChatRef;
   [NOTIFICATION_KIND.ANNOUNCEMENT]: {
     entityType: null;
     entityId: null;
@@ -244,7 +275,10 @@ const insertNotifications = async (
             metadata: row.metadata,
             entityType: row.entityType,
             entityId: row.entityId,
+            documentComment:
+              "documentComment" in row ? row.documentComment : null,
             workspaceId: row.workspaceId,
+            commentId: "commentId" in row ? row.commentId : null,
             idempotencyKey: row.idempotencyKey,
             inInbox: channels.includes(NOTIFICATION_CHANNEL.IN_APP),
           },
@@ -334,13 +368,21 @@ export const createNotificationsInTransaction = async (
 export const fanOutNotifications = async (
   rows: readonly NewNotification[],
   database: NotificationFanOutDb,
+  pingRecipients: (
+    pings: readonly NotificationPing[],
+  ) => void = pingNotificationRecipients,
 ): Promise<void> => {
-  pingNotificationRecipients(
-    await insertNotifications(
-      rows,
-      async (insert) => await database.transaction(insert),
-    ),
-  );
+  // Each batch commits alone, and a retry returns only the rows it adds. So
+  // each batch is pinged before the next is filed: were a later one to fail,
+  // nobody already filed would be left without their alert.
+  for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
+    pingRecipients(
+      await insertNotifications(
+        batch,
+        async (insert) => await database.transaction(insert),
+      ),
+    );
+  }
 };
 
 /**

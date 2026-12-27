@@ -18,6 +18,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { todayFor } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -219,11 +220,11 @@ test.each([
           }),
         );
         expect(
-          screen
-            .getByRole("button", {
+          isDisabledControl(
+            screen.getByRole("button", {
               name: labels.record,
-            })
-            .hasAttribute("disabled"),
+            }),
+          ),
         ).toBe(false);
       });
       expect(changes).toEqual([]);
@@ -654,6 +655,9 @@ test("a payment still being recorded cannot be recorded again from a reopened di
   expect(changes).toEqual([]);
 });
 
+const paymentRow = (reference: string) =>
+  screen.getByText(reference).closest("li") ?? panic(`No payment ${reference}`);
+
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
   const deposit = {
@@ -751,13 +755,9 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   };
   const labels = messages.billing.invoices.payments;
   const balance = (detail: Detail) =>
-    labels.summary
-      .replace("{paid}", () =>
-        formatCurrencyAmount(detail.paidAmount, detail.currency),
-      )
-      .replace("{outstanding}", () =>
-        formatCurrencyAmount(detail.outstandingAmount, detail.currency),
-      );
+    labels.paidAmount.replace("{amount}", () =>
+      formatCurrencyAmount(detail.paidAmount, detail.currency),
+    );
   const confirmSettlement = async () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: labels.void }));
@@ -779,7 +779,7 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
       </QueryClientProvider>,
     );
     await screen.findByText(balance(paid));
-    const row = screen.getByRole("row", { name: /Settlement/u });
+    const row = paymentRow("Settlement");
     fireEvent.click(within(row).getByRole("button", { name: labels.void }));
     await confirmSettlement();
     // The question stays open with the refusal, for the same payment.
@@ -800,16 +800,12 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
     expect(reads).toEqual([path, path, path]);
     expect(screen.getByRole("button", { name: labels.record })).toBeTruthy();
     expect(
-      within(screen.getByRole("row", { name: /Settlement/u })).queryByRole(
-        "button",
-        { name: labels.void },
-      ),
+      within(paymentRow("Settlement")).queryByRole("button", {
+        name: labels.void,
+      }),
     ).toBeNull();
     expect(
-      within(screen.getByRole("row", { name: /Deposit/u })).getByRole(
-        "button",
-        { name: labels.void },
-      ),
+      within(paymentRow("Deposit")).getByRole("button", { name: labels.void }),
     ).toBeTruthy();
   } finally {
     toast.mockRestore();

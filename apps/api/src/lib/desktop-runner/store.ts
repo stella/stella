@@ -12,6 +12,7 @@ import {
   lt,
   max,
   ne,
+  not,
   notExists,
   or,
   type SQL,
@@ -21,7 +22,13 @@ import {
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { BROWSER_SITE_GRANTS_MAX } from "@stll/api-contract/browser-site-grants";
+import {
+  CHAT_BACKGROUND_STOP_CONFIRM_MS,
+  type ChatBackgroundTasks,
+} from "@stll/api-contract/chat-background-tasks";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
@@ -33,6 +40,7 @@ import {
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerApprovalMode,
+  type DesktopRunnerCapability,
   type DesktopRunnerDesktopMessage,
   type DesktopRunnerHarnessCapability,
   type DesktopRunnerHarnessReport,
@@ -91,6 +99,11 @@ import {
   markFolderRestoreNotesTold,
   mayHaveReachedComputer,
 } from "@/api/lib/desktop-runner/folder-restores";
+import { runReachesItsMattersSql } from "@/api/lib/desktop-runner/run-matters";
+import type {
+  MaskedRunMessage,
+  SequencedRunMessage,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import { DESKTOP_RUNNER_RUN_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import {
   DESKTOP_RUNNER_LEASED_RUN_STATES,
@@ -246,6 +259,69 @@ const storedBackgroundTasks = (value: unknown): Record<string, number> => {
   return parsed.success
     ? parsed.output
     : panic("Stored desktop runner background counts no longer validate");
+};
+
+/** A stop asked for after this may still be answered in time. */
+const backgroundStopsSince = (now: Date) =>
+  new Date(now.getTime() - CHAT_BACKGROUND_STOP_CONFIRM_MS);
+
+const backgroundStopsSchema = v.pipe(
+  v.record(v.string(), apiDateTimeSchema),
+  v.check(
+    (stops) => Object.keys(stops).length <= MAX_BACKGROUND_RUNS,
+    "Too many runs with a background stop",
+  ),
+);
+
+const storedBackgroundStops = (value: unknown): Record<string, string> => {
+  const parsed = v.safeParse(backgroundStopsSchema, value);
+  return parsed.success
+    ? parsed.output
+    : panic("Stored desktop runner background stops no longer validate");
+};
+
+/** Of the stops the member asked for, those that can be answered in time. */
+const answerableBackgroundStops = (stops: unknown, now: Date) => {
+  const since = backgroundStopsSince(now).getTime();
+  return Object.fromEntries(
+    Object.entries(storedBackgroundStops(stops)).filter(
+      ([, askedAt]) => new Date(askedAt).getTime() >= since,
+    ),
+  );
+};
+
+type CarriedBackgroundOptions = {
+  tasks: unknown;
+  stops: unknown;
+  hello: HelloMessage;
+  now: Date;
+};
+
+/**
+ * What a new socket keeps of the background work an earlier one reported. A
+ * count the computer no longer holds must not linger, so only the runs the
+ * member asked to stop within the time a computer has to answer: the stop is
+ * sent again, and the computer answers it with a count for every such run, 0
+ * for one it no longer holds.
+ */
+const carriedBackground = ({
+  tasks,
+  stops,
+  hello,
+  now,
+}: CarriedBackgroundOptions) => {
+  if (!hello.capabilities.includes("background_stop")) {
+    return { backgroundTasks: {}, backgroundStops: {} };
+  }
+  const backgroundStops = answerableBackgroundStops(stops, now);
+  return {
+    backgroundTasks: Object.fromEntries(
+      Object.entries(storedBackgroundTasks(tasks)).filter(
+        ([runId]) => runId in backgroundStops,
+      ),
+    ),
+    backgroundStops,
+  };
 };
 
 /** Linked folders are validated before they are stored, like reports. */
@@ -475,7 +551,8 @@ export const claimRunnerSession = async (
         sessionId: runner.sessionId,
         instanceId: runner.instanceId,
         connection: runner.connection,
-        heldBackgroundTasks: sql<boolean>`${runner.backgroundTasks} <> '{}'::jsonb`,
+        backgroundTasks: runner.backgroundTasks,
+        backgroundStops: runner.backgroundStops,
       })
       .from(runner)
       .where(runnerKey(binding))
@@ -508,9 +585,15 @@ export const claimRunnerSession = async (
       sidecarVersion: hello.sidecarVersion,
       harnesses: hello.harnesses,
       linkedFolders: hello.linkedFolders,
+      capabilities: hello.capabilities,
       // What ran in the background before this socket is reported again
-      // after `welcome`; a count the computer no longer holds must not linger.
-      backgroundTasks: {},
+      // after `welcome`.
+      ...carriedBackground({
+        tasks: existing?.backgroundTasks ?? {},
+        stops: existing?.backgroundStops ?? {},
+        hello,
+        now,
+      }),
       connectedAt: now,
       lastSeenAt: now,
     };
@@ -623,7 +706,9 @@ export const claimRunnerSession = async (
         tokenKind: tokenKindOf(chatThreadId),
         workspaceIds: row.workspaceIds.map(brandPersistedWorkspaceId),
       })),
-      clearedBackgroundTasks: existing?.heldBackgroundTasks === true,
+      clearedBackgroundTasks:
+        existing !== undefined &&
+        Object.keys(storedBackgroundTasks(existing.backgroundTasks)).length > 0,
     };
   });
 
@@ -728,6 +813,91 @@ export const endRunnersAccess = async (
     });
   return { runIds, holders };
 };
+
+type EndRunsWithoutMattersOptions = {
+  owner: RunOwner;
+  now: Date;
+};
+
+/**
+ * End the open runs of one account that hold a matter the member no longer
+ * reaches, in whatever state each run is. Its other runs and its computers
+ * stay. Returns the runs that ended, and the connected sockets that may hold
+ * them: rung, each cancels them (`session.ts`).
+ */
+export const endRunsWithoutMatters = async (
+  tx: Transaction,
+  { owner, now }: EndRunsWithoutMattersOptions,
+): Promise<{ runIds: string[]; holders: RunHolder[] }> => {
+  const ofOwner = and(
+    eq(runs.userId, owner.userId),
+    eq(runs.organizationId, owner.organizationId),
+  );
+  const open = await tx
+    .select({ runId: runs.runId })
+    .from(runs)
+    .where(
+      and(
+        ofOwner,
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        not(runReachesItsMattersSql()),
+      ),
+    );
+  const runIds = await loseRuns(tx, {
+    ids: open.map(({ runId }) => runId),
+    of: ofOwner,
+    lostReason: "access_removed",
+    now,
+  });
+  return { runIds, holders: await connectedHoldersOf(tx, runIds) };
+};
+
+type BoundRunsOptions = {
+  binding: RunnerBinding;
+  runIds: readonly string[];
+};
+
+/** Those of a socket's runs the API ended as lost. */
+export const readLostRuns = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { binding, runIds }: BoundRunsOptions,
+): Promise<string[]> =>
+  (
+    await db
+      .select({ runId: runs.runId })
+      .from(runs)
+      .where(
+        and(
+          inArray(runs.runId, [...runIds]),
+          boundTo(binding),
+          eq(runs.state, "lost"),
+        ),
+      )
+  ).map(({ runId }) => runId);
+
+/**
+ * Those of a socket's runs that may be given a token now: each is open, and
+ * its member reaches every matter it holds.
+ */
+export const readRunsAllowedToken = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { binding, runIds }: BoundRunsOptions,
+): Promise<ReadonlySet<string>> =>
+  new Set(
+    (
+      await db
+        .select({ runId: runs.runId })
+        .from(runs)
+        .where(
+          and(
+            inArray(runs.runId, [...runIds]),
+            boundTo(binding),
+            inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+            runReachesItsMattersSql(),
+          ),
+        )
+    ).map(({ runId }) => runId),
+  );
 
 /**
  * Whether the runner row still names this socket: it lost its connection
@@ -875,7 +1045,9 @@ type ComputerReport =
   | (Pick<typeof runner.$inferInsert, "linkedFolders"> & {
       approvedFolderIds: SQL;
     })
-  | Pick<typeof runner.$inferInsert, "backgroundTasks">;
+  | (Pick<typeof runner.$inferInsert, "backgroundTasks"> & {
+      backgroundStops: SQL;
+    });
 
 /**
  * Store a report of the computer on its runner row while this socket holds
@@ -1042,7 +1214,15 @@ export const recordBackgroundTasks = async (
     return (await writeComputerReport(
       tx,
       { binding, sessionId },
-      { backgroundTasks },
+      {
+        backgroundTasks,
+        // At 0 the work ended, or the chat's next run took it: nothing is
+        // left to stop.
+        backgroundStops:
+          count === 0
+            ? sql`${runner.backgroundStops} - ${run.runId}::text`
+            : sql`${runner.backgroundStops}`,
+      },
     ))
       ? "applied"
       : "not_current";
@@ -1217,16 +1397,6 @@ export const recordRunRejected = async (
       : { type: "invalid_state", state: run.state };
   });
 
-export type SequencedRunMessage = Extract<
-  DesktopRunnerDesktopMessage,
-  {
-    type:
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished;
-  }
->;
-
 /** What persisting one sequenced run message did. */
 export type PersistedRunMessage =
   | { type: "persisted"; seq: number }
@@ -1251,7 +1421,7 @@ const SEQUENCED_RUN_STATES = [
 type AdvanceOptions = {
   tx: Transaction;
   binding: RunnerBinding;
-  message: SequencedRunMessage;
+  message: MaskedRunMessage;
   /** UTF-8 bytes of the message as stored. */
   bytes: number;
   now: Date;
@@ -1391,7 +1561,8 @@ const requestIdOf = (message: SequencedRunMessage): string | null => {
 
 type PersistRunMessageOptions = {
   binding: RunnerBinding;
-  message: SequencedRunMessage;
+  /** Masked: what a run produced is stored without the credentials in it. */
+  message: MaskedRunMessage;
   now: Date;
   leaseMs: number;
   limits: RunStorageLimits;
@@ -1819,14 +1990,22 @@ export type PendingCommand = {
 type PendingCommandsOptions = SessionOptions & {
   afterId: number;
   limit: number;
+  now: Date;
 };
 
 type PendingCommandsResult =
-  { type: "current"; commands: PendingCommand[] } | { type: "superseded" };
+  | {
+      type: "current";
+      commands: PendingCommand[];
+      /** When each stop of a run's background work was asked, by run id. */
+      backgroundStops: Record<string, string>;
+    }
+  | { type: "superseded" };
 
 /**
  * Commands queued after `afterId` for the open runs bound to this socket, in
- * queue order. A socket that is no longer the desktop's current one, or whose
+ * queue order, and the background stops its computer can still answer in
+ * time. A socket that is no longer the desktop's current one, or whose
  * key a relink retired, gets none: the commands are read in the same
  * statement that matches this socket's connected session on the runner row,
  * so a takeover committed at any point leaves the superseded socket without
@@ -1834,7 +2013,7 @@ type PendingCommandsResult =
  */
 export const readPendingCommands = async (
   db: DesktopRunnerDb,
-  { binding, sessionId, afterId, limit }: PendingCommandsOptions,
+  { binding, sessionId, afterId, limit, now }: PendingCommandsOptions,
 ): Promise<PendingCommandsResult> => {
   const current = and(
     runnerKey(binding),
@@ -1849,6 +2028,7 @@ export const readPendingCommands = async (
       payload: desktopRunnerCommands.payload,
       chatThreadId: runs.chatThreadId,
       workspaceIds: runs.workspaceIds,
+      backgroundStops: runner.backgroundStops,
     })
     .from(desktopRunnerCommands)
     .innerJoin(runs, eq(runs.runId, desktopRunnerCommands.runId))
@@ -1862,25 +2042,33 @@ export const readPendingCommands = async (
     )
     .orderBy(asc(desktopRunnerCommands.id))
     .limit(limit);
-  if (rows.length === 0) {
-    // No command in a snapshot where this socket was current, or none at all
-    // because it was not: the runner row says which.
-    const [row] = await db
-      .select({ sessionId: runner.sessionId })
-      .from(runner)
-      .where(current)
-      .limit(1);
-    if (row === undefined) {
-      return { type: "superseded" };
-    }
+  // No command in a snapshot where this socket was current, or none at all
+  // because it was not: the runner row says which.
+  const held =
+    rows.at(0) ??
+    (
+      await db
+        .select({ backgroundStops: runner.backgroundStops })
+        .from(runner)
+        .where(current)
+        .limit(1)
+    ).at(0);
+  if (held === undefined) {
+    return { type: "superseded" };
   }
   return {
     type: "current",
-    commands: rows.map(({ chatThreadId, workspaceIds, ...row }) => ({
-      ...row,
-      tokenKind: tokenKindOf(chatThreadId),
-      workspaceIds: workspaceIds.map(brandPersistedWorkspaceId),
-    })),
+    backgroundStops: answerableBackgroundStops(held.backgroundStops, now),
+    commands: rows.map(
+      ({ id, runId, kind, payload, chatThreadId, workspaceIds }) => ({
+        id,
+        runId,
+        kind,
+        payload,
+        tokenKind: tokenKindOf(chatThreadId),
+        workspaceIds: workspaceIds.map(brandPersistedWorkspaceId),
+      }),
+    ),
   };
 };
 
@@ -1891,15 +2079,16 @@ type StartsSendingOptions = SessionOptions & {
 
 type StartsSending =
   | { type: "superseded" }
-  /** The runs still open, each now recorded as delivered. */
+  /** The runs still open and allowed out, each now recorded as delivered. */
   | { type: "current"; open: ReadonlySet<string> };
 
 /**
  * The send boundary of a page of `run.start`s, checked right before its
  * frames go out: whether this socket is still its key's connected one (a
- * relink retires it), and which of the runs are still open. Those runs record
- * that they are delivered, since their computer may be running them from
- * then on; the first record is kept.
+ * relink retires it), and which of the runs are still open with every matter
+ * they hold still reached by their member. Those runs record that they are
+ * delivered, since their computer may be running them from then on; the first
+ * record is kept.
  */
 export const markRunStartsSending = async (
   db: DesktopRunnerDb,
@@ -1928,6 +2117,7 @@ export const markRunStartsSending = async (
         inArray(runs.runId, [...runIds]),
         boundTo(binding),
         inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        runReachesItsMattersSql(),
         exists(
           db
             .select({ one: sql`1` })
@@ -1941,8 +2131,8 @@ export const markRunStartsSending = async (
   if (open.size === runIds.length) {
     return { type: "current", open };
   }
-  // Some start was not marked: its run ended, or this socket is no longer
-  // current; the runner row says which.
+  // Some start was not marked: its run ended or lost a matter, or this socket
+  // is no longer current; the runner row says which.
   const [row] = await db
     .select({ sessionId: runner.sessionId })
     .from(runner)
@@ -2141,6 +2331,8 @@ type InsertRunOptions = {
   linkedFolderId: string | null;
   /** The chat turn that starts and reads the run, when one does. */
   chat?: ChatRunBinding | null;
+  /** The document the run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /**
    * The `run.start` as stored: `withNote` when a restore of the chat's folder
    * was not told to an accepted run yet, chosen inside the admission.
@@ -2336,6 +2528,7 @@ export const insertAssignedRun = async (
       linkedFolderId,
       chatThreadId: options.chat?.threadId ?? null,
       chatTurnId: options.chat?.turnId ?? null,
+      openDocument: options.openDocument ?? null,
       state: "assigned",
       leaseExpiresAt: leaseUntil(now, options.leaseMs),
       createdAt: now,
@@ -2832,46 +3025,127 @@ export const readStoredRunEvents = async (
     .orderBy(asc(desktopRunnerEvents.seq))
     .limit(limit);
 
+/** The runs of the owner's chat, each with the runner row it is bound to. */
+const ofThread = (owner: RunOwner, threadId: SafeId<"chatThread">) =>
+  and(
+    eq(runs.chatThreadId, threadId),
+    eq(runs.userId, owner.userId),
+    eq(runs.organizationId, owner.organizationId),
+  );
+const onItsRunner = and(
+  eq(runner.userId, runs.userId),
+  eq(runner.organizationId, runs.organizationId),
+  eq(runner.desktopId, runs.desktopId),
+  eq(runner.deviceJkt, runs.deviceJkt),
+);
+/** The computer is connected and was seen since `freshSince`. */
+const isPresent = (freshSince: Date) =>
+  sql<boolean>`(${runner.connection} = 'connected' AND ${runner.lastSeenAt} >= ${freshSince}::timestamptz)`;
+const takesBackgroundStop = sql<boolean>`${"background_stop" satisfies DesktopRunnerCapability} = ANY(${runner.capabilities})`;
+
+type ThreadBackgroundOptions = {
+  owner: RunOwner;
+  threadId: SafeId<"chatThread">;
+  freshSince: Date;
+  now: Date;
+};
+
 /**
  * What a chat's runs left running in the background on the member's
- * computers, as each computer last reported it; only a computer whose socket
- * is connected and was seen since `freshSince` counts. The database sums the
- * runs, so the read is one row however many runs the chat holds; the total
- * stops at `DESKTOP_RUNNER_MAX_BACKGROUND_TASKS`.
+ * computers, as each computer last reported it, and how a stop of it goes. A
+ * computer counts while its socket is connected and was seen since
+ * `freshSince`, or while it owes the answer to a stop: work the member asked
+ * to end is never shown as ended because the computer went away. The database
+ * sums the runs, so the read is one row however many runs the chat holds; the
+ * total stops at `DESKTOP_RUNNER_MAX_BACKGROUND_TASKS`.
  */
 export const readThreadBackgroundTasks = async (
   db: Pick<DesktopRunnerDb, "select">,
-  {
-    owner,
-    threadId,
-    freshSince,
-  }: { owner: RunOwner; threadId: SafeId<"chatThread">; freshSince: Date },
-): Promise<number> => {
+  { owner, threadId, freshSince, now }: ThreadBackgroundOptions,
+): Promise<ChatBackgroundTasks> => {
+  const present = isPresent(freshSince);
+  const askedAt = sql`(${runner.backgroundStops} ->> ${runs.runId}::text)::timestamptz`;
+  const inTime = sql`${askedAt} >= ${backgroundStopsSince(now)}::timestamptz`;
+  const some = (condition: SQL) =>
+    sql<boolean>`coalesce(bool_or(${condition}), false)`;
   const [row] = await db
     .select({
       count: sql<number>`least(coalesce(sum((${runner.backgroundTasks} ->> ${runs.runId}::text)::integer), 0), ${DESKTOP_RUNNER_MAX_BACKGROUND_TASKS})::int`,
+      stopping: some(sql`${askedAt} IS NOT NULL AND ${inTime}`),
+      failed: some(
+        sql`${askedAt} IS NOT NULL AND NOT ${inTime} AND ${present}`,
+      ),
+      available: some(
+        sql`${askedAt} IS NULL AND ${present} AND ${takesBackgroundStop}`,
+      ),
+      undelivered: some(
+        sql`${askedAt} IS NOT NULL AND NOT ${inTime} AND NOT ${present}`,
+      ),
     })
     .from(runs)
-    .innerJoin(
-      runner,
-      and(
-        eq(runner.userId, runs.userId),
-        eq(runner.organizationId, runs.organizationId),
-        eq(runner.desktopId, runs.desktopId),
-        eq(runner.deviceJkt, runs.deviceJkt),
-        eq(runner.connection, "connected"),
-        sql`${runner.lastSeenAt} >= ${freshSince}::timestamptz`,
-      ),
-    )
+    .innerJoin(runner, onItsRunner)
     .where(
       and(
-        eq(runs.chatThreadId, threadId),
-        eq(runs.userId, owner.userId),
-        eq(runs.organizationId, owner.organizationId),
+        ofThread(owner, threadId),
         sql`${runner.backgroundTasks} ->> ${runs.runId}::text IS NOT NULL`,
+        or(present, sql`${askedAt} IS NOT NULL`),
       ),
     );
-  return row?.count ?? 0;
+  if (row === undefined) {
+    return { count: 0, stop: "unavailable" };
+  }
+  // A chat's work is on one computer in all but rare cases; where it is on
+  // more, what the member can still do comes before what they cannot.
+  const stop =
+    (["stopping", "failed", "available", "undelivered"] as const).find(
+      (status) => row[status],
+    ) ?? "unavailable";
+  return { count: row.count, stop };
+};
+
+/**
+ * Ask every computer that can to end what the chat's runs left running on
+ * it, and answer the sockets to ring. Only runs of the owner's own chat are
+ * named, each on the computer it is bound to. A run already asked about
+ * within the time it has to answer is not asked again; one whose time ran
+ * out is.
+ */
+export const requestThreadBackgroundStop = async (
+  db: DesktopRunnerDb,
+  { owner, threadId, freshSince, now }: ThreadBackgroundOptions,
+): Promise<RunHolder[]> => {
+  const due = sql`(SELECT jsonb_object_agg(${runs.runId}::text, ${now.toISOString()}::text) FROM ${runs} WHERE ${and(
+    ofThread(owner, threadId),
+    onItsRunner,
+    sql`${runner.backgroundTasks} ->> ${runs.runId}::text IS NOT NULL`,
+    sql`coalesce((${runner.backgroundStops} ->> ${runs.runId}::text)::timestamptz < ${backgroundStopsSince(now)}::timestamptz, true)`,
+  )})`;
+  return await withAggregateTransaction(db, async (tx) => {
+    // A claim carries the stops an earlier socket held: one asked for
+    // meanwhile waits for it, so it is not lost with that socket.
+    await withAggregateLock({
+      aggregate: "desktopRunnerCapacity",
+      id: { organizationId: owner.organizationId, userId: owner.userId },
+      tx,
+    });
+    // audit: skip - the member ends work of their own run on their own computer
+    return await tx
+      .update(runner)
+      .set({ backgroundStops: sql`${runner.backgroundStops} || ${due}` })
+      .where(
+        and(
+          eq(runner.userId, owner.userId),
+          eq(runner.organizationId, owner.organizationId),
+          isPresent(freshSince),
+          takesBackgroundStop,
+          sql`${due} IS NOT NULL`,
+        ),
+      )
+      .returning({
+        sessionId: runner.sessionId,
+        instanceId: runner.instanceId,
+      });
+  });
 };
 
 type MemberRunnersOptions = { owner: RunOwner; limit: number };

@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Pirms adreses izveides konfigurējiet ienākošo korespondenci.",
     "addressTitle": "Lietas e-pasta adrese",
-    "assertedOriginal": "Sākotnējās galvenes (pēc pārsūtītāja norādītā)",
     "attachmentCountMismatch": "Pielikumi sākotnējā ziņojumā: {expected, number}. Šeit saglabāti: {linked, number}. Pārbaudiet sākotnējo ziņojumu.",
     "authResults": {
       "fail": "Neizdevās",
+      "none": "Pārbaude nav pieejama",
       "pass": "Izdevās",
       "unknown": "Nav noteikts"
     },
     "backToList": "Atpakaļ uz saraksti",
+    "copyAddress": "Kopēt lietas e-pasta adresi",
     "courtPortal": {
       "details": "Ielīmējiet vienas piegādes datus. Tie tiks saglabāti teksta failā kopā ar atlasīto EPOK apliecinājumu un pielikumiem.",
       "invalid": "Atsevišķās rindās norādiet vienu Identyfikator un vienu Sygnatura, kopā ne vairāk kā {limit, number} rakstzīmju.",
@@ -56,7 +57,7 @@
       },
       "title": "Noraidītās piegādes"
     },
-    "empty": "Sarakstes vēl nav.",
+    "emptyDescription": "Uz šo lietu sūtītie e-pasti ar pielikumiem glabājas šeit, tāpēc nevienam nav jāmeklē pastkastē.",
     "filers": "Iesniedzēji",
     "forwardedBy": "Pārsūtīja <address>{sender}</address>",
     "forwardedByAuthenticated": "Pārsūtīja <address>{sender}</address> · autentificēts",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Izvēlieties lasāmu e-Doręczenia ZIP arhīvu ar vienu PPSA-E ziņojumu PDF formātā, līdz {size, number} MB un {entries, number} ierakstiem.",
     "markHandled": "Atzīmēt kā izskatītu",
     "markNew": "Atzīmēt kā jaunu",
+    "newMessages": "{count, plural, zero {{shown} jaunu ziņojumu} one {{shown} jauns ziņojums} other {{shown} jauni ziņojumi}}",
     "noAddress": "Nav aktīvas e-pasta adreses.",
     "openSourceFile": "Atvērt e-pasta failu",
     "originalSender": "Sākotnējais sūtītājs",
@@ -76,9 +78,11 @@
     "rotateAddress": "Mainīt adresi",
     "rotateConsequence": "Lieta saņem jaunu adresi. Uz veco adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
     "rotateTitle": "Vai mainīt {address}?",
+    "senderUnconfirmed": "Šis ziņojums, iespējams, patiesībā nav no <address>{sender}</address>.",
     "sentAt": "Nosūtīts",
+    "sentTo": "Kam: <name>{recipients}</name>",
+    "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
-    "statedInFile": "Galvenes (pēc faila norādītā)",
     "states": {
       "handled": "Izskatīts"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Dzēst versiju",
     "descriptionPlaceholder": "Pievienot piezīmi par šo versiju…",
     "displayFailed": "Šo failu neizdevās parādīt.",
+    "documentActions": "Darbības ar dokumentu",
     "downloadRedline": "Lejupielādēt redline",
     "dropToUploadVersion": "Nometiet, lai augšupielādētu kā jaunu versiju",
     "editLatestVersionDescription": "Šī nav pašreizējā versija. Lai to rediģētu pārlūkā, vispirms padariet to par jaunāko versiju, pēc tam atbloķējiet rediģēšanai.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Šajā versijā nav faila",
     "noFullScreenPreview": "Šī tipa failam nav pilnekrāna priekšskatījuma.",
     "noLabel": "Nav apzīmējuma",
+    "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
     "recoveryDrafts": "Saglabātie melnraksti",
     "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
@@ -252,6 +258,7 @@
     "showVersionList": "Rādīt versiju vēsturi",
     "uploadDate": "Augšupielādes datums",
     "uploadNewVersion": "Augšupielādēt jaunu versiju",
+    "uploadedAs": "Augšupielādēts ar nosaukumu {name}",
     "uploadedBy": "Augšupielādēja",
     "versionHistory": "Versiju vēsture",
     "viewVersionHistory": "Rādīt informāciju un vēsturi",
@@ -343,7 +350,6 @@
         "assignedOnly": "To var atvērt tikai šai lietai piešķirtie cilvēki."
       },
       "description": "Visi, kas var atvērt šo lietu, varēs lasīt šeit esošos failus, arī tie, kuriem SharePoint neļauj tos atvērt.",
-      "more": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "readers": "Izņemot jūs:",
       "title": "Kas varēs lasīt šos failus?"
     },
@@ -553,6 +559,9 @@
       "reviewer": "Pārskatītājs"
     },
     "assignees": "Līdzstrādnieki",
+    "commentDeleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+    "commentSaveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+    "commentsLoadFailed": "Komentāri netika ielādēti.",
     "completeWork": "Pabeigt darbu",
     "deadlines": "Termiņi",
     "delegationReason": "Izmaiņu iemesls",
@@ -562,13 +571,16 @@
     "hardDeadlineOverdue": "Saistošais termiņš nokavēts",
     "linkEntity": "Saistīt vienumu",
     "linkedEntities": "Saistītie vienumi",
+    "markDone": "Atzīmēt kā pabeigtu",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
     "newDeadline": "Jauns termiņš",
     "newTask": "Jauns uzdevums",
+    "noAccess": "Nav piekļuves",
     "noActivity": "Aktivitāšu vēl nav",
     "noAssignees": "Nav līdzstrādnieku",
     "noLinks": "Nav saistīto vienumu",
+    "noPersonByName": "Neviena ar šādu vārdu",
     "noSubtasks": "Nav apakšuzdevumu",
     "noTasksAssigned": "Jums nav piešķirtu uzdevumu",
     "noWorkInQueue": "Šajā rindā nav darba",
@@ -577,6 +589,7 @@
     "overdue": "Nokavēts",
     "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
+    "peopleLoadFailed": "Personu saraksts netika ielādēts.",
     "priority": "Prioritāte",
     "priorityValues": {
       "high": "Augsta",
@@ -688,7 +701,9 @@
       "operation": "Darbība",
       "rootFolder": "(Saknes mape)",
       "sourceChanged": "Vienums pārvietošanas laikā tika mainīts. Mēģiniet vēlreiz.",
+      "sourceFolderHoldsListItems": "Šajā mapē ir vienumi, kas pieder sarakstam. Izņemiet tos no mapes un pārvietojiet to vēlreiz.",
       "sourceInUse": "Vienums pašlaik tiek izmantots. Pabeidziet apstrādi, rediģēšanu, sadarbību vai parakstīšanu un mēģiniet vēlreiz.",
+      "sourceListItem": "Šis vienums pieder sarakstam, un to nevar kopēt vai pārvietot. Izveidojiet to sarakstā, kurā tas ir vajadzīgs.",
       "sourceReferenced": "Šis vienums ir saistīts ar laika ierakstiem vai izdevumiem, un to nevar pārvietot.",
       "sourceVersionLimit": "Šim vienumam ir pārāk daudz versiju vai lauku vērtību, un to nevar pārvietot.",
       "targetFolder": "Mērķa mape (neobligāti)",
@@ -937,8 +952,7 @@
       "fileCount": "{count, plural, zero {# failu} one {# fails} other {# faili}}",
       "matchingFileCount": "{count, plural, zero {# atbilstošu failu} one {# atbilstošs fails} other {# atbilstoši faili}}",
       "moveToRoot": "Nometiet šeit, lai pārvietotu uz saknes līmeni",
-      "newSubfolder": "Jauna apakšmape",
-      "noFilesYet": "Failu pagaidām nav"
+      "newSubfolder": "Jauna apakšmape"
     },
     "filters": {
       "chips": {
@@ -1100,6 +1114,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
     "members": {
@@ -1135,7 +1150,18 @@
           "pending": "Gaida apstiprinājumu",
           "rejected": "Apstiprinājums noraidīts"
         },
+        "assignees": {
+          "added": "Piešķīra {name} uzdevumam",
+          "addedUnnamed": "Piešķīra izpildītāju uzdevumam",
+          "removed": "Noņēma {name} no uzdevuma",
+          "removedUnnamed": "Noņēma izpildītāju no uzdevuma"
+        },
         "automatedService": "Automatizēts pakalpojums",
+        "comments": {
+          "added": "Komentēja uzdevumu",
+          "deleted": "Izdzēsa komentāru uzdevumā",
+          "edited": "Rediģēja komentāru uzdevumā"
+        },
         "deletedUser": "Dzēsts lietotājs",
         "details": {
           "approval": "Apstiprinājums",
@@ -1153,8 +1179,12 @@
           "decided": "Pieņēma lēmumu par {count, plural, zero {# secinājumiem} one {# secinājumu} other {# secinājumiem}} dokumenta pārbaudē:",
           "started": "Sāka dokumenta pārbaudi:"
         },
+        "documentTranslation": {
+          "started": "Sāka dokumenta tulkošanu:"
+        },
         "empty": "Šajā lietā vēl nav darbību.",
         "fields": {
+          "assignee": "izpildītājs",
           "dueDate": "termiņš",
           "name": "nosaukums",
           "parentFolder": "vecākmape",
@@ -1176,9 +1206,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Veicējs",
-          "dateTime": "Datums un laiks",
-          "provenance": "Izcelsme"
+          "actor": "Veicējs"
         },
         "loading": "Ielādē…",
         "provenance": {
@@ -1197,6 +1225,7 @@
           "chat": "Tērzēšana",
           "mcp": "Pievienots rīks"
         },
+        "targetDeleted": "dzēsts",
         "targets": {
           "automation": "automatizācija",
           "correspondence": "sarakste",
@@ -1232,13 +1261,12 @@
       "askAboutMatter": "Jautāt par lietu",
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
-      "nextDeadline": "Nākamais termiņš",
+      "noRecentDocuments": "Pēdējā laikā nav mainīts neviens dokuments",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
-      "openTasks": "Atvērta agenda",
       "recentActivity": "Pēdējā aktivitāte",
+      "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",
       "timeThisWeek": "Laiks šonedēļ",
-      "totalDocuments": "Dokumenti kopā",
       "totalItems": "Vienumi",
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"
@@ -1385,7 +1413,6 @@
         "discardDescription": "Lappušu labojumi tiks zaudēti.",
         "discardTitle": "Vai atmest izmaiņas?",
         "documentLimit": "Organizators atbalsta līdz {maxSources} PDF failiem vai {maxPages} lapām.",
-        "downloadCopy": "Lejupielādēt kopiju",
         "downloadSelectedPages": "Lejupielādēt atlasītās lapas",
         "duplicate": "Dublēt",
         "editPages": "Rediģēt lapas",
@@ -1635,6 +1662,14 @@
         "loadingTemplates": "Notiek veidņu ielāde…",
         "noTemplates": "Nav pieejamu pārskatu veidņu.",
         "openReport": "Atvērt pārskatu",
+        "page": {
+          "exportAgain": "Eksportējiet to no lietas vēlreiz.",
+          "failed": "Pārskatu neizdevās izveidot",
+          "gone": "Šis pārskats vairs nav pieejams",
+          "preparing": "Tiek gatavots jūsu pārskats",
+          "preparingDetail": "Varat pamest šo lapu. Pārskats tiek veidots fonā.",
+          "title": "Pārskata eksports"
+        },
         "submit": "Eksportēt pārskatu",
         "templateLabel": "Pārskata veidne",
         "title": "Eksportēt pārskatu",

@@ -560,6 +560,7 @@ if (!databaseUrl || !runPostgresTests) {
                   fileName: "Lease agreement (2).docx",
                 },
                 now: new Date("2026-12-01T09:00:00Z"),
+                signal: null,
               }),
           );
           await waitForExternalState({

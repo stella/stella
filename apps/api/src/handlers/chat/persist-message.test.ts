@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import { toSafeId } from "@/api/lib/branded-types";
 
@@ -106,7 +107,7 @@ const updateFieldsApprovalRespondedMessage = toPersistableChatMessage({
         value: "Reviewed",
       },
       approval: {
-        id: "approval-2",
+        id: engineApprovalId("tool-update-entity-fields-1"),
         approved: true,
         needsApproval: true,
       },
@@ -142,7 +143,7 @@ const updateFieldsFinishedMessage = toPersistableChatMessage({
         newValue: "Reviewed",
       },
       approval: {
-        id: "approval-2",
+        id: engineApprovalId("tool-update-entity-fields-1"),
         approved: true,
         needsApproval: true,
       },

@@ -27,7 +27,6 @@
       "generate": "Parengti DI santraukas",
       "invitation": "Su nemokama paskyra DI parengia darbines pastabas apie šį sprendimą.",
       "noCurrentSection": "Šiuo metu nėra skyriaus, į kurį būtų galima pereiti.",
-      "topics": "Temos",
       "treatment": "Vėlesnis vertinimas"
     },
     "analyzing": "Analizuojama…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Santrauka",
+      "abstractAndTopics": "Santrauka ir temos",
+      "aiWordsDetail": "Tai nėra teismo žodžiai, ir teismas jų nepatvirtino. Lemia sprendimo tekstas.",
+      "aiWordsTitle": "Parašė DI pagal šį sprendimą",
       "appealReviews": {
         "conflict": "Duomenys apie peržiūrą yra neišsamūs arba prieštaringi. Peržiūros rezultatą reikia patikrinti.",
         "overturned": "Panaikinta arba pakeista",
@@ -400,8 +402,14 @@
       "citedBy": "Cituojama",
       "citedDecisionPassage": "Sprendimo ištrauka",
       "cites": "Cituoja",
+      "courtWordsNotPart": "Teismas nurodo, kad šis tekstas yra tik informacinio pobūdžio ir nėra sprendimo dalis.",
+      "courtWordsPublished": "Šaltinis: <bdi>{court}</bdi>. Paskelbta kartu su sprendimu.",
+      "courtWordsTitle": "Parašė teismas",
       "dissentByline": "Atskiroji nuomonė: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Eiti į pastraipą} few {Eiti į pastraipas} many {Eiti į pastraipas} other {Eiti į pastraipas}}",
+      "headnoteByAi": "<section>{label}</section>, <author>parašė DI</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autorius: <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>, <author>šaltinis: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Generalinis advokatas",
         "dissenting": "Atskiroji nuomonė",
@@ -412,6 +420,8 @@
       "judges": "Teisėjai",
       "legalArea": "Teisės sritis",
       "legalSentence": "Teisinė tezė",
+      "legalSentenceAbstractAndTopics": "Teisinė tezė, santrauka ir temos",
+      "legalSentenceAndAbstract": "Teisinė tezė ir santrauka",
       "metadataOmitted": "Praleistų arba sutrumpintų įrašų skaičius: {count, number}",
       "paragraphReference": "{number} pastraipa",
       "popularName": "Populiarus pavadinimas",
@@ -1761,7 +1771,8 @@
       "citationWithQuote": "Nuoroda su citata",
       "quoteWithCitation": "Citata su nuoroda",
       "textOnly": "Tik tekstas"
-    }
+    },
+    "textSize": "Teksto dydis"
   },
   "publicTools": {
     "addSkill": "Pridėkite įgūdį",

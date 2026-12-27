@@ -11,6 +11,7 @@ import {
   CREATE_DOCUMENT_TOOL_NAME,
 } from "@stll/api-contract/chat";
 import type { DraftFinding } from "@stll/api-contract/chat-draft-verification";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
@@ -1179,7 +1180,11 @@ describe("the refs of an answer a run goes on with", () => {
       resultOf("call-left", leftTaskId),
     ];
     const asked = renameOf("call-answered", answeredTaskId);
-    const approval = { id: "approval-1", needsApproval: true, approved: true };
+    const approval = {
+      id: engineApprovalId(asked.id),
+      needsApproval: true,
+      approved: true,
+    };
     const seeded = await seedRunningTurnWithCheckpoint({
       data: [...left, { ...asked, approval, state: "approval-responded" }],
       metadata: {

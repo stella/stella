@@ -133,6 +133,17 @@ export const knowledgeFixtureResponse = (
       configured:false,designs:[],letterheads:[],
     } satisfies NonNullable<Awaited<ReturnType<(typeof api)["organization-settings"]["document-designs"]["get"]>>["data"]>);
   }
+  // The page shows every internal member the organization's letterhead.
+  if (pathname === "/v1/organization-settings/letterhead") {
+    return Response.json({
+      configured: false,
+      revision: "none",
+    } satisfies NonNullable<
+      Awaited<
+        ReturnType<(typeof api)["organization-settings"]["letterhead"]["get"]>
+      >["data"]
+    >);
+  }
   if (pathname === "/v1/style-sets") {
     return Response.json({
       items: [],

@@ -12,7 +12,7 @@ import { panic, Result } from "better-result";
 import type { Result as ResultType } from "better-result";
 import * as v from "valibot";
 
-import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
+import type { PreviewUndecidedReason } from "@stll/api-contract/ai-decision-provider";
 import { omitSourceBoundValues } from "@stll/docx-engine/ai-visible-values";
 import { isAiConditionField } from "@stll/docx-engine/resolve-ai-conditions";
 import type { FieldMeta, TemplateManifest } from "@stll/docx-engine/types";
@@ -33,21 +33,24 @@ import {
 import {
   conditionSkillCapability,
   prepareConditionSkills,
+  promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
   type SkillToolsContext,
 } from "@/api/lib/docx/ai-skill-tools";
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { discoverContainerFields } from "@/api/lib/docx/discover-template";
 import { resolveClauseSlotSources } from "@/api/lib/docx/resolve-clause-slots";
+import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import type {
-  CloudOnlyDecisionGeneration,
+  CustomerDecisionGeneration,
   Decision,
   DecisionGenerator,
+  OwnedDecideManyResult,
 } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { DecisionUsageMetering } from "@/api/lib/workflow/decisions/decision-usage";
@@ -79,7 +82,7 @@ type TemplateConditionDecision =
       value: boolean;
     }
   | { state: "decided"; decidedBy: "generative_model"; value: boolean }
-  | { state: "undecided"; reason: DecisionUndecidedReason };
+  | { state: "undecided"; reason: PreviewUndecidedReason };
 
 export type TemplateConditionAnswer = {
   path: string;
@@ -141,7 +144,7 @@ const toConditionDecision = (
 
 type TemplateDecisionRuntime =
   | {
-      generation: CloudOnlyDecisionGeneration;
+      generation: CustomerDecisionGeneration;
       generator?: DecisionGenerator | undefined;
     }
   | { generation?: never; generator: DecisionGenerator };
@@ -151,6 +154,8 @@ export type DecideTemplateConditionsOptions = {
   values: Record<string, unknown>;
   orgAIConfig: OrgAIConfig | null;
   abortSignal?: AbortSignal | undefined;
+  /** The most the whole question may take. */
+  timeoutMs?: number | undefined;
   /** Injected by tests; the org's resolved decision model otherwise. */
   client?: DecisionModel | null | undefined;
   skillContext?: SkillToolsContext | undefined;
@@ -210,68 +215,82 @@ const planTemplateConditions = (
   return { type: "model", conditions, supplied, questions };
 };
 
+/** The member's own answers, with every other condition undecided. */
+const leftOpen = (
+  {
+    conditions,
+    supplied,
+  }: Pick<
+    Extract<TemplateConditionPlan, { type: "model" }>,
+    "conditions" | "supplied"
+  >,
+  reason: PreviewUndecidedReason,
+): TemplateConditionDecisions => ({
+  conditions: conditions.map(({ path, label }) => {
+    const value = supplied.get(path);
+    return {
+      path,
+      label,
+      decision:
+        value === undefined
+          ? { state: "undecided", reason }
+          : { state: "decided", decidedBy: "user", value },
+    };
+  }),
+  model: null,
+});
+
+/** What a preview answers that asks no model: the fill decides the open ones. */
+export const openTemplateConditions = ({
+  fields,
+  values,
+}: Pick<
+  DecideTemplateConditionsOptions,
+  "fields" | "values"
+>): TemplateConditionDecisions => {
+  const plan = planTemplateConditions(fields, values);
+  return plan.type === "complete"
+    ? plan.value
+    : leftOpen(plan, "at-generation");
+};
+
 /**
  * Every AI-decided condition of one manifest, in one call: they share a state
  * (the values), which is how the provider prices a batch and what keeps the
- * form's round trip single.
+ * form's round trip single. An error refuses an owned question nothing can
+ * run.
  */
 export const decideTemplateConditions = async ({
   fields,
   values,
   orgAIConfig,
   abortSignal,
+  timeoutMs = DECIDE_CONDITIONS_TIMEOUT_MS,
   client,
   usageMetering,
   skillContext,
   generation,
   generator,
-}: DecideTemplateConditionsOptions): Promise<TemplateConditionDecisions> => {
+}: DecideTemplateConditionsOptions): Promise<
+  Result<TemplateConditionDecisions, ActionUnavailableError>
+> => {
   const plan = planTemplateConditions(fields, values);
   if (plan.type === "complete") {
-    return plan.value;
+    return Result.ok(plan.value);
   }
   const { conditions, supplied, questions } = plan;
-  const skills = await prepareConditionSkills(
-    conditions
-      .filter(({ path }) => !supplied.has(path))
-      .map(({ prompt }) => prompt)
-      .join("\n"),
-    skillContext,
-  );
+  const linkedPrompts = conditions
+    .filter(({ path }) => !supplied.has(path))
+    .map(({ prompt }) => prompt)
+    .join("\n");
+  const skills = await prepareConditionSkills(linkedPrompts, skillContext);
   if (Result.isError(skills)) {
     observeFailure(skills.error, { sink: SKILL_CATALOG_LOAD_SINK });
-    return {
-      conditions: conditions.map(({ path, label }) => {
-        const value = supplied.get(path);
-        return {
-          path,
-          label,
-          decision:
-            value === undefined
-              ? { state: "undecided", reason: "failed" }
-              : { state: "decided", decidedBy: "user", value },
-        };
-      }),
-      model: null,
-    };
+    return Result.ok(leftOpen(plan, "failed"));
   }
 
-  const runtime =
-    generation === undefined
-      ? { generator }
-      : {
-          generation: {
-            ...generation,
-            ...skills.value.generation,
-            system: [generation.system, skills.value.generation.system]
-              .filter(Boolean)
-              .join("\n"),
-            deadlineMs: DECIDE_CONDITIONS_TIMEOUT_MS,
-          },
-          generator,
-        };
-  const { decisions, model } = await decideMany({
-    dataClass: "customer",
+  const question = {
+    dataClass: "customer" as const,
     id: CONDITION_DECISION_ID,
     orgAIConfig,
     // The fill hides source-bound values from the model (they are resolved
@@ -279,14 +298,54 @@ export const decideTemplateConditions = async ({
     // otherwise the form previews an answer to a different question.
     state: conditionsState(omitSourceBoundValues({ values, fields })),
     questions,
-    timeoutMs: DECIDE_CONDITIONS_TIMEOUT_MS,
+    timeoutMs,
     abortSignal,
     client,
     usageMetering,
-    ...runtime,
-  });
+  };
+  const ask = async (): Promise<OwnedDecideManyResult<typeof questions>> => {
+    if (generation === undefined) {
+      return Result.ok(await decideMany({ ...question, generator }));
+    }
+    const withSkills = {
+      ...generation,
+      ...skills.value.generation,
+      system: [generation.system, skills.value.generation.system]
+        .filter(Boolean)
+        .join("\n"),
+      deadlineMs: timeoutMs,
+    };
+    const { completion } = generation;
+    if (typeof completion === "string") {
+      return Result.ok(
+        await decideMany({
+          ...question,
+          generation: { ...withSkills, completion },
+          generator,
+        }),
+      );
+    }
+    return await decideMany({
+      ...question,
+      generation: {
+        ...withSkills,
+        completion: {
+          ...completion,
+          onComputer: async () =>
+            await promptWithLinkedSkills({
+              instruction: linkedPrompts,
+              prompt: generation.prompt ?? "",
+              skillContext,
+              system: generation.system,
+            }),
+        },
+      },
+      generator,
+    });
+  };
+  const decided = await ask();
 
-  return {
+  return decided.map(({ decisions, model }) => ({
     conditions: conditions.map(({ path, label }) => {
       const suppliedValue = supplied.get(path);
       if (suppliedValue !== undefined) {
@@ -307,12 +366,10 @@ export const decideTemplateConditions = async ({
       return { path, label, decision: toConditionDecision(decision) };
     }),
     model,
-  };
+  }));
 };
 
-type TemplatePreviewError = HandlerError<
-  402 | 403 | 404 | 422 | 429 | 500 | 503
->;
+type TemplatePreviewError = HandlerError;
 
 export type TemplateDecideConditionsProps = {
   scopedDb: ScopedDb;

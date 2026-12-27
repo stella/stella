@@ -12,6 +12,7 @@ import {
 import fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import type EditorMessages from "@stll/folio-core/i18n/messages/messages";
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -156,6 +157,7 @@ const threadAskingToReply = (commentId: number) => {
     activeSkill: null,
     activeTurnId: null,
     activeTurnSteering: "not_steerable",
+    activeTurnApprovals: null,
     attachedFiles: { fileCount: 0, files: [] },
     context: EMPTY_CHAT_CONTEXT,
     contextMatterIds: [],
@@ -182,7 +184,10 @@ const threadAskingToReply = (commentId: number) => {
             arguments: JSON.stringify(input),
             input,
             state: "approval-requested",
-            approval: { id: "approval-reply", needsApproval: true },
+            approval: {
+              id: engineApprovalId("call-reply"),
+              needsApproval: true,
+            },
           },
         ],
         revision: 0,

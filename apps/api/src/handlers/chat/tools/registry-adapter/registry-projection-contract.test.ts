@@ -1209,6 +1209,7 @@ const CONTRACT_CORPUS = {
                 externalSource: "legacy",
                 externalId: uid(113),
                 externalChangeKey: "sample-change",
+                updatedAt: new Date("2026-01-01"),
               }) satisfies Pick<
                 typeof contacts.$inferSelect,
                 keyof typeof READ_CONTACT_COLUMNS

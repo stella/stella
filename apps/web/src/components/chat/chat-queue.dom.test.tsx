@@ -12,6 +12,7 @@ import {
 
 import {
   CHAT_QUEUE_HOLD_REASONS,
+  CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -170,6 +171,8 @@ const holdOf = (reason: ChatQueueHoldReason): Hold => {
  * recorded as `METHOD path` with its JSON body.
  */
 type Server = {
+  /** The messages whose time for the computer is up. */
+  expired: string[];
   hold: Hold | null;
   order: string[];
   requests: string[];
@@ -202,6 +205,7 @@ const serve = ({
   readGate?: Promise<void>;
 }) => {
   const state: Server = {
+    expired: [],
     hold: null,
     order: [FIRST, SECOND, THIRD],
     requests: [],
@@ -253,6 +257,9 @@ const serve = ({
           id,
           position: index + 1,
           preview: textOf(id),
+          refusalCode: state.expired.includes(id)
+            ? CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+            : null,
           revision: 0,
           runTarget: null,
           senderUserId: "user-sender",
@@ -638,5 +645,20 @@ test("Pause holds the queue and Resume releases it; the list says what holds it,
       reason === "send-refused" ? 1 : 0,
     );
   }
+  expect(server.unexpected).toEqual([]);
+});
+
+test("an expired message says so itself while the queue goes on with the others", async () => {
+  const server = serve({ waiting: false });
+  server.expired = [FIRST];
+  server.hold = holdOf("computer-away");
+  const { view } = await openPage();
+  await waitFor(() => {
+    expect(noticeText(view)).toBe(messages.chat.queue.heldComputerAway);
+  });
+  const marks = view.getAllByText(messages.chat.queue.notSentComputerAway);
+  expect(marks).toHaveLength(1);
+  expect(marks.at(0)?.parentElement?.textContent).toContain(textOf(FIRST));
+  expect(view.queryByText(messages.chat.queue.notSent)).toBeNull();
   expect(server.unexpected).toEqual([]);
 });

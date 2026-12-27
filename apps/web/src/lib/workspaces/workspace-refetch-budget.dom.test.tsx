@@ -91,9 +91,6 @@ const VIEW_QUERY_KEYS = {
 // One case per realtime event kind: the mapped type fails to compile when a
 // kind is added without a case, including kinds that do no query work.
 const EVENT_CASES = {
-  [REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED]: {
-    type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED,
-  },
   [REALTIME_EVENT_TYPE.RESOURCE_UPDATED]: {
     type: REALTIME_EVENT_TYPE.RESOURCE_UPDATED,
     resource,

@@ -495,7 +495,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/money/package.json",
     command:
-      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+      "bun build src/index.ts src/cents.ts --outdir=dist --target=node --packages=external --dts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

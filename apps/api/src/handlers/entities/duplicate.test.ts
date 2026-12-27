@@ -317,6 +317,7 @@ const sourceEntities = [
     kind: "folder" as const,
     name: "Root",
     parentId: null,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_root"),
       fields: [],
@@ -327,6 +328,7 @@ const sourceEntities = [
     kind: "document" as const,
     name: "Child.docx",
     parentId: rootFolderId,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_child"),
       fields: [{ id: sourceFileFieldId, propertyId, content: fileContent }],
@@ -337,6 +339,7 @@ const sourceEntities = [
     kind: "folder" as const,
     name: "Nested",
     parentId: rootFolderId,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_nested"),
       fields: [],
@@ -1215,6 +1218,7 @@ describe("duplicate entity", () => {
         kind: "folder" as const,
         name: "Nested",
         parentId: rootFolderId,
+        entityFeatureGate: "open" as const,
         currentVersion: null,
       },
     ];

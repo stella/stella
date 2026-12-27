@@ -23,7 +23,7 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 import { lockClauseCapacity } from "./capacity";
@@ -209,7 +209,12 @@ const createClause = createSafeRootHandler(
       recordAuditEvent,
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    // The metadata is kept as it is sent and names nothing that is read. The
+    // category may be gone by the time of a repeat: the clause outlives it.
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
+  },
 );
 
 export default createClause;

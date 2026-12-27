@@ -221,9 +221,8 @@ type GenerateTanStackBaseOptions = {
   /**
    * Runs right before every provider request this layer dispatches: the
    * first one, a retry after a provider's stated delay, a standard-tier
-   * retry, a repair turn and a fallback model. (A provider SDK's own retries
-   * of one dispatched request happen below this layer and do not run it.) A
-   * caller whose permission to send can lapse during the call checks it
+   * retry, a repair turn and a fallback model. Provider clients send each
+   * request once (`SDK_RETRIES_OFF`), so no send bypasses it. A caller whose permission to send can lapse during the call checks it
    * again here. An error stops the call before that request leaves, and the
    * call fails with a `DispatchRefusedError` carrying it, never relabelled
    * or recorded as a model failure.
@@ -1645,6 +1644,7 @@ const PROVIDER_OWNED_ERROR_KIND = {
   local_runner_relinked: false,
   local_runner_turned_off: false,
   local_runner_unlinked: false,
+  local_runner_access_ended: false,
   local_runner_restoring: false,
   local_runner_folder_unavailable: false,
   local_runner_no_computer: false,

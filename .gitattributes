@@ -30,3 +30,6 @@ packages/cli/capabilities/*.json linguist-generated=true
 # Preserve byte offsets and fixed-width cross-reference rows in PDF fixtures.
 apps/web/src/routes/dev/-components/*.pdf binary
 apps/api/src/tests/fixtures/signed/*.pdf binary
+
+# Keep Rust checkouts consistent with rustfmt on Windows.
+*.rs text eol=lf

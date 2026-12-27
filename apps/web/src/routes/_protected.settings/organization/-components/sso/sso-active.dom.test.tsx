@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/sso",
 });
@@ -214,16 +216,16 @@ test("SSO only stays closed, with how many members still have to sign in, until 
   const required = await screen.findByRole("radio", {
     name: new RegExp(copy.requiredTitle, "u"),
   });
-  expect(required.hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(required)).toBe(true);
   expect(
     screen.getByText(
       t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
     ),
   ).toBeDefined();
   expect(
-    screen
-      .getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      screen.getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") }),
+    ),
   ).toBe(false);
 });
 

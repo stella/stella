@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Przyjmij zmianę",
     "accessDenied": "Brak dostępu. Możliwe, że nie masz uprawnień do tego pliku.",
+    "adjustZoom": "Dostosuj powiększenie",
     "alignCenter": "Wyśrodkuj",
     "alignLeft": "Wyrównaj do lewej",
     "alignRight": "Wyrównaj do prawej",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Dodaj komentarz…",
       "cancel": "Anuluj",
+      "gone": "Tego komentarza nie ma już w dokumencie.",
       "hideAll": "Ukryj komentarze",
+      "mentionsNotSent": "Nie udało się powiadomić osób wspomnianych w komentarzu.",
       "moreReplies": "{count, plural, one {# odpowiedź więcej} few {# odpowiedzi więcej} many {# odpowiedzi więcej} other {# odpowiedzi więcej}}",
       "noComments": "Brak komentarzy.",
       "reply": "Odpowiedz",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Kliknij dwukrotnie, aby dodać stopkę",
     "doubleClickHeader": "Kliknij dwukrotnie, aby dodać nagłówek",
     "downloadCheckpoint": "Pobierz punkt kontrolny",
+    "downloadCopyFailedDescription": "Twój tekst nadal jest w tym oknie. Spróbuj ponownie.",
+    "downloadCopyFailedTitle": "Nie udało się pobrać kopii",
     "editAuthRequired": "Odśwież aplikację stella i zaloguj się ponownie przed edycją tego dokumentu.",
     "editDownloadFailed": "Nie udało się pobrać dokumentu do edycji.",
     "editLink": "Edytuj link",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Ten dokument został otwarty do edycji w innym miejscu, więc ta karta jest tylko do odczytu.",
     "editSessionReleasedUnsaved": "Twoje niezapisane zmiany pozostają tutaj.",
     "editSessionReopen": "Otwórz ponownie do edycji",
-    "editor": {
-      "outlineDepthAll": "Wszystkie poziomy",
-      "outlineDepthLabel": "Głębokość konspektu",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "To odwołanie należy do innej sprawy.",
     "evidenceReferences": "Odniesienia do dowodów",
     "evidenceUnavailable": "Nie można otworzyć tego odniesienia do dowodu w tej sprawie.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Więcej formatowania",
     "nextChange": "Następna zmiana",
     "numberedList": "Lista numerowana",
+    "openCurrentVersion": "Otwórz bieżącą wersję",
     "parseError": "Nie udało się przetworzyć dokumentu. Może być uszkodzony lub w nieobsługiwanym formacie.",
     "paste": "Wklej",
     "pasteUnformatted": "Wklej bez formatowania",
@@ -495,6 +495,9 @@
     "undoShortcut": "Cofnij (Ctrl+Z)",
     "unlockFile": "Odblokuj plik",
     "unlockForEditing": "Odblokuj, aby edytować",
+    "unsentKeepCopy": "Zanim przejdziesz dalej, pobierz kopię, inaczej możesz je utracić.",
+    "unsentNewerVersion": "Ten dokument ma teraz nowszą wersję, bez Twoich ostatnich zmian.",
+    "unsentStopped": "Wspólna edycja została przerwana, a Twoje ostatnie zmiany mogły nie zostać wysłane.",
     "unsupportedDocxEditDescription": "Ten plik DOCX zawiera struktury, których Folio nie może bezpiecznie przepisać. Aby nie uszkodzić pliku, pobierz go i edytuj w programie Word.",
     "unsupportedDocxEditTitle": "Edycja zablokowana",
     "versionConflictDescription": "Poza tym pokojem współpracy istnieje nowsza wersja. Punkt kontrolny jest nienaruszony i można go pobrać.",
@@ -529,15 +532,12 @@
       "description": "Wybierz style, papiery firmowe i tekst początkowy dla nowych dokumentów.",
       "designName": "Nazwa układu",
       "duplicate": "Ta nazwa jest już używana. Wybierz inną nazwę.",
-      "empty": "Zapisz zestaw podczas tworzenia nowego dokumentu.",
       "example": "Pokaż tekst przykładowy tylko w podglądzie",
       "heading": "Nagłówek sekcji",
       "inUse": "Najpierw usuń zapisany układ korzystający z tego elementu.",
-      "letterhead": "Papier firmowy",
       "letterheadName": "Nazwa papieru firmowego",
       "letterheads": "Papiery firmowe",
       "library": "Układ dokumentu",
-      "manageDefault": "Zarządzaj papierem firmowym organizacji",
       "missing": "Styl lub papier firmowy nie jest już dostępny. Wybierz inną opcję.",
       "none": "Bez papieru firmowego",
       "organizationDefault": "Użyj jako domyślnego dla nowych dokumentów w tej organizacji",
@@ -563,7 +563,6 @@
     "description": "Formatowanie dokumentów wielokrotnego użytku dla szablonów i nowych dokumentów",
     "editor": {
       "bodyText": "Tekst podstawowy",
-      "createFromStella": "Utwórz wariant na podstawie stella Style",
       "createTitle": "Utwórz zestaw stylów",
       "description": "Dostosuj system formatowania dokumentu i sprawdź rezultat przed zapisaniem.",
       "double": "Podwójna",
@@ -637,7 +636,6 @@
     "sourceDocument": "Źródłowy DOCX",
     "stellaDescription": "Kompletne, neutralne formatowanie dokumentów prawnych stella",
     "stellaStyle": "stella Style",
-    "title": "Zestawy stylów",
     "untitledDocument": "Dokument bez tytułu"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Warunki",
     "configureFields": "Skonfiguruj pola",
     "confirmDelete": "Szablon zostanie trwale usunięty.",
-    "copyCompanySpecification": "Kopiuj oznaczenie spółki",
-    "copyRegistryResult": "Kopiuj wynik z rejestru",
     "correctFormErrors": "Najpierw popraw oznaczone pola.",
     "createDocument": "Utwórz dokument",
     "createDocumentAnyway": "Utwórz mimo to",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Wpisz tag i naciśnij Enter",
     "tags": "Tagi",
     "templateDeleted": "Szablon usunięty",
+    "templateLoadFailed": "Nie udało się otworzyć szablonu.",
     "templateName": "Nazwa szablonu",
     "templateNamePlaceholder": "np. Umowa o pracę",
     "templateRenamed": "Nazwa szablonu zmieniona",
@@ -1037,13 +1034,10 @@
       "title": "Tłumaczenie nie powiodło się"
     },
     "settings": {
-      "apiKeyLabel": "Klucz API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Zapisany klucz",
-      "description": "Skonfiguruj klucz API DeepL, aby włączyć tłumaczenie dokumentów. Obsługiwane są klucze Free i Pro.",
+      "description": "Tłumaczy dokumenty. Działają klucze Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tłumaczenie DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Zapisano jako „{fileName}”",

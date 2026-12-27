@@ -59,9 +59,11 @@ import type { StatuteFilterKey } from "@/features/statutes/statute-filters.logic
 import {
   changeStatutesIndexQuery,
   readStatuteIntent,
+} from "@/features/statutes/statute-index-search.logic";
+import {
   STATUTE_MAX_QUERY_LENGTH,
   type StatutesIndexSearch,
-} from "@/features/statutes/statute-index-search.logic";
+} from "@/features/statutes/statute-index-search.schema";
 import { statuteColumnOrder } from "@/features/statutes/statute-order.logic";
 import {
   useStatuteColumnPreferences,

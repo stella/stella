@@ -456,6 +456,7 @@ export const createRedactionTombstoneBackfill =
               : await rowTx
                   .update(caseLawDecisions)
                   .set({
+                    analysis: null,
                     astS3Key: null,
                     corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
                     contentHash: null,

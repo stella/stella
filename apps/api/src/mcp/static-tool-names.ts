@@ -82,6 +82,7 @@ export const MCP_STATIC_TOOL_NAMES = [
   "search_library",
   "read_library_section",
   "remember",
+  "suggest_changes",
   "list_time_entries",
   "save_time_entry",
   "delete_time_entry",

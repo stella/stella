@@ -1,13 +1,11 @@
 import { isbot } from "isbot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+
 import { isAnonymousRequest } from "@/anonymous-request";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 import { ANONYMOUS_DOCUMENT_CACHE_CONTROL } from "@/route-response-policy";
-import {
-  coalesceSsrRefusalLog,
-  refusedRenderResponse,
-  type ScheduleTimeout,
-} from "@/ssr-admission";
+import { coalesceSsrRefusalLog, refusedRenderResponse } from "@/ssr-admission";
 import { SSR_BUSY_CAUSE } from "@/ssr-busy";
 import { isSsrDocumentRequest } from "@/ssr-request";
 

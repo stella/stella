@@ -193,6 +193,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteWorkspace: {
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
+  importLinkedRecord: {
+    resources: [
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.WORKSPACE,
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.LEGAL_LIST,
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.PROPERTY,
+    ],
+  },
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },
@@ -218,6 +229,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // A reader leaving a chat shared with them by name.
   leaveChatThread: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  // What people say about a chat's messages; naming someone can share it too.
+  createThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  updateThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  deleteThreadComment: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // The member's own reminder for when a chat's usage limit resets.
@@ -289,6 +310,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // Any change to a task, its status included. A task is an entity: its own
     // queries and every entity collection, the matter's tasks and its
     // overview included, refresh.
+    changedEntity: "entityId",
+  },
+  // A comment's readers refresh with its task's.
+  createTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  updateTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  deleteTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
   transferEntities: {
@@ -575,6 +609,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   removeOrganizationAutoConnectIssuer: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  updateLawSuggestions: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   updateVerificationDecisionModel: {
@@ -1491,6 +1528,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: [],
   [RESOURCE_TYPE.CLAUSE_VERSION]: [],
   [RESOURCE_TYPE.CONTACT]: [RESOURCE_QUERY_SCOPE.CONTACTS],
+  [RESOURCE_TYPE.CORRESPONDENCE]: [RESOURCE_QUERY_SCOPE.CORRESPONDENCE],
   [RESOURCE_TYPE.DOCUMENT_TYPE]: [],
   [RESOURCE_TYPE.ENTITY]: [
     RESOURCE_QUERY_SCOPE.ENTITIES,
@@ -1516,6 +1554,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   // Only registered readers (the run, its review history, the graph) hold a
   // verification as reviewers see it; nothing else is refreshed.
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: [],
+  // Only the open file's or claim's registered reader holds its marks.
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: [],
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: [],
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: [],
   [RESOURCE_TYPE.MCP_CONNECTOR]: [
@@ -2084,14 +2124,6 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-      return getResourceQueryScopeKeys(
-        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
-        workspaceId,
-      ).map((queryKey) => ({
-        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-        queryKey,
-      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2152,7 +2184,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
     case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:

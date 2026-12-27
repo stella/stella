@@ -118,9 +118,6 @@ export const ChatBreadcrumb = ({
     return <BreadcrumbQueryContent view={title.view} />;
   }
 
-  // Threads are created on first send, so a title from the server means
-  // messages too, even where the thread read is from before that send.
-  const hasMessages = thread.value.threadExists || titleView.type === "items";
   const feedbackView = chatCrumbFeedbackView(reads);
 
   return (
@@ -134,7 +131,7 @@ export const ChatBreadcrumb = ({
       <BreadcrumbPage className={CHAT_CRUMB_PAGE_CLASS}>
         <ChatBreadcrumbTitle
           access={thread.value.access}
-          hasMessages={hasMessages}
+          hasSentMessages={thread.value.hasSentMessages}
           threadRef={threadRef}
           title={title.value}
           usedAnonymization={thread.value.usedAnonymization}
@@ -157,7 +154,7 @@ const CHAT_CRUMB_PAGE_CLASS = cn(
 
 type ChatBreadcrumbTitleProps = Pick<
   Parameters<typeof ChatTitleRename>[0],
-  "hasMessages" | "threadRef" | "title" | "usedAnonymization"
+  "hasSentMessages" | "threadRef" | "title" | "usedAnonymization"
 > &
   Pick<ChatCrumbThread, "access">;
 
@@ -169,7 +166,7 @@ type ChatBreadcrumbTitleProps = Pick<
  */
 const ChatBreadcrumbTitle = ({
   access,
-  hasMessages,
+  hasSentMessages,
   threadRef,
   title,
   usedAnonymization,
@@ -178,7 +175,7 @@ const ChatBreadcrumbTitle = ({
   if (access === undefined || readerAccessOf(access) === null) {
     return (
       <ChatTitleRename
-        hasMessages={hasMessages}
+        hasSentMessages={hasSentMessages}
         editClassName="w-full"
         ownsRenameCommand
         threadRef={threadRef}
@@ -200,7 +197,7 @@ const ChatBreadcrumbTitle = ({
 type GroupedThreadsPages = Parameters<typeof mergeGroupedChatThreadPages>[0];
 type ThreadTitleSummary = Pick<
   ReturnType<typeof mergeGroupedChatThreadPages>["global"][number],
-  "access" | "title" | "usedAnonymization"
+  "access" | "hasSentMessages" | "title" | "usedAnonymization"
 > & {
   /** The list holds saved threads only. */
   threadExists: true;
@@ -215,6 +212,7 @@ const selectThreadTitleSummary = (
   if (globalMatch) {
     return {
       access: globalMatch.access,
+      hasSentMessages: globalMatch.hasSentMessages,
       threadExists: true,
       title: globalMatch.title,
       usedAnonymization: globalMatch.usedAnonymization,
@@ -225,6 +223,7 @@ const selectThreadTitleSummary = (
     if (match) {
       return {
         access: match.access,
+        hasSentMessages: match.hasSentMessages,
         threadExists: true,
         title: match.title,
         usedAnonymization: match.usedAnonymization,

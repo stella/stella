@@ -174,7 +174,6 @@ test.describe("public hydration", () => {
         patch: {
           sidebarOpen: false,
           theme: "light",
-          palette: "flexoki",
           visitorLocale: HYDRATION_LOCALE,
         },
       });
@@ -272,7 +271,6 @@ test.describe("public hydration", () => {
       await expect(
         page.locator('[data-slot="sidebar"]').first(),
       ).toHaveAttribute("data-state", "collapsed");
-      await expect(page.locator("html")).toHaveClass(/\bpalette-flexoki\b/u);
       await expect(page.locator("html")).not.toHaveClass(/\bdark\b/u);
 
       // Authentication resolution and the lazy inspector graph settle after the

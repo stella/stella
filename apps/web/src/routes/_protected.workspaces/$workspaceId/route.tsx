@@ -52,7 +52,7 @@ import {
 } from "@/lib/workspaces/use-workspace-view-params";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
-import { MatterUploadAction } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-upload-action";
+import { MatterHeaderActions } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-header-actions";
 import { ReportExportTracker } from "@/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker";
 import { WorkspaceDropZone } from "@/routes/_protected.workspaces/$workspaceId/-components/workspace-drop-zone";
 import { loadWorkspaceRouteQueries } from "@/routes/_protected.workspaces/$workspaceId/-route-loader.logic";
@@ -257,7 +257,6 @@ function ActiveMatterRoute() {
       case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
       case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
         return;
-      case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
       case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
         return;
       case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
@@ -323,6 +322,10 @@ function ActiveMatterRoute() {
     from: "/_protected/workspaces/$workspaceId/timesheets",
     shouldThrow: false,
   });
+  const expensesMatch = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    shouldThrow: false,
+  });
   const invoicesMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices",
     shouldThrow: false,
@@ -334,13 +337,13 @@ function ActiveMatterRoute() {
   // The right-side inspector pane (file viewers + chat tabs) is
   // mounted at the protected layout level (`_protected.tsx`) so
   // its mount survives matter→matter switches without flinching.
-  // Timesheets, invoices, and a correspondence message bypass the
+  // Timesheets, expenses, invoices, and a correspondence message bypass the
   // WorkspaceDropZone (they have their own layouts), but the inspector
   // pane is still available everywhere inside a workspace. The matter's
   // correspondence list is a view, so it sits in the drop zone like the
   // other views.
   const content =
-    timesheetsMatch || invoicesMatch || correspondenceMatch ? (
+    timesheetsMatch || expensesMatch || invoicesMatch || correspondenceMatch ? (
       <Outlet />
     ) : (
       <WorkspaceDropZone workspaceId={workspaceId}>
@@ -358,7 +361,18 @@ function ActiveMatterRoute() {
         previewClearTimers={previewClearTimers}
       />
       <ReportExportTracker workspaceId={workspaceId} />
-      <MatterUploadAction workspaceId={workspaceId} />
+      <MatterHeaderActions
+        matter={
+          liveWorkspace && {
+            id: workspaceId,
+            name: liveWorkspace.name,
+            color: liveWorkspace.color,
+            client: liveWorkspace.client,
+            isArchived: liveWorkspace.status === WORKSPACE_STATUS.archived,
+          }
+        }
+        workspaceId={workspaceId}
+      />
       {/* Outlives the empty matter's first-use screen. */}
       <SharepointFirstUseImportDialog
         key={`sharepoint-import-${workspaceId}`}
