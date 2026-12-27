@@ -24,6 +24,7 @@ import {
   folioCollabRooms,
   folioCollabRoomTokens,
   legalHolds,
+  unsavedDocumentCopies,
   workspaces,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -36,6 +37,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { selectMemberCleanupWorkspaceIds } from "@/api/lib/member-assignment-offboarding";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -293,6 +295,16 @@ test("content of every kind stays while a hold retains it, and goes after the re
   expect(await remainders()).toEqual(both);
   expect(await deletionsIn(ids.orgA)).toEqual([]);
 
+  const copies = await database
+    .select({
+      workspaceId: unsavedDocumentCopies.workspaceId,
+      fileId: unsavedDocumentCopies.fileId,
+      format: unsavedDocumentCopies.format,
+    })
+    .from(unsavedDocumentCopies)
+    .where(eq(unsavedDocumentCopies.workspaceId, ids.wsA1));
+  expect(copies).toHaveLength(1);
+
   await release(holds.a);
   const before = await contentRows();
   expect(await run()).toMatchObject({
@@ -349,7 +361,15 @@ test("content of every kind stays while a hold retains it, and goes after the re
   expect(requests).toMatchObject([
     { organizationIds: [ids.orgA], status: "pending" },
   ]);
-  const keys = requests.at(0)?.storage.s3Keys.join("\n") ?? "";
+  const objects = requests.at(0)?.storage.s3Keys ?? [];
+  expect(objects).toEqual(
+    expect.arrayContaining(
+      copies.map((copy) =>
+        unsavedCopyObjectKey({ organizationId: ids.orgA, ...copy }),
+      ),
+    ),
+  );
+  const keys = objects.join("\n");
   expect(keys).toContain(written.a.get("user_files") ?? "no file");
   expect(keys).not.toContain(String(ids.orgB));
 });
