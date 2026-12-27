@@ -425,10 +425,12 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     expectedUpdatedAt: string | undefined,
   ) => {
     if (!expectedUpdatedAt) {
-      throw new ClientOperationError({
-        action: "move-kanban-card",
-        message: "Reopen the card before moving it.",
-      });
+      return Result.err(
+        new ClientOperationError({
+          action: "move-kanban-card",
+          message: "Reopen the card before moving it.",
+        }),
+      );
     }
     const response = await api
       .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -438,6 +440,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
         status,
       });
     unwrapApiResponse(response);
+    return Result.ok(undefined);
   };
 
   // A drop moves one card or a whole selection the same way: every card is
@@ -509,10 +512,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       const status = targetValue;
       await settleCardMoves({
         cards,
-        moveCard: async ({ entityId, openedAt }) => {
-          await patchTaskStatus(entityId, status, openedAt);
-          return Result.ok(undefined);
-        },
+        moveCard: async ({ entityId, openedAt }) =>
+          await patchTaskStatus(entityId, status, openedAt),
         touchesTasks: true,
       });
       return;
@@ -883,8 +884,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
         );
       }
       if (isStatusGrouping) {
-        await patchTaskStatus(entityId, columnValue, openedAt);
-        return Result.ok(undefined);
+        return await patchTaskStatus(entityId, columnValue, openedAt);
       }
       if (isBuiltInGrouping || isReadOnlyVerdictGrouping) {
         panic("Read-only Kanban primary grouping accepted a drag");

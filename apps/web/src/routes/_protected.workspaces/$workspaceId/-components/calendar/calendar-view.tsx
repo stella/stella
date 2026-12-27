@@ -508,7 +508,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
     }
     const opened = calendarTasks.find((item) => item.taskId === entityId);
     if (!opened) {
-      notifyUserProblem("expected", t("errors.actionFailed"));
+      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
       return;
     }
     if (datePropertyId === CALENDAR_TASK_DATE.DUE && kind === "task") {

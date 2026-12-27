@@ -192,7 +192,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--target-type` — decision (case law) or statute (legislation). (enum: decision, statute)
   - `--target-id` — The document: for a decision, its decisionId (read_case_law_decision, search_case_law); for a statute, the documentId of the consolidated version (read_statute). A statute's marks belong to that one version. (string)
 - `stella annotation update`
-  - `--annotation-id` — The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks. (string)
+  - `--annotation-id` — annotationId from list_reader_annotations or chat. (string)
   - optional: --expected-updated-at
   - via `--input` only: change
   - change: type="body": body:string; type="color": color:"yellow" | "green" | "sky" | "violet" | "red"; type="style": style:string; type="visibility": visibility:"private" | "shared". Example: `--input '{"change":{"type":"body","body":"x"}}'`

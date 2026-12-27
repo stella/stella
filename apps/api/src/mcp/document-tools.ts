@@ -3052,10 +3052,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property cell. Pass document_id, property_id from " +
-      "list_properties, and content matching the property's type: 'text' string; " +
-      "'single-select' string or null; 'multi-select' string array; 'date' ISO value " +
-      "or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+      "Set a document property. Empty clears the cell. Pass expected_field_id from read_document or 'empty' for an unset cell.",
     inputSchema: setFieldValueArgsSchema,
     // Not idempotent: writeFieldValue unconditionally deletes/reinserts and
     // reindexes the cell and records a fresh audit event + updatedAt bump on

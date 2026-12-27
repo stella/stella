@@ -377,18 +377,9 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "openai/fileParams": ["file"],
   },
   description:
-    "Create a template from a DOCX, or publish a new version of one. To " +
-    "create, pass a name and the document. To publish over an existing " +
-    "template, pass its template_id and expected_updated_at from list_templates. Providing only " +
-    "a name renames it. A name never matches an existing template. For the " +
-    "document, pass file (preferred, " +
-    `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
-    `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
-    "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
-    "marker's filters ARE its field's configuration. Returns the template " +
-    "id, its fields, arrays, conditions, computed values and warnings; " +
-    "configure_template_fields writes those filters.",
+    "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. " +
+    `Use file (preferred, ${MAX_DOCX_MEGABYTES} MB) or docx_base64 (max ${MAX_INLINE_DOCX_BYTES} decoded bytes). Never retype or strip parts. Read ${TEMPLATE_MARKER_REFERENCE_URI} before authoring. ` +
+    "Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
   inputSchema: createTemplateArgsSchema,
   jsonSchemaProjectionWaiver: {
     ignoreActions: ["partial_check"],

@@ -1,9 +1,9 @@
 {
   "name": "save_clause",
   "nameChars": 11,
-  "descriptionChars": 426,
-  "inputSchemaChars": 3357,
-  "totalChars": 3794,
-  "estimatedTokens": 1545,
-  "modelVisibleTokens": 1545
+  "descriptionChars": 249,
+  "inputSchemaChars": 3279,
+  "totalChars": 3539,
+  "estimatedTokens": 1453,
+  "modelVisibleTokens": 1453
 }

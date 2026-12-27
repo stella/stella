@@ -707,7 +707,7 @@ const updateArgsSchema = nullAsAbsent(
       ),
     ),
     annotation_id: uuidInputSchema(
-      "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks.",
+      "annotationId from list_reader_annotations or chat.",
     ),
     change: v.pipe(
       changeSchema,
@@ -913,7 +913,7 @@ const READER_ANNOTATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
       readOnlyHint: false,
     },
-    description: `Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. ${MARK_OWNERSHIP}`,
+    description: `Edit a highlight or comment. ${MARK_OWNERSHIP}`,
     inputSchema: updateArgsSchema,
     access: "write",
     accountAccess: "sandbox",

@@ -1934,11 +1934,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to create the task in; required when creating.",
-        ),
-      ),
+      matter_id: v.optional(uuidInputSchema("Required on creation.")),
       name: v.optional(
         v.pipe(
           taskNameSchema,
@@ -3112,18 +3108,13 @@ const MATTER_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a task and its assignees and links. " +
-      "Omit task_id to create (matter_id and name required). Pass task_id to " +
-      "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign a colleague by ID or email (assignee), or " +
-      "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
-      "with unlink_link_id. Returns the task ID.",
+      "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     featureInput: {
       featureId: LEGAL_LISTS_FEATURE_ID,
       usesFeature: nativeTaskInputUsesLegalLists,
       projectInputSchema: projectNativeTaskListInput,
       unavailableDescription:
-        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be able to open the matter. Returns the task ID.",
+        "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Assignees need matter access. Link by entity ID or unlink by link ID.",
     },
     inputSchema: saveTaskArgsSchema,
     jsonSchemaProjectionWaiver: {

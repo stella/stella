@@ -415,45 +415,28 @@ const scheduleEntitySearchRepairFlush = (entityId: SafeId<"entity">): void => {
   });
 };
 
-/** The caller already holds both the entity row and the cell lock. */
-const storeLockedValue = async (
+const lockFieldEntity = async (
   tx: Transaction,
-  {
-    workspaceId,
-    propertyId,
-    entityVersionId,
-    storedContent,
-  }: {
-    workspaceId: SafeId<"workspace">;
-    propertyId: SafeId<"property">;
-    entityVersionId: SafeId<"entityVersion">;
-    storedContent: FieldWriteContent | null;
-  },
+  entityId: SafeId<"entity">,
+  workspaceId: SafeId<"workspace">,
 ) => {
-  // audit: skip - writeFieldValue records both old and new content in this transaction.
-  await tx
-    .delete(fields)
+  // Lock acquisition order (entity row → advisory cell lock)
+  // must match update-cell-metadata.ts. Reversing here would
+  // deadlock against a concurrent manual-flag update on the
+  // same cell.
+  const entityRows = await tx
+    .select({
+      id: entities.id,
+      currentVersionId: entities.currentVersionId,
+      kind: entities.kind,
+      readOnly: entities.readOnly,
+    })
+    .from(entities)
     .where(
-      and(
-        eq(fields.propertyId, propertyId),
-        eq(fields.entityVersionId, entityVersionId),
-      ),
-    );
-
-  let fieldId: SafeId<"field"> | null = null;
-  if (storedContent !== null) {
-    fieldId = createSafeId<"field">();
-    // audit: skip - writeFieldValue records both old and new content in this transaction.
-    await tx.insert(fields).values({
-      id: fieldId,
-      workspaceId,
-      propertyId,
-      entityVersionId,
-      content: storedContent,
-    });
-  }
-
-  return fieldId;
+      and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
+    )
+    .for("update");
+  return entityRows.at(0);
 };
 
 /**
@@ -511,24 +494,7 @@ export const writeFieldValue = async function* ({
         return { status: "invalid-calendar-date" as const };
       }
 
-      // Lock acquisition order (entity row → advisory cell lock)
-      // must match update-cell-metadata.ts. Reversing here would
-      // deadlock against a concurrent manual-flag update on the
-      // same cell.
-      const entityRows = await tx
-        .select({
-          id: entities.id,
-          currentVersionId: entities.currentVersionId,
-          kind: entities.kind,
-          readOnly: entities.readOnly,
-        })
-        .from(entities)
-        .where(
-          and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
-        )
-        .for("update");
-      const entity = entityRows.at(0);
-
+      const entity = await lockFieldEntity(tx, entityId, workspaceId);
       if (!entity) {
         return { status: "entity-not-found" as const };
       }
@@ -570,12 +536,26 @@ export const writeFieldValue = async function* ({
         replaced: existingField,
       });
 
-      const fieldId = await storeLockedValue(tx, {
-        workspaceId,
-        propertyId: property.id,
-        entityVersionId,
-        storedContent,
-      });
+      await tx
+        .delete(fields)
+        .where(
+          and(
+            eq(fields.propertyId, property.id),
+            eq(fields.entityVersionId, entityVersionId),
+          ),
+        );
+
+      let fieldId: SafeId<"field"> | null = null;
+      if (storedContent !== null) {
+        fieldId = createSafeId<"field">();
+        await tx.insert(fields).values({
+          id: fieldId,
+          workspaceId,
+          propertyId: property.id,
+          entityVersionId,
+          content: storedContent,
+        });
+      }
       await tx
         .update(entities)
         .set({ updatedAt: new Date() })

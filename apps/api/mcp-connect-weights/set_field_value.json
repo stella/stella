@@ -1,9 +1,9 @@
 {
   "name": "set_field_value",
   "nameChars": 15,
-  "descriptionChars": 299,
+  "descriptionChars": 119,
   "inputSchemaChars": 2911,
-  "totalChars": 3225,
-  "estimatedTokens": 1318,
-  "modelVisibleTokens": 1352
+  "totalChars": 3045,
+  "estimatedTokens": 1258,
+  "modelVisibleTokens": 1292
 }

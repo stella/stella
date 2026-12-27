@@ -1,9 +1,9 @@
 {
   "name": "create_template",
   "nameChars": 15,
-  "descriptionChars": 749,
+  "descriptionChars": 405,
   "inputSchemaChars": 1353,
-  "totalChars": 2117,
-  "estimatedTokens": 819,
-  "modelVisibleTokens": 819
+  "totalChars": 1773,
+  "estimatedTokens": 704,
+  "modelVisibleTokens": 704
 }

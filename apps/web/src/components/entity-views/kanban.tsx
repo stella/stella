@@ -169,7 +169,11 @@ export const EntityViewKanban = ({
       });
       if (entry.entity.status !== status) {
         unwrapApiResponse(
-          await taskApi.patch({ taskId: toSafeId<"entity">(entityId), status }),
+          await taskApi.patch({
+            taskId: toSafeId<"entity">(entityId),
+            status,
+            expectedUpdatedAt: entry.entity.updatedAt ?? entry.entity.createdAt,
+          }),
         );
       }
       if (

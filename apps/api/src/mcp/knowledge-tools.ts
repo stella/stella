@@ -678,9 +678,7 @@ const saveClauseArgsSchema = nullAsAbsent(
               v.unknown(),
             ),
           ),
-          v.description(
-            "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving.",
-          ),
+          v.description("Require this exact body. Reread on conflict."),
         ),
       ),
       category_id: v.optional(
@@ -1989,12 +1987,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a library clause. Omit clause_id to create (title and " +
-      "body required); include it and expected_updated_at to update. body contains ordered paragraphs. " +
-      "Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) " +
-      "in the template body. Clear category_id, language, description, usage_notes " +
-      "or metadata with null. Set snapshot_version true to append a body version " +
-      "on update. Returns the clause id.",
+      "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     inputSchema: saveClauseArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
