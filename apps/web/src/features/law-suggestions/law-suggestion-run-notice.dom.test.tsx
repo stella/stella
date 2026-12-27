@@ -218,6 +218,23 @@ test("a suggestion whose event was lost is shown once AI availability says it", 
   await screen.findByText(running);
 });
 
+test("the notice of a suggestion whose end was lost goes once AI availability says none runs", async () => {
+  const { readAvailability, server } = mount({ state: RUNNING });
+  await screen.findByText(running);
+  server.state = { ...server.state, running: "idle" };
+  await readAvailability();
+  await noticeGone();
+  expect(server.answerReads).toBe(2);
+});
+
+test("AI availability that says what the notice shows causes no other read", async () => {
+  const { readAvailability, server } = mount({ state: RUNNING });
+  await screen.findByText(running);
+  await readAvailability();
+  expect(screen.queryByText(running)).not.toBeNull();
+  expect(server.answerReads).toBe(1);
+});
+
 test("a suggestion that runs while the computer stops taking work is followed to its end", async () => {
   const { announce, readAvailability, server } = mount({ state: RUNNING });
   await screen.findByText(running);

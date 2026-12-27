@@ -233,12 +233,12 @@ export const useMemberComputer = ():
   useMemberAvailability().data?.computer.status;
 
 /**
- * When the server last said, with what every page reads, that the member's
- * computer writes a law suggestion; null while the last answer does not say so.
+ * What the server last said, with what every page reads, of a law suggestion
+ * on the member's computer, and when; `run` is undefined where it did not say.
  */
-export const useLawSuggestionRunSaidAt = (): number | null => {
+export const useLawSuggestionRunSaid = () => {
   const { data, dataUpdatedAt } = useMemberAvailability();
-  return data?.lawSuggestionRun === "running" ? dataUpdatedAt : null;
+  return { run: data?.lawSuggestionRun, at: dataUpdatedAt };
 };
 
 /**

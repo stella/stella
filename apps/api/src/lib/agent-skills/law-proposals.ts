@@ -96,7 +96,9 @@ import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -320,6 +322,34 @@ const endMemberRun = async (
   await endLawRun(db, run);
   announceLawComputerChanged(run.member);
   await wakeWaitingLawDrafts(db, run.member, now);
+};
+
+const RUN_END_FAILED = failureSink({
+  event: "skill.law_run_end_failed",
+  expected: [],
+});
+
+/**
+ * Work on a member's run, which ends when the work fails. The caller gets that
+ * first failure even if ending the run fails too: the second one is reported,
+ * and the run is over once its time is.
+ */
+const endRunOnFailure = async <T>(
+  work: () => Promise<T>,
+  end: () => Promise<void>,
+): Promise<T> => {
+  try {
+    return await work();
+  } catch (error) {
+    const ended = await Result.tryPromise({
+      try: end,
+      catch: (cause) => cause,
+    });
+    if (ended.isErr()) {
+      observeFailure(ended.error, { sink: RUN_END_FAILED });
+    }
+    throw error;
+  }
 };
 
 /** Use live membership and the same binding reach as interactive review. */
@@ -566,67 +596,65 @@ const askMemberComputer = async (
       await endMemberRun(db, { member: owner, runId: run.id }, now());
     }
   };
-  let result: DraftedLawProposal | null = null;
-  try {
-    result = await draftSkillLawProposal(
-      {
-        ...request,
-        userId: owner.userId,
-        startCall: async () => {
-          if (!(await mayEdit(job, owner.userId))) {
-            return false;
-          }
-          const at = now();
-          const started = await startCall(job, {
-            db,
-            now: at,
-            place: async (tx) =>
-              run.held === "held" ||
-              (await holdLawRun(tx, {
-                member: owner,
-                runId: run.id,
-                until: job.runAt,
-                now: at,
-              }))
-                ? { type: "computer", userId: owner.userId, runId: run.id }
-                : null,
-          });
-          if (started) {
-            run.held = "held";
-            announceLawComputerChanged(owner);
-          }
-          return started;
+  const result = await endRunOnFailure(
+    async () =>
+      await draftSkillLawProposal(
+        {
+          ...request,
+          userId: owner.userId,
+          startCall: async () => {
+            if (!(await mayEdit(job, owner.userId))) {
+              return false;
+            }
+            const at = now();
+            const started = await startCall(job, {
+              db,
+              now: at,
+              place: async (tx) =>
+                run.held === "held" ||
+                (await holdLawRun(tx, {
+                  member: owner,
+                  runId: run.id,
+                  until: job.runAt,
+                  now: at,
+                }))
+                  ? { type: "computer", userId: owner.userId, runId: run.id }
+                  : null,
+            });
+            if (started) {
+              run.held = "held";
+              announceLawComputerChanged(owner);
+            }
+            return started;
+          },
         },
-      },
-      async (input) => {
-        const generated = await generateOnComputer(input, async (runId) => {
-          const kept = await replaceLawRun(db, {
-            member: owner,
-            runId: run.id,
-            next: runId,
+        async (input) => {
+          const generated = await generateOnComputer(input, async (runId) => {
+            const kept = await replaceLawRun(db, {
+              member: owner,
+              runId: run.id,
+              next: runId,
+            });
+            if (!kept) {
+              return { type: "stopped_by_member" };
+            }
+            run.id = runId;
+            return null;
           });
-          if (!kept) {
-            return { type: "stopped_by_member" };
+          if (generated.isErr()) {
+            run.refusal = generated.error;
           }
-          run.id = runId;
-          return null;
-        });
-        if (generated.isErr()) {
-          run.refusal = generated.error;
-        }
-        return generated;
-      },
-    );
-  } finally {
-    // A draft that was written keeps its run until it is saved.
-    if (result === null || result.isErr()) {
-      await end();
-    }
-  }
+          return generated;
+        },
+      ),
+    end,
+  );
   if (result.isOk()) {
-    // Still to be saved, on the member's agreement at that time.
+    // Still to be saved, on the member's agreement at that time: a draft that
+    // was written keeps its run until then.
     return { type: "drafted", revision: result.value, member: owner };
   }
+  await end();
   const { reason } = result.error;
   switch (reason) {
     case "held":
@@ -969,20 +997,19 @@ const draft = async (job: LeasedJob, options: DraftOptions) => {
   switch (onComputer.type) {
     case "drafted": {
       const { member: writer, revision } = onComputer;
-      try {
-        return await saveDraft(job, {
-          db,
-          now,
-          revision,
-          member: writer,
-          source,
-        });
-      } finally {
+      const end = async () => {
         if (revision.execution.target === "desktop") {
           const { runId } = revision.execution;
           await endMemberRun(db, { member: writer, runId }, now());
         }
-      }
+      };
+      const outcome = await endRunOnFailure(
+        async () =>
+          await saveDraft(job, { db, now, revision, member: writer, source }),
+        end,
+      );
+      await end();
+      return outcome;
     }
     case "refused":
       return await settle(onComputer.reason);

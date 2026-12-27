@@ -5,7 +5,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { useLawSuggestionRunSaidAt } from "@/lib/organization/feature-access/capability-actions";
+import { useLawSuggestionRunSaid } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -26,24 +26,28 @@ export const LawSuggestionRunNotice = () => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const caller = { userId: user.id, organizationId: user.activeOrganizationId };
-  const saidAt = useLawSuggestionRunSaidAt();
+  const said = useLawSuggestionRunSaid();
   const options = lawSuggestionComputerOptions(caller);
   // What was read last, without asking.
   const known = useChromeQuery({ ...options, enabled: false });
-  const knownView = queryView(known);
-  const running =
-    knownView.type === "items" && knownView.items?.running === "running";
-  // Only what is newer than the last read counts: an older answer may speak
-  // of a suggestion that has ended since.
-  const saidRunning = saidAt !== null && saidAt > known.dataUpdatedAt;
-  const view = queryView(
-    useChromeQuery({
-      ...options,
-      enabled: running || saidRunning,
-      staleTime: saidRunning ? 0 : ROUTE_QUERY_STALE_TIME_MS,
-    }),
-  );
+  const view = queryView(known);
   useQueryViewError(view, "LawSuggestionRunNotice:query");
+  const running = view.type === "items" && view.items?.running === "running";
+  // One that runs is followed: read again when the stream comes back.
+  useChromeQuery({
+    ...options,
+    enabled: running,
+    staleTime: ROUTE_QUERY_STALE_TIME_MS,
+  });
+  // An event may be lost, both of a beginning and of an end. Only what is
+  // newer than the last read counts: an older answer may speak of a
+  // suggestion that has ended since. A query of its own, because one that is
+  // enabled already does not read again when its data turns stale.
+  const saidOtherwise =
+    said.run !== undefined &&
+    (said.run === "running") !== running &&
+    said.at > known.dataUpdatedAt;
+  useChromeQuery({ ...options, enabled: saidOtherwise, staleTime: 0 });
   const change = useChangeLawSuggestionComputer();
   const stop = useLatestCallback(() => change.mutate({ type: "stop" }));
 

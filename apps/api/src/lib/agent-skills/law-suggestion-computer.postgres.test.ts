@@ -15,10 +15,12 @@ import {
 import { env } from "@/api/env";
 import updateSwitch from "@/api/handlers/organization-settings/law-suggestions/update";
 import stop from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
+import * as executionRecords from "@/api/lib/ai-execution/execution-records";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import * as runnerRuntime from "@/api/lib/desktop-runner/runtime";
+import * as failureReports from "@/api/lib/observability/observe-failure";
 import {
   type GatedTestDb,
   withGatedTestClients,
@@ -46,7 +48,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import * as lawEvent from "./law-member-computer-event";
-import { wakeWaitingLawDrafts } from "./law-member-computers";
+import * as lawComputers from "./law-member-computers";
 import { LAW_DRAFT_MS } from "./law-proposal-draft";
 import { DRAFT_LEASE_MS } from "./law-proposals";
 import { chooseLawComputer } from "./law-suggestion-computer";
@@ -55,6 +57,7 @@ import { readLawDraftWait } from "./law-suggestion-status";
 import * as lawSuggestions from "./law-suggestions";
 
 const { MAX_LAW_SUGGESTION_CALLS_PER_DAY, settleIdleDrafts } = lawSuggestions;
+const { wakeWaitingLawDrafts } = lawComputers;
 
 class FixtureFailure extends TaggedError("FixtureFailure")<{
   message: string;
@@ -908,6 +911,51 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
       });
     });
+
+    test.each(["drafting", "saving"] as const)(
+      "a failure while %s is told even when what ends its run fails too, which is reported",
+      async (step) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { fixture, members, run } = world;
+          await members.connect(fixture.userId, START);
+          const failure = new FixtureFailure({ message: "The first failure" });
+          const ending = new FixtureFailure({ message: "Nothing was woken" });
+          using reported = spyOn(failureReports, "observeFailure");
+          using woken = spyOn(
+            lawComputers,
+            "wakeWaitingLawDrafts",
+          ).mockRejectedValue(ending);
+          using record = spyOn(executionRecords, "recordAIExecution");
+          if (step === "saving") {
+            record.mockRejectedValue(failure);
+          }
+          const drafted = await Result.tryPromise({
+            try: async () =>
+              await run({
+                answer:
+                  step === "saving"
+                    ? {}
+                    : {
+                        object: {
+                          ...LAW_REVISION,
+                          get summary() {
+                            return abortTransaction(failure);
+                          },
+                        },
+                      },
+              }),
+            catch: (cause) => cause,
+          });
+          expect(drafted.isErr() ? drafted.error : drafted.value).toBe(failure);
+          expect(record).toHaveBeenCalledTimes(step === "saving" ? 1 : 0);
+          expect(woken).toHaveBeenCalledTimes(1);
+          expect(reported.mock.calls.map(([error]) => error)).toEqual([ending]);
+          expect(await members.read(fixture.userId, START)).toMatchObject({
+            running: "idle",
+          });
+        });
+      },
+    );
 
     test("a worker whose draft another one took meanwhile starts no run and costs no call", async () => {
       await withAgreedAuthor({ key: false }, async (world) => {
