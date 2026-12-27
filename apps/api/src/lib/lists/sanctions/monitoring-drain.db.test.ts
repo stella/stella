@@ -2159,12 +2159,14 @@ test(
         async (tx) => await tx.select().from(sanctionsMonitoringBackfills),
       );
       expect(jobs).toHaveLength(1);
-      expect(jobs.at(0)).toMatchObject({
-        cursorContactId: null,
-        status: "pending",
-        editionId,
-        scheduledAt: new Date(now.getTime() + SANCTIONS_MARK_LEASE_MS),
-      });
+      expect(jobs.at(0)).toEqual(
+        expect.objectContaining({
+          cursorContactId: null,
+          status: "pending",
+          editionId,
+          scheduledAt: new Date(now.getTime() + SANCTIONS_MARK_LEASE_MS),
+        }),
+      );
       expect(
         await scoped(
           async (tx) => await tx.select().from(sanctionsContactScreenings),

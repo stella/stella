@@ -613,7 +613,9 @@ test.each([true, false])(
 
     act(() => current().handleLockedEditAttempt());
     await waitFor(() => expect(current().state.status).toBe("editing"));
-    expect(current().state).toMatchObject({ buffer: bytes.buffer });
+    expect(current().state).toEqual(
+      expect.objectContaining({ buffer: bytes.buffer }),
+    );
     expect(read).toHaveBeenCalledTimes(2);
     expect(server.finalizedRequests).toHaveLength(
       resumedFromCheckpoint ? 0 : 1,

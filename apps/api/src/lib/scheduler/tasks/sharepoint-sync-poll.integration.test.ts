@@ -1084,11 +1084,13 @@ describe("checks that miss", () => {
     await runPoll(graph.fetch, due);
 
     // Read again, the newer file is pulled in the same run.
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      nextCheckAt: new Date(due.getTime() + INTERVAL),
-      checkFailures: 0,
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        nextCheckAt: new Date(due.getTime() + INTERVAL),
+        checkFailures: 0,
+      }),
+    );
   });
 
   // The keeper asks for a check while the background one waits for Microsoft.

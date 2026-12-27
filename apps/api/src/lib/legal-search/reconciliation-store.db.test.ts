@@ -1267,10 +1267,12 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     ).at(0)?.version;
 
   await retire(peer, startedAt);
-  expect(await list(owner, startedAt)).toMatchObject({
-    outcome: "refreshed",
-    refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
-  });
+  expect(await list(owner, startedAt)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
+    }),
+  );
   expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
     slice: owner,
     status: RECONCILIATION_ITEM_STATUS.PARKED,
@@ -1280,26 +1282,32 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
   const owned = await readRow(sourceId, DOCUMENT_KEY);
   const ownedVersion = await version();
   expect(ownedVersion).toBeDefined();
-  expect(await list(peer, later)).toMatchObject({
-    outcome: "refreshed",
-    trackedIdentityKeys: new Set([DOCUMENT_KEY]),
-    refreshedIdentityKeys: new Set(),
-    accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
-  });
-  expect(await list(owner, later)).toMatchObject({
-    outcome: "refreshed",
-    refreshedIdentityKeys: new Set(),
-  });
+  expect(await list(peer, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      trackedIdentityKeys: new Set([DOCUMENT_KEY]),
+      refreshedIdentityKeys: new Set(),
+      accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
+    }),
+  );
+  expect(await list(owner, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      refreshedIdentityKeys: new Set(),
+    }),
+  );
   expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(owned);
   expect(await version()).toBe(ownedVersion);
 
   expect(await withdraw(peer)).toEqual({ outcome: "pruned", removed: 0 });
   expect(await withdraw(owner)).toEqual({ outcome: "pruned", removed: 1 });
   expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
-  expect(await list(peer, later)).toMatchObject({
-    outcome: "refreshed",
-    trackedIdentityKeys: new Set(),
-  });
+  expect(await list(peer, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      trackedIdentityKeys: new Set(),
+    }),
+  );
   await parkReconciliationItem(scopedDb, {
     ...revision,
     ...coordinate,

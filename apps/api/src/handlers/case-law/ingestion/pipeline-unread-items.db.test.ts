@@ -2231,12 +2231,14 @@ describe("a listed item whose read stays unavailable", () => {
         },
       };
       await relist();
-      expect(await queued()).toMatchObject({
-        status: "parked",
-        attempts: 0,
-        nextAttemptAt: new Date(retryDeadline),
-        lastError: RECONCILIATION_PART_RETRY.PENDING,
-      });
+      expect(await queued()).toEqual(
+        expect.objectContaining({
+          status: "parked",
+          attempts: 0,
+          nextAttemptAt: new Date(retryDeadline),
+          lastError: RECONCILIATION_PART_RETRY.PENDING,
+        }),
+      );
       expect(noticeRequests).toBe(3);
     }),
   );
