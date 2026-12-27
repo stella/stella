@@ -182,7 +182,9 @@ test(
       const codePromise = callback.waitForCode(state);
       await page.goto(authorizeUrl.toString(), { waitUntil: "commit" });
       await expect(
-        page.getByRole("heading", { name: `Connect ${clientName} to stella` }),
+        page.getByRole("heading", {
+          name: `Connect \u2068${clientName}\u2069 to stella`,
+        }),
       ).toBeVisible(ready);
       const change = page.getByRole("switch", { name: "Can change" });
       await expect(change).not.toBeChecked(ready);

@@ -80,7 +80,10 @@ test(
       await other.goto(link, { waitUntil: "commit" });
       await expect(
         other.getByText(
-          new RegExp(`Continue as ${escapeRegExp(email)} in `, "u"),
+          new RegExp(
+            `This device will be signed in as ${escapeRegExp(email)} in `,
+            "u",
+          ),
         ),
       ).toBeVisible(ready);
       await other.reload({ waitUntil: "commit" });

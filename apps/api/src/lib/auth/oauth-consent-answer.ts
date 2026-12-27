@@ -70,7 +70,11 @@ type ConsentSnapshot = {
 /** The provider overwrites the grant, so keep the one read with the live session. */
 const heldBefore = new WeakMap<Request, ConsentSnapshot>();
 
-export const consentSessionLookup = (ctx: HookEndpointContext) => {
+export const consentSessionLookup = (ctx: {
+  path?: string | undefined;
+  request?: Request | undefined;
+  body?: unknown;
+}) => {
   const request = ctx.request;
   const answer =
     ctx.path === "/oauth2/consent" && request
@@ -161,8 +165,7 @@ export const createOAuthConsentAnswerPlugin = (
             const referenceId: unknown =
               active?.session["activeOrganizationId"];
             if (
-              answer === null ||
-              answer.keptScopes === null ||
+              !answer?.keptScopes ||
               active === null ||
               typeof referenceId !== "string" ||
               referenceId === "" ||
@@ -178,7 +181,7 @@ export const createOAuthConsentAnswerPlugin = (
               snapshot.userId !== active.user.id ||
               snapshot.organizationId !== referenceId
             ) {
-              return panic("An answer was stored without what came before it");
+              panic("An answer was stored without what came before it");
             }
             const kept = new Set(answer.keptScopes);
             await settleAnsweredOAuthGrant({
