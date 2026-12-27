@@ -16,6 +16,10 @@ import type {
   ProvisionSpec,
 } from "@/api/lib/calculators/late-interest/rules";
 import { LATE_INTEREST_REGIMES } from "@/api/lib/calculators/late-interest/rules";
+import {
+  halfYearEnd,
+  halfYearStart,
+} from "@/api/lib/reference-rates/half-year";
 import { trimTrailingZeros } from "@/api/lib/reference-rates/parse";
 import {
   REFERENCE_RATE_SERIES,
@@ -58,6 +62,9 @@ const LATE_INTEREST_ASSUMPTION_CODES = [
   "day-count-actual-365",
   "payments-not-designated",
   "not-minor-child-maintenance",
+  "payment-for-goods-or-services",
+  "not-consumer-loan",
+  "no-costs-owed",
 ] as const;
 
 type LateInterestAssumption =
@@ -233,18 +240,6 @@ const plainDate = (text: string): Temporal.PlainDate | null => {
   const parsed = Result.try(() => Temporal.PlainDate.from(text));
   return Result.isError(parsed) ? null : parsed.value;
 };
-
-const halfYearStart = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  Temporal.PlainDate.from({
-    year: date.year,
-    month: date.month <= 6 ? 1 : 7,
-    day: 1,
-  });
-
-const halfYearEnd = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  date.month <= 6
-    ? Temporal.PlainDate.from({ year: date.year, month: 6, day: 30 })
-    : Temporal.PlainDate.from({ year: date.year, month: 12, day: 31 });
 
 const daysBetween = (
   start: Temporal.PlainDate,
@@ -621,6 +616,23 @@ const lateInterestSeries = (
   ),
 ];
 
+const germanAssumptions = ({
+  relationship,
+  payments,
+}: LateInterestRequest): readonly LateInterestAssumption[] => [
+  // § 288 Abs. 2 BGB: nine points only on an Entgeltforderung.
+  ...(relationship === "commercial"
+    ? [{ code: "payment-for-goods-or-services" } as const]
+    : []),
+  // § 497 BGB: a consumer loan has its own payment order, and one secured on
+  // land its own rate.
+  ...(relationship === "consumer"
+    ? [{ code: "not-consumer-loan" } as const]
+    : []),
+  // § 367 Abs. 1 BGB: a payment settles costs before interest.
+  ...(payments.length > 0 ? [{ code: "no-costs-owed" } as const] : []),
+];
+
 const assumptionsFor = (
   request: LateInterestRequest,
   regime: LateInterestRegime,
@@ -636,6 +648,7 @@ const assumptionsFor = (
   ...(request.jurisdiction === "CZ"
     ? [{ code: "not-minor-child-maintenance" } as const]
     : []),
+  ...(request.jurisdiction === "DE" ? germanAssumptions(request) : []),
 ];
 
 export const calculateLateInterest = (

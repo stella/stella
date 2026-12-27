@@ -328,6 +328,108 @@ describe("Slovak statutory interest", () => {
   });
 });
 
+describe("German statutory interest (§§ 247, 288 BGB)", () => {
+  test("commercial: nine points over the base rate of each half-year", () => {
+    // Default from 1 June 2025. June, 30 days at 2.27 + 9 = 11.27 %:
+    // 10 000 × 11.27 % × 30 / 365 = 92.6301 → 92.63. July and August, 62 days
+    // at 1.27 + 9 = 10.27 %: 174.4493; the total 267.0795 → 267.08.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-08-31",
+      }),
+    );
+    expect(result.options).toHaveLength(1);
+    const [option] = result.options;
+    expect(
+      option.periods.map(
+        ({ from, to, referenceRatePercent, ratePercent, interest }) => [
+          from,
+          to,
+          referenceRatePercent,
+          ratePercent,
+          interest,
+        ],
+      ),
+    ).toEqual([
+      ["2025-06-01", "2025-06-30", "2.27", "11.27", "92.63"],
+      ["2025-07-01", "2025-08-31", "1.27", "10.27", "174.45"],
+    ]);
+    expect(option.totals.interestAccrued).toBe("267.08");
+    expect(option.provisions.map(({ citation }) => citation)).toEqual([
+      "§ 288 Abs. 1 Satz 1 BGB",
+      "§ 288 Abs. 2 BGB",
+      "§ 247 Abs. 1 BGB",
+    ]);
+    expect(result.sources.map(({ id }) => id)).toEqual(["de-bundesbank-base"]);
+    expect(result.assumptions).toContainEqual({
+      code: "payment-for-goods-or-services",
+    });
+  });
+
+  test("consumer: a negative base rate lowers the five-point rate", () => {
+    // 1 to 30 January 2022 at −0.88 + 5 = 4.12 %:
+    // 1 000 × 4.12 % × 30 / 365 = 3.3863 → 3.39.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "1000",
+        dueDate: "2021-12-31",
+        endDate: "2022-01-30",
+      }),
+    );
+    expect(result.options[0].periods).toMatchObject([
+      { referenceRatePercent: "-0.88", ratePercent: "4.12", interest: "3.39" },
+    ]);
+    expect(result.assumptions).toContainEqual({ code: "not-consumer-loan" });
+    expect(result.assumptions).not.toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("a consumer's partial payment settles the interest first (§ 367 Abs. 1)", () => {
+    // June 2025, 30 days at 7.27 %: 10 000 × 7.27 % × 30 / 365 = 59.7534.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-06-30",
+        payments: [{ date: "2025-06-30", amount: "1000" }],
+      }),
+    );
+    expect(result.options[0].payments).toMatchObject([
+      { toInterest: "59.75", toPrincipal: "940.25", order: "interest-first" },
+    ]);
+    expect(result.options[0].provisions.at(-1)?.citation).toBe(
+      "§ 367 Abs. 1 BGB",
+    );
+    expect(result.assumptions).toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("the nine-point rate is refused for defaults before 29 July 2014", () => {
+    const early = {
+      jurisdiction: "DE",
+      currency: "EUR",
+      dueDate: "2014-07-27",
+      endDate: "2014-09-01",
+    } as const;
+    expect(refusal(request(early))).toMatchObject({
+      code: "regime_not_covered",
+      coveredFrom: "2014-07-29",
+    });
+    expect(
+      answer(request({ ...early, relationship: "consumer" })).options[0]
+        .periods[0]?.ratePercent,
+    ).toBe("4.27");
+  });
+});
+
 describe("missing official data is never guessed", () => {
   test("no stored history answers rate unavailable", () => {
     expect(refusal(request({}), {})).toMatchObject({
