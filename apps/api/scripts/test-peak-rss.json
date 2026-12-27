@@ -18093,14 +18093,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/billing/invoice-pdf/czech-typesetting.property.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/lib/billing/invoice-pdf/document.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
