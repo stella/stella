@@ -17,6 +17,7 @@ import {
   listOrganizationPendingSsoMembers,
   provisionSsoMemberOnSignIn,
   rejectOrganizationSsoPendingMember,
+  toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";
 import {
   brandPersistedOrganizationId,
@@ -75,7 +76,9 @@ const insertOrg = async (name: string) => {
 const pendingMembersOf = async (
   organizationId: Parameters<typeof listOrganizationPendingSsoMembers>[1],
 ) =>
-  leadingRows(await listOrganizationPendingSsoMembers(testDb, organizationId));
+  leadingRows(
+    await listOrganizationPendingSsoMembers(testDb, organizationId),
+  ).map(toPendingMemberSummary);
 
 describe("sso-provisioning", () => {
   test("enforces seat limits on JIT provisioning and gates approval until a seat opens", async () => {
@@ -293,9 +296,7 @@ describe("sso-provisioning", () => {
           createdAt: later.toISOString(),
         },
       ];
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        waiting,
-      );
+      expect(await pendingMembersOf(orgId)).toEqual(waiting);
 
       // Only a review of the new request counts, even with a seat to spare.
       await setPolicy({ provisioningMode: "admin_approval", seatLimit: null });
@@ -307,9 +308,7 @@ describe("sso-provisioning", () => {
         expect(late.isErr() && late.error.reason).toBe("pending_not_found");
       }
       expect(await testDb.$count(member, membership)).toBe(0);
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        waiting,
-      );
+      expect(await pendingMembersOf(orgId)).toEqual(waiting);
 
       (
         await approveOrganizationSsoPendingMember(
@@ -357,9 +356,7 @@ describe("sso-provisioning", () => {
       const uninvited = await signIn(present, "invite_only");
       expect(uninvited).toEqual({ status: "invite_only" });
       expect(await signIn(deleted, provisioningMode)).toEqual(uninvited);
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        [],
-      );
+      expect(await pendingMembersOf(orgId)).toEqual([]);
       expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
     },
   );
@@ -400,7 +397,7 @@ describe("sso-provisioning", () => {
     ).unwrap();
 
     expect(await signIn(new Date("2026-02-01T00:00:00.000Z"))).toEqual(first);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual([
+    expect(await pendingMembersOf(orgId)).toEqual([
       expect.objectContaining({
         id: first.pendingId,
         createdAt: requestedAt.toISOString(),
