@@ -1913,12 +1913,14 @@ describe("sending an invoice by link", () => {
       panic("The successful transport must have carried the original token");
     }
     const original = (await sendRows(invoiceId)).at(0);
-    expect(original).toMatchObject({
-      deliveryStatus: "failed",
-      revokedByUserId: ids.userA1,
-      revokedAt: withdrawalStamps.at(0),
-      failedRecipients: [],
-    });
+    expect(original).toEqual(
+      expect.objectContaining({
+        deliveryStatus: "failed",
+        revokedByUserId: ids.userA1,
+        revokedAt: withdrawalStamps.at(0),
+        failedRecipients: [],
+      }),
+    );
     const invoice = await testDb.query.invoices.findFirst({
       where: { id: { eq: invoiceId } },
       columns: { status: true, sentAt: true, reference: true },

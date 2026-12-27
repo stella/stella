@@ -365,21 +365,25 @@ describe("work obligation assignment updates", () => {
       (await testDb.query.workObligations.findFirst({
         where: { entityId: { eq: entityId } },
       })) ?? panic("Updated obligation must exist");
-    expect(after).toMatchObject({
-      status: WORK_OBLIGATION_STATUS.ACTIVE,
-      ownerUserId: ids.userA1,
-      acknowledgedAt: before.acknowledgedAt,
-      acknowledgedByUserId: before.acknowledgedByUserId,
-      workingTargetDate: "2026-05-01",
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        status: WORK_OBLIGATION_STATUS.ACTIVE,
+        ownerUserId: ids.userA1,
+        acknowledgedAt: before.acknowledgedAt,
+        acknowledgedByUserId: before.acknowledgedByUserId,
+        workingTargetDate: "2026-05-01",
+      }),
+    );
     const task = await testDb.query.entities.findFirst({
       where: { id: { eq: entityId } },
     });
-    expect(task).toMatchObject({
-      status: "open",
-      dueDate: "2026-05-01",
-      updatedAt: after.updatedAt,
-    });
+    expect(task).toEqual(
+      expect.objectContaining({
+        status: "open",
+        dueDate: "2026-05-01",
+        updatedAt: after.updatedAt,
+      }),
+    );
     const history = await testDb.query.workObligationEvents.findMany({
       where: { obligationEntityId: { eq: entityId } },
     });

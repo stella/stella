@@ -288,12 +288,14 @@ describe("moving keyless organizations to the free floor", () => {
         evaluationEndedAt: null,
       });
       for (const organizationId of expectedMoved) {
-        expect(await readState(organizationId)).toMatchObject({
-          state: ORGANIZATION_ACCESS_STATE.evaluationEnded,
-          evaluationStartedAt: null,
-          evaluationEndsAt: null,
-          evaluationEndedAt: now,
-        });
+        expect(await readState(organizationId)).toEqual(
+          expect.objectContaining({
+            state: ORGANIZATION_ACCESS_STATE.evaluationEnded,
+            evaluationStartedAt: null,
+            evaluationEndsAt: null,
+            evaluationEndedAt: now,
+          }),
+        );
       }
       expect(await readState(accessIds.evaluating)).toEqual(beforeEvaluating);
       expect(await readState(accessIds.ended)).toEqual(beforeEnded);
@@ -722,11 +724,13 @@ describe("with FEATURE_ORG_ACCESS_STATE on", () => {
         organizationId: reconciledOrgId,
         now,
       });
-      expect(await readState(reconciledOrgId)).toMatchObject({
-        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
-        origin: ORGANIZATION_ACCESS_STATE_ORIGIN.creation,
-        evaluationStartedAt: now,
-      });
+      expect(await readState(reconciledOrgId)).toEqual(
+        expect.objectContaining({
+          state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+          origin: ORGANIZATION_ACCESS_STATE_ORIGIN.creation,
+          evaluationStartedAt: now,
+        }),
+      );
 
       const started = await readState(reconciledOrgId);
       await recordCreation({
