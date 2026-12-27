@@ -375,9 +375,9 @@ const NotificationRow = ({
     <li className="group/notification flex items-start">
       <div className="flex min-w-0 flex-1 flex-col">
         {target === null ? (
-          <Button className="block w-full" onClick={onRead} variant="plain">
-            <span className={rowClassName}>{body}</span>
-          </Button>
+          <MarkReadButton className={rowClassName} onRead={onRead}>
+            {body}
+          </MarkReadButton>
         ) : (
           <NotificationLink
             className={rowClassName}
@@ -580,6 +580,17 @@ type NotificationLinkProps = {
   target: NotificationTarget;
 };
 
+/** A notification without an available destination can still be marked read. */
+const MarkReadButton = ({
+  children,
+  className,
+  onRead,
+}: Pick<NotificationLinkProps, "children" | "className" | "onRead">) => (
+  <Button className="block w-full" onClick={onRead} variant="plain">
+    <span className={className}>{children}</span>
+  </Button>
+);
+
 /**
  * Where each entity type opens. The switch is exhaustive over
  * `NotificationEntityType`, so a pointer shape added on the backend fails to
@@ -605,11 +616,10 @@ const NotificationLink = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
-  // Its page is switched off here, but the news can still be cleared.
   const markRead = (
-    <Button className="block w-full" onClick={onRead} variant="plain">
-      <span className={className}>{children}</span>
-    </Button>
+    <MarkReadButton className={className} onRead={onRead}>
+      {children}
+    </MarkReadButton>
   );
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
