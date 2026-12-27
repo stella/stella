@@ -2655,11 +2655,14 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
   });
   // Schema push already created properties.updated_at. Install the same
   // function, permissions and triggers as a migrated database.
-  const migration = nodePath.join(
-    DRIZZLE_DIR,
-    "20261227130000_editor_write_versions",
-    "migration.sql",
+  const directories = readdirSync(DRIZZLE_DIR).filter((name) =>
+    name.endsWith("_editor_write_versions"),
   );
+  const directory = directories.at(0);
+  if (!directory || directories.length !== 1) {
+    return panic("Expected one editor write versions migration");
+  }
+  const migration = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
   for (const statement of readMigrationStatements(migration)) {
     if (
       /^(?:CREATE FUNCTION|REVOKE|CREATE TRIGGER)\b/iu.test(
