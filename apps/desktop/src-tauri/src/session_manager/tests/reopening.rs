@@ -267,12 +267,23 @@ async fn an_unconfirmed_copy_goes_on_when_its_edit_opens_again() {
 async fn an_unconfirmed_copy_is_set_aside_when_other_content_opens() {
   for (session_id, checkpointed_since) in [(NEXT_ID, false), (EARLIER_ID, true)] {
     let Reopened {
-      manager,
+      mut manager,
       sandbox,
       earlier_path,
       next_path,
     } = reopen_unconfirmed(session_id, checkpointed_since).await;
     assert_ne!(next_path, earlier_path);
+    assert_eq!(std::fs::read(&next_path).unwrap(), CURRENT);
+    assert_eq!(listed(&manager), ["Contract.docx"]);
+    // After a restart nobody knows yet whether an editor holds the copy.
+    assert_eq!(std::fs::read(&earlier_path).unwrap(), LOCAL_EDIT);
+
+    for _ in 0..2 {
+      manager
+        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .await
+        .unwrap();
+    }
     assert_eq!(std::fs::read(next_path).unwrap(), CURRENT);
     assert_eq!(listed(&manager), ["Contract.docx"]);
     let kept = manager
