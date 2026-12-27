@@ -18,7 +18,7 @@ import {
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 
 const databaseUrl = process.env["DATABASE_URL"];
-const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const SHA_64 = "a".repeat(64);
 
 const makeAddresses = (decisionId: SafeId<"caseLawDecision">, count: number) =>
@@ -28,10 +28,15 @@ const makeAddresses = (decisionId: SafeId<"caseLawDecision">, count: number) =>
       `pack:case-law/packs/chunk-${decisionId.slice(0, 8)}.pack@${i}+1#${SHA_64}`,
   );
 
-describe.if(enabled && Boolean(databaseUrl))(
-  "writeCaseLawRedactionTombstonesTx bounded chunking (Postgres)",
-  () => {
-    const { db } = openGatedTestDatabase(databaseUrl ?? "");
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("writeCaseLawRedactionTombstonesTx bounded chunking (Postgres)", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
+      expect(runPostgresTests && Boolean(databaseUrl)).toBe(false);
+    });
+  });
+} else {
+  describe("writeCaseLawRedactionTombstonesTx bounded chunking (Postgres)", () => {
+    const { db } = openGatedTestDatabase(databaseUrl);
     const createdDecisionIds: SafeId<"caseLawDecision">[] = [];
     const createdSourceIds: SafeId<"caseLawSource">[] = [];
 
@@ -131,5 +136,5 @@ describe.if(enabled && Boolean(databaseUrl))(
         .where(eq(caseLawCorpusPackRefs.decisionId, decisionId));
       expect(refs).toEqual([]);
     });
-  },
-);
+  });
+}
