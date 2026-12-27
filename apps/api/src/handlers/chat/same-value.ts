@@ -136,18 +136,23 @@ export const sharedSpellingOf = (value: string): string =>
 /** What takes no width. */
 const NO_WIDTH = String.raw`\u00AD\u200B-\u200D\u2060\uFEFF`;
 const NO_WIDTH_RUN = new RegExp(`[${NO_WIDTH}]+`, "gu");
+/** The same where it may part two words: a mark belongs to its letter. */
+const NO_WIDTH_GAP = new RegExp(`[${NO_WIDTH}]+(?![${NO_WIDTH}\\p{M}])`, "gu");
 /** The same, and every space other than the ordinary one. */
 const GAP = String.raw`\t-\r\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000${NO_WIDTH}`;
 const GAP_CHUNK = `[${GAP}][ ${GAP}]*| [ ${GAP}]+`;
 /** The parts of a composed text that are read in another way. */
 const COMPOSED_CHUNK = new RegExp(`${GAP_CHUNK}|[\\u0130\\u2011\\u2019]`, "gu");
-/** The same for any other text, with the letters that may be composed: a mark
- *  belongs to its letter over what takes no width. */
+/** The same for any other text, with the letters that may be composed. What
+ *  stands between the syllables of a word is `inside` it. */
 const HANGUL = String.raw`[\u1100-\u11FF\uAC00-\uD7A3]`;
-const CHUNK = new RegExp(
-  `${GAP_CHUNK}|${HANGUL}(?:[${NO_WIDTH}]*${HANGUL})+|[^ ${GAP}\\p{M}](?:[${NO_WIDTH}]*\\p{M})+|[^ ${GAP}\\p{ASCII}]`,
-  "gu",
-);
+const chunkWith = (inside: string): RegExp =>
+  new RegExp(
+    `${GAP_CHUNK}|${HANGUL}(?:${inside}${HANGUL})+|[^ ${GAP}\\p{M}](?:[${NO_WIDTH}]*\\p{M})+|[^ ${GAP}\\p{ASCII}]`,
+    "gu",
+  );
+const CHUNK = chunkWith(`[${NO_WIDTH}]*`);
+const PARTED_CHUNK = chunkWith("");
 
 /** A text without its spelling differences, except for letter case. */
 export type ReadText = {
@@ -156,20 +161,25 @@ export type ReadText = {
   text: string;
 };
 
-/** `noWidth` is what a run of characters without width is read as. */
-const readTextWith = (written: string, noWidth: "" | " "): ReadText => {
+/** Characters without width stand `inside` a word, or are a gap that `parts`
+ *  two. */
+const readTextWith = (
+  written: string,
+  noWidth: "inside" | "parts",
+): ReadText => {
   const changes: ReadText["changes"] = [];
   const readOfChunk = new Map<string, string>();
   const visible = written.replaceAll(NO_WIDTH_RUN, "");
+  const decomposed = noWidth === "inside" ? CHUNK : PARTED_CHUNK;
   const pattern =
-    normalizeUnicode(visible, "NFC") === visible ? COMPOSED_CHUNK : CHUNK;
+    normalizeUnicode(visible, "NFC") === visible ? COMPOSED_CHUNK : decomposed;
   let text = "";
   let from = 0;
   for (const { 0: chunk, index } of written.matchAll(pattern)) {
     const read =
       readOfChunk.get(chunk) ??
       readWithout(
-        chunk.replaceAll(NO_WIDTH_RUN, () => noWidth),
+        noWidth === "inside" ? chunk : chunk.replaceAll(NO_WIDTH_GAP, " "),
         DIFFERENCES_BUT_CASE,
       );
     readOfChunk.set(chunk, read);
@@ -190,7 +200,7 @@ const readTextWith = (written: string, noWidth: "" | " "): ReadText => {
 };
 
 export const readTextOf = (written: string): ReadText =>
-  readTextWith(written, "");
+  readTextWith(written, "inside");
 
 /** A text with each way to read it. */
 export type TextReadings = { readings: readonly ReadText[]; written: string };
@@ -203,28 +213,37 @@ export const readingsOf = (written: string): TextReadings => {
     readings:
       written.search(NO_WIDTH_RUN) === -1
         ? [inside]
-        : [inside, readTextWith(written, " ")],
+        : [inside, readTextWith(written, "parts")],
     written,
   };
 };
 
-/** Where `ranges` of the text as read, in order, stand in it as written. */
+/** The last of `changes`, in order, that begins where `isBefore` holds. */
+const lastChangeOf = (
+  changes: ReadText["changes"],
+  isBefore: (start: number) => boolean,
+) => {
+  let low = 0;
+  let high = changes.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const change = changes[middle];
+    if (change !== undefined && isBefore(change.read.start)) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return changes[low - 1];
+};
+
+/** Where `ranges` of the text as read stand in it as written. */
 export const writtenRangesOf = (
   { changes }: ReadText,
   ranges: readonly TextRange[],
-): TextRange[] => {
-  let next = 0;
-  // The last change that begins before a position, or at it.
-  const lastChange = (isBefore: (start: number) => boolean) => {
-    let change = changes[next];
-    while (change !== undefined && isBefore(change.read.start)) {
-      next += 1;
-      change = changes[next];
-    }
-    return changes[next - 1];
-  };
-  return ranges.map(({ end, start }) => {
-    const opening = lastChange((at) => at <= start);
+): TextRange[] =>
+  ranges.map(({ end, start }) => {
+    const opening = lastChangeOf(changes, (at) => at <= start);
     let writtenStart = start;
     if (opening !== undefined) {
       writtenStart =
@@ -232,14 +251,13 @@ export const writtenRangesOf = (
           ? opening.written.start
           : opening.written.end + start - opening.read.end;
     }
-    const closing = lastChange((at) => at < end);
+    const closing = lastChangeOf(changes, (at) => at < end);
     const writtenEnd =
       closing === undefined
         ? end
         : closing.written.end + Math.max(0, end - closing.read.end);
     return { end: writtenEnd, start: writtenStart };
   });
-};
 
 const FIRST_LETTER = /\p{L}/u;
 
@@ -295,16 +313,29 @@ export const valueSpellingsOf = (
       };
 };
 
+/** Every place where `pattern` matches, also inside or across another: two
+ *  values may share a word. */
+const matchesOf = (text: string, pattern: RegExp): TextRange[] => {
+  const search = new RegExp(pattern, "gu");
+  const matches: TextRange[] = [];
+  let match = search.exec(text);
+  while (match !== null) {
+    const { 0: found, index } = match;
+    matches.push({ end: index + found.length, start: index });
+    search.lastIndex =
+      index + ((text.codePointAt(index) ?? 0) > 0xff_ff ? 2 : 1);
+    match = search.exec(text);
+  }
+  return matches;
+};
+
 const readRangesIn = (
   text: ReadText,
   written: string,
   { read, startingSmall }: ValueSpellings,
 ): TextRange[] => {
   const readText = inSmallLetters(text.text);
-  const matches: TextRange[] = [];
-  for (const { 0: key, index } of readText.matchAll(read)) {
-    matches.push({ end: index + key.length, start: index });
-  }
+  const matches = matchesOf(readText, read);
   return writtenRangesOf(text, matches).filter(
     ({ end, start }, index) =>
       !startsSmall(written.slice(start, end)) ||
@@ -337,21 +368,12 @@ export const withOverlaps = <T extends TextRange>(
   });
 };
 
-export const outside = <T extends TextRange>(
-  ranges: readonly T[],
-  others: readonly TextRange[],
-): T[] =>
-  withOverlaps(ranges, others).flatMap(({ overlaps, range }) =>
-    overlaps.length === 0 ? [range] : [],
-  );
-
-export const inOrder = (ranges: readonly TextRange[]): TextRange[] =>
-  ranges.toSorted((left, right) => left.start - right.start);
-
-/** The stretches that `ranges` cover together: those that overlap are one. */
+/** The stretches that `ranges` cover together, in order: those that overlap
+ *  are one. */
 export const joinOverlaps = (ranges: readonly TextRange[]): TextRange[] => {
   const joined: TextRange[] = [];
-  for (const { end, start } of inOrder(ranges)) {
+  const ordered = ranges.toSorted((left, right) => left.start - right.start);
+  for (const { end, start } of ordered) {
     const last = joined.at(-1);
     if (last !== undefined && start < last.end) {
       last.end = Math.max(last.end, end);
@@ -371,9 +393,6 @@ export const spelledRangesIn = (
   spellings: ValueSpellings,
 ): TextRange[] =>
   joinOverlaps([
-    ...[...written.matchAll(spellings.written)].map(({ 0: value, index }) => ({
-      end: index + value.length,
-      start: index,
-    })),
+    ...matchesOf(written, spellings.written),
     ...readings.flatMap((text) => readRangesIn(text, written, spellings)),
   ]);

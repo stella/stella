@@ -144,6 +144,59 @@ describe("a value", () => {
       ["Harbourline\ns.r.o."],
     );
   });
+
+  test("is found where it shares a word with another", () => {
+    expect(
+      foundIn(
+        "Dodá HARBOURLINE\u200BS.R.O. A SYNOVÉ dnes",
+        COMPANY,
+        "s.r.o. a synové",
+      ),
+    ).toEqual(["HARBOURLINE\u200BS.R.O. A SYNOVÉ"]);
+    expect(
+      foundIn("von HOLLENSTEINER", "Von Hollensteiner", "Hollensteiner"),
+    ).toEqual(["HOLLENSTEINER"]);
+  });
+
+  test("is parted by what takes no width, but no letter from its mark", () => {
+    expect(foundIn("VRBICKY\u00AD\u0301", "Vrbicky")).toEqual([]);
+    expect(foundIn("VRBICKY\u00AD\u0301", "Vrbický")).toEqual([
+      "VRBICKY\u00AD\u0301",
+    ]);
+    const syllables = normalizeUnicode("김\u200B철수", "NFD");
+    expect(foundIn(syllables, "김")).toEqual([normalizeUnicode("김", "NFD")]);
+    expect(foundIn(syllables, "김철수")).toEqual([syllables]);
+  });
+
+  test("is found whole, whichever values it shares its words with", () => {
+    const words = ["Harbourline", "Vrbický", "Ryšánek", "O'Connor", "s.r.o."];
+    const part = fc.tuple(fc.nat({ max: 5 }), fc.integer({ max: 3, min: 1 }));
+    assertProperty(
+      "is found whole, whichever values it shares its words with",
+      fc.property(
+        fc.array(fc.constantFrom(...words), { maxLength: 6, minLength: 2 }),
+        fc.array(part, { maxLength: 4, minLength: 1 }),
+        fc.constantFrom(" ", "\u00A0", "  ", "\n", "\u200B"),
+        (written, parts, gap) => {
+          const values = parts
+            .map(([from, count]) => written.slice(from, from + count).join(" "))
+            .filter((value) => value !== "");
+          const found = foundIn(written.join(gap).toUpperCase(), ...values);
+
+          for (const value of values) {
+            const key = valueKey(value);
+            expect(
+              found.some((one) =>
+                readingsOf(one).readings.some((reading) =>
+                  inSmallLetters(reading.text).includes(key),
+                ),
+              ),
+            ).toBe(true);
+          }
+        },
+      ),
+    );
+  });
 });
 
 describe("a text", () => {
@@ -160,6 +213,10 @@ describe("a text", () => {
   });
 
   test("holds a value where it writes its key", () => {
+    // A mark is found with the character it stands on.
+    const opens = (read: string, key: string) =>
+      read.startsWith(key) ||
+      (/^\p{M}/u.test(key) && read.replace(/^./su, "").startsWith(key));
     assertProperty(
       "holds a value where it writes its key",
       fc.property(
@@ -175,7 +232,7 @@ describe("a text", () => {
             const isWritten = values.includes(found);
             expect(
               isWritten ||
-                keys.some((key) => read.some((one) => one.startsWith(key))),
+                keys.some((key) => read.some((one) => opens(one, key))),
             ).toBe(true);
             expect(
               isWritten ||

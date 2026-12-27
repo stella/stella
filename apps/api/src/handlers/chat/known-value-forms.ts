@@ -6,10 +6,8 @@ import { stemLegalTerm } from "@stll/legal-morphology/stem";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 
 import {
-  inOrder,
   inSmallLetters,
   joinOverlaps,
-  outside,
   readingsOf,
   type ReadText,
   readTextOf,
@@ -568,8 +566,8 @@ export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
 
 /**
  * Where `text` writes a known value, in order: every value in any spelling, and
- * a person's name in any of its forms. A name is one place even where a part of
- * it is a known value too, unless a value reaches beyond it.
+ * a person's name in any of its forms. A name is one place unless a value
+ * reaches beyond it: then its words are. Places that overlap are one.
  */
 export const knownValueRangesIn = (
   text: string,
@@ -582,21 +580,19 @@ export const knownValueRangesIn = (
   if (places.length === 0) {
     return values;
   }
-  const whole: TextRange[] = [];
-  const single: TextRange[] = [];
+  const found = [...values];
   for (const { overlaps, range } of withOverlaps(places, values)) {
     if (
       overlaps.every(
         ({ end, start }) => range.start <= start && end <= range.end,
       )
     ) {
-      whole.push({ end: range.end, start: range.start });
+      found.push({ end: range.end, start: range.start });
     } else {
       for (const word of range.words) {
-        single.push(word);
+        found.push(word);
       }
     }
   }
-  const taken = inOrder([...whole, ...outside(values, whole)]);
-  return inOrder([...taken, ...outside(single, taken)]);
+  return joinOverlaps(found);
 };

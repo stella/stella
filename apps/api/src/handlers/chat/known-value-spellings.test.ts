@@ -120,6 +120,22 @@ describe("a value a thread knows", () => {
     );
   });
 
+  test("is one placeholder with a value it shares a word with", async () => {
+    const request = requestOf([
+      COMPANY,
+      { original: "s.r.o. a synové", placeholder: "[ORGANIZATION_2]" },
+    ]);
+    const text =
+      "Dodá HARBOURLINE\u200BS.R.O. A SYNOVÉ nebo Harbourline s.r.o. a synové, nebo Harbourline s.r.o. dnes.";
+    const sent = await send(request, text);
+
+    expect(sent).toMatch(
+      /^Dodá \[\w+_\d+\] nebo \[\w+_\d+\], nebo \[ORGANIZATION_1\] dnes\.$/u,
+    );
+    expect(new Set(sent.match(/\[\w+\]/gu)).size).toBe(3);
+    expect(restored(request, sent)).toBe(text);
+  });
+
   test("comes back as it was written, or as an edit finds it", async () => {
     const spelling = fc.constantFrom(
       "Harbourline s.r.o.",
@@ -328,6 +344,18 @@ describe("a character without width between two words", () => {
       expect(restored(request, sent)).toBe(text);
     });
   }
+
+  test("leaves a name found that ends inside another value", async () => {
+    const request = requestOf([
+      { original: "Patrick O'Connor", placeholder: "[PERSON_1]" },
+      { original: "s.r.o. a", placeholder: "[ORGANIZATION_1]" },
+    ]);
+    const text = "Dodá O\u2019Connor\u200Bs.r.o. a smlouvy.";
+    const sent = await send(request, text);
+
+    expect(sent).toMatch(/^Dodá \[\w+_\d+\] smlouvy\.$/u);
+    expect(restored(request, sent)).toBe(text);
+  });
 
   test("hides no known value", () => {
     const word = fc.constantFrom(
