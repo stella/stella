@@ -1538,76 +1538,6 @@
   },
   {
     "access": "write",
-    "command": ["capability", "flows", "create"],
-    "description": "Create an automation flow definition in the organization: name, description, ordered steps, a trigger, and whether it is enabled. The definition is validated before it is stored, and a schedule trigger is registered with the scheduler afterwards. Refused once the organization holds its maximum number of flows.",
-    "name": "capability:flows.create",
-    "title": "flows.create"
-  },
-  {
-    "access": "destructive",
-    "command": ["capability", "flows", "delete"],
-    "description": "Permanently delete one automation flow definition from the organization and remove its schedule trigger. Past runs survive on their own definition snapshot; an enabled flow with runs in flight is deleted without warning.",
-    "name": "capability:flows.delete",
-    "title": "flows.delete"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "get"],
-    "description": "Read one flow definition: its name, description, steps, trigger, and enabled flag, plus updatedAt. Send that updatedAt value as expectedUpdatedAt when replacing the definition with flows.update. Use flows.list to browse the organization's flows and flows.runs.get to read a run of one.",
-    "name": "capability:flows.get",
-    "title": "flows.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "list"],
-    "description": "List flow definitions available to the organization, with optional status filtering and pagination.",
-    "name": "capability:flows.list",
-    "title": "flows.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-cancel"],
-    "description": "Cancel a flow run that is still in progress in a matter, returning the run id and the status it settled on. Work already committed by steps that finished is not undone.",
-    "name": "capability:flows.runs.cancel",
-    "title": "flows.runs.cancel"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-get"],
-    "description": "Read one flow run, including its current status, inputs, outputs, steps, and review state.",
-    "name": "capability:flows.runs.get",
-    "title": "flows.runs.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-list"],
-    "description": "List flow runs in a matter, including lifecycle state and pagination metadata.",
-    "name": "capability:flows.runs.list",
-    "title": "flows.runs.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-review"],
-    "description": "Resolve a flow run waiting at a review gate: pass decision approved or rejected, with an optional note. The run continues or stops accordingly, and its id and new status come back. Send as stepIndex the index that flows.runs.get lists for the step under review; a decision on a step the run no longer waits on is refused.",
-    "name": "capability:flows.runs.review",
-    "title": "flows.runs.review"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-start"],
-    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
-    "name": "capability:flows.runs.start",
-    "title": "flows.runs.start"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "update"],
-    "description": "Replace one flow definition's name, description, steps, trigger, and enabled flag. The whole definition is revalidated and written, so this is not a partial update. Read flows.get and send its updatedAt as expectedUpdatedAt; stale snapshots return HTTP 409 (version_conflict) without writing. After a conflict, read the current definition and reconcile the intended changes before retrying. The scheduler row is reconciled afterwards, so changing or removing a schedule trigger, or disabling the flow, also stops it from firing.",
-    "name": "capability:flows.update",
-    "title": "flows.update"
-  },
-  {
-    "access": "write",
     "command": ["capability", "inbox", "later-update"],
     "description": "Put an item of the caller's Inbox off until a later day, or take that back with null. It returns on the item's own day at the latest.",
     "name": "capability:inbox.later.update",
@@ -2689,7 +2619,7 @@
   {
     "access": "read",
     "command": ["capability", "notifications", "list"],
-    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
+    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, announcements) and carry no work state; they are read or unread and nothing else.",
     "name": "capability:notifications.list",
     "title": "notifications.list"
   },
@@ -4831,7 +4761,7 @@
   {
     "access": "write",
     "command": ["capability", "work-obligations", "transition"],
-    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history. Completing or cancelling the task a workflow review gate raised approves or rejects that gate.",
+    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history.",
     "name": "capability:work-obligations.transition",
     "title": "work-obligations.transition"
   },

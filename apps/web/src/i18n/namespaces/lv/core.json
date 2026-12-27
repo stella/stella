@@ -271,13 +271,6 @@
           "hourly": "Klients maksā <amount></amount> par katru darba stundu.",
           "parties": "Šis līgums ir noslēgts ar klientu <client></client>.",
           "title": "Pakalpojumu līgums"
-        },
-        "workflows": {
-          "approve": "Apstiprināt",
-          "compare": "3 klauzulas atšķiras no jūsu standarta",
-          "read": "Konfidencialitātes līgums izlasīts",
-          "saved": "Saglabāts lietā",
-          "yourTurn": "Jūsu apstiprinājums"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Vietne",
     "whenToUse": "Kad izmantot",
     "workflow": "Darbplūsma",
-    "workflows": "Darbplūsmas",
     "you": "Jūs",
     "zoomIn": "Tuvināt",
     "zoomOut": "Tālināt"
@@ -685,7 +677,6 @@
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",
       "fileSecurityRejected": "Drošības pārbaude noraidīja failu. Noņemiet atzīmēto saturu un augšupielādējiet attīrītu kopiju.",
-      "flowReviewStepChanged": "Šis pārbaudes solis vairs nav atvērts. Pirms lēmuma pieņemšanas apskatiet darbplūsmas pašreizējo soli.",
       "forbidden": "Jums nav atļaujas veikt šo darbību.",
       "hostedCheckoutOpen": "Šai organizācijai jau ir atvērta apmaksa. Pabeidziet to vai sāciet jaunu pēc tās derīguma beigām.",
       "hostedSubscriptionLive": "Šai organizācijai jau ir abonements. Mainiet to sadaļā “Pārvaldīt mitināto lietojumu”.",

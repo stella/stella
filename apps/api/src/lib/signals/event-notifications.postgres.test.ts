@@ -21,6 +21,7 @@ import type { Transaction } from "@/api/db/types";
 import { toNotificationListItem } from "@/api/handlers/notifications/read-model";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import {
   inNotificationInbox,
   readNotificationItems,
@@ -49,7 +50,7 @@ const NOW = new Date("2026-12-28T12:00:00Z");
 /** What a person's bell says, newest first, as the app reads it. */
 const bell = async (firm: InboxFirm, person: FirmPerson) => {
   const read = await firm.write(person, async (tx) => {
-    const rows = await tx
+    const storedRows = await tx
       .select()
       .from(notifications)
       .where(
@@ -60,6 +61,10 @@ const bell = async (firm: InboxFirm, person: FirmPerson) => {
       )
       .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(20);
+    const rows = storedRows.map(
+      (row) =>
+        toLiveNotification(row) ?? panic("The inbox holds only live kinds"),
+    );
     const items = await readNotificationItems(tx, rows);
     return rows.map((row, index) => {
       const { kind, metadata, entityType, entityId, item } =

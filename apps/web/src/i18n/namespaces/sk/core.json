@@ -271,13 +271,6 @@
           "hourly": "Klient platí <amount></amount> za každú hodinu práce.",
           "parties": "Túto zmluvu uzatvára klient <client></client>.",
           "title": "Zmluva o poskytovaní služieb"
-        },
-        "workflows": {
-          "approve": "Schváliť",
-          "compare": "3 ustanovenia sa líšia od vášho štandardu",
-          "read": "NDA je prečítaná",
-          "saved": "Uložené do spisu",
-          "yourTurn": "Vaše schválenie"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Web",
     "whenToUse": "Kedy použiť",
     "workflow": "Pracovný postup",
-    "workflows": "Pracovné postupy",
     "you": "Vy",
     "zoomIn": "Priblížiť",
     "zoomOut": "Oddialiť"
@@ -685,7 +677,6 @@
       "encryptedContent": "Obsah šifrovaného dokumentu nie je možné extrahovať. Odstráňte zo súboru heslo a skúste to znova.",
       "filePropertyTypeImmutable": "Typ súborovej vlastnosti nie je možné zmeniť. Ponechajte existujúci typ; pre iné hodnoty vytvorte vlastnú vlastnosť.",
       "fileSecurityRejected": "Súbor neprešiel bezpečnostnou kontrolou. Odstráňte označený obsah a nahrajte upravenú kópiu.",
-      "flowReviewStepChanged": "Tento krok kontroly už nie je otvorený. Skôr než rozhodnete, pozrite si aktuálny krok pracovného postupu.",
       "forbidden": "Na túto akciu nemáte oprávnenie.",
       "hostedCheckoutOpen": "Pre túto organizáciu je už otvorená objednávka. Dokončite ju alebo začnite novú, keď vyprší.",
       "hostedSubscriptionLive": "Táto organizácia už má predplatné. Zmeňte ho v časti Spravovať hostované využitie.",

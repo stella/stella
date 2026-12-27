@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
-      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
-      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
-      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
-          "title": "Freigaben"
-        },
-        "flowRunCompleted": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
-          "title": "Abgeschlossene Workflows"
-        },
-        "flowRunFailed": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
-          "title": "Fehlgeschlagene Workflows"
         },
         "inboxItemPassedOn": {
           "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",

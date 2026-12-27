@@ -252,13 +252,6 @@
     "reason": "Move the stamped-download source fetch to the @stll/fetch headers policy and an explicit idle-bounded reader before reading the full PDF for stamping."
   },
   {
-    "file": "apps/api/src/handlers/flows/run-read.ts",
-    "function": "module/getFlowRunHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
     "function": "module/replayReceiptInTx",
     "kind": "constant-limit",
@@ -691,27 +684,6 @@
     "kind": "total-timeout-body",
     "count": 2,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "function": "module/readPriorAiMarkdown",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "function": "module/readRunProgress",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/flows/maybe-start-upload-triggered-flows.ts",
-    "function": "module/maybeStartUploadTriggeredFlows",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
     "file": "apps/api/src/lib/health/probe-document-converter.ts",

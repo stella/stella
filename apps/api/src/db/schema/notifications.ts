@@ -1,8 +1,8 @@
 import * as p from "drizzle-orm/pg-core";
 
 import {
-  NOTIFICATION_ENTITY_TYPES,
-  NOTIFICATION_KINDS,
+  STORED_NOTIFICATION_ENTITY_TYPES,
+  STORED_NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
 import type {
   DocumentCommentRef,
@@ -30,16 +30,17 @@ import {
 } from "./common";
 import { workspaces } from "./contacts";
 
-const NOTIFICATION_KIND_SQL_VALUES = NOTIFICATION_KINDS.map((kind) =>
+const NOTIFICATION_KIND_SQL_VALUES = STORED_NOTIFICATION_KINDS.map((kind) =>
   sql.raw(`'${kind}'`),
 );
-const NOTIFICATION_ENTITY_TYPE_SQL_VALUES = NOTIFICATION_ENTITY_TYPES.map(
-  (entityType) => sql.raw(`'${entityType}'`),
-);
+const NOTIFICATION_ENTITY_TYPE_SQL_VALUES =
+  STORED_NOTIFICATION_ENTITY_TYPES.map((entityType) =>
+    sql.raw(`'${entityType}'`),
+  );
 
 /**
  * A per-user awareness pointer: "you were mentioned", "your export finished",
- * "your flow run needs approval", "announcement". Read/unread is its only
+ * "announcement". Read/unread is its only
  * state — `readAt IS NULL` means unread, so there is no boolean to disagree
  * with the timestamp.
  *
@@ -85,10 +86,12 @@ export const notifications = p.pgTable(
         onDelete: "set null",
       },
     ),
-    kind: p.text({ enum: NOTIFICATION_KINDS }).notNull(),
+    kind: p.text({ enum: STORED_NOTIFICATION_KINDS }).notNull(),
     /** Exactly the ICU parameters this kind's message renders. */
     metadata: jsonb().$type<NotificationMetadataValue>().notNull(),
-    entityType: p.text("entity_type", { enum: NOTIFICATION_ENTITY_TYPES }),
+    entityType: p.text("entity_type", {
+      enum: STORED_NOTIFICATION_ENTITY_TYPES,
+    }),
     entityId: p.text("entity_id"),
     /**
      * The comment it tells of, wherever that comment sits; deleted with it.

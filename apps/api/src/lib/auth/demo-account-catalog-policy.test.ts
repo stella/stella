@@ -48,7 +48,6 @@ const RESOURCE_WRITE_ACCOUNT_ACCESS = {
   view: ACCOUNT_ACCESS.sandbox,
   property: ACCOUNT_ACCESS.sandbox,
   playbook: ACCOUNT_ACCESS.sandbox,
-  flow: ACCOUNT_ACCESS.sandbox,
   signal: ACCOUNT_ACCESS.sandbox,
   billingCode: ACCOUNT_ACCESS.sandbox,
   rate: ACCOUNT_ACCESS.sandbox,

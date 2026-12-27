@@ -240,7 +240,9 @@ test("saving a dependency pauses self-serve toggles until the change settles", a
     expect(isDisabled(switchFor(view, billing))).toBe(true);
     expect(isDisabled(switchFor(view, activity))).toBe(true);
   });
-  expect(isDisabled(switchFor(view, messages.common.workflows))).toBe(false);
+  expect(isDisabled(switchFor(view, messages.settings.account.betaInbox))).toBe(
+    false,
+  );
   save.resolve(undefined);
   await waitFor(() => {
     expect(isDisabled(switchFor(view, billing))).toBe(false);

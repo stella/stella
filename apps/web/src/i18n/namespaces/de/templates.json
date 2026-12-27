@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "Workflow erstellen",
-    "created": "Workflow erstellt",
-    "deleteFailed": "Der Workflow konnte nicht gelöscht werden.",
-    "deleteFlow": "Workflow löschen",
-    "deleted": "Workflow gelöscht",
-    "descriptionPlaceholder": "Was dieser Workflow tut",
-    "disableFlow": "Workflow deaktivieren",
-    "editor": {
-      "newFlowIntro": "Legen Sie die Schritte einmal fest und führen Sie diesen Workflow dann aus jeder Akte heraus aus. Ausführungen werden an Prüfpunkten zur Genehmigung angehalten."
-    },
-    "empty": "Noch keine Workflows",
-    "emptyDescription": "Beschreiben Sie eine Prüfung, die Sie oft machen, etwa die einer eingehenden NDA, und stella bereitet sie jedes Mal für Sie vor.",
-    "emptyState": {
-      "blankAction": "Ohne Vorlage beginnen",
-      "description": "Starten Sie ihn über den Tab Workflows einer Akte, zeitgesteuert oder automatisch beim Hochladen von Dateien. Nichts ist endgültig, bevor es jemand freigibt, und das Ergebnis können Sie als Dokument in der Akte speichern.",
-      "examplesTitle": "Mit einem Beispiel beginnen",
-      "title": "Schritte einmal speichern, dann auf den Dokumenten jeder beliebigen Akte ausführen. Die KI erledigt die Arbeit, Ihr Team prüft sie, und jeder Lauf fällt gleich aus."
-    },
-    "enableFlow": "Workflow aktivieren",
-    "enabledDescription": "Deaktivierte Workflows können nicht ausgeführt oder ausgelöst werden.",
-    "enabledLabel": "Aktiviert",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Zusammenfassung erstellen",
-        "description": "Fassen Sie die Dokumente der Akte für eine Person zusammen, die sie noch nicht gelesen hat.",
-        "documentTitle": "Dokumentenzusammenfassung",
-        "name": "Dokumentenzusammenfassung für die Akte",
-        "summaryStepName": "Dokumente zusammenfassen",
-        "summaryStepPrompt": "Fassen Sie jedes Eingabedokument zusammen: Parteien, Gegenstand, wichtige Daten, Pflichten und offene Punkte. Schreiben Sie für eine Person, die das Dokument noch nicht gelesen hat."
-      },
-      "dueDiligence": {
-        "createStepName": "Bericht erstellen",
-        "description": "Ermitteln Sie in einem Datenraum Risiken aus Kontrollwechseln, Abtretungen und Haftung.",
-        "documentTitle": "Red-Flag-Bericht",
-        "name": "Warnhinweise aus der Due-Diligence-Prüfung",
-        "reviewGateInstructions": "Prüfen Sie die Warnhinweise, bevor der Bericht erstellt wird.",
-        "reviewGateStepName": "Warnhinweise prüfen",
-        "reviewStepName": "Warnhinweise ermitteln",
-        "reviewStepPrompt": "Lesen Sie die Eingabedokumente und erstellen Sie einen Red-Flag-Bericht zu Kontrollwechseln, Abtretungsbeschränkungen, Kündigungsrechten, Ausschließlichkeitsklauseln und Haftungsobergrenzen. Zitieren Sie die einschlägigen Formulierungen."
-      },
-      "ndaIntake": {
-        "createStepName": "Vermerk erstellen",
-        "description": "Kennzeichnen Sie ungewöhnliche Klauseln in einer Geheimhaltungsvereinbarung, bevor sich Ihr Team darauf verlässt.",
-        "documentTitle": "Prüfvermerk zur Geheimhaltungsvereinbarung",
-        "name": "Erstprüfung einer Geheimhaltungsvereinbarung",
-        "reviewGateInstructions": "Prüfen Sie die gekennzeichneten Klauseln, bevor der Vermerk erstellt wird.",
-        "reviewGateStepName": "Gekennzeichnete Klauseln prüfen",
-        "reviewStepName": "Geheimhaltungsvereinbarung prüfen",
-        "reviewStepPrompt": "Prüfen Sie die beigefügte Geheimhaltungsvereinbarung anhand üblicher Marktstandards: Laufzeit, Umfang der Vertraulichkeit, Ausnahmen und anwendbares Recht. Kennzeichnen Sie ungewöhnliche Klauseln mit einem Schweregrad und zitieren Sie die jeweilige Klausel."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "Alle Akten",
-      "anyExtension": "Beliebiger Dateityp",
-      "extensions": "Dateitypen",
-      "extensionsPlaceholder": "Dateityp hinzufügen (z. B. pdf) und Enter drücken"
-    },
     "loadFailed": "Workflows konnten nicht geladen werden.",
     "loading": "Workflow wird geladen…",
-    "namePlaceholder": "z. B. NDA-Eingangsprüfung",
-    "nameRequired": "Geben Sie einen Workflow-Namen ein.",
-    "reloadToSave": "Laden Sie den Workflow neu, um Änderungen zu speichern.",
     "runs": {
-      "activeSublabel": "aktiv",
-      "cancel": "Ausführung abbrechen",
-      "cancelFailed": "Die Ausführung konnte nicht abgebrochen werden.",
-      "cancelled": "Ausführung abgebrochen",
-      "confirmCancel": "Diese Ausführung abbrechen? Abgeschlossene Schritte bleiben erhalten.",
-      "createdDocument": "Erstelltes Dokument",
-      "empty": "Noch keine Ausführungen",
-      "emptyDescription": "Von Ihnen gestartete Ausführungen erscheinen hier.",
-      "history": "Ausführungsverlauf",
-      "inputDocuments": "Eingabedokumente",
-      "launch": "Workflow ausführen",
-      "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
-      "noEnabledFlows": "Keine aktivierten Workflows. Erstellen Sie einen unter {sectionName} › Workflows.",
-      "openDocument": "Dokument öffnen",
-      "review": {
-        "approve": "Genehmigen",
-        "approved": "Genehmigt",
-        "failed": "Die Prüfung konnte nicht übermittelt werden.",
-        "note": "Notiz (optional)",
-        "notePlaceholder": "Notiz für die Akte hinzufügen",
-        "priorOutput": "Vorheriges Ergebnis",
-        "reject": "Ablehnen",
-        "rejected": "Abgelehnt",
-        "title": "Prüfung erforderlich"
-      },
-      "selectFlow": "Workflow auswählen",
-      "sizeConfirmTitle": "Umfangreicher Ablauf",
-      "startFailed": "Der Workflow konnte nicht gestartet werden.",
-      "started": "Workflow gestartet",
-      "starting": "Workflow wird gestartet…",
-      "tooManyInputDocuments": "Wählen Sie bis zu {max} Dokumente aus, um diesen Workflow auszuführen."
-    },
-    "saveFailed": "Der Workflow konnte nicht gespeichert werden.",
-    "schedule": {
-      "daily": "Täglich",
-      "dayOfMonth": "Tag des Monats",
-      "dayOfWeek": "Wochentag",
-      "frequency": "Häufigkeit",
-      "hour": "Stunde (UTC)",
-      "monthly": "Monatlich",
-      "utcHint": "Geplante Zeiten sind in UTC.",
-      "weekly": "Wöchentlich",
-      "workspaceRequired": "Wählen Sie eine Akte für den Zeitplan aus."
+      "openDocument": "Dokument öffnen"
     },
     "status": {
       "awaitingReview": "Warten auf Prüfung",
       "cancelled": "Abgebrochen",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
-      "pending": "Ausstehend",
-      "running": "Läuft",
-      "skipped": "Übersprungen"
+      "running": "Läuft"
     },
     "steps": {
-      "add": "Schritt hinzufügen:",
-      "ai": "KI-Schritt",
-      "aiHelp": "Erstellt anhand Ihrer Anweisungen Text und kann die ausgewählten Eingabedokumente lesen.",
-      "createDocument": "Dokument erstellen",
-      "createDocumentHelp": "Speichert die neueste KI-Ausgabe als Dokument in der Akte, aus der die Ausführung gestartet wurde.",
-      "documentTitlePlaceholder": "z. B. Zusammenfassung",
-      "documentTitleRequired": "Geben Sie einen Dokumenttitel ein.",
-      "empty": "Fügen Sie mindestens einen Schritt hinzu.",
-      "includeDocuments": "Eingabedokumente einbeziehen",
-      "instructions": "Anweisungen",
-      "instructionsPlaceholder": "Was der Prüfer kontrollieren soll",
-      "namePlaceholder": "z. B. Geheimhaltungsvereinbarung prüfen",
-      "nameRequired": "Geben Sie für jeden Schritt einen Namen ein.",
-      "prompt": "Prompt",
-      "promptPlaceholder": "z. B. Prüfen Sie die beigefügte Geheimhaltungsvereinbarung anhand marktüblicher Bedingungen und markieren Sie ungewöhnliche Klauseln",
-      "promptRequired": "Geben Sie einen Prompt für den KI-Schritt ein.",
-      "required": "Fügen Sie mindestens einen Schritt hinzu.",
-      "reviewGate": "Prüfschritt",
-      "reviewGateHelp": "Hält die Ausführung an, bis eine Person sie genehmigt oder ablehnt.",
-      "title": "Schritte"
+      "instructions": "Anweisungen"
     },
     "trigger": {
-      "fileUpload": "Datei-Upload",
-      "manual": "Manuell",
-      "manualHint": "Führen Sie diesen Workflow bei Bedarf aus einer Akte aus.",
-      "schedule": "Zeitplan",
-      "title": "Auslöser",
-      "typeLabel": "Auslösertyp"
-    },
-    "updated": "Workflow aktualisiert",
-    "validation": {
-      "tooManySteps": "Dieser Workflow kann bis zu {max} Schritte enthalten."
+      "manual": "Manuell"
     }
   },
   "folio": {

@@ -71,7 +71,6 @@ const taskIn = (id: string, status: ObligationStatus) => ({
   children: [],
   linksAsSource: [],
   linksAsTarget: [],
-  flowReview: null,
   workObligation: {
     type: "task",
     status,

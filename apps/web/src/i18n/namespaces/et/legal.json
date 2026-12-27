@@ -685,35 +685,6 @@
           }
         },
         "title": "Ülevaatus tabelis"
-      },
-      "workflows": {
-        "description": "Ühenda sammud korratavaks töövooks",
-        "steps": {
-          "create": {
-            "body": "Nupp „Loo“ avab salvestamata töövoo mustandi. Järgmised sammud määravad, millal see käivitub, mida teeb ja kus peab inimene otsustama, kas töövoog jätkub.",
-            "title": "Alusta töövoo mustandiga"
-          },
-          "overview": {
-            "body": "Töövoog ühendab käivitaja toimingute jadaga, et tavapärane protsess kulgeks iga kord ühtemoodi. See võib töö automaatselt ette valmistada, jättes vajalikud otsused ülevaataja teha.",
-            "title": "Automatiseeri korratav protsess",
-            "when": "Automatiseeri töö, millel on kindel käivitaja, korduvad sammud ja erandite eest selgelt vastutav isik. Hoia muutuv või suuresti hinnangutel põhinev töö käsitsi tehtavana, kuni protsess ise on paigas."
-          },
-          "reviewGate": {
-            "body": "Ülevaatuse kontrollpunkt peatab käituse, kuni inimene selle kinnitab või tagasi lükkab. Lisa kontrollpunkt enne esimest toimingut, mida ei tohiks teha üksnes automatiseeritud tulemuse põhjal.",
-            "title": "Jäta otsus ülevaatajale",
-            "when": "Kasuta kontrollpunkti enne saatmist, toimikusse lisamist, eskaleerimist või muul viisil olulise tulemuse kinnitamist. Jäta see vahele ainult siis, kui järgmise sammu saab ohutult tagasi võtta ja see ei vaja inimese hinnangut."
-          },
-          "steps": {
-            "body": "Sammud käivituvad selles järjekorras ja annavad oma töö edasi. Määra igale sammule üks selge toiming, et tõrkeid oleks lihtne mõista ja järjestust muuta.",
-            "title": "Koosta sammude jada"
-          },
-          "trigger": {
-            "body": "Käivitaja määrab, millal käitus algab: käsitsi, ajakava järgi või sobivate failide üleslaadimisel. Täpsusta toimiku- ja failitingimusi nii, et töövoog ei käivituks kunagi seosetu töö peale.",
-            "title": "Vali, mis töövoo käivitab",
-            "when": "Kasuta käsitsi käivitamist, kuni protsess on uus, ajakava ajapõhiste rutiinide jaoks ning faili üleslaadimist ainult siis, kui saabuv dokument on usaldusväärne alustamissignaal."
-          }
-        },
-        "title": "Automatiseeri töövoog"
       }
     },
     "unavailable": "See juhend ei ole praegu saadaval",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Oskused, integratsioonid ja alati saadaolevad tööriistad, mida tehisintellekt saab vestluses kasutada",
         "title": "Tööriistad"
-      },
-      "workflows": {
-        "description": "Automatiseeri dokumenditööd korduvkasutatavate mitmeastmeliste töövoogudega."
       }
     },
     "skills": {

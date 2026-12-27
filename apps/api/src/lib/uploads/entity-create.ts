@@ -75,12 +75,7 @@ import {
 import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { createFileKey } from "@/api/lib/files/utils";
-import {
-  oweUploadFlows,
-  uploadFlowsWork,
-} from "@/api/lib/flows/upload-flows-work";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
@@ -669,12 +664,6 @@ export const finalizeEntityCreate = async function* ({
       // post-promote call below only accelerates the queue handoff.
       await requestNativeExtractionRun({ entityId, tx });
       await enqueueEntitySearchRepairs(tx, [entityId]);
-      await oweUploadFlows(tx, {
-        organizationId,
-        entityId,
-        workspaceId,
-        fileName: renamed.value,
-      });
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.CREATE,
@@ -774,9 +763,6 @@ export const finalizeEntityCreate = async function* ({
           }),
         "entity-create.process-extraction",
       );
-      // File-upload flow trigger, owed on the USER upload path only;
-      // flow-created documents (create-document step) never reach this call site.
-      startOwedWork(uploadFlowsWork, { sourceId: entityId });
       afterCommit(() => {
         // recovered-by: files.repairDerivatives
         detached(

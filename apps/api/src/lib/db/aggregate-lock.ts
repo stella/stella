@@ -2409,11 +2409,6 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         second: sql`hashtext(${options.id.userId})`,
         order: [options.aggregate, options.id.userId],
       };
-    case "automatedFlowRunCap":
-      return {
-        first: sql`${0x0f_10_cc_a9}::integer`,
-        ...hashedId(options),
-      };
     case "chatThreadSearchRebuild":
       return { first: sql`${CHAT_SEARCH_NS}::integer`, ...hashedId(options) };
     case "invoiceSendCapacity":
@@ -3767,39 +3762,6 @@ export async function withAggregateRowQuery<Row>(
   }
   return await acquire(options.tx);
 }
-
-type AutomatedFlowRunCapLockOptions = {
-  definitionId: SafeId<"flowDefinition">;
-  /** The definition's organization. */
-  organizationId: SafeId<"organization">;
-  database: Pick<Transaction, "transaction">;
-};
-
-/**
- * Own the cap transaction so the decision and insert share its advisory fence.
- * The organization's row is held first, shared: a change of its sign-in
- * requirements holds it for no-key update, so a run's actor is decided in this
- * transaction against the requirement as committed, never one a concurrent
- * change is replacing.
- */
-export const withAutomatedFlowRunCapLock = async <T>(
-  { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
-  run: (tx: Transaction) => Promise<T>,
-): Promise<T> =>
-  await withAggregateTransaction(database, async (tx) => {
-    await withAggregateLock({
-      aggregate: "organization",
-      id: organizationId,
-      mode: "share",
-      tx,
-    });
-    await withAggregateLock({
-      aggregate: "automatedFlowRunCap",
-      id: definitionId,
-      tx,
-    });
-    return await run(tx);
-  });
 
 type DecisionCitationStatsLockOptions = {
   tx: ExecuteTransaction;
