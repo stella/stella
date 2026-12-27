@@ -12,8 +12,9 @@ extension KeyboardViewController {
     guard mode == .ready else {
       return
     }
-    holdTimer = Timer.scheduledTimer(withTimeInterval: Self.holdToTalk, repeats: false) {
-      [weak self] _ in
+    holdTimer = Timer.scheduledTimer(
+      withTimeInterval: Self.holdToTalk, repeats: false
+    ) { [weak self] _ in
       guard let self, self.mode == .ready else {
         return
       }

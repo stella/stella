@@ -27,6 +27,31 @@ extension KeyboardViewController {
     accessoryRow.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(accessoryRow)
 
+    setUpPins()
+    updateTimerButton()
+    timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
+    addCancelButton()
+    addLeftControls()
+    addDictationControls()
+    addKeys()
+
+    let height = view.heightAnchor.constraint(
+      equalToConstant: KeyboardMetrics.contentHeight(compact: false)
+    )
+    height.priority = .defaultHigh
+    heightConstraint = height
+
+    NSLayoutConstraint.activate([height] + accessoryConstraints() + controlConstraints() + [
+      keys.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      keys.topAnchor.constraint(
+        equalTo: accessoryRow.bottomAnchor, constant: KeyboardMetrics.accessoryGap
+      ),
+      keys.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
+    ])
+  }
+
+  private func setUpPins() {
     pinsButton.configuration = Self.iconCapsuleConfig(symbol: "pin")
     pinsButton.accessibilityLabel = strings.pins
     pinsButton.showsMenuAsPrimaryAction = true
@@ -54,16 +79,18 @@ extension KeyboardViewController {
         })
       })
     }])
-    updateTimerButton()
-    timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
+  }
 
+  private func addCancelButton() {
     cancelButton.translatesAutoresizingMaskIntoConstraints = false
     cancelButton.configuration = Self.iconCapsuleConfig(symbol: "xmark")
     cancelButton.accessibilityLabel = strings.cancel
     cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     cancelButton.isHidden = true
     accessoryRow.addSubview(cancelButton)
+  }
 
+  private func addLeftControls() {
     noticeLabel.font = .systemFont(ofSize: 12, weight: .medium)
     noticeLabel.textColor = .secondaryLabel
     noticeLabel.numberOfLines = 2
@@ -96,7 +123,9 @@ extension KeyboardViewController {
     leftControls.addArrangedSubview(chooseTimerButton)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
+  }
 
+  private func addDictationControls() {
     waveform.backgroundColor = KeyboardPalette.accessoryCapsule
     waveform.translatesAutoresizingMaskIntoConstraints = false
     waveform.isHidden = true
@@ -119,8 +148,9 @@ extension KeyboardViewController {
     micButton.addTarget(self, action: #selector(micCancel), for: [.touchUpOutside, .touchCancel])
     accessoryRow.addSubview(micButton)
     accessoryRow.addSubview(spinner)
+  }
 
-    // Key plane.
+  private func addKeys() {
     keys.translatesAutoresizingMaskIntoConstraints = false
     keys.haptics = haptics
     keys.nextKeyboardButton.addTarget(
@@ -158,16 +188,11 @@ extension KeyboardViewController {
       self?.wantsCapital() ?? false
     }
     view.addSubview(keys)
+  }
 
-    let height = view.heightAnchor.constraint(
-      equalToConstant: KeyboardMetrics.contentHeight(compact: false)
-    )
-    height.priority = .defaultHigh
-    heightConstraint = height
-
-    NSLayoutConstraint.activate([
-      height,
-
+  /// The strip, and the microphone and its neighbour at its trailing end.
+  private func accessoryConstraints() -> [NSLayoutConstraint] {
+    [
       accessoryRow.leadingAnchor.constraint(
         equalTo: view.leadingAnchor, constant: KeyboardMetrics.horizontalInset
       ),
@@ -190,7 +215,12 @@ extension KeyboardViewController {
       secondaryActionButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
       secondaryActionButton.widthAnchor.constraint(equalToConstant: 44),
       secondaryActionButton.heightAnchor.constraint(equalToConstant: 34),
+    ]
+  }
 
+  /// The controls at the strip's leading end, and what a dictation shows in their place.
+  private func controlConstraints() -> [NSLayoutConstraint] {
+    [
       leftControls.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
       leftControls.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
       leftControls.trailingAnchor.constraint(
@@ -212,13 +242,6 @@ extension KeyboardViewController {
       waveform.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
       spinner.centerXAnchor.constraint(equalTo: micButton.centerXAnchor),
       spinner.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-
-      keys.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      keys.topAnchor.constraint(
-        equalTo: accessoryRow.bottomAnchor, constant: KeyboardMetrics.accessoryGap
-      ),
-      keys.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
-    ])
+    ]
   }
 }

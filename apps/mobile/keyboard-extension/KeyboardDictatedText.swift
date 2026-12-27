@@ -47,20 +47,23 @@ extension KeyboardViewController {
     case .undo:
       performUndo()
     case .paste:
-      if let store,
-         let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
-         let text = result.text
-      {
-        insert(text)
-        if result.outcome == .partial {
-          showNotice(.failed)
-        }
-        markTaken(result.jobId, store: store)
-      }
+      pasteOffered()
     case .none, .cancel:
       break
     }
     render()
+  }
+
+  private func pasteOffered() {
+    guard let store,
+          let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
+          let text = result.text
+    else { return }
+    insert(text)
+    if result.outcome == .partial {
+      showNotice(.failed)
+    }
+    markTaken(result.jobId, store: store)
   }
 
   private func performUndo() {

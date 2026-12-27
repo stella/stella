@@ -16,14 +16,7 @@ extension KeyboardViewController {
     sessionId = snapshot?.sessionId
     // A previous snapshot can outlive several successive cancellations.
     cancelledAt = cancelledAt.filter { now - $0.value < KeyboardDictationBridge.stalledAfterMs }
-    // A reappearing keyboard can control the recording. Only the initiating
-    // document can receive automatic insertion. Other fields offer Paste.
-    if pendingJob == nil, let snapshot, snapshot.phase == .recording || snapshot.phase == .starting,
-       let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
-    {
-      pendingJob = jobId
-      pendingSince = now
-    }
+    adopt(snapshot, at: now)
     if let jobId = pendingJob, let result = store.results.first(where: { $0.jobId == jobId }) {
       if !store.inserted.contains(jobId) {
         take(result, store: store)
@@ -31,30 +24,44 @@ extension KeyboardViewController {
       pendingJob = nil
       insertionTarget = nil
     }
-    if let jobId = pendingJob {
-      if let snapshot, snapshot.jobId == jobId, snapshot.isLive(at: now) {
-        switch snapshot.phase {
-        case .ready, .starting: mode = .starting
-        case .recording: mode = .recording
-        case .transcribing: mode = .transcribing
-        }
-      } else if snapshot?.isLive(at: now) != true {
-        mode =
-          now - pendingSince >= KeyboardDictationBridge.stalledAfterMs ? .stalled : .starting
-      } else if now - pendingSince < Self.startWindowMs {
-        mode = .starting
-      } else {
-        pendingJob = nil
-        showNotice(.failed)
-        mode = snapshot?.isWarm(at: now) == true ? .ready : .cold
-      }
-    } else {
-      mode = snapshot?.isWarm(at: now) == true ? .ready : .cold
-    }
+    mode = nextMode(snapshot, at: now)
     apply(
       offered: pendingJob == nil && !store.offeredResults(at: now).isEmpty,
       audioLevel: mode == .recording ? snapshot?.audioLevel : nil
     )
+  }
+
+  /// A reappearing keyboard can control the recording. Only the initiating
+  /// document can receive automatic insertion. Other fields offer Paste.
+  private func adopt(_ snapshot: KeyboardSnapshot?, at now: Int64) {
+    guard pendingJob == nil, let snapshot,
+          snapshot.phase == .recording || snapshot.phase == .starting,
+          let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
+    else { return }
+    pendingJob = jobId
+    pendingSince = now
+  }
+
+  /// Forgets the pending dictation, with a notice, once the app no longer knows of it.
+  private func nextMode(_ snapshot: KeyboardSnapshot?, at now: Int64) -> Mode {
+    let idle: Mode = snapshot?.isWarm(at: now) == true ? .ready : .cold
+    guard let jobId = pendingJob else { return idle }
+    if let snapshot, snapshot.jobId == jobId, snapshot.isLive(at: now) {
+      return switch snapshot.phase {
+      case .ready, .starting: .starting
+      case .recording: .recording
+      case .transcribing: .transcribing
+      }
+    }
+    if snapshot?.isLive(at: now) != true {
+      return now - pendingSince >= KeyboardDictationBridge.stalledAfterMs ? .stalled : .starting
+    }
+    if now - pendingSince < Self.startWindowMs {
+      return .starting
+    }
+    pendingJob = nil
+    showNotice(.failed)
+    return idle
   }
 
   func showNotice(_ next: Notice) {
@@ -74,18 +81,7 @@ extension KeyboardViewController {
       waveform.update(level: audioLevel)
     }
 
-    let nextAction: ActionKind = if mode == .starting || mode == .recording || mode ==
-      .transcribing || mode == .stalled
-    {
-      .cancel
-    } else if canUndoLastDictation() {
-      .undo
-    } else if offered {
-      .paste
-    } else {
-      .none
-    }
-
+    let nextAction = nextAction(offered: offered)
     let busy = mode == .starting || mode == .transcribing
     // Keep tracking the release while a held recording starts.
     micButton.isEnabled = holding || !busy
@@ -109,6 +105,20 @@ extension KeyboardViewController {
     if !recording { waveform.update(level: nil) }
     cancelButton.isHidden = !activeSession
 
+    renderMicrophone(recording: recording, busy: busy)
+    renderNotice(activeSession: activeSession)
+    renderSecondaryAction(nextAction)
+  }
+
+  private func nextAction(offered: Bool) -> ActionKind {
+    switch mode {
+    case .starting, .recording, .transcribing, .stalled: .cancel
+    case .noFullAccess, .cold, .ready:
+      if canUndoLastDictation() { .undo } else if offered { .paste } else { .none }
+    }
+  }
+
+  private func renderMicrophone(recording: Bool, busy: Bool) {
     // Keep the same touch target under the finger through start and release.
     var mic = Self.iconCapsuleConfig(symbol: recording ? "checkmark" : "mic.fill")
     if recording {
@@ -125,7 +135,9 @@ extension KeyboardViewController {
     }
     micButton.configuration = mic
     micButton.accessibilityHint = mode == .ready ? strings.ready : nil
+  }
 
+  private func renderNotice(activeSession: Bool) {
     // Inline notice (only for actionable errors or missing Full Access).
     let noticeText = activeNoticeText()
     let showingNotice = (!activeSession || mode == .stalled) && noticeText != nil
@@ -133,14 +145,17 @@ extension KeyboardViewController {
     noticeLabel.isHidden = !showingNotice || notice == .offerApp
     noticeLabel.text = noticeText
 
-    let timerNotice = notice == .timerStarted || notice == .timerPaused || notice == .timerResumed
+    let timerNotice = notice == .timer(.started) || notice == .timer(.paused)
+      || notice == .timer(.resumed)
     timerButton.isHidden = activeSession || (showingNotice && !timerNotice)
     pinsButton.isHidden = timerButton.isHidden || showingNotice || !hasFullAccess
-    chooseTimerButton.isHidden = !showingNotice || notice != .timerChoose
+    chooseTimerButton.isHidden = !showingNotice || notice != .timer(.choose)
     if !chooseTimerButton.isHidden { noticeLabel.isHidden = true }
+  }
 
+  private func renderSecondaryAction(_ action: ActionKind) {
     // Secondary icon-only action (Undo or Paste) next to mic when applicable.
-    switch nextAction {
+    switch action {
     case .undo:
       secondaryActionButton.isHidden = false
       secondaryActionButton.configuration = Self.iconCapsuleConfig(symbol: "arrow.uturn.backward")
@@ -166,16 +181,22 @@ extension KeyboardViewController {
     case .failed: return strings.failed
     case .openApp: return strings.openFailed
     case .offerApp: return strings.openToDictate
-    case .timerStarted: return strings.timerStarted
-    case .timerPaused: return strings.timerPaused
-    case .timerResumed: return strings.timerResumed
-    case .timerChoose: return strings.timerChoose
-    case .timerSetup: return strings.timerSetup
-    case .timerDenied: return strings.timerDenied
-    case .timerOffline: return strings.timerOffline
-    case .timerUnknown: return strings.timerUnknown
-    case .timerFailed: return strings.timerFailed
+    case let .timer(timer): return text(for: timer)
     case nil: return nil
+    }
+  }
+
+  private func text(for notice: TimerNotice) -> String {
+    switch notice {
+    case .started: strings.timerStarted
+    case .paused: strings.timerPaused
+    case .resumed: strings.timerResumed
+    case .choose: strings.timerChoose
+    case .setup: strings.timerSetup
+    case .denied: strings.timerDenied
+    case .offline: strings.timerOffline
+    case .unknown: strings.timerUnknown
+    case .failed: strings.timerFailed
     }
   }
 }

@@ -25,8 +25,19 @@ final class KeyboardViewController: UIInputViewController {
     case failed
     case offerApp
     case openApp
-    case timerStarted, timerPaused, timerResumed, timerChoose
-    case timerSetup, timerDenied, timerOffline, timerUnknown, timerFailed
+    case timer(TimerNotice)
+  }
+
+  enum TimerNotice: Equatable {
+    case started, paused, resumed, choose
+    case setup, denied, offline, unknown, failed
+  }
+
+  /// The timer the next tap pauses or resumes.
+  struct TimerTarget {
+    let generation: UUID
+    let id: UUID
+    let paused: Bool
   }
 
   enum ActionKind: Equatable {
@@ -50,7 +61,7 @@ final class KeyboardViewController: UIInputViewController {
   var sessionId: UUID?
   let dictateInApp = UIButton(type: .system)
   var changingTimer = false
-  var timerTarget: (generation: UUID, id: UUID, paused: Bool)?
+  var timerTarget: TimerTarget?
   var pendingJob: String?
   var pendingSince: Int64 = 0
   var lastUndo: KeyboardDictationUndo?

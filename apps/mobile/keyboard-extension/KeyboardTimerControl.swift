@@ -17,14 +17,14 @@ extension KeyboardViewController {
     haptics.keyTap()
     guard !changingTimer else { return }
     guard hasFullAccess, let configuration = TimerActionsStore.load() else {
-      showNotice(.timerSetup)
+      showNotice(.timer(.setup))
       render()
       return
     }
     if let target = timerTarget, target.generation != configuration.generation {
       timerTarget = nil
       updateTimerButton()
-      showNotice(.timerChoose)
+      showNotice(.timer(.choose))
       render()
       return
     }
@@ -32,7 +32,7 @@ extension KeyboardViewController {
     guard let request = configuration.request(
       action: action, timerId: timerTarget?.id.uuidString.lowercased()
     ) else {
-      showNotice(.timerSetup)
+      showNotice(.timer(.setup))
       render()
       return
     }
@@ -45,31 +45,40 @@ extension KeyboardViewController {
       if outcome == .setup { TimerActionsStore.invalidate(configuration) }
       DispatchQueue.main.async {
         guard let self else { return }
-        self.changingTimer = false
-        defer { self.updateTimerButton(); self.render() }
-        self.timerTarget = nil
-        guard self.hasFullAccess,
-              TimerActionsStore.load()?.generation == configuration.generation
-        else {
-          self.showNotice(.timerSetup)
-          return
-        }
-        switch outcome {
-        case let .changed(id, operation):
-          self.timerTarget = (configuration.generation, id, operation == .pause)
-          switch operation {
-          case .start: self.showNotice(.timerStarted)
-          case .pause: self.showNotice(.timerPaused)
-          case .resume: self.showNotice(.timerResumed)
-          }
-        case .choose: self.showNotice(.timerChoose)
-        case .setup: self.showNotice(.timerSetup)
-        case .denied: self.showNotice(.timerDenied)
-        case .offline: self.showNotice(.timerOffline)
-        case .uncertain: self.showNotice(.timerUnknown)
-        case .refused: self.showNotice(.timerFailed)
-        }
+        self.finishTimer(outcome, for: configuration)
       }
     }.resume()
+  }
+
+  private func finishTimer(
+    _ outcome: KeyboardTimerOutcome, for configuration: TimerActionsConfiguration
+  ) {
+    changingTimer = false
+    defer { updateTimerButton(); render() }
+    timerTarget = nil
+    guard hasFullAccess, TimerActionsStore.load()?.generation == configuration.generation else {
+      showNotice(.timer(.setup))
+      return
+    }
+    if case let .changed(id, operation) = outcome {
+      timerTarget = TimerTarget(
+        generation: configuration.generation, id: id, paused: operation == .pause
+      )
+    }
+    showNotice(.timer(notice(for: outcome)))
+  }
+
+  private func notice(for outcome: KeyboardTimerOutcome) -> TimerNotice {
+    switch outcome {
+    case .changed(_, .start): .started
+    case .changed(_, .pause): .paused
+    case .changed(_, .resume): .resumed
+    case .choose: .choose
+    case .setup: .setup
+    case .denied: .denied
+    case .offline: .offline
+    case .uncertain: .unknown
+    case .refused: .failed
+    }
   }
 }
