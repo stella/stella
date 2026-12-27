@@ -32,29 +32,39 @@ const keepsNames = Array.from(
   ({ groups }) => groups !== undefined,
 );
 if (keepsNames.includes(false)) {
+  // What every built-in iterator inherits: `for of` and the iterator helpers.
+  const iteratorPrototype: object = Object.getPrototypeOf(
+    Object.getPrototypeOf([][Symbol.iterator]()),
+  );
   Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
     configurable: true,
-    value(this: RegExp, text: string): IterableIterator<RegExpExecArray> {
+    value(this: RegExp, input: unknown): object {
+      const text = String(input);
       // A copy keeps the pattern's own position where it is.
       const pattern = new RegExp(this.source, this.flags);
       pattern.lastIndex = this.lastIndex;
-      const matches: RegExpExecArray[] = [];
-      let match = pattern.exec(text);
-      while (match !== null) {
-        matches.push(match);
-        if (!pattern.global) {
-          break;
+      const isUnicode = pattern.unicode || pattern.flags.includes("v");
+      let isDone = false;
+      // One match at a time, as the caller asks for it.
+      const next = (): IteratorResult<RegExpExecArray, undefined> => {
+        const match = isDone ? null : pattern.exec(text);
+        if (match === null) {
+          isDone = true;
+          return { done: true, value: undefined };
         }
+        isDone = !pattern.global;
         if (match[0] === "") {
           // Past the character, which may take two places.
-          const wide =
-            (pattern.unicode || pattern.flags.includes("v")) &&
-            (text.codePointAt(pattern.lastIndex) ?? 0) > 0xff_ff;
-          pattern.lastIndex += wide ? 2 : 1;
+          const isWide =
+            isUnicode && (text.codePointAt(pattern.lastIndex) ?? 0) > 0xff_ff;
+          pattern.lastIndex += isWide ? 2 : 1;
         }
-        match = pattern.exec(text);
-      }
-      return matches.values();
+        return { done: false, value: match };
+      };
+      const matches: object = Object.create(iteratorPrototype, {
+        next: { value: next },
+      });
+      return matches;
     },
     writable: true,
   });

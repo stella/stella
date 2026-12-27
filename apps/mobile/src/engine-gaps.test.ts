@@ -75,6 +75,18 @@ describe("the language on the phone's engine", () => {
     ],
     [`[.../a/[Symbol.matchAll]("aaa")].length`, 1],
     [`[..."abc".matchAll(/x/g)]`, []],
+    [
+      `[...String.prototype.matchAll.call(123, /(?:)/gu)].map((m) => m.index)`,
+      [0, 1, 2, 3],
+    ],
+    [
+      `(() => { const all = "aa".matchAll(/a/g); return [all.next().done, all.next().done, all.next().done, all.next().done]; })()`,
+      [false, false, true, true],
+    ],
+    [
+      `(() => { let read = 0; const p = /a/g; const exec = RegExp.prototype.exec; RegExp.prototype.exec = function (t) { read += 1; return exec.call(this, t); }; "aaaa".matchAll(p).next(); RegExp.prototype.exec = exec; return read; })()`,
+      1,
+    ],
   ])("%s", (code, expected) => {
     expect(engine()(code)).toEqual(expected);
   });
