@@ -371,9 +371,7 @@ test("a refusal returned by fleet health prevents the next fixture refresh from 
         publisherGate: getPublisherRequestGate(),
         activation,
       }),
-    ).toMatchObject({
-      error: refusal,
-    });
+    ).toEqual(expect.objectContaining({ error: refusal }));
     expect(await updateAdapter(key, activation)).toMatchObject({
       error: { message: expect.stringContaining("publisher hold") },
     });
