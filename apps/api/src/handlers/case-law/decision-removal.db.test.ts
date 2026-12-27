@@ -1,12 +1,13 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, getTableName, type SQL, sql, type Table } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -45,6 +46,10 @@ import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-link
 import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
 import { toSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { preserveRemovalFingerprintTx } from "@/api/lib/case-law/decision-storage-identity";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { readWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copies";
@@ -52,6 +57,7 @@ import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-
 import type { quoteFieldsForProjection } from "@/api/lib/case-law/withdrawn-copy-registry";
 import { WITHDRAWN_COPY_REGISTRY } from "@/api/lib/case-law/withdrawn-copy-registry";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -64,6 +70,7 @@ import {
   WITHDRAWAL_HOLD_OWNER,
   WITHDRAWAL_HOLD_STATE,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
+import { getPgErrorCode } from "@/api/lib/pg-error";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -74,6 +81,15 @@ import {
 import { createTestCaseLawReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+import {
+  CASE_LAW_REMOVAL_STORES,
+  clearMarkedDecisionTx,
+} from "./removal-stores";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "./withdraw-document";
 
 /**
  * Removing an erased decision row: the removal waits for the projection
@@ -1188,3 +1204,503 @@ test("a refused removal records nothing", async () => {
   expect(await remove()).toEqual({ type: "refused", reason: "not-erased" });
   expect(await db.select().from(caseLawRemovedDecisions)).toEqual([]);
 });
+
+const copyStores = Object.entries(CASE_LAW_REMOVAL_STORES).flatMap(
+  ([name, store]) =>
+    store.type === "copies"
+      ? [{ name, owner: store.owner, table: store.table }]
+      : [],
+);
+const GENERATION = "0198e331-e578-7000-8000-0000000003f2";
+const STAMP = "verdikt";
+const DIGEST = "d".repeat(64);
+const typedMarkers: Record<string, SQL> = {
+  id: sql`gen_random_uuid()`,
+  role: sql`'rapporteur'`,
+  position: sql`1`,
+  reviewed_sheet_number: sql`'91'`,
+  outcome: sql`'upheld'`,
+  source: sql`'opening'`,
+  evidence_classification: sql`'opening_only'`,
+  parser_version: sql`2`,
+  generation: sql`${GENERATION}`,
+  ordinal: sql`0`,
+  preview_generation: sql`${GENERATION}`,
+  regconfig: sql`'simple'`,
+  language: sql`'cs'`,
+  polarity: sql`'positive'`,
+  doctrinal_treatment: sql`'distinguishes'`,
+  origin: sql`'ai-annotation'`,
+  produced_at: sql`now()`,
+  prompt_sha256: sql`${DIGEST}`,
+  evidence_sha256: sql`${DIGEST}`,
+  text_revision_sha256: sql`${DIGEST}`,
+  kind: sql`'precedent'`,
+  identifier_type: sql`'case-number'`,
+  cited_decision_type_hint: sql`'rozsudek'`,
+  cited_court_country: sql`'CZE'`,
+  cited_sheet_number: sql`'91'`,
+  cited_part: sql`'majority'`,
+  resolution_status: sql`'resolved'`,
+  resolution_rule_id: sql`'unique-key'`,
+  resolution_attempted_at: sql`now()`,
+  polarity_source: sql`'rule'`,
+  polarity_evidence_windows: sql`'[{"start":91,"end":99}]'::jsonb`,
+  jurisdiction: sql`'CZE'`,
+  work_number: sql`89`,
+  work_year: sql`2012`,
+  unit: sql`'section'`,
+  section: sql`91`,
+  work_source: sql`'number'`,
+  span_role: sql`'printed'`,
+  selection: sql`'misprint-correction'`,
+  target_status: sql`'work_not_held'`,
+  confidence: sql`0.95`,
+  applied_version_date_relation: sql`NULL`,
+  applied_version_basis: sql`'stated_version'`,
+  version_evidence_kind: sql`'stated_version'`,
+  applied_version_expression_date: sql`'2025-01-02'`,
+  span_start: sql`1`,
+  span_end: sql`9`,
+  version_evidence_start: sql`1`,
+  version_evidence_end: sql`9`,
+  name_start: sql`1`,
+  name_end: sql`9`,
+  print_start: sql`1`,
+  print_end: sql`9`,
+};
+
+const copyColumns = (store: (typeof copyStores)[number]) =>
+  getTableConfig(store.table).columns.filter(
+    (column) =>
+      /^(text|varchar|character varying|jsonb|tsvector|vector)/u.test(
+        column.getSQLType(),
+      ) || column.name.endsWith("_s3_key"),
+  );
+
+const plantCopies = async (id: typeof DECISION_ID) => {
+  const other = id === DECISION_ID ? OTHER_DECISION_ID : DECISION_ID;
+  // A membership is produced by a provision. A preview needs its parent first.
+  for (const store of copyStores.toReversed()) {
+    if (store.name === "case_law_statute_citation_memberships") {
+      continue;
+    }
+    const fields = new Map<string, SQL>([[store.owner.name, sql`${id}`]]);
+    const columns = getTableConfig(store.table).columns;
+    for (const { name } of columns) {
+      const typed = typedMarkers[name];
+      if (typed) {
+        fields.set(name, typed);
+      }
+      if (name === "cited_decision_id") {
+        fields.set(name, sql`${other}`);
+        if (id === OTHER_DECISION_ID) {
+          fields.delete(name);
+          fields.set("resolution_status", sql`'pending'`);
+        }
+      }
+    }
+    if (id === OTHER_DECISION_ID && store.name === "case_law_citations") {
+      fields.set("resolution_rule_id", sql`NULL`);
+      fields.set("resolution_attempted_at", sql`NULL`);
+    }
+    for (const column of copyColumns(store)) {
+      if (fields.has(column.name)) {
+        continue;
+      }
+      const marker = `${STAMP}${column.name.slice(0, 6)}${column.name.length}`;
+      switch (column.getSQLType()) {
+        case "jsonb":
+          fields.set(
+            column.name,
+            sql`jsonb_build_object('passage', ${marker}::text)`,
+          );
+          break;
+        case "tsvector":
+          fields.set(column.name, sql`to_tsvector('simple', ${marker})`);
+          break;
+        default:
+          fields.set(column.name, sql`${marker}`);
+      }
+    }
+    await db.execute(sql`INSERT INTO ${store.table}
+      (${sql.join(
+        [...fields.keys()].map((name) => sql.identifier(name)),
+        sql`, `,
+      )})
+      VALUES (${sql.join([...fields.values()], sql`, `)})`);
+  }
+  await db.execute(sql`INSERT INTO case_law_provision_citations
+    (id,decision_id,jurisdiction,work_identifier,work_number,work_year,work_collection,unit,section,
+     anchor,sentence_text,span_start,span_end,confidence,applied_version_basis,applied_version_date,
+     applied_version_date_relation,version_evidence_start,version_evidence_end,version_evidence_kind)
+    VALUES (gen_random_uuid(), ${id}, 'CZE','89/2012',89,2012,'sb','section',91,'s91',
+      ${STAMP},20,28,0.95,'stated_date','2025-01-02','until',1,9,'stated_date')`);
+  for (const { table } of copyStores.filter(
+    ({ name }) => name.endsWith("_reviews") && name.includes("citation"),
+  )) {
+    const doctrine =
+      table ===
+      CASE_LAW_REMOVAL_STORES.case_law_citation_doctrine_reviews.table;
+    await db.execute(sql`INSERT INTO ${table}
+      (id, citing_decision_id, citation_key, origin, review_ref, ${sql.identifier(doctrine ? "doctrinal_treatment" : "polarity")})
+      VALUES (gen_random_uuid(), ${id}, 'manual', 'human-review', 'sbirka', ${doctrine ? "not_stated" : "positive"})`);
+    if (doctrine) {
+      await db.execute(sql`INSERT INTO ${table}
+      (id, citing_decision_id, citation_key, origin, review_ref, doctrinal_treatment, evidence_quote)
+      VALUES (gen_random_uuid(), ${id}, 'passage', 'human-review', 'sbirka', 'distinguishes', ${STAMP})`);
+    }
+  }
+};
+
+const readCopies = async (id: typeof DECISION_ID) => {
+  const copies = new Map<string, Record<string, unknown>[]>();
+  for (const { name, owner } of copyStores) {
+    const { rows } = await client.query<Record<string, unknown>>(
+      `SELECT * FROM "${name}" WHERE "${owner.name}" = $1 ORDER BY 1, 2`,
+      [id],
+    );
+    copies.set(name, rows);
+  }
+  return copies;
+};
+
+test.each(["erasure", "withdrawal", "parse"] as const)(
+  "decision copies after %s follow ownership across every stored column",
+  async (event) => {
+    await plantCopies(DECISION_ID);
+    await plantCopies(OTHER_DECISION_ID);
+    const before = await readCopies(DECISION_ID);
+    const neighbour = await readCopies(OTHER_DECISION_ID);
+    for (const store of copyStores) {
+      for (const { name } of copyColumns(store)) {
+        expect(
+          before
+            .get(store.name)
+            ?.some((row) => row[name] !== null && row[name] !== undefined),
+          `${store.name}.${name}`,
+        ).toBe(true);
+      }
+    }
+    await db
+      .update(caseLawDecisions)
+      .set({
+        metadata: {
+          title: STAMP,
+          nested: { note: STAMP },
+          sheetNumber: "91",
+          czIsir: {
+            courtCode: "KSBR",
+            fileMark: "INS 91/2024",
+            parties: STAMP,
+          },
+          ingestion: { sourceTier: "detail", dumpHash: DIGEST, label: STAMP },
+        },
+        documentUrl: STAMP,
+        sourceUrl: STAMP,
+        slug: STAMP,
+        nssRegistryAnnotation: STAMP,
+        nssRegistryReferral: STAMP,
+        nssRegistryAgainstCases: STAMP,
+      })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    if (event === "erasure") {
+      await erase();
+    } else {
+      const result = await withdrawCaseLawDecisionDocument({
+        scopedDb,
+        decisionId: DECISION_ID,
+        reason: "Nové znění",
+        removal:
+          event === "parse"
+            ? DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT
+            : DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+      });
+      expect(result.unwrap().type).toBe("withdrawn");
+    }
+    const after = await readCopies(DECISION_ID);
+    for (const { name } of copyStores) {
+      const keep = before.get(name)?.filter((row) => {
+        if (event === "parse") {
+          return !name.startsWith("case_law_search_");
+        }
+        if (event === "erasure") {
+          return false;
+        }
+        return (
+          name === "case_law_decision_judges" ||
+          (row["origin"] === "human-review" &&
+            (!Object.hasOwn(row, "evidence_quote") ||
+              row["evidence_quote"] === null))
+        );
+      });
+      expect(after.get(name), name).toEqual(keep);
+    }
+    expect(await readCopies(OTHER_DECISION_ID)).toEqual(neighbour);
+    const [row] = await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    if (event === "parse") {
+      expect(row?.metadata?.["title"]).toBe(STAMP);
+      expect(row?.textWithdrawnAt).toBeNull();
+      return;
+    }
+    expect(row?.metadata).toEqual({
+      sheetNumber: "91",
+      czIsir: { courtCode: "KSBR", fileMark: "INS 91/2024" },
+      ...(event === "withdrawal" && {
+        ingestion: { sourceTier: "detail", dumpHash: DIGEST },
+      }),
+    });
+    if (event === "erasure") {
+      expect(Bun.inspect(row)).not.toContain(STAMP);
+    }
+    const counts = await client.query(
+      "SELECT decision_count FROM case_law_statute_citation_counts",
+    );
+    expect(counts.rows).toEqual([{ decision_count: 1 }, { decision_count: 1 }]);
+    await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+      await lockCaseLawDecisionRowsForRemoval({
+        tx,
+        decisionIds: [DECISION_ID],
+      });
+      await writeDecisionResolution(tx, [DECISION_ID], async (rowTx) => {
+        expect(await clearMarkedDecisionTx(rowTx, DECISION_ID, event)).toBe(0);
+        return { value: undefined, written: writtenDecisions([]) };
+      });
+    });
+  },
+);
+
+test("identity pointers and the successful redaction record commit together", async () => {
+  await db
+    .update(caseLawDecisionSourceIdentities)
+    .set({ sourceUrl: STAMP })
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, DECISION_ID));
+  await client.exec(`
+    CREATE FUNCTION pg_temp.refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'No entry'; END $$;
+    CREATE TRIGGER refuse_audit BEFORE INSERT ON case_law_index_jobs
+      FOR EACH ROW WHEN (NEW.operation = 'redact' AND NEW.status = 'succeeded')
+      EXECUTE FUNCTION pg_temp.refuse_audit();
+  `);
+  try {
+    expect(getPgErrorCode(await rejectionOf(erase()))).toBe("P0001");
+  } finally {
+    await client.exec("DROP TRIGGER refuse_audit ON case_law_index_jobs");
+  }
+  const pointers = async () =>
+    await db
+      .select({ url: caseLawDecisionSourceIdentities.sourceUrl })
+      .from(caseLawDecisionSourceIdentities)
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, DECISION_ID));
+  expect(await pointers()).toEqual([{ url: STAMP }, { url: STAMP }]);
+  expect(await indexJobs()).toEqual([]);
+  await erase();
+  expect(await pointers()).toEqual([{ url: null }, { url: null }]);
+  expect(await indexJobs()).toHaveLength(1);
+});
+
+test("a legacy fallback keeps its document fingerprint through repeated erasure", async () => {
+  await db
+    .update(caseLawDecisions)
+    .set({
+      sourceDocumentId: null,
+      documentUrl: STAMP,
+      metadata: { summary: STAMP },
+    })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+  await db
+    .update(caseLawDecisionSourceIdentities)
+    .set({ sourceUrl: STAMP })
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, DECISION_ID));
+  await erase();
+  const read = async () =>
+    await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+  const rows = await read();
+  expect(rows.at(0)?.fallbackDocumentHash).toBe("a".repeat(64));
+  expect(rows.at(0)?.fallbackContentHash).toHaveLength(64);
+  expect(rows.at(0)?.metadata).toEqual({});
+  expect(
+    await db
+      .select({ url: caseLawDecisionSourceIdentities.sourceUrl })
+      .from(caseLawDecisionSourceIdentities)
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, DECISION_ID)),
+  ).toEqual([{ url: null }, { url: null }]);
+  await erase();
+  expect(await read()).toEqual(rows);
+});
+
+test("preview pages drain before the parent and each statement stays bounded", async () => {
+  await client.exec(`
+    CREATE TEMP TABLE removed_pages (size int);
+    CREATE FUNCTION pg_temp.count_page() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO removed_pages SELECT count(*) FROM removed;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER count_page AFTER DELETE ON case_law_search_document_preview_passages
+      REFERENCING OLD TABLE AS removed FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.count_page();
+    CREATE FUNCTION pg_temp.check_parent() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT FROM case_law_search_document_preview_passages WHERE decision_id = OLD.decision_id)
+        THEN RAISE EXCEPTION 'Previews remain'; END IF;
+      RETURN OLD;
+    END $$;
+    CREATE TRIGGER check_parent BEFORE DELETE ON case_law_search_documents
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.check_parent();
+  `);
+  try {
+    await db.execute(
+      sql`INSERT INTO case_law_search_documents (decision_id) VALUES (${DECISION_ID})`,
+    );
+    await db.execute(sql`INSERT INTO case_law_search_document_preview_passages
+      SELECT ${DECISION_ID}, ${GENERATION}, n, 'výrok', to_tsvector('simple','výrok') FROM generate_series(1,2001) n`);
+    await erase();
+    expect(
+      (
+        await client.query(
+          "SELECT size FROM removed_pages WHERE size > 0 ORDER BY size",
+        )
+      ).rows,
+    ).toEqual([{ size: 1 }, { size: 1000 }, { size: 1000 }]);
+  } finally {
+    await client.exec(`
+      DROP TRIGGER count_page ON case_law_search_document_preview_passages;
+      DROP TRIGGER check_parent ON case_law_search_documents;
+    `);
+  }
+});
+
+const identityFields = new Set([
+  "case_number",
+  "case_number_type",
+  "citation_key",
+  "docket_family_key",
+  "ecli",
+  "court",
+  "court_id",
+  "country",
+  "language",
+  "language_group_key",
+  "source_document_id",
+  "sheet_number",
+  "fallback_identity_key",
+  "fallback_cohort_key",
+  "fallback_publication_hash",
+  "fallback_content_hash",
+  "fallback_document_hash",
+  "source_hash",
+  "source_observation_hash",
+  "parsed_input_state",
+  "source_redistribution",
+  "corpus_mirror_status",
+  "nss_reporter_number",
+  "nss_reporter_year",
+  "nss_reporter_issue",
+  "nss_registry_case_number",
+]);
+const withdrawalProvenance = new Set([
+  "decision_type",
+  "slug",
+  "source_url",
+  "document_url",
+  "nss_keyword_search_code",
+  "nss_registry_status",
+  "nss_registry_referral_date",
+  "source_raw",
+  "source_raw_s3_key",
+  "source_raw_content_type",
+  "source_raw_part_presence",
+  "shared_text_rule_versions",
+  "indexed_hash",
+  "indexed_generation",
+]);
+
+test.each(["erasure", "withdrawal"] as const)(
+  "decision payload columns have a disposition on %s",
+  async (event) => {
+    const assignments = new Map<string, SQL>();
+    const raw = "case-law/raw/removal/verdikt";
+    const pack = "legal-corpus/packs/jurisdiction=CZE/verdikt.stlpack";
+    const special: Record<string, SQL> = {
+      text_s3_key: sql`${`pack:${pack}@0+16#${DIGEST}`}`,
+      normalized_s3_key: sql`${`pack:${pack}@16+16#${DIGEST}`}`,
+      ast_s3_key: sql`${`pack:${pack}@32+16#${DIGEST}`}`,
+      source_raw_s3_key: sql`${raw}`,
+      content_hash: sql`${DIGEST}`,
+      indexed_hash: sql`${DIGEST}`,
+      extraction_warnings: sql`jsonb_build_array(${STAMP}::text)`,
+    };
+    for (const column of getTableConfig(caseLawDecisions).columns) {
+      if (
+        !/^(text|varchar|character varying|jsonb|tsvector|vector)/u.test(
+          column.getSQLType(),
+        ) ||
+        identityFields.has(column.name) ||
+        column.name.startsWith("parsed_source_")
+      ) {
+        continue;
+      }
+      assignments.set(
+        column.name,
+        special[column.name] ??
+          (column.getSQLType() === "jsonb"
+            ? sql`jsonb_build_object('passage', ${STAMP}::text)`
+            : sql`${STAMP}`),
+      );
+    }
+    await db.execute(sql`UPDATE case_law_decisions SET ${sql.join(
+      [...assignments].map(
+        ([key, value]) => sql`${sql.identifier(key)} = ${value}`,
+      ),
+      sql`, `,
+    )}
+      WHERE id = ${DECISION_ID}`);
+    await db.execute(sql`UPDATE case_law_decisions SET parsed_source_hash = ${DIGEST},
+      parsed_source_hash_version = 1, parsed_source_raw_s3_key = ${raw} WHERE id = ${DECISION_ID}`);
+    assignments.set("parsed_source_hash", sql`${DIGEST}`);
+    assignments.set("parsed_source_raw_s3_key", sql`${raw}`);
+    const read = async () =>
+      (
+        await client.query<Record<string, unknown>>(
+          "SELECT * FROM case_law_decisions WHERE id = $1",
+          [DECISION_ID],
+        )
+      ).rows.at(0);
+    const before = await read();
+    for (const name of assignments.keys()) {
+      expect(before?.[name], name).not.toBeNull();
+    }
+    if (event === "erasure") {
+      await erase();
+    } else {
+      expect(
+        (
+          await withdrawCaseLawDecisionDocument({
+            scopedDb,
+            decisionId: DECISION_ID,
+            reason: "Doplnění důvodů",
+            removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+          })
+        ).unwrap().type,
+      ).toBe("withdrawn");
+    }
+    const after = await read();
+    for (const name of assignments.keys()) {
+      if (event === "withdrawal" && withdrawalProvenance.has(name)) {
+        expect(after?.[name], name).toEqual(before?.[name]);
+      } else if (name === "metadata") {
+        expect(after?.[name]).toEqual({});
+      } else {
+        expect(after?.[name], name).toEqual(
+          name === "extraction_warnings" ? [] : null,
+        );
+      }
+    }
+  },
+);

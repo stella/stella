@@ -1650,10 +1650,7 @@ test("a deleted decision takes its queued arrivals with it", async () => {
 test("a withdrawn citation is neither revived nor counted", async () => {
   const { citing, arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
-  // The citing decision's erasure removes the citations it makes.
-  await removalWrite(citing.id, async (tx) => {
-    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(tx, citing.id);
-  });
+  await fence(citing.id);
   expect(await statusOf(waiting)).toBeUndefined();
   expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
     drained: 1,

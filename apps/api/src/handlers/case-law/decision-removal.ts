@@ -559,6 +559,7 @@ const deleteErasedDecisionTx = async ({
         // The trail keeps the erasure's rows, and records the removal beside
         // them: the run and the erasure it relied on.
         await recordCaseLawDecisionRemovalAuditEvent(removalTx, {
+          operation: "remove",
           decisionId,
           runId,
           erasureJobId,

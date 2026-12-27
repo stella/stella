@@ -20,13 +20,20 @@ import {
 } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransactionAfter,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
+import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withdrawCaseLawTextCopiesTx } from "@/api/lib/case-law/dropped-copies";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { clearRereadPriorStateForDecisionsTx } from "@/api/lib/case-law/reread-store";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
+} from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -50,6 +57,8 @@ import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-st
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+
+import { clearMarkedDecisionTx } from "./removal-stores";
 
 /**
  * Why a decision's document leaves its row. Named apart on purpose: only
@@ -472,7 +481,7 @@ const emptyWithdrawnRow = async ({
   const lockObjects = async (tx: WithdrawalTransaction) =>
     await lockCorpusAddressesTx(tx, objects);
   const emptyRowTx = async (
-    tx: WithdrawalTransaction,
+    tx: ExclusiveCitationGraphTransaction<WithdrawalTransaction>,
   ): Promise<WithdrawalWrite> => {
     const sourceLock = await Result.tryPromise({
       try: async () =>
@@ -492,7 +501,8 @@ const emptyWithdrawnRow = async ({
         ? { type: "missing" }
         : { type: "lock-failed", cause: sourceLock.error };
     }
-    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+    const withdrawnIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: withdrawnIds });
     const decision = (
       await tx
         .select({
@@ -517,6 +527,15 @@ const emptyWithdrawnRow = async ({
       return { type: "superseded" };
     }
 
+    if (withdrawsFromPublication(removal)) {
+      await writeDecisionResolution(tx, withdrawnIds, async (rowTx) => {
+        for (const id of withdrawnIds) {
+          // db-await-in-loop: aliases share the canonical withdrawal.
+          await clearMarkedDecisionTx(rowTx, id, "withdrawal");
+        }
+        return { value: undefined, written: new Set(withdrawnIds) };
+      });
+    }
     const write = replayWrite(caseLawDecisions, {
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       ...TRIMMED_CORPUS_PAYLOAD_COLUMNS,
@@ -556,7 +575,6 @@ const emptyWithdrawnRow = async ({
       // What earlier writes replaced says the withdrawn text too.
       await withdrawCaseLawTextCopiesTx(tx, decisionId);
     }
-    const withdrawnIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
     await clearRereadPriorStateForDecisionsTx(tx, {
       decisionIds: withdrawnIds,
       reason: "withdrawn",
@@ -578,7 +596,11 @@ const emptyWithdrawnRow = async ({
     await runDecisionWriteExtension(tx, decisionId);
     return { type: "written" };
   };
-  return await runTransactionAfter(scopedDb, lockObjects, emptyRowTx);
+  return await runExclusiveCitationGraphTransactionAfter(
+    scopedDb,
+    lockObjects,
+    emptyRowTx,
+  );
 };
 
 const withdrawDocument = async <Refused>(
