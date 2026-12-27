@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  hashKey,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -10,7 +15,7 @@ import {
 } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
-import { useKeyedState, useLayoutSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { ListDayHeading } from "@stll/ui/list-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -63,12 +68,34 @@ function PersonalInbox({
     result.type === "items"
       ? result.items.pages.flatMap((page) => page.items)
       : [];
-  // Keep the panel through updates to the same rows. Once a row leaves
-  // the result set, a later refresh must not reopen it and steal focus.
-  const [selected, select] = useKeyedState<string | null>(
-    JSON.stringify(rows.map(itemKey)),
-    null,
-  );
+  const [selected, select] = useState<string | null>(null);
+  const client = useQueryClient();
+  // Only disappearance of this row ends its selection. A subsequent refresh
+  // can bring the row back without reopening its panel and stealing focus.
+  useExternalSyncEffect(() => {
+    if (!selected) {
+      return;
+    }
+    const { queryKey } = inboxPageOptions(organizationId, userId, view);
+    const hash = hashKey(queryKey);
+    return client.getQueryCache().subscribe((event) => {
+      if (
+        event.query.queryHash !== hash ||
+        (event.type !== "removed" &&
+          !(event.type === "updated" && event.action.type === "success"))
+      ) {
+        return;
+      }
+      const data = client.getQueryData(queryKey);
+      if (
+        !data?.pages.some((page) =>
+          page.items.some((item) => itemKey(item) === selected),
+        )
+      ) {
+        select((key) => (key === selected ? null : key));
+      }
+    });
+  }, [client, organizationId, userId, view, selected]);
   const choose = (next: InboxList) => {
     select(null);
     setView(next);
