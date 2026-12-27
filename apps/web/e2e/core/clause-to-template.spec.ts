@@ -124,8 +124,8 @@ test(
         .getByRole("alert")
         .filter({ hasText: "This clause changed elsewhere" }),
     ).toBeVisible(ready);
-    const waitForClauseSave = () =>
-      page.waitForResponse(
+    const waitForClauseSave = async () =>
+      await page.waitForResponse(
         (res) =>
           res.request().method() === "POST" &&
           new URL(res.url()).pathname.replace(/\/$/u, "") ===

@@ -770,8 +770,8 @@ describe("clause detail with the real editor", () => {
     await save.edit(B);
     save.setRemote(REMOTE, second);
     await save.rerenderBody(REMOTE, second);
-    const keep = () =>
-      save.click(
+    const keep = async () =>
+      await save.click(
         save.view.getByRole("button", {
           name: englishMessages.clauses.keepMyText,
         }),

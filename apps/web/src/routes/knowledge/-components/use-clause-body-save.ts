@@ -227,12 +227,13 @@ const useClauseBodyTransport = ({
   const write = useLatestCallback(
     async (
       next: ClauseParagraph[],
-      snapshotVersion = false,
-      base = getPersisted(),
+      snapshotVersion?: boolean,
+      pinned?: ClauseRevision,
     ) => {
       if (hasConflict()) {
         return false;
       }
+      const base = pinned ?? getPersisted();
       const result = await Result.tryPromise(async () =>
         mutation.mutateAsync({
           body: next,
