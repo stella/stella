@@ -107,7 +107,7 @@ export const decideCitation = createSafeRootHandler(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, { skillId, organizationId });
         if (Result.isError(locked)) {
-          return locked;
+          return Result.err(locked.error);
         }
         return Result.gen(async function* () {
           const folder = yield* Result.await(
