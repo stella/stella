@@ -347,11 +347,13 @@ describe("return and reapproval lifecycle", () => {
         body: { id, narrative: "Clarified work" },
       }),
     );
-    expect(await stored(id)).toMatchObject({
-      narrative: "Clarified work",
-      returnComment: "Please clarify the work",
-      returnedAt: returned?.returnedAt,
-    });
+    expect(await stored(id)).toEqual(
+      expect.objectContaining({
+        narrative: "Clarified work",
+        returnComment: "Please clarify the work",
+        returnedAt: returned?.returnedAt,
+      }),
+    );
     // A returned draft goes back through its timekeeper before approval.
     expect(await approveFor([id])).toEqual({
       results: [{ id, status: "refused", reason: "not_submitted" }],

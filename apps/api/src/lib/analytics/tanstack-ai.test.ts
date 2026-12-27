@@ -503,19 +503,21 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       expect(insertedRows[3]).toMatchObject({ unitsConsumed: 0 });
       expect(insertedRows[3]).not.toEqual(insertedRows[0]);
       expect(JSON.stringify(insertedRows)).not.toContain("run_1");
-      expect(insertedRows[0]).toMatchObject({
-        actionType: "chat",
-        isByok: false,
-        idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
-        modelRole: modelTask,
-        organizationId: orgId,
-        periodEnd,
-        periodStart,
-        serviceTier: "standard",
-        traceId: "trace_usage",
-        userId,
-        workspaceId,
-      });
+      expect(insertedRows[0]).toEqual(
+        expect.objectContaining({
+          actionType: "chat",
+          isByok: false,
+          idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
+          modelRole: modelTask,
+          organizationId: orgId,
+          periodEnd,
+          periodStart,
+          serviceTier: "standard",
+          traceId: "trace_usage",
+          userId,
+          workspaceId,
+        }),
+      );
       expect(insertedRows[1]).toMatchObject({
         idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
         traceId: "trace_usage",

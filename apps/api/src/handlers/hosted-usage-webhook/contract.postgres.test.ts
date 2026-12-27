@@ -749,10 +749,12 @@ describe.skipIf(!runPostgresTests)("provider contract on Postgres", () => {
       });
       const replayed = await readState(tx, fixture.organizationId);
       expect(replayed.entitlements).toHaveLength(1);
-      expect(replayed.entitlements.at(0)).toMatchObject({
-        ...resumed.entitlements.at(0),
-        updatedAt: expect.any(Date),
-      });
+      expect(replayed.entitlements.at(0)).toEqual(
+        expect.objectContaining({
+          ...resumed.entitlements.at(0),
+          updatedAt: expect.any(Date),
+        }),
+      );
       expect(replayed.allocations).toEqual(resumed.allocations);
     });
   });

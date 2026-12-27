@@ -1396,7 +1396,12 @@ test("a verified domain stays verified when its DNS record is later gone", async
   expect(response.status, response.text).toBe(200);
   expect(
     (await storedState(firm)).domains.find((row) => row.id === id),
-  ).toMatchObject({ verifiedAt: SEEDED_AT, lastCheckedAt: expect.any(Date) });
+  ).toEqual(
+    expect.objectContaining({
+      verifiedAt: SEEDED_AT,
+      lastCheckedAt: expect.any(Date),
+    }),
+  );
 });
 
 test("one of two identity providers can be disconnected while SSO is required", async () => {
