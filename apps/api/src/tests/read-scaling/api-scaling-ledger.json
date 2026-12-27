@@ -5244,6 +5244,12 @@
       }
     },
     {
+      "id": "PUT /v1/inbox/passed-on",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PUT /v1/inbox/seen",
       "reason": {
         "type": "awaits-write-harness"
