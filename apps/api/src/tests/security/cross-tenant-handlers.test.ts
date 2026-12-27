@@ -366,6 +366,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
@@ -6622,6 +6623,16 @@ const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
         ),
     ),
     spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    spyOn(root, "runReaderWriteOnLockedThread").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await runReaderWriteOnLockedThreadOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
     // What a write owes stays stored, for the case to count.
     spyOn(root, "runOwnerOwedWork").mockImplementation(
       asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),
