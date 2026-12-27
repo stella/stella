@@ -157,9 +157,7 @@ type Run = {
   doneMs: number;
   /** What came of each finished piece, in spoken order. */
   readonly pieces: Promise<PieceOutcome>[];
-  /** How long the current piece has run, as last reported. */
-  pieceMs: number;
-  /** Says how long the current piece ran, whatever was reported. */
+  /** Says how long the current piece ran, whatever the recorder reports. */
   readonly clock: PieceClock;
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
@@ -491,7 +489,6 @@ const newRun = ({
   locale,
   doneMs: 0,
   pieces: [],
-  pieceMs: 0,
   clock: createPieceClock(monotonicMilliseconds),
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
@@ -732,7 +729,6 @@ const filePiece = ({
   }
   if (current !== null) {
     current.doneMs += ranMs;
-    current.pieceMs = 0;
     current.watch = NO_PAUSE;
   }
   return next;
@@ -1047,7 +1043,6 @@ type Reading = {
  * length and pause watch on the run for the next reading and the stop.
  */
 const nextStop = (current: Run, { durationMillis, metering }: Reading) => {
-  current.pieceMs = durationMillis;
   if (current.doneMs + durationMillis >= DICTATION_TOTAL_MAX_MS) {
     return "finish";
   }
