@@ -1717,6 +1717,7 @@ export const OUTPUT_RULES = {
           "apps/mobile/app.config.ts",
           "apps/mobile/package.json",
           "apps/mobile/scripts/configure-android.sh",
+          "apps/mobile/scripts/test-android-keyboard.sh",
           "patches/*",
         ]),
       ),

@@ -113,8 +113,13 @@ test(
       },
     );
     await page.goto(`/contacts/${client.id}`, { waitUntil: "commit" });
+    // The sidebar may list a matter with actions of its own.
     await page
-      .getByRole("button", { name: "Rate card", exact: true })
+      .getByRole("main")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Rate card", exact: true })
       .click(ready);
     const cards = page.getByRole("dialog", { name: "Rate cards", exact: true });
     await press(cards, "Create rate card");

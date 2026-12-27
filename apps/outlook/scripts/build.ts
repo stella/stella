@@ -112,44 +112,51 @@ rmSync(DIST_DIR, { force: true, recursive: true });
 mkdirSync(DIST_ASSETS_DIR, { recursive: true });
 mkdirSync(UNHASHED_ASSETS_DIR, { recursive: true });
 
-const build = Bun.spawnSync(
+// Pages built together each get every part of a shared file that any of them
+// uses. The sign-in window's pages use three sentences of each language, so
+// they are built apart from the pane, which uses the rest.
+const PAGE_GROUPS = [
   [
-    "bun",
-    "build",
     "./src/main.tsx",
     "./src/commands.ts",
-    "./src/auth-start.ts",
-    "./src/auth-callback.ts",
     "./src/office-history-after.ts",
     "./src/office-history-before.ts",
-    "--outdir",
-    UNHASHED_ASSETS_DIR,
-    "--target",
-    "browser",
-    "--format",
-    "esm",
-    "--entry-naming",
-    "[name].[ext]",
-    "--asset-naming",
-    "[name].[ext]",
-    "--define",
-    `globalThis.STELLA_BUILD_ENV=${JSON.stringify(targetEnv)}`,
-    "--define",
-    `globalThis.STELLA_API_FETCH_BASE=${JSON.stringify(runtimeConfig.apiFetchBase)}`,
-    "--define",
-    `globalThis.STELLA_API_ORIGIN=${JSON.stringify(runtimeConfig.apiOrigin)}`,
-    "--define",
-    `globalThis.STELLA_OUTLOOK_VERSION=${JSON.stringify(placeholders.VERSION)}`,
-    "--define",
-    `globalThis.STELLA_TASKPANE_ORIGIN=${JSON.stringify(runtimeConfig.taskpaneOrigin)}`,
-    "--define",
-    `globalThis.STELLA_WEB_ORIGIN=${JSON.stringify(runtimeConfig.webOrigin)}`,
   ],
-  { cwd: APP_ROOT },
-);
+  ["./src/auth-start.ts", "./src/auth-callback.ts"],
+] as const;
 
-if (!build.success) {
-  panic(`Outlook build failed:\n${decode(build.stderr)}`);
+const bundleOptions = [
+  "--outdir",
+  UNHASHED_ASSETS_DIR,
+  "--target",
+  "browser",
+  "--format",
+  "esm",
+  "--entry-naming",
+  "[name].[ext]",
+  "--asset-naming",
+  "[name].[ext]",
+  "--define",
+  `globalThis.STELLA_BUILD_ENV=${JSON.stringify(targetEnv)}`,
+  "--define",
+  `globalThis.STELLA_API_FETCH_BASE=${JSON.stringify(runtimeConfig.apiFetchBase)}`,
+  "--define",
+  `globalThis.STELLA_API_ORIGIN=${JSON.stringify(runtimeConfig.apiOrigin)}`,
+  "--define",
+  `globalThis.STELLA_OUTLOOK_VERSION=${JSON.stringify(placeholders.VERSION)}`,
+  "--define",
+  `globalThis.STELLA_TASKPANE_ORIGIN=${JSON.stringify(runtimeConfig.taskpaneOrigin)}`,
+  "--define",
+  `globalThis.STELLA_WEB_ORIGIN=${JSON.stringify(runtimeConfig.webOrigin)}`,
+];
+
+for (const pages of PAGE_GROUPS) {
+  const build = Bun.spawnSync(["bun", "build", ...pages, ...bundleOptions], {
+    cwd: APP_ROOT,
+  });
+  if (!build.success) {
+    panic(`Outlook build failed:\n${decode(build.stderr)}`);
+  }
 }
 
 const tailwindArgs = [

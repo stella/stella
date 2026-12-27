@@ -657,22 +657,10 @@ class StellaInputMethodService :
     val canAutoInsert = activeJobInputSessionId == inputSessionId
     activeJobInputSessionId = null
     when (outcome) {
-      "text" -> {
-        val cleaned = text?.trim()
-        if (!cleaned.isNullOrEmpty()) {
-          lastText = cleaned
-          lastTextAtMs = System.currentTimeMillis()
-          val committed =
-            canAutoInsert && currentInputConnection?.commitText(cleaned, 1) == true
-          if (!committed) {
-            showTransientStatus("Ready to paste")
-          } else {
-            lastInsertedText = cleaned
-            lastInsertedSessionId = inputSessionId
-            performHaptic(HapticKind.SUCCESS)
-            statusLabel?.visibility = View.GONE
-          }
-        }
+      "text", "partial" -> {
+        val inserted = takeDictation(text?.trim().orEmpty(), canAutoInsert)
+        if (inserted && outcome == "text") performHaptic(HapticKind.SUCCESS)
+        if (outcome == "partial") showTranscriptionFailure()
       }
 
       "silent" -> {
@@ -680,11 +668,30 @@ class StellaInputMethodService :
       }
 
       "failed" -> {
-        performHaptic(HapticKind.ERROR)
-        showTransientStatus("Transcription failed")
+        showTranscriptionFailure()
       }
     }
     refreshControls()
+  }
+
+  /** Inserts the text, or offers it under Paste, which then takes the place of Undo. */
+  private fun takeDictation(
+    text: String,
+    canAutoInsert: Boolean,
+  ): Boolean {
+    if (text.isEmpty()) return false
+    lastText = text
+    lastTextAtMs = System.currentTimeMillis()
+    val inserted = canAutoInsert && currentInputConnection?.commitText(text, 1) == true
+    if (inserted) {
+      lastInsertedText = text
+      lastInsertedSessionId = inputSessionId
+      statusLabel?.visibility = View.GONE
+    } else {
+      clearUndoState()
+      showTransientStatus("Ready to paste")
+    }
+    return inserted
   }
 
   override fun onSessionEnded() {
@@ -1018,6 +1025,11 @@ class StellaInputMethodService :
   private fun validLastText(): String? {
     val text = lastText ?: return null
     return if (System.currentTimeMillis() - lastTextAtMs <= pasteTtlMs) text else null
+  }
+
+  private fun showTranscriptionFailure() {
+    performHaptic(HapticKind.ERROR)
+    showTransientStatus("Transcription failed")
   }
 
   private fun showTransientStatus(message: String) {

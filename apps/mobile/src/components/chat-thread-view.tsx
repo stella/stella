@@ -776,7 +776,7 @@ const ThreadMessages = ({
           />
           <ReadingAnchoredList
             contentContainerStyle={styles.content}
-            data={[...shown].reverse()}
+            data={shown.toReversed()}
             handle={listHandle}
             inverted
             keyExtractor={(entry) => entry.id}

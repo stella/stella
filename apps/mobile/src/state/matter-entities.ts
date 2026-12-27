@@ -398,7 +398,7 @@ export const folderTrail = (
     segments.push(parent.name || untitled);
     id = parent.parentId;
   }
-  return segments.reverse().join(" / ");
+  return segments.toReversed().join(" / ");
 };
 
 export type FileChange =

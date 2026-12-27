@@ -31,6 +31,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -120,6 +121,7 @@ const seed = async (db: GatedTestDb) => {
         requirement: "optional",
         provisioningMode,
         seatLimit: null,
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
   const signIn = async (
@@ -157,6 +159,7 @@ const becomeFormerMember = async (
       organizationId,
       pendingId: first.pendingId,
       reviewedBy: ownerId,
+      recordAuditEvent: auditRecorderDouble(),
     })
   ).unwrap();
   await db.delete(member).where(eq(member.userId, userId));

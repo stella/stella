@@ -4,7 +4,7 @@ const WEB_NAMESPACES = "apps/web/src/i18n/namespaces/";
 const CATALOG_PATHS = [
   new Bun.Glob(`${WEB_NAMESPACES}*/*.json`),
   new Bun.Glob("apps/web/src/**/i18n/langs/*.json"),
-  new Bun.Glob("apps/{desktop,mobile}/src/i18n/langs/*.json"),
+  new Bun.Glob("apps/{desktop,mobile,outlook}/src/i18n/langs/*.json"),
   new Bun.Glob("apps/landing/src/i18n/messages/*.json"),
   new Bun.Glob("packages/transactional/i18n/langs/*.json"),
 ];

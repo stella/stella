@@ -12,7 +12,15 @@ import {
   NOTIFICATION_MUTE_STATE,
 } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
-import { Separator } from "@stll/ui/separator";
+import {
+  LIST_ITEM_MEDIA_SIZE,
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  listPlace,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { Text } from "@stll/ui/text";
 
 import { EmptyCard } from "@/components/empty-state-screen";
@@ -179,7 +187,7 @@ export const LoadedNotifications = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item }) => (
+      renderItem={({ index, item }) => (
         <NotificationRow
           loadedAt={loadedAt}
           notification={item}
@@ -189,6 +197,7 @@ export const LoadedNotifications = ({
               markNotificationRead({ fetch, notificationId: item.id, source }),
             );
           }}
+          place={listPlace(index, timeline.items.length)}
           source={source}
         />
       )}
@@ -205,11 +214,13 @@ const NotificationRow = ({
   loadedAt,
   notification,
   onRead,
+  place,
   source,
 }: {
   loadedAt: number;
   notification: NotificationSummary;
   onRead: () => void;
+  place: ListPlace;
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("notifications");
@@ -221,11 +232,16 @@ const NotificationRow = ({
   const { failure, saving, setMuteState } = useTaskMute({ source });
   const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
+  const mutable = canMute(notification);
   const unavailable = item.status === "unavailable";
   const href = routeForNotification(notification);
-  const news = useNotificationMessage(notification);
-  const message = unavailable ? t("cannotOpen") : news;
   const name = item.status === "available" ? item.name : null;
+  // Under a name the news is a quiet line; without one it is the row's title.
+  const news = useNotificationMessage(
+    notification,
+    name === null ? "rowTitle" : "caption",
+  );
+  const message = unavailable ? t("cannotOpen") : news;
   const detail = name === null ? null : message;
   const actor = notification.metadata["actorName"];
   const day = { day: "numeric", month: "short", year: "numeric" } as const;
@@ -238,12 +254,23 @@ const NotificationRow = ({
   );
 
   return (
-    <View>
-      <View className="flex-row items-center">
-        <Button
-          className="flex-1"
+    <ListSurface place={place}>
+      <View>
+        <ListItem
           accessibilityValue={unread ? { text: chat("unread") } : undefined}
           disabled={href === null && !unread}
+          media={
+            typeof actor === "string" ? (
+              <UserAvatar
+                size={LIST_ITEM_MEDIA_SIZE}
+                user={{ email: null, image: null, name: actor }}
+              />
+            ) : (
+              <ListItemMedia>
+                <BellIcon color={ui.mutedForeground} size={16} />
+              </ListItemMedia>
+            )
+          }
           onPress={() => {
             if (unread) {
               onRead();
@@ -252,54 +279,55 @@ const NotificationRow = ({
               router.push(href);
             }
           }}
-          size="row"
-          variant="ghost"
         >
-          <View className="flex-1 flex-row items-start gap-3">
-            {typeof actor === "string" ? (
-              <UserAvatar user={{ email: null, image: null, name: actor }} />
-            ) : (
-              <View className="bg-muted size-7 items-center justify-center rounded-full">
-                <BellIcon color={ui.mutedForeground} size={15} />
-              </View>
-            )}
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text
-                className={unread ? "font-medium" : ""}
-                numberOfLines={name === null ? 3 : 2}
-              >
+          <ListItemContent
+            title={
+              <Text numberOfLines={name === null ? 3 : 2} variant="rowTitle">
                 {name ?? message ?? t("title")}
               </Text>
-              {detail === null ? null : <Text variant="caption">{detail}</Text>}
-            </View>
-            <View className="items-end gap-0.5">
-              <View className="flex-row items-center gap-1.5">
-                <Text variant="caption">{when}</Text>
-                {unread ? (
-                  <View className="bg-info size-2 rounded-full" />
+            }
+            trailing={when}
+            unread={unread}
+          >
+            {/* The switch stands at the end of the last line, under the
+                time, so a row that has one keeps a line free for it. */}
+            {detail !== null || mutable || unreadEventCount > 1 ? (
+              <View className={mutable ? "min-h-5 gap-0.5 pe-7" : "gap-0.5"}>
+                {detail === null ? null : (
+                  <Text variant="caption">{detail}</Text>
+                )}
+                {unreadEventCount > 1 ? (
+                  <Text variant="caption">
+                    {t("newCount", { count: unreadEventCount })}
+                  </Text>
                 ) : null}
               </View>
-              {unreadEventCount > 1 ? (
-                <Text variant="caption">
-                  {t("newCount", { count: unreadEventCount })}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        </Button>
-        <NotificationMute
-          notification={notification}
-          onMute={setMuteState}
-          saving={saving}
-        />
+            ) : null}
+          </ListItemContent>
+        </ListItem>
+        {/* As high as the space under the time, so a press on the time is the
+            row's. It stays a view of its own on Android: while the switch
+            saves and answers nothing, it keeps presses from the row below. */}
+        <View
+          className="absolute end-0.5 bottom-0 h-8.5 justify-end overflow-hidden"
+          collapsable={false}
+        >
+          <NotificationMute
+            notification={notification}
+            onMute={setMuteState}
+            saving={saving}
+          />
+        </View>
       </View>
       <WriteFailureNotice failure={failure} message={mute("failed")} />
-      <Separator />
-    </View>
+    </ListSurface>
   );
 };
 
-/** The switch beside a row; nothing where the item cannot be muted. */
+const canMute = ({ entityId, muteState, workspaceId }: NotificationSummary) =>
+  muteState !== null && entityId !== null && workspaceId !== null;
+
+/** A row's switch; nothing where the item cannot be muted. */
 const NotificationMute = ({
   notification: { entityId, muteState, workspaceId },
   onMute,
@@ -338,16 +366,19 @@ const NotificationMute = ({
 };
 
 /** What the news says, in the words of the web's bell; null for a kind this build does not know. */
-const useNotificationMessage = ({
-  kind,
-  metadata,
-}: NotificationSummary): ReactNode => {
+const useNotificationMessage = (
+  { kind, metadata }: NotificationSummary,
+  /** The text the news stands in, whose size a name in it keeps. */
+  variant: "caption" | "rowTitle",
+): ReactNode => {
   const t = useTranslations("notifications.kind");
   // Somebody's name, or a workflow's, in a sentence of the reader's language:
   // isolated, so its direction does not move the words around it.
   const parameter = (key: string) => isolatedText(String(metadata[key] ?? ""));
   const bdi = (chunks: ReactNode) => (
-    <Text className="font-medium">{chunks}</Text>
+    <Text className="font-medium" variant={variant}>
+      {chunks}
+    </Text>
   );
   switch (kind) {
     case null:

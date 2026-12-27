@@ -207,7 +207,7 @@ export const createTask = async ({
           ...(dueDate === null ? {} : { dueDate }),
           ...(assigneeIds === undefined
             ? {}
-            : { assigneeIds: [...new Set(assigneeIds)].sort() }),
+            : { assigneeIds: [...new Set(assigneeIds)].toSorted() }),
         },
         fetch,
         intent,

@@ -114,6 +114,7 @@ export const visualRegistry = {
   "button-label": { label: "Button labels", layout: "plain" },
   "duration-input": { label: "Duration field languages", layout: "plain" },
   "decision-button": { label: "Approval decisions", layout: "plain" },
+  "entry-row": { label: "Recorded work", layout: "plain" },
   "sortable-head": { label: "Sortable table heads", layout: "plain" },
   "menu-commits": { label: "Menu commits", layout: "plain" },
   "storm-watch": { label: "Storm watch loops", layout: "plain" },

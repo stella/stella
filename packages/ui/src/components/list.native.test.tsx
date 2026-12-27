@@ -49,9 +49,10 @@ test("the facts share one line under a name that has the whole width", () => {
 
 test("a date alone stands beside the name, and under it with large text", () => {
   expect(rowOf(1)).toContain(
-    `<div class="flex-1">${NAME}</div><span>Dec 26</span>`,
+    `<div class="flex-1">${NAME}</div><div class="pt-0.5"><span>Dec 26</span></div>`,
   );
-  expect(rowOf(1)).toContain("flex-row");
+  // On the first line of a name of two, not between them.
+  expect(rowOf(1)).toContain("flex-row items-start");
   expect(rowOf(1.5)).not.toContain("flex-row");
 });
 
@@ -64,5 +65,21 @@ test("a glyph keeps the row's edge at every text size", () => {
     // Beside the words, not among them: the last thing in the row itself.
     expect(row).toEndWith("</div><i></i></div>");
     expect(row).toStartWith('<div class="flex-1 flex-row items-center gap-3">');
+  }
+});
+
+test("the dot of an unread row leaves every word where it was", () => {
+  for (const scale of [1, 1.5]) {
+    fontScale = scale;
+    const [read, unread] = [false, true].map((state) =>
+      renderToStaticMarkup(
+        <ListItemContent title="Rent" trailing="Dec 26" unread={state} />,
+      ),
+    );
+    const dot =
+      /<div class="absolute [^"]*"><div class="bg-info [^"]*"><\/div><span> <\/span><\/div>/u;
+    expect(read).not.toMatch(dot);
+    expect(unread).toMatch(dot);
+    expect(unread?.replace(dot, "")).toBe(read);
   }
 });

@@ -285,6 +285,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- | --- |
 | `inbox.later.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox later-update` | `PUT /v1/inbox/later` |
 | `inbox.list` | read | stella:read | — | generic invoke → `stella capability inbox list` | `GET /v1/inbox` |
+| `inbox.passed-on.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox passed-on-update` | `PUT /v1/inbox/passed-on` |
 | `inbox.seen.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox seen-update` | `PUT /v1/inbox/seen` |
 
 ## invoice-reports

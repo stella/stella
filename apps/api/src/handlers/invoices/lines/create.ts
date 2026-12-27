@@ -227,7 +227,6 @@ const createInvoiceLine = createSafeHandler(
     recordAuditEvent,
   }) {
     const { manualDraft, vat } = yield* prepareLineInput(body);
-    const now = new Date();
 
     const txResult = await resultTx(
       safeDb,
@@ -358,7 +357,6 @@ const createInvoiceLine = createSafeHandler(
           const totals = await recalculateInvoiceTotals(
             tx,
             scope,
-            now,
             recordAuditEvent,
           );
 

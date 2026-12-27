@@ -14,6 +14,8 @@ const BUILD_DIRECTORY = path.resolve(import.meta.dirname, "../dist/browser");
 type TaskPaneOptions = {
   /** Whether this Outlook can open the sign-in window. */
   dialogs: "supported" | "unsupported";
+  /** Outlook's display language, as it reports it. */
+  language?: string;
   /** `later`: the pane has been open on this device before. `no-memory`: the
    *  device lets it remember nothing. */
   start: "first" | "later" | "no-memory";
@@ -91,7 +93,14 @@ export const selectMessage = async (
  *  in a `session`. */
 export const openTaskPane = async (
   page: Page,
-  { dialogs, session, start, theme = "light", width }: TaskPaneOptions,
+  {
+    dialogs,
+    language = "en-US",
+    session,
+    start,
+    theme = "light",
+    width,
+  }: TaskPaneOptions,
 ) => {
   await page.setViewportSize({ height: 720, width });
   await page.route("**/*", async (route) => {
@@ -142,6 +151,7 @@ export const openTaskPane = async (
   });
   await page.addInitScript(installOffice, {
     dialogsSupported: dialogs === "supported",
+    displayLanguage: language,
     messages: session?.messages ?? [],
     themeBackground: OUTLOOK_THEME[theme],
   });
@@ -196,6 +206,7 @@ export const releaseReads = async (page: Page) => {
 
 type OfficeOptions = {
   dialogsSupported: boolean;
+  displayLanguage: string;
   messages: SampleMessage[];
   themeBackground: string;
 };
@@ -204,6 +215,7 @@ type OfficeOptions = {
  *  soon as it opens, which Office reports as 12006. */
 const installOffice = ({
   dialogsSupported,
+  displayLanguage,
   messages,
   themeBackground,
 }: OfficeOptions) => {
@@ -345,7 +357,7 @@ const installOffice = ({
         OfficeThemeChanged: "officeThemeChanged",
       },
       context: {
-        displayLanguage: "en-US",
+        displayLanguage,
         mailbox,
         officeTheme: { bodyBackgroundColor: themeBackground },
         requirements: { isSetSupported: () => dialogsSupported },
@@ -358,6 +370,13 @@ const installOffice = ({
             setTimeout(() => {
               callback({ status: "succeeded", value: dialog });
             }, 0);
+          },
+          // Kept on the page, where a test reads what the pane would be told.
+          messageParent: (message: string, options: unknown) => {
+            document.documentElement.dataset["toldThePane"] = JSON.stringify({
+              message,
+              options,
+            });
           },
         },
       },

@@ -7,7 +7,12 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import { decisionUsageUnitsFromTokens } from "@/api/lib/usage/unit-model";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import {
+  NO_TOKENS_REPORTED,
+  reportedTokenCount,
+} from "@/api/lib/usage/usage-model-call";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
+import type { SystemOneUsage } from "@/api/lib/workflow/decisions/system-one";
 
 export type DecisionUsageMetering = AIUsageMetering & {
   /** One identity per provider call, retained across ledger transaction retries. */
@@ -17,7 +22,10 @@ export type DecisionUsageMetering = AIUsageMetering & {
 type RecordDecisionUsageOptions = {
   metering: DecisionUsageMetering;
   keySource: DecisionModel["keySource"];
-  inputTokens: number;
+  /** The model asked, and the one that says it answered. */
+  requestedModelId: string;
+  answeredModelId: string;
+  usage: SystemOneUsage;
   provider: DecisionModelProvider;
   region?: "eu" | "global" | undefined;
 };
@@ -25,13 +33,15 @@ type RecordDecisionUsageOptions = {
 export const recordDecisionUsage = async ({
   metering,
   keySource,
-  inputTokens,
+  requestedModelId,
+  answeredModelId,
+  usage,
   provider,
   region,
 }: RecordDecisionUsageOptions): Promise<void> => {
   const isByok = keySource === "byok";
   const { rawUsageMicroUnits, unitsConsumed } = decisionUsageUnitsFromTokens({
-    inputTokens,
+    inputTokens: usage.inputTokens,
     provider,
     region,
     actionType: metering.actionType,
@@ -46,6 +56,16 @@ export const recordDecisionUsage = async ({
       userId: metering.userId,
       actionType: metering.actionType,
       modelTask: "decision",
+      modelCall: {
+        provider,
+        requestedModelId,
+        answeredModelId,
+        tokens: {
+          ...NO_TOKENS_REPORTED,
+          input: reportedTokenCount(usage.inputTokens),
+          output: reportedTokenCount(usage.outputTokens),
+        },
+      },
       unitsConsumed: lane === "pool" ? unitsConsumed : 0,
       serviceTier: "standard",
       isByok,

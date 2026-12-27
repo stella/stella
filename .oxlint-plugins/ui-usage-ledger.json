@@ -14,6 +14,7 @@
     "apps/web/src/components/ai-suggestions/review-term-row.tsx": 1,
     "apps/web/src/components/app-sidebar.tsx": 2,
     "apps/web/src/components/billing/billing-arrangement-editor.tsx": 1,
+    "apps/web/src/components/billing/entry-row.tsx": 1,
     "apps/web/src/components/billing/rate-management-dialog.tsx": 1,
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 1,
     "apps/web/src/components/catalogue/catalogue-row.tsx": 1,

@@ -50,6 +50,8 @@ export const SSO_SETTINGS_REFUSAL_CODE = {
   alreadyReviewed: "already_reviewed",
   scimTokenNotFound: "scim_token_not_found",
   scimTokenLimitReached: "scim_token_limit_reached",
+  /** The token expired or ended before it could be revoked. */
+  scimTokenNotActive: "scim_token_not_active",
   scimOperationFailed: "scim_operation_failed",
 } as const;
 export type SsoSettingsRefusalCode =

@@ -145,6 +145,23 @@ const markCte = ({ organizationId, userId }: InboxReader): SQL => sql`
     SELECT * FROM ${inboxItemMarks}
     WHERE ${inboxItemMarks.organizationId} = ${organizationId}
       AND (${inboxItemMarks.userId} = ${userId} OR ${inboxItemMarks.passedOnTo} = ${userId})
+  ),
+  handed_over AS MATERIALIZED (
+    SELECT coalesce(mark.entity_id, mark.signal_id) AS item_id, max(mark.passed_on_at) AS at
+    FROM mark WHERE mark.passed_on_to = ${userId}
+    GROUP BY 1
+  ),
+  -- What the reader did with an item before a colleague passed it on to them
+  -- hides nothing: somebody relies on them seeing it.
+  own_mark AS MATERIALIZED (
+    SELECT mine.entity_id, mine.signal_id, mine.passed_on_at,
+      CASE WHEN handed_over.at IS NULL OR mine.seen_at > handed_over.at
+        THEN mine.seen_at END AS seen_at,
+      CASE WHEN handed_over.at IS NULL OR mine.updated_at > handed_over.at
+        THEN mine.later_until END AS later_until
+    FROM mark mine
+    LEFT JOIN handed_over ON handed_over.item_id = coalesce(mine.entity_id, mine.signal_id)
+    WHERE mine.user_id = ${userId}
   )`;
 
 const readerCtes = (reader: InboxReader): SQL => {
@@ -170,9 +187,6 @@ const readerCtes = (reader: InboxReader): SQL => {
     GROUP BY ${workspaces.id}
   )`;
 };
-
-const readerMark = ({ userId }: InboxReader, item: SQL): SQL =>
-  sql`mine.user_id = ${userId} AND ${item}`;
 
 /** Who passed the item on to the reader last, while it is still so. */
 const passedOnBy = ({ userId }: InboxReader, item: SQL): SQL => sql`(
@@ -245,8 +259,7 @@ const waitingTasks = (reader: InboxReader): SQL => {
     INNER JOIN ${entities} ON ${entities.id} = near.id
     INNER JOIN matter ON matter.id = ${entities.workspaceId}
     LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
-    LEFT JOIN mark mine
-      ON ${readerMark(reader, sql`mine.entity_id = ${entities.id}`)}
+    LEFT JOIN own_mark mine ON mine.entity_id = ${entities.id}
     WHERE ${workTask(entities)}
       AND ${taskOpen}`;
 };
@@ -285,8 +298,7 @@ const waitingSignals = (reader: InboxReader): SQL => {
         AND ${signals.kind} = ${SIGNAL_KIND.HEARING_CHANGED} AS seen
     FROM ${signals}
     LEFT JOIN matter ON matter.id = ${signals.workspaceId}
-    LEFT JOIN mark mine
-      ON ${readerMark(reader, sql`mine.signal_id = ${signals.id}`)}
+    LEFT JOIN own_mark mine ON mine.signal_id = ${signals.id}
     WHERE ${and(
       eq(signals.organizationId, organizationId),
       signalVisibilityCondition(memberRole),
@@ -470,9 +482,9 @@ const finishedItems = (reader: InboxReader): SQL => {
   const { organizationId, userId, memberRole, now } = reader;
   const taskFinishable = taskFinishableIn(sql`${workspaces.status}`);
   const finishedLately = sql`item.finished_at >= ${now.toISOString()}::timestamptz - make_interval(days => ${INBOX_DONE_DAYS}::int)`;
-  const taskSeen = sql`(${taskOpen} AND NOT ${taskFinishable} AND ${inboxItemMarks.seenAt} IS NOT NULL)`;
+  const taskSeen = sql`(${taskOpen} AND NOT ${taskFinishable} AND own_mark.seen_at IS NOT NULL)`;
   const signalSeen = sql`(${inArray(signals.status, OPEN_SIGNAL_STATUSES)}
-    AND ${signals.kind} = ${SIGNAL_KIND.HEARING_CHANGED} AND ${inboxItemMarks.seenAt} IS NOT NULL)`;
+    AND ${signals.kind} = ${SIGNAL_KIND.HEARING_CHANGED} AND own_mark.seen_at IS NOT NULL)`;
   // `theirs` is false for an item they only marked, for example put off.
   return sql`
     WITH ${readerTaskCte(reader)}, ${markCte(reader)},
@@ -483,8 +495,8 @@ const finishedItems = (reader: InboxReader): SQL => {
         UNION ALL
         SELECT waited.id, true FROM (${tasksWithOthers(reader)}) waited
         UNION ALL
-        SELECT own.entity_id, false FROM mark own
-        WHERE own.user_id = ${userId} AND own.entity_id IS NOT NULL
+        SELECT own_mark.entity_id, false FROM own_mark
+        WHERE own_mark.entity_id IS NOT NULL
       ) touched
       GROUP BY touched.id
     ),
@@ -501,8 +513,8 @@ const finishedItems = (reader: InboxReader): SQL => {
             SIGNAL_EVENT_TYPE.DISMISSED,
           ])}
         UNION ALL
-        SELECT own.signal_id, own.passed_on_at IS NOT NULL FROM mark own
-        WHERE own.user_id = ${userId} AND own.signal_id IS NOT NULL
+        SELECT own_mark.signal_id, own_mark.passed_on_at IS NOT NULL FROM own_mark
+        WHERE own_mark.signal_id IS NOT NULL
       ) touched
       GROUP BY touched.id
     )
@@ -514,13 +526,12 @@ const finishedItems = (reader: InboxReader): SQL => {
         NULL::text AS reason, NULL::text AS passed_on_by,
         ${taskFinishable} AS finishable,
         CASE WHEN ${taskSeen} THEN ${INBOX_OUTCOME.SEEN} ELSE ${INBOX_OUTCOME.DONE} END AS outcome,
-        CASE WHEN ${taskSeen} THEN ${inboxItemMarks.seenAt} ELSE ${entities.updatedAt} END AS finished_at
+        CASE WHEN ${taskSeen} THEN own_mark.seen_at ELSE ${entities.updatedAt} END AS finished_at
       FROM touched_task
       INNER JOIN ${entities} ON ${entities.id} = touched_task.id
       INNER JOIN ${workspaces} ON ${workspaces.id} = ${entities.workspaceId}
       LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
-      LEFT JOIN ${inboxItemMarks}
-        ON ${inboxItemMarks.userId} = ${userId} AND ${inboxItemMarks.entityId} = ${entities.id}
+      LEFT JOIN own_mark ON own_mark.entity_id = ${entities.id}
       WHERE ${workspaces.organizationId} = ${organizationId}
         AND ${ne(workspaces.status, WORKSPACE_STATUS.deleting)}
         AND ${workTask(entities)}
@@ -533,11 +544,10 @@ const finishedItems = (reader: InboxReader): SQL => {
         ${signals.title}, ${signals.kind}, ${signalDay}, NULL::text, NULL::text,
         NULL::text, true,
         CASE WHEN ${signalSeen} THEN ${INBOX_OUTCOME.SEEN} ELSE ${signals.status} END,
-        CASE WHEN ${signalSeen} THEN ${inboxItemMarks.seenAt} ELSE ${signals.resolvedAt} END
+        CASE WHEN ${signalSeen} THEN own_mark.seen_at ELSE ${signals.resolvedAt} END
       FROM touched_signal
       INNER JOIN ${signals} ON ${signals.id} = touched_signal.id
-      LEFT JOIN ${inboxItemMarks}
-        ON ${inboxItemMarks.userId} = ${userId} AND ${inboxItemMarks.signalId} = ${signals.id}
+      LEFT JOIN own_mark ON own_mark.signal_id = ${signals.id}
       WHERE ${and(
         eq(signals.organizationId, organizationId),
         signalVisibilityCondition(memberRole),

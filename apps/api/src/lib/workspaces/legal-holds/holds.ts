@@ -4,10 +4,12 @@ import type { SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import { isUuid } from "@stll/uuid-codec";
 
 import { organization } from "@/api/db/auth-schema";
 import {
   aiMemories,
+  bufferObjectCleanupIntents,
   chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
@@ -22,6 +24,7 @@ import {
   folioCollabRooms,
   legalHolds,
   pdfSigningSessions,
+  PENDING_UPLOAD_RECOVERABLE_STATUSES,
   pendingUploads,
   skillBlindTests,
   userFiles,
@@ -35,6 +38,7 @@ import {
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
 } from "@/api/lib/db/aggregate-lock";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 import { LegalHoldActiveError, LegalHoldRecord } from "./errors";
 import type { HoldSummary } from "./errors";
@@ -575,6 +579,54 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
 
+/** The matter and the object id in a key `{org}/{matter}/…/{id}[.ext]`. */
+const matterObject = (objectKey: string) => {
+  const parts = objectKey.split("/");
+  const matterId = parts.at(1) ?? "";
+  const objectId = parts.at(-1)?.split(".").at(0) ?? "";
+  return isUuid(matterId) && isUuid(objectId)
+    ? [{ matterId, objectId, objectKey }]
+    : [];
+};
+
+/**
+ * Whether the hold row in scope is on the matter of an object that a room, an
+ * edit session, an upload or a cleanup intent of that matter names. Each of
+ * those rows stays while any hold is on its matter (`holdIsOnOwnMatter`), so
+ * the object it names does too. A finalized upload's object belongs to the
+ * document it became.
+ */
+const namedByMatterRow = (objectKeys: readonly string[]) => {
+  const objects = objectKeys.flatMap(matterObject);
+  if (objects.length === 0) {
+    return sql`false`;
+  }
+  const uploadStatuses = sql.join(
+    PENDING_UPLOAD_RECOVERABLE_STATUSES.map((status) => sql`${status}`),
+    sql`, `,
+  );
+  // Arrays, so the planner knows how few they are and reads the matters' rows.
+  const matters = typedPgArray(
+    [...new Set(objects.map(({ matterId }) => matterId))],
+    "uuid",
+  );
+  const ids = typedPgArray(
+    objects.map(({ objectId }) => objectId),
+    "uuid",
+  );
+  const keys = typedPgArray(
+    objects.map(({ objectKey }) => objectKey),
+    "text",
+  );
+  return holdIsOnMatter(sql`ARRAY(
+    SELECT r.workspace_id FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND (r.yjs_snapshot_file_id = ANY(${ids}) OR r.docx_checkpoint_file_id = ANY(${ids}))
+    UNION SELECT d.workspace_id FROM ${desktopEditSessions} d WHERE d.workspace_id = ANY(${matters}) AND d.checkpoint_file_id = ANY(${ids})
+    UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
+    UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
+    UNION SELECT i.workspace_id FROM ${bufferObjectCleanupIntents} i WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys})
+  )`);
+};
+
 const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
   SELECT 1 FROM ${fields} f JOIN ${entityVersions} v ON v.id = f.entity_version_id
   WHERE (f.file_id::text = ${fileId} OR f.content->>'id' = ${fileId} OR f.content->>'pdfFileId' = ${fileId} OR f.content->>'thumbnailFileId' = ${fileId})
@@ -626,7 +678,8 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
     case "files":
       return target.objectKeys.length === 0
         ? sql`false`
-        : sql`EXISTS (
+        : // sql-perf-allow: bounded by one deletion chunk's keys and one organization's active holds
+          sql`(${namedByMatterRow(target.objectKeys)} OR EXISTS (
       SELECT 1 FROM unnest(ARRAY[${sql.join(
         target.objectKeys.map((key) => sql`${key}`),
         sql`, `,
@@ -635,11 +688,9 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
         SELECT 1 WHERE ${legalHolds.workspaceId}::text = split_part(requested_key, '/', 2)
         UNION ALL SELECT 1 WHERE ${fieldFilePredicate(sql`split_part(split_part(requested_key, '/', 3), '.', 1)`)}
         UNION ALL SELECT 1 FROM ${documentProcessingRuns} dp WHERE dp.id::text = split_part(split_part(requested_key, '/', 4), '.', 1) AND dp.entity_id = ${legalHolds.entityId}
-        UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.entity_id = ${legalHolds.entityId} AND (r.yjs_snapshot_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1) OR r.docx_checkpoint_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1))
-        UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.entity_id = ${legalHolds.entityId} AND d.checkpoint_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1)
         UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.s3_key = requested_key OR uf.thumbnail_file_id = split_part(split_part(requested_key, '/', 2), '.', 1)) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}
       )
-    )`;
+    ))`;
     case "file":
       return sql`EXISTS (
       SELECT 1 WHERE ${target.objectKey ? holdTargetPredicate({ type: "files", objectKeys: [target.objectKey] }) : sql`false`}
