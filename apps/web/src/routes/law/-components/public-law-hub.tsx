@@ -16,6 +16,7 @@ import { cn } from "@stll/ui/utils";
 
 import type { CaseLawBrowseTarget } from "@/features/case-law/browse-path";
 import { createCaseLawBrowsePath } from "@/features/case-law/browse-path";
+import { useHydrated } from "@/hooks/use-hydrated";
 
 /**
  * The crawlable hubs of the public law database: a heading, one sentence,
@@ -64,8 +65,12 @@ export const PublicLawHubSection = ({
   heading?: string | undefined;
 }) => {
   const t = useTranslations();
-  const rows = children;
-  const split = rows.length > INITIAL_ROWS + 1 ? INITIAL_ROWS : rows.length;
+  // Until the disclosure works, every court must be reachable without it.
+  const hydrated = useHydrated();
+  const split =
+    hydrated && children.length > INITIAL_ROWS + 1
+      ? INITIAL_ROWS
+      : children.length;
   return (
     <section className="@container/hub flex flex-col gap-2">
       {heading && (
@@ -73,8 +78,8 @@ export const PublicLawHubSection = ({
           {heading}
         </Heading>
       )}
-      <ul className={HUB_GRID}>{rows.slice(0, split)}</ul>
-      {split < rows.length && (
+      <ul className={HUB_GRID}>{children.slice(0, split)}</ul>
+      {split < children.length && (
         <Collapsible>
           <CollapsibleTrigger className="group flex min-h-11 items-center">
             <span className="text-muted-foreground hover:text-foreground text-sm group-aria-expanded:hidden">
@@ -85,7 +90,7 @@ export const PublicLawHubSection = ({
             </span>
           </CollapsibleTrigger>
           <CollapsiblePanel keepMounted>
-            <ul className={HUB_GRID}>{rows.slice(split)}</ul>
+            <ul className={HUB_GRID}>{children.slice(split)}</ul>
           </CollapsiblePanel>
         </Collapsible>
       )}
