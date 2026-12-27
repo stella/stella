@@ -15,6 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useKeyedState } from "@stll/ui/effects";
+import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
@@ -41,7 +42,7 @@ import type { EntitiesLoad, MatterFilter } from "@/state/matter-entities";
 import { useAppColors } from "@/theme";
 
 /**
- * A matter's documents and tasks: the first page on open and on every pull
+ * All of a matter's documents and tasks: the first page on open and on every pull
  * to refresh, the next page on "load more".
  */
 export const MatterEntities = ({
@@ -297,8 +298,9 @@ const LoadedEntities = ({
             tintColor={colors.muted}
           />
         }
-        renderItem={({ item: tree }) => (
+        renderItem={({ index, item: tree, section }) => (
           <EntityRow
+            place={listPlace(index, section.data.length)}
             fileActions={
               canEdit &&
               tree.entity.kind === "document" &&
@@ -335,13 +337,10 @@ const LoadedEntities = ({
             }}
           />
         )}
+        // The documents need no heading: they are what the screen opens with.
         renderSectionHeader={({ section }) =>
-          filter !== "all" ? null : (
-            <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
-              <Text accessibilityRole="header" variant="section">
-                {t(section.key)}
-              </Text>
-            </View>
+          filter !== "all" || section.first ? null : (
+            <ListGroupHeader>{t(section.key)}</ListGroupHeader>
           )
         }
         sections={sections.map((section, index) => ({

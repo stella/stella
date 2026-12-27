@@ -1694,11 +1694,7 @@ const PositionConfirmStep = ({
           {t("inspector.review.start.check")}
         </Button>
       }
-      others={
-        <Button onClick={onBack} size="sm" variant="ghost">
-          {t("common.back")}
-        </Button>
-      }
+      onBack={onBack}
     >
       <ReviewHead
         basis={basis}

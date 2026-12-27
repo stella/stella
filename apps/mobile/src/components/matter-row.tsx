@@ -3,10 +3,16 @@ import type { Result } from "better-result";
 import { Link, useRouter } from "expo-router";
 import { useFormatter, useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import { Separator } from "@stll/ui/separator";
+import {
+  ListItem,
+  ListItemContent,
+  ListLead,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 
-import { MatterRowLabel } from "@/components/matter-row-label";
+import { MATTER_LEAD_TILE_SIZE, MatterTile } from "@/components/matter-tile";
+import { useCan } from "@/components/role";
 import { useLayout, useSelection } from "@/components/selection";
 import { SwipeRow } from "@/components/swipe-row";
 import type { SwipeAction } from "@/components/swipe-row";
@@ -23,24 +29,26 @@ import { matterTimerAction, startTimer, toggleTimer } from "@/state/timers";
 import type { MatterTimerAction, Timer } from "@/state/timers";
 
 /**
- * One matter: its name, then reference, client and the day of its last
- * activity. The day is a date, not "2 days ago": Hermes, the app's
- * JavaScript engine, cannot format relative times. Under its client's
- * heading the client goes unsaid. Tapping it opens the matter, beside the
+ * One matter: its name, its number under it and, at its end, the day of its
+ * last activity, or that its timer runs. The day is a date, not "2 days ago":
+ * Hermes, the app's JavaScript engine, cannot format relative times. Without
+ * its client's heading above, the row names the client instead of the number.
+ * Tapping it opens the matter, beside the
  * list where the window has two columns, which marks it as the one open.
  * Swiping it starts a timer on it, or pauses or resumes the one it has.
  * Holding it adds to it without opening it: a task, or a scanned document
  * where the device can scan.
  */
 export const MatterRow = ({
-  last = false,
   matter,
+  place,
   source,
   timers,
   underClient = false,
 }: {
-  last?: boolean;
   matter: MatterSummary;
+  /** Its place in its list, or `lead` as the one matter the screen opens with. */
+  place: ListPlace | "lead";
   source: AccessTokenSource;
   /** Every timer as the last load read them; null when they could not be read. */
   timers: readonly Timer[] | null;
@@ -67,6 +75,7 @@ export const MatterRow = ({
   const pick = usePickDocument(matter.id);
   const layout = useLayout();
   const selection = useSelection();
+  const canAdd = useCan({ entity: ["create"] });
   const open =
     layout.usesSplitView && selection.matter?.workspaceId === matter.id;
   const activity =
@@ -76,14 +85,13 @@ export const MatterRow = ({
           day: "numeric",
           month: "short",
         });
-  const details = [
-    matter.reference,
-    underClient ? undefined : matter.client?.displayName,
-    activity,
-    running ? t("timerRunning") : undefined,
-  ].filter(
-    (detail): detail is string =>
-      detail !== undefined && detail !== null && detail !== "",
+  const saveFailure = (
+    <WriteFailureNotice
+      failure={failure}
+      message={timerText(
+        timer?.type === "start" ? "startFailed" : "changeFailed",
+      )}
+    />
   );
 
   // Until the timers load again after a change, the timer to pause or
@@ -103,7 +111,7 @@ export const MatterRow = ({
           write,
         });
 
-  return (
+  const row = (
     <SwipeRow actions={{ leading: swipe, trailing: null }}>
       {(accessibility) => (
         <Link
@@ -123,55 +131,76 @@ export const MatterRow = ({
           }}
         >
           <Link.Trigger>
-            <Button
-              {...accessibility}
-              accessibilityState={{ selected: open }}
-              size="row"
-              variant="ghost"
-            >
-              {last ? null : (
-                <Separator className="absolute inset-x-0 bottom-0" />
-              )}
-              <MatterRowLabel
-                caption={details.length === 0 ? null : details.join(" · ")}
-                matter={matter}
-                titleLines={2}
+            {place === "lead" ? (
+              <ListLead
+                {...accessibility}
+                accessibilityState={{ selected: open }}
+                description={
+                  running
+                    ? t("timerRunning")
+                    : activity !== undefined &&
+                      t("lastActive", { time: activity })
+                }
+                media={
+                  <MatterTile matter={matter} size={MATTER_LEAD_TILE_SIZE} />
+                }
+                title={matter.name}
               >
-                <WriteFailureNotice
-                  failure={failure}
-                  message={timerText(
-                    timer?.type === "start" ? "startFailed" : "changeFailed",
-                  )}
-                />
-              </MatterRowLabel>
-            </Button>
+                {saveFailure}
+              </ListLead>
+            ) : (
+              <ListItem
+                {...accessibility}
+                accessibilityState={{ selected: open }}
+                media={<MatterTile matter={matter} />}
+              >
+                <ListItemContent
+                  description={
+                    (underClient
+                      ? matter.reference
+                      : matter.client?.displayName) || undefined
+                  }
+                  title={matter.name}
+                  trailing={running ? t("timerRunning") : activity}
+                >
+                  {saveFailure}
+                </ListItemContent>
+              </ListItem>
+            )}
           </Link.Trigger>
-          <Link.Menu>
-            <Link.MenuAction
-              icon="checklist"
-              onPress={() => {
-                router.push({
-                  pathname: "/task/new",
-                  params: { matterId: matter.id },
-                });
-              }}
-            >
-              {t("newTask")}
-            </Link.MenuAction>
-            <Link.MenuAction icon="doc" onPress={pick}>
-              {t("uploadDocument")}
-            </Link.MenuAction>
-            <Link.MenuAction
-              hidden={!canScan()}
-              icon="doc.viewfinder"
-              onPress={scan}
-            >
-              {t("scanDocument")}
-            </Link.MenuAction>
-          </Link.Menu>
+          {canAdd ? (
+            <Link.Menu>
+              <Link.MenuAction
+                icon="checklist"
+                onPress={() => {
+                  router.push({
+                    pathname: "/task/new",
+                    params: { matterId: matter.id },
+                  });
+                }}
+              >
+                {t("newTask")}
+              </Link.MenuAction>
+              <Link.MenuAction icon="doc" onPress={pick}>
+                {t("uploadDocument")}
+              </Link.MenuAction>
+              <Link.MenuAction
+                hidden={!canScan()}
+                icon="doc.viewfinder"
+                onPress={scan}
+              >
+                {t("scanDocument")}
+              </Link.MenuAction>
+            </Link.Menu>
+          ) : null}
         </Link>
       )}
     </SwipeRow>
+  );
+  return place === "lead" ? (
+    row
+  ) : (
+    <ListSurface place={place}>{row}</ListSurface>
   );
 };
 

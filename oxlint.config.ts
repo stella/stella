@@ -155,6 +155,12 @@ const colourExemptions = [
     files: ["apps/desktop/src/clipboard/clip-markup.ts"],
   },
   {
+    reason:
+      "A drawable's mask: Android's bar tints the glyph, so the black in the " +
+      "file is never seen.",
+    files: ["scripts/generate-mobile-icons.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },

@@ -485,14 +485,15 @@ const returnToAnotherVersion = async () => {
 
 const keptNotice = async (text: string) => await screen.findByText(text);
 
-/** Presses a button once it takes a press: one still at work ignores it. */
-const press = async (name: string) => {
-  const button = await waitFor(() => {
+/** A button once it takes a press: one still at work ignores it. */
+const readyButton = async (name: string) =>
+  await waitFor(() => {
     const found = screen.getByRole("button", { name });
     expect(found.matches(":disabled, [aria-disabled=true]")).toBe(false);
     return found;
   });
-  fireEvent.click(button);
+const press = async (name: string) => {
+  fireEvent.click(await readyButton(name));
 };
 const openCurrentVersion = async () =>
   await press(messages.folio.openCurrentVersion);
@@ -562,9 +563,12 @@ test("a copy that cannot be written says so and leaves the text on screen", asyn
   await editOffline(shared);
   await returnToAnotherVersion();
   await keptNotice(messages.folio.unsentNewerVersion);
+  const download = await readyButton(messages.common.downloadCopy);
+  // The editor replaces its ref as its state changes, so nothing may run
+  // between the stand-in and the press that reads it.
   const save = spyOn(shared.editor(), "save").mockResolvedValue(null);
+  fireEvent.click(download);
 
-  await downloadCopy();
   await screen.findByText(messages.folio.downloadCopyFailedTitle);
   expect(save).toHaveBeenCalledTimes(1);
   expectKept(shared);

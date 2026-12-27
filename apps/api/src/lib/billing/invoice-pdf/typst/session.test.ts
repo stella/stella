@@ -3,23 +3,23 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
-import { createTestState } from "@stll/test-state";
-
-import { RUNTIME_WORKER_FILES } from "@/api/lib/runtime-worker-path";
-
-import { TYPST_INPUT_FILE_PATHS } from "./protocol";
+import { TYPST_INPUT_FILE_PATHS } from "@stll/invoicing/print-layout";
 import {
-  openTypstSession,
   TYPST_RENDER_LIMITS,
   TYPST_SESSION_OPTIONS,
-} from "./session";
+} from "@stll/invoicing/print-session";
 import type {
   TypstRenderLimits,
   TypstRenderRequest,
   TypstSession,
   TypstSessionOptions,
-} from "./session";
+} from "@stll/invoicing/print-session";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+import { createTestState } from "@stll/test-state";
+
+import { RUNTIME_WORKER_FILES } from "@/api/lib/runtime-worker-path";
+
+import { openTypstSession } from "./renderer-host";
 
 const MIB = 1024 * 1024;
 const state = createTestState({ file: import.meta.path, config: {} });

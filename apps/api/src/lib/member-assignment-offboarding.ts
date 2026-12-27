@@ -100,6 +100,7 @@ import {
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
+  tryLockDepartingTimerOwner,
 } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -1288,6 +1289,21 @@ export const tryLockAccountMemberCleanup = async (
     (await tryLockAccountChatOwnerStoredContentTransitionsOnTx(tx, userId)) ===
     "busy"
   ) {
+    abortTransaction(removalBusy());
+  }
+  // The account's timers precede its memberships and matters, as in timer
+  // writes and organization removal.
+  const memberships = await tx
+    .selectDistinct({ organizationId: member.organizationId })
+    .from(member)
+    .where(eq(member.userId, userId));
+  const timers = await tryLockDepartingTimerOwner(tx, {
+    organizationIds: memberships.map((row) =>
+      brandPersistedOrganizationId(row.organizationId),
+    ),
+    userId,
+  });
+  if (timers === "busy") {
     abortTransaction(removalBusy());
   }
   await tx

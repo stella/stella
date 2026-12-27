@@ -610,7 +610,8 @@
     "unread": "Nieprzeczytana",
     "unsupportedFileType": "Nieobsługiwany typ pliku",
     "untitled": "Rozmowa bez tytułu",
-    "uploadFailed": "Przetwarzanie pliku nie powiodło się"
+    "uploadFailed": "Przetwarzanie pliku nie powiodło się",
+    "waitingForYou": "{count, plural, one {# czat czeka na Ciebie} few {# czaty czekają na Ciebie} many {# czatów czeka na Ciebie} other {# czatu czeka na Ciebie}}"
   },
   "common": {
     "formerMember": "Były członek",
@@ -880,7 +881,16 @@
     "warmTitle": "Trzymaj mikrofon w gotowości"
   },
   "law": {
+    "country": {
+      "CZ": "Czechy",
+      "EU": "Unia Europejska",
+      "HU": "Węgry",
+      "PL": "Polska",
+      "SK": "Słowacja"
+    },
+    "countryTitle": "Kraj",
     "courtSentencesReadFailed": "Nie udało się wczytać tez sądu",
+    "emptyTitle": "Nie ma jeszcze orzeczeń",
     "headnote": "Teza",
     "loadFailed": "Nie udało się wczytać orzecznictwa.",
     "newest": "Najnowsze orzeczenia",
@@ -888,6 +898,7 @@
     "noResultsHint": "Spróbuj mniej lub innych słów: pojęć, których użyłoby orzeczenie, a nie zdania, w którym zadaje się pytanie.",
     "openSource": "Otwórz źródło oryginalne",
     "retry": "Spróbuj ponownie",
+    "searchPlaceholder": "Sygnatura, ECLI lub słowa, np. II CSK 123/19",
     "searchStopped": "Wyszukiwanie zatrzymało się przed ukończeniem, więc mogą istnieć wyniki, do których nie dotarło. Spróbuj zawęzić wyszukiwanie.",
     "share": "Udostępnij",
     "textLeftCorpus": "To orzeczenie nie jest już tutaj dostępne",
@@ -895,7 +906,7 @@
     "textReadFailed": "Nie udało się wczytać tekstu orzeczenia",
     "textUnavailable": "Do tego orzeczenia nie ma dostępnego tekstu",
     "textWithheld": "Warunki źródła nie pozwalają na wyświetlenie tutaj tego tekstu",
-    "title": "Orzecznictwo"
+    "title": "Baza danych prawnych"
   },
   "lawSuggestionsOnComputer": {
     "description": "Gdy zmieni się ustawa przywołana w umiejętności, którą możesz edytować, Claude Code lub Codex napisze sugestię na Twoim komputerze, korzystając z Twojej własnej subskrypcji. Otrzyma dawne i nowe brzmienie przepisu oraz wiersze umiejętności, których dotyczy zmiana.",
@@ -954,14 +965,18 @@
       "folder": "Folder",
       "task": "Zadanie"
     },
+    "lastActive": "Ostatnia aktywność {time}",
     "loadFailed": "Nie udało się wczytać sprawy.",
     "loadMore": "Wczytaj więcej",
     "loadMoreFailed": "Nie udało się wczytać kolejnych pozycji.",
     "newTask": "Nowe zadanie",
+    "noDocuments": "Brak dokumentów",
     "pauseTimer": "Wstrzymaj licznik",
+    "recentDocuments": "Ostatnie dokumenty",
     "resumeTimer": "Wznów licznik",
     "retry": "Spróbuj ponownie",
     "scanDocument": "Zeskanuj dokument",
+    "showAll": "Pokaż wszystko",
     "startTimer": "Uruchom licznik",
     "status": {
       "cancelled": "Anulowane",
@@ -1048,6 +1063,7 @@
     "addPerson": "Dodaj „{name}” jako osobę",
     "archivedEmpty": "Brak zarchiwizowanych spraw.",
     "archivedMatters": "Zarchiwizowane sprawy",
+    "byClient": "Według klienta",
     "client": "Klient",
     "contactsFailed": "Nie udało się wczytać kontaktów.",
     "create": "Utwórz",
@@ -1057,7 +1073,6 @@
     "emptyTitle": "Nie ma jeszcze spraw",
     "findClient": "Znajdź lub dodaj kontakt",
     "groupBy": "Grupuj według",
-    "groupClient": "Klient",
     "loadFailed": "Nie udało się wczytać Twoich spraw.",
     "name": "Nazwa sprawy",
     "newMatter": "Nowa sprawa",
@@ -1076,7 +1091,7 @@
     "you": "Ty"
   },
   "more": {
-    "timers": "Stopery"
+    "timers": "Czas"
   },
   "network": {
     "offline": "Offline · zmiany zsynchronizują się po połączeniu"
@@ -1393,7 +1408,7 @@
   "tabs": {
     "chat": "Czat",
     "close": "Zamknij",
-    "law": "Orzecznictwo",
+    "law": "Baza danych prawnych",
     "matters": "Sprawy",
     "more": "Więcej",
     "settings": "Ustawienia",
@@ -1447,7 +1462,6 @@
     "emptyFilteredDescription": "Zadania pasujące do tego filtra pojawią się tutaj.",
     "emptyFilteredTitle": "Brak zadań",
     "emptyTitle": "Brak otwartych zadań",
-    "filter": "Filtr",
     "findMatter": "Znajdź sprawę",
     "linked": "Powiązane elementy",
     "loadFailed": "Nie udało się wczytać Twoich zadań.",
@@ -1463,6 +1477,7 @@
     "noAccess": "Brak dostępu",
     "nobody": "Nieprzypisane",
     "openMatter": "Otwórz sprawę",
+    "overdueOn": "Po terminie od {day}",
     "pickDescription": "Wybierz zadanie z listy, aby zobaczyć je tutaj.",
     "pickTitle": "Wybierz zadanie",
     "priority": {
@@ -1511,7 +1526,7 @@
     "start": "Uruchom",
     "startFailed": "Nie udało się uruchomić licznika. Spróbuj ponownie.",
     "startTimer": "Uruchom licznik",
-    "title": "Liczniki czasu",
+    "title": "Czas",
     "unavailable": "Rejestrowanie czasu nie jest włączone w Twojej organizacji."
   },
   "updates": {
