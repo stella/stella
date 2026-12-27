@@ -142,12 +142,12 @@ launch(
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "lib/billing/invoice-pdf/typst/session.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "lib/billing/invoice-pdf/typst/worker.ts:20",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );

@@ -3,6 +3,11 @@ import { panic, Result } from "better-result";
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { classifyFailure, type FailureReason } from "@stll/errors";
 import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
+import {
+  typstRendererExitCode,
+  TypstRendererExitError,
+  type TypstRenderOutcome,
+} from "@stll/invoicing/print-session";
 
 import { INVOICE_BILLING_PURPOSE, INVOICE_STATUS } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -23,12 +28,7 @@ import type {
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { buildInvoiceTemplateData } from "@/api/lib/billing/invoice-pdf/typst/data";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
-import {
-  openTypstSession,
-  typstRendererExitCode,
-  TypstRendererExitError,
-  type TypstRenderOutcome,
-} from "@/api/lib/billing/invoice-pdf/typst/session";
+import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
 import type { SafeId } from "@/api/lib/branded-types";
