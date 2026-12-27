@@ -1023,6 +1023,7 @@
   "windows-scripts": {
     "displayName": { "prefix": "windows-scripts", "suffix": "" },
     "declaredStepNames": [
+      "Analyze all tracked PowerShell scripts",
       "Cancel merge group after failure in this job",
       "Checkout",
       "Configure flaky-test quarantine",

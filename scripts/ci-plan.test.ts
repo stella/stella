@@ -28,6 +28,7 @@ import {
   POSTGRES_SHARD_TEST_BUDGET_SECONDS,
   postgresShardMatrix,
 } from "../apps/api/scripts/postgres-test-shards";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import queuedJob from "./__fixtures__/ci-cancellation/queued-job.json" with { type: "json" };
 import supersessionAnnotations from "./__fixtures__/ci-cancellation/supersession.json" with { type: "json" };
 import timeoutAnnotations from "./__fixtures__/ci-cancellation/timeout.json" with { type: "json" };
@@ -2950,16 +2951,9 @@ test("every file the Windows script job runs selects it", () => {
 });
 
 test("every tracked PowerShell script selects the Windows script job", () => {
-  const result = Bun.spawnSync({
-    cmd: ["git", "ls-files", "-z", "--", "*.ps1"],
-    stdout: "pipe",
-    stderr: "pipe",
+  const files = trackedPaths(nodePath.resolve(import.meta.dir, ".."), {
+    pathspecs: ["*.ps1"],
   });
-  expect(result.exitCode).toBe(0);
-  const files = new TextDecoder()
-    .decode(result.stdout)
-    .split("\0")
-    .filter(Boolean);
   expect(files).toContain("scripts/ci/check-powershell-scripts.ps1");
   expect(files).toContain("scripts/ci/test-windows-scripts.ps1");
   expect(files.length).toBeGreaterThan(0);
