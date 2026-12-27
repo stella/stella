@@ -148,7 +148,8 @@ const WRAPPED_ROW_WIDTH = 340;
  * whole width and takes a second line before it is cut. Without a
  * description the trailing words stand beside the name. With large text the
  * line of facts wraps, so none is squeezed. A glyph at the row's edge (`end`)
- * stays there.
+ * stays there. `unread` puts a dot beside the name's first line, in the gap
+ * before it, so the name keeps its edge.
  */
 export const ListItemContent = ({
   children,
@@ -156,12 +157,14 @@ export const ListItemContent = ({
   end,
   title,
   trailing,
+  unread = false,
 }: PropsWithChildren<{
   description?: ReactNode;
   end?: ReactNode;
   /** The name, or an element that draws one with marks of its own. */
   title: ReactNode;
   trailing?: ReactNode;
+  unread?: boolean;
 }>) => {
   const { fontScale, width } = useWindowDimensions();
   const wraps = width / fontScale < WRAPPED_ROW_WIDTH;
@@ -182,6 +185,7 @@ export const ListItemContent = ({
     );
   const words = (
     <View className="flex-1 gap-0.5">
+      {unread ? <UnreadDot /> : null}
       {named || isBlank(trailing) ? (
         name
       ) : (
@@ -222,6 +226,22 @@ export const ListItemContent = ({
     </View>
   );
 };
+
+/**
+ * In the middle of the gap between the tile and the words. The blank text is
+ * one line of the name at the reader's text size, so the dot stands at the
+ * middle of the first line however large that is.
+ */
+const UnreadDot = () => (
+  <View
+    accessibilityElementsHidden
+    className="absolute -start-2.5 top-0 flex-row items-center"
+    importantForAccessibility="no-hide-descendants"
+  >
+    <View className="bg-info size-2 rounded-full" />
+    <Text variant="rowTitle"> </Text>
+  </View>
+);
 
 /** Nothing to draw: a row leaves no line for it. */
 const isBlank = (part: ReactNode): boolean =>

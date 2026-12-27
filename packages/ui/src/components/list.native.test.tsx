@@ -67,3 +67,18 @@ test("a glyph keeps the row's edge at every text size", () => {
     expect(row).toStartWith('<div class="flex-1 flex-row items-center gap-3">');
   }
 });
+
+test("the dot of an unread row leaves every word where it was", () => {
+  for (const scale of [1, 1.5]) {
+    fontScale = scale;
+    const [read, unread] = [false, true].map((state) =>
+      renderToStaticMarkup(
+        <ListItemContent title="Rent" trailing="Dec 26" unread={state} />,
+      ),
+    );
+    const dot = /<div class="absolute .*?<span> <\/span><\/div>/u;
+    expect(read).not.toMatch(dot);
+    expect(unread).toMatch(dot);
+    expect(unread?.replace(dot, "")).toBe(read);
+  }
+});

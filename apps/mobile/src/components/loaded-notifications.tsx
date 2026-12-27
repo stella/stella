@@ -232,6 +232,7 @@ const NotificationRow = ({
   const { failure, saving, setMuteState } = useTaskMute({ source });
   const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
+  const mutable = canMute(notification);
   const unavailable = item.status === "unavailable";
   const href = routeForNotification(notification);
   const name = item.status === "available" ? item.name : null;
@@ -254,73 +255,73 @@ const NotificationRow = ({
 
   return (
     <ListSurface place={place}>
-      <View className="flex-row items-center">
-        <View className="flex-1">
-          <ListItem
-            accessibilityValue={unread ? { text: chat("unread") } : undefined}
-            disabled={href === null && !unread}
-            media={
-              typeof actor === "string" ? (
-                <UserAvatar
-                  size={LIST_ITEM_MEDIA_SIZE}
-                  user={{ email: null, image: null, name: actor }}
-                />
-              ) : (
-                <ListItemMedia>
-                  <BellIcon color={ui.mutedForeground} size={16} />
-                </ListItemMedia>
-              )
+      <View>
+        <ListItem
+          accessibilityValue={unread ? { text: chat("unread") } : undefined}
+          disabled={href === null && !unread}
+          media={
+            typeof actor === "string" ? (
+              <UserAvatar
+                size={LIST_ITEM_MEDIA_SIZE}
+                user={{ email: null, image: null, name: actor }}
+              />
+            ) : (
+              <ListItemMedia>
+                <BellIcon color={ui.mutedForeground} size={16} />
+              </ListItemMedia>
+            )
+          }
+          onPress={() => {
+            if (unread) {
+              onRead();
             }
-            onPress={() => {
-              if (unread) {
-                onRead();
-              }
-              if (href !== null) {
-                router.push(href);
-              }
-            }}
+            if (href !== null) {
+              router.push(href);
+            }
+          }}
+        >
+          <ListItemContent
+            title={
+              <Text numberOfLines={name === null ? 3 : 2} variant="rowTitle">
+                {name ?? message ?? t("title")}
+              </Text>
+            }
+            trailing={when}
+            unread={unread}
           >
-            <ListItemContent
-              title={
-                // The dot ends the first line, so every name and the line
-                // under it start on the same edge, read or not.
-                <View className="flex-row items-start gap-1.5">
-                  <View className="flex-1">
-                    <Text
-                      numberOfLines={name === null ? 3 : 2}
-                      variant="rowTitle"
-                    >
-                      {name ?? message ?? t("title")}
-                    </Text>
-                  </View>
-                  {unread ? (
-                    <View className="bg-info mt-2 size-2 rounded-full" />
-                  ) : null}
-                </View>
-              }
-              trailing={when}
-            >
-              {detail === null ? null : <Text variant="caption">{detail}</Text>}
-              {unreadEventCount > 1 ? (
-                <Text variant="caption">
-                  {t("newCount", { count: unreadEventCount })}
-                </Text>
-              ) : null}
-            </ListItemContent>
-          </ListItem>
+            {/* The switch stands at the end of the last line, under the
+                time, so a row that has one keeps a line free for it. */}
+            {detail !== null || mutable || unreadEventCount > 1 ? (
+              <View className={mutable ? "min-h-5 gap-0.5 pe-7" : "gap-0.5"}>
+                {detail === null ? null : (
+                  <Text variant="caption">{detail}</Text>
+                )}
+                {unreadEventCount > 1 ? (
+                  <Text variant="caption">
+                    {t("newCount", { count: unreadEventCount })}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </ListItemContent>
+        </ListItem>
+        <View className="absolute end-0.5 bottom-0">
+          <NotificationMute
+            notification={notification}
+            onMute={setMuteState}
+            saving={saving}
+          />
         </View>
-        <NotificationMute
-          notification={notification}
-          onMute={setMuteState}
-          saving={saving}
-        />
       </View>
       <WriteFailureNotice failure={failure} message={mute("failed")} />
     </ListSurface>
   );
 };
 
-/** The switch beside a row; nothing where the item cannot be muted. */
+const canMute = ({ entityId, muteState, workspaceId }: NotificationSummary) =>
+  muteState !== null && entityId !== null && workspaceId !== null;
+
+/** A row's switch; nothing where the item cannot be muted. */
 const NotificationMute = ({
   notification: { entityId, muteState, workspaceId },
   onMute,
