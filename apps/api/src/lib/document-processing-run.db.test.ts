@@ -590,7 +590,9 @@ describe("a run that is not due", () => {
     await deliver(scan, recognize);
 
     expect(reads()).toBe(0);
-    expect(await storedRun(scan)).toMatchObject({ ...run, status: "queued" });
+    expect(await storedRun(scan)).toEqual(
+      expect.objectContaining({ ...run, status: "queued" }),
+    );
   });
 });
 

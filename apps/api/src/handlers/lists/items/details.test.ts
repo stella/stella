@@ -143,21 +143,23 @@ describe("list activity verification details follow caller access", () => {
             f.context,
           ),
         );
-        expect(result).toMatchObject({
-          items: [
-            {
-              action: AUDIT_ACTION.UPDATE,
-              actorName: "Reviewer",
-              createdAt,
-              changesStatus: visible
-                ? AUDIT_CHANGES_STATUS.visible
-                : AUDIT_CHANGES_STATUS.featureUnavailable,
-              changes: visible ? changes : null,
-              operation: visible ? operation : null,
-            },
-          ],
-          nextCursor: null,
-        });
+        expect(result).toEqual(
+          expect.objectContaining({
+            items: [
+              expect.objectContaining({
+                action: AUDIT_ACTION.UPDATE,
+                actorName: "Reviewer",
+                createdAt,
+                changesStatus: visible
+                  ? AUDIT_CHANGES_STATUS.visible
+                  : AUDIT_CHANGES_STATUS.featureUnavailable,
+                changes: visible ? changes : null,
+                operation: visible ? operation : null,
+              }),
+            ],
+            nextCursor: null,
+          }),
+        );
       });
     }
   }

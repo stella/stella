@@ -227,11 +227,18 @@ test("the matters open in order of their last activity, with client and first vi
       lastActivityAt: new Date("2026-07-28T12:00:00.000Z"),
     },
   ];
-  expect(listed).toMatchObject({
-    features: { timeBilling: false },
-    items: expected,
-    nextCursor: null,
-  });
+  expect(listed).toEqual(
+    expect.objectContaining({
+      features: expect.objectContaining({ timeBilling: false }),
+      items: expected.map(({ client, ...rest }) =>
+        expect.objectContaining({
+          ...rest,
+          client: client === null ? null : expect.objectContaining(client),
+        }),
+      ),
+      nextCursor: null,
+    }),
+  );
   expect(listed.items).toHaveLength(expected.length);
   expect(listed.workspaces).toEqual(listed.items);
 });
