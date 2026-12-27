@@ -18,6 +18,7 @@ import {
   DateAndDurationRow,
   DurationInput,
 } from "@/components/billing/duration-input";
+import { isUnreadDuration } from "@/components/billing/manual-time-entry.logic";
 import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
 import { StoredNow } from "@/components/billing/stored-now";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
@@ -164,6 +165,7 @@ export const ManualTimeEntryForm = ({
   const [durationMinutes, setDurationMinutes] = useState(
     initial.durationMinutes,
   );
+  const [durationText, setDurationText] = useState<string | null>(null);
   const [narrative, setNarrative] = useState(initial.narrative);
   const [narrativeLanguage, setNarrativeLanguage] = useState(
     initial.narrativeLanguage,
@@ -182,7 +184,10 @@ export const ManualTimeEntryForm = ({
     },
     take: {
       dateWorked: setDateWorked,
-      durationMinutes: setDurationMinutes,
+      durationMinutes: (minutes) => {
+        setDurationMinutes(minutes);
+        setDurationText(null);
+      },
       narrative: setNarrative,
       narrativeLanguage: setNarrativeLanguage,
       billable: setBillable,
@@ -246,6 +251,7 @@ export const ManualTimeEntryForm = ({
   const dirty =
     dateWorked !== defaultValues.dateWorked ||
     durationMinutes !== defaultValues.durationMinutes ||
+    isUnreadDuration(durationMinutes, durationText) ||
     narrative !== defaultValues.narrative ||
     narrativeLanguage !== defaultValues.narrativeLanguage ||
     billable !== defaultValues.billable;
@@ -257,6 +263,7 @@ export const ManualTimeEntryForm = ({
       onDiscard={() => {
         setDateWorked(defaultValues.dateWorked);
         setDurationMinutes(defaultValues.durationMinutes);
+        setDurationText(null);
         setNarrative(defaultValues.narrative);
         setNarrativeLanguage(defaultValues.narrativeLanguage);
         setBillable(defaultValues.billable);
@@ -287,7 +294,14 @@ export const ManualTimeEntryForm = ({
               <DurationInput
                 autoFocus={autofocusDuration}
                 id={`${fieldId}-duration`}
-                onChange={setDurationMinutes}
+                onChange={(minutes, text) => {
+                  setDurationMinutes(minutes);
+                  setDurationText(text);
+                }}
+                storedMinutes={
+                  storedValues?.durationMinutes ?? defaultValues.durationMinutes
+                }
+                text={durationText}
                 value={durationMinutes}
               />
               <StoredNow change={stored.durationMinutes} />

@@ -170,8 +170,9 @@ const inHundredths = (
 
 const CLOCK = /^(?<hours>\d{1,4}) ?: ?(?<minutes>\d{2})$/u;
 
-/** Numbers with their marks, words with their full stop, anything else. */
-const TOKENS = /\d+(?:[.,٫]\d+)*|[\p{L}\p{M}]+\.?|\S/gu;
+/** Numbers with their marks, words with the full stop that ends them, anything
+ *  else. The stop of `1h.5` ends nothing: it may be a decimal mark. */
+const TOKENS = /\d+(?:[.,٫]\d+)*|[\p{L}\p{M}]+(?:\.(?!\d))?|\S/gu;
 
 /** `1 h 30 min`, `1h30`, `90 min`, `ساعتان`: hours, minutes or both. */
 const readUnits = (
@@ -180,6 +181,7 @@ const readUnits = (
 ): number | null => {
   const counted: { unit: DurationUnit; amount: Amount }[] = [];
   let pending: Amount | null = null;
+  let separated = false;
   for (const token of text.match(TOKENS) ?? []) {
     const word = words.get(wordKey(token));
     if (word !== undefined) {
@@ -196,8 +198,9 @@ const readUnits = (
     if (pending !== null) {
       return null;
     }
-    // A comma may stand between the hours and the minutes.
-    if (token === "," && counted.length === 1) {
+    // One comma may stand between the hours and the minutes.
+    if (token === "," && counted.length === 1 && !separated) {
+      separated = true;
       continue;
     }
     pending = amountOf(token);
@@ -214,7 +217,7 @@ const readUnits = (
     return null;
   }
   if (second === undefined) {
-    return inHundredths(first.amount, first.unit);
+    return separated ? null : inHundredths(first.amount, first.unit);
   }
   // Hours, then the minutes of a started hour: `1h90` or `1,5 h 30 min` is
   // more likely a slip than a sum.
@@ -254,11 +257,16 @@ const readHundredths = (
 /** Marks that only steer the writing direction, as `Intl` puts into Arabic. */
 const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
-type ReadDurationOptions = { locale: string; maxMinutes?: number };
+type ReadDurationOptions = {
+  locale: string;
+  maxMinutes?: number | undefined;
+  /** A longer duration that is stored already, and may stay as it is. */
+  storedMinutes?: number | undefined;
+};
 
 export const readDuration = (
   text: string,
-  { locale, maxMinutes = MAX_DAY_MINUTES }: ReadDurationOptions,
+  { locale, maxMinutes = MAX_DAY_MINUTES, storedMinutes }: ReadDurationOptions,
 ): DurationReading => {
   const { digits, words } = languageOf(locale);
   const plain = [...text.replaceAll(DIRECTION_MARKS, "")]
@@ -280,7 +288,7 @@ export const readDuration = (
     return refused("notWhole");
   }
   const minutes = total / HUNDREDTHS;
-  return minutes > maxMinutes
+  return minutes > maxMinutes && minutes !== storedMinutes
     ? refused("tooLong")
     : { type: "minutes", minutes };
 };
@@ -290,17 +298,25 @@ export type DurationParts = { hours: string; minutes: string };
 
 const PART = /^\d{0,4}$/u;
 
+const plainPart = (part: string, locale: string) => {
+  const { digits } = languageOf(locale);
+  return [...part]
+    .map((character) => digits.get(character) ?? character)
+    .join("");
+};
+
+/** Whether a box holds only digits, or nothing. */
+export const isDurationPart = (part: string, locale: string) =>
+  PART.test(plainPart(part, locale));
+
 /** What both boxes come to, or null while one holds more than digits. An empty
  *  box counts nothing, and minutes past the hour carry over. */
 export const partsMinutes = (
   { hours, minutes }: DurationParts,
   locale: string,
 ): number | null => {
-  const { digits } = languageOf(locale);
-  const plain = (part: string) =>
-    [...part].map((character) => digits.get(character) ?? character).join("");
-  const wholeHours = plain(hours);
-  const rest = plain(minutes);
+  const wholeHours = plainPart(hours, locale);
+  const rest = plainPart(minutes, locale);
   return PART.test(wholeHours) && PART.test(rest)
     ? valueOf(wholeHours) * MINUTES_PER_HOUR + valueOf(rest)
     : null;

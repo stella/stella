@@ -10,6 +10,7 @@ import {
 registerDomEnvironment();
 const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
+const { Dialog, DialogPopup, DialogTitle } = await import("./dialog");
 const { DurationField } = await import("./duration-field");
 
 const LABELS = {
@@ -25,15 +26,27 @@ const LABELS = {
 
 const Host = ({ opened }: { opened: number }) => {
   const [minutes, setMinutes] = useState(opened);
+  const [text, setText] = useState<string | null>(null);
+  const [shown, setShown] = useState(true);
   return (
     <>
-      <DurationField
-        aria-label="Duration"
-        labels={LABELS}
-        locale="en"
-        onChange={setMinutes}
-        value={minutes}
-      />
+      <button onClick={() => setShown(!shown)} type="button">
+        Leave or return
+      </button>
+      {shown && (
+        <DurationField
+          aria-label="Duration"
+          labels={LABELS}
+          locale="en"
+          onChange={(next, typed) => {
+            setMinutes(next);
+            setText(typed);
+          }}
+          storedMinutes={opened}
+          text={text}
+          value={minutes}
+        />
+      )}
       <output data-minutes={minutes} />
       <button onClick={() => setMinutes(120)} type="button">
         Two hours
@@ -94,9 +107,12 @@ test("a duration the form sets replaces the text", () => {
 test("a stored duration over the limit stays valid; a longer one does not", () => {
   render(<Host opened={30 * 60} />);
   expect(note()).toBe("30 hr");
-  type("30:01");
-  fireEvent.blur(field());
-  expect(note()).toBe(LABELS.tooLong);
+  for (const other of ["30:01", "29:00"]) {
+    type(other);
+    fireEvent.blur(field());
+    expect(note()).toBe(LABELS.tooLong);
+    expect(minutes()).toBe("0");
+  }
   type("30 h");
   expect(minutes()).toBe("1800");
 });
@@ -132,9 +148,6 @@ test("hours and minutes open with what is typed and write into the text", async 
   fireEvent.change(boxes.minutes, { target: { value: "90" } });
   expect(field().value).toBe("3:30");
   expect(minutes()).toBe("210");
-  fireEvent.change(boxes.minutes, { target: { value: "9x" } });
-  expect(boxes.minutes.value).toBe("90");
-
   fireEvent.keyDown(boxes.minutes, { key: "Enter" });
   await pickerGone();
   await waitFor(() => expect(document.activeElement === field()).toBe(true));
@@ -153,6 +166,62 @@ test("an unclear text opens empty boxes and stays until one is filled", async ()
   fireEvent.change(again.minutes, { target: { value: "45" } });
   expect(field().value).toBe("0:45");
   expect(minutes()).toBe("45");
+});
+
+test("a box that holds more than digits claims no time and says why", async () => {
+  render(<Host opened={0} />);
+  const boxes = await openPicker();
+  // As a keyboard types it: refusing the mark alone would leave 15 minutes.
+  for (const value of ["1", "1.", "1.5"]) {
+    fireEvent.change(boxes.minutes, { target: { value } });
+    expect(boxes.minutes.value).toBe(value);
+  }
+  expect(minutes()).toBe("0");
+  expect(boxes.minutes.getAttribute("aria-invalid")).toBe("true");
+  expect(note()).toBe(LABELS.unclear);
+
+  fireEvent.change(boxes.minutes, { target: { value: "15" } });
+  expect(boxes.minutes.getAttribute("aria-invalid")).toBe(null);
+  expect(minutes()).toBe("15");
+});
+
+test("an unfinished text is still there when the field comes back", () => {
+  render(<Host opened={0} />);
+  type("1:");
+  const toggle = () =>
+    fireEvent.click(page().getByRole("button", { name: "Leave or return" }));
+  toggle();
+  toggle();
+  expect(field().value).toBe("1:");
+  expect(minutes()).toBe("0");
+});
+
+test("Escape closes only the boxes, not the dialog, and sends no form", async () => {
+  let sent = 0;
+  render(
+    <Dialog defaultOpen>
+      <DialogPopup>
+        <DialogTitle>Log time</DialogTitle>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent += 1;
+          }}
+        >
+          <Host opened={90} />
+        </form>
+      </DialogPopup>
+    </Dialog>,
+  );
+  await page().findByRole("dialog", { name: "Log time" });
+  const boxes = await openPicker();
+  boxes.hours.focus();
+  fireEvent.keyDown(boxes.hours, { key: "Escape" });
+  await pickerGone();
+  await waitFor(() => expect(document.activeElement === field()).toBe(true));
+  expect(page().getByRole("dialog", { name: "Log time" })).toBeDefined();
+  expect(field().value).toBe("1:30");
+  expect(sent).toBe(0);
 });
 
 test("more than the limit is called so, and the boxes keep what was typed", async () => {

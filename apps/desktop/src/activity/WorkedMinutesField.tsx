@@ -5,14 +5,22 @@ import { DurationField } from "@stll/ui/duration-field";
 
 import { useMinutesLabel } from "./use-duration-label";
 
+/** The minutes a member sets and the text they typed for them. */
+export type WorkedTime = {
+  workedMinutes: number | null;
+  workedText: string | null;
+};
+
 type WorkedMinutesFieldProps = {
   /** The minutes recorded for the entry. */
   recordedMinutes: number;
   /** The minutes the member set, `null` while the entry claims what was
    * recorded. */
   workedMinutes: number | null;
+  /** What the member typed for them, `null` while nothing was. */
+  workedText: string | null;
   disabled: boolean;
-  onChange: (workedMinutes: number | null) => void;
+  onChange: (change: WorkedTime) => void;
 };
 
 /**
@@ -24,6 +32,7 @@ type WorkedMinutesFieldProps = {
 export const WorkedMinutesField = ({
   recordedMinutes,
   workedMinutes,
+  workedText,
   disabled,
   onChange,
 }: WorkedMinutesFieldProps) => {
@@ -47,14 +56,25 @@ export const WorkedMinutesField = ({
           zero: t("durationField.zero"),
         }}
         locale={locale}
-        onChange={(typed) => onChange(typed === recordedMinutes ? null : typed)}
+        onChange={(typed, text) =>
+          onChange({
+            workedMinutes: typed === recordedMinutes ? null : typed,
+            workedText: text,
+          })
+        }
         size="sm"
+        storedMinutes={recordedMinutes}
+        text={workedText}
         value={workedMinutes ?? recordedMinutes}
       />
       {workedMinutes === null || disabled ? null : (
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {t("workedRecorded", { recorded: minutes(recordedMinutes) })}
-          <Button onClick={() => onChange(null)} size="xs" variant="link">
+          <Button
+            onClick={() => onChange({ workedMinutes: null, workedText: null })}
+            size="xs"
+            variant="link"
+          >
             {t("useRecordedMinutes")}
           </Button>
         </span>

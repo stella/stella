@@ -2,7 +2,7 @@ import { Suspense, use, useState } from "react";
 
 import { IntlProvider } from "use-intl";
 
-import { UI_LOCALES } from "@stll/locales";
+import { getUiLocaleDirection, UI_LOCALES } from "@stll/locales";
 import { Heading } from "@stll/ui/heading";
 
 import {
@@ -46,6 +46,7 @@ const DurationBench = ({ bench }: { bench: ReturnType<typeof loadBench> }) =>
         <section
           className="w-lg border px-6 max-sm:w-80"
           data-playground-section={`duration-input:${locale}`}
+          dir={getUiLocaleDirection(locale)}
           lang={locale}
         >
           <DateAndDurationRow>
@@ -55,6 +56,8 @@ const DurationBench = ({ bench }: { bench: ReturnType<typeof loadBench> }) =>
             <DurationInput
               id={`duration-input-${locale}`}
               onChange={() => undefined}
+              storedMinutes={WIDEST_MINUTES}
+              text={null}
               value={WIDEST_MINUTES}
             />
           </DateAndDurationRow>

@@ -9,11 +9,12 @@ import {
   durationParts,
   durationText,
   durationWords,
+  isDurationPart,
   MAX_DAY_MINUTES,
   partsMinutes,
   readDuration,
 } from "./duration-field.logic";
-import type { DurationProblem } from "./duration-field.logic";
+import type { DurationProblem, DurationReading } from "./duration-field.logic";
 import type { InputProps } from "./input";
 import {
   InputGroup,
@@ -40,21 +41,19 @@ type DurationFieldProps = {
   disabled?: boolean | undefined;
   labels: DurationFieldLabels;
   locale: string;
-  /** The longest duration the form takes; a longer stored one stays valid. */
-  maxMinutes?: number;
-  /** Gets 0 while the text is empty or cannot be read, never an older value. */
-  onChange: (minutes: number) => void;
+  /** The longest duration the form takes. */
+  maxMinutes?: number | undefined;
+  /** Gets 0 while the text is empty or cannot be read, never an older value.
+   *  The form keeps the text too, so it outlives the field. */
+  onChange: (minutes: number, text: string) => void;
   size?: InputProps["size"] | undefined;
+  /** The duration of an entry that exists; it stays valid over the limit. */
+  storedMinutes?: number | undefined;
+  /** What was typed for `value`; null while nothing was. */
+  text: string | null;
   /** Whole minutes; 0 while there is no duration. */
   value: number;
 };
-
-const draftOf = (minutes: number, locale: string) => ({
-  minutes,
-  /** The duration the text started from. */
-  opened: minutes,
-  text: durationText(minutes, locale),
-});
 
 /**
  * A duration in one field, typed as people write it, with what was understood
@@ -73,31 +72,28 @@ export const DurationField = ({
   maxMinutes = MAX_DAY_MINUTES,
   onChange,
   size,
+  storedMinutes,
+  text: typed,
   value,
 }: DurationFieldProps) => {
   const noteId = useId();
   const fieldRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState(false);
-  const [typed, setTyped] = useState(() => draftOf(value, locale));
   const [typing, setTyping] = useState(false);
-  // Once the form sets another duration, the text follows it.
-  const draft = typed.minutes === value ? typed : draftOf(value, locale);
 
   const read = (text: string) =>
-    readDuration(text, {
-      locale,
-      maxMinutes: Math.max(maxMinutes, draft.opened),
-    });
-  const reading = read(draft.text);
-  const write = (text: string) => {
+    readDuration(text, { locale, maxMinutes, storedMinutes });
+  const minutesOf = (text: string) => {
     const next = read(text);
-    const minutes = next.type === "minutes" ? next.minutes : 0;
-    setTyped({ ...draft, minutes, text });
-    if (minutes !== draft.minutes) {
-      onChange(minutes);
-    }
+    return next.type === "minutes" ? next.minutes : 0;
   };
+  // Once the form sets another duration, the text follows it.
+  const isTyped = typed !== null && minutesOf(typed) === value;
+  const text = isTyped ? typed : durationText(value, locale);
+  const reading: DurationReading =
+    isTyped || value <= 0 ? read(text) : { type: "minutes", minutes: value };
+  const write = (next: string) => onChange(minutesOf(next), next);
   const failed = reading.type === "problem" && !typing;
   const note = () => {
     if (reading.type === "minutes") {
@@ -134,7 +130,7 @@ export const DurationField = ({
           ref={inputRef}
           {...(size !== undefined && { size })}
           spellCheck={false}
-          value={draft.text}
+          value={text}
         />
         <InputGroupAddon align="inline-end">
           <Popover onOpenChange={setPicking} open={picking}>
@@ -165,7 +161,7 @@ export const DurationField = ({
                 labels={labels}
                 locale={locale}
                 onDone={() => setPicking(false)}
-                onPick={(minutes) => write(durationText(minutes, locale))}
+                onPick={write}
                 opened={reading.type === "minutes" ? reading.minutes : 0}
               />
             </PopoverPanel>
@@ -190,7 +186,7 @@ type DurationPickerProps = {
   labels: Pick<DurationFieldLabels, "hours" | "minutes">;
   locale: string;
   onDone: () => void;
-  onPick: (minutes: number) => void;
+  onPick: (text: string) => void;
   /** What the text says as the boxes open; 0 when it says nothing clear. */
   opened: number;
 };
@@ -209,6 +205,7 @@ const DurationPicker = ({
       {(["hours", "minutes"] as const).map((part) => (
         <InputGroup key={part}>
           <InputGroupInput
+            aria-invalid={!isDurationPart(parts[part], locale) || undefined}
             aria-label={labels[part]}
             autoComplete="off"
             className="tabular-nums"
@@ -218,10 +215,14 @@ const DurationPicker = ({
             onChange={(event) => {
               const next = { ...parts, [part]: event.currentTarget.value };
               const minutes = partsMinutes(next, locale);
-              if (minutes !== null) {
-                setParts(next);
-                onPick(minutes);
-              }
+              setParts(next);
+              // Boxes that say no duration leave none behind, and the text
+              // shows why.
+              onPick(
+                minutes === null
+                  ? `${next.hours}:${next.minutes}`
+                  : durationText(minutes, locale),
+              );
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {

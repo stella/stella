@@ -6,7 +6,7 @@
  * form's dialog on a desktop and as the narrowest phone.
  */
 
-import { UI_LOCALES } from "@stll/locales";
+import { getUiLocaleDirection, UI_LOCALES } from "@stll/locales";
 
 import {
   expect,
@@ -54,6 +54,8 @@ for (const viewport of VIEWPORTS) {
           return {
             field: input.closest("section")?.lang ?? "",
             text: input.value,
+            refused: input.getAttribute("aria-invalid") === "true",
+            startsRight: style.direction === "rtl",
             reading:
               document.querySelector(
                 `[id="${input.getAttribute("aria-describedby")}"]`,
@@ -69,9 +71,19 @@ for (const viewport of VIEWPORTS) {
 
       expect(fields).toHaveLength(UI_LOCALES.length);
       expect(
-        fields.filter(({ reading, text }) => text === "" || reading === ""),
+        fields.filter(
+          ({ reading, refused, text }) =>
+            text === "" || reading === "" || refused,
+        ),
       ).toEqual([]);
       expect(fields.filter(({ spare }) => spare < 0)).toEqual([]);
+      expect(
+        fields
+          .filter(({ startsRight }) => startsRight)
+          .map(({ field }) => field),
+      ).toEqual(
+        UI_LOCALES.filter((locale) => getUiLocaleDirection(locale) === "rtl"),
+      );
     });
   });
 }

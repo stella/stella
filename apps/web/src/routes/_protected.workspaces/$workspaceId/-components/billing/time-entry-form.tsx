@@ -140,6 +140,7 @@ export const TimeEntryForm = ({
 }: TimeEntryFormProps) => {
   const t = useTranslations();
   const id = useId();
+  const [durationText, setDurationText] = useState<string | null>(null);
   const {
     form,
     canReadBilling,
@@ -174,6 +175,7 @@ export const TimeEntryForm = ({
       dirty={dirty}
       onDiscard={() => {
         form.reset();
+        setDurationText(null);
         resetPricing();
       }}
       errors={formErrors}
@@ -231,7 +233,12 @@ export const TimeEntryForm = ({
             <Field className="flex-1" name={field.name}>
               <FieldLabel>{t("billing.duration")}</FieldLabel>
               <DurationInput
-                onChange={field.handleChange}
+                onChange={(minutes, text) => {
+                  field.handleChange(minutes);
+                  setDurationText(text);
+                }}
+                storedMinutes={defaultValues?.durationMinutes}
+                text={durationText}
                 value={field.state.value}
               />
               <FieldError />

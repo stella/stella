@@ -9,8 +9,12 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 type DurationInputProps = {
   id?: string;
   value: number;
+  /** What was typed for the value; null while nothing was. */
+  text: string | null;
+  /** The duration of an entry that exists; it stays valid over the limit. */
+  storedMinutes?: number | undefined;
   /** Gets 0 while the text is empty or cannot be read. */
-  onChange: (minutes: number) => void;
+  onChange: (minutes: number, text: string) => void;
   autoFocus?: boolean;
 };
 
