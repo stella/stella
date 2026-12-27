@@ -1272,6 +1272,46 @@ jobs:
           )
         run: echo "API test planners use the installed planner dependencies."
 
+      # The import graph follows these ignored files. Without them it cannot
+      # tell what a test reads, and every test that reaches one is selected.
+      - name: Generate API runtime sources for the planners
+        id: api-runtime-sources
+        if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
+        run: |
+          if timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
+            timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::API runtime generation failed; test selections widen."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Before the API selection: it sizes its shards from these durations.
+      - name: Restore API test durations
+        id: api-test-duration-cache
+        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/api-test-durations.json
+          key: api-test-durations-${{ github.run_id }}
+          restore-keys: api-test-durations-
+
+      - name: Resolve API test durations
+        id: api-test-durations
+        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          MATCHED_KEY: ${{ steps.api-test-duration-cache.outputs.cache-matched-key }}
+        run: |
+          key="$MATCHED_KEY"
+          [[ -n "$key" ]] || key="api-test-durations-$GITHUB_RUN_ID"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          if [[ -f "$RUNNER_TEMP/api-test-durations.json" ]]; then
+            echo "hash=$(sha256sum "$RUNNER_TEMP/api-test-durations.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          else
+            echo "hash=missing" >> "$GITHUB_OUTPUT"
+          fi
+          echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"
+
       - name: Select root check inputs
         id: root-checks
         if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
@@ -1309,6 +1349,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           COMPARISON_BASE: ${{ steps.changed-files.outputs.comparison_base }}
           API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
+          RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
           : "${RUNNER_TEMP:?RUNNER_TEMP must name the runner temporary directory}"
           if ! timeout --kill-after=10s 120s bun scripts/ci-api-test-plan.ts; then
@@ -1331,11 +1372,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
+          RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
-          # The graph reads ignored runtime aggregates even after --ignore-scripts.
           if ! (
-            timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
-            timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime &&
+            [[ "$RUNTIME_SOURCES_READY" == true ]] &&
             timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts
           ); then
             {
@@ -1372,31 +1412,6 @@ jobs:
         id: pilot-plan
         if: steps.completed-depth.outputs.run_required != 'false' && steps.pilot.outputs.coverage_profile == 'pilot-fast-v1'
         run: bun scripts/ci-pr-pilot-plan.ts .github/workflows/ci.yml >> "$GITHUB_OUTPUT"
-
-      - name: Restore API test durations
-        id: api-test-duration-cache
-        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/api-test-durations.json
-          key: api-test-durations-${{ github.run_id }}
-          restore-keys: api-test-durations-
-
-      - name: Resolve API test durations
-        id: api-test-durations
-        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-        env:
-          MATCHED_KEY: ${{ steps.api-test-duration-cache.outputs.cache-matched-key }}
-        run: |
-          key="$MATCHED_KEY"
-          [[ -n "$key" ]] || key="api-test-durations-$GITHUB_RUN_ID"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-          if [[ -f "$RUNNER_TEMP/api-test-durations.json" ]]; then
-            echo "hash=$(sha256sum "$RUNNER_TEMP/api-test-durations.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          else
-            echo "hash=missing" >> "$GITHUB_OUTPUT"
-          fi
-          echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"
 
       - name: Upload planned API test durations
         if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
@@ -5287,9 +5302,8 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Passing runs take 7 to 9 min (the three bundles about 5 to 7); 20 min
-    # allows about 2.5x contention headroom for a slow hosted runner. The
-    # Android project adds up to 10 min.
+    # Passing runs take 7 to 9 min (the three bundles about 5 to 7). The
+    # Android project and its keyboard's tests add up to 10 min each.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -5317,6 +5331,11 @@ jobs:
         if: needs.ci-plan.outputs.android_configure_required == 'true'
         timeout-minutes: 10
         run: bash apps/mobile/scripts/configure-android.sh
+
+      - name: Test the Android keyboard
+        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        timeout-minutes: 10
+        run: bash apps/mobile/scripts/test-android-keyboard.sh
 
       - *merge_group_cancel
 

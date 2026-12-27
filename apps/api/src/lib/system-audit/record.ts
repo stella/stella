@@ -14,7 +14,10 @@ import type { SystemAuditCounts, SystemRunActor } from "./actors";
 
 export type SystemAuditEvent<A extends SystemRunActor> = {
   /** The scheduler run or standalone maintenance operation that made the change. */
-  subject: SafeId<"schedulerJobRun"> | SafeId<"systemScriptRun">;
+  subject:
+    | SafeId<"schedulerJobRun">
+    | SafeId<"systemScriptRun">
+    | SafeId<"caseLawRereadRun">;
   counts: SystemAuditCounts<A>;
   /** The records this run changed, for an actor that names them. */
   changedIds?: readonly SafeId<SafeIdType>[] | undefined;

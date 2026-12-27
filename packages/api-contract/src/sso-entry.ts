@@ -24,6 +24,13 @@ export const SSO_SETTINGS_REFUSAL_CODE = {
   invalidConfig: "invalid_config",
   /** Removing the last provider while the organization requires SSO. */
   lastProviderWhileRequired: "last_provider_while_required",
+  /**
+   * Removing a provider some member can sign in only through, while the
+   * organization requires SSO.
+   */
+  providerInUseWhileRequired: "sso_provider_in_use_while_required",
+  providerLimitReached: "sso_provider_limit_reached",
+  domainLimitReached: "sso_domain_limit_reached",
   /** Requiring SSO before any identity provider is connected. */
   providerRequired: "sso_provider_required",
   /** Requiring SSO while some member has never signed in through it. */

@@ -20,6 +20,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import {
@@ -127,6 +128,7 @@ export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
 );
 
 const RouteFailure = (props: DefaultErrorComponentProps) => {
+  useDeclineInspectorPane();
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -522,6 +524,7 @@ export const PageNotFound = () => (
 
 const NotFoundMessage = () => {
   const t = useTranslations();
+  useDeclineInspectorPane();
 
   return (
     <MessagePage

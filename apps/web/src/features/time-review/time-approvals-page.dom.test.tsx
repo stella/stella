@@ -713,14 +713,14 @@ describe("approving time by person", () => {
           );
         });
         const returnEntry = await screen.findByRole("menuitem", {
-          name: messages.billing.revertToDraft,
+          name: messages.billing.approval.return,
         });
         await act(async () => {
           fireEvent.click(returnEntry);
         });
         const send = () =>
           within(row).getByRole("button", {
-            name: messages.billing.revertToDraft,
+            name: messages.billing.approval.return,
           });
         expect(send().getAttribute("aria-disabled")).toBe("true");
         await act(async () => {

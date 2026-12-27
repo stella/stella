@@ -244,17 +244,20 @@ const updateDraftRow = async (
   {
     invoiceId,
     workspaceId,
+    documentType,
     set,
   }: {
     invoiceId: SafeId<"invoice">;
     workspaceId: SafeId<"workspace">;
+    /** Always written: an edit of the deductions alone names no other column. */
+    documentType: InvoiceDocumentType;
     set: Partial<typeof invoices.$inferInsert>;
   },
 ) =>
   // audit: skip - the calling update records the changed fields
   await tx
     .update(invoices)
-    .set(set)
+    .set({ ...set, documentType })
     .where(
       and(
         eq(invoices.id, invoiceId),
@@ -420,8 +423,8 @@ const updateInvoice = createSafeHandler(
     const set = {
       ...changedFields,
       ...changedBuyerFields,
-      updatedAt: new Date(),
     };
+    const now = new Date();
 
     const result = yield* Result.await(
       resultTx(
@@ -533,15 +536,19 @@ const updateInvoice = createSafeHandler(
             (documentType === "credit_note") !==
             (existing.documentType === "credit_note");
           if (signChanged) {
-            await negateLineAmounts(tx, params.invoiceId, set.updatedAt);
+            await negateLineAmounts(tx, params.invoiceId, now);
           }
 
           const scope = { invoiceId: params.invoiceId, workspaceId };
-          const updated = await updateDraftRow(tx, { ...scope, set });
+          const updated = await updateDraftRow(tx, {
+            ...scope,
+            documentType,
+            set,
+          });
           const written = await applyAdvanceDeductionChange(
             tx,
             deductionChange.value,
-            { ...scope, now: set.updatedAt, recordAuditEvent },
+            { ...scope, now, recordAuditEvent },
           );
           if (written.isErr()) {
             return Result.err(written.error);
@@ -550,7 +557,6 @@ const updateInvoice = createSafeHandler(
             const totals = await recalculateInvoiceTotals(
               tx,
               scope,
-              set.updatedAt,
               recordAuditEvent,
             );
             if (totals.isErr()) {

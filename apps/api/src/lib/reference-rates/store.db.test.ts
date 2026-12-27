@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -31,6 +38,11 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
 }, 60_000);
+
+beforeEach(async () => {
+  await db.delete(referenceRateChanges).where(sql`true`);
+  await db.delete(referenceRateSeries).where(sql`true`);
+});
 
 afterAll(async () => {
   await client.close();
@@ -132,6 +144,15 @@ describe("stored official rate history", () => {
 
   test("a failed or altered answer keeps the stored history and its coverage", async () => {
     const ingestion = createIngestionRoleScopedDb(db);
+    const text = await readPublishedFixture("cz-cnb-repo");
+    expect(
+      await refreshReferenceRateSeries({
+        db: ingestion,
+        seriesId: "cz-cnb-repo",
+        transport: serving({ [cnbUrl]: text }),
+        now: () => fetchedAt,
+      }),
+    ).toMatchObject({ status: "refreshed" });
     const before = await readAsRequest(
       async (tx) => await readReferenceRateHistory(tx, "cz-cnb-repo"),
     );
@@ -143,10 +164,7 @@ describe("stored official rate history", () => {
         now: () => new Date("2026-12-09T08:00:00.000Z"),
       }),
     ).toMatchObject({ status: "failed", code: "fetch-failed" });
-    const altered = (await readPublishedFixture("cz-cnb-repo")).replace(
-      "20240628|4,75",
-      "20240628|4,50",
-    );
+    const altered = text.replace("20240628|4,75", "20240628|4,50");
     expect(
       await refreshReferenceRateSeries({
         db: ingestion,
@@ -169,6 +187,58 @@ describe("stored official rate history", () => {
       lastFailureCode: "history-diverged",
       lastCheckedAt: new Date("2026-12-10T08:00:00.000Z"),
     });
+  });
+
+  test("a base rate the publisher has not listed for the new half-year is not calculated with", async () => {
+    const page = await readPublishedFixture("de-bundesbank-base");
+    const newest = page
+      .split("<tr>")
+      .find((part) => part.includes("01.01.2027"));
+    const { sourceUrl } = REFERENCE_RATE_SERIES["de-bundesbank-base"];
+    const refresh = async (text: string) =>
+      await refreshReferenceRateSeries({
+        db: createIngestionRoleScopedDb(db),
+        seriesId: "de-bundesbank-base",
+        transport: serving({ [sourceUrl]: text }),
+        now: () => new Date("2027-01-02T08:00:00.000Z"),
+      });
+    const calculate = async () => {
+      const history = await readAsRequest(
+        async (tx) => await readReferenceRateHistory(tx, "de-bundesbank-base"),
+      );
+      return calculateLateInterest(
+        {
+          jurisdiction: "DE",
+          relationship: "commercial",
+          currency: "EUR",
+          principal: "10000",
+          dueDate: "2026-12-30",
+          endDate: "2027-01-02",
+          payments: [],
+        },
+        { "de-bundesbank-base": history },
+      );
+    };
+
+    expect(await refresh(page.replace(`<tr>${newest ?? ""}`, ""))).toEqual({
+      status: "refreshed",
+      inserted: 49,
+    });
+    const early = await calculate();
+    expect(Result.isError(early) ? early.error : null).toMatchObject({
+      code: "rate_unavailable",
+      referenceDate: "2027-01-01",
+      coveredThrough: "2026-12-31",
+    });
+
+    expect(await refresh(page)).toEqual({ status: "refreshed", inserted: 1 });
+    // One day at 1.52 + 9 and two at 2.02 + 9: 2.8822 + 6.0384 = 8.9205.
+    const later = await calculate();
+    expect(
+      Result.isOk(later)
+        ? later.value.options[0].totals.interestAccrued
+        : panic(later.error.code),
+    ).toBe("8.92");
   });
 
   test("the request role cannot write the official history", async () => {

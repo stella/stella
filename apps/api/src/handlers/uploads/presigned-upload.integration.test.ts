@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   describe,
@@ -24,11 +25,13 @@ import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import {
+  bufferObjectCleanupIntents,
   documentProcessingRuns,
   documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
+  legalHolds,
   pendingUploads,
   searchDocuments,
 } from "@/api/db/schema";
@@ -37,7 +40,9 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { processDocumentProcessingRun } from "@/api/lib/document-processing-queue";
+import { installHermeticOrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
@@ -63,6 +68,7 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { holdFreeFileDeletionDb } from "@/api/tests/hold-free-file-deletion-db";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -839,6 +845,96 @@ describe("presigned upload mutation flow", () => {
         .from(pendingUploads)
         .where(eq(pendingUploads.id, uploadId)),
     ).toEqual([{ status: "pending" }]);
+  });
+});
+
+/** Holds the document of the upload's matter while `run` runs. */
+const whileDocumentHeld = async (run: () => Promise<void>) => {
+  const id = createSafeId<"legalHold">();
+  await testDb.insert(legalHolds).values({
+    id,
+    organizationId: ids.orgA,
+    scopeType: "entity",
+    entityId: ids.entityA1,
+    placedBy: ids.userA1,
+    reason: "Preserve matter evidence",
+  });
+  // Deletions fence on the database that has the hold, not on the hold-free
+  // one a hermetic process starts with.
+  installHermeticOrganizationFileDeletionDb(asTestRaw(testDb));
+  try {
+    await run();
+  } finally {
+    installHermeticOrganizationFileDeletionDb(holdFreeFileDeletionDb);
+    await testDb.delete(legalHolds).where(eq(legalHolds.id, id));
+  }
+};
+
+const abortAsOwner = async (uploadId: SafeId<"pendingUpload">) =>
+  await abortUpload.handler(
+    asTestRaw<AbortCtx>(
+      createContext({
+        params: { workspaceId: ids.wsA1, uploadId },
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
+    ),
+  );
+
+const isStored = (key: string) =>
+  fake.objects.has(`${envBase.S3_BUCKET}/${key}`);
+
+/** The cleanup the key still owes, run as the scheduler does once it is due. */
+const runOwedCleanup = async (key: string) => {
+  const owed = await testDb
+    .select({ id: bufferObjectCleanupIntents.id })
+    .from(bufferObjectCleanupIntents)
+    .where(eq(bufferObjectCleanupIntents.objectKey, key));
+  await reconcileBufferObjectCleanupIntents({
+    safeDb: executeRowsSafeDb(async (run: (tx: unknown) => Promise<unknown>) =>
+      Result.ok(await testDb.transaction(async (tx) => await run(tx))),
+    ),
+    limit: 100,
+  });
+  return owed.length;
+};
+
+describe("an ended upload in a held matter", () => {
+  test("an aborted upload keeps its file until the hold ends", async () => {
+    const { stagedKey, uploadId } = await stageDocxVersion("held-abort.docx");
+    await whileDocumentHeld(async () => {
+      expect(await abortAsOwner(uploadId)).toEqual({ ok: true });
+      expect(await uploadStatus(uploadId)).toBe("rejected");
+      expect(isStored(stagedKey)).toBe(true);
+    });
+    expect(await runOwedCleanup(stagedKey)).toBe(1);
+    expect(isStored(stagedKey)).toBe(false);
+  });
+
+  test("a rejected file stays until the hold ends, and nobody can take it up", async () => {
+    const bytes = await makeAttachedTemplateDocx();
+    const presigned = await presignDocxVersion("held-rejected.docx", bytes);
+    const uploadId = getUploadId(presigned);
+    const stagedKey = new URL(
+      readPresignedUpload(presigned).url,
+    ).pathname.slice(`/${envBase.S3_BUCKET}/`.length);
+    await stageBytes(presigned, bytes);
+    const versions = await versionCount(ids.entityA1);
+    await whileDocumentHeld(async () => {
+      const refused = await finalizeAsOwner(uploadId);
+      expect(refused).toMatchObject({
+        code: 422,
+        response: { code: API_FILE_SECURITY_REJECTED_ERROR_CODE },
+      });
+      expect(isStored(stagedKey)).toBe(true);
+      const reads = fake.requests.length;
+      expect(await finalizeAsOwner(uploadId)).toEqual(refused);
+      expect(fake.requests).toHaveLength(reads);
+      expect(await versionCount(ids.entityA1)).toBe(versions);
+    });
+    expect(await runOwedCleanup(stagedKey)).toBe(1);
+    expect(isStored(stagedKey)).toBe(false);
   });
 });
 

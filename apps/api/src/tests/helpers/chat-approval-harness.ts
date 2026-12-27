@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { BROWSE_WEB_TOOL_NAME } from "@stll/api-contract/browser-control";
 import type { BrowserExtensionCapability } from "@stll/api-contract/browser-control";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
@@ -910,6 +911,7 @@ export const createApprovalHarness = ({
     resume,
     runId,
     runTarget,
+    sendMode = CHAT_SEND_MODE.rawOverride,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -925,6 +927,8 @@ export const createApprovalHarness = ({
     regenerates?: boolean | undefined;
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
+    /** Raw by default. */
+    sendMode?: ChatSendMode | undefined;
     runId: string;
     /** Where the turn runs; where its thread runs when not named. */
     runTarget?: ChatSendRequest["runTarget"];
@@ -952,7 +956,7 @@ export const createApprovalHarness = ({
       contextMatterIds,
       message,
       runId,
-      sendMode: CHAT_SEND_MODE.rawOverride,
+      sendMode,
       threadId,
       ...continuation,
     };

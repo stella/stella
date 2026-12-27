@@ -247,7 +247,10 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
 
-      expect(outcomes(created)).toEqual(["invalid_config", "saved"]);
+      expect(outcomes(created)).toEqual([
+        "saved",
+        "sso_provider_limit_reached",
+      ]);
       expect(
         await rootDb.$count(
           ssoProvider,
@@ -281,7 +284,7 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
 
-      expect(outcomes(created)).toEqual(["invalid_config", "saved"]);
+      expect(outcomes(created)).toEqual(["saved", "sso_domain_limit_reached"]);
       expect(
         await rootDb.$count(
           organizationSsoDomain,

@@ -1,0 +1,23 @@
+{
+  "route": "/knowledge/tools/skills/new",
+  "reason": "The browser build serves Knowledge without an account, so its pages no longer run the signed-in guard, whose two-factor read also answered the member's role and professional-use acceptance. The page reads both itself, once each and no deeper than before: the acceptance to know the member, the role to know whether they may add a skill.",
+  "budget": {
+    "depth": 0,
+    "requests": [
+      "GET /api/auth/organization/get-active-member-role",
+      "GET /v1/me/professional-use"
+    ],
+    "requestCounts": {
+      "GET /api/auth/organization/get-active-member-role": 1,
+      "GET /v1/me/professional-use": 1
+    },
+    "dbQueries": {
+      "GET /api/auth/organization/get-active-member-role": 7,
+      "GET /v1/me/professional-use": 2
+    },
+    "responseSizes": {
+      "GET /api/auth/organization/get-active-member-role": 1024,
+      "GET /v1/me/professional-use": 1024
+    }
+  }
+}
