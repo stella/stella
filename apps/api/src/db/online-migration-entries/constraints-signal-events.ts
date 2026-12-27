@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-signal-events",
-  introducedBy: "20261227134014_signal_reopened",
+  introducedBy: "20261227173616_signal_reopened",
   lifecycle: "pending",
   type: "constraints",
   values: [
