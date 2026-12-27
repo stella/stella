@@ -204,7 +204,7 @@ test("a decision links its summary and falls back to the case number", async () 
   const title = "Rozhodnutí o nákladech";
   for (const headnote of [
     { type: "present", text: title, truncated: false },
-    { type: "absent" },
+    { type: "absent", reason: "not_published" },
   ] as const) {
     await act(async () => {
       client.setQueryData(latestDecisionsOptions(COUNTRY).queryKey, {
