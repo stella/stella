@@ -713,6 +713,7 @@
       "targetMatter": "Sihttoimik",
       "taskLinksCount": "{count, plural, one {# seos ülesandega} other {# seost ülesannetega}}",
       "taskLinksDescription": "Seoseid ülesannetega ei saa teise toimikusse kaasa viia. Teisaldamisel eemaldatakse {count, plural, one {# seos} other {# seost}}.",
+      "taskLinksDescriptionSeveral": "Seoseid ülesannetega ei saa teise toimikusse kaasa viia. Teisaldamisel eemaldatakse nende üksuste seosed ülesannetega:",
       "taskLinksNotConfirmed": "Selle üksuse teisaldamisel eemaldatakse {count, plural, one {# seos ülesandega} other {# seost ülesannetega}}. Teisaldage see uuesti ja kinnitage.",
       "taskLinksTitle": "Kas teisaldada ilma ülesannete seosteta?",
       "title": "Kopeeri toimikusse",

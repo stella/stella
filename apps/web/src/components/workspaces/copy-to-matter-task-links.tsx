@@ -32,6 +32,8 @@ export const TaskLinksConfirmation = ({
 }: TaskLinksConfirmationProps) => {
   const t = useTranslations();
   const showMore = useShowMoreLabel();
+  // Two items may share a link, so several items get no total.
+  const [only, ...others] = items;
   return (
     <AlertDialog
       onOpenChange={(open) => {
@@ -47,12 +49,11 @@ export const TaskLinksConfirmation = ({
             {t("workspaces.copyToMatter.taskLinksTitle")}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("workspaces.copyToMatter.taskLinksDescription", {
-              count: items.reduce(
-                (total, { confirmedTaskLinks }) => total + confirmedTaskLinks,
-                0,
-              ),
-            })}
+            {only === undefined || others.length > 0
+              ? t("workspaces.copyToMatter.taskLinksDescriptionSeveral")
+              : t("workspaces.copyToMatter.taskLinksDescription", {
+                  count: only.confirmedTaskLinks,
+                })}
             {!named && (
               <TransferFailures
                 failures={items.map(

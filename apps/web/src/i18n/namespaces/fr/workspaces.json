@@ -713,6 +713,7 @@
       "targetMatter": "Dossier cible",
       "taskLinksCount": "{count, plural, one {# lien avec une tâche} many {# liens avec des tâches} other {# liens avec des tâches}}",
       "taskLinksDescription": "Les liens avec des tâches ne peuvent pas suivre dans un autre dossier. Ce déplacement supprimera {count, plural, one {# lien} many {# liens} other {# liens}}.",
+      "taskLinksDescriptionSeveral": "Les liens avec des tâches ne peuvent pas suivre dans un autre dossier. Ce déplacement supprimera les liens avec des tâches de ces éléments :",
       "taskLinksNotConfirmed": "Le déplacement de cet élément supprimera {count, plural, one {# lien avec une tâche} many {# liens avec des tâches} other {# liens avec des tâches}}. Déplacez-le à nouveau et confirmez.",
       "taskLinksTitle": "Déplacer sans les liens avec les tâches ?",
       "title": "Copier vers un dossier",

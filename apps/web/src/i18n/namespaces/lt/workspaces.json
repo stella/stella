@@ -713,6 +713,7 @@
       "targetMatter": "Paskirties byla",
       "taskLinksCount": "{count, plural, one {# sąsaja su užduotimis} few {# sąsajos su užduotimis} many {# sąsajos su užduotimis} other {# sąsajų su užduotimis}}",
       "taskLinksDescription": "Sąsajų su užduotimis negalima perkelti į kitą bylą. Perkeliant {count, plural, one {bus pašalinta # sąsaja} few {bus pašalintos # sąsajos} many {bus pašalinta # sąsajos} other {bus pašalinta # sąsajų}}.",
+      "taskLinksDescriptionSeveral": "Sąsajų su užduotimis negalima perkelti į kitą bylą. Perkeliant bus pašalintos šių elementų sąsajos su užduotimis:",
       "taskLinksNotConfirmed": "Perkeliant šį elementą {count, plural, one {bus pašalinta # sąsaja su užduotimis} few {bus pašalintos # sąsajos su užduotimis} many {bus pašalinta # sąsajos su užduotimis} other {bus pašalinta # sąsajų su užduotimis}}. Perkelkite jį dar kartą ir patvirtinkite.",
       "taskLinksTitle": "Perkelti be sąsajų su užduotimis?",
       "title": "Kopijuoti į bylą",

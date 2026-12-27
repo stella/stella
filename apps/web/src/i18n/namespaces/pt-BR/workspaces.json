@@ -713,6 +713,7 @@
       "targetMatter": "Caso de destino",
       "taskLinksCount": "{count, plural, one {# vínculo com tarefa} many {# vínculos com tarefas} other {# vínculos com tarefas}}",
       "taskLinksDescription": "Os vínculos com tarefas não podem ir para outro caso. Esta movimentação removerá {count, plural, one {# vínculo} many {# vínculos} other {# vínculos}}.",
+      "taskLinksDescriptionSeveral": "Os vínculos com tarefas não podem ir para outro caso. Esta movimentação removerá os vínculos com tarefas destes itens:",
       "taskLinksNotConfirmed": "Mover este item removerá {count, plural, one {# vínculo com tarefa} many {# vínculos com tarefas} other {# vínculos com tarefas}}. Mova-o novamente e confirme.",
       "taskLinksTitle": "Mover sem os vínculos com tarefas?",
       "title": "Copiar para caso",

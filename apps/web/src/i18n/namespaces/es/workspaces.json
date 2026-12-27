@@ -713,6 +713,7 @@
       "targetMatter": "Asunto de destino",
       "taskLinksCount": "{count, plural, one {# vínculo con una tarea} many {# vínculos con tareas} other {# vínculos con tareas}}",
       "taskLinksDescription": "Los vínculos con tareas no se pueden trasladar a otro asunto. Al mover se {count, plural, one {eliminará # vínculo} many {eliminarán # vínculos} other {eliminarán # vínculos}}.",
+      "taskLinksDescriptionSeveral": "Los vínculos con tareas no se pueden trasladar a otro asunto. Al mover se eliminarán los vínculos con tareas de estos elementos:",
       "taskLinksNotConfirmed": "Al mover este elemento se {count, plural, one {eliminará # vínculo con una tarea} many {eliminarán # vínculos con tareas} other {eliminarán # vínculos con tareas}}. Muévelo de nuevo y confírmalo.",
       "taskLinksTitle": "¿Mover sin los vínculos con tareas?",
       "title": "Copiar a asunto",

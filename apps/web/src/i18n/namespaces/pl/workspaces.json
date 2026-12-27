@@ -713,6 +713,7 @@
       "targetMatter": "Sprawa docelowa",
       "taskLinksCount": "{count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}",
       "taskLinksDescription": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie {count, plural, one {# powiązanie} few {# powiązania} many {# powiązań} other {# powiązania}}.",
+      "taskLinksDescriptionSeveral": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie powiązania z zadaniami tych elementów:",
       "taskLinksNotConfirmed": "Przeniesienie tego elementu usunie {count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}. Przenieś go ponownie i potwierdź.",
       "taskLinksTitle": "Przenieść bez powiązań z zadaniami?",
       "title": "Kopiuj do sprawy",

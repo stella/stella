@@ -751,7 +751,7 @@ test("a move asks before it drops task links, and leaves the item when the answe
   }
 });
 
-test("several items ask once with the total, and only the linked ones are sent again", async () => {
+test("several items ask once with the number of each, and only the linked ones are sent again", async () => {
   const { view, queryClient, click, submit } = await renderTransfer([
     "first-item",
     "second-item",
@@ -768,7 +768,9 @@ test("several items ask once with the total, and only the linked ones are sent a
     click(labels.moveButton);
     const asked = await waitFor(() => view.getByRole("alertdialog"));
     expect(transfers).toHaveLength(3);
-    expect(asked.textContent).toContain("3 task links");
+    // Two items may share a link, so no total is claimed.
+    expect(asked.textContent).toContain(labels.taskLinksDescriptionSeveral);
+    expect(asked.textContent).not.toContain("3 task links");
     expect(asked.textContent).toContain("first-item: 1 task link");
     expect(asked.textContent).toContain("third-item: 2 task links");
     expect(asked.textContent).not.toContain("second-item");

@@ -713,6 +713,7 @@
       "targetMatter": "Célügyirat",
       "taskLinksCount": "{count, plural, one {# feladatkapcsolat} other {# feladatkapcsolat}}",
       "taskLinksDescription": "A feladatokhoz fűződő kapcsolatok nem vihetők át másik ügyiratba. Az áthelyezés {count, plural, one {# feladatkapcsolatot} other {# feladatkapcsolatot}} töröl.",
+      "taskLinksDescriptionSeveral": "A feladatokhoz fűződő kapcsolatok nem vihetők át másik ügyiratba. Az áthelyezés törli a következő elemek feladatkapcsolatait:",
       "taskLinksNotConfirmed": "Az elem áthelyezése {count, plural, one {# feladatkapcsolatot} other {# feladatkapcsolatot}} töröl. Helyezze át újra, és erősítse meg.",
       "taskLinksTitle": "Áthelyezi a feladatkapcsolatok nélkül?",
       "title": "Másolás ügyiratba",

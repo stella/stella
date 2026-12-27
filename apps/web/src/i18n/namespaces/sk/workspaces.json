@@ -713,6 +713,7 @@
       "targetMatter": "Cieľový spis",
       "taskLinksCount": "{count, plural, one {# prepojenie s úlohou} few {# prepojenia s úlohami} many {# prepojenia s úlohami} other {# prepojení s úlohami}}",
       "taskLinksDescription": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa {count, plural, one {zruší # prepojenie} few {zrušia # prepojenia} many {zruší # prepojenia} other {zruší # prepojení}}.",
+      "taskLinksDescriptionSeveral": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa zrušia prepojenia s úlohami pri týchto položkách:",
       "taskLinksNotConfirmed": "Presunom tejto položky sa {count, plural, one {zruší # prepojenie s úlohou} few {zrušia # prepojenia s úlohami} many {zruší # prepojenia s úlohami} other {zruší # prepojení s úlohami}}. Presuňte ju znova a potvrďte to.",
       "taskLinksTitle": "Presunúť bez prepojení s úlohami?",
       "title": "Kopírovať do spisu",

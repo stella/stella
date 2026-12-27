@@ -713,6 +713,7 @@
       "targetMatter": "Mērķa lieta",
       "taskLinksCount": "{count, plural, zero {# saišu ar uzdevumiem} one {# saite ar uzdevumiem} other {# saites ar uzdevumiem}}",
       "taskLinksDescription": "Saites ar uzdevumiem nevar pārvietot uz citu lietu. Pārvietojot {count, plural, zero {tiks noņemtas # saišu} one {tiks noņemta # saite} other {tiks noņemtas # saites}}.",
+      "taskLinksDescriptionSeveral": "Saites ar uzdevumiem nevar pārvietot uz citu lietu. Pārvietojot tiks noņemtas šo vienumu saites ar uzdevumiem:",
       "taskLinksNotConfirmed": "Pārvietojot šo vienumu, {count, plural, zero {tiks noņemtas # saišu ar uzdevumiem} one {tiks noņemta # saite ar uzdevumiem} other {tiks noņemtas # saites ar uzdevumiem}}. Pārvietojiet to vēlreiz un apstipriniet.",
       "taskLinksTitle": "Vai pārvietot bez saitēm ar uzdevumiem?",
       "title": "Kopēt uz lietu",

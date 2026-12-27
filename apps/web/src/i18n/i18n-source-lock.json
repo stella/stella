@@ -8701,6 +8701,7 @@
   "workspaces.copyToMatter.targetMatter": "Target Matter",
   "workspaces.copyToMatter.taskLinksCount": "{count, plural, one {# task link} other {# task links}}",
   "workspaces.copyToMatter.taskLinksDescription": "Links to tasks cannot move to another matter. This move removes {count, plural, one {# task link} other {# task links}}.",
+  "workspaces.copyToMatter.taskLinksDescriptionSeveral": "Links to tasks cannot move to another matter. This move removes the task links of these items:",
   "workspaces.copyToMatter.taskLinksNotConfirmed": "Moving this item removes {count, plural, one {# task link} other {# task links}}. Move it again and confirm.",
   "workspaces.copyToMatter.taskLinksTitle": "Move without task links?",
   "workspaces.copyToMatter.title": "Copy to Matter",

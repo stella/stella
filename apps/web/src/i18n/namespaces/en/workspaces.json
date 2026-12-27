@@ -713,6 +713,7 @@
       "targetMatter": "Target Matter",
       "taskLinksCount": "{count, plural, one {# task link} other {# task links}}",
       "taskLinksDescription": "Links to tasks cannot move to another matter. This move removes {count, plural, one {# task link} other {# task links}}.",
+      "taskLinksDescriptionSeveral": "Links to tasks cannot move to another matter. This move removes the task links of these items:",
       "taskLinksNotConfirmed": "Moving this item removes {count, plural, one {# task link} other {# task links}}. Move it again and confirm.",
       "taskLinksTitle": "Move without task links?",
       "title": "Copy to Matter",

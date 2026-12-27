@@ -713,6 +713,7 @@
       "targetMatter": "Pratica di destinazione",
       "taskLinksCount": "{count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}",
       "taskLinksDescription": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento {count, plural, one {rimuoverà # collegamento} many {rimuoverà # collegamenti} other {rimuoverà # collegamenti}}.",
+      "taskLinksDescriptionSeveral": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento rimuoverà i collegamenti alle attività di questi elementi:",
       "taskLinksNotConfirmed": "Lo spostamento di questo elemento rimuoverà {count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}. Spostalo di nuovo e conferma.",
       "taskLinksTitle": "Spostare senza i collegamenti alle attività?",
       "title": "Copia in una pratica",
