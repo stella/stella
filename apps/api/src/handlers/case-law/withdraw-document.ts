@@ -522,7 +522,6 @@ const emptyWithdrawnRow = async ({
       astS3Key: null,
     });
     for (const page of chunk(objects, REMOVAL_PAGE)) {
-      // db-await-in-loop: one bounded insert per page, under the address locks.
       await recordCorpusAddressHoldsTx(tx, page);
     }
     for (const pointers of current) {
@@ -578,7 +577,6 @@ const emptyWithdrawnRow = async ({
     // desired-state write, so its instant follows every copy reserved before
     // the withdrawal reached the state (`recordCorpusWithdrawalAuditEvent`).
     for (const page of chunk(withdrawnIds, REMOVAL_PAGE)) {
-      // db-await-in-loop: audit the group in bounded inserts.
       await recordCorpusWithdrawalAuditEvent(tx, { decisionId: page, reason });
     }
     await runDecisionWriteExtension(tx, decisionId);

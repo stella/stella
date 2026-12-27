@@ -361,9 +361,10 @@ const retainedMetadata = (
 ) => {
   const proceeding = czIsirProceedingFromMetadata(metadata);
   const sheet = metadata["sheetNumber"];
-  const [first, ...rest] = (
-    decisionIdentifiersFromPersistedMetadata(metadata) ?? []
-  ).map(({ type, value }) => ({ type, value }));
+  const identifiers = decisionIdentifiersFromPersistedMetadata(metadata)?.map(
+    ({ type, value }) => ({ type, value }),
+  );
+  const first = identifiers?.at(0);
   const retained = storeDecisionIdentifiersInMetadata(
     {
       ...(typeof sheet === "string" &&
@@ -374,7 +375,7 @@ const retainedMetadata = (
           [CZ_ISIR_METADATA_KEY]: proceeding,
         }),
     },
-    first ? [first, ...rest] : undefined,
+    first && identifiers ? [first, ...identifiers.slice(1)] : undefined,
   );
   if (event === "withdrawal") {
     const absorption = readDecisionAbsorption(
@@ -460,9 +461,9 @@ export const removeCaseLawDerivedRowsTx = async (
       event === "withdrawal" ? withdrawalFilters[withdrawal] : sql`true`;
     for (;;) {
       // The physical address is consumed in the same statement under the owner lock.
-      // db-await-in-loop: each page removes its own continuation.
       // audit: skip — covered by the removal audit.
       const rows = executedRows(
+        // db-await-in-loop: each page removes its own continuation.
         await tx.execute(sql`
         DELETE FROM ${store.table} WHERE ctid IN (
           SELECT ctid FROM ${store.table}
