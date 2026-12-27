@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
     "fields": {
       "calculating": "Calculando…",
-      "errored": "Error",
+      "errored": "No se pudo responder",
       "formatNotSupported": "Formato no compatible",
       "recordChoose": "{count, plural, one {Confirmar # coincidencia} many {Elegir entre # coincidencias} other {Elegir entre # coincidencias}}",
       "recordCount": "{count, plural, one {# registro} many {# registros} other {# registros}}",

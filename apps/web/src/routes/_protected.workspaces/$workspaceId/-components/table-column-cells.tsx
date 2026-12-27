@@ -288,7 +288,7 @@ const PropertyCellContent = ({
             entity={entity}
             justification={justification}
             onOpen={openSource}
-            triggerClassName="min-w-0 flex-1"
+            triggerClassName="peer/source min-w-0 flex-1"
           >
             {cell}
           </AICellSourceCard>

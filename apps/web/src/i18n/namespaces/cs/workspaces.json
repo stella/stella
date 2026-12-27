@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
     "fields": {
       "calculating": "Načítá se…",
-      "errored": "Chyba",
+      "errored": "Nepodařilo se odpovědět",
       "formatNotSupported": "Formát není podporován",
       "recordChoose": "{count, plural, one {Potvrďte # shodu} few {Vyberte z # shod} many {Vyberte z # shody} other {Vyberte z # shod}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamů}}",

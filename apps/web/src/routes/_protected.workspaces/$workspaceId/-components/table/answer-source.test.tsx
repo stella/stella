@@ -75,3 +75,11 @@ test("with pages shown, a figure without one keeps the same room", () => {
   );
   expect(render({ pagesShown: true, cited: false })).toBe("");
 });
+
+test("a closed cell names its page for the keyboard and touch only, and never beside its card", () => {
+  const closed = render({ engaged: true });
+  expect(closed).toContain("group-not-focus-within/cell-content:hidden");
+  expect(closed).toContain("peer-data-popup-open/source:");
+  expect(render({ open: true })).not.toContain("group-not-focus-within");
+  expect(render({ pagesShown: true })).not.toContain("group-not-focus-within");
+});

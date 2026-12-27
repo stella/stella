@@ -15,6 +15,7 @@ import {
 } from "@/components/workspaces/internal-ids.logic";
 import {
   DEFAULT_TABLE_COLUMN_MIN_SIZE,
+  FILE_COLUMN_SIZE,
   PROPERTY_COLUMN_SIZE,
   SELECT_COLUMN_SIZE,
   utilityColumn,
@@ -145,7 +146,10 @@ export const workspaceTableSchema = ({
       id: property.id,
       label: propertyDisplayName(property, labels.documents),
       render: { type: "property", property, verdictProperty },
-      size: PROPERTY_COLUMN_SIZE,
+      size:
+        property.content.type === "file"
+          ? FILE_COLUMN_SIZE
+          : PROPERTY_COLUMN_SIZE,
       capabilities: { sort: true, hide: true, resize: true, pin: true },
       emphasis: "content",
     });

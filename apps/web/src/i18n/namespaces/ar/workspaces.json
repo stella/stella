@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
     "fields": {
       "calculating": "جارٍ الحساب…",
-      "errored": "حدث خطأ",
+      "errored": "تعذّرت الإجابة",
       "formatNotSupported": "التنسيق غير مدعوم",
       "recordChoose": "{count, plural, zero {لا توجد تطابقات} one {أكّد التطابق} two {اختر من تطابقَين} few {اختر من # تطابقات} many {اختر من # تطابقًا} other {اختر من # تطابق}}",
       "recordCount": "{count, plural, zero {لا توجد سجلات} one {سجل واحد} two {سجلان} few {# سجلات} many {# سجلًا} other {# سجل}}",

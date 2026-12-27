@@ -32,6 +32,7 @@ export const AnswerSource = ({
   }
   return pagesShown || engaged || isOpen ? (
     <AnswerSourceButton
+      isOpen={isOpen}
       numeric={numeric}
       onOpen={source.onOpen}
       placement={pagesShown && !isOpen ? "column" : "over"}
@@ -41,6 +42,7 @@ export const AnswerSource = ({
 };
 
 type AnswerSourceButtonProps = {
+  isOpen: boolean;
   numeric: boolean;
   onOpen: () => void;
   /**
@@ -57,6 +59,7 @@ type AnswerSourceButtonProps = {
  * quoted passage.
  */
 const AnswerSourceButton = ({
+  isOpen,
   numeric,
   onOpen,
   placement,
@@ -78,6 +81,11 @@ const AnswerSourceButton = ({
         // A figure keeps its end clear, text its start.
         over && "absolute inset-y-0 z-10 flex items-center",
         over && (numeric ? "start-2" : "end-2"),
+        // The explanation's card names the page too. A pointer gets it there;
+        // the cell names it for the keyboard and touch, while no card is open.
+        over &&
+          !isOpen &&
+          "group-not-focus-within/cell-content:hidden peer-data-popup-open/source:not-focus-visible:pointer-events-none peer-data-popup-open/source:not-focus-visible:opacity-0",
       )}
       data-cited-page={placement}
       data-row-expansion-ignore
@@ -86,17 +94,17 @@ const AnswerSourceButton = ({
     >
       <span
         className={cn(
-          "text-muted-foreground hover:text-foreground text-2xs block tabular-nums",
+          "text-muted-foreground hover:text-foreground text-2xs block whitespace-nowrap tabular-nums",
           over
             ? "bg-background hover:border-foreground/30 rounded-md border px-1.5 py-0.5"
             : "w-full text-end hover:underline",
         )}
       >
-        {source.kind === "page" ? (
-          <>p.&nbsp;{source.pageNumber}</>
-        ) : (
-          t("common.source")
-        )}
+        {source.kind === "page"
+          ? t("workspaces.pdf.selection.pageLocator", {
+              page: String(source.pageNumber),
+            })
+          : t("common.source")}
       </span>
     </Button>
   );

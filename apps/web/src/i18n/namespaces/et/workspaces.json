@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",
     "fields": {
       "calculating": "Arvutamine…",
-      "errored": "Viga",
+      "errored": "Vastamine ebaõnnestus",
       "formatNotSupported": "Formaat ei ole toetatud",
       "recordChoose": "{count, plural, one {Kinnitage # vaste} other {Valige # vaste hulgast}}",
       "recordCount": "{count, plural, one {# kirje} other {# kirjet}}",

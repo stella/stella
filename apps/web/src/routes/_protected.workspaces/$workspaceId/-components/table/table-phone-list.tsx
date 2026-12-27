@@ -23,6 +23,10 @@ import type { WorkspaceProperty } from "@/lib/types";
 import { usePortraitRevealed } from "@/lib/workspaces/portrait-reveal-store";
 import type { PortraitRevealRef } from "@/lib/workspaces/portrait-reveal-store";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
+import {
+  PHONE_LIST_ROW_CLASS,
+  PhoneListTable,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-phone-list.pending";
 
 /** What a row says under its name: the view's first columns with a value. */
 const MAX_FACTS = 4;
@@ -93,14 +97,7 @@ export const TablePhoneList = ({
           )}
         </ScrollArea>
       )}
-      <div
-        className={cn(
-          "contents",
-          !revealed && "max-md:portrait:pointer-coarse:hidden",
-        )}
-      >
-        {children}
-      </div>
+      <PhoneListTable revealed={revealed}>{children}</PhoneListTable>
     </>
   );
 };
@@ -157,7 +154,7 @@ const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
         onClick={open}
         variant="plain"
       >
-        <span className="active:bg-muted flex items-start gap-3 px-4 py-3 text-start whitespace-normal">
+        <span className={cn("active:bg-muted", PHONE_LIST_ROW_CLASS)}>
           <EntityKindIcon
             className="mt-0.5 size-4 shrink-0"
             fileName={file?.fileName}

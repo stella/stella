@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
     "fields": {
       "calculating": "Skaičiuojama…",
-      "errored": "Klaida",
+      "errored": "Nepavyko atsakyti",
       "formatNotSupported": "Formatas nepalaikomas",
       "recordChoose": "{count, plural, one {Patvirtinkite # atitikmenį} few {Pasirinkite iš # atitikmenų} many {Pasirinkite iš # atitikmens} other {Pasirinkite iš # atitikmenų}}",
       "recordCount": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",

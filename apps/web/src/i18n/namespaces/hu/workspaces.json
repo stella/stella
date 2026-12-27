@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
       "calculating": "Számítás…",
-      "errored": "Hiba",
+      "errored": "Nem sikerült válaszolni",
       "formatNotSupported": "Formátum nem támogatott",
       "recordChoose": "{count, plural, one {# találat megerősítése} other {Válasszon # találat közül}}",
       "recordCount": "{count, plural, one {# rekord} other {# rekord}}",

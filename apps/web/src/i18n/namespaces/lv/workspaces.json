@@ -757,7 +757,7 @@
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",
     "fields": {
       "calculating": "Aprēķina…",
-      "errored": "Kļūda",
+      "errored": "Neizdevās atbildēt",
       "formatNotSupported": "Formāts netiek atbalstīts",
       "recordChoose": "{count, plural, zero {Izvēlieties no # atbilstībām} one {Apstipriniet # atbilstību} other {Izvēlieties no # atbilstībām}}",
       "recordCount": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
