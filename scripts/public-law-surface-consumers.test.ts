@@ -61,6 +61,8 @@ const CONSUMERS = {
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
+  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
+    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.
@@ -118,8 +120,6 @@ const CONSUMERS = {
   "apps/api/src/lib/observability/data-invariants/catalog.ts": "search",
   // The calendar census compares the counts of the countries the pages serve.
   "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts":
-    "pages",
-  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
     "pages",
   // A skill is built for a country whose law stella can search.
   "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts":

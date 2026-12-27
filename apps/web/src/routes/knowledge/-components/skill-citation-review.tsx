@@ -26,7 +26,7 @@ import { skillCitationReviewOptions } from "@/lib/knowledge/skill-build-queries"
 import { toSafeId } from "@/lib/safe-id";
 import {
   createStatuteLinkTarget,
-  isPublicStatuteCountry,
+  isPublicStatutePageCountry,
 } from "@/lib/statutes/statute-route";
 
 import { SkillCitationText } from "./skill-citation-text";
@@ -42,7 +42,7 @@ type Item = Review["items"][number];
 
 const CitationTitle = ({ item }: { item: Item }) => {
   const { citation, source } = item;
-  if (!source || !isPublicStatuteCountry(source.country.toLowerCase())) {
+  if (!source || !isPublicStatutePageCountry(source.country.toLowerCase())) {
     return <bdi>{citation}</bdi>;
   }
   const target = createStatuteLinkTarget({ ...source, slug: null });
