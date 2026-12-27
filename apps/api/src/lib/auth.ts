@@ -487,7 +487,7 @@ import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
 import {
   recordOAuthGrantingSession,
-  settleAnsweredOAuthGrant,
+  writeAnsweredOAuthGrant,
 } from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
@@ -2193,14 +2193,14 @@ export const createAuth = (
               answer.declinedScopes.length > 0 &&
               args.data["referenceId"] === answer.referenceId
             ) {
-              return await withAggregateTransaction(rootDb, async (tx) => {
-                const created = await drizzleAdapter(
-                  tx,
-                  AUTH_DATABASE_ADAPTER_OPTIONS,
-                )(options).create<T, R>(args);
-                await settleAnsweredOAuthGrant(tx, { ...answer, held: null });
-                return created;
-              });
+              return await writeAnsweredOAuthGrant(
+                { ...answer, held: null },
+                async (tx) =>
+                  await drizzleAdapter(
+                    tx,
+                    AUTH_DATABASE_ADAPTER_OPTIONS,
+                  )(options).create<T, R>(args),
+              );
             }
           }
           const grant = providerGrantTokenAuthority(args.model, args.data);
@@ -2291,7 +2291,7 @@ export const createAuth = (
             args.update,
           );
           if (answer?.keptScopes.some(isMcpResourceScope)) {
-            return await withAggregateTransaction(rootDb, async (tx) => {
+            return await writeAnsweredOAuthGrant(answer, async (tx) => {
               const unavailable = () =>
                 Result.err(
                   new APIError("BAD_REQUEST", {
@@ -2325,7 +2325,6 @@ export const createAuth = (
               if (updated === null) {
                 return valueOrThrow<never>(unavailable());
               }
-              await settleAnsweredOAuthGrant(tx, answer);
               return updated;
             });
           }

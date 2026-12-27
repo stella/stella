@@ -335,7 +335,7 @@ type SettleAnsweredOAuthGrantOptions = {
  * the new one. Any other answer ends nothing, so the row goes on naming what
  * the app still has beside what it asked for this time.
  */
-export const settleAnsweredOAuthGrant = async (
+const settleAnsweredOAuthGrant = async (
   tx: Transaction,
   {
     clientId,
@@ -404,6 +404,17 @@ export const settleAnsweredOAuthGrant = async (
     userId,
   });
 };
+
+/** Own the consent row, any token changes and their audit as one grant write. */
+export const writeAnsweredOAuthGrant = async <T>(
+  answer: SettleAnsweredOAuthGrantOptions,
+  writeConsent: (tx: Transaction) => Promise<T>,
+): Promise<T> =>
+  await withAggregateTransaction(rootDb, async (tx) => {
+    const stored = await writeConsent(tx);
+    await settleAnsweredOAuthGrant(tx, answer);
+    return stored;
+  });
 
 export type DisconnectedOAuthConnection = {
   id: string;
