@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     "./csv": "./src/csv.ts",
+    "./import-rows": "./src/import-rows.ts",
     "./limits": "./src/limits.ts",
     "./table": "./src/table.ts",
     "./xlsx": "./src/xlsx.ts",

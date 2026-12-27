@@ -1,17 +1,19 @@
 import { useRef, useState } from "react";
 
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
   CONTACT_IMPORT_ISSUE_CODE,
+  CONTACT_IMPORT_WARNING_CODE,
   CONTACT_TYPES,
   type ContactImportField,
   type ContactImportIssueCode,
   type ContactImportTaxIdScheme,
   type ContactType,
 } from "@stll/api-contract";
+import { alignImportRows } from "@stll/spreadsheet/import-rows";
 import { stableStringify } from "@stll/stable-stringify";
 import { Button } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
@@ -60,6 +62,7 @@ import {
   writeCandidateField,
 } from "@/routes/_protected.contacts/-import-candidate";
 import type {
+  CommitData,
   ImportCandidate,
   ImportCommitPayload,
   ImportEditableField,
@@ -215,6 +218,184 @@ export const toImportReviewSeedRows = (
     warnings,
   }));
 
+class ImportResultMismatch extends TaggedError("ImportResultMismatch")<{
+  message: string;
+}> {}
+
+const warningSource = {
+  [CONTACT_IMPORT_WARNING_CODE.IGNORED_POPULATED_COLUMN]: "file",
+  [CONTACT_IMPORT_WARNING_CODE.POSSIBLE_IN_FILE_DUPLICATE]: "batch",
+} as const satisfies Record<ImportWarning["code"], "file" | "batch">;
+
+// A source cell can fail before it reaches the candidate. Keep that finding
+// until its own field is replaced, even if a different contact changes.
+const sourceField = (
+  { code, field }: ImportIssue,
+  candidate: ImportCandidate,
+) => {
+  switch (code) {
+    case CONTACT_IMPORT_ISSUE_CODE.ROW_LENGTH_MISMATCH:
+      return "row";
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_TYPE:
+      return "type";
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_TAGS:
+      return "tags";
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_DATE_OF_BIRTH:
+      return candidate.dateOfBirth ? null : "dateOfBirth";
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_NATIONALITY_CODES:
+      return candidate.nationalityCodes ? null : "nationalityCodes";
+    case CONTACT_IMPORT_ISSUE_CODE.TOO_LONG:
+      if (field === "tags" || field === "type") {
+        return field;
+      }
+      if (field === "date_of_birth") {
+        return "dateOfBirth";
+      }
+      if (field === "nationality_codes") {
+        return "nationalityCodes";
+      }
+      return null;
+    case CONTACT_IMPORT_ISSUE_CODE.ADDRESS_LINE_REQUIRED:
+    case CONTACT_IMPORT_ISSUE_CODE.DISPLAY_NAME_REQUIRED:
+    case CONTACT_IMPORT_ISSUE_CODE.IN_FILE_DUPLICATE:
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_EMAIL:
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_PHONE:
+    case CONTACT_IMPORT_ISSUE_CODE.INVALID_TAX_ID:
+    case CONTACT_IMPORT_ISSUE_CODE.TAX_ID_REQUIRED:
+    case CONTACT_IMPORT_ISSUE_CODE.TOO_MANY_CUSTOM_FIELDS:
+    case CONTACT_IMPORT_ISSUE_CODE.TOO_MANY_TAGS:
+      return null;
+    default: {
+      code satisfies never;
+      return panic("Unhandled contact import issue");
+    }
+  }
+};
+
+const needsSource = ({ candidate, issues }: ImportReviewSeedRow) =>
+  issues.some((issue) => sourceField(issue, candidate) !== null);
+
+export const editedContactIssues = (
+  previous: ImportReviewSeedRow,
+  candidate: ImportCandidate,
+) =>
+  previous.issues.filter((issue) => {
+    const field = sourceField(issue, previous.candidate);
+    if (field === "row") {
+      return true;
+    }
+    if (field === null) {
+      return false;
+    }
+    const before = previous.candidate[field];
+    const after = candidate[field];
+    return (
+      before === after || stableStringify(before) === stableStringify(after)
+    );
+  });
+
+export const reviewValidation = (
+  inputs: ImportReviewSeedRow[],
+  results: ValidatedImportRows,
+): Result<ValidatedImportRows, ImportResultMismatch> => {
+  const held = inputs
+    .filter(needsSource)
+    .map(({ candidate, rowNumber, issues }) => ({
+      rowNumber,
+      contact: candidate,
+      issues: issues.filter(
+        ({ code }) => code !== CONTACT_IMPORT_ISSUE_CODE.IN_FILE_DUPLICATE,
+      ),
+      warnings: [],
+    }));
+  const ordered = alignImportRows({
+    inputs,
+    results: [...results, ...held],
+    inputKey: (row) => row.rowNumber,
+    resultKey: (row) => row.rowNumber,
+  });
+  if (!ordered) {
+    return Result.err(
+      new ImportResultMismatch({
+        message: "Contact validation does not match the reviewed rows",
+      }),
+    );
+  }
+  return Result.ok(
+    ordered.map((row, index) => {
+      const source = inputs.at(index) ?? panic("Missing reviewed contact");
+      return {
+        ...row,
+        warnings: [
+          ...source.warnings.filter(
+            ({ code }) => warningSource[code] === "file",
+          ),
+          ...row.warnings.filter(({ code }) => warningSource[code] === "batch"),
+        ],
+      };
+    }),
+  );
+};
+
+export const acceptContactReceipt = ({
+  inputs,
+  results,
+  request,
+}: {
+  inputs: ImportReviewSeedRow[];
+  results: CommitData["results"];
+  request: Parameters<typeof clearContactImportRequest>[0];
+}): Result<ImportReviewResult[], ImportResultMismatch> => {
+  // Commit indices enumerate only the submitted rows, unlike source numbers.
+  const ordered = alignImportRows({
+    inputs,
+    results,
+    inputKey: (_, index) => index,
+    resultKey: (result) => result.index,
+  });
+  if (!ordered) {
+    return Result.err(
+      new ImportResultMismatch({
+        message: "Contact import receipt does not match the submission",
+      }),
+    );
+  }
+  const ids = new Set<string>();
+  const receipt: ImportReviewResult[] = [];
+  for (const [index, result] of ordered.entries()) {
+    const row = inputs.at(index) ?? panic("Missing submitted contact");
+    const {
+      rowNumber,
+      candidate: { displayName },
+    } = row;
+    if (result.status === "skipped") {
+      receipt.push({
+        rowNumber,
+        displayName,
+        status: "skipped",
+        reason: result.reason,
+      });
+      continue;
+    }
+    if (ids.has(result.contactId)) {
+      return Result.err(
+        new ImportResultMismatch({
+          message: "Contact import receipt repeats a contact",
+        }),
+      );
+    }
+    ids.add(result.contactId);
+    receipt.push({
+      rowNumber,
+      displayName,
+      status: result.status,
+      contactId: result.contactId,
+    });
+  }
+  clearContactImportRequest(request);
+  return Result.ok(receipt);
+};
+
 export type ImportReview = {
   rows: ImportReviewRow[];
   isDirty: boolean;
@@ -262,30 +443,29 @@ export const useImportReview = ({
   // Edits outpace the network: only the newest validation may write issues
   // back, otherwise a slow answer would repaint issues for rows that moved.
   const validationGeneration = useRef(0);
+  const committing = useRef(false);
 
   const requestValidation = async (
-    candidates: ImportCandidate[],
-    rowNumbers: number[],
+    pending: ImportReviewSeedRow[],
     scheme: ContactImportTaxIdScheme,
   ) =>
     await Result.tryPromise(async () => {
+      const editable = pending.filter((row) => !needsSource(row));
+      if (editable.length === 0) {
+        return reviewValidation(pending, []);
+      }
       const response = await api.contacts.import.validate.post({
         taxIdScheme: scheme,
-        rows: candidates.map(toWireCandidate),
-        rowNumbers,
+        rows: editable.map(({ candidate }) => toWireCandidate(candidate)),
+        rowNumbers: editable.map(({ rowNumber }) => rowNumber),
       });
-      return unwrapApiResponse(response);
-    });
+      return reviewValidation(pending, unwrapApiResponse(response).rows);
+    }).then(Result.flatten);
 
   const revalidate = async () => {
     const generation = validationGeneration.current;
     const pending = rows;
-    setValidation({ status: "pending" });
-    const result = await requestValidation(
-      pending.map(({ candidate }) => candidate),
-      pending.map(({ rowNumber }) => rowNumber),
-      taxIdScheme,
-    );
+    const result = await requestValidation(pending, taxIdScheme);
     if (generation !== validationGeneration.current) {
       return;
     }
@@ -307,10 +487,10 @@ export const useImportReview = ({
       return;
     }
     setValidation({ status: "settled" });
-    setRows((previous) =>
-      previous.map((row, index) => {
-        const validated = result.value.rows.at(index);
-        return validated ? { ...row, issues: validated.issues } : row;
+    setRows(
+      result.value.map(({ issues, warnings }, index) => {
+        const row = pending.at(index) ?? panic("Missing validated contact");
+        return { ...row, issues, warnings };
       }),
     );
   };
@@ -322,6 +502,7 @@ export const useImportReview = ({
   const seed = ({ rows: seedRows, taxIdScheme: scheme }: SeedArgs) => {
     validationGeneration.current += 1;
     scheduleValidation.cancel();
+    setIsSeeding(false);
     setTaxIdScheme(scheme);
     setInitialCandidates(
       stableStringify(
@@ -342,12 +523,22 @@ export const useImportReview = ({
     candidates,
     taxIdScheme: scheme,
   }: SeedValidatedArgs) => {
+    validationGeneration.current += 1;
+    const generation = validationGeneration.current;
+    scheduleValidation.cancel();
     setIsSeeding(true);
     const result = await requestValidation(
-      candidates,
-      candidates.map((_, index) => index + 1),
+      candidates.map((candidate, index) => ({
+        candidate,
+        rowNumber: index + 1,
+        issues: [],
+        warnings: [],
+      })),
       scheme,
     );
+    if (generation !== validationGeneration.current) {
+      return false;
+    }
     setIsSeeding(false);
     if (Result.isError(result)) {
       getAnalytics().captureError(result.error, {
@@ -362,32 +553,59 @@ export const useImportReview = ({
     }
     seed({
       taxIdScheme: scheme,
-      rows: toImportReviewSeedRows(result.value.rows),
+      rows: toImportReviewSeedRows(result.value),
     });
     return true;
   };
 
-  const updateRow = (id: SafeId<"contact">, candidate: ImportCandidate) => {
+  // Every edit or deletion can change duplicate checks across the batch.
+  const revise = (
+    change: (previous: ImportReviewRow[]) => ImportReviewRow[],
+  ) => {
+    if (committing.current || isSeeding) {
+      return;
+    }
     validationGeneration.current += 1;
-    // An unchecked edit is not committable, so the verdict goes stale the
-    // moment the reviewer types, not when the debounced request starts.
     setValidation({ status: "pending" });
-    setRows((previous) =>
-      previous.map((row) => (row.id === id ? { ...row, candidate } : row)),
-    );
+    setRows(change);
     scheduleValidation();
   };
 
+  const updateRow = (id: SafeId<"contact">, candidate: ImportCandidate) => {
+    revise((previous) =>
+      previous.map((row) => {
+        if (row.id !== id) {
+          return row;
+        }
+        return {
+          ...row,
+          issues: editedContactIssues(row, candidate),
+          candidate,
+        };
+      }),
+    );
+  };
+
   const removeRow = (id: SafeId<"contact">) => {
-    validationGeneration.current += 1;
-    scheduleValidation.cancel();
-    setValidation({ status: "settled" });
-    setRows((previous) => previous.filter((row) => row.id !== id));
+    if (
+      rows.length === 1 &&
+      rows.at(0)?.id === id &&
+      !committing.current &&
+      !isSeeding
+    ) {
+      validationGeneration.current += 1;
+      scheduleValidation.cancel();
+      setRows([]);
+      setValidation({ status: "settled" });
+      return;
+    }
+    revise((previous) => previous.filter((row) => row.id !== id));
   };
 
   const reset = () => {
     validationGeneration.current += 1;
     scheduleValidation.cancel();
+    setIsSeeding(false);
     setRows([]);
     setInitialCandidates("[]");
     setResults(null);
@@ -397,60 +615,66 @@ export const useImportReview = ({
   const validRows = rows.filter(({ issues }) => issues.length === 0);
   const errorCount = rows.length - validRows.length;
   const canImport =
-    validRows.length > 0 && validation.status === "settled" && !isImporting;
+    validRows.length > 0 &&
+    validation.status === "settled" &&
+    !isImporting &&
+    !isSeeding;
 
   const commit = async () => {
-    if (!canImport) {
+    if (!canImport || committing.current) {
       return;
     }
-    setIsImporting(true);
+    const generation = validationGeneration.current;
     const payload = {
       taxIdScheme,
       rows: validRows.map(({ candidate }) => toWireCandidate(candidate)),
     } satisfies ImportCommitPayload;
 
-    const outcome = await Result.tryPromise(async () => {
-      const request = await resolveContactImportRequest({ payload, scope });
-      const response = await api.contacts.import.put({
-        importRequestId: request.id,
-        ...payload,
-      });
-      return { data: unwrapApiResponse(response), request };
-    });
-    setIsImporting(false);
+    committing.current = true;
+    try {
+      setIsImporting(true);
+      const outcome = await Result.tryPromise(async () => {
+        const request = await resolveContactImportRequest({ payload, scope });
+        if (generation !== validationGeneration.current) {
+          return Result.ok(null);
+        }
+        const response = await api.contacts.import.put({
+          importRequestId: request.id,
+          ...payload,
+        });
+        const data = unwrapApiResponse(response);
+        if (generation !== validationGeneration.current) {
+          return Result.ok(null);
+        }
+        return acceptContactReceipt({
+          inputs: validRows,
+          results: data.results,
+          request,
+        });
+      }).then(Result.flatten);
+      if (generation !== validationGeneration.current) {
+        return;
+      }
 
-    if (Result.isError(outcome)) {
-      getAnalytics().captureError(outcome.error, {
-        fingerprintKey: "useImportReview.commit:failure",
-        scope: { type: "handler", handlerId: "useImportReview.commit:failure" },
-      });
-      notifyUserError(outcome.error, t("contacts.importStudio.importFailed"));
-      return;
+      if (Result.isError(outcome)) {
+        getAnalytics().captureError(outcome.error, {
+          fingerprintKey: "useImportReview.commit:failure",
+          scope: {
+            type: "handler",
+            handlerId: "useImportReview.commit:failure",
+          },
+        });
+        notifyUserError(outcome.error, t("contacts.importStudio.importFailed"));
+        return;
+      }
+
+      setResults(outcome.value);
+      setRows([]);
+      await onImported?.();
+    } finally {
+      committing.current = false;
+      setIsImporting(false);
     }
-
-    clearContactImportRequest({ storageKey: outcome.value.request.storageKey });
-    setResults(
-      outcome.value.data.results.map((result) => {
-        const row = validRows.at(result.index);
-        const rowNumber = row?.rowNumber ?? result.index;
-        const displayName = row?.candidate.displayName ?? "";
-        return result.status === "skipped"
-          ? {
-              rowNumber,
-              displayName,
-              status: "skipped",
-              reason: result.reason,
-            }
-          : {
-              rowNumber,
-              displayName,
-              status: result.status,
-              contactId: result.contactId,
-            };
-      }),
-    );
-    setRows([]);
-    await onImported?.();
   };
 
   return {
