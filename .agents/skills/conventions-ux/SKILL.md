@@ -325,8 +325,14 @@ in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
 
-- A skill or saved prompt is `SkillIcon` (the graduation cap) everywhere it
-  appears: menus, composer chip, sent message, landing. [review]
+- Skills as a kind (the Skills tab, a menu entry that opens them) are
+  `SkillIcon`, the graduation cap. One particular skill is drawn with
+  `SkillMark` from its stored `icon` name everywhere it appears: list,
+  skill page, menus, composer chip, sent message. The names are the closed
+  set `SKILL_ICONS` in `@stll/api-contract/skill-icon`; the cap stands for
+  a skill nobody has picked one for. No uploads, emoji or colours, and
+  the set holds no icon that means a matter, a document or an AI action.
+  [review]
 - `AiActionIcon` (the magic wand) is for AI actions: rewrite, refine,
   redraft, search query refinement, prompt editing, AI rename. Do not
   use generic sparkles for this function, and never for a skill. [review]

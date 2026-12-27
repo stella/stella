@@ -49,6 +49,7 @@ const GLASS_PLACEMENT = {
   invoices: 4,
   mail: 10,
   matters: 1,
+  skills: 10,
   templates: 2,
   time: 9,
   workflows: 5,
@@ -799,6 +800,29 @@ export const WorkflowsPreview = () => {
           </li>
         </ol>
       </div>
+    </Stage>
+  );
+};
+
+/** A lease goes in, and the skill finds what the firm would have found. */
+export const SkillsPreview = () => {
+  const t = useTranslations("knowledge.agentSkills.overview");
+  return (
+    <Stage answer={0} name="skills">
+      <SetupSurface className="absolute end-4 top-14 w-fit max-w-[80%] sm:end-16">
+        <span className="flex flex-col gap-2.5 px-5 py-3.5 text-sm">
+          <File kind="word" name="Commercial lease.docx" />
+          {t("sceneAsk")}
+        </span>
+      </SetupSurface>
+      <SetupSurface className="absolute start-4 top-48 w-[calc(100%-2rem)] max-w-sm sm:start-16">
+        <div className="flex flex-col gap-2 px-5 py-4">
+          <span className="text-base font-medium">{t("sceneFound")}</span>
+          <span className="text-muted-foreground text-sm">
+            {t("sceneClause")}
+          </span>
+        </div>
+      </SetupSurface>
     </Stage>
   );
 };

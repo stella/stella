@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { AbstractIntlMessages } from "use-intl";
 
+import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { listSkillMetadata, readSkillDisplayName } from "@stll/skills";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
@@ -19,9 +20,12 @@ const {
   BUILT_IN_SKILL_COPY,
   localizeStarterSkill,
   STARTER_SKILL_COPY,
+  useSkillIconOf,
   useSkillLabel,
   useSkillsPages,
 } = await import("@/lib/knowledge/built-in-skills");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { skillsOptions } = await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const englishMessages = (await import("@/i18n/langs/en.json")).default;
@@ -38,6 +42,17 @@ afterAll(async () => {
 
 const ORGANIZATION_ID = "org-1";
 const USER_ID = "user-1";
+
+const member = {
+  activeOrganizationId: ORGANIZATION_ID,
+  email: "member@example.test",
+  id: USER_ID,
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 const LOCALES = {
   cs: czechMessages,
   en: englishMessages,
@@ -84,6 +99,7 @@ const installedRow = {
   copyVersion: "copy-1",
   publication: "published",
   enabled: true,
+  icon: "cap",
   invocation: "auto",
   boundClientId: null,
   boundWorkspaceId: null,
@@ -114,7 +130,9 @@ const authoredStarterRow = { ...starterRow, origin: "authored" } as const;
 type InstalledRow =
   typeof authoredStarterRow | typeof installedRow | typeof starterRow;
 
-const seededClient = (installed: InstalledRow[] = [installedRow]) => {
+type SeededRow = Omit<InstalledRow, "icon"> & { icon: SkillIconName };
+
+const seededClient = (installed: SeededRow[] = [installedRow]) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(skillsOptions(ORGANIZATION_ID, USER_ID).queryKey, {
     pageParams: [""],
@@ -134,7 +152,7 @@ const seededClient = (installed: InstalledRow[] = [installedRow]) => {
 const renderInLocale = <Result,>(
   useHook: () => Result,
   initial: Locale,
-  installed?: InstalledRow[],
+  installed?: SeededRow[],
 ) => {
   const queryClient = seededClient(installed);
   const locale = { current: initial };
@@ -145,7 +163,9 @@ const renderInLocale = <Result,>(
         messages={LOCALES[locale.current]}
         timeZone="UTC"
       >
-        {children}
+        <AuthenticatedUserProvider user={member}>
+          {children}
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>
   );
@@ -171,6 +191,33 @@ describe("built-in skill copy", () => {
         readSkillDisplayName(skill),
       );
     }
+  });
+});
+
+describe("the icon of a skill named in a chat", () => {
+  test("a built-in shows its own, a row the one it was given", () => {
+    const { result } = renderInLocale(
+      () => ({
+        iconOf: useSkillIconOf(),
+        pages: useSkillsPages({
+          organizationId: ORGANIZATION_ID,
+          userId: USER_ID,
+        }),
+      }),
+      "en",
+      [{ ...installedRow, icon: "lease" }],
+    );
+    const { iconOf, pages } = result.current;
+    expect(iconOf({ skillName: "skill-builder" })).toBe("invention");
+    expect(iconOf({ skillName: builtInRow.slug })).toBe(
+      BUILT_IN_SKILL_COPY["playbook-builder"].icon,
+    );
+    expect(
+      iconOf({ skillId: installedRow.id, skillName: installedRow.slug }),
+    ).toBe("lease");
+    expect(pages.data?.pages[0]?.builtIn[0]).toMatchObject({
+      icon: BUILT_IN_SKILL_COPY["playbook-builder"].icon,
+    });
   });
 });
 

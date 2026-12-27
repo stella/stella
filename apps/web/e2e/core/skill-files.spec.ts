@@ -6,6 +6,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, type ApiCall } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
@@ -85,6 +86,7 @@ test(
         name: `What should change in ${path}?`,
         exact: true,
       });
+    await openSkillText(page);
     await page.getByRole("button", { name: "Add", exact: true }).click(ready);
     await page
       .getByRole("menuitem", { name: "New file", exact: true })
@@ -105,6 +107,7 @@ test(
       "the renamed file stands in the list",
     ).toBeVisible(ready);
     await page.goto(skillPath, { waitUntil: "commit" });
+    await openSkillText(page);
     await expect(file("approvals.md")).toBeVisible(ready);
 
     await file("checklist.md").click(ready);
@@ -236,6 +239,7 @@ test(
     expect(discards, "the second press asks again").toHaveLength(2);
     await expect(file("approvals.md")).toBeVisible(ready);
     await page.goto(skillPath, { waitUntil: "commit" });
+    await openSkillText(page);
     await expect(file("approvals.md")).toBeVisible(ready);
     expect((await readSkill("?state=draft")).draft).toBeNull();
     expect(await pathsOf()).toEqual(secondPaths);

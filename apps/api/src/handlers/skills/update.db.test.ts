@@ -1,5 +1,9 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+
+import { SKILL_ICONS } from "@stll/api-contract/skill-icon";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { agentSkills } from "@/api/db/schema";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
@@ -107,6 +111,61 @@ test("settings changes pair the new timestamp with the acting member", async () 
   expect(row?.updatedAt.getTime()).toBeGreaterThan(start.getTime());
 });
 
+describe("a skill's icon", () => {
+  const storedIcon = async (skillId: SafeId<"agentSkill">) => {
+    const [row] = await testDb
+      .select({ icon: agentSkills.icon })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skillId));
+    return row?.icon;
+  };
+
+  test("a skill starts with none picked and keeps its text when another is picked", async () => {
+    const skillId = await seedSkill({ publication: "published" });
+    expect(await storedIcon(skillId)).toBeNull();
+    const before = await skillBase(testDb, skillId);
+    expect(await update(skillId, { icon: "lease" }, before)).toMatchObject({
+      copyVersion: before,
+    });
+    expect(await storedIcon(skillId)).toBe("lease");
+    expect(await skillBase(testDb, skillId)).toBe(before);
+  });
+
+  test("a renamed starter skill keeps the sign it came with", async () => {
+    const [starter] = STARTER_SKILLS;
+    const skillId = await seedSkill({ publication: "published" });
+    await testDb
+      .update(agentSkills)
+      .set({ origin: "default", slug: starter.slug })
+      .where(eq(agentSkills.id, skillId));
+    await update(
+      skillId,
+      { name: "Our summary" },
+      await skillBase(testDb, skillId),
+    );
+    expect(await storedIcon(skillId)).toBe(starter.icon);
+  });
+
+  test("the database accepts every icon of the set and nothing else", async () => {
+    const skillId = await seedSkill({ publication: "published" });
+    for (const icon of SKILL_ICONS) {
+      await testDb
+        .update(agentSkills)
+        .set({ icon })
+        .where(eq(agentSkills.id, skillId));
+    }
+    const written = await Result.tryPromise(
+      async () =>
+        await testDb
+          .update(agentSkills)
+          .set({ icon: sql`'matter'` })
+          .where(eq(agentSkills.id, skillId)),
+    );
+    expect(written.isErr()).toBe(true);
+    expect(await storedIcon(skillId)).toBe(SKILL_ICONS.at(-1));
+  });
+});
+
 describe("renaming a skill", () => {
   test("derives a valid slug from the new name", async () => {
     const skillId = await seedSkill({ publication: "unpublished" });
@@ -162,7 +221,10 @@ describe("concurrent skill edits", () => {
     for (const stale of versions.slice(0, -1)) {
       expect(
         handlerFailure(await update(skillId, { body: "Stale." }, stale)),
-      ).toMatchObject({ code: 409, refusal: "version_conflict" });
+      ).toMatchObject({
+        code: 409,
+        refusal: "version_conflict",
+      });
     }
     expect(
       handlerFailure(

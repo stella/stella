@@ -3,6 +3,7 @@ import {
   canManageSkill,
   canOpenPublishedSkillChat,
 } from "@/api/lib/agent-skills/access";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -16,6 +17,7 @@ type CatalogueSkillHandleRow = Pick<
   | "boundClientId"
   | "boundWorkspaceId"
   | "enabled"
+  | "icon"
   | "id"
   | "invocation"
   | "origin"
@@ -113,6 +115,9 @@ export const resolveCatalogueSkillHandleMaps = ({
   return {
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
+    iconBySlug: new Map(
+      [...visibleRowBySlug].map(([slug, row]) => [slug, skillIconOf(row)]),
+    ),
     invocationBySlug: new Map(
       [...visibleRowBySlug].map(([slug, row]) => [slug, row.invocation]),
     ),

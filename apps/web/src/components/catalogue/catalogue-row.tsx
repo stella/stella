@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { useTranslations } from "use-intl";
 
+import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { Button } from "@stll/ui/button";
 import {
   type EntityAction,
@@ -13,7 +14,6 @@ import {
   ListItemActions,
   ListItemContent,
   ListItemDescription,
-  ListItemMedia,
 } from "@stll/ui/list";
 
 import {
@@ -23,7 +23,7 @@ import {
   SetupBadge,
   SkillBindingBadge,
 } from "@/components/catalogue/catalogue-badges";
-import { CatalogueEntryIcon } from "@/components/catalogue/catalogue-entry-icon";
+import { CatalogueEntryTile } from "@/components/catalogue/catalogue-entry-icon";
 import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
@@ -43,6 +43,8 @@ export type CatalogueRowDisplay = {
   cost: "free" | "paid" | null;
   setup: "none" | "account" | "api-key";
   icon: string | null;
+  /** The icon an installed skill was given. */
+  skillIcon?: SkillIconName | null | undefined;
   iconUrl?: string | null | undefined;
   jurisdictions: readonly string[];
   /** An installed skill's invocation; only `manual` shows a badge. */
@@ -115,20 +117,17 @@ export const CatalogueRow = ({
       <ListItem
         aria-labelledby={nameId}
         className="relative"
-        layout="wrap"
+        layout="inline"
         role="group"
         surface={focused ? "current" : "pressable"}
       >
-        <ListItemMedia>
-          <CatalogueEntryIcon
-            icon={display.icon}
-            iconUrl={display.iconUrl ?? null}
-            kind={display.kind}
-            size={20}
-            slug={display.slug}
-            tone="muted"
-          />
-        </ListItemMedia>
+        <CatalogueEntryTile
+          icon={display.icon}
+          iconUrl={display.iconUrl ?? null}
+          kind={display.kind}
+          skillIcon={display.skillIcon ?? null}
+          slug={display.slug}
+        />
         <ListItemContent>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <Button

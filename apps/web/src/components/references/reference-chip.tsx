@@ -13,7 +13,6 @@ import {
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
-  SkillIcon,
 } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -36,12 +35,14 @@ import type {
   ReferenceMatterColor,
   ReferenceVisual,
 } from "@/components/references/reference.logic";
+import { SkillMark } from "@/components/skill-mark";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityIcon } from "@/components/workspaces/entity-kind-icon";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { useSkillIconOf } from "@/lib/knowledge/built-in-skills";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -226,6 +227,10 @@ const matterCssColor = (matter: ReferenceMatterColor): string | undefined => {
   }
 };
 
+const SkillReferenceIcon = ({ slug }: { slug: string }) => (
+  <SkillMark icon={useSkillIconOf()({ skillName: slug })} size={16} />
+);
+
 const ReferenceGlyphIcon = ({
   glyph,
   matter,
@@ -259,7 +264,7 @@ const ReferenceGlyphIcon = ({
     case "decision":
       return <LandmarkIcon className={GLYPH_CLASS} />;
     case "skill":
-      return <SkillIcon className={GLYPH_CLASS} />;
+      return <SkillReferenceIcon slug={glyph.slug} />;
     case "corpus":
       return glyph.corpus === "case_law" ? (
         <LandmarkIcon className={GLYPH_CLASS} />

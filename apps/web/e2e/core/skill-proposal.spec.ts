@@ -9,6 +9,7 @@ import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import { apiGet, apiWrite } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
+import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
@@ -84,6 +85,7 @@ test(
     });
 
     const openProposal = async () => {
+      await openSkillText(page);
       await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
       // The open proposal carries the same title above its text.
       await page

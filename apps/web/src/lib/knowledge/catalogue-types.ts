@@ -1,3 +1,4 @@
+import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import type { CatalogueCost, CatalogueSetup } from "@stll/catalogue";
 
 type CatalogueInstallState = "installed" | "available" | "unavailable";
@@ -58,6 +59,10 @@ type CommonFields = {
    * visible and usable only there.
    */
   binding: "matter" | "client" | null;
+  /** Set for a skill written or imported here, null for one from stella. */
+  ownSkill: { published: boolean } | null;
+  /** The icon a skill is shown with; null for any other tool. */
+  skillIcon: SkillIconName | null;
 };
 
 export type CatalogueSkill = CommonFields & {

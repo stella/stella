@@ -6,7 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { CommandIcon, SkillIcon } from "@stll/ui/icons";
+import { CommandIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -16,6 +16,8 @@ import {
   groupSlashItemsBySection,
   SECTION_LABEL_KEYS,
 } from "@/components/chat/prompt-slash-list.logic";
+import { slashItemIcon } from "@/components/chat/slash-item-icon";
+import { SkillMark } from "@/components/skill-mark";
 
 const getItemKey = (item: SlashItem): string => {
   if (item.kind === "prompt") {
@@ -44,7 +46,7 @@ const SlashItemIcon = ({ item }: { item: SlashItem }) => {
   if (item.kind === "command") {
     return <CommandIcon aria-hidden="true" className={className} />;
   }
-  return <SkillIcon className={className} />;
+  return <SkillMark className="mt-0.5" icon={slashItemIcon(item)} size={20} />;
 };
 
 type PromptSlashListHandle = ReturnType<
