@@ -887,9 +887,17 @@ export const useComposerSubmit = ({
               lastReadAt,
             });
       case "refused":
+        notifyIssueFailed(outcome.error);
+        return { ...details, status: "draft", reason: "refused" };
       case "not_issued":
         notifyIssueFailed(outcome.error);
-        return { ...details, status: "draft", reason: outcome.type };
+        // The read that found the draft is newer than the created amounts.
+        return {
+          ...details,
+          status: "draft",
+          reason: "not_issued",
+          lastReadAt: 0,
+        };
       case "unconfirmed":
         return { ...details, status: "unconfirmed" };
       default:

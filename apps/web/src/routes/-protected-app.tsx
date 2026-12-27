@@ -31,12 +31,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
-import "@/features/case-law/case-decision-details-inspector-registration";
-import "@/features/case-law/case-decision-inspector-registration";
-import "@/features/inbox/signal-inspector-registration";
-import "@/features/knowledge/playbook-editor/playbook-draft-view-registration";
-import "@/features/statutes/provision-inspector-registration";
-import "@/features/statutes/statute-inspector-registration";
+import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { AppBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs";
@@ -54,8 +49,12 @@ import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
-import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import {
+  DeclineInspectorPaneContext,
+  useRouteInspectorReservation,
+} from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
+import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -152,8 +151,6 @@ const InspectorRailFallback = () => {
   );
 };
 
-// The phone sheet while the panel chunk loads. Its header is the tab header in
-// its pending phase, so the header does not move when the panel replaces it.
 /**
  * The signed-in app chrome: sidebar, inspector dock, chat providers and the
  * header. `_protected` renders it around its routes; any other route tree
@@ -248,12 +245,15 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const routeOpensInspector = useLeafRouteInspectorEntry() === "opens-page-tab";
-  const hasInspectorTabs = useInspectorTabsStore(
-    (state) => state.tabs.length > 0,
-  );
-  const reserveInspectorPane =
-    reserveRestoredPane || (routeOpensInspector && !hasInspectorTabs);
+  const inspectorTabsRestored = useInspectorScopeAttached({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  const holdsTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
+  const hasInspectorTabs = inspectorTabsRestored && holdsTabs;
+  const { decline: declineInspectorPane, reserved: reservedForPage } =
+    useRouteInspectorReservation({ hasTabs: hasInspectorTabs });
+  const reserveInspectorPane = reserveRestoredPane || reservedForPage;
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );
@@ -325,7 +325,9 @@ const ProtectedAppFrameInner = ({
                   skipToContentLabel={t("common.skipToContent")}
                   topBar={() => <ProtectedContent />}
                 >
-                  {children}
+                  <DeclineInspectorPaneContext value={declineInspectorPane}>
+                    {children}
+                  </DeclineInspectorPaneContext>
                 </WorkspaceFrame>
                 {/* Above both the outlet and the inspector: the DOCX editor
                     moves between their two slots instead of being rebuilt

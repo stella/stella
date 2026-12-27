@@ -709,6 +709,7 @@
       "Install dependencies",
       "Setup Bun",
       "Start the phone bundles in the app's engine",
+      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [

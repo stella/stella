@@ -652,6 +652,7 @@ export type StructuralApiRefusalCode =
   | "same_version"
   | "scim_operation_failed"
   | "scim_token_limit_reached"
+  | "scim_token_not_active"
   | "scim_token_not_found"
   | "search_history_country_clear_pending"
   | "search_history_country_unclassifiable"

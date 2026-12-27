@@ -53,6 +53,7 @@ import {
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
 import { apiApp } from "@/api/server";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -275,6 +276,7 @@ const seedToken = async (firm: Firm) => {
   const created = await createOrganizationScimToken({
     organizationId: firm.organizationId,
     actorId: firm.owner.userId,
+    recordAuditEvent: auditRecorderDouble(),
   });
   return created.unwrap();
 };

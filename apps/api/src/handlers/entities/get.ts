@@ -13,6 +13,7 @@ import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-l
 import {
   CITATION_PREVIEW_LIMIT,
   extractionWithCitationPreview,
+  findFieldOfFile,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   resolveDesignatedExtractionFileField,
@@ -202,10 +203,7 @@ export const readEntityByIdHandler = async function* ({
   const refusal = entity.currentVersion.emailFilingRefusal;
   const refusedField =
     refusal &&
-    entity.currentVersion.fields.find(
-      ({ content }) =>
-        content.type === "file" && content.id === refusal.sourceFileId,
-    );
+    findFieldOfFile(entity.currentVersion.fields, refusal.sourceFileId);
   return Result.ok({
     ...(citationsStatus === undefined ? {} : { citationsStatus }),
     ...(citationsStatus === "failed" && citationsRetry !== undefined
