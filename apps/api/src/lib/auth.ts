@@ -2288,6 +2288,12 @@ export const createAuth = (
           );
           if (answer?.keptScopes.some(isMcpResourceScope)) {
             return await withAggregateTransaction(rootDb, async (tx) => {
+              const unavailable = () =>
+                Result.err(
+                  new APIError("BAD_REQUEST", {
+                    message: "Authorization unavailable.",
+                  }),
+                );
               const { held } = answer;
               if (
                 !held ||
@@ -2295,9 +2301,7 @@ export const createAuth = (
                   ({ field, value }) => field === "id" && value === held.id,
                 )
               ) {
-                throw new APIError("BAD_REQUEST", {
-                  message: "Authorization unavailable.",
-                });
+                return valueOrThrow<never>(unavailable());
               }
               // Compare the grant shown to the user in the write itself. A
               // concurrent change requires a fresh answer.
@@ -2315,9 +2319,7 @@ export const createAuth = (
                 ],
               });
               if (updated === null) {
-                throw new APIError("BAD_REQUEST", {
-                  message: "Authorization unavailable.",
-                });
+                return valueOrThrow<never>(unavailable());
               }
               await settleAnsweredOAuthGrant(tx, answer);
               return updated;
