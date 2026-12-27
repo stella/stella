@@ -335,7 +335,12 @@ const waitForStopReload = async (page: Page) => {
   );
 };
 
-const openPage = (initialMessages: PersistedChatMessage[] = []): Page => {
+const openPage = (
+  initialMessages: PersistedChatMessage[] = [],
+  context: Parameters<
+    typeof createChatRuntime
+  >[0]["context"] = CLOUD_CHAT_SURFACE,
+): Page => {
   const errors: Error[] = [];
   const page: Page = {
     errors,
@@ -344,7 +349,7 @@ const openPage = (initialMessages: PersistedChatMessage[] = []): Page => {
     runtime: createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: CLOUD_CHAT_SURFACE,
+      context,
       initialMessages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
@@ -505,6 +510,31 @@ describe("the composer's Stop", () => {
     await sent;
     expect(page.errors).toHaveLength(1);
     expect(page.memberWaits).toBe(0);
+  });
+
+  test("a request refused before it is sent does not inherit the last run's failure", async () => {
+    const server = installServer([TURN_A], "question");
+    let prepare = () => {};
+    const page = openPage([], () => {
+      prepare();
+      return CLOUD_CHAT_SURFACE;
+    });
+    const failed = send(page, "018f0000-0000-7000-8000-000000000001");
+    await tick();
+    server.chats[0]?.fail();
+    await failed;
+    expect(page.memberWaits).toBe(0);
+
+    // The read the failure began shows the question again while the next
+    // message is prepared, which then fails.
+    const asked = page.runtime.getSnapshot().messages;
+    prepare = () => {
+      showReadChatMessages(page.runtime, asked, nextChatThreadTick());
+      throw new TypeError("The page cannot prepare the request");
+    };
+    await send(page, "018f0000-0000-7000-8000-000000000002");
+    expect(server.chats).toHaveLength(1);
+    expect(page.memberWaits).toBe(1);
   });
 
   test("Stop before response headers cancels the accepted turn once it is named", async () => {

@@ -1316,10 +1316,14 @@ describe.each(Object.values(USER_INPUT_WAITS))(
     });
 
     test("keeps the card over that read when only the connection was lost", async () => {
-      const { acquire, runtime, streamingReadAt } = await endEarly("lost");
-      expect(acquire({ ...answeredThread(), readAt: streamingReadAt })).toBe(
-        runtime,
-      );
+      const { acquire, erroredReadAt, runtime, streamingReadAt } =
+        await endEarly("lost");
+      for (const readAt of [
+        streamingReadAt,
+        erroredReadAt() ?? panic("The page showed no error"),
+      ]) {
+        expect(acquire({ ...answeredThread(), readAt })).toBe(runtime);
+      }
     });
   },
 );

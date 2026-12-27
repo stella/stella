@@ -1,9 +1,4 @@
-import { EventType } from "@tanstack/ai";
-import type {
-  InterruptSubmissionError,
-  ModelMessage,
-  StreamChunk,
-} from "@tanstack/ai";
+import type { InterruptSubmissionError, ModelMessage } from "@tanstack/ai";
 import { ChatClient } from "@tanstack/ai-client";
 import type {
   ChatClientState,
@@ -140,6 +135,7 @@ import {
   type UntakenAnswerDelivery,
 } from "@/features/chat/chat-question-answers";
 import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
+import { createRunFailures } from "@/features/chat/chat-run-failure";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
@@ -1222,22 +1218,7 @@ export const createChatRuntime = ({
     emit();
   };
 
-  /**
-   * The run the page follows ended in an error of its own. Read from the
-   * connection: the SDK reports a lost connection as a run error too.
-   */
-  let runFailed = false;
-  const observeRunFailure = async function* (
-    source: AsyncIterable<StreamChunk>,
-  ): AsyncIterable<StreamChunk> {
-    runFailed = false;
-    for await (const chunk of source) {
-      if (chunk.type === EventType.RUN_ERROR) {
-        runFailed = true;
-      }
-      yield chunk;
-    }
-  };
+  const runFailures = createRunFailures(() => currentRun);
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
@@ -1727,12 +1708,18 @@ export const createChatRuntime = ({
     joinRun: (runId, signal) =>
       keepPostedMessagesInSnapshots(
         snapshot.messages,
-        observeRunFailure(upstreamConnection.joinRun(runId, signal)),
+        runFailures.observe(
+          upstreamConnection.joinRun(runId, signal),
+          currentRun,
+        ),
       ),
     connect: (messages, data, abortSignal, runContext) => {
       if (!messages.every(isChatUiMessage)) {
         return panic("Stella chat connection received model messages");
       }
+      // The run begins before it connects (`onLoadingChange`), and a message
+      // held for the desktop connects later.
+      const run = currentRun;
       providerDiagnostic = undefined;
       localRunLimitResetsAt = null;
       // The page's own request extends what it shows; only a rejoin replays
@@ -1840,7 +1827,7 @@ export const createChatRuntime = ({
         return observeChatProviderDiagnostic(
           keepPostedMessagesInSnapshots(
             messages,
-            observeRunFailure(
+            runFailures.observe(
               upstreamConnection.connect(
                 // The envelope names only the message this request posts: the
                 // server reads the thread's history from its own store and
@@ -1859,6 +1846,7 @@ export const createChatRuntime = ({
                   clientTools: [],
                 },
               ),
+              run,
             ),
           ),
           {
@@ -2105,13 +2093,14 @@ export const createChatRuntime = ({
         requestAnswered = Promise.withResolvers<undefined>();
         onTurnActivity?.();
       } else {
-        // The server closes a failed run's open calls, so nothing waits: the
-        // reload the failure began shows them as stored. How a stopped turn
-        // ends is the server's to say.
-        const waitEnded = runFailed && !isStoppedTurn();
+        // After a failed run the server closes its open calls, or restores
+        // the ones it was answering. The read the failure began says which,
+        // so no wait here outranks it. How a stopped turn ends is the
+        // server's to say.
+        const readDecides = runFailures.currentRunFailed() && !isStoppedTurn();
         if (
           snapshot.isLoading &&
-          !waitEnded &&
+          !readDecides &&
           openMemberWaitKeys(snapshot).length > 0
         ) {
           onMemberWait?.();
