@@ -15,6 +15,7 @@ import type { EntityAction } from "@stll/ui/entity-actions";
 import { CircleHelpIcon } from "@stll/ui/icons";
 import { SortableHead, TableCell, TableRow } from "@stll/ui/table";
 import { stellaToast } from "@stll/ui/toast";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -25,7 +26,10 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { describeUserError } from "@/lib/errors/user-toast";
-import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
+import {
+  organizationAiClientAccessOptions,
+  useUpdateMemberAiClientAccess,
+} from "@/lib/organization/ai-client-access";
 import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
   useCancelInvitation,
@@ -61,6 +65,7 @@ const routeApi = getRouteApi("/_protected/settings/organization/members");
 
 /** /settings/organization/members: the organization's members and invitations. */
 export const MembersPage = () => {
+  const compact = useIsMobile();
   // Re-read the clock so an invitation that expires while the page stays
   // open moves from Pending to Past invitations.
   const now = useNow({ updateInterval: 60_000 });
@@ -147,7 +152,9 @@ export const MembersPage = () => {
     }),
   );
   const aiClientSettings =
-    aiClientView.type === "items" ? aiClientView.items : undefined;
+    managesAiClients && aiClientView.type === "items"
+      ? aiClientView.items
+      : undefined;
   const allowedAiMemberIds =
     aiClientSettings === undefined
       ? undefined
@@ -159,7 +166,9 @@ export const MembersPage = () => {
     if (aiClientSettings === undefined) {
       return <QueryViewFeedback view={aiClientView} />;
     }
-    return <AiClientPolicySection settings={aiClientSettings} />;
+    return (
+      <AiClientPolicySection compact={compact} settings={aiClientSettings} />
+    );
   })();
 
   return (
@@ -256,59 +265,67 @@ export const MembersPage = () => {
           <MemberActions
             key={`${member.id}:${access}`}
             access={access}
+            aiClientAllowed={
+              compact && !hasOrganizationManagementAccess(member.role)
+                ? allowedAiMemberIds?.has(member.id)
+                : undefined
+            }
             member={member}
             mutation={removeMember}
           >
-            <MemberRowCells
-              cells={{
-                user: (
-                  <UserIdentity
-                    avatarClassName="size-8 shrink-0 text-3xs"
-                    image={member.user.image}
-                    name={member.user.name}
-                    secondaryText={member.user.email}
-                  />
-                ),
-                role: (
-                  <RoleCell
-                    key={member.role}
-                    currentUserRole={currentUserRole}
-                    isSelf={isSelf}
-                    memberEmail={member.user.email}
-                    memberId={member.id}
-                    memberRole={member.role}
-                  />
-                ),
-                billing: (
-                  <MemberBillingAccessCell
-                    memberId={member.id}
-                    role={member.role}
-                    billingAccess={member.billingAccess}
-                    timeBilling={timeBilling}
-                  />
-                ),
-                aiClients: (
-                  <MemberAiClientAccessCell
-                    memberId={member.id}
-                    memberName={member.user.name}
-                    role={member.role}
-                    allowedMemberIds={allowedAiMemberIds}
-                  />
-                ),
-                joined: (
-                  <Tooltip
-                    content={formatFullTimestamp(member.createdAt)}
-                    render={<span />}
-                  >
-                    {formatter.dateTime(
-                      new Date(member.createdAt),
-                      MEDIUM_DATE_FORMAT,
-                    )}
-                  </Tooltip>
-                ),
-                actions: <EntityActionsButton />,
-              }}
-            />
+            {(aiAccess) => (
+              <MemberRowCells
+                cells={{
+                  user: (
+                    <UserIdentity
+                      avatarClassName="size-8 shrink-0 text-3xs"
+                      image={member.user.image}
+                      name={member.user.name}
+                      secondaryText={member.user.email}
+                    />
+                  ),
+                  role: (
+                    <RoleCell
+                      key={member.role}
+                      currentUserRole={currentUserRole}
+                      isSelf={isSelf}
+                      memberEmail={member.user.email}
+                      memberId={member.id}
+                      memberRole={member.role}
+                    />
+                  ),
+                  billing: (
+                    <MemberBillingAccessCell
+                      memberId={member.id}
+                      role={member.role}
+                      billingAccess={member.billingAccess}
+                      timeBilling={timeBilling}
+                    />
+                  ),
+                  aiClients: compact ? null : (
+                    <MemberAiClientAccessCell
+                      memberId={member.id}
+                      memberName={member.user.name}
+                      mutation={aiAccess}
+                      role={member.role}
+                      allowedMemberIds={allowedAiMemberIds}
+                    />
+                  ),
+                  joined: (
+                    <Tooltip
+                      content={formatFullTimestamp(member.createdAt)}
+                      render={<span />}
+                    >
+                      {formatter.dateTime(
+                        new Date(member.createdAt),
+                        MEDIUM_DATE_FORMAT,
+                      )}
+                    </Tooltip>
+                  ),
+                  actions: <EntityActionsButton />,
+                }}
+              />
+            )}
           </MemberActions>
         );
       })}
@@ -324,10 +341,13 @@ export const MembersPage = () => {
 };
 
 type MemberActionsProps = {
+  aiClientAllowed: boolean | undefined;
   member: { id: string; user: { name: string; email: string } };
   mutation: ReturnType<typeof useRemoveMember>;
   access: "view" | "manage" | "manage-and-reset";
-  children: React.ReactNode;
+  children: (
+    aiAccess: ReturnType<typeof useUpdateMemberAiClientAccess>,
+  ) => React.ReactNode;
 };
 
 const MemberActions = ({
@@ -337,6 +357,7 @@ const MemberActions = ({
   },
   mutation,
   access,
+  aiClientAllowed,
   children,
 }: MemberActionsProps) => {
   const t = useTranslations();
@@ -350,7 +371,16 @@ const MemberActions = ({
       setDialog(null);
     }
   };
+  const aiAccess = useUpdateMemberAiClientAccess(id);
   const actions: EntityAction[] = [];
+  if (aiClientAllowed !== undefined) {
+    actions.push({
+      label: t("settings.organization.aiClientsCanConnect"),
+      checked: aiClientAllowed,
+      disabled: aiAccess.isPending,
+      onClick: () => aiAccess.mutate(!aiClientAllowed),
+    });
+  }
   if (access === "manage-and-reset") {
     actions.push({
       label: t("settings.organization.twoFactor.resetAction"),
@@ -372,7 +402,7 @@ const MemberActions = ({
         label={t("common.actions")}
         render={<TableRow className="group" />}
       >
-        {children}
+        {children(aiAccess)}
       </EntityActions>
       {dialog === "reset" && (
         <ResetMemberTwoFactorDialog

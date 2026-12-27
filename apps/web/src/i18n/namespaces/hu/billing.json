@@ -634,6 +634,7 @@
       "activityTitle": "Javaslatok <detail>a tevékenysége</detail> alapján",
       "alreadyCovered": "Már lefedi a rögzített idő",
       "engagedTime": "{duration} aktív idő",
+      "engagedTimeRounded": "{duration} aktív idő, felfelé kerekítve {rounded}",
       "keyboardHint": "Az Enter elfogadja, az E elfogadás előtt szerkeszti, a Delete elveti",
       "noneThisDay": "Erre a napra nincs javaslat.",
       "nothingRecorded": "Semmit nem rögzítünk, amíg el nem fogadja.",

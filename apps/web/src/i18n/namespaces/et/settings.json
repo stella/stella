@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Kõik liikmed",
       "aiClientsAllMembersHint": "Liikmed, kellele lubate ülaltoodud tabeli veerus AI-assistendid, säilitavad ühendused ka siis, kui juurdepääsu piirate.",
+      "aiClientsAllMembersMenuHint": "Vali ülal liikme menüüst … „Võib ühendada AI-assistente“. Juurdepääsu piiramisel säilivad valitud liikmete ühendused.",
       "aiClientsAllowedMembers": "Ainult liikmed, kellele lubate",
       "aiClientsAllowedMembersHint": "Lubage liikmetele ülaltoodud tabeli veerus AI-assistendid. Liikmed, kellel luba pole, kaotavad enda ühendatud AI-assistendid.",
+      "aiClientsAllowedMembersMenuHint": "Vali ülal liikme menüüst … „Võib ühendada AI-assistente“. Märke eemaldamisel katkestatakse selle liikme assistentide ühendused.",
+      "aiClientsCanConnect": "Võib ühendada AI-assistente",
       "aiClientsDisconnected": "{count, plural, one {Katkestati # AI-assistendi ühendus.} other {Katkestati # AI-assistendi ühendust.}}",
       "aiClientsLimitConfirm": "Piira juurdepääsu",
       "aiClientsLimitDescription": "{count, plural, =0 {Ükski liige ei kaota AI-assistendi ühendust.} one {# loata liige kaotab enda ühendatud AI-assistendid.} other {# loata liiget kaotavad enda ühendatud AI-assistendid.}} Uutel liikmetel pole luba enne, kui selle annate.",

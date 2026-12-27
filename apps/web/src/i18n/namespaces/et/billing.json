@@ -634,6 +634,7 @@
       "activityTitle": "Ettepanekud <detail>teie tegevuse</detail> põhjal",
       "alreadyCovered": "Juba kaetud salvestatud ajaga",
       "engagedTime": "{duration} aktiivset aega",
+      "engagedTimeRounded": "{duration} aktiivset aega, ümardatud üles kestuseni {rounded}",
       "keyboardHint": "Enter võtab vastu, E muudab enne vastuvõtmist, Delete jätab kõrvale",
       "noneThisDay": "Selle päeva kohta pole ettepanekuid.",
       "nothingRecorded": "Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",

@@ -634,6 +634,7 @@
       "activityTitle": "Pasiūlymai pagal <detail>jūsų veiklą</detail>",
       "alreadyCovered": "Jau padengta užregistruotu laiku",
       "engagedTime": "{duration} aktyvaus darbo",
+      "engagedTimeRounded": "{duration} aktyvaus darbo, suapvalinta į didesnę pusę iki {rounded}",
       "keyboardHint": "Enter priima, E leidžia redaguoti prieš priimant, Delete atmeta",
       "noneThisDay": "Šiai dienai pasiūlymų nėra.",
       "nothingRecorded": "Niekas neįrašoma, kol pasiūlymo nepriimate.",

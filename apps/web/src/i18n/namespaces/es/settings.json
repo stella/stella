@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
       "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsAllowedMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Si desmarcas la opción, se desconectarán los asistentes de ese miembro.",
+      "aiClientsCanConnect": "Puede conectar asistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
       "aiClientsLimitConfirm": "Limitar el acceso",
       "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",

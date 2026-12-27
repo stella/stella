@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Visi nariai",
       "aiClientsAllMembersHint": "Nariai, kuriems leisite stulpelyje DI asistentai lentelėje aukščiau, apribojus prieigą išsaugos savo ryšius.",
+      "aiClientsAllMembersMenuHint": "Viršuje esančiame nario meniu … pasirinkite „Gali prijungti DI asistentus“. Apribojus prieigą, pasirinktų narių ryšiai išliks.",
       "aiClientsAllowedMembers": "Tik nariai, kuriems leidžiate",
       "aiClientsAllowedMembersHint": "Leiskite nariams stulpelyje DI asistentai lentelėje aukščiau. Nariai be leidimo netenka savo prijungtų DI asistentų.",
+      "aiClientsAllowedMembersMenuHint": "Viršuje esančiame nario meniu … pasirinkite „Gali prijungti DI asistentus“. Pašalinus varnelę, to nario asistentai bus atjungti.",
+      "aiClientsCanConnect": "Gali prijungti DI asistentus",
       "aiClientsDisconnected": "{count, plural, one {Atjungtas # DI asistento ryšys.} few {Atjungti # DI asistentų ryšiai.} many {Atjungta # DI asistentų ryšio.} other {Atjungta # DI asistentų ryšių.}}",
       "aiClientsLimitConfirm": "Apriboti prieigą",
       "aiClientsLimitDescription": "{count, plural, =0 {Joks narys nepraras DI asistento ryšio.} one {# narys be leidimo neteks savo prijungtų DI asistentų.} few {# nariai be leidimo neteks savo prijungtų DI asistentų.} many {# nario be leidimo neteks savo prijungtų DI asistentų.} other {# narių be leidimo neteks savo prijungtų DI asistentų.}} Nauji nariai neturi leidimo, kol jo nesuteiksite.",
