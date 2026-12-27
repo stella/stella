@@ -405,7 +405,8 @@ const CopyToMatterForm = ({
               settledCount: linkedItems.length,
               failures: unanswered,
               firstError: firstLinkedError,
-              named: singleEntity !== undefined,
+              // Shown once this dialog is gone, so nothing else names the item.
+              named: false,
             },
           }
         : null;

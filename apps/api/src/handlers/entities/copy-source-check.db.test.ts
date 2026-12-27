@@ -22,6 +22,7 @@ import {
   fields,
   folioCollabRoomRecords,
   folioCollabRooms,
+  legalHolds,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
   pdfSigningSessions,
@@ -1010,29 +1011,59 @@ test.each([false, true])(
   },
 );
 
-test("a move into something that is not a folder is refused before it asks about task links", async () => {
-  const f = await seed(false);
-  try {
-    await link(f, await addTask(f), f.documentId);
-    const targetParentId = createSafeId<"entity">();
-    await db.insert(entities).values({
-      id: targetParentId,
-      workspaceId: f.targetWorkspaceId,
-      kind: "document",
-      name: "Not a folder",
-    });
-
-    expect(await f.run(true, { targetParentId })).toMatchObject({
+test.each([
+  {
+    obstacle: "into something that is not a folder",
+    arrange: async (f: Fixture) => {
+      const targetParentId = createSafeId<"entity">();
+      await db.insert(entities).values({
+        id: targetParentId,
+        workspaceId: f.targetWorkspaceId,
+        kind: "document",
+        name: "Not a folder",
+      });
+      return { targetParentId };
+    },
+    refusal: {
       code: 400,
       response: { message: "Target parent must be a folder" },
-    });
-    expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
-      [],
-    );
-  } finally {
-    f.fake.stop();
-  }
-});
+    },
+  },
+  {
+    obstacle: "of a document on legal hold",
+    arrange: async (f: Fixture) => {
+      await db.insert(legalHolds).values({
+        id: createSafeId<"legalHold">(),
+        organizationId: f.organizationId,
+        scopeType: "entity",
+        entityId: f.documentId,
+        reason: "Litigation",
+        placedBy: "counsel",
+      });
+      return {};
+    },
+    refusal: { code: 409, response: { code: "legal_hold_active" } },
+  },
+])(
+  "a move $obstacle is refused before it asks about task links",
+  async ({ arrange, refusal }) => {
+    const f = await seed(false);
+    try {
+      await link(f, await addTask(f), f.documentId);
+      const chosen = await arrange(f);
+
+      expect(await f.run(true, chosen)).toMatchObject(refusal);
+      expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
+        [],
+      );
+    } finally {
+      await db
+        .delete(legalHolds)
+        .where(eq(legalHolds.organizationId, f.organizationId));
+      f.fake.stop();
+    }
+  },
+);
 
 test("a task linked while the files are copied asks again with the new number", async () => {
   const f = await seed(false);

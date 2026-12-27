@@ -579,7 +579,7 @@ const refuseColumnlessDraft = ({
 type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
   Pick<
     CopyToWorkspaceHandlerProps,
-    "safeDb" | "sourceWorkspaceId" | "targetWorkspaceId"
+    "safeDb" | "organizationId" | "sourceWorkspaceId" | "targetWorkspaceId"
   > & {
     targetParentId: SafeId<"entity"> | null;
     transfer: EntityTransfer;
@@ -589,6 +589,7 @@ type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
 /** What still keeps the documents from moving once their columns are mapped. */
 const refuseBeforeCopying = async ({
   safeDb,
+  organizationId,
   sourceWorkspaceId,
   targetWorkspaceId,
   targetParentId,
@@ -605,7 +606,16 @@ const refuseBeforeCopying = async ({
   if (columnless !== null) {
     return Result.ok(columnless);
   }
+  const entityIds = drafts.sourceEntities.map(({ id }) => id);
   return await safeDb(async (tx) => {
+    const hold = await requireNoHold({
+      tx,
+      organizationId,
+      target: { type: "entities", entityIds },
+    });
+    if (hold.isErr()) {
+      return legalHoldRefusal(hold.error);
+    }
     const target = await validateCopyTarget({
       tx,
       copyCount: drafts.sourceEntities.length,
@@ -620,7 +630,7 @@ const refuseBeforeCopying = async ({
     return await refuseDroppedTaskLinks({
       tx,
       workspaceId: sourceWorkspaceId,
-      entityIds: drafts.sourceEntities.map(({ id }) => id),
+      entityIds,
       confirmedTaskLinks,
     });
   });
@@ -814,6 +824,7 @@ const copyToWorkspaceHandler = async function* ({
   const refusal = yield* Result.await(
     refuseBeforeCopying({
       safeDb,
+      organizationId,
       sourceWorkspaceId,
       targetWorkspaceId,
       targetParentId,

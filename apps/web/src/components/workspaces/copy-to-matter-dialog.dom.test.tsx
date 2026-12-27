@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, type Mock, spyOn, test } from "bun:test";
 
 import type { HandlerErrorUnsavedText } from "@stll/api-contract/handler-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -795,6 +795,15 @@ test("several items ask once with the total, and only the linked ones are sent a
   }
 });
 
+/** Another dialog may be open by now, so the message names the item. */
+const expectFirstItemReported = (add: Mock<(typeof stellaToast)["add"]>) => {
+  const { description } =
+    add.mock.lastCall?.[0] ?? panic("No notification was shown");
+  const { textContent } = render(<div>{description}</div>).container;
+  expect(textContent).toStartWith("first-item: ");
+  expect(textContent).toContain("2 task links");
+};
+
 test("a move whose dialog is gone reports the task links instead of asking", async () => {
   const { view, queryClient, click, submit } = await renderTransfer([
     "first-item",
@@ -816,12 +825,10 @@ test("a move whose dialog is gone reports the task links instead of asking", asy
     });
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          description: expect.stringContaining("2 task links"),
-        }),
+        expect.objectContaining({ type: "error" }),
       ),
     );
+    expectFirstItemReported(add);
     expect(view.queryByRole("alertdialog") === null).toBe(true);
   } finally {
     add.mockRestore();
@@ -855,9 +862,8 @@ test("a dialog that goes after an item was refused still reports its task links"
     expect(add).toHaveBeenCalledWith(
       expect.objectContaining({ type: "success" }),
     );
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "error" }),
-    );
+    expect(add.mock.lastCall?.[0]).toMatchObject({ type: "error" });
+    expectFirstItemReported(add);
     expect(view.queryByRole("alertdialog") === null).toBe(true);
   } finally {
     add.mockRestore();
