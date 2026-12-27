@@ -137,6 +137,11 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
+  "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
+  "handlers/chat/tools/execute/sandbox/script-worker.ts",
+);
+launch(
   "lib/auth/cimd-node-transport.test.ts:140",
   "Generated transport probe imports only external packages",
   "lib/auth/cimd-node-transport.test.ts",
@@ -171,7 +176,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:72",
+  "scripts/image-smoke-workers.ts:75",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -186,19 +191,19 @@ launch(
   "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:107",
+  "scripts/image-smoke.ts:95",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:152",
+  "scripts/image-smoke.ts:140",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:219",
+  "scripts/image-smoke.ts:207",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -378,7 +383,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:485",
+  "lib/subprocess.ts:500",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );

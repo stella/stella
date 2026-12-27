@@ -40,4 +40,7 @@ worker.send(
     },
   } satisfies HostMessage),
 );
-await worker.readToExit();
+const ended = await worker.readToExit();
+if (Result.isError(ended)) {
+  panic("The script worker ended before its parent", ended.error);
+}

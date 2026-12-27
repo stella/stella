@@ -1239,6 +1239,9 @@ export const LIMITS = {
    *  script is refused as busy. */
   workPoolChatScriptMaxWaiters: 8,
   workPoolChatScriptMaxWaitMs: 15_000,
+  /** How long a script may hold its slot. The run's own start and total limits
+   *  end it first. */
+  workPoolChatScriptDeadlineMs: 150_000,
   /** Scripts of one user that may wait behind that user's running one, each
    *  up to `workPoolChatScriptMaxWaitMs`: the parallel subagents of one call. */
   chatScriptMaxWaitersPerUser: 7,

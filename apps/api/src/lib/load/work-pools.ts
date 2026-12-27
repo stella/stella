@@ -66,8 +66,7 @@ export const WORK_POOL_LIMITS = {
     bytes: 0,
     maxWaiters: LIMITS.workPoolChatScriptMaxWaiters,
     maxWaitMs: LIMITS.workPoolChatScriptMaxWaitMs,
-    // The run's own start and total limits end it first.
-    deadlineMs: 150_000,
+    deadlineMs: LIMITS.workPoolChatScriptDeadlineMs,
     // The memory is the script process's, bounded by its own ceiling.
     memoryCloseAt: Number.POSITIVE_INFINITY,
   },
