@@ -580,7 +580,10 @@ describe("what a skill's readers learn", () => {
     expect(rechecked).toMatchObject({ checked: 1, open: 0, stella: 1 });
     const checked =
       rechecked?.items.at(0) ?? panic("Expected attributed citation");
-    expect(checked.checkedAt).toBe(other?.items.at(0)?.checkedAt);
+    expect(checked.checkedAt).toBe(
+      other?.items.at(0)?.checkedAt ??
+        panic("Expected the first confirmation date"),
+    );
     expect(checked.checkedAt).toEqual(expect.any(String));
     expect(
       handlerFailure(await decide(editor, item.key, true, version))?.code,
