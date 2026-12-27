@@ -138,8 +138,65 @@ for (const locale of UI_LOCALES) {
   });
 }
 
+test("a date with a word between its day and month stays on one line", async ({
+  page,
+}) => {
+  // Polish leaves the date the least room beside the button.
+  await openTaskPane(page, {
+    dialogs: "supported",
+    language: "pl",
+    session: {
+      answer: async (route, pathname) => {
+        await answerJson(
+          route,
+          pathname.endsWith("/ai/draft-email")
+            ? {
+                draft: "You will have it by the 8th of January.",
+                ranOn: { target: "cloud" },
+              }
+            : MATTERS,
+        );
+      },
+      messages: [EMAIL],
+    },
+    start: "later",
+    width: WIDTH,
+  });
+  await page
+    .getByRole("button", { name: CATALOGS.pl.outlook.draftReply })
+    .click();
+  const date = page.locator("bdi", { hasText: /^8th\sof\sJanuary$/u });
+  await expect(date).toBeVisible();
+  expect(await date.evaluate((node) => node.getClientRects().length)).toBe(1);
+  expect(await outsideThePane(page)).toEqual([]);
+});
+
 test.describe("the sign-in window", () => {
   test.use({ locale: "cs-CZ" });
+
+  test("hands the finished sign-in to the pane and keeps none of it", async ({
+    page,
+  }) => {
+    await openTaskPane(page, {
+      dialogs: "supported",
+      start: "later",
+      width: WIDTH,
+    });
+    const { origin } = new URL(page.url());
+    await page.goto(
+      `${origin}/auth/callback.html?code=code-1&state=state-1&iss=${encodeURIComponent("https://api.example.test")}`,
+    );
+    const root = page.locator("html");
+    await expect(root).toHaveAttribute("data-told-the-pane", /code-1/u);
+    const told: unknown = JSON.parse(
+      (await root.getAttribute("data-told-the-pane")) ?? "null",
+    );
+    expect(told).toEqual({
+      message: expect.stringContaining('"state":"state-1"'),
+      options: { targetOrigin: origin },
+    });
+    expect(page.url()).toBe(`${origin}/auth/callback.html`);
+  });
 
   test("speaks the browser's language", async ({ page }) => {
     await openTaskPane(page, {

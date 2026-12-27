@@ -371,6 +371,13 @@ const installOffice = ({
               callback({ status: "succeeded", value: dialog });
             }, 0);
           },
+          // Kept on the page, where a test reads what the pane would be told.
+          messageParent: (message: string, options: unknown) => {
+            document.documentElement.dataset["toldThePane"] = JSON.stringify({
+              message,
+              options,
+            });
+          },
         },
       },
       onReady: async () => await Promise.resolve(),
