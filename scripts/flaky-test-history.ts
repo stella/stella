@@ -36,7 +36,11 @@ import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
-import { DIGEST_VERSION, type FailedTest } from "./ci-failure-digest";
+import {
+  DIGEST_VERSION,
+  type FailedTest,
+  testFileCandidates,
+} from "./ci-failure-digest";
 import {
   annotationData,
   annotationProperty,
@@ -259,17 +263,7 @@ export const resolveTestFile = (
   test: FailedTest,
   exists: (file: string) => boolean,
 ): string | undefined => {
-  const file = path.posix.normalize(test.file);
-  if (path.posix.isAbsolute(file) || file.startsWith("../")) {
-    return undefined;
-  }
-  const directory = /^@stll\/([\w.-]+)$/u.exec(test.scope)?.at(1);
-  let candidates: string[] = [];
-  if (test.scope === "") {
-    candidates = [file];
-  } else if (directory !== undefined) {
-    candidates = [`apps/${directory}/${file}`, `packages/${directory}/${file}`];
-  }
+  const candidates = testFileCandidates(test);
   const found = candidates.filter(exists);
   return found.length === 1 ? found.at(0) : undefined;
 };

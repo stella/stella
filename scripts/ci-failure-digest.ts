@@ -36,6 +36,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -84,6 +85,21 @@ export type FailedTest = {
   readonly scope: string;
   readonly file: string;
   readonly name: string;
+};
+
+export const testFileCandidates = (test: FailedTest): string[] => {
+  const file = path.posix.normalize(test.file);
+  if (path.posix.isAbsolute(file) || file.startsWith("../")) {
+    return [];
+  }
+  const directory = /^@stll\/([\w.-]+)$/u.exec(test.scope)?.at(1);
+  let candidates: string[] = [];
+  if (test.scope === "") {
+    candidates = [file];
+  } else if (directory !== undefined) {
+    candidates = [`apps/${directory}/${file}`, `packages/${directory}/${file}`];
+  }
+  return candidates;
 };
 
 type UnfinishedApiBatch = {
@@ -2301,10 +2317,15 @@ export const showRun = (
   ]);
   const artifact = path.join(workDirectory, `${DIGEST_ARTIFACT}.json`);
   if (downloaded !== undefined && existsSync(artifact)) {
-    const digest = parseDigestFile(JSON.parse(readFileSync(artifact, "utf-8")));
+    const raw: unknown = JSON.parse(readFileSync(artifact, "utf-8"));
+    const digest = parseDigestFile(raw);
+    const notices = isRecord(raw) ? raw["notices"] : undefined;
     if (digest !== undefined) {
       return {
-        markdown: summaryMarkdown(digest.failures, digest.cancelled),
+        markdown:
+          (Array.isArray(notices)
+            ? recurrenceMarkdown(notices.filter(isString))
+            : "") + summaryMarkdown(digest.failures, digest.cancelled),
         source: "artifact",
       };
     }
@@ -2354,8 +2375,169 @@ const USAGE =
   "       bun scripts/ci-failure-digest.ts tail <test-output.log> [--summary <file>]\n" +
   "       bun scripts/ci-failure-digest.ts show <run id or URL> [--repo <owner/repo>]";
 
+const recurrenceMarkdown = (notices: readonly string[]) =>
+  notices.map((notice) => `**${escapeMarkdown(notice)}**\n\n`).join("");
+
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length > 0 && value.every(isString);
+
+const observation = (value: unknown) => {
+  if (!isRecord(value) || value["version"] !== DIGEST_VERSION) {
+    return undefined;
+  }
+  const change = value["change"];
+  const run = value["run_id"];
+  const failures = value["failures"];
+  if (
+    !isRecord(change) ||
+    !isString(run) ||
+    !/^\d+$/u.test(run) ||
+    !Array.isArray(failures)
+  ) {
+    return undefined;
+  }
+  const { prs, files, commits } = change;
+  if (
+    !Array.isArray(prs) ||
+    prs.length === 0 ||
+    !prs.every((pr): pr is number => Number.isSafeInteger(pr) && pr > 0) ||
+    !strings(files) ||
+    !strings(commits)
+  ) {
+    return undefined;
+  }
+  const tests = new Map<string, string>();
+  for (const failure of failures) {
+    if (!isRecord(failure) || !Array.isArray(failure["tests"])) {
+      continue;
+    }
+    for (const test of failure["tests"]) {
+      if (!isRecord(test)) {
+        continue;
+      }
+      const { scope, file, name } = test;
+      if (
+        !isString(scope) ||
+        !isString(file) ||
+        !isString(name) ||
+        !file ||
+        !name
+      ) {
+        continue;
+      }
+      const paths = testFileCandidates({ scope, file, name });
+      if (
+        !paths.length ||
+        paths.some((candidate) =>
+          files.some(
+            (changed) =>
+              changed === candidate || changed.endsWith(`/${candidate}`),
+          ),
+        )
+      ) {
+        continue;
+      }
+      tests.set(
+        JSON.stringify([scope, paths, name]),
+        `${scope} ${file} — ${name}`.trim(),
+      );
+    }
+  }
+  return { prs, files, commits, run, tests };
+};
+
+// Oldest first. A shared commit catches stacks even after a later revert.
+// Disjoint files also exclude rebased stacks and separately copied changes.
+export const recurringTests = (current: unknown, prior: readonly unknown[]) => {
+  const latest = observation(current);
+  const notices: string[] = [];
+  if (!latest) {
+    return notices;
+  }
+  for (const raw of prior) {
+    const earlier = observation(raw);
+    if (
+      !earlier ||
+      earlier.prs.some((pr) => latest.prs.includes(pr)) ||
+      earlier.run === latest.run ||
+      earlier.commits.some((sha) => latest.commits.includes(sha)) ||
+      earlier.files.some((file) => latest.files.includes(file))
+    ) {
+      continue;
+    }
+    for (const [id, label] of latest.tests) {
+      if (!earlier.tests.has(id)) {
+        continue;
+      }
+      latest.tests.delete(id);
+      notices.push(
+        `${label.replaceAll(/[\r\n]/gu, " ")} failed on #${earlier.prs.join(", #")} and #${latest.prs.join(", #")} in the last 6 hours. Probably unrelated to this change. First observed run: ${earlier.run}.`,
+      );
+    }
+  }
+  return notices;
+};
+
+const reportRecurrence = (file: string, prior: string[]) => {
+  const read = (name: string): unknown =>
+    JSON.parse(readFileSync(name, "utf-8"));
+  const current = read(file);
+  const notices = recurringTests(current, prior.map(read));
+  if (isRecord(current) && notices.length > 0) {
+    const summary = process.env["GITHUB_STEP_SUMMARY"];
+    if (summary !== undefined) {
+      appendFileSync(summary, recurrenceMarkdown(notices));
+    }
+    for (const notice of notices) {
+      process.stdout.write(`::warning::${escapeData(notice)}\n`);
+    }
+    const temporary = `${file}.tmp`;
+    writeFileSync(temporary, JSON.stringify({ ...current, notices }));
+    renameSync(temporary, file);
+  }
+};
+
+const printRun = (run: string, rest: readonly string[]): number => {
+  const repo =
+    flagValue(rest, "--repo") ??
+    process.env["GH_REPO"] ??
+    ghCommand([
+      "repo",
+      "view",
+      "--json",
+      "nameWithOwner",
+      "--jq",
+      ".nameWithOwner",
+    ])?.trim();
+  if (repo === undefined || repo === "") {
+    process.stderr.write("No repository: pass --repo <owner/repo>.\n");
+    return 2;
+  }
+  const directory = mkdtempSync(path.join(tmpdir(), "ci-digest-"));
+  try {
+    const shown = showRun(run, repo, directory);
+    if ("error" in shown) {
+      process.stderr.write(`${shown.error}\n`);
+      return 1;
+    }
+    if (shown.source === "logs") {
+      process.stderr.write(
+        `Run ${run} has no ${DIGEST_ARTIFACT} artifact; digested from its job logs.\n`,
+      );
+    }
+    process.stdout.write(shown.markdown);
+    return 0;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
 const main = (args: readonly string[]): number => {
   const [command, ...rest] = args;
+  if (command === "recurrence" && rest[0] !== undefined) {
+    reportRecurrence(rest[0], rest.slice(1));
+    return 0;
+  }
   if (
     command === "tail" &&
     (rest.length === 1 || (rest.length === 3 && rest[1] === "--summary")) &&
@@ -2376,38 +2558,7 @@ const main = (args: readonly string[]): number => {
   }
   const run = command === "show" ? runIdOf(rest[0] ?? "") : undefined;
   if (run !== undefined) {
-    const repo =
-      flagValue(rest, "--repo") ??
-      process.env["GH_REPO"] ??
-      ghCommand([
-        "repo",
-        "view",
-        "--json",
-        "nameWithOwner",
-        "--jq",
-        ".nameWithOwner",
-      ])?.trim();
-    if (repo === undefined || repo === "") {
-      process.stderr.write("No repository: pass --repo <owner/repo>.\n");
-      return 2;
-    }
-    const directory = mkdtempSync(path.join(tmpdir(), "ci-digest-"));
-    try {
-      const shown = showRun(run, repo, directory);
-      if ("error" in shown) {
-        process.stderr.write(`${shown.error}\n`);
-        return 1;
-      }
-      if (shown.source === "logs") {
-        process.stderr.write(
-          `Run ${run} has no ${DIGEST_ARTIFACT} artifact; digested from its job logs.\n`,
-        );
-      }
-      process.stdout.write(shown.markdown);
-      return 0;
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    return printRun(run, rest);
   }
   const jobsFile = flagValue(rest, "--jobs");
   if (command === "log-ids" && jobsFile !== undefined) {
