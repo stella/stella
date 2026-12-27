@@ -103,7 +103,9 @@ export const ConsentDecisionFace = ({
     className="flex flex-col gap-3 lg:grid lg:grid-cols-[1fr_auto] lg:items-center lg:gap-6"
     data-slot="consent-decision"
   >
-    {error && <div className="col-span-full">{error}</div>}
+    {error !== undefined && error !== null && (
+      <div className="col-span-full">{error}</div>
+    )}
     {allow}
     <div className="px-3 lg:ps-0">
       <SignInChoices>{choices}</SignInChoices>
