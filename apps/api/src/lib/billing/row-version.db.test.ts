@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
-import { entities, expenses, timeEntries } from "@/api/db/schema";
+import { entities, expenses, invoices, timeEntries } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -27,6 +27,7 @@ let db: TestDatabase;
 let ids: TestIds;
 const timeEntryId = createSafeId<"timeEntry">();
 const expenseId = createSafeId<"expense">();
+const invoiceId = createSafeId<"invoice">();
 const workItemId = createSafeId<"entity">();
 
 beforeAll(async () => {
@@ -44,6 +45,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await db.delete(timeEntries).where(eq(timeEntries.id, timeEntryId));
   await db.delete(expenses).where(eq(expenses.id, expenseId));
+  await db.delete(invoices).where(eq(invoices.id, invoiceId));
 });
 
 afterAll(async () => {
@@ -111,6 +113,28 @@ const recorded = {
         sql`UPDATE expenses SET updated_at = '2100-01-01T00:00:00.000900Z' WHERE id = ${expenseId}`,
       ),
   },
+  invoice: {
+    insert: async () =>
+      await db.insert(invoices).values({
+        id: invoiceId,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        invoiceDate: "2026-06-14",
+        currency: "EUR",
+      }),
+    update: async (notes: string) =>
+      (
+        await db
+          .update(invoices)
+          .set({ notes })
+          .where(eq(invoices.id, invoiceId))
+          .returning({ version: invoices.updatedAt })
+      ).at(0)?.version,
+    aheadOfClock: async () =>
+      await db.execute(
+        sql`UPDATE invoices SET updated_at = '2100-01-01T00:00:00.000900Z' WHERE id = ${invoiceId}`,
+      ),
+  },
 };
 
 describe("the version of a billing row", () => {
@@ -163,13 +187,17 @@ describe("the version of a billing row", () => {
   test("no writer can set it by hand", () => {
     type EntryWrite = typeof timeEntries.$inferInsert.updatedAt;
     type ExpenseWrite = typeof expenses.$inferInsert.updatedAt;
+    type InvoiceWrite = typeof invoices.$inferInsert.updatedAt;
     const byHand = new Date("2026-06-14T00:00:00Z");
     // @ts-expect-error -- the column owns its value
     const entry: EntryWrite = byHand;
     // @ts-expect-error -- the column owns its value
     const expense: ExpenseWrite = byHand;
-    // The refusal is the compiler's; at run time both are plain dates.
+    // @ts-expect-error -- the column owns its value
+    const invoice: InvoiceWrite = byHand;
+    // The refusal is the compiler's; at run time all are plain dates.
     expect(entry).toBeInstanceOf(Date);
     expect(expense).toBeInstanceOf(Date);
+    expect(invoice).toBeInstanceOf(Date);
   });
 });

@@ -229,6 +229,7 @@
       },
       "allDocuments": "Tutti i tipi di documento",
       "amountInclVat": "Importo IVA incl.",
+      "changedMeanwhile": "Questa fattura è cambiata. Controllala e riprova.",
       "confirmDelete": "Questa azione eliminerà definitivamente questa bozza di fattura e scollegherà tutte le voci. Questa azione non può essere annullata.",
       "confirmVoid": "Annullare questa fattura scollegherà tutte le voci di tempo e le spese, riportandole allo stato precedente.",
       "createInvoice": "Crea fattura",

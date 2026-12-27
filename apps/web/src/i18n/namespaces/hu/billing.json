@@ -229,6 +229,7 @@
       },
       "allDocuments": "Minden bizonylattípus",
       "amountInclVat": "Összeg áfával",
+      "changedMeanwhile": "A számla megváltozott. Nézze meg, és próbálja újra.",
       "confirmDelete": "Ezzel véglegesen törlődik ez a számlatervezet, és az összes tétel kapcsolata megszűnik. Ez a művelet nem vonható vissza.",
       "confirmVoid": "A számla érvénytelenítésével az összes időbejegyzés és kiadás leválik, és visszakerül az előző státuszba.",
       "createInvoice": "Számla létrehozása",

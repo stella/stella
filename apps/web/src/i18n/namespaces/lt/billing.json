@@ -229,6 +229,7 @@
       },
       "allDocuments": "Visi dokumentų tipai",
       "amountInclVat": "Suma su PVM",
+      "changedMeanwhile": "Sąskaita pasikeitė. Peržiūrėkite ją ir bandykite dar kartą.",
       "confirmDelete": "Tai visam laikui ištrins šią sąskaitos juodraštį ir atsies visus įrašus. Šio veiksmo negalima atšaukti.",
       "confirmVoid": "Panaikinus šią sąskaitą, bus atsieti visi laiko įrašai ir išlaidos, grąžinant juos į ankstesnę būseną.",
       "createInvoice": "Sukurti sąskaitą",

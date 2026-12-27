@@ -881,12 +881,7 @@ export const lockDraftInvoiceForLines = async (
     return Result.err(materialised.error);
   }
   if (materialised.value > 0) {
-    const totals = await recalculateInvoiceTotals(
-      tx,
-      scope,
-      new Date(),
-      recordAuditEvent,
-    );
+    const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
     if (totals.isErr()) {
       return Result.err(totals.error);
     }
@@ -1094,7 +1089,6 @@ export const recalculateInvoiceTotals = async (
   scope: Omit<InvoiceScope, "organizationId"> & {
     lineChange?: "changed" | "unchanged";
   },
-  now: Date,
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
   const invoiceScope = and(
@@ -1237,10 +1231,7 @@ export const recalculateInvoiceTotals = async (
   if (scope.lineChange === "unchanged" && changeEntries.size === 0) {
     return Result.ok(totals);
   }
-  await tx
-    .update(invoices)
-    .set({ ...next, updatedAt: now })
-    .where(invoiceScope);
+  await tx.update(invoices).set(next).where(invoiceScope);
   const changes: FieldDiffs = Object.fromEntries(changeEntries);
   if (changeEntries.size > 0) {
     await recordAuditEvent(tx, {

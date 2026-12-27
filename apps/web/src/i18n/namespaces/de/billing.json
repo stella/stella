@@ -229,6 +229,7 @@
       },
       "allDocuments": "Alle Belegarten",
       "amountInclVat": "Betrag inkl. USt.",
+      "changedMeanwhile": "Diese Rechnung wurde geändert. Sehen Sie sie an und versuchen Sie es erneut.",
       "confirmDelete": "Dieser Rechnungsentwurf wird endgültig gelöscht und alle verknüpften Einträge werden getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
       "confirmVoid": "Das Stornieren dieser Rechnung trennt alle Zeiteinträge und Ausgaben und setzt sie auf ihren vorherigen Status zurück.",
       "createInvoice": "Rechnung erstellen",

@@ -229,6 +229,7 @@
       },
       "allDocuments": "Všetky typy dokladov",
       "amountInclVat": "Čiastka vrátane DPH",
+      "changedMeanwhile": "Faktúra sa medzitým zmenila. Pozrite si ju a skúste to znova.",
       "confirmDelete": "Týmto natrvalo odstránite tento koncept faktúry a odpojíte všetky záznamy. Túto akciu nie je možné vrátiť späť.",
       "confirmVoid": "Zrušením tejto faktúry sa odpoja všetky časové záznamy a výdavky a vrátia sa do predchádzajúceho stavu.",
       "createInvoice": "Vytvoriť faktúru",

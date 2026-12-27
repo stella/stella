@@ -697,7 +697,6 @@ type CreateDraftInvoiceOptions = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   body: CreateInvoiceInput;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 type CreationMatterLocks =
@@ -907,7 +906,6 @@ type BillCreatedDraftOptions = {
   billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -927,7 +925,6 @@ export const billCreatedDraft = async (
     billing,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1034,12 +1031,7 @@ export const billCreatedDraft = async (
       return Result.err(inserted.error);
     }
   }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
+  const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
   if (totals.isErr()) {
     return Result.err(totals.error);
   }
@@ -1076,7 +1068,6 @@ export const createDraftInvoice = async (
     workspaceId,
     clientId,
     body,
-    now,
     recordAuditEvent,
   }: CreateDraftInvoiceOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1213,7 +1204,6 @@ export const createDraftInvoice = async (
     billing: billing.value,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   });
 };
