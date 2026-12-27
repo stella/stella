@@ -424,6 +424,24 @@ describe("the history a run hands the engine", () => {
     });
   }
 
+  for (const part of Object.values(openCallByState)) {
+    const isFailed = part.state === "error";
+    test(`the resumed message's ${part.state} call ${isFailed ? "is handed on with no input when its arguments are no JSON object" : "keeps its arguments"}`, () => {
+      for (const text of ['{"name":"ND', '["NDA"]', '"NDA"', ""]) {
+        const resumed = assistant("resumed", [{ ...part, arguments: text }]);
+        const [settled] = settleHistoryForRun({
+          messages: [resumed],
+          resumedMessageId: "resumed",
+        });
+        if (isFailed) {
+          expect(settled?.parts).toEqual([{ ...part, arguments: "{}" }]);
+        } else {
+          expect(settled).toBe(resumed);
+        }
+      }
+    });
+  }
+
   test("leaves the resumed message's open client call and stored results alone", () => {
     const storedError = {
       content: JSON.stringify({ error: "boom" }),
