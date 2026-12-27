@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { readDocumentFile } from "@/api/lib/entities/document-file-name";
 import {
   canEndCopy,
@@ -120,30 +121,39 @@ export const listOwnUnsavedCopies = async (
   if (!(await holdAuthorAccess(tx, scope))) {
     return [];
   }
-  const copies = await tx
-    .select({
-      id: unsavedDocumentCopies.id,
-      propertyId: unsavedDocumentCopies.propertyId,
-      currentVersionId: entities.currentVersionId,
-      fileName: unsavedDocumentCopies.fileName,
-      format: unsavedDocumentCopies.format,
-      revision: unsavedDocumentCopies.revision,
-      sizeBytes: unsavedDocumentCopies.sizeBytes,
-      keptAt: unsavedDocumentCopies.keptAt,
-      /** Where the document is, for a copy saved beside it. */
-      parentId: entities.parentId,
-    })
-    .from(unsavedDocumentCopies)
-    .innerJoin(
-      entities,
-      and(
-        eq(entities.id, unsavedDocumentCopies.entityId),
-        eq(entities.workspaceId, unsavedDocumentCopies.workspaceId),
+  const read = await readBounded(
+    tx
+      .select({
+        id: unsavedDocumentCopies.id,
+        propertyId: unsavedDocumentCopies.propertyId,
+        currentVersionId: entities.currentVersionId,
+        fileName: unsavedDocumentCopies.fileName,
+        format: unsavedDocumentCopies.format,
+        revision: unsavedDocumentCopies.revision,
+        sizeBytes: unsavedDocumentCopies.sizeBytes,
+        keptAt: unsavedDocumentCopies.keptAt,
+        /** Where the document is, for a copy saved beside it. */
+        parentId: entities.parentId,
+      })
+      .from(unsavedDocumentCopies)
+      .innerJoin(
+        entities,
+        and(
+          eq(entities.id, unsavedDocumentCopies.entityId),
+          eq(entities.workspaceId, unsavedDocumentCopies.workspaceId),
+        ),
+      )
+      .where(allOf(ownCopies(scope)))
+      .orderBy(
+        desc(unsavedDocumentCopies.keptAt),
+        desc(unsavedDocumentCopies.id),
       ),
-    )
-    .where(allOf(ownCopies(scope)))
-    .orderBy(desc(unsavedDocumentCopies.keptAt), desc(unsavedDocumentCopies.id))
-    .limit(MAX_UNSAVED_COPIES_PER_DOCUMENT);
+    MAX_UNSAVED_COPIES_PER_DOCUMENT,
+  );
+  if (read.type === "overflow") {
+    return panic("Unsaved copies exceed the per-document limit");
+  }
+  const copies = read.rows;
   const entityVersionId = copies.at(0)?.currentVersionId;
   const main = entityVersionId
     ? await readDocumentFile(tx, {
