@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, type SQL, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -83,6 +83,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await releaseTestDb();
+});
+
+// The tests share one document, and some end with its repair still queued.
+beforeEach(async () => {
+  await db
+    .delete(searchProjectionRepairQueue)
+    .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 });
 
 const replaceText = async (text: string, instant: string) => {
