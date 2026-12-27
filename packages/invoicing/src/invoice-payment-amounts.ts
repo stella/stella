@@ -201,14 +201,13 @@ export const invoiceReceivableTotals = (
       return null;
     }
     if (checkRunning) {
-      const current = outstanding
-        .entries()
-        .find((row) => row.currency === currency);
-      if (
-        outstandingAmount >
-        Number.MAX_SAFE_INTEGER - (current?.amountCents ?? 0)
-      ) {
-        return null;
+      for (const current of outstanding.entries()) {
+        if (
+          current.currency === currency &&
+          outstandingAmount > Number.MAX_SAFE_INTEGER - current.amountCents
+        ) {
+          return null;
+        }
       }
     }
     const amount = cents(outstandingAmount);
