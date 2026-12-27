@@ -76,6 +76,7 @@ export const transitionSignal = async <U, S, T, O>({
     return Result.err(
       new HandlerError({
         status: 409,
+        code: "signal_already_decided",
         message: "Signal is no longer in a state that allows this action",
       }),
     );

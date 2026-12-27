@@ -167,6 +167,7 @@
         "./capabilities/flows.update.json",
         "./capabilities/inbox.later.update.json",
         "./capabilities/inbox.list.json",
+        "./capabilities/inbox.passed-on.update.json",
         "./capabilities/inbox.seen.update.json",
         "./capabilities/invoice-reports.monthly.export.json",
         "./capabilities/invoice-reports.monthly.get.json",

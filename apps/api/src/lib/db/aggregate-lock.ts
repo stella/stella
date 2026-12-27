@@ -4793,6 +4793,21 @@ export const lockOrganizationRefusalAudit = async (
   );
 };
 
+/**
+ * One write at a time for a task or signal of the Inbox, whoever sends it.
+ * Take it before any row of the item: what a person did with it and when it
+ * was passed on to them then have an order.
+ */
+export const lockInboxItem = async (
+  tx: ExecuteTransaction,
+  itemId: SafeId<"entity"> | SafeId<"signal">,
+): Promise<void> => {
+  const identity = `inbox-item:${itemId}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
 /** Acquire one replay reservation after its checkpoint and before its decision. */
 export const lockCaseLawReplayBatch = async ({
   tx,

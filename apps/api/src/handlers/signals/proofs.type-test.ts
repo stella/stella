@@ -4,13 +4,13 @@ import { Result } from "better-result";
 
 import type { Transaction } from "@/api/db/types";
 import { emitSignalRequest } from "@/api/handlers/signals/requests/write";
-import { transitionSignal } from "@/api/handlers/signals/transition";
-import type { SignalTransitionArgs } from "@/api/handlers/signals/transition";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withSignalRequestAuthorization } from "@/api/lib/signals/proofs/may-create-signal-request";
 import type { MayCreateSignalRequest } from "@/api/lib/signals/proofs/may-create-signal-request";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
+import { transitionSignal } from "@/api/lib/signals/transition";
+import type { SignalTransitionArgs } from "@/api/lib/signals/transition";
 
 // Planted wrong calls never run; their outcome is handed here so each call
 // stays a single expression the compiler must reject.

@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -44,12 +46,17 @@ import { useResourceMutation } from "@/lib/workspace-realtime";
 import { formatHours } from "@/lib/workspaces/format-duration";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 
+import { takeStoredValues } from "./invoice-line-editor.logic";
+import type { LineValues } from "./invoice-line-editor.logic";
+
 type InvoiceLine = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
 >["lines"][number];
 
 type InvoiceLineEditorProps = {
   line: InvoiceLine;
+  /** When the invoice was last read, also where the line came back the same. */
+  readAt: number;
   workspaceId: string;
   invoiceId: string;
   currency: string;
@@ -61,19 +68,22 @@ type InvoiceLineWritesOptions = {
   workspaceId: string;
   invoiceId: string;
   lineId: InvoiceLine["id"];
+  /** The server stored what was saved from the fields holding this now. */
+  onSaved: (typed: LineValues) => void;
 };
 
 const useInvoiceLineWrites = ({
   workspaceId,
   invoiceId,
   lineId,
+  onSaved,
 }: InvoiceLineWritesOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   // An invoice can bill several matters, each holding its own lists. Awaiting
   // the refresh keeps the line locked until the saved values arrive: they
-  // remount this editor, which would drop an edit begun in between. Joining the
-  // fetch the resource mutation already started avoids a second request.
+  // replace what was typed. Joining the fetch the resource mutation already
+  // started avoids a second request.
   const refreshInvoice = async (_data: unknown, error: unknown) => {
     if (error !== null && !isUnconfirmedWriteError(error)) {
       return;
@@ -102,12 +112,20 @@ const useInvoiceLineWrites = ({
     }: {
       workspaceId: string;
       body: Parameters<typeof endpoint.patch>[0];
+      /** Reads the fields, where they are what is saved: a newer value can
+       *  reach one of them before the reply does. */
+      readFields?: () => LineValues;
     }) =>
       unwrapApiResponse(
         await invokeCapability("invoices.lines.update", async (request) =>
           endpoint.patch(body, request),
         ),
       ),
+    onSuccess: (_line, { readFields }) => {
+      if (readFields !== undefined) {
+        onSaved(readFields());
+      }
+    },
     onSettled: refreshInvoice,
     onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
@@ -124,8 +142,84 @@ const useInvoiceLineWrites = ({
   return { update, remove };
 };
 
+type LineValuesSchemaOptions = {
+  currency: string;
+  locale: string;
+  invalidNumber: string;
+};
+
+const lineValuesSchema = ({
+  currency,
+  locale,
+  invalidNumber,
+}: LineValuesSchemaOptions) =>
+  v.strictObject({
+    description: v.pipe(
+      v.string(),
+      v.minLength(INVOICE_LINE_INPUT_LIMITS.descriptionMinChars),
+      v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
+    ),
+    quantity: v.pipe(
+      v.string(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        const parsed = parseLocaleDecimal({
+          amount: dataset.value,
+          locale,
+          maximumFractionDigits: INVOICE_LINE_INPUT_LIMITS.quantityScale,
+        });
+        if (
+          parsed.isErr() ||
+          !new RegExp(INVOICE_LINE_QUANTITY_PATTERN, "u").test(parsed.value)
+        ) {
+          addIssue({ message: invalidNumber });
+          return NEVER;
+        }
+        return parsed.value;
+      }),
+    ),
+    unitPrice: v.pipe(
+      v.string(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        const parsed = parseLocaleMinorUnits({
+          amount: dataset.value,
+          currency,
+          locale,
+        });
+        if (
+          parsed.isErr() ||
+          parsed.value < INVOICE_LINE_INPUT_LIMITS.unitPriceMinMinor
+        ) {
+          addIssue({ message: invalidNumber });
+          return NEVER;
+        }
+        return parsed.value;
+      }),
+    ),
+  });
+
+type ChangedLineOptions = {
+  line: InvoiceLine;
+  value: { description: string; quantity: string; unitPrice: number };
+  isFlatFeeLine: boolean;
+};
+
+const changedLineBody = ({
+  line,
+  value: { description, quantity, unitPrice },
+  isFlatFeeLine,
+}: ChangedLineOptions) => ({
+  ...(description === line.description ? {} : { description }),
+  ...(!isFlatFeeLine && quantityText(quantity) !== quantityText(line.quantity)
+    ? { quantity }
+    : {}),
+  ...(!isFlatFeeLine && unitPrice !== line.unitPrice
+    ? { unitPriceMinor: unitPrice }
+    : {}),
+});
+
 export const InvoiceLineEditor = ({
   line,
+  readAt,
   workspaceId,
   invoiceId,
   currency,
@@ -138,81 +232,45 @@ export const InvoiceLineEditor = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
+  const stored = {
+    description: line.description,
+    quantity: formatLocaleDecimalInput({ amount: line.quantity, locale }),
+    unitPrice: formatLocaleMinorUnitsInput({
+      amountCents: line.unitPrice,
+      currency,
+      locale,
+    }),
+  };
+  // What the fields hold unless somebody edits them.
+  const unedited = useRef<LineValues>(stored);
   const { update, remove } = useInvoiceLineWrites({
     workspaceId,
     invoiceId,
     lineId: line.id,
+    onSaved: (typed) => {
+      unedited.current = typed;
+    },
   });
   const form = useForm(
     schemaFormOptions({
-      schema: v.strictObject({
-        description: v.pipe(
-          v.string(),
-          v.minLength(INVOICE_LINE_INPUT_LIMITS.descriptionMinChars),
-          v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
-        ),
-        quantity: v.pipe(
-          v.string(),
-          v.rawTransform(({ dataset, addIssue, NEVER }) => {
-            const parsed = parseLocaleDecimal({
-              amount: dataset.value,
-              locale,
-              maximumFractionDigits: INVOICE_LINE_INPUT_LIMITS.quantityScale,
-            });
-            if (
-              parsed.isErr() ||
-              !new RegExp(INVOICE_LINE_QUANTITY_PATTERN, "u").test(parsed.value)
-            ) {
-              addIssue({ message: t("billing.invalidNumberFormat") });
-              return NEVER;
-            }
-            return parsed.value;
-          }),
-        ),
-        unitPrice: v.pipe(
-          v.string(),
-          v.rawTransform(({ dataset, addIssue, NEVER }) => {
-            const parsed = parseLocaleMinorUnits({
-              amount: dataset.value,
-              currency,
-              locale,
-            });
-            if (
-              parsed.isErr() ||
-              parsed.value < INVOICE_LINE_INPUT_LIMITS.unitPriceMinMinor
-            ) {
-              addIssue({ message: t("billing.invalidNumberFormat") });
-              return NEVER;
-            }
-            return parsed.value;
-          }),
-        ),
+      schema: lineValuesSchema({
+        currency,
+        locale,
+        invalidNumber: t("billing.invalidNumberFormat"),
       }),
-      defaultValues: {
-        description: line.description,
-        quantity: formatLocaleDecimalInput({ amount: line.quantity, locale }),
-        unitPrice: formatLocaleMinorUnitsInput({
-          amountCents: line.unitPrice,
-          currency,
-          locale,
-        }),
-      },
+      defaultValues: stored,
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
+        const body = changedLineBody({ line, value, isFlatFeeLine });
+        if (Object.keys(body).length === 0) {
+          // The same amount written another way, such as 1.50 for 1.5.
+          form.reset();
+          return;
+        }
         await update.mutateAsync({
           workspaceId,
-          body: {
-            description: value.description,
-            ...(!isFlatFeeLine &&
-            quantityText(value.quantity) !== quantityText(line.quantity)
-              ? { quantity: value.quantity }
-              : {}),
-            ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
-              ? {
-                  unitPriceMinor: value.unitPrice,
-                }
-              : {}),
-          },
+          body,
+          readFields: () => form.state.values,
         });
       },
     }),
@@ -229,6 +287,23 @@ export const InvoiceLineEditor = ({
   const isBusy = isSubmitting || update.isPending || remove.isPending;
   const block = useInvoiceBlock();
   const isLocked = isBusy || block !== undefined;
+  const { description, quantity, unitPrice } = stored;
+  useExternalSyncEffect(() => {
+    // The form takes newer stored values itself, but only while untouched.
+    const newer = { description, quantity, unitPrice };
+    const next = takeStoredValues({
+      typed: form.state.values,
+      unedited: unedited.current,
+      stored: newer,
+      currency,
+      locale,
+    });
+    unedited.current = newer;
+    const keepMeta = { dontUpdateMeta: true };
+    form.setFieldValue("description", next.description, keepMeta);
+    form.setFieldValue("quantity", next.quantity, keepMeta);
+    form.setFieldValue("unitPrice", next.unitPrice, keepMeta);
+  }, [currency, description, form, locale, quantity, readAt, unitPrice]);
   const busyReason = remove.isPending
     ? t("common.removing")
     : t("common.saving");
@@ -383,7 +458,11 @@ export const InvoiceLineEditor = ({
               disabled={isBusy}
               disabledReason={busyReason}
               onClick={() =>
-                update.mutate({ workspaceId, body: { resetToRecorded: true } })
+                update.mutate(
+                  { workspaceId, body: { resetToRecorded: true } },
+                  // The recorded values replace unsaved edits too.
+                  { onSuccess: () => form.reset() },
+                )
               }
               size="sm"
               type="button"
