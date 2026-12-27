@@ -901,12 +901,12 @@
   "knowledge": {
     "agentSkills": {
       "accessAdd": "Personen oder Gruppen hinzufügen",
-      "accessAdminHelp": "Verwaltet den Zugriff und kann die Fähigkeit löschen.",
+      "accessAdminHelp": "Verwaltet den Zugriff und kann den Skill löschen.",
       "accessAll": "Alle Skills",
       "accessAsIs": "Unverändert teilen",
       "accessChoose": "Skills auswählen",
       "accessEdit": "Kann bearbeiten",
-      "accessEditFirst": "Zuerst die Fähigkeit bearbeiten",
+      "accessEditFirst": "Zuerst den Skill bearbeiten",
       "accessEditHelp": "Bearbeitet, nimmt Vorschläge an und veröffentlicht.",
       "accessHelp": "Es gilt die höchste Stufe, die eine Person hat. Wer lesen darf, kann den Skill nutzen und Änderungen vorschlagen. Wer bearbeiten darf, kann ihn ändern und veröffentlichen. Admins verwalten den Zugriff. Inhaber und Admins der Organisation haben immer Adminrechte.",
       "accessInherited": "Von allen Skills geerbt",
