@@ -1898,6 +1898,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.

@@ -204,6 +204,49 @@ test("only GitHub readers used to execute API tests widen the suite", () => {
   }
 });
 
+// A planner that starts before its inputs exist still answers: without the
+// durations every file weighs the same, without the generated sources every
+// test that reaches one is selected. Only the order of the steps shows it.
+test("the plan prepares what the API test planners read before they run", () => {
+  const root = path.resolve(import.meta.dir, "..");
+  const workflow: unknown = Bun.YAML.parse(
+    readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf-8"),
+  );
+  const steps = workflowJobSteps(workflow, "ci-plan");
+  const scripts = steps.map((step) =>
+    Array.from(
+      String(step["run"]).matchAll(/\bbun (?<script>scripts\/[\w-]+\.ts)/gu),
+      (match) => match.groups?.["script"] ?? "",
+    ),
+  );
+  const graph = buildImportGraph(root, [...new Set(scripts.flat())]);
+  const installed = steps.findIndex((step) => step["id"] === "api-test-deps");
+  const planners = steps.flatMap((step, index) =>
+    index > installed &&
+    String(step["if"]).includes("steps.api-test-deps.outcome") &&
+    scripts[index]?.some((script) =>
+      graph.closure(script).has("scripts/api-test-impact.ts"),
+    )
+      ? [{ index, name: String(step["name"]) }]
+      : [],
+  );
+  const names = planners.map(({ name }) => name);
+  expect(names).toContain("Select affected API test files");
+  expect(names).toContain("Select affected Postgres test files");
+  const first = Math.min(...planners.map(({ index }) => index));
+  const at = (id: string) => {
+    const index = steps.findIndex((step) => step["id"] === id);
+    expect(index, id).toBeGreaterThan(-1);
+    return index;
+  };
+  expect(at("api-runtime-sources")).toBeLessThan(first);
+  expect(at("api-test-duration-cache")).toBeLessThan(at("api-test-durations"));
+  expect(at("api-test-durations")).toBeLessThan(first);
+  expect(steps[at("api-test-durations")]?.["run"]).toContain(
+    'echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"',
+  );
+});
+
 test("every local action used by API-running jobs is an API suite reader", () => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(
@@ -840,21 +883,21 @@ test("a source of a generated module selects the tests that reach that module", 
   withRepository((root, write) => {
     // The generated file names no import of the package it is built from.
     write(
-      "apps/api/src/mcp/generated/capability-catalog.ts",
-      "export const catalog = {};",
+      "apps/api/src/mcp/generated/capability-dispatch.ts",
+      "export const dispatch = {};",
     );
     write(
-      "apps/api/src/catalog.ts",
-      'export { catalog } from "./mcp/generated/capability-catalog";',
+      "apps/api/src/run.ts",
+      'export { dispatch } from "./mcp/generated/capability-dispatch";',
     );
-    write("apps/api/src/catalog.test.ts", 'import "./catalog";');
+    write("apps/api/src/run.test.ts", 'import "./run";');
     write("packages/example/src/schema.ts", "export const schema = 1;");
     write("packages/example/src/schema.test.ts", 'import "./schema";');
     const select = (changed: string) =>
       selectApiTestImpact({ root, changed: [changed] });
     expect(select("packages/example/src/schema.ts")).toMatchObject({
       mode: "selected",
-      files: ["src/catalog.test.ts"],
+      files: ["src/run.test.ts"],
     });
     expect(select("packages/example/src/schema.test.ts").mode).toBe("none");
   });

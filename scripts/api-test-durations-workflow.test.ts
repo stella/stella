@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
-import { buildImportGraph } from "./api-test-impact";
 import {
   workflowCiInstallFlags,
   workflowJobSteps,
@@ -61,46 +59,6 @@ test("the plan and aggregator restore API duration weights by prefix", () => {
     with: { "restore-keys": "api-test-durations-" },
   });
   expect(ciText.match(/restore-keys: api-test-durations-/gu)).toHaveLength(2);
-});
-
-// A planner that starts before its inputs exist still answers: without the
-// durations every file weighs the same, without the generated sources every
-// test that reaches one is selected. Only the order of the steps shows it.
-test("the plan prepares what the API test planners read before they run", () => {
-  const steps = workflowJobSteps(workflow, "ci-plan");
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  const scripts = steps.map((step) =>
-    Array.from(
-      String(step["run"]).matchAll(/\bbun (?<script>scripts\/[\w-]+\.ts)/gu),
-      (match) => match.groups?.["script"] ?? "",
-    ),
-  );
-  const graph = buildImportGraph(root, [...new Set(scripts.flat())]);
-  const installed = steps.findIndex((step) => step["id"] === "api-test-deps");
-  const planners = steps.flatMap((step, index) =>
-    index > installed &&
-    String(step["if"]).includes("steps.api-test-deps.outcome") &&
-    scripts[index]?.some((script) =>
-      graph.closure(script).has("scripts/api-test-impact.ts"),
-    )
-      ? [{ index, name: String(step["name"]) }]
-      : [],
-  );
-  const names = planners.map(({ name }) => name);
-  expect(names).toContain("Select affected API test files");
-  expect(names).toContain("Select affected Postgres test files");
-  const first = Math.min(...planners.map(({ index }) => index));
-  const at = (id: string) => {
-    const index = steps.findIndex((step) => step["id"] === id);
-    expect(index, id).toBeGreaterThan(-1);
-    return index;
-  };
-  expect(at("api-runtime-sources")).toBeLessThan(first);
-  expect(at("api-test-duration-cache")).toBeLessThan(at("api-test-durations"));
-  expect(at("api-test-durations")).toBeLessThan(first);
-  expect(steps[at("api-test-durations")]?.["run"]).toContain(
-    'echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"',
-  );
 });
 
 // A failed artifact request fails its job, so a shard whose tests passed
