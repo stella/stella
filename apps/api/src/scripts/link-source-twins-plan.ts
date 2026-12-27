@@ -272,6 +272,7 @@ type SourceTwinWritten =
   | "written"
   /** The pair moved between the survey and the write. */
   | "skipped"
+  | "refused-withdrawn"
   | "refused-erased"
   | "refused-unrestorable";
 
@@ -365,6 +366,7 @@ const writePageTx = async (
 
 const UNLINKED = {
   reversed: "written",
+  refused_withdrawn: "refused-withdrawn",
   refused_erased: "refused-erased",
   refused_unrestorable: "refused-unrestorable",
 } as const satisfies Record<

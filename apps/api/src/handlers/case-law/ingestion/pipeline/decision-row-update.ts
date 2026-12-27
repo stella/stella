@@ -68,6 +68,7 @@ import type { CountedInputsWrite } from "@/api/lib/case-law/decision-resolution-
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
@@ -430,12 +431,16 @@ export const lostRowWriteStatus = async (
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
+  const publisherRefresh =
+    inputProvenance.type === "observation" ||
+    (inputProvenance.type === "recovery" &&
+      inputProvenance.fence.scope === "formex");
   const winnerEpoch =
     winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
   if (winner !== undefined && observationStillOwns(winner, observationOrder)) {
     if (
       winnerEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       publisherInputChanged(write, winner)
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
@@ -454,7 +459,7 @@ export const lostRowWriteStatus = async (
       winner.parserVersion > fenced;
     if (
       observedByOlderParser &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       (publisherInputChanged(write, winner) ||
         winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
     ) {
@@ -872,8 +877,12 @@ export const describeRowUpdateTx = async (
     write.inputProvenance.type === "recovery"
       ? and(
           eq(caseLawDecisions.id, write.inputProvenance.fence.decisionId),
-          write.inputProvenance.fence.quarantineCaseNumber === undefined
+          write.inputProvenance.fence.scope !== "formex" &&
+            write.inputProvenance.fence.quarantineCaseNumber === undefined
             ? publishedCaseLawDecisionFor(caseLawDecisions)
+            : undefined,
+          write.inputProvenance.fence.quarantineCaseNumber === undefined
+            ? undefined
             : and(
                 eq(
                   caseLawDecisions.caseNumber,
@@ -897,6 +906,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
+    loadableDecisionSql(),
     withdrawalGuard(write.inputProvenance, withdrawalEnd),
     corpusPlan.type === "preserve-stored"
       ? eq(

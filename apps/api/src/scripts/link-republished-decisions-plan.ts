@@ -13,7 +13,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
-import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawAliasSources,
+  lockCaseLawDecisionRows,
+  lockCaseLawRepublication,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -127,6 +131,7 @@ export type ApplyRepublishedDecisionOutcome =
 
 export type ReverseRepublishedDecisionOutcome =
   | { type: "reversed"; retiredId: SafeId<"caseLawDecision"> }
+  | { type: "refused_withdrawn"; retiredId: SafeId<"caseLawDecision"> }
   | { type: "refused_erased"; retiredId: SafeId<"caseLawDecision"> }
   | { type: "refused_unrestorable"; retiredId: SafeId<"caseLawDecision"> };
 
@@ -714,6 +719,9 @@ const writeAliases = async (
     duplicate.id,
   ]);
   await checkAliasPage(tx, decisionIds, pairs.length);
+  await lockCaseLawAliasSources(tx, decisionIds);
+  // A first withdrawal mark takes only its row lock, outside the graph.
+  await lockCaseLawDecisionRows({ tx, decisionIds });
   const { value } = await writeDecisionResolution(
     tx,
     decisionIds,
@@ -735,9 +743,8 @@ const writeAliases = async (
  * The candidates were selected before this transaction, so each pair is
  * checked again here, as its kind says, and one that no longer holds is
  * skipped. Writers of the columns compared, and inserts of decisions, are
- * admitted to the graph, so none runs beside the check. The decision rows
- * are not locked: reconcile locks their sources next, and sources come
- * before decision rows.
+ * admitted to the graph, so none runs beside the check. Reconciliation
+ * reuses the source locks taken before the decision rows in writeAliases.
  *
  * A retired copy stops answering citations and its canonical decision starts
  * to answer for it, so the write goes through the resolution write owner,
@@ -863,6 +870,7 @@ const reversibleAliasesSql = (
 ): SQL => sql`
       SELECT a.retired_decision_id, a.canonical_decision_id,
              (canonical.redacted_at IS NOT NULL OR retired.redacted_at IS NOT NULL) AS either_erased,
+             (canonical.text_withdrawn_at IS NOT NULL OR retired.text_withdrawn_at IS NOT NULL) AS withdrawn,
              -- All or nothing: one moved identity removed or reassigned since
              -- apply leaves the pair aliased, with its recovery record intact.
              EXISTS (SELECT 1
@@ -923,7 +931,7 @@ const pairsToReverse = async (
           SELECT retired_decision_id AS "retiredId",
                  canonical_decision_id AS "canonicalId"
             FROM (${reversibleAliasesSql(pairKind, sql`true`)}) reversible
-           ORDER BY either_erased, unrestorable, retired_decision_id
+           ORDER BY either_erased, withdrawn, unrestorable, retired_decision_id
            LIMIT ${scope.limit}`),
       ).map((value) => reversalRowOf(value).pair);
     case "pairs":
@@ -968,6 +976,7 @@ export const reverseRepublishedDecisionBatch = async (
          SET decision_id = selected.retired_decision_id
         FROM selected
        WHERE NOT selected.either_erased
+         AND NOT selected.withdrawn
          AND NOT selected.unrestorable
          AND identity.decision_id = selected.canonical_decision_id
          AND (identity.source_id, identity.source_document_id) IN (
@@ -987,6 +996,7 @@ export const reverseRepublishedDecisionBatch = async (
     )
     SELECT selected.retired_decision_id AS "retiredId",
            selected.canonical_decision_id AS "canonicalId",
+           selected.withdrawn,
            selected.either_erased AS "refusedErased",
            deleted."retiredId" IS NOT NULL AS "aliasDeleted"
       FROM selected
@@ -1002,6 +1012,10 @@ export const reverseRepublishedDecisionBatch = async (
     const retiredId = pair.duplicate.id;
     if (row["refusedErased"] === true) {
       outcomes.push({ type: "refused_erased", retiredId });
+      continue;
+    }
+    if (row["withdrawn"] === true) {
+      outcomes.push({ type: "refused_withdrawn", retiredId });
       continue;
     }
     // Only a deleted alias is a reversal; an unrestorable pair keeps its alias

@@ -155,6 +155,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
+  brandPersistedCaseLawSourceId,
   brandPersistedOrganizationId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
@@ -4022,6 +4023,31 @@ const decisionRowsByIdSql = (
     decisionIds.map((id) => sql`${id}::uuid`),
     sql`, `,
   )})`;
+
+/** Alias triggers update decisions before projection reconciliation reads their sources. */
+export const lockCaseLawAliasSources = async (
+  tx: ExecuteTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  enterCaseLawCorpusLockStep(tx, { step: "sourceOwnership" }, "block");
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT source.id FROM case_law_sources source
+      WHERE source.id IN (
+        SELECT source_id FROM case_law_decisions
+        WHERE id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])
+      )
+      ORDER BY source.id FOR SHARE OF source
+    `),
+  );
+  recordCaseLawSourceLocks(
+    tx,
+    rows.map((row) =>
+      brandPersistedCaseLawSourceId(v.parse(lockedDecisionRowSchema, row).id),
+    ),
+    "share",
+  );
+};
 
 const DECISION_ROW_LOCK = {
   update: sql`ORDER BY id FOR UPDATE`,
