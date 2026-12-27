@@ -618,6 +618,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateLawSuggestions: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  // The member's own answer, and stopping what their computer writes. Whether
+  // any member agreed is part of the organization's settings.
+  changeLawSuggestionsOnComputer: {
+    resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+  },
   updateVerificationDecisionModel: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

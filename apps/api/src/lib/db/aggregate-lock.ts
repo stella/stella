@@ -68,6 +68,7 @@ import type {
 import {
   agentSkillCitations as citations,
   agentSkillComments,
+  agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
   billingArrangements,
@@ -8212,6 +8213,50 @@ export const lockSkillProposal = async (
       .for("update")
   ).at(0);
 
+/**
+ * An organization's law suggestions that wait for a computer, for the UPDATE
+ * that moves them: locked in one order, as `lockLawDraftsInOrder` locks them,
+ * two such writers cannot block each other.
+ */
+export const waitingLawDraftsInOrder = (
+  tx: Pick<Transaction, "select">,
+  organizationId: SafeId<"organization">,
+  /** Which of them, or one more beside them; every waiting one by default. */
+  which: { only?: SQL; and?: SafeId<"signal"> } = {},
+) =>
+  tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(
+      and(
+        eq(agentSkillLawJobs.organizationId, organizationId),
+        or(
+          and(isNotNull(agentSkillLawJobs.waitsUntil), which.only),
+          which.and === undefined
+            ? undefined
+            : eq(agentSkillLawJobs.signalId, which.and),
+        ),
+      ),
+    )
+    // SAFETY: the rows stay inside the enclosing UPDATE, which moves all of them.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing UPDATE moves every waiting draft; see SAFETY above
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .for("update");
+
+/** Locks up to `limit` law suggestions `predicate` admits, in that order. */
+export const lockLawDraftsInOrder = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+  limit: number,
+) =>
+  await tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(predicate)
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .limit(limit)
+    .for("update");
+
 /** Keep the existing per-package key shared by replacement, rename and deletion. */
 export const lockStyleSetForEdit = async (
   tx: ExecuteTransaction,
@@ -8249,16 +8294,24 @@ export const lockSkillCapacity = async (
 
 export const lockSkillForPublication = async (
   tx: Transaction,
-  predicate: SQL | undefined,
+  id: { id: SafeId<"agentSkill">; organizationId: SafeId<"organization"> },
 ) =>
   (
-    await tx
-      .select({ id: agentSkills.id, body: agentSkills.body })
-      .from(agentSkills)
-      .where(predicate)
-      .limit(1)
-      .for("update")
-  ).at(0);
+    await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id,
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
+            body: agentSkills.body,
+          })
+          .from(agentSkills),
+      tx,
+    })
+  ).rows.at(0);
 
 export const lockSkillsForCitationBackfill = async (
   tx: Transaction,

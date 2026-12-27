@@ -183,6 +183,7 @@ describe.skipIf(!enabled)("provider settings read recovery (postgres)", () => {
                 promptCachingEnabled: null,
                 managedAIResidency: null,
                 desktopAIActions: null,
+                lawSuggestions: null,
               });
               // A failed preferences read cannot choose cache or residency
               // defaults, but its savepoint leaves authorization reads usable.

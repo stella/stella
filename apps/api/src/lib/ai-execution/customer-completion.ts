@@ -193,6 +193,11 @@ export type CustomerCompletionDeps = Pick<
     | (() => Promise<Result<ComputerGap | null, ActionUnavailableError>>)
     | undefined;
   /**
+   * Told of each run a computer was given, before its answer is awaited. A gap
+   * stops the run and ends the computer's part; its answer is dropped.
+   */
+  runTaken?: ((runId: string) => Promise<ComputerGap | null>) | undefined;
+  /**
    * Read before a cloud model answers what the chosen computer did not: an
    * error is the refusal of a call that may not go there.
    */
@@ -632,6 +637,21 @@ const runOnDesktop = async ({
   // which the check before the start cannot narrow away.
   const aborted = () => signal.aborted;
   try {
+    if (deps.runTaken !== undefined) {
+      const { runTaken } = deps;
+      const kept = await Result.tryPromise({
+        try: async () => await runTaken(runId),
+        catch: (error: unknown) => error,
+      });
+      if (kept.isErr()) {
+        await stop();
+        throw kept.error;
+      }
+      if (kept.value !== null) {
+        await stop();
+        return gapAnswer(kept.value);
+      }
+    }
     for (;;) {
       if (aborted()) {
         await stop();

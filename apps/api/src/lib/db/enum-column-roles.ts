@@ -36,6 +36,9 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_law_member_settings: {
+    answer: ATTRIBUTE,
+  },
   agent_skill_grants: {
     grantee_type: ATTRIBUTE,
     tier: ATTRIBUTE,

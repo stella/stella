@@ -98,6 +98,7 @@ const fixture = (
     promptCachingEnabled: false,
     managedAIResidency: "eu",
     desktopAIActions: "preferred",
+    lawSuggestions: "off",
   };
   context.modelAdmission = admitFixtureModelDispatch({
     userId: context.user.id,

@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Pakeitimas paliečia {count, plural, one {# ištrauką} few {# ištraukas} many {# ištraukos} other {# ištraukų}} įgūdyje „<bdi>{skillName}</bdi>“",
       "openSkill": "Atverti įgūdį",
-      "transitional": "Pereinamosios nuostatos"
+      "transitional": "Pereinamosios nuostatos",
+      "waiting": "Pasiūlymas laukia nario kompiuterio iki {date}."
     },
     "origin": {
       "manual": "Kolega",

@@ -88,4 +88,7 @@ export const inboxSignalOptions = (
 type DetailQueryFn = NonNullable<
   ReturnType<typeof inboxSignalOptions>["queryFn"]
 >;
-export type InboxSignal = NonNullable<Awaited<ReturnType<DetailQueryFn>>>;
+export type InboxSignalDetail = NonNullable<Awaited<ReturnType<DetailQueryFn>>>;
+
+/** A signal as lists carry it: without what only its own read answers. */
+export type InboxSignal = Omit<InboxSignalDetail, "waitsForComputerUntil">;

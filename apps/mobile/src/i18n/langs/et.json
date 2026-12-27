@@ -908,6 +908,12 @@
     "textWithheld": "Allika tingimused ei luba seda teksti siin näidata",
     "title": "Õigusandmebaas"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Kui muutub seadus, millele viidatakse oskuses, mida saate muuta, kirjutab soovituse teie arvutis Claude Code või Codex, kasutades teie enda tellimust. See saab sätte vana ja uue sõnastuse ning oskuse mõjutatud read.",
+    "running": "Teie arvutis kirjutatakse soovitust seaduse muutumise kohta",
+    "stopped": "Peatatud homseni",
+    "title": "Kirjuta seaduse muutumisel soovitused teie arvutis"
+  },
   "link": {
     "cancel": "Loobu",
     "open": "Ava",
@@ -1281,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Konto",
+    "betaLocalAgents": "Agendid teie arvutis",
+    "betaRequiresFeatures": "Lülita esmalt sisse {features}",
     "deleteAccount": "Kustuta konto",
     "deleteAccountHint": "Avab teie konto veebis, kus saate selle koos kõigega, mis on teie oma, kustutada.",
     "dictationBuiltInMicrophone": "Kasuta alati iPhone’i mikrofoni",

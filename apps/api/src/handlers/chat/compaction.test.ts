@@ -1883,6 +1883,7 @@ describe("historyWithoutSummary", () => {
       managedAIResidency: "eu",
       promptCachingEnabled: false,
       desktopAIActions: "off",
+      lawSuggestions: "off",
     });
     const cloudPlace: ChatTurnPlace = {
       type: "cloud",

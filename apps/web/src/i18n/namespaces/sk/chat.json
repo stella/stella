@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "Koncept obsahuje iné úpravy",
     "takeOverDraftChangedDescription": "Najprv ich zverejnite alebo zahoďte. Návrh by ich prepísal.",
     "takenOver": "Prevzaté do konceptu",
-    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
+    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu",
+    "writtenInCloudInstead": "Napísané v cloude, pretože to nezvládol počítač žiadneho člena",
+    "writtenOnMemberComputer": "Napísané na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {

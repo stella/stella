@@ -6,12 +6,16 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { canRunAIAction } from "@stll/api-contract/organization-ai-availability";
-import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  ComputerAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { MenuItem } from "@stll/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
+import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { api } from "@/lib/api";
 import { roleOptions } from "@/lib/auth-queries";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -205,6 +209,26 @@ export const useAIActionAvailability = (
       view satisfies never;
       return panic("Unknown AI availability view");
   }
+};
+
+/**
+ * What the server knows of the member's own computers, for work it hands them
+ * itself; undefined until it is read. An action asks by its kind instead.
+ */
+export const useMemberComputer = ():
+  ComputerAIAvailability["status"] | undefined => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useChromeQuery({
+      ...aiAvailabilityOptions({
+        organizationId: user?.activeOrganizationId ?? "",
+        userId: user?.id ?? "",
+      }),
+      enabled: user !== null,
+    }),
+  );
+  useQueryViewError(view, "useMemberComputer:query");
+  return view.type === "items" ? view.items.computer.status : undefined;
 };
 
 /**
