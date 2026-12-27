@@ -45,7 +45,11 @@ testPostgresWriteWorkflow(
             ...before,
             parents: { [parentId]: null, [childId]: parentId },
             clauses: {
-              [target.id]: { ...target, categoryId: null },
+              [target.id]: {
+                ...target,
+                categoryId: null,
+                updatedAt: new Date(target.updatedAt.getTime() + 1),
+              },
               [sibling.id]: sibling,
             },
             events: [

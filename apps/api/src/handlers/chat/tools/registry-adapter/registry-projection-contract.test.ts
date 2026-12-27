@@ -907,6 +907,7 @@ const CONTRACT_CORPUS = {
             upcomingAgenda: [
               {
                 entityId: toSafeId<"entity">(uid(43)),
+                updatedAt: "2026-01-01T00:00:00.000Z",
                 name: "File the response",
                 status: null,
                 dueDate: "2026-01-10",

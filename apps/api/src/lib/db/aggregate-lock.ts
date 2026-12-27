@@ -8752,10 +8752,9 @@ export const lockPropertyForUpdate = async (
 export const lockAnnotationForUpdate = async (
   tx: Transaction,
   target: SQL | undefined,
-) =>
-  await lockRowsForWrite({
-    table: legalReaderAnnotations,
-    query: tx
+) => {
+  const result = await readBounded(
+    tx
       .select({
         id: legalReaderAnnotations.id,
         updatedAt: legalReaderAnnotations.updatedAt,
@@ -8763,5 +8762,16 @@ export const lockAnnotationForUpdate = async (
       .from(legalReaderAnnotations)
       .where(target ?? panic("Annotation identity is required"))
       .orderBy(legalReaderAnnotations.id)
-      .limit(READER_ANNOTATION_MAX_SPANS),
-  });
+      .for("update"),
+    READER_ANNOTATION_MAX_SPANS,
+  );
+  if (result.type === "overflow") {
+    return panic("Annotation exceeds the maximum number of spans");
+  }
+  const ids = result.rows.map(({ id }) => id);
+  return {
+    rows: result.rows,
+    where: (narrow?: SQL) =>
+      and(inArray(legalReaderAnnotations.id, ids), narrow),
+  };
+};
