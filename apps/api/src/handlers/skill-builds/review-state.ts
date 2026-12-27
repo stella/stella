@@ -131,6 +131,9 @@ export const reviewState = async (
       rows,
       view: {
         items,
+        files: texts
+          .filter((file) => items.some((item) => item.path === file.path))
+          .map(({ path, content }) => ({ path, content })),
         canCheck,
         reviewer: reviewer?.name ?? null,
         checked,

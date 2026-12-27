@@ -46,6 +46,7 @@ test("no choice is inferred for an ambiguous or missing citation", () => {
       check,
       { ...check, path: "references/other.md" },
       { ...check, state: "checked" },
+      { ...check, citation: "clause 9", state: "checked" },
     ],
     [{ path, content: `${sentence} ${sentence}` }],
     "basis",

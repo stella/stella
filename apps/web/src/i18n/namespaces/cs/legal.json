@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Vestavěné dovednosti",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Kontrola: {name}, {date}",
         "count": "Zkontrolováno: stella {stella}, {name} {person}. Zbývá {open}.",
+        "done": "Všechny citace jsou ověřené",
         "edit": "Upravit text",
         "failed": "Otevřete citaci znovu a zkontrolujte aktuální text.",
-        "mark": "Označit jako zkontrolované",
-        "title": "Zkontrolovat citace"
+        "mark": "Je to správně",
+        "missing": "stella nemá kopii tohoto zdroje.",
+        "pending": "{count, plural, one {# citace ke kontrole} few {# citace ke kontrole} other {# citací ke kontrole}}",
+        "source": "Ve zdroji",
+        "title": "Zkontrolovat citace",
+        "total": "Ověřeno {count}",
+        "unmatched": "Některé citace nelze přiřadit k jedné větě. Zkontrolujte je v textu."
       },
       "contextEmpty": "Připojte referenční dokumenty, kontrolní seznamy nebo vzory, ze kterých může asistent čerpat.",
       "create": {

@@ -497,7 +497,16 @@ describe("what a skill's readers learn", () => {
         }),
       );
     const current = await readReview(editor);
+    const readOnly = await readCitationReview.handler(
+      skillHandlerContext({
+        ...contextFor(editor, { params: { skillId } }),
+        role: "member",
+      }),
+    );
+    expect(succeeded(readOnly).review?.canCheck).toBe(false);
     const item = current?.items.at(0) ?? panic("Expected an open citation");
+    expect(current?.files).toEqual([{ path: "SKILL.md", content: sentence }]);
+    expect(item.wording).toBeNull();
     expect(item).toMatchObject({
       sentence,
       checkedAt: null,
@@ -508,6 +517,17 @@ describe("what a skill's readers learn", () => {
     expect(
       handlerFailure(await decide(colleague(), item.key, true, version))?.code,
     ).toBe(404);
+    const declined = await decideCitation.handler(
+      skillHandlerContext({
+        ...contextFor(editor, {
+          params: { skillId },
+          body: { key: item.key, checked: true, expectedCopyVersion: version },
+        }),
+        role: "member",
+        auditEvents: events,
+      }),
+    );
+    expect(handlerFailure(declined)?.code).toBe(404);
     expect(events).toHaveLength(0);
     succeeded(await decide(editor, item.key, true, version));
     expect(events).toHaveLength(1);

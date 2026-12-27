@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Wbudowane umiejętności",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Sprawdzenie: {name}, {date}",
         "count": "Sprawdzone przez stella: {stella}, przez {name}: {person}. Pozostało: {open}.",
+        "done": "Wszystkie cytaty sprawdzone",
         "edit": "Edytuj tekst",
         "failed": "Otwórz cytowanie ponownie, aby sprawdzić aktualny tekst.",
-        "mark": "Oznacz jako sprawdzone",
-        "title": "Sprawdź cytowania"
+        "mark": "Zgadza się",
+        "missing": "stella nie ma kopii tego źródła.",
+        "pending": "{count, plural, one {# cytat do sprawdzenia} few {# cytaty do sprawdzenia} other {# cytatów do sprawdzenia}}",
+        "source": "W źródle",
+        "title": "Sprawdź cytowania",
+        "total": "Sprawdzono: {count}",
+        "unmatched": "Niektórych cytatów nie można przypisać do jednego zdania. Sprawdź je w tekście."
       },
       "contextEmpty": "Dołącz dokumenty referencyjne, listy kontrolne lub szablony, z których asystent może korzystać.",
       "create": {

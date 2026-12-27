@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Iebūvētās prasmes",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Pārbaudīja {name}, {date}",
         "count": "Pārbaudīja stella: {stella}, {name}: {person}. Atlikušas: {open}.",
+        "done": "Visas atsauces pārbaudītas",
         "edit": "Rediģēt tekstu",
         "failed": "Vēlreiz atveriet atsauci, lai pārbaudītu pašreizējo tekstu.",
-        "mark": "Atzīmēt kā pārbaudītu",
-        "title": "Pārbaudīt atsauces"
+        "mark": "Tas ir pareizi",
+        "missing": "stella rīcībā nav šī avota kopijas.",
+        "pending": "Jāpārbauda: {count}",
+        "source": "Avotā",
+        "title": "Pārbaudīt atsauces",
+        "total": "Pārbaudīts: {count}",
+        "unmatched": "Dažas atsauces nevar piesaistīt vienam teikumam. Pārbaudiet tās tekstā."
       },
       "contextEmpty": "Pievienojiet atsauces dokumentus, kontrolsarakstus vai veidnes, kuras asistents var izmantot.",
       "create": {

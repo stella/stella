@@ -140,16 +140,11 @@ export const readSkillProvisionBatch = async (
   return new Map(versions.map(({ id, value }) => [id, value]));
 };
 
-const readWordings = async (
+const readableVersions = async (
   ids: SafeId<"legislationDocument">[],
-  anchor: string,
   legislationDb: LegislationReadDb,
-): Promise<Result<Wordings, SkillProvisionUnavailableError>> => {
-  const wordings: Wordings = new Map();
-  if (ids.length === 0) {
-    return Result.ok(wordings);
-  }
-  const rows = await legislationDb(
+) =>
+  await legislationDb(
     async (tx) =>
       await tx
         .select({
@@ -169,6 +164,43 @@ const readWordings = async (
         )
         .limit(ids.length),
   );
+
+/** Review only the cited expression, under the same distribution rules as search. */
+export const readReviewWordings = async (
+  pins: readonly {
+    documentId: SafeId<"legislationDocument">;
+    anchor: string;
+  }[],
+  legislationDb: LegislationReadDb,
+) => {
+  const anchors = new Map<SafeId<"legislationDocument">, Set<string>>();
+  for (const { documentId, anchor } of pins) {
+    const requested = anchors.get(documentId) ?? new Set<string>();
+    requested.add(anchor);
+    anchors.set(documentId, requested);
+  }
+  const versions = await readableVersions([...anchors.keys()], legislationDb);
+  return await readSkillProvisionBatch(
+    new Map(
+      versions.map((row) => [
+        row.id,
+        { ...row, anchors: anchors.get(row.id) ?? new Set<string>() },
+      ]),
+    ),
+    legislationDb,
+  );
+};
+
+const readWordings = async (
+  ids: SafeId<"legislationDocument">[],
+  anchor: string,
+  legislationDb: LegislationReadDb,
+): Promise<Result<Wordings, SkillProvisionUnavailableError>> => {
+  const wordings: Wordings = new Map();
+  if (ids.length === 0) {
+    return Result.ok(wordings);
+  }
+  const rows = await readableVersions(ids, legislationDb);
   const first = rows.at(0);
   if (first === undefined) {
     return Result.ok(wordings);

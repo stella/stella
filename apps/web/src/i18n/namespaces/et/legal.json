@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Sisseehitatud oskused",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Kontrollis {name}, {date}",
         "count": "stella kontrollis {stella}, {name} kontrollis {person}, kontrollimata {open}",
+        "done": "Kõik viited on kontrollitud",
         "edit": "Muuda teksti",
         "failed": "Praeguse teksti kontrollimiseks ava viide uuesti.",
-        "mark": "Märgi kontrollituks",
-        "title": "Kontrolli viiteid"
+        "mark": "See on õige",
+        "missing": "stellal pole selle allika koopiat.",
+        "pending": "Kontrollida jäänud viiteid: {count}",
+        "source": "Allikas",
+        "title": "Kontrolli viiteid",
+        "total": "Kontrollitud: {count}",
+        "unmatched": "Mõnda viidet ei saa siduda ühe lausega. Kontrolli neid tekstis."
       },
       "contextEmpty": "Lisage viitedokumendid, kontrollnimekirjad või mallid, mida assistent saab kasutada.",
       "create": {

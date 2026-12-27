@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Beépített készségek",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Ellenőrizte: {name}, {date}",
         "count": "Ellenőrizte stella: {stella}, {name}: {person}. Hátravan: {open}.",
+        "done": "Minden idézet ellenőrizve",
         "edit": "Szöveg szerkesztése",
         "failed": "Nyissa meg újra a hivatkozást az aktuális szöveg ellenőrzéséhez.",
-        "mark": "Megjelölés ellenőrzöttként",
-        "title": "Hivatkozások ellenőrzése"
+        "mark": "Helyes",
+        "missing": "A stella nem rendelkezik a forrás másolatával.",
+        "pending": "{count} ellenőrizendő idézet",
+        "source": "A forrásban",
+        "title": "Hivatkozások ellenőrzése",
+        "total": "{count} ellenőrizve",
+        "unmatched": "Egyes idézetek nem köthetők egyetlen mondathoz. Ellenőrizze őket a szövegben."
       },
       "contextEmpty": "Csatoljon hivatkozási dokumentumokat, ellenőrzőlistákat vagy sablonokat, amelyeket az asszisztens felhasználhat.",
       "create": {

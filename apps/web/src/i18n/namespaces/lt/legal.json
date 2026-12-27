@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Integruoti įgūdžiai",
       "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
         "by": "Patikrino {name}, {date}",
         "count": "Patikrino stella: {stella}, {name}: {person}. Liko: {open}.",
+        "done": "Visos citatos patikrintos",
         "edit": "Redaguoti tekstą",
         "failed": "Atverkite nuorodą dar kartą ir patikrinkite dabartinį tekstą.",
-        "mark": "Pažymėti kaip patikrintą",
-        "title": "Tikrinti nuorodas"
+        "mark": "Teisinga",
+        "missing": "stella neturi šio šaltinio kopijos.",
+        "pending": "Liko patikrinti: {count}",
+        "source": "Šaltinyje",
+        "title": "Tikrinti nuorodas",
+        "total": "Patikrinta: {count}",
+        "unmatched": "Kai kurių citatų negalima susieti su vienu sakiniu. Patikrinkite jas tekste."
       },
       "contextEmpty": "Pridėkite žinynus, kontrolinius sąrašus ar šablonus, kuriais asistentas galėtų remtis.",
       "create": {

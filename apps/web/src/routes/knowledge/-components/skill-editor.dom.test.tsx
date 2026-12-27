@@ -571,6 +571,12 @@ const mount = ({
         contentHash: "hash",
         canCheck: true,
         reviewer: "Alex Reed",
+        files: [
+          {
+            path: "SKILL.md",
+            content: "Clause 8.2 requires six months of notice.",
+          },
+        ],
         checked: confirmed ? 1 : 0,
         open: confirmed ? 0 : 1,
         stella: 12,
@@ -578,6 +584,8 @@ const mount = ({
           {
             key: (confirmed ? "b" : "a").repeat(64),
             path: "SKILL.md",
+            offset: 0,
+            wording: null,
             citation: "Clause 8.2",
             sentence: "Clause 8.2 requires six months of notice.",
             source: null,
@@ -979,16 +987,17 @@ test("the author can check one citation in context and undo it separately from s
   fireEvent.click(
     await screen.findByRole("button", { name: citationReview.title }),
   );
-  const dialog = within(
-    await screen.findByRole("dialog", { name: citationReview.title }),
+  const panel = within(
+    await screen.findByRole("complementary", { name: citationReview.title }),
   );
-  await dialog.findByText("Clause 8.2 requires six months of notice.");
-  expect(dialog.queryByRole("link")).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: citationReview.mark }));
-  await dialog.findByText(/Checked by Alex Reed/u);
-  await dialog.findByText("12 checked by stella, 1 by Alex Reed, 0 open");
-  fireEvent.click(dialog.getByRole("button", { name: messages.common.undo }));
-  await dialog.findByText("12 checked by stella, 0 by Alex Reed, 1 open");
+  await panel.findByText("Clause 8.2 requires six months of notice.");
+  expect(panel.queryByRole("link")).toBeNull();
+  expect(panel.getByText(citationReview.missing)).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: citationReview.mark }));
+  await panel.findByText(/Checked by Alex Reed/u);
+  await panel.findByText("12 by stella, 1 by Alex Reed");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.undo }));
+  await panel.findByText("12 by stella, 0 by Alex Reed");
   expect(requests.map((request) => request.body)).toEqual([
     { checked: true, key: "a".repeat(64), expectedCopyVersion: "copy-1" },
     { checked: false, key: "b".repeat(64), expectedCopyVersion: "copy-1" },

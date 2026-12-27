@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -32,7 +32,7 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-import { CitationReviewButton } from "./skill-citation-review";
+import { SkillCitationReview } from "./skill-citation-review";
 import { SkillIconPicker } from "./skill-icon-picker";
 import {
   SKILL_OVERVIEW_CLASS,
@@ -102,6 +102,34 @@ export const SkillOverview = ({
 }: SkillOverviewProps) => {
   const t = useTranslations();
   const tOverview = useTranslations("knowledge.agentSkills.overview");
+  const [reviewing, setReviewing] = useState(false);
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  const current = queryView(
+    useQuery({
+      ...skillCitationReviewOptions(activeOrganizationId, id, skillId),
+      enabled: reviewing,
+    }),
+  );
+  useQueryViewError(current, "SkillOverview:active-citations");
+  if (
+    reviewing &&
+    published &&
+    !editingText &&
+    current.type === "items" &&
+    !current.refetchError &&
+    current.items.review?.contentHash === contentHash
+  ) {
+    const review = current.items.review;
+    return (
+      <SkillCitationReview
+        skillId={skillId}
+        name={review.reviewer ?? t("common.unknownUser")}
+        review={review}
+        onEdit={onEditCitation}
+        onClose={() => setReviewing(false)}
+      />
+    );
+  }
   return (
     <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
       <div className={SKILL_OVERVIEW_TITLE_CLASS}>
@@ -134,7 +162,7 @@ export const SkillOverview = ({
         )}
         <CitationsRow
           contentHash={editingText ? null : contentHash}
-          onEditCitation={onEditCitation}
+          onReview={() => setReviewing(true)}
           published={published}
           onRead={detailsOpen ? null : onToggleDetails}
           skillId={skillId}
@@ -279,11 +307,12 @@ const TestRow = ({
 
 const CitationsRow = ({
   published,
-  onEditCitation,
+  onReview,
   contentHash,
   onRead,
   skillId,
-}: Pick<SkillOverviewProps, "published" | "onEditCitation"> & {
+}: Pick<SkillOverviewProps, "published"> & {
+  onReview: () => void;
   contentHash: string | null;
   /** Opens the text; null while it is open. */
   onRead: (() => void) | null;
@@ -345,10 +374,10 @@ const CitationsRow = ({
   const name = review?.reviewer ?? t("common.unknownUser");
   const summary = review
     ? t("knowledge.agentSkills.citationReview.count", {
-        stella: review.stella,
-        person: review.checked,
+        stella: format.number(review.stella),
+        person: format.number(review.checked),
         name,
-        open: review.open,
+        open: format.number(review.open),
       })
     : null;
   const attributed = review !== null && review.checked > 0;
@@ -361,13 +390,9 @@ const CitationsRow = ({
     }
     if (review && summary && review.items.length > 0) {
       return (
-        <CitationReviewButton
-          onEdit={onEditCitation}
-          skillId={skillId}
-          name={name}
-          review={review}
-          summary={summary}
-        />
+        <Button size="sm" variant="outline" onClick={onReview}>
+          {t("knowledge.agentSkills.citationReview.title")}
+        </Button>
       );
     }
     return onRead !== null ? (

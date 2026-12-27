@@ -21,7 +21,7 @@ export type CitationReview = {
   unresolved: number;
   anchors: CitationAnchor[];
 };
-export type CitationText = { path: string; content: string };
+type SkillReviewFile = { path: string; content: string };
 
 const segmenter = new Intl.Segmenter("und", { granularity: "sentence" });
 const fileKey = (path: string) => sha256Hex(path);
@@ -88,7 +88,7 @@ const locate = (sentences: Sentences, citation: string) => {
  * unmatched or ambiguous checks open without revealing their original text. */
 export const anchorCitations = (
   checks: readonly SkillBuildCheck[],
-  files: readonly CitationText[],
+  files: readonly SkillReviewFile[],
   basis: string,
   reviewerId: string,
 ): CitationReview => {
@@ -132,7 +132,7 @@ export const anchorCitations = (
 
 export const citationRows = (
   review: CitationReview,
-  files: readonly CitationText[],
+  files: readonly SkillReviewFile[],
 ) => {
   const available = new Map(files.map((file) => [fileKey(file.path), file]));
   const indexed = new Map<string, Sentences>();
@@ -174,6 +174,7 @@ export const citationRows = (
         index,
         path: file.path,
         sentence: sentence.text,
+        offset: sentence.offset,
         citation,
         checkedAt,
         passage,

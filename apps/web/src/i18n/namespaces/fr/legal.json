@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Compétences intégrées",
       "citationReview": {
+        "breakdown": "{stella} par stella, {person} par {name}",
         "by": "Vérifiée par {name}, le {date}",
         "count": "Vérifications par stella : {stella}, par {name} : {person}. À vérifier : {open}.",
+        "done": "Toutes les citations sont vérifiées",
         "edit": "Modifier le texte",
         "failed": "Rouvrez la citation pour vérifier le texte actuel.",
-        "mark": "Marquer comme vérifiée",
-        "title": "Vérifier les citations"
+        "mark": "C’est exact",
+        "missing": "stella n’a pas de copie de cette source.",
+        "pending": "{count, plural, one {# citation à vérifier} other {# citations à vérifier}}",
+        "source": "Dans la source",
+        "title": "Vérifier les citations",
+        "total": "{count, plural, one {# vérifiée} other {# vérifiées}}",
+        "unmatched": "Certaines citations ne correspondent pas à une seule phrase. Vérifiez-les dans le texte."
       },
       "contextEmpty": "Joignez des documents de référence, listes de contrôle ou modèles que l'assistant peut consulter.",
       "create": {

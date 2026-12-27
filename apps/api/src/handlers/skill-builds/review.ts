@@ -9,6 +9,7 @@ import {
   skillConflict,
 } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
+import { readReviewWordings } from "@/api/lib/agent-skills/law-history";
 import {
   readSkillCopy,
   readSkillFolder,
@@ -21,6 +22,7 @@ import {
   type HandlerConfig,
 } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 
 import { reviewState } from "./review-state";
@@ -52,7 +54,24 @@ export const readCitationReview = createSafeRootHandler(
       ),
     );
     const { contents } = yield* result;
-    return Result.ok({ review: contents?.view ?? null });
+    if (!contents) {
+      return Result.ok({ review: null });
+    }
+    const { view } = contents;
+    const pins = view.items.flatMap(({ source }) => (source ? [source] : []));
+    const readings = pins.length
+      ? await readReviewWordings(pins, legislationPublicReadDb)
+      : null;
+    const items = view.items.map((item) => {
+      const { source } = item;
+      const reading =
+        source && readings?.get(source.documentId)?.get(source.anchor);
+      return {
+        ...item,
+        wording: reading?.type === "found" ? reading.text : null,
+      };
+    });
+    return Result.ok({ review: { ...view, items } });
   },
 );
 

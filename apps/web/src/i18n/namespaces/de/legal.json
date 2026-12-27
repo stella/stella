@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Integrierte Skills",
       "citationReview": {
+        "breakdown": "{stella} von stella, {person} von {name}",
         "by": "Geprüft von {name}, {date}",
         "count": "{stella} von stella geprüft, {person} von {name}, {open} offen",
+        "done": "Alle Zitate geprüft",
         "edit": "Text bearbeiten",
         "failed": "Öffnen Sie das Zitat erneut, um den aktuellen Text zu prüfen.",
-        "mark": "Als geprüft markieren",
-        "title": "Zitate prüfen"
+        "mark": "Das stimmt",
+        "missing": "stella hat keine Kopie dieser Quelle.",
+        "pending": "{count, plural, one {# Zitat zu prüfen} other {# Zitate zu prüfen}}",
+        "source": "In der Quelle",
+        "title": "Zitate prüfen",
+        "total": "{count} geprüft",
+        "unmatched": "Einige Zitate lassen sich keinem einzelnen Satz zuordnen. Prüfen Sie sie im Text."
       },
       "contextEmpty": "Fügen Sie Referenzdokumente, Checklisten oder Vorlagen hinzu, auf die der Assistent zugreifen kann.",
       "create": {

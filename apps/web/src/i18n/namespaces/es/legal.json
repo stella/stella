@@ -1039,12 +1039,19 @@
       },
       "builtInSection": "Habilidades integradas",
       "citationReview": {
+        "breakdown": "{stella} por stella, {person} por {name}",
         "by": "Revisada por {name}, {date}",
         "count": "Revisión de stella: {stella}. Revisión de {name}: {person}. Por revisar: {open}.",
+        "done": "Todas las citas están comprobadas",
         "edit": "Editar el texto",
         "failed": "Vuelve a abrir la cita para revisar el texto actual.",
-        "mark": "Marcar como revisada",
-        "title": "Revisar las citas"
+        "mark": "Es correcto",
+        "missing": "stella no tiene una copia de esta fuente.",
+        "pending": "{count, plural, one {# cita por comprobar} other {# citas por comprobar}}",
+        "source": "En la fuente",
+        "title": "Revisar las citas",
+        "total": "{count, plural, one {# comprobada} other {# comprobadas}}",
+        "unmatched": "Algunas citas no corresponden a una sola frase. Compruébelas en el texto."
       },
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
       "create": {
