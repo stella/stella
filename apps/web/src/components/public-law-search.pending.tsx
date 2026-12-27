@@ -36,7 +36,7 @@ export const PublicLawSearchFace = ({
       role="search"
     >
       <InputFace
-        className="h-11 min-h-11 min-w-64 flex-1 group-data-[law-list]/results:min-w-0"
+        className="h-11 min-h-11 min-w-64 flex-1 group-data-[law-list]/results:min-w-32"
         icon={<SearchIcon />}
       >
         {query.length > 0 ? (
