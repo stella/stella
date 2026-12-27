@@ -170,6 +170,11 @@ test("the matters load again after a failure, and every one can be reached", asy
   const search = page.getByRole("searchbox", { name: "Search matters" });
   await search.fill(`matter ${String(MATTER_COUNT - 1)}`);
   await expect(last).toBeVisible();
+  await expect(
+    foot(page).getByRole("button", {
+      name: "Supply agreement Answers can draw on documents in this matter.",
+    }),
+  ).toBeVisible();
   await search.fill("zeta");
   await expect(page.getByText(/^No matter matches/u)).toBeVisible();
 

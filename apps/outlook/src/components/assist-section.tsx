@@ -27,7 +27,7 @@ type AssistSectionProps = {
   /** What stands above the conversation: the matter. */
   children: ReactNode;
   /** Only the full matter card already explains what questions can use. */
-  matterView: MatterView | null;
+  answerSource: { view: MatterView; name: string } | null;
   isBusy: boolean;
   /** The pane still shows the former email: nothing here can be pressed. */
   isCatchingUp: boolean;
@@ -68,7 +68,7 @@ const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
  */
 export const AssistSection = ({
   children,
-  matterView,
+  answerSource,
   isBusy,
   isCatchingUp,
   onAsk,
@@ -82,10 +82,12 @@ export const AssistSection = ({
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const answerContext = (() => {
-    if (matterView === null) {
+    if (answerSource === null) {
       return t("answersUseEmail");
     }
-    return matterView === "card" ? t("answersNoticeTitle") : t("answersUse");
+    return answerSource.view === "card"
+      ? t("answersNoticeTitle")
+      : t("answersUse");
   })();
   const typed = text.trim();
   const canSummarize = snapshot.bodyText.trim().length > 0;
@@ -292,10 +294,17 @@ export const AssistSection = ({
         <p className="text-muted-foreground px-1 text-xs">
           <DottedDetail
             detail={
-              matterView !== null ? t("answersNotice") : t("answersNoticeEmail")
+              answerSource !== null
+                ? t("answersNotice")
+                : t("answersNoticeEmail")
             }
             title={t("answersNoticeTitle")}
           >
+            {answerSource?.view === "picker" ? (
+              <bdi className="block font-medium wrap-anywhere">
+                {answerSource.name}
+              </bdi>
+            ) : null}
             {answerContext}
           </DottedDetail>
         </p>
