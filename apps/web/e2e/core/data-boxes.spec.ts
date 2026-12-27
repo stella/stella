@@ -88,15 +88,17 @@ test(
       await main
         .getByRole("button", { name: "Details", exact: true })
         .click(ready);
+      const statement = main.getByText(
+        `Data-box message (as stated in the file)${direction === "sent" ? " · Outgoing" : ""}`,
+        { exact: true },
+      );
+      await expect(statement).toBeVisible(ready);
+      const details = statement.locator("..");
       for (const box of [OWN_BOX, COURT_BOX]) {
-        await expect(main.getByText(box, { exact: true })).toBeVisible(ready);
+        await expect(details.getByText(box, { exact: true })).toBeVisible(
+          ready,
+        );
       }
-      await expect(
-        main.getByText(
-          `Data-box message (as stated in the file)${direction === "sent" ? " · Outgoing" : ""}`,
-          { exact: true },
-        ),
-      ).toBeVisible(ready);
     };
     await showsDirection("unknown");
 
