@@ -5,6 +5,8 @@ import * as v from "valibot";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
 
+import cs from "../../src/i18n/langs/cs.json" with { type: "json" };
+import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { PRESENTATION_PREFS_COOKIE } from "../../src/lib/account/presentation-prefs/preferences";
 import {
   getOauthHashFragment,
@@ -425,6 +427,16 @@ for (const locale of ["en", "cs"] as const) {
             await expect(permissions.getByRole("listitem")).toHaveCount(
               flow.variant === "with offline access" ? 4 : 3,
             );
+            const messages = locale === "cs" ? cs : en;
+            const offline = permissions.getByText(
+              messages.consent.scopeOfflineAccess,
+              { exact: true },
+            );
+            if (flow.variant === "with offline access") {
+              await expect(offline).toBeVisible();
+            } else {
+              await expect(offline).toHaveCount(0);
+            }
           }
           browserErrors.assertEmpty(flow.path);
         } finally {
