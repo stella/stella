@@ -3392,7 +3392,8 @@ jobs:
           output="$RUNNER_TEMP/test-output-$SHARD.log"
           # The upload step reads this path; each leg writes its own shard's file.
           echo "output=$output" >> "$GITHUB_OUTPUT"
-          bun run test -- --concurrency=2 "${args[@]}" "${shard_args[@]}" --dry=json > "$plan"
+          # Verification reads task IDs only. Leave remote caching to the actual test run.
+          TURBO_CACHE=local:rw bun run test -- --concurrency=2 "${args[@]}" "${shard_args[@]}" --dry=json > "$plan"
           # On failure the log ends with the failing tests and their errors.
           # A heavy_only run may check out a digest script without --summary;
           # it refuses the flag, so the tail is printed again without it.

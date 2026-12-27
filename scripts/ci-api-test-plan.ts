@@ -209,7 +209,13 @@ if (import.meta.main) {
           ...scopeArgs,
           "--dry=json",
         ],
-        { cwd: root, stderr: "pipe", stdout: "pipe" },
+        {
+          cwd: root,
+          // Matrix selection needs task IDs only. Avoid remote lookups for the plan.
+          env: { ...process.env, TURBO_CACHE: "local:rw" },
+          stderr: "pipe",
+          stdout: "pipe",
+        },
       );
       if (dryRun.exitCode !== 0) {
         panic(`Test plan failed: ${dryRun.stderr.toString()}`);
