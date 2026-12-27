@@ -66,6 +66,11 @@ export const legalHolds = p.pgTable(
       .index("legal_holds_active_org_idx")
       .on(table.organizationId, table.workspaceId, table.entityId)
       .where(sql`${table.releasedAt} IS NULL`),
+    // The sweeps ask whether an organization released a hold only lately.
+    p
+      .index("legal_holds_released_org_idx")
+      .on(table.organizationId, table.releasedAt)
+      .where(sql`${table.releasedAt} IS NOT NULL`),
     // The app role places, reads and releases holds but never deletes one:
     // the migration withholds DELETE, and no delete policy admits it.
     p.pgPolicy("organization_select", {

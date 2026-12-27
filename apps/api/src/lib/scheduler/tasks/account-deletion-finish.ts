@@ -1,20 +1,26 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { and, asc, count, eq, isNotNull, lt, sql } from "drizzle-orm";
 
+import { abortTransaction } from "@/api/db/safe-db";
 import { accountDeletionRemainders } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   deleteHoldGovernedContent,
   recordAccountDeletionRequest,
-  resetFolioCollabUserState,
+  releaseFolioCollabSeedClaims,
 } from "@/api/lib/account-deletion-steps";
+import type { ErasureActor } from "@/api/lib/account-deletion-steps";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { isAccountDeleted, lockAccountRow } from "@/api/lib/db/account-row";
+import {
+  lockAccountDeletionRemainder,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import { tryLockDeletedAccountContent } from "@/api/lib/member-assignment-offboarding";
@@ -26,6 +32,7 @@ import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import {
   countAccountContent,
   lockLegalHoldOrganization,
+  readHeldMatterIdsForAccount,
   releasedHoldWithinGrace,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import type { AccountContentScope } from "@/api/lib/workspaces/legal-holds/holds";
@@ -36,14 +43,23 @@ export const FINISH_ACCOUNT_DELETIONS_TASK =
 /** Accounts one run looks at; the least recently checked go first. */
 const FINISH_ACCOUNT_DELETIONS_BATCH_SIZE = 20;
 
-const AUDIT_EXECUTION = {
-  performer: {
-    id: "account-deletion-finish",
-    name: "Account deletion finish",
-    type: "service" as const,
+/** The sweep acts, not the person: every event it writes says so. */
+const SWEEP_ACTOR = {
+  userId: TENANT_SYSTEM_ACTOR.accountDeletionFinish,
+  execution: {
+    performer: {
+      id: "account-deletion-finish",
+      name: "Account deletion finish",
+      type: "service",
+    },
+    trigger: { source: FINISH_ACCOUNT_DELETIONS_TASK, type: "system" },
   },
-  trigger: { source: FINISH_ACCOUNT_DELETIONS_TASK, type: "system" as const },
-};
+} as const satisfies ErasureActor;
+
+/** The work list names an account that is not deleted: nothing of it goes. */
+class ListedAccountNotDeletedError extends TaggedError(
+  "ListedAccountNotDeletedError",
+)<{ message: string }> {}
 
 const remainderOf = ({ organizationId, userId }: AccountContentScope) =>
   and(
@@ -67,9 +83,11 @@ const setChecked = async (
 /**
  * One account in one organization, in its own transaction: the steps of the
  * account's deletion again, under the organization's hold fence, so a hold
- * placed since the last run keeps what it covers. Nothing goes while a hold
- * was released only lately. The objects freed go through the storage queue of
- * account deletions, which reads pending requests itself.
+ * placed since the last run keeps what it covers. The list was read before the
+ * locks, so the entry and the account's deletion are read again under them.
+ * Nothing goes while a hold was released only lately. The objects freed go
+ * through the storage queue of account deletions, which reads pending requests
+ * itself.
  */
 const finishOneAccount = async (
   db: SchedulerDb,
@@ -77,28 +95,46 @@ const finishOneAccount = async (
 ) =>
   await withAggregateTransaction(db, async (tx) => {
     const { organizationId, userId } = account;
+    // The account before the fence, as in the deletion itself.
+    await lockAccountRow(tx, userId);
     await lockLegalHoldOrganization({ tx, organizationId, mode: "share" });
+    if (
+      (await lockAccountDeletionRemainder({ tx, ...account })) === undefined
+    ) {
+      return { finished: false };
+    }
+    if (!(await isAccountDeleted(tx, userId))) {
+      abortTransaction(
+        new ListedAccountNotDeletedError({
+          message: "The work list names an account that is not deleted",
+        }),
+      );
+    }
     if (await releasedHoldWithinGrace(tx, organizationId)) {
       await setChecked(tx, account);
       return { finished: false };
     }
     await tryLockDeletedAccountContent(tx, account);
-    const before = await countAccountContent(tx, account);
     const s3KeysToDelete: string[] = [];
-    const step = { tx, currentUserId: userId, organizationId };
-    await resetFolioCollabUserState(step);
-    await deleteHoldGovernedContent({ ...step, s3KeysToDelete });
+    const step = {
+      tx,
+      currentUserId: userId,
+      organizationId,
+      actor: SWEEP_ACTOR,
+    };
+    const releasedDocumentClaims = await releaseFolioCollabSeedClaims(step);
+    const { deletedRecords, clearedMemoryAuthors } =
+      await deleteHoldGovernedContent({ ...step, s3KeysToDelete });
     const kept = await countAccountContent(tx, account);
-    if (before > kept) {
+    if (deletedRecords + releasedDocumentClaims + clearedMemoryAuthors > 0) {
       await recordAuditGroups({
         tx,
         groups: [
           {
             bindings: {
-              execution: AUDIT_EXECUTION,
+              ...SWEEP_ACTOR,
               organizationId,
               workspaceId: null,
-              userId: TENANT_SYSTEM_ACTOR.accountDeletionFinish,
             },
             events: [
               {
@@ -109,7 +145,9 @@ const finishOneAccount = async (
                   change: "account-retained-content-deleted",
                   accountId: userId,
                   reason: "legal_hold_released",
-                  deletedRecords: before - kept,
+                  deletedRecords,
+                  releasedDocumentClaims,
+                  clearedMemoryAuthors,
                 },
               },
             ],
@@ -126,7 +164,11 @@ const finishOneAccount = async (
         workspaceIds: [],
         taskReassignmentCount: 0,
         s3KeysToDelete,
-        retainedWorkspaceIds: [],
+        retainedWorkspaceIds: await readHeldMatterIdsForAccount({
+          tx,
+          organizationIds: [organizationId],
+          userId,
+        }),
       });
     }
     if (kept > 0) {

@@ -666,19 +666,22 @@ describe("account deletion FK coverage", () => {
       callerStart,
       callerEnd === -1 ? undefined : callerEnd,
     );
-    // One step runs those a legal hold governs, for the later sweep as well.
-    const governedStart = stepsSource.indexOf(
-      "export const deleteHoldGovernedContent",
-    );
-    expect(governedStart).toBeGreaterThanOrEqual(0);
-    const governedBody = stepsSource.slice(
-      governedStart,
-      stepsSource.indexOf("\n};", governedStart),
-    );
+    // These run steps of their own, which the later sweep runs as well.
+    const compoundBodies = [
+      "deleteHoldGovernedContent",
+      "resetFolioCollabUserState",
+    ].map((name) => {
+      expect(callerBody).toContain(`await ${name}(`);
+      const start = stepsSource.indexOf(`export const ${name}`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      return stepsSource.slice(start, stepsSource.indexOf("\n};", start));
+    });
     const awaitedNames = new Set(
-      [...`${callerBody}${governedBody}`.matchAll(/\bawait (\w+)\(/gu)].map(
-        (match) => match[1],
-      ),
+      [
+        ...[callerBody, ...compoundBodies]
+          .join("\n")
+          .matchAll(/\bawait (\w+)\(/gu),
+      ].map((match) => match[1]),
     );
 
     const stepNames = [

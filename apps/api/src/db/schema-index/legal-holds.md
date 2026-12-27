@@ -20,25 +20,25 @@ legal_holds.released_at      timestamptz         null              legal-holds.t
 legal_holds.release_reason   text                null              legal-holds.ts:40
 ```
 
-## matter_deletion_remainders · `matterDeletionRemainders` · legal-holds.ts:103 · rls
+## matter_deletion_remainders · `matterDeletionRemainders` · legal-holds.ts:108 · rls
 
 A deleted matter with derived records (`MATTER_DERIVED_RECORDS`) a legal hold on another matter still retains.
 
 ```text
-matter_deletion_remainders.workspace_id     safeWorkspaceId     pk,not null       legal-holds.ts:106
-matter_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:107
-matter_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:110
-matter_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:112  When the sweep last looked; it takes the least recent first.
+matter_deletion_remainders.workspace_id     safeWorkspaceId     pk,not null       legal-holds.ts:111
+matter_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:112
+matter_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:115
+matter_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:117  When the sweep last looked; it takes the least recent first.
 ```
 
-## account_deletion_remainders · `accountDeletionRemainders` · legal-holds.ts:131 · rls
+## account_deletion_remainders · `accountDeletionRemainders` · legal-holds.ts:136 · rls
 
 A deleted account with content (`organizationsWithAccountContent`) a legal hold in the organization still retains.
 
 ```text
-account_deletion_remainders.user_id          text                fk,not null       legal-holds.ts:134
-account_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:138
-account_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:141
-account_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:143  When the sweep last looked; it takes the least recent first.
-account_deletion_remainders.failure_reason   text                null              legal-holds.ts:145  Why the last look failed, reported once; null when it did not.
+account_deletion_remainders.user_id          text                fk,not null       legal-holds.ts:139
+account_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:143
+account_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:146
+account_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:148  When the sweep last looked; it takes the least recent first.
+account_deletion_remainders.failure_reason   text                null              legal-holds.ts:150  Why the last look failed, reported once; null when it did not.
 ```

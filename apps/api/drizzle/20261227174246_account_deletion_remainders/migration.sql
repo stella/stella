@@ -1,7 +1,9 @@
 -- A deleted account with content a legal hold in one organization retains. A
 -- new table: nothing existing reads or writes it. The account's deletion
 -- writes the row, legalHolds.finishAccountDeletions deletes the content once
--- no hold retains it, then the row.
+-- no hold retains it, then the row. The sweeps ask for lately released holds
+-- through legal_holds_released_org_idx, built concurrently after deploy by its
+-- online migration entry in src/db/online-migration-entries/.
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 CREATE TABLE "account_deletion_remainders" (

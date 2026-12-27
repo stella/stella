@@ -46,16 +46,7 @@ const insertRemainders = async (
         email: `${id}@example.test`,
       })),
     );
-    // db-await-in-loop: the same bounded chunk's work list.
-    await db.insert(accountDeletionRemainders).values(
-      accounts.map((userId) => ({
-        userId,
-        organizationId: ORGANIZATION_ID,
-        deletedAt: checkedAt,
-        checkedAt,
-      })),
-    );
-    // db-await-in-loop: the same bounded chunk's memories.
+    // db-await-in-loop: the same bounded chunk's memories, written while the accounts are active.
     await db.insert(aiMemories).values(
       accounts.map((userId) => ({
         organizationId: ORGANIZATION_ID,
@@ -66,6 +57,20 @@ const insertRemainders = async (
         source: "user" as const,
         dedupKey: sha256Hex(userId),
         createdBy: userId,
+      })),
+    );
+    // db-await-in-loop: the same bounded chunk of accounts is deleted.
+    await db
+      .update(user)
+      .set({ deletedAt: checkedAt })
+      .where(inArray(user.id, accounts));
+    // db-await-in-loop: the same bounded chunk's work list.
+    await db.insert(accountDeletionRemainders).values(
+      accounts.map((userId) => ({
+        userId,
+        organizationId: ORGANIZATION_ID,
+        deletedAt: checkedAt,
+        checkedAt,
       })),
     );
   }

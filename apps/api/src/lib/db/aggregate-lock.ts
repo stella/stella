@@ -67,6 +67,7 @@ import type {
   legislationSources,
 } from "@/api/db/schema";
 import {
+  accountDeletionRemainders,
   agentSkillCitations as citations,
   agentSkillComments,
   agentSkillLawJobs,
@@ -7399,6 +7400,32 @@ export const readLockedLegalHolds = async ({
   predicate: SQL;
   mode: "share" | "update";
 }) => await tx.select().from(legalHolds).where(predicate).for(mode);
+
+/**
+ * One entry of the deleted accounts a hold kept content of, locked under its
+ * organization's hold fence; none when another run finished it.
+ */
+export const lockAccountDeletionRemainder = async ({
+  tx,
+  organizationId,
+  userId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}) =>
+  (
+    await tx
+      .select({ organizationId: accountDeletionRemainders.organizationId })
+      .from(accountDeletionRemainders)
+      .where(
+        and(
+          eq(accountDeletionRemainders.organizationId, organizationId),
+          eq(accountDeletionRemainders.userId, userId),
+        ),
+      )
+      .for("update")
+  ).at(0);
 
 const legalHoldOrganizationRowSchema = v.object({ id: v.string() });
 

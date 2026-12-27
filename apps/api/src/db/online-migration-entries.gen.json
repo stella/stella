@@ -2216,6 +2216,19 @@
     ]
   },
   {
+    "id": "indexes-legal-holds-released-org-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_holds_released_org_idx",
+        "tableName": "legal_holds",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_holds USING btree (organization_id, released_at) WHERE (released_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-legal-list-claims-asserted-on-pending-idx",
     "lifecycle": "pending",
     "type": "indexes",

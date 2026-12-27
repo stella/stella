@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
-import type { SQLWrapper } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
@@ -48,6 +48,7 @@ import {
   flowDefinitions,
   flowRuns,
   flowRunSteps,
+  folioCollabRooms,
   folioCollabRoomTokens,
   mcpOAuthState,
   mcpUserConnections,
@@ -1065,7 +1066,11 @@ export const clearMemberAssignments = async (
   await clearMemberRequestReceipts(options);
 };
 
+/** What the matters are locked for. An account's end also ends its room claims. */
+type MemberCleanupReach = "membership" | "account_content";
+
 type MemberCleanupWorkspaceOptions = {
+  reach?: MemberCleanupReach;
   tx: Transaction;
   userId: SafeId<"user">;
   /** Absent for account erasure, which spans every organization. */
@@ -1073,6 +1078,38 @@ type MemberCleanupWorkspaceOptions = {
   /** The per-organization matter cap; tests lower it to reach the bound. */
   workspacesPerOrganization?: number;
 };
+
+type RoomClaimSourcesOptions = {
+  tx: Transaction;
+  userId: SafeId<"user">;
+  reach: MemberCleanupReach;
+  inOrganization: (
+    column: typeof folioCollabRooms.workspaceId,
+  ) => SQL | undefined;
+};
+
+/** The matters of the rooms this user claims, for the end of their account. */
+const roomClaimSources = ({
+  tx,
+  userId,
+  reach,
+  inOrganization,
+}: RoomClaimSourcesOptions) =>
+  reach === "account_content"
+    ? [
+        () =>
+          tx
+            .selectDistinct({ id: folioCollabRooms.workspaceId })
+            .from(folioCollabRooms)
+            .where(
+              and(
+                eq(folioCollabRooms.seedClaimedBy, userId),
+                eq(folioCollabRooms.seedState, "claimed"),
+                inOrganization(folioCollabRooms.workspaceId),
+              ),
+            ),
+      ]
+    : [];
 
 /**
  * Every matter in which removal changes a row of this user: memberships,
@@ -1085,6 +1122,7 @@ export const selectMemberCleanupWorkspaceIds = async ({
   userId,
   organizationId,
   workspacesPerOrganization = LIMITS.workspacesCount,
+  reach = "membership",
 }: MemberCleanupWorkspaceOptions): Promise<SafeId<"workspace">[]> => {
   const organizationWorkspaces = organizationId
     ? tx
@@ -1100,6 +1138,7 @@ export const selectMemberCleanupWorkspaceIds = async ({
       | typeof flowRuns.workspaceId
       | typeof desktopEditSessions.workspaceId
       | typeof desktopEditHandoffs.workspaceId
+      | typeof folioCollabRooms.workspaceId
       | typeof pdfSigningSessions.workspaceId,
   ) =>
     organizationWorkspaces
@@ -1240,6 +1279,7 @@ export const selectMemberCleanupWorkspaceIds = async ({
             inOrganization(pdfSigningSessions.workspaceId),
           ),
         ),
+    ...roomClaimSources({ tx, userId, reach, inOrganization }),
   ];
   // Every organization holds at most its matter cap, so the bound is that cap
   // once per organization whose matters this cleanup changes: one for
@@ -1356,7 +1396,11 @@ const tryLockAccountContent = async (
         : chats.error,
     );
   }
-  for (const id of await selectMemberCleanupWorkspaceIds({ tx, ...options })) {
+  for (const id of await selectMemberCleanupWorkspaceIds({
+    tx,
+    ...options,
+    reach: "account_content",
+  })) {
     // db-await-in-loop: try each affected matter in ascending id order.
     await tryLockMemberCleanupWorkspace(tx, id);
   }

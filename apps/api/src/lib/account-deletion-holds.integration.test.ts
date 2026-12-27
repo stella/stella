@@ -103,7 +103,7 @@ const deleteAfterWrite = async (
     tx: Transaction;
     currentUserId: SafeId<"user">;
     s3KeysToDelete: string[];
-  }) => Promise<void>,
+  }) => Promise<unknown>,
 ): Promise<string[]> => {
   const s3KeysToDelete: string[] = [];
   const currentUserId = ids.userAdmin;

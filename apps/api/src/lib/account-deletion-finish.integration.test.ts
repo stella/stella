@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -8,11 +8,13 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
+import { member, user } from "@/api/db/auth-schema";
 import {
   accountDeletionRemainders,
   accountDeletionRequests,
+  aiMemories,
   auditLogs,
   chatMessages,
   chatThreads,
@@ -20,25 +22,45 @@ import {
   entityVersions,
   fileChatThreads,
   folioCollabRooms,
+  folioCollabRoomTokens,
   legalHolds,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
   deleteHoldGovernedContent,
   recordAccountDeletionRemainders,
-  resetFolioCollabUserState,
+  releaseFolioCollabSeedClaims,
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
+import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { selectMemberCleanupWorkspaceIds } from "@/api/lib/member-assignment-offboarding";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
-import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
+import {
+  FINISH_ACCOUNT_DELETIONS_TASK,
+  finishAccountDeletions,
+} from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
+import { releaseLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { ACCOUNT_CONTENT_ROWS } from "@/api/tests/helpers/account-content-rows";
 import type {
   AccountContentPlace,
   AccountContentRow,
 } from "@/api/tests/helpers/account-content-rows";
 import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import {
+  connectOwner,
+  disconnectOwner,
+  ownerDatabaseOf,
+} from "@/api/tests/helpers/owner-connection";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -139,22 +161,23 @@ const eraseWithContent = async (): Promise<Written> => {
       organizationIds: [ids.orgA, ids.orgB],
       userId: ids.userA1,
     });
-    await resetFolioCollabUserState(step);
+    await releaseFolioCollabSeedClaims(step);
     await deleteHoldGovernedContent({ ...step, s3KeysToDelete: [] });
     await recordAccountDeletionRemainders(tx, ids.userA1);
+    await anonymizeDeletedAccountRow(tx, ids.userA1);
   });
   return written;
 };
 
 /** The kinds whose row is as the person left it. */
-const kept = async (written: Written, side: Side) => {
+const kept = async (written: Written, side: Side, userId = ids.userA1) => {
   const kinds: string[] = [];
   for (const [kind, { table, id: column }] of CONTENT_ROWS) {
     const id = written[side].get(kind) ?? panic("Every kind was written");
     // The room is the matter's: what goes is the person's claim on it.
     const claimed =
       kind === "folio_collab_rooms"
-        ? eq(folioCollabRooms.seedClaimedBy, ids.userA1)
+        ? eq(folioCollabRooms.seedClaimedBy, userId)
         : undefined;
     // db-await-in-loop: one count per kind of the fixture
     if ((await database.$count(table, and(eq(column, id), claimed))) === 1) {
@@ -162,6 +185,15 @@ const kept = async (written: Written, side: Side) => {
     }
   }
   return kinds.toSorted();
+};
+/** The rows of every table a hold governs. */
+const contentRows = async () => {
+  let rows = 0;
+  for (const [, { table }] of CONTENT_ROWS) {
+    // db-await-in-loop: one count per kind of the fixture
+    rows += await database.$count(table);
+  }
+  return rows;
 };
 const EVERY_KIND = CONTENT_ROWS.map(([kind]) => kind).toSorted();
 
@@ -252,10 +284,12 @@ test("content of every kind stays while a hold retains it, and goes after the re
   expect(await deletionsIn(ids.orgA)).toEqual([]);
 
   await release(holds.a);
+  const before = await contentRows();
   expect(await run()).toMatchObject({
     "accountDeletions.finished": 1,
     "accountDeletions.failed": 0,
   });
+  const gone = before - (await contentRows());
   expect(await kept(written, "a")).toEqual([]);
   expect(await kept(written, "b")).toEqual(EVERY_KIND);
   expect(await remainders()).toEqual([String(ids.orgB)]);
@@ -263,8 +297,35 @@ test("content of every kind stays while a hold retains it, and goes after the re
     expect.objectContaining({
       accountId: ids.userA1,
       reason: "legal_hold_released",
+      deletedRecords: gone,
+      releasedDocumentClaims: 1,
+      clearedMemoryAuthors: 0,
     }),
   ]);
+  // Every event of the run names the run, those of its steps included.
+  const performed = await database
+    .select({
+      performer: auditLogs.performerId,
+      source: auditLogs.triggerSource,
+      userId: auditLogs.userId,
+    })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.organizationId, ids.orgA),
+        eq(auditLogs.userId, TENANT_SYSTEM_ACTOR.accountDeletionFinish),
+      ),
+    );
+  expect(performed).toHaveLength(3);
+  expect(new Set(performed.map((event) => JSON.stringify(event)))).toEqual(
+    new Set([
+      JSON.stringify({
+        performer: "account-deletion-finish",
+        source: FINISH_ACCOUNT_DELETIONS_TASK,
+        userId: TENANT_SYSTEM_ACTOR.accountDeletionFinish,
+      }),
+    ]),
+  );
   expect(await deletionsIn(ids.orgB)).toEqual([]);
 
   const requests = await database
@@ -509,4 +570,230 @@ test("a deletion that leaves nothing behind lists nothing", async () => {
   await release(holds.b);
   await eraseWithContent();
   expect(await remainders()).toEqual([]);
+});
+
+test("a release counts from the moment it holds the fence", async () => {
+  const { organizationId, workspaceId } = placeOf("a");
+  const later = await database.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    await lockLegalHoldOrganization({ tx, organizationId });
+    // The transaction is older than the release, as one that waited is.
+    await raw.execute(sql`SELECT pg_sleep(0.05)`);
+    const released = await releaseLegalHold({
+      tx,
+      organizationId,
+      actorId: ids.userAdmin,
+      scope: { type: "matter", workspaceId },
+      holdId: holds.a,
+      reason: "Dispute settled",
+      recordAuditEvent: async () => undefined,
+    });
+    expect(released.isOk()).toBe(true);
+    return await raw
+      .select({
+        waited: sql<boolean>`${legalHolds.releasedAt} >= now() + interval '50 milliseconds'`,
+      })
+      .from(legalHolds)
+      .where(eq(legalHolds.id, holds.a));
+  });
+  expect(later).toEqual([{ waited: true }]);
+});
+
+test("nothing goes of a listed account that is not deleted, and it is reported once", async () => {
+  const written = await eraseWithContent();
+  await release(holds.a);
+  await database
+    .update(user)
+    .set({ deletedAt: null })
+    .where(eq(user.id, ids.userA1));
+  const failures = installRecordingAnalytics();
+  try {
+    expect(await run()).toMatchObject({ "accountDeletions.failed": 2 });
+    // Equal failures of one run are one report.
+    expect(failures.exceptions()).toHaveLength(1);
+    expect(await run()).toMatchObject({ "accountDeletions.failing": 2 });
+    expect(failures.exceptions()).toHaveLength(1);
+  } finally {
+    failures.restore();
+  }
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(
+    await database
+      .select({ reason: accountDeletionRemainders.failureReason })
+      .from(accountDeletionRemainders)
+      .where(eq(accountDeletionRemainders.userId, ids.userA1)),
+  ).toEqual(
+    Array.from({ length: 2 }, () => ({
+      reason: expect.stringContaining("ListedAccountNotDeletedError"),
+    })),
+  );
+});
+
+test("the matters of the account's document claims are among those its deletion locks", async () => {
+  const userId = mintAuthProviderId<"user">();
+  await database
+    .insert(user)
+    .values({ id: userId, name: "Departing", email: `${userId}@finish.test` });
+  await database.transaction(
+    async (writer) =>
+      await ACCOUNT_CONTENT_ROWS.folio_collab_rooms.write(writer, {
+        ...placeOf("a"),
+        userId,
+      }),
+  );
+  await database.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    for (const organizationId of [undefined, ids.orgA]) {
+      const account = {
+        tx,
+        userId,
+        ...(organizationId === undefined ? {} : { organizationId }),
+      };
+      expect(
+        // db-await-in-loop: the two callers, one transaction
+        await selectMemberCleanupWorkspaceIds({
+          ...account,
+          reach: "account_content",
+        }),
+      ).toEqual([ids.wsA1]);
+      // db-await-in-loop: the two callers, one transaction
+      expect(await selectMemberCleanupWorkspaceIds(account)).toEqual([]);
+    }
+  });
+});
+
+test("a run leaves the person's document access in other organizations alone", async () => {
+  const written = await eraseWithContent();
+  const tokenId = createSafeId<"folioCollabRoomToken">();
+  const [room] = await database
+    .select({ id: folioCollabRooms.id })
+    .from(folioCollabRooms)
+    .where(eq(folioCollabRooms.workspaceId, ids.wsB1));
+  await database.insert(folioCollabRoomTokens).values({
+    id: tokenId,
+    roomId: room?.id ?? panic("The room was written"),
+    workspaceId: ids.wsB1,
+    userId: ids.userA1,
+    tokenHash: "0".repeat(64),
+    generation: 4,
+    permissions: { canEdit: true },
+    expiresAt: DUE_AT,
+  });
+  await release(holds.a);
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+  expect(
+    await database.$count(
+      folioCollabRoomTokens,
+      eq(folioCollabRoomTokens.id, tokenId),
+    ),
+  ).toBe(1);
+});
+
+test("a shared memory that only loses the person's name counts as that, not as deleted", async () => {
+  const memoryId = createSafeId<"aiMemory">();
+  await database.insert(aiMemories).values({
+    id: memoryId,
+    organizationId: ids.orgA,
+    createdBy: ids.userA1,
+    scope: "organization",
+    kind: "instruction",
+    content: "Cite the lease",
+    source: "user",
+    dedupKey: "0".repeat(64),
+    sourceDataWorkspaceIds: [ids.wsA1],
+  });
+  await eraseWithContent();
+  await release(holds.a);
+  const before = await contentRows();
+  await run();
+  expect(await deletionsIn(ids.orgA)).toEqual([
+    expect.objectContaining({
+      deletedRecords: before - (await contentRows()),
+      clearedMemoryAuthors: 1,
+    }),
+  ]);
+  expect(
+    await database
+      .select({ createdBy: aiMemories.createdBy })
+      .from(aiMemories)
+      .where(eq(aiMemories.id, memoryId)),
+  ).toEqual([{ createdBy: null }]);
+});
+
+test("an account deleted under a hold is finished a day after the release, with a request for each part", async () => {
+  const userId = mintAuthProviderId<"user">();
+  const email = `${userId.toLowerCase()}@finish.test`;
+  await database
+    .insert(user)
+    .values({ id: userId, name: "Departing", email, emailVerified: true });
+  await database.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: ids.orgA,
+    userId,
+    role: "member",
+    createdAt: DUE_AT,
+  });
+  const written: Written = { a: new Map(), b: new Map() };
+  await database.transaction(async (writer) => {
+    for (const [kind, { write }] of CONTENT_ROWS) {
+      // db-await-in-loop: one fixture row per kind
+      written.a.set(kind, await write(writer, { ...placeOf("a"), userId }));
+    }
+  });
+  const requests = async (): Promise<unknown[]> =>
+    await database
+      .select({
+        organizationIds: accountDeletionRequests.organizationIds,
+        report: accountDeletionRequests.erasureReport,
+        status: accountDeletionRequests.status,
+      })
+      .from(accountDeletionRequests)
+      .where(eq(accountDeletionRequests.userId, userId))
+      .orderBy(asc(accountDeletionRequests.id));
+  const first = {
+    organizationIds: [ids.orgA],
+    status: "completed",
+    report: {
+      retainedMatterContent: [
+        expect.objectContaining({ workspaceId: ids.wsA1 }),
+      ],
+    },
+  };
+
+  connectOwner(ownerDatabaseOf(database));
+  try {
+    const code = await createConfirmationOtp({
+      purpose: "delete-account",
+      email,
+    });
+    const deleted = await verifyAndDeleteUser(userId, email, code.unwrap());
+    expect(Result.isOk(deleted)).toBe(true);
+  } finally {
+    disconnectOwner();
+  }
+  expect(await kept(written, "a", userId)).toEqual(EVERY_KIND);
+  expect(await requests()).toEqual([first]);
+
+  await release(holds.a, 23.9);
+  await run();
+  expect(await kept(written, "a", userId)).toEqual(EVERY_KIND);
+
+  await release(holds.a, 24.1);
+  await run();
+  expect(await kept(written, "a", userId)).toEqual([]);
+  expect(await requests()).toEqual([
+    first,
+    {
+      organizationIds: [ids.orgA],
+      status: "pending",
+      report: { retainedMatterContent: [] },
+    },
+  ]);
+  expect(
+    await database.$count(
+      accountDeletionRemainders,
+      eq(accountDeletionRemainders.userId, userId),
+    ),
+  ).toBe(0);
 });

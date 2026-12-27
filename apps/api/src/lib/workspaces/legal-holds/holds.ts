@@ -1173,7 +1173,11 @@ export const retainedMatterIdsForAccount = async ({
   };
 };
 
-const readHeldMatterIdsForAccount = async ({
+/**
+ * The matters whose active holds, in these organizations, reach content of the
+ * account that is left. The caller has the organizations' hold fences.
+ */
+export const readHeldMatterIdsForAccount = async ({
   tx,
   organizationIds,
   userId,

@@ -137,7 +137,7 @@ import {
   recordAuditGroups,
   searchHistoryAuditEvent,
 } from "@/api/lib/audit-log";
-import type { AuditEvent } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditExecutionContext } from "@/api/lib/audit-log";
 import {
   expireDesktopEditHandoffs,
   revokeAllUserOAuthTokens,
@@ -1128,6 +1128,14 @@ type AccountStepOptions = {
    * deletion holds one organization's fence. Left out, every organization's.
    */
   organizationId?: SafeId<"organization"> | undefined;
+  /** Whom the audit events of a step name, when that is not the person. */
+  actor?: ErasureActor | undefined;
+};
+
+/** Who an erasure's audit events name, and what set it off. */
+export type ErasureActor = {
+  userId: string;
+  execution: AuditExecutionContext;
 };
 
 const inOrganization = (
@@ -1155,21 +1163,21 @@ type AccountObjectStepOptions = AccountStepOptions & {
   s3KeysToDelete: string[];
 };
 
-const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
-  folioCollabRoomTokens,
+const RELEASE_FOLIO_COLLAB_SEED_CLAIMS_TABLES = [
   folioCollabRooms,
 ] as const satisfies readonly PgTable[];
 
 /**
- * Revoke this user's room tokens and release only their in-flight seed claims.
- * Completed rooms remain workspace-owned; pending seed snapshots are retired
+ * Release this user's in-flight seed claims and answer how many. Completed
+ * rooms remain workspace-owned; pending seed snapshots are retired
  * with their claim. The generation bump fences uploads already in flight.
  */
-export const resetFolioCollabUserState = async ({
+export const releaseFolioCollabSeedClaims = async ({
   tx,
   currentUserId,
   organizationId: onlyOrganizationId,
-}: AccountStepOptions): Promise<void> => {
+  actor,
+}: AccountStepOptions): Promise<number> => {
   const readClaims = async (candidateIds?: SafeId<"folioCollabRoom">[]) =>
     (
       await tx
@@ -1224,12 +1232,8 @@ export const resetFolioCollabUserState = async ({
       ? []
       : await readClaims(candidates.map(({ id }) => id));
   requireFencedRows(tx, claims);
-
-  await tx
-    .delete(folioCollabRoomTokens)
-    .where(eq(folioCollabRoomTokens.userId, currentUserId));
   if (claims.length === 0) {
-    return;
+    return 0;
   }
 
   const claimsByOrganization = new Map<
@@ -1333,6 +1337,7 @@ export const resetFolioCollabUserState = async ({
                 },
                 trigger: { source: "account-deletion", type: "system" },
               },
+              ...actor,
             });
             await recordAuditEvent(
               scopedTx,
@@ -1358,6 +1363,22 @@ export const resetFolioCollabUserState = async ({
       },
     });
   }
+  return claims.length;
+};
+
+const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
+  folioCollabRoomTokens,
+] as const satisfies readonly PgTable[];
+
+/** End this user's part in every room: their claims, then their tokens. */
+export const resetFolioCollabUserState = async ({
+  tx,
+  currentUserId,
+}: Pick<AccountStepOptions, "tx" | "currentUserId">): Promise<void> => {
+  await releaseFolioCollabSeedClaims({ tx, currentUserId });
+  await tx
+    .delete(folioCollabRoomTokens)
+    .where(eq(folioCollabRoomTokens.userId, currentUserId));
 };
 
 type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
@@ -1389,8 +1410,8 @@ const deletePrivateDocumentCopies = async ({
   currentUserId,
   organizationId,
   s3KeysToDelete,
-}: AccountObjectStepOptions): Promise<void> => {
-  await queueDeletedObjects(
+}: AccountObjectStepOptions): Promise<number> => {
+  const copies = await queueDeletedObjects(
     holdGovernedRows(
       // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
       tx
@@ -1418,6 +1439,7 @@ const deletePrivateDocumentCopies = async ({
     ),
     { s3KeysToDelete, keysOf: (row) => [unsavedCopyObjectKey(row)] },
   );
+  return copies.length;
 };
 
 const DELETE_DESKTOP_EDIT_SESSIONS_TABLES = [
@@ -1434,8 +1456,8 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
   currentUserId,
   organizationId,
   s3KeysToDelete,
-}: AccountObjectStepOptions): Promise<void> => {
-  await deletePrivateDocumentCopies({
+}: AccountObjectStepOptions): Promise<number> => {
+  const copies = await deletePrivateDocumentCopies({
     tx,
     currentUserId,
     organizationId,
@@ -1445,7 +1467,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
     eq(desktopEditHandoffs.createdBy, currentUserId),
     matterInOrganization(tx, desktopEditHandoffs.workspaceId, organizationId),
   ]);
-  await holdGovernedRows(
+  const handoffs = await holdGovernedRows(
     tx
       .delete(desktopEditHandoffs)
       .where(and(ownHandoffs, not(desktopEditHandoffHeld)))
@@ -1455,7 +1477,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
     { tx, chatOf: null },
   );
   await expireDesktopEditHandoffs(tx, ownHandoffs);
-  await queueDeletedObjects(
+  const sessions = await queueDeletedObjects(
     holdGovernedRows(
       tx
         .delete(desktopEditSessions)
@@ -1501,6 +1523,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           : [],
     },
   );
+  return copies + handoffs.length + sessions.length;
 };
 
 const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
@@ -1520,8 +1543,8 @@ export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
   organizationId,
-}: AccountStepOptions): Promise<void> => {
-  await holdGovernedRows(
+}: AccountStepOptions): Promise<number> => {
+  const sessions = await holdGovernedRows(
     tx
       .delete(pdfSigningSessions)
       .where(
@@ -1540,6 +1563,7 @@ export const deletePdfSigningSessions = async ({
       }),
     { tx, chatOf: null },
   );
+  return sessions.length;
 };
 
 const DELETE_PENDING_UPLOADS_TABLES = [
@@ -1554,7 +1578,7 @@ export const deletePendingUploads = async ({
   currentUserId,
   organizationId,
   s3KeysToDelete,
-}: AccountObjectStepOptions): Promise<void> => {
+}: AccountObjectStepOptions): Promise<number> => {
   // A live writer's later finalize finds no row and routes through its own
   // exact-key cleanup.
   const uploads = await queueDeletedObjects(
@@ -1592,6 +1616,7 @@ export const deletePendingUploads = async ({
       ({ status }) => status === "scanning" || status === "failed",
     ),
   );
+  return uploads.length;
 };
 
 export type DeleteFileComparisonUploadsParams = {
@@ -1725,9 +1750,9 @@ export const deleteUserFiles = async ({
   currentUserId,
   organizationId,
   s3KeysToDelete,
-}: AccountObjectStepOptions): Promise<void> => {
+}: AccountObjectStepOptions): Promise<number> => {
   // audit: skip - the account deletion request records this erasure
-  await queueDeletedObjects(
+  const files = await queueDeletedObjects(
     holdGovernedRows(
       tx
         .delete(userFiles)
@@ -1770,6 +1795,7 @@ export const deleteUserFiles = async ({
           : [file.s3Key],
     },
   );
+  return files.length;
 };
 
 const DELETE_CHAT_THREADS_TABLES = [
@@ -1790,8 +1816,9 @@ export const deleteChatThreadsAndFileLinks = async ({
   tx,
   currentUserId,
   organizationId: onlyOrganizationId,
-}: AccountStepOptions): Promise<void> => {
-  await holdGovernedRows(
+  actor,
+}: AccountStepOptions): Promise<number> => {
+  const links = await holdGovernedRows(
     tx
       .delete(fileChatThreads)
       .where(
@@ -1837,6 +1864,7 @@ export const deleteChatThreadsAndFileLinks = async ({
           performer: { type: "user" as const, id: userId },
           trigger: { type: "system" as const, source: "account_deletion" },
         },
+        ...actor,
       },
       events: [
         {
@@ -1851,7 +1879,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       ],
     })),
   });
-  await holdGovernedRows(
+  const runs = await holdGovernedRows(
     tx
       .delete(chatSubagentRuns)
       .where(
@@ -1869,7 +1897,7 @@ export const deleteChatThreadsAndFileLinks = async ({
   );
   // Also keeps a thread whose own content is not held: a held subagent run in
   // it, of any member, would go with it through the cascade.
-  await holdGovernedRows(
+  const threads = await holdGovernedRows(
     tx
       .delete(chatThreads)
       .where(
@@ -1885,6 +1913,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       }),
     { tx, chatOf: (thread) => thread.id },
   );
+  return links.length + deletedActions.length + runs.length + threads.length;
 };
 
 const DELETE_PRIVATE_READER_ANSWERS_TABLES = [
@@ -1932,11 +1961,14 @@ export const deletePersonalAiMemories = async ({
   tx,
   currentUserId,
   organizationId,
-}: AccountStepOptions): Promise<void> => {
+}: AccountStepOptions): Promise<{
+  deleted: number;
+  authorsCleared: number;
+}> => {
   const userId = brandPersistedUserId(currentUserId);
   const inScope = inOrganization(aiMemories.organizationId, organizationId);
 
-  await holdGovernedRows(
+  const memories = await holdGovernedRows(
     tx
       .delete(aiMemories)
       .where(
@@ -1955,10 +1987,12 @@ export const deletePersonalAiMemories = async ({
       .returning({ organizationId: aiMemories.organizationId }),
     { tx, chatOf: null },
   );
-  await tx
+  const cleared = await tx
     .update(aiMemories)
     .set({ createdBy: null })
-    .where(and(eq(aiMemories.createdBy, userId), inScope, not(aiMemoryHeld)));
+    .where(and(eq(aiMemories.createdBy, userId), inScope, not(aiMemoryHeld)))
+    .returning({ id: aiMemories.id });
+  return { deleted: memories.length, authorsCleared: cleared.length };
 };
 
 const DELETE_WORKSPACE_VIEW_TEMPLATES_TABLES = [
@@ -2159,9 +2193,9 @@ export const deleteSkillBlindTests = async ({
   tx,
   currentUserId,
   organizationId,
-}: AccountStepOptions): Promise<void> => {
+}: AccountStepOptions): Promise<number> => {
   // audit: skip - the account deletion request records this erasure
-  await holdGovernedRows(
+  const tests = await holdGovernedRows(
     tx
       .delete(skillBlindTests)
       .where(
@@ -2174,25 +2208,44 @@ export const deleteSkillBlindTests = async ({
       .returning({ organizationId: skillBlindTests.organizationId }),
     { tx, chatOf: null },
   );
+  return tests.length;
+};
+
+type HoldGovernedDeletion = {
+  /** The rows the steps deleted, without those a foreign key took along. */
+  deletedRecords: number;
+  /** Shared memories that stay and no longer name the person. */
+  clearedMemoryAuthors: number;
 };
 
 /**
  * Every deletion a legal hold can keep rows from. The account's deletion runs
  * it once for all its organizations, and the sweep that finishes what a hold
  * kept runs it again for one (`account-deletion-finish.ts`): a step a hold
- * governs belongs here, and nowhere else. `resetFolioCollabUserState` is the
+ * governs belongs here, and nowhere else. `releaseFolioCollabSeedClaims` is the
  * one apart, since it locks matters before the account's tasks are handed over.
  */
 export const deleteHoldGovernedContent = async (
   options: AccountObjectStepOptions,
-): Promise<void> => {
-  await deleteDesktopEditSessionsAndHandoffs(options);
-  await deletePdfSigningSessions(options);
-  await deletePendingUploads(options);
-  await deleteUserFiles(options);
-  await deleteChatThreadsAndFileLinks(options);
-  await deletePersonalAiMemories(options);
-  await deleteSkillBlindTests(options);
+): Promise<HoldGovernedDeletion> => {
+  const desktopEdits = await deleteDesktopEditSessionsAndHandoffs(options);
+  const signings = await deletePdfSigningSessions(options);
+  const uploads = await deletePendingUploads(options);
+  const files = await deleteUserFiles(options);
+  const chats = await deleteChatThreadsAndFileLinks(options);
+  const memories = await deletePersonalAiMemories(options);
+  const blindTests = await deleteSkillBlindTests(options);
+  return {
+    deletedRecords:
+      desktopEdits +
+      signings +
+      uploads +
+      files +
+      chats +
+      memories.deleted +
+      blindTests,
+    clearedMemoryAuthors: memories.authorsCleared,
+  };
 };
 
 const DELETE_PERSONAL_RECORDS_TABLES = [
@@ -2495,6 +2548,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...CLEAR_WORKSPACE_LEAD_ROLE_TABLES,
   ...REASSIGN_ACTIVE_TASKS_TABLES,
   ...RESET_FOLIO_COLLAB_USER_STATE_TABLES,
+  ...RELEASE_FOLIO_COLLAB_SEED_CLAIMS_TABLES,
   ...DELETE_DESKTOP_EDIT_SESSIONS_TABLES,
   ...DELETE_PDF_SIGNING_SESSIONS_TABLES,
   ...DELETE_PENDING_UPLOADS_TABLES,
