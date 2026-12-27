@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -31,6 +38,11 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
 }, 60_000);
+
+beforeEach(async () => {
+  await db.delete(referenceRateChanges).where(sql`true`);
+  await db.delete(referenceRateSeries).where(sql`true`);
+});
 
 afterAll(async () => {
   await client.close();
@@ -132,6 +144,15 @@ describe("stored official rate history", () => {
 
   test("a failed or altered answer keeps the stored history and its coverage", async () => {
     const ingestion = createIngestionRoleScopedDb(db);
+    const text = await readPublishedFixture("cz-cnb-repo");
+    expect(
+      await refreshReferenceRateSeries({
+        db: ingestion,
+        seriesId: "cz-cnb-repo",
+        transport: serving({ [cnbUrl]: text }),
+        now: () => fetchedAt,
+      }),
+    ).toMatchObject({ status: "refreshed" });
     const before = await readAsRequest(
       async (tx) => await readReferenceRateHistory(tx, "cz-cnb-repo"),
     );
@@ -143,10 +164,7 @@ describe("stored official rate history", () => {
         now: () => new Date("2026-12-09T08:00:00.000Z"),
       }),
     ).toMatchObject({ status: "failed", code: "fetch-failed" });
-    const altered = (await readPublishedFixture("cz-cnb-repo")).replace(
-      "20240628|4,75",
-      "20240628|4,50",
-    );
+    const altered = text.replace("20240628|4,75", "20240628|4,50");
     expect(
       await refreshReferenceRateSeries({
         db: ingestion,
