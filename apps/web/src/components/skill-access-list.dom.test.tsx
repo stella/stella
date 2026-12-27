@@ -208,7 +208,9 @@ test("the sharing menu shows effective access and edits the direct level", async
     name: /Can edit/u,
   });
   expect(option.getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(screen.getByRole("menuitem", { name: labels.accessRemove }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: messages.common.removeAccess }),
+  );
   expect(commands).toEqual([{ type: "remove", target: person }]);
 });
 const add = async (label: string, search: string) => {
@@ -288,4 +290,19 @@ test("recipients beyond the first picker page keep their names and IDs stay out 
   expect(document.body.textContent).not.toContain(otherMember.granteeUserId);
   fireEvent.click(screen.getByRole("button", { name: "Remove Pavla Nová" }));
   expect(commands).toEqual([{ type: "remove", target: otherMember }]);
+});
+
+test("the last administrator sees why the level cannot be lowered", () => {
+  mount({
+    grants: [
+      { ...person, tier: "admin" },
+      { ...group, tier: "edit" },
+    ],
+    staged: true,
+  });
+  expect(screen.queryByRole("button", { name: "Lucie Vlčková" })).toBeNull();
+  expect(
+    screen.getByText(messages.errors.apiCodes.skillAccessLastAdmin),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: groupName })).toBeDefined();
 });

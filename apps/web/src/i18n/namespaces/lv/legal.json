@@ -912,7 +912,6 @@
       "accessInherited": "Mantots no visām prasmēm",
       "accessNotChanged": "Piekļuvi neizdevās mainīt",
       "accessOwners": "Organizācijas īpašnieki un administratori",
-      "accessRemove": "Noņemt piekļuvi",
       "accessThrough": "Ar {source} starpniecību. Tiešā piekļuve: {level}.",
       "accessView": "Var skatīt",
       "accessViewHelp": "Lasa failus un tekstu un iesaka izmaiņas.",

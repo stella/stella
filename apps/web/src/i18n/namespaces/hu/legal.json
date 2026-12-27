@@ -912,7 +912,6 @@
       "accessInherited": "Az összes készségtől örökölve",
       "accessNotChanged": "A hozzáférést nem sikerült módosítani",
       "accessOwners": "A szervezet tulajdonosai és adminisztrátorai",
-      "accessRemove": "Hozzáférés visszavonása",
       "accessThrough": "Ezen keresztül: {source}. Közvetlen hozzáférés: {level}.",
       "accessView": "Olvasás",
       "accessViewHelp": "Elolvassa a fájlokat és a szöveget, módosításokat javasol.",

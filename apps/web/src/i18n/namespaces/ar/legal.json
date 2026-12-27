@@ -912,7 +912,6 @@
       "accessInherited": "موروث من كل المهارات",
       "accessNotChanged": "تعذّر تغيير صلاحية الوصول",
       "accessOwners": "مالكو المؤسسة ومسؤولوها",
-      "accessRemove": "إزالة الوصول",
       "accessThrough": "عبر {source}. الوصول المباشر: {level}.",
       "accessView": "يمكنه العرض",
       "accessViewHelp": "يقرأ الملفات والنص ويقترح التغييرات.",

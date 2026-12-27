@@ -912,7 +912,6 @@
       "accessInherited": "Päritud kõigilt oskustelt",
       "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
       "accessOwners": "Organisatsiooni omanikud ja haldurid",
-      "accessRemove": "Eemalda juurdepääs",
       "accessThrough": "Rühma {source} kaudu. Otsene juurdepääs: {level}.",
       "accessView": "Vaatamine",
       "accessViewHelp": "Loeb faile ja teksti ning soovitab muudatusi.",

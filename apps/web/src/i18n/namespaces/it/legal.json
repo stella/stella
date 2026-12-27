@@ -912,7 +912,6 @@
       "accessInherited": "Ereditato da tutte le skill",
       "accessNotChanged": "Impossibile modificare l’accesso",
       "accessOwners": "Proprietari e amministratori dell’organizzazione",
-      "accessRemove": "Rimuovi accesso",
       "accessThrough": "Tramite {source}. Accesso diretto: {level}.",
       "accessView": "Può visualizzare",
       "accessViewHelp": "Legge file e testo e suggerisce modifiche.",

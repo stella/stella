@@ -912,7 +912,6 @@
       "accessInherited": "Paveldėta iš visų įgūdžių",
       "accessNotChanged": "Prieigos pakeisti nepavyko",
       "accessOwners": "Organizacijos savininkai ir administratoriai",
-      "accessRemove": "Pašalinti prieigą",
       "accessThrough": "Per {source}. Tiesioginė prieiga: {level}.",
       "accessView": "Gali peržiūrėti",
       "accessViewHelp": "Skaito failus ir tekstą, siūlo pakeitimus.",

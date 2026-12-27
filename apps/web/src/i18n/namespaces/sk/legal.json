@@ -912,7 +912,6 @@
       "accessInherited": "Zdedené zo všetkých zručností",
       "accessNotChanged": "Prístup sa nepodarilo zmeniť",
       "accessOwners": "Vlastníci a správcovia organizácie",
-      "accessRemove": "Odobrať prístup",
       "accessThrough": "Cez {source}. Priamy prístup: {level}.",
       "accessView": "Čítanie",
       "accessViewHelp": "Číta súbory a text a navrhuje zmeny.",

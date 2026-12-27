@@ -21,6 +21,7 @@ import {
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
@@ -142,7 +143,8 @@ const ShareContent = ({
           setChanges([]);
           close();
         },
-        onError: () => {
+        onError: (error) => {
+          notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
           setConsent(undefined);
           detached(preview.refetch(), "skill-share.review");
           detached(access.refetch(), "skill-share.access");

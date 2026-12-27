@@ -46,6 +46,7 @@ import {
 } from "@/components/skill-grant-labels.logic";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type {
   GrantCommand,
   GrantTarget,
@@ -59,7 +60,7 @@ const TIER_LABELS = {
   edit: "knowledge.agentSkills.accessEdit",
   view: "knowledge.agentSkills.accessView",
 } as const satisfies Record<Tier, TranslationKey>;
-const TIERS_FROM_HIGHEST = Object.keys(TIER_LABELS);
+const TIERS_FROM_HIGHEST = keysOf(TIER_LABELS);
 
 type AccessOption = {
   target: GrantTarget;
@@ -141,7 +142,7 @@ const AccessMenu = ({
         </MenuRadioGroup>
         <MenuSeparator />
         <MenuItem onClick={() => management.write({ type: "remove", target })}>
-          {t("knowledge.agentSkills.accessRemove")}
+          {t("common.removeAccess")}
         </MenuItem>
       </MenuPopup>
     </Menu>
@@ -415,6 +416,20 @@ export const SkillAccessList = ({
       ? -1
       : TIERS_FROM_HIGHEST.indexOf(grant.tier);
   const display = skillGrantLabels(grants, groups);
+  const admins = grants.filter((grant) => grant.tier === "admin");
+  const lastAdmin =
+    management?.staged && admins.length === 1 ? admins.at(0) : undefined;
+  const fixed = (grant: ListedGrant, option?: AccessOption) =>
+    inherited(grant) || option?.fixed || grant === lastAdmin;
+  const grantDetail = (grant: ListedGrant, option?: AccessOption) => {
+    if (inherited(grant)) {
+      return t("knowledge.agentSkills.accessInherited");
+    }
+    if (grant === lastAdmin) {
+      return t("errors.apiCodes.skillAccessLastAdmin");
+    }
+    return option?.description;
+  };
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -427,7 +442,7 @@ export const SkillAccessList = ({
             const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
             const option = candidates.get(key);
-            const readOnly = inherited(grant) || option?.fixed;
+            const readOnly = fixed(grant, option);
             const name =
               option?.name ||
               (mode === "group" ? skillName : granteeName) ||
@@ -442,9 +457,7 @@ export const SkillAccessList = ({
             } else if (via?.kind === "allSkills") {
               source = t("knowledge.agentSkills.accessAll");
             }
-            const detail = inherited(grant)
-              ? t("knowledge.agentSkills.accessInherited")
-              : option?.description;
+            const detail = grantDetail(grant, option);
             return (
               <SkillAccessRow
                 key={JSON.stringify([key, target.skillId])}

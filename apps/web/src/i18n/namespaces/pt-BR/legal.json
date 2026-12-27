@@ -912,7 +912,6 @@
       "accessInherited": "Herdado de todas as habilidades",
       "accessNotChanged": "Não foi possível alterar o acesso",
       "accessOwners": "Proprietários e administradores da organização",
-      "accessRemove": "Remover acesso",
       "accessThrough": "Por meio de {source}. Acesso direto: {level}.",
       "accessView": "Pode visualizar",
       "accessViewHelp": "Lê arquivos e texto e sugere alterações.",

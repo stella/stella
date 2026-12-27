@@ -117,13 +117,14 @@ export const SkillAccessFiles = ({
   edit: (path: string) => void;
 }) => {
   const t = useTranslations("knowledge.agentSkills.share");
-  if (!review.files.length) {
+  const flagged = review.files.filter((file) => file.status !== "clean");
+  if (!flagged.length) {
     return null;
   }
   return (
     <>
       <List>
-        {review.files.map((file) => (
+        {flagged.map((file) => (
           <ReviewRow
             key={file.path}
             file={file}

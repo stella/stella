@@ -27,7 +27,7 @@ const granteeHint =
 
 export const removeAccessBody = v.pipe(
   grantTarget,
-  v.check(matchesGrantee, granteeHint),
+  v.check((grant) => matchesGrantee(grant), granteeHint),
 );
 export const setAccessBody = v.pipe(
   v.strictObject({ ...grantTarget.entries, tier: v.picklist(SKILL_TIERS) }),
@@ -40,5 +40,5 @@ export const shareRecipient = v.pipe(
     tier: v.nullable(v.picklist(SKILL_TIERS)),
     previous: v.nullable(v.picklist(SKILL_TIERS)),
   }),
-  v.check(matchesGrantee, granteeHint),
+  v.check((grant) => matchesGrantee(grant), granteeHint),
 );

@@ -19,7 +19,7 @@ export const SkillAccessRow = ({
     {media}
     <ListItemContent>
       <bdi className="text-sm font-medium wrap-anywhere">{name}</bdi>
-      {detail && (
+      {detail !== undefined && detail !== null && (
         <span className="text-muted-foreground text-xs wrap-anywhere">
           {detail}
         </span>
