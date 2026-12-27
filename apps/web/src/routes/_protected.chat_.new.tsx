@@ -5,9 +5,12 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import {
+  newChatSearch,
+  resolveChatLink,
+} from "@/features/chat/lib/chat-skill-link";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
 import { api } from "@/lib/api";
-import { newChatSearch, resolveChatLink } from "@/lib/chat-skill-link";
 import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
