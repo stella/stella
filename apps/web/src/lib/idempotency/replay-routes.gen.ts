@@ -70,6 +70,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/signals/:signalId/acceptances" },
   { method: "POST", path: "/v1/signals/:signalId/assignments" },
   { method: "POST", path: "/v1/signals/:signalId/dismissals" },
+  { method: "POST", path: "/v1/signals/:signalId/reopenings" },
   { method: "POST", path: "/v1/signals/:signalId/snoozes" },
   { method: "POST", path: "/v1/skills" },
   { method: "POST", path: "/v1/skills/:skillId/comments" },

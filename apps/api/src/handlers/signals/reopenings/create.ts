@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { SIGNAL_STATUS } from "@stll/api-contract/signals";
 
@@ -7,6 +8,7 @@ import { signalParamsSchema } from "@/api/handlers/signals/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import {
   selectVisibleSignalInTransaction,
@@ -35,7 +37,10 @@ const config = {
     reason: "workflow_orchestration",
     consumesServices: false,
   },
-  params: signalParamsSchema,
+  params: v.strictObject(signalParamsSchema.entries),
+  realtime: noResourceSetUpdates(
+    "transitionSignal already announces the changed signal set to the organization",
+  ),
   aggregateMutation: {
     type: "independent",
     reason: "Moves one signal, held by its own row lock.",
