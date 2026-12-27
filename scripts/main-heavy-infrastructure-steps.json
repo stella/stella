@@ -1223,6 +1223,7 @@
       "Preserve GitHub API tooling across source checkouts",
       "Record completed suite depth",
       "Record the certified comparison base",
+      "Report recurring tests",
       "Setup Bun for the failure digest",
       "Upload failure digest",
       "Upload required-jobs record",
