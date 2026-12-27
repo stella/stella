@@ -6,7 +6,6 @@
     "apps/web/src/components/ai-suggestions/pending-review-new-thread-prompt.tsx": 2,
     "apps/web/src/components/ai-suggestions/review-bar.tsx": 13,
     "apps/web/src/components/app-sidebar.tsx": 31,
-    "apps/web/src/components/billing/duration-input.tsx": 2,
     "apps/web/src/components/billing/rate-management-dialog.tsx": 1,
     "apps/web/src/components/breadcrumbs/detail-breadcrumb.tsx": 2,
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 5,
