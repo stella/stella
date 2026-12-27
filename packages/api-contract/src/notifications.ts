@@ -112,6 +112,24 @@ export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] = [
   (left, right) => NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
 );
 
+const INBOX_NOTIFICATION_KINDS: ReadonlySet<NotificationKind> = new Set([
+  NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+  NOTIFICATION_KIND.REQUEST_ACCEPTED,
+  NOTIFICATION_KIND.REQUEST_DECLINED,
+]);
+
+/** The kinds a client lists: those of the Inbox only where it has one. */
+export const listedNotificationKinds = ({
+  inbox,
+}: {
+  inbox: boolean;
+}): readonly NotificationKind[] =>
+  inbox
+    ? NOTIFICATION_KIND_ORDER
+    : NOTIFICATION_KIND_ORDER.filter(
+        (kind) => !INBOX_NOTIFICATION_KINDS.has(kind),
+      );
+
 /**
  * The entity a notification points at. Closed so a pointer can only name a
  * shape the client knows how to resolve; `null` is the announcement case,

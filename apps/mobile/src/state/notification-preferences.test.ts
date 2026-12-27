@@ -7,8 +7,8 @@ import type {
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
 import {
+  listedNotificationKinds,
   NOTIFICATION_KIND,
-  NOTIFICATION_KIND_ORDER,
 } from "@stll/api-contract/notifications";
 import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
@@ -36,6 +36,9 @@ const SESSION: StoredSession = {
   refreshToken: "refresh-1",
   userId: "user-1",
 };
+
+/** Without the kinds of the Inbox, which the phone does not have. */
+const PHONE_KINDS = listedNotificationKinds({ inbox: false });
 
 const ALL_ON: NotificationChannelSet = {
   in_app: true,
@@ -104,7 +107,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value).toEqual({
-      rows: NOTIFICATION_KIND_ORDER.map((kind) => ({
+      rows: PHONE_KINDS.map((kind) => ({
         kind,
         channels: kind === NOTIFICATION_KIND.ANNOUNCEMENT ? emailOff : ALL_ON,
       })),
@@ -145,14 +148,11 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
-      NOTIFICATION_KIND_ORDER.filter(
+      PHONE_KINDS.filter(
         (kind) =>
           kind !== NOTIFICATION_KIND.COMMENT &&
           kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_SHARED &&
-          kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
-          kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
-          kind !== NOTIFICATION_KIND.REQUEST_DECLINED,
+          kind !== NOTIFICATION_KIND.CHAT_SHARED,
       ),
     );
   });
@@ -170,7 +170,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value).toEqual({
-      rows: NOTIFICATION_KIND_ORDER.map((kind) => ({ kind, channels: ALL_ON })),
+      rows: PHONE_KINDS.map((kind) => ({ kind, channels: ALL_ON })),
       pushDeviceRegistered: true,
     });
   });
