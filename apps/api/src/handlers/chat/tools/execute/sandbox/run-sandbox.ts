@@ -309,9 +309,12 @@ export const runSandbox = async ({
     ...partialLimits,
   };
   const askedAt = performance.now();
-  let admittedAt: number | null = null;
-  let startMs = 0;
-  let hostCalls = 0;
+  // Written by the run, if it is ever admitted.
+  const measured: {
+    admittedAt: number | null;
+    startMs: number;
+    hostCalls: number;
+  } = { admittedAt: null, startMs: 0, hostCalls: 0 };
 
   const result = await admitScript({
     concurrencyKey,
@@ -319,7 +322,7 @@ export const runSandbox = async ({
     maxQueueWaitMs: limits.maxQueueWaitMs,
     run: async (runSignal) => {
       const startedAt = performance.now();
-      admittedAt = startedAt;
+      measured.admittedAt = startedAt;
       const transpiled = transpileSandboxSource(source);
       if (Result.isError(transpiled)) {
         return Result.err(transpiled.error);
@@ -336,8 +339,8 @@ export const runSandbox = async ({
         signal: runSignal,
       });
       return ran.map((success) => {
-        startMs = success.startMs;
-        hostCalls = success.hostCalls;
+        measured.startMs = success.startMs;
+        measured.hostCalls = success.hostCalls;
         return {
           value: success.value,
           hostCalls: success.hostCalls,
@@ -351,13 +354,14 @@ export const runSandbox = async ({
   // Numbers only: how long scripts wait and how often they are refused says
   // whether the slots still fit.
   const endedAt = performance.now();
+  const admittedAt = measured.admittedAt ?? endedAt;
   const outcome = result.match({ ok: () => "ok", err: ({ reason }) => reason });
   logger.info("chat.script_run", {
     outcome,
-    waitedMs: Math.round((admittedAt ?? endedAt) - askedAt),
-    startMs: Math.round(startMs),
-    durationMs: Math.round(endedAt - (admittedAt ?? endedAt)),
-    hostCalls,
+    waitedMs: Math.round(admittedAt - askedAt),
+    startMs: Math.round(measured.startMs),
+    durationMs: Math.round(endedAt - admittedAt),
+    hostCalls: measured.hostCalls,
   });
   return result;
 };

@@ -1288,9 +1288,14 @@ describe("runSandbox", () => {
     `;
     const answered = await runSandbox({ source, registry: baseRegistry });
     expect(answered.map(({ hostCalls }) => hostCalls).unwrapOr(-1)).toBe(3);
-    expect(answered.map(({ value }) => value).unwrapOr("failed")).toEqual(
-      Array.from({ length: 3 }, () => expect.stringContaining("longer than")),
+    const seen = v.parse(
+      v.array(v.string()),
+      answered.map(({ value }) => value).unwrapOr("failed"),
     );
+    expect(seen).toHaveLength(3);
+    for (const message of seen) {
+      expect(message).toContain("longer than");
+    }
     const limited = await runSandbox({
       source,
       registry: baseRegistry,

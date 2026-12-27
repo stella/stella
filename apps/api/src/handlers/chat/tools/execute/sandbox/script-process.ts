@@ -128,7 +128,7 @@ export const trackHostWork = (work: Promise<void>): void => {
     hostWorkInFlight.delete(id);
   });
   // loss-ok: the script that waits for the call ends with this process.
-  detached(() => settled, "chat.host-call");
+  detached(async () => await settled, "chat.host-call");
 };
 
 /** Which of the two clocks expired, for the message a reader gets. */
@@ -369,7 +369,7 @@ const callHostFunction = async ({
 }: CallHostFunctionOptions): Promise<HostCallOutcome> => {
   const fn =
     name !== null && Object.hasOwn(registry, name) ? registry[name] : undefined;
-  if (fn === undefined) {
+  if (name === null || fn === undefined) {
     return {
       status: "error",
       name: "SandboxUnknownFunction",
