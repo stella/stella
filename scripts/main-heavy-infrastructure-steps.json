@@ -708,6 +708,7 @@
       "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
+      "Start the phone bundles in the app's engine",
       "Validate Expo dependency graph"
     ],
     "steps": [
