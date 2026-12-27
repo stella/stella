@@ -20,6 +20,7 @@ import { useExternalSyncEffect, useIsMounted } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useShowMoreLabel } from "@/components/capped-items";
 import {
   MatterTargetPicker,
   useResolveMatterTarget,
@@ -27,9 +28,13 @@ import {
 import type { MatterTarget } from "@/components/matter-target-picker.logic";
 import {
   type CopyToMatterEntity,
-  getCopyToMatterErrorKey,
+  type CopyToMatterFailure,
   getCopyToMatterRootEntities,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
+import {
+  TransferFailures,
+  useTransferRefusalReason,
+} from "@/components/workspaces/copy-to-matter-failures";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -55,7 +60,7 @@ type MoveMode = "copy" | "move";
 
 type TransferIntent = {
   workspaceId: string;
-  entityIds: string[];
+  items: Pick<CopyToMatterEntity, "entityId" | "entityName">[];
   action: MoveMode;
   destination: MatterTarget;
 };
@@ -211,6 +216,8 @@ const CopyToMatterForm = ({
   );
   const resolveTarget = useResolveMatterTarget();
   const targetIdFor = useCopyTargetIds();
+  const refusalReason = useTransferRefusalReason();
+  const showMoreLabel = useShowMoreLabel();
 
   const transferEntities = getCopyToMatterRootEntities(entities);
   const singleEntity =
@@ -247,7 +254,7 @@ const CopyToMatterForm = ({
 
   const handleSubmit = async ({
     workspaceId,
-    entityIds,
+    items,
     action,
     destination,
   }: TransferIntent) => {
@@ -269,16 +276,15 @@ const CopyToMatterForm = ({
       });
     }
 
-    let failedCount = 0;
+    const failures: CopyToMatterFailure[] = [];
     let firstError: unknown;
-    let firstErrorMessage: string | null = null;
-    for (const entityId of entityIds) {
+    for (const { entityId, entityName } of items) {
       const result = await Result.tryPromise(async () => {
         const entitiesApi = api.entities({
           workspaceId: toSafeId<"workspace">(workspaceId),
         });
 
-        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- sequential bulk copy/move: a partial failure leaves a deterministic prefix transferred, and the run continues to report the first error and the count
+        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- sequential bulk copy/move: a partial failure leaves a deterministic prefix transferred, and the run continues to report every item that stayed
         const { data, error } = await entitiesApi["copy-to-workspace"].post({
           entityId: toSafeId<"entity">(entityId),
           targetWorkspaceId: toSafeId<"workspace">(targetWorkspaceId),
@@ -292,20 +298,22 @@ const CopyToMatterForm = ({
       });
 
       if (Result.isError(result)) {
-        failedCount++;
-        if (failedCount === 1) {
-          firstError = result.error;
-          firstErrorMessage = t("errors.actionFailed");
-        }
+        firstError ??= result.error;
+        failures.push({
+          entityId,
+          entityName,
+          reason: t("errors.actionFailed"),
+        });
         continue;
       }
       const { error } = result.value;
       if (error) {
-        failedCount++;
-        if (failedCount === 1) {
-          firstError = toAPIError(error);
-          firstErrorMessage = t(getCopyToMatterErrorKey(error.value));
-        }
+        firstError ??= toAPIError(error);
+        failures.push({
+          entityId,
+          entityName,
+          reason: refusalReason(error.value),
+        });
       } else if (action === "move") {
         moved.push(entityId);
       }
@@ -319,9 +327,16 @@ const CopyToMatterForm = ({
       entityIds: [],
     });
 
-    if (failedCount === entityIds.length) {
+    // The dialog already names a single item.
+    const failureDescription =
+      items.length === 1 ? (
+        failures.at(0)?.reason
+      ) : (
+        <TransferFailures failures={failures} showMore={showMoreLabel} />
+      );
+    if (failures.length === items.length) {
       notifyUserError(firstError, t("errors.actionFailed"), {
-        description: firstErrorMessage ?? undefined,
+        description: failureDescription,
       });
       return { outcome: "refused" as const, moved };
     }
@@ -342,13 +357,18 @@ const CopyToMatterForm = ({
         );
       },
     };
-    if (failedCount > 0) {
+    if (failures.length > 0) {
       stellaToast.add({
-        title: successTitle,
-        description: firstErrorMessage ?? t("errors.actionFailed"),
+        title:
+          action === "copy"
+            ? successTitle
+            : t("workspaces.copyToMatter.notMovedCount", {
+                count: failures.length,
+              }),
+        description: failureDescription,
         type: "warning",
         action: goToMatterAction,
-        timeout: 10_000,
+        timeout: 0,
       });
     } else {
       stellaToast.add({
@@ -359,7 +379,7 @@ const CopyToMatterForm = ({
       });
     }
 
-    return { outcome: transferOutcome(action, failedCount), moved };
+    return { outcome: transferOutcome(action, failures.length), moved };
   };
 
   const transfer = useResourceMutation({
@@ -388,7 +408,10 @@ const CopyToMatterForm = ({
     }
     const intent = {
       workspaceId: sourceWorkspaceId,
-      entityIds: transferEntities.map(({ entityId }) => entityId),
+      items: transferEntities.map(({ entityId, entityName }) => ({
+        entityId,
+        entityName,
+      })),
       action: mode,
       destination: target,
     };

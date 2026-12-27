@@ -60,11 +60,14 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "document-code");
-    const { entityId } = await apiUploadDocx(
+    const { entityId, fieldId } = await apiUploadDocx(
       request,
       matter.id,
       matter.filePropertyId,
-      { ...FILE, buffer: await fixture("simple.docx") },
+      {
+        ...FILE,
+        buffer: await fixture("simple.docx"),
+      },
     );
     const { currentVersionReference } = await apiGet<Entity>(
       request,
@@ -167,6 +170,7 @@ test(
       await apiUploadDocxVersion(request, {
         workspaceId: matter.id,
         entityId,
+        expectedFieldId: fieldId,
         file: { ...FILE, buffer: await fixture("template-fit.docx") },
       });
       await reader.goto(link, { waitUntil: "commit" });

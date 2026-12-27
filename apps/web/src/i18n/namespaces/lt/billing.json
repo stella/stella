@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Ištrinti pasirinktus",
     "duration": "Trukmė",
+    "durationField": {
+      "hint": "Pavyzdžiui, 1:30, 1,5 arba 90 min.",
+      "notWhole": "Tai nėra sveikas minučių skaičius.",
+      "pick": "Pasirinkti valandas ir minutes",
+      "tooLong": "Vienas įrašas gali būti ne ilgesnis kaip 24 valandos.",
+      "unclear": "Įrašykite trukmę, pavyzdžiui, 1:30, 1,5 arba 90 min."
+    },
     "editEntry": "Redaguoti įrašą",
     "elapsed": "Praėjęs laikas",
     "enterNarrative": "Pirmiausia įveskite aprašymą.",

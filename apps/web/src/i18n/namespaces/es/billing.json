@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Eliminar seleccionados",
     "duration": "Duración",
+    "durationField": {
+      "hint": "Por ejemplo, 1:30, 1,5 o 90 min",
+      "notWhole": "No equivale a minutos enteros.",
+      "pick": "Elegir horas y minutos",
+      "tooLong": "Una entrada puede tener como máximo 24 horas.",
+      "unclear": "Escriba una duración como 1:30, 1,5 o 90 min."
+    },
     "editEntry": "Editar entrada",
     "elapsed": "Transcurrido",
     "enterNarrative": "Introduzca primero una descripción.",

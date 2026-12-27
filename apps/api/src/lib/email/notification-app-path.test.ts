@@ -94,6 +94,21 @@ describe("the path a mention opens", () => {
     expect(reserved.hash).toBe("");
   });
 
+  test("an Inbox item opens the Inbox, in a matter or outside one", () => {
+    for (const workspaceId of [WORKSPACE_ID, null]) {
+      expect(
+        notificationAppPath({
+          commentId: null,
+          documentComment: null,
+          documentFieldId: null,
+          entityId: ENTITY_ID,
+          entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
+          workspaceId,
+        }),
+      ).toBe("/inbox");
+    }
+  });
+
   test("reserved characters stay inside the document link's own parts", () => {
     const path = notificationAppPath({
       commentId: null,

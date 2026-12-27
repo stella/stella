@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Usuń zaznaczone",
     "duration": "Czas trwania",
+    "durationField": {
+      "hint": "Na przykład 1:30, 1,5 lub 90 min",
+      "notWhole": "To nie daje pełnych minut.",
+      "pick": "Wybierz godziny i minuty",
+      "tooLong": "Jeden wpis może mieć najwyżej 24 godziny.",
+      "unclear": "Wpisz czas trwania, na przykład 1:30, 1,5 lub 90 min."
+    },
     "editEntry": "Edytuj wpis",
     "elapsed": "Upłynęło",
     "enterNarrative": "Najpierw wprowadź opis.",
