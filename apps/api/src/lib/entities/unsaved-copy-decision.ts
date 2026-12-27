@@ -17,3 +17,24 @@ export const canEndCopy = (held: CopyState, event: CopyDecision): boolean =>
       event.sessionId === held.sessionId &&
       event.propertyId === held.propertyId &&
       event.revision >= held.revision;
+
+/** A held revision stays attached to the document, even at capacity. */
+export const copyWriteDecision = ({
+  revision,
+  current,
+  held,
+  atCapacity,
+}: {
+  revision: number;
+  current: number | undefined;
+  held: boolean;
+  atCapacity: boolean;
+}) => {
+  if (current === undefined) {
+    return atCapacity && !held ? "full" : "insert";
+  }
+  if (revision <= current) {
+    return "replay";
+  }
+  return held ? "preserve" : "replace";
+};

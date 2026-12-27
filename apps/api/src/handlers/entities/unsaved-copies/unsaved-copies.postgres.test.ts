@@ -136,9 +136,10 @@ const prepare = async () => {
     ...context(as),
     params: { workspaceId: f.workspaceId, entityId, copyId },
   });
-  const listInput = (as: Author) =>
+  const listInput = (as: Author, before?: CopyId) =>
     createTestHandlerContext<Parameters<typeof listCopies.handler>[0]>({
       ...context(as),
+      query: before ? { before } : {},
       params: { workspaceId: f.workspaceId, entityId },
     });
   const downloadInput = (as: Author, copyId: CopyId, revision = 1) =>
@@ -653,6 +654,45 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await download(author, id)).toEqual(state);
   });
 
+  test("a hold keeps earlier revisions through replacement and release", async () => {
+    const { author, f, entityId, keep, download, drop, seen, rows, keyOf } =
+      fixture;
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    const previous = (await rows()).map(keyOf);
+    const holdId = createSafeId<"legalHold">();
+    await rootDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: f.organizationId,
+      scopeType: "entity",
+      entityId,
+      placedBy: author,
+      reason: "Preserve document revisions",
+    });
+    try {
+      expect(await keep(author, id, 2, second)).toBe(200);
+      expect(await keep(author, id, 1, first)).toBe(200);
+      const kept = await seen(author);
+      expect(kept).toHaveLength(2);
+      expect(kept.at(0)).toEqual({ id, revision: 2 });
+      expect(await download(author, id, 2)).toEqual(second);
+      const older = kept.at(1) ?? panic("Missing earlier copy");
+      expect(older.id).not.toBe(id);
+      expect(await download(author, older.id)).toEqual(first);
+      expect(await drop(author, older.id, 1)).toBe(409);
+      expect((await rows()).map(keyOf)).toEqual(
+        expect.arrayContaining(previous),
+      );
+    } finally {
+      await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+    }
+    const released = await seen(author);
+    expect(released).toHaveLength(2);
+    const older = released.at(1) ?? panic("Release removed the earlier copy");
+    expect(await drop(author, older.id, 1)).toBe(200);
+    expect(await seen(author)).toEqual([{ id, revision: 2 }]);
+  });
+
   test("a held copy survives deletion, a good save and removal of its document or matter", async () => {
     const { author, download, drop, edit, entityId, f, keep, scopedFor, seen } =
       fixture;
@@ -927,7 +967,38 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await keep(author, copyId(), 1, second)).toBe(200);
     // One more is refused, the earlier ones stay.
     expect(await keep(author, copyId(), 1, second)).toBe(409);
-    expect(await keep(author, id, 2, second)).toBe(200);
+    const holdId = createSafeId<"legalHold">();
+    await rootDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: f.organizationId,
+      scopeType: "matter",
+      workspaceId: f.workspaceId,
+      placedBy: author,
+      reason: "Preserve every draft",
+    });
+    try {
+      expect(await keep(author, id, 2, second)).toBe(200);
+      expect(await keep(author, copyId(), 1, first)).toBe(200);
+      const page = await listCopies.handler(listInput(author));
+      if (isHttpStatusResponse(page)) {
+        return panic("The author cannot read held copies");
+      }
+      expect(page.copies).toHaveLength(100);
+      const last = page.copies.at(-1) ?? panic("Missing last copy");
+      expect(page.nextCursor).toBe(last.id);
+      const rest = await listCopies.handler(listInput(author, last.id));
+      if (isHttpStatusResponse(rest)) {
+        return panic("The author cannot read earlier held copies");
+      }
+      expect(rest.nextCursor).toBeNull();
+      expect(
+        new Set([...page.copies, ...rest.copies].map((row) => row.id)).size,
+      ).toBe(102);
+    } finally {
+      await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+    }
+    expect(await keep(author, copyId(), 1, second)).toBe(409);
+    expect(await keep(author, id, 3, second)).toBe(200);
   });
 
   test.each([false, true])(

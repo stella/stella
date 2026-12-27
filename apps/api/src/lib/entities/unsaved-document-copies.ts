@@ -1,5 +1,5 @@
-import { panic } from "better-result";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { Result } from "better-result";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -23,14 +23,19 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { readDocumentFile } from "@/api/lib/entities/document-file-name";
 import {
   canEndCopy,
   type CopyDecision,
+  copyWriteDecision,
 } from "@/api/lib/entities/unsaved-copy-decision";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import {
+  lockLegalHoldOrganization,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * A bound against abuse, far above what a person meets: every copy is one run
@@ -116,12 +121,26 @@ const ownCopies = ({ workspaceId, entityId, userId }: AuthorScope) => [
 export const listOwnUnsavedCopies = async (
   tx: Transaction,
   scope: AuthorScope,
+  before?: SafeId<"unsavedDocumentCopy">,
 ) => {
   // The join below checks the document in that matter in the list read.
   if (!(await holdAuthorAccess(tx, scope))) {
-    return [];
+    return { copies: [], nextCursor: null };
   }
-  const read = await readBounded(
+  // Holds can extend the list beyond the normal cap. Locate the cursor
+  // inside the same private scope, comparing the original timestamp in SQL.
+  const position =
+    before &&
+    tx
+      .select({
+        keptAt: unsavedDocumentCopies.keptAt,
+        id: unsavedDocumentCopies.id,
+      })
+      .from(unsavedDocumentCopies)
+      .where(
+        allOf([...ownCopies(scope), eq(unsavedDocumentCopies.id, before)]),
+      );
+  const read = await readCursorPage(
     tx
       .select({
         id: unsavedDocumentCopies.id,
@@ -143,17 +162,21 @@ export const listOwnUnsavedCopies = async (
           eq(entities.workspaceId, unsavedDocumentCopies.workspaceId),
         ),
       )
-      .where(allOf(ownCopies(scope)))
+      .where(
+        and(
+          allOf(ownCopies(scope)),
+          position
+            ? sql`(${unsavedDocumentCopies.keptAt}, ${unsavedDocumentCopies.id}) < ${position}`
+            : undefined,
+        ),
+      )
       .orderBy(
         desc(unsavedDocumentCopies.keptAt),
         desc(unsavedDocumentCopies.id),
       ),
-    MAX_UNSAVED_COPIES_PER_DOCUMENT,
+    { limit: MAX_UNSAVED_COPIES_PER_DOCUMENT, cursorForItem: (row) => row.id },
   );
-  if (read.type === "overflow") {
-    return panic("Unsaved copies exceed the per-document limit");
-  }
-  const copies = read.rows;
+  const copies = read.items;
   const entityVersionId = copies.at(0)?.currentVersionId;
   const main = entityVersionId
     ? await readDocumentFile(tx, {
@@ -161,10 +184,13 @@ export const listOwnUnsavedCopies = async (
         entityVersionId,
       })
     : null;
-  return copies.map(({ currentVersionId: _, ...copy }) => ({
-    ...copy,
-    isMainFile: main?.propertyId === copy.propertyId,
-  }));
+  return {
+    nextCursor: read.nextCursor,
+    copies: copies.map(({ currentVersionId: _, ...copy }) => ({
+      ...copy,
+      isMainFile: main?.propertyId === copy.propertyId,
+    })),
+  };
 };
 
 type OwnCopy = AuthorScope & { copyId: SafeId<"unsavedDocumentCopy"> };
@@ -249,38 +275,61 @@ const putCopyRow = async (
     eq(unsavedDocumentCopies.sessionId, copy.sessionId),
     eq(unsavedDocumentCopies.propertyId, copy.propertyId),
   ];
-  const rows = await tx
-    .select({
-      fileId: unsavedDocumentCopies.fileId,
-      format: unsavedDocumentCopies.format,
-      revision: unsavedDocumentCopies.revision,
-    })
+  const [current] = await tx
+    .select()
     .from(unsavedDocumentCopies)
     .where(allOf(ownRow))
     .limit(1);
-  const current = rows.at(0);
+  const atCapacity =
+    current === undefined &&
+    (await tx.$count(unsavedDocumentCopies, allOf(ownCopies(scope)))) >=
+      MAX_UNSAVED_COPIES_PER_DOCUMENT;
+  // The shared fence is held before the document lock. Only a replacement
+  // or a full list needs to know whether a hold covers this document.
+  const held =
+    (current !== undefined || atCapacity) &&
+    Result.isError(
+      await requireNoHold({
+        tx,
+        organizationId,
+        target: { type: "entity", entityId },
+      }),
+    );
+  const decision = copyWriteDecision({
+    current: current?.revision,
+    revision: copy.revision,
+    held,
+    atCapacity,
+  });
+  if (decision === "replay") {
+    return KEEP_COPY_OUTCOME.alreadyKept;
+  }
+  if (decision === "full") {
+    return KEEP_COPY_OUTCOME.tooMany;
+  }
   if (current) {
-    if (current.revision >= copy.revision) {
-      return KEEP_COPY_OUTCOME.alreadyKept;
-    }
     await tx
       .update(unsavedDocumentCopies)
-      .set({ ...copy, keptAt })
+      .set({
+        ...copy,
+        keptAt: new Date(
+          Math.max(keptAt.getTime(), current.keptAt.getTime() + 1),
+        ),
+      })
       .where(allOf(ownRow));
-    await tx
-      .insert(bufferObjectCleanupIntents)
-      .values(orphanedObject({ ...current, organizationId, workspaceId }));
-  } else {
-    const held = await tx
-      .select({ total: count() })
-      .from(unsavedDocumentCopies)
-      .where(allOf(ownCopies(scope)));
-    const isFull =
-      (held.at(0)?.total ?? panic("A count answered no row")) >=
-      MAX_UNSAVED_COPIES_PER_DOCUMENT;
-    if (isFull) {
-      return KEEP_COPY_OUTCOME.tooMany;
+    if (decision === "preserve") {
+      // The editor keeps its ID. No delayed action for it can address the
+      // earlier file, which remains a private copy even after release.
+      await tx.insert(unsavedDocumentCopies).values({
+        ...current,
+        id: createSafeId<"unsavedDocumentCopy">(),
+      });
+    } else {
+      await tx
+        .insert(bufferObjectCleanupIntents)
+        .values(orphanedObject({ ...current, organizationId, workspaceId }));
     }
+  } else {
     const inserted = await tx
       .insert(unsavedDocumentCopies)
       .values({
@@ -312,6 +361,7 @@ export const keepUnsavedCopy = async (
   { copy, cleanupIntentId, authority, ...scope }: KeepUnsavedCopyOptions,
 ): Promise<KeepCopyOutcome> => {
   const { entityId, organizationId, workspaceId } = scope;
+  await lockLegalHoldOrganization({ tx, organizationId, mode: "share" });
   if (!(await authorMayOpen(tx, scope, authority))) {
     return KEEP_COPY_OUTCOME.unavailable;
   }
