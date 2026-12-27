@@ -4,6 +4,8 @@
 
 /** The modules this platform's build lacks; asking for one gets nothing. */
 declare const ABSENT_MODULES: readonly string[];
+/** The configuration the build carries (`app.config.ts`). */
+declare const APP_CONFIG: object;
 
 type ReportedException = {
   message: string;
@@ -13,9 +15,12 @@ type ReportedException = {
 /** Everything the bundle reported as an error (read by finish.ts). */
 const problems: string[] = [];
 
-/** Stands for any native value: call it, read from it, build with it. */
-const anything = (): object => {
-  const known = new Map<string | symbol, unknown>();
+/**
+ * Stands for any native value: call it, read from it, build with it. It
+ * answers `given` where that has a name, and more of itself elsewhere.
+ */
+const anything = (given: object = {}): object => {
+  const known = new Map<string | symbol, unknown>(Object.entries(given));
   // A plain function, so the stand-in can also be constructed.
   const target = function target() {
     return undefined;
@@ -37,7 +42,13 @@ const anything = (): object => {
         return () => [][Symbol.iterator]();
       }
       if (!known.has(key)) {
-        known.set(key, anything());
+        known.set(
+          key,
+          // Expo's name for a call that answers later: it finds nothing.
+          typeof key === "string" && key.endsWith("Async")
+            ? async () => await Promise.resolve(null)
+            : anything(),
+        );
       }
       return known.get(key);
     },
@@ -56,8 +67,13 @@ const display = { fontScale: 1, height: 852, scale: 3, width: 393 };
 const physicalDisplay = { ...display, densityDpi: 480 };
 
 const nativeModules = new Map<string, unknown>([
-  // React Native's own defaults for its features, as the app has them.
-  ["NativeReactNativeFeatureFlagsCxx", undefined],
+  // It answers for no feature, so each keeps React Native's own default.
+  ["NativeReactNativeFeatureFlagsCxx", {}],
+  // Part of development builds only.
+  ["EXDevLauncher", undefined],
+  // The app as built, before any update: Expo parses these while it loads.
+  ["ExpoUpdates", anything({ initialContext: {}, manifestString: "{}" })],
+  ["ExponentConstants", anything({ manifest: APP_CONFIG })],
   [
     "DeviceInfo",
     withConstants({
@@ -143,12 +159,47 @@ class SharedObject extends Emitter {
 class SharedRef extends SharedObject {}
 class NativeModule extends Emitter {}
 
+type DefineModule = (factory: unknown, id: number, ...rest: unknown[]) => void;
+
+/**
+ * Every module the bundle holds (read by finish.ts). A page's own modules
+ * load only when it opens, so starting the app does not reach them.
+ */
+const moduleIds: number[] = [];
+let defineModule: DefineModule | undefined;
+Object.defineProperty(globalThis, "__d", {
+  configurable: true,
+  get: () => defineModule,
+  set: (define: DefineModule) => {
+    defineModule = (factory, id, ...rest) => {
+      moduleIds.push(id);
+      define(factory, id, ...rest);
+    };
+  },
+});
+
 const ERROR_LEVEL = 3;
 
+/** Phones build the engine with the system's own formatters; here it has none. */
+const systemIntl = new Proxy(
+  {},
+  {
+    get: () =>
+      new Proxy(anything({ supportedLocalesOf: () => ["en"] }), {
+        construct: () => anything(),
+      }),
+  },
+);
+
 Object.assign(globalThis, {
+  ...("Intl" in globalThis ? {} : { Intl: systemIntl }),
   RN$Bridgeless: true,
   RN$registerCallableModule: nothing,
+  __nativeComponentRegistry__hasComponent: () => true,
+  __reanimatedModuleProxy: anything(),
   __turboModuleProxy: nativeModule,
+  __workletsModuleProxy: anything(),
+  bundleModuleIds: moduleIds,
   bundleProblems: problems,
   cancelAnimationFrame: nothing,
   cancelIdleCallback: nothing,

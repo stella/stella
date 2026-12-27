@@ -29,7 +29,7 @@ describe("starting the exported bundles", () => {
     const ios = linkedModuleNames("ios");
     expect(ios.has("ExpoWidgets")).toBe(true);
     expect(android.has("ExpoWidgets")).toBe(false);
-    for (const name of ["ExpoSecureStore", "ExpoLinking"]) {
+    for (const name of ["ExpoLinking", "ExpoSecureStore", "ExpoWebBrowser"]) {
       expect([name, android.has(name), ios.has(name)]).toEqual([
         name,
         true,

@@ -47,27 +47,35 @@ const linkedSchema = v.object({
   ),
 });
 
+/** What one of Expo's command line tools answers, as JSON. */
+const toolAnswer = (command: readonly string[]): unknown => {
+  const { exitCode, stdout } = Bun.spawnSync(
+    [process.execPath, "x", "--bun", ...command],
+    {
+      cwd: APP_ROOT,
+      stderr: "inherit",
+    },
+  );
+  if (exitCode !== 0) {
+    panic(`${command.join(" ")} failed`);
+  }
+  return JSON.parse(stdout.toString());
+};
+
 /** The names a platform's linked Expo modules answer to in JavaScript. */
 export const linkedModuleNames = (
   platform: MobileUpdatePlatform,
 ): Set<string> => {
-  const { exitCode, stdout } = Bun.spawnSync(
-    [
-      process.execPath,
-      "x",
-      "--bun",
+  const { modules } = v.parse(
+    linkedSchema,
+    toolAnswer([
       "expo-modules-autolinking",
       "resolve",
       "--platform",
       platform,
       "--json",
-    ],
-    { cwd: APP_ROOT, stderr: "inherit" },
+    ]),
   );
-  if (exitCode !== 0) {
-    panic(`Could not list the native modules linked on ${platform}`);
-  }
-  const { modules } = v.parse(linkedSchema, JSON.parse(stdout.toString()));
   const names = new Set<string>();
   for (const { pods, projects } of modules) {
     for (const root of [
@@ -77,15 +85,31 @@ export const linkedModuleNames = (
       for (const file of new Bun.Glob("**/*.{swift,kt}").scanSync(root)) {
         const source = readFileSync(path.join(root, file), "utf-8");
         for (const { groups } of source.matchAll(
-          /^\s*Name\("(?<name>\w+)"\)/gmu,
+          /^\s*Name\((?:"(?<name>\w+)"|(?<constant>\w+))\)/gmu,
         )) {
-          names.add(groups?.["name"] ?? panic("An unnamed module"));
+          names.add(
+            groups?.["name"] ??
+              constantIn(source, groups?.["constant"]) ??
+              panic(`${file} names its module in an unknown way`),
+          );
         }
       }
     }
   }
   return names;
 };
+
+/** The text a Kotlin file gives a constant. */
+const constantIn = (
+  source: string,
+  name: string | undefined,
+): string | undefined =>
+  source
+    .split("\n")
+    .map((line) =>
+      /\bval (?<name>\w+) = "(?<value>\w+)"$/u.exec(line.trimEnd()),
+    )
+    .find((match) => match?.groups?.["name"] === name)?.groups?.["value"];
 
 const exportSchema = v.object({
   fileMetadata: v.record(v.string(), v.object({ bundle: v.string() })),
@@ -100,10 +124,13 @@ const outcomeSchema = v.object({
 /** Runs the bundle; its first errors, or undefined once the app registered. */
 const startBundle = ({
   absent,
+  appConfig,
   bundle,
   engine,
 }: {
   absent: readonly string[];
+  /** The configuration a build carries for the app to read. */
+  appConfig: unknown;
   bundle: string;
   engine: string;
 }): string | undefined => {
@@ -121,7 +148,10 @@ const startBundle = ({
     const { exitCode, stderr, stdout } = Bun.spawnSync(
       [
         path.join(engine, "load-bundle"),
-        part("native", `const ABSENT_MODULES = ${JSON.stringify(absent)};\n`),
+        part(
+          "native",
+          `const ABSENT_MODULES = ${JSON.stringify(absent)};\nconst APP_CONFIG = ${JSON.stringify(appConfig)};\n`,
+        ),
         bundle,
         part("finish"),
       ],
@@ -180,9 +210,17 @@ if (import.meta.main) {
   if (exported.length === 0) {
     panic(`${dist} holds no phone bundle`);
   }
+  const appConfig = toolAnswer([
+    "expo",
+    "config",
+    "--type",
+    "public",
+    "--json",
+  ]);
   for (const platform of exported) {
     const problem = startBundle({
       absent: [...everywhere].filter((name) => !linked[platform].has(name)),
+      appConfig,
       bundle: path.join(
         dist,
         fileMetadata[platform]?.bundle ?? panic("No bundle"),
