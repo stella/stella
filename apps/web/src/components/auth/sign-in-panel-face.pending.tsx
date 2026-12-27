@@ -142,10 +142,17 @@ export const SignInHeading = ({
   /** One quiet line under the title: why, or where to look. */
   line?: ReactNode;
   lineId?: string;
-  lineState?: "visible" | "visible-reserved" | "hidden-reserved";
+  /** Account details can span several lines while the client and member load. */
+  lineState?:
+    "visible" | "visible-reserved" | "hidden-reserved" | "account-reserved";
 }) => (
   <div className="mb-3 flex flex-col gap-2">
-    <Heading level={1} variant="display" data-auth-heading="">
+    <Heading
+      level={1}
+      variant="display"
+      data-auth-heading=""
+      className={cn(lineState === "account-reserved" && "max-sm:min-h-18")}
+    >
       {title}
     </Heading>
     {line !== undefined && line !== null && (
@@ -154,7 +161,10 @@ export const SignInHeading = ({
         aria-hidden={lineState === "hidden-reserved" || undefined}
         className={cn(
           "text-muted-foreground text-sm",
-          lineState !== "visible" && "min-h-10 max-sm:min-h-15",
+          (lineState === "visible-reserved" ||
+            lineState === "hidden-reserved") &&
+            "min-h-10 max-sm:min-h-15",
+          lineState === "account-reserved" && "min-h-15 max-sm:min-h-20",
           lineState === "hidden-reserved" && "invisible",
         )}
       >

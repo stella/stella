@@ -415,10 +415,16 @@ for (const locale of ["en", "cs"] as const) {
           measureDelivery({ flow, pending: server, loaded });
           expect(navigationPending).toEqual(navigationLoaded);
           expect(navigationLoaded).toEqual(loaded);
-          if (flow.variant === "common permissions") {
+          if (flow.path === "/consent") {
+            // Staying signed in is disclosed in the full list, with no extra summary row.
             expect(loaded).toEqual(server);
-          } else if (flow.variant === "with offline access") {
-            expect(loaded).not.toEqual(server);
+            const permissions = page.locator(
+              '[data-slot="consent-permissions"]',
+            );
+            await permissions.getByRole("button").click();
+            await expect(permissions.getByRole("listitem")).toHaveCount(
+              flow.variant === "with offline access" ? 4 : 3,
+            );
           }
           browserErrors.assertEmpty(flow.path);
         } finally {

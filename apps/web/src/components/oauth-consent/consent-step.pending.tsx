@@ -35,7 +35,7 @@ export const ConsentStepShell = ({
     <SignInStepShell
       className="lg:gap-1"
       heading={
-        <SignInHeading line={line} lineState="visible-reserved" title={title} />
+        <SignInHeading line={line} lineState="account-reserved" title={title} />
       }
     >
       {children}
@@ -76,7 +76,7 @@ export const ConsentPermissionsLayout = ({
   rows: ReactNode;
 }) => (
   <div className="flex flex-col gap-1">
-    <List>{rows}</List>
+    <List className="max-sm:min-h-18.5">{rows}</List>
     {note !== undefined && (
       <p
         className="text-muted-foreground pt-2 text-sm text-pretty"
@@ -105,7 +105,7 @@ export const ConsentDecisionFace = ({
   >
     {error && <div className="col-span-full">{error}</div>}
     {allow}
-    <div className="lg:pe-3">
+    <div className="px-3 lg:ps-0">
       <SignInChoices>{choices}</SignInChoices>
     </div>
   </div>
