@@ -28,7 +28,10 @@ import {
   usageEntitlements,
   usagePolicies,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -46,6 +49,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -215,7 +219,34 @@ const createInDirectory = async (directory: Directory) => {
     .select({ userId: scimUser.userId })
     .from(scimUser)
     .where(eq(scimUser.id, scimId));
-  return brandPersistedUserId(row?.userId ?? panic("no directory entry"));
+  return {
+    scimId,
+    userId: brandPersistedUserId(row?.userId ?? panic("no directory entry")),
+  };
+};
+
+/** An administrator removes the person through the route the settings use. */
+const removeByAdministrator = async (
+  directory: Directory,
+  userId: SafeId<"user">,
+) => {
+  const [membership] = await membershipsOf(directory, userId);
+  const headers = directory.owner.headers();
+  headers.set("content-type", "application/json");
+  headers.set("origin", new URL(env.FRONTEND_URL).origin);
+  const response = await sendAuthRequest(
+    getAuth(),
+    new Request(getAuthEndpointUrl("organization/remove-member"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organizationId: directory.organizationId,
+        memberIdOrEmail: membership?.id ?? panic("no membership to remove"),
+      }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await membershipsOf(directory, userId)).toEqual([]);
 };
 
 const fillWithMembers = async (
@@ -294,7 +325,8 @@ const ROUTES = [
   },
   {
     route: "the directory",
-    join: createInDirectory,
+    join: async (directory: Directory) =>
+      (await createInDirectory(directory)).userId,
     audit: { change: "member-added", route: "directory" },
   },
   {
@@ -638,6 +670,67 @@ describe("answering a request to join", () => {
 class AuditUnavailable extends TaggedError("AuditUnavailable")<{
   message: string;
 }> {}
+
+describe("after an administrator removed someone", () => {
+  test("an unrelated change in the directory does not add them again", async () => {
+    const directory = await createDirectory("removal-directory");
+    const { scimId, userId } = await createInDirectory(directory);
+    expect(await membershipsOf(directory, userId)).toHaveLength(1);
+    await removeByAdministrator(directory, userId);
+
+    const changed = await scimRequest(
+      directory.token,
+      "PATCH",
+      `Users/${scimId}`,
+      {
+        schemas: [SCIM_PATCH_SCHEMA],
+        Operations: [
+          { op: "replace", path: "displayName", value: "Jana Nová" },
+        ],
+      },
+    );
+
+    expect(changed.status).toBe(200);
+    expect(await membershipsOf(directory, userId)).toEqual([]);
+    expect(await requestsOf(directory, userId)).toMatchObject([
+      { status: "pending" },
+    ]);
+  });
+
+  test("the next company sign-in asks for approval, also under automatic joining", async () => {
+    const directory = await createDirectory("removal-sign-in");
+    const person = await createPerson(directory.domain);
+    await setMode(directory, "jit_active");
+    expect((await signIn(directory, person)).status).toBe("activated");
+    await removeByAdministrator(directory, person.userId);
+
+    expect((await signIn(directory, person)).status).toBe("pending");
+    expect(await membershipsOf(directory, person.userId)).toEqual([]);
+  });
+
+  test("an approval lets them back in, and later sign-ins find them a member", async () => {
+    const directory = await createDirectory("removal-approval");
+    const person = await createPerson(directory.domain);
+    await setMode(directory, "jit_active");
+    await signIn(directory, person);
+    await removeByAdministrator(directory, person.userId);
+    const asked = await signIn(directory, person);
+    const pendingId =
+      asked.status === "pending"
+        ? asked.pendingId
+        : panic(`the sign-in left no request: ${asked.status}`);
+
+    (
+      await approveOrganizationSsoPendingMember(
+        db,
+        review(directory, pendingId),
+      )
+    ).unwrap();
+
+    expect(await membershipsOf(directory, person.userId)).toHaveLength(1);
+    expect((await signIn(directory, person)).status).toBe("already_member");
+  });
+});
 
 describe("a membership whose audit entry cannot be written", () => {
   const recordAuditEvent = async () => {
