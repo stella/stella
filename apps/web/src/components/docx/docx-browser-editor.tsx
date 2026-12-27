@@ -473,7 +473,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
-      {props.zoomOverlay && (
+      {props.zoomOverlay !== undefined && props.zoomOverlay !== null && (
         <div className="relative z-10 h-0 shrink-0">{props.zoomOverlay}</div>
       )}
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />

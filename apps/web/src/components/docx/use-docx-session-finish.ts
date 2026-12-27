@@ -258,6 +258,7 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
+    setAutosaveStatus("syncing");
     const snapshot = await checkpointBeforeLeave(prepare, editorRef, () => {
       setAutosaveStatus("failed");
       notifyUserError(

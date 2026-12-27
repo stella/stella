@@ -284,7 +284,11 @@ const CopyNotice = (props: CopyNoticeProps) => {
     minute: "2-digit",
   });
   return (
-    <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
+    <div
+      aria-live="polite"
+      className="@container/notice shrink-0 px-3 pt-3"
+      role="status"
+    >
       <ReviewOutOfDateNotice
         tone="muted"
         reasons={[
@@ -317,6 +321,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
           <>
             {canEdit && (
               <Button
+                className="@3xl/notice:order-last"
                 loading={flight.pending}
                 onClick={() => run(primary)}
                 size="xs"

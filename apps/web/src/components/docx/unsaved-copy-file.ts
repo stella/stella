@@ -186,7 +186,7 @@ const buildStateCopy = (
         new UnsavedCopyError({ message: "The editor shows no document" }),
       );
     }
-    const lines = read === null ? [] : read;
+    const lines = Array.isArray(read) ? read : [];
     const state = { version: STATE_VERSION, lines };
     const whole = Result.try(() =>
       JSON.stringify({ ...state, document: encodeState(document) }),

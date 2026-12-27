@@ -259,7 +259,7 @@ const mount = (
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
   const copies: Request[] = [];
-  const copyAnswers: (Response | Error)[] = [];
+  const copyAnswers: (Response | Error | Promise<Response>)[] = [];
   const autosaveStatuses: AutosaveStatus[] = [];
   const finalizeFailures: Error[] = [];
   const releases: string[] = [];
@@ -1562,6 +1562,28 @@ test("another session never names the copy of the one before", async () => {
   expect(saved?.get("unsavedCopyId")).toBeNull();
 });
 
+test("closing waits for the server to confirm the copy before reporting it kept", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  const reply = Promise.withResolvers<Response>();
+  server.copyAnswers.push(reply.promise);
+  let leaving = Promise.resolve(false);
+  act(() => {
+    leaving = session().handleFinalize();
+  });
+  await waitFor(() => expect(server.copies).toHaveLength(1));
+  const pending = server.autosaveStatuses.at(-1);
+  expect(server.finalizedRequests).toHaveLength(0);
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(session().state.status).toBe("editing");
+  await act(async () => {
+    reply.resolve(Response.json({ ok: true }));
+    expect(await leaving).toBe(true);
+  });
+  expect(pending).toBe("syncing");
+  expect(server.autosaveStatuses).toContain("kept");
+});
+
 test("a copy that reaches no server keeps the document open", async () => {
   const server = mount(FINALIZED, undefined, unwritableEditor().editor);
   const session = await server.opened();
@@ -1587,6 +1609,9 @@ test("text the server may not take after a lost right is offered to the person",
   });
   await waitFor(() => expect(session().conflict).not.toBeNull());
   expect(session().conflict?.file.size).toBeGreaterThan(0);
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(server.finalizedRequests).toHaveLength(0);
   await act(async () => {
     session().conflict?.resolve(false);
     expect(await leaving).toBe(false);
