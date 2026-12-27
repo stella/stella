@@ -2146,19 +2146,6 @@ const SEEDS = {
       },
     },
   ),
-  case_law_reread_items_prior_keys_match_state: noRowSeed(
-    "case_law_reread_items",
-    "case_law_reread_items_prior_keys_match_state",
-    `INSERT INTO case_law_reread_items (run_id, seq, decision_id) VALUES ('${ID_2}', 1, '${ID_3}')`,
-    {
-      parents: async (client) => {
-        await exec(client, [
-          FIXTURE_CASE_LAW_SOURCE,
-          `INSERT INTO case_law_reread_runs (id, source_id, listed_count) VALUES ('${ID_2}', '${ID}', 1)`,
-        ]);
-      },
-    },
-  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",

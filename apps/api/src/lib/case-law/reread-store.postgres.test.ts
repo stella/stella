@@ -36,7 +36,11 @@ import {
   withdrawCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { claimNext } from "@/api/lib/case-law/reread-ledger";
+import {
+  claimNext,
+  releaseReread,
+  stopReread,
+} from "@/api/lib/case-law/reread-ledger";
 import {
   clearExpiredRereadPriorStates,
   clearRereadPriorStateForDecisionsTx,
@@ -274,6 +278,69 @@ if (!databaseUrl || !runPostgresTests) {
         "23514",
         /Invalid reread stop/u,
       );
+    });
+
+    test("a busy release refunds the attempt, a failed one keeps it, and a stop is final", async () => {
+      await ensureSource();
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion: 1,
+            entries: rereadFixtureEntries([createSafeId<"caseLawDecision">()]),
+          }),
+      );
+      runIds.push(runId);
+      const claim = async () => {
+        const item = await claimNext(scopedDb, runId, 1);
+        if (typeof item !== "object") {
+          return expect.unreachable("the run has a free item");
+        }
+        return item;
+      };
+      const state = async () => {
+        const [row] = await db
+          .select({
+            attempts: caseLawRereadItems.attempts,
+            leaseUntil: caseLawRereadItems.leaseUntil,
+            status: caseLawRereadRuns.status,
+            stopReason: caseLawRereadRuns.stopReason,
+            technicalStreak: caseLawRereadRuns.technicalStreak,
+          })
+          .from(caseLawRereadItems)
+          .innerJoin(
+            caseLawRereadRuns,
+            eq(caseLawRereadRuns.id, caseLawRereadItems.runId),
+          )
+          .where(eq(caseLawRereadRuns.id, runId));
+        return row;
+      };
+
+      const busy = await claim();
+      await scopedDb(async (tx) => await releaseReread(tx, busy, true));
+      expect(await state()).toMatchObject({
+        attempts: 0,
+        leaseUntil: null,
+        technicalStreak: 0,
+      });
+
+      const failed = await claim();
+      await scopedDb(async (tx) => await releaseReread(tx, failed, false));
+      // The lease is gone, so a second release of the same claim is a no-op.
+      await scopedDb(async (tx) => await releaseReread(tx, failed, false));
+      expect(await state()).toMatchObject({
+        attempts: 1,
+        leaseUntil: null,
+        technicalStreak: 1,
+      });
+
+      await scopedDb(async (tx) => await stopReread(tx, runId, "technical"));
+      await scopedDb(async (tx) => await stopReread(tx, runId, "later"));
+      expect(await state()).toMatchObject({
+        status: "stopped",
+        stopReason: "technical",
+      });
+      expect(await claimNext(scopedDb, runId, 1)).toBe(1);
     });
 
     const seedDecision = async (bodyText: string) => {

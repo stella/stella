@@ -37,7 +37,9 @@ async function finish(tx: Transaction, id: RunId, reason: string) {
       to,
       set: { stopReason: to === "stopped" ? reason : null },
     },
-    recordTransitionAuditEvent: () => Promise.resolve(),
+    recordTransitionAuditEvent: async () => {
+      // audit: skip — internal public corpus run state
+    },
   });
   if (result.type !== "transitioned") {
     tx.rollback();
