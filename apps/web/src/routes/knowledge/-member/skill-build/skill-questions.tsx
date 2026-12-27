@@ -244,7 +244,7 @@ export const SkillQuestions = ({
         </div>
         <SetupFooter
           back={busy ? undefined : { label: t("common.back"), onAct: previous }}
-          primary={{ label: labels("next"), busy, onAct: next }}
+          primary={{ label: t("onboarding.continue"), busy, onAct: next }}
         />
       </div>
     </ScrollArea>
