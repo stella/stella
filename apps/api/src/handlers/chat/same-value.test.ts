@@ -20,7 +20,7 @@ import {
   SPELLING_DIFFERENCES,
   valueKey,
   valueSpellingsOf,
-} from "@/api/lib/anonymization/same-value";
+} from "@/api/handlers/chat/same-value";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
 const foundIn = (text: string, ...values: string[]): string[] => {

@@ -162,7 +162,6 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/ai-execution/**/*.ts",
   "apps/api/src/lib/async-context/**/*.ts",
   "apps/api/src/lib/ai-generation/**/*.ts",
-  "apps/api/src/lib/anonymization/**/*.ts",
   "apps/api/src/lib/chat/artefact-provenance.ts",
   "apps/api/src/lib/bbox/**/*.ts",
   "apps/api/src/lib/billing/**/*.ts",

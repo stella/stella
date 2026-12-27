@@ -11,15 +11,15 @@ import {
   knownValuesOf,
 } from "@/api/handlers/chat/known-value-forms";
 import {
+  sharedSpellingOf,
+  SPELLING_DIFFERENCES,
+} from "@/api/handlers/chat/same-value";
+import {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
   prepareTextForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatAnonRestoration } from "@/api/handlers/chat/types";
-import {
-  sharedSpellingOf,
-  SPELLING_DIFFERENCES,
-} from "@/api/lib/anonymization/same-value";
 import { toSafeId } from "@/api/lib/branded-types";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";

@@ -46,6 +46,7 @@ import {
   type KnownValues,
   knownValuesOf,
 } from "@/api/handlers/chat/known-value-forms";
+import { sharedSpellingOf, valueKey } from "@/api/handlers/chat/same-value";
 import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { isRawModeOnlyChatTool } from "@/api/handlers/chat/tools/raw-mode-only-tools";
 import {
@@ -60,7 +61,6 @@ import type {
 } from "@/api/handlers/chat/types";
 import { loadAnonymizationAllowlistCanonicals } from "@/api/lib/anonymization-allowlist";
 import { loadAnonymizationGazetteerEntries } from "@/api/lib/anonymization-blacklist";
-import { sharedSpellingOf, valueKey } from "@/api/lib/anonymization/same-value";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";

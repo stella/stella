@@ -20,7 +20,7 @@ import {
   valueSpellingsOf,
   withOverlaps,
   writtenRangesOf,
-} from "@/api/lib/anonymization/same-value";
+} from "@/api/handlers/chat/same-value";
 
 /** The languages whose written forms of a name are found. A text names no
  *  language and may mix several, so each one is tried on every word. */

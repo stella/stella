@@ -16,17 +16,17 @@ import {
   namePlacesIn,
 } from "@/api/handlers/chat/known-value-forms";
 import {
-  deanonymizeFromBoundary,
-  prepareTextForThirdParty,
-} from "@/api/handlers/chat/third-party-boundary";
-import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import {
   readingsOf,
   spelledRangesIn,
   valueKey,
   valueSpellingsOf,
-} from "@/api/lib/anonymization/same-value";
-import type { TextRange } from "@/api/lib/anonymization/same-value";
+} from "@/api/handlers/chat/same-value";
+import type { TextRange } from "@/api/handlers/chat/same-value";
+import {
+  deanonymizeFromBoundary,
+  prepareTextForThirdParty,
+} from "@/api/handlers/chat/third-party-boundary";
+import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { toSafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
