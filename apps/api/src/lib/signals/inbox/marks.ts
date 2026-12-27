@@ -37,7 +37,7 @@ export type InboxItemRef = v.InferOutput<typeof inboxItemRefSchema>;
 const itemId = (item: InboxItemRef) =>
   item.type === INBOX_ITEM_TYPE.TASK ? item.taskId : item.signalId;
 
-const itemNotFound = () =>
+export const inboxItemNotFound = () =>
   new HandlerError({
     status: 404,
     code: "inbox_item_not_found",
@@ -45,7 +45,7 @@ const itemNotFound = () =>
   });
 
 /** The item, while it waits for the reader: on their list or put off. */
-const waitingItem = async (
+export const waitingItem = async (
   tx: Pick<Transaction, "select">,
   reader: InboxReader,
   item: InboxItemRef,
@@ -133,7 +133,7 @@ const upsertMark = async (
 };
 
 /** The reader's own mark on the item. */
-const readersMark = (reader: InboxReader, item: InboxItemRef) =>
+export const readersMark = (reader: InboxReader, item: InboxItemRef) =>
   and(
     eq(inboxItemMarks.organizationId, reader.organizationId),
     eq(inboxItemMarks.userId, reader.userId),
@@ -199,7 +199,7 @@ export const putInboxItemOff = async (
     }
     const waiting = await waitingItem(tx, reader, item);
     if (waiting === null) {
-      return Result.err(itemNotFound());
+      return Result.err(inboxItemNotFound());
     }
     await upsertMark(options, waiting.workspaceId, { laterUntil }, metadata);
   }
@@ -220,7 +220,7 @@ export const markInboxItemSeen = async (
     if (waiting === null) {
       return (await alreadySeen(tx, reader, item))
         ? Result.ok({ seen })
-        : Result.err(itemNotFound());
+        : Result.err(inboxItemNotFound());
     }
     const endsBySeeing =
       item.type === INBOX_ITEM_TYPE.TASK

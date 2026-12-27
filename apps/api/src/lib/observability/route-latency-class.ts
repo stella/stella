@@ -259,6 +259,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "PUT /v1/desktop/dictation/preferences": "crud",
   "PUT /v1/dictation/preferences": "crud",
   "PUT /v1/inbox/later": "crud",
+  "PUT /v1/inbox/passed-on": "crud",
   "PUT /v1/inbox/seen": "crud",
   "GET /v1/desktop/feature-access": "crud",
   "GET /v1/desktop/matter-candidates": "crud",
