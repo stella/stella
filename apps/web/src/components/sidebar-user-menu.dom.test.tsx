@@ -183,6 +183,16 @@ test.each([
   },
 );
 
+test("choosing an organization closes the menu", async () => {
+  await renderUserMenu("owner", [ACTIVE_ORGANIZATION, OTHER_ORGANIZATION]);
+  fireEvent.click(
+    screen.getByRole("menuitemradio", {
+      name: new RegExp(ACTIVE_ORGANIZATION.name, "u"),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+});
+
 test("organization settings are visible to admins", () => {
   expect(settingsNavGroups(accessFor("admin")).map(({ id }) => id)).toContain(
     "organization",

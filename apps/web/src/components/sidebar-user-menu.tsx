@@ -376,6 +376,7 @@ const OrganizationMenuSection = ({
         <MenuRadioGroup value={activeOrganizationId}>
           {organizations.map((organization) => (
             <MenuRadioItem
+              closeOnClick
               key={organization.id}
               disabled={isSwitchPending}
               onClick={() => {
