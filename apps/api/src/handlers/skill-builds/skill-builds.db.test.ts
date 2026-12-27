@@ -37,6 +37,8 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationDecisionScalingScenario,
+  skillCitationReviewScalingScenario,
 } from "@/api/tests/read-scaling/skill-builds";
 import {
   getRlsFixture,
@@ -529,7 +531,22 @@ describe("what a skill's readers learn", () => {
     );
     expect(handlerFailure(declined)?.code).toBe(404);
     expect(events).toHaveLength(0);
-    succeeded(await decide(editor, item.key, true, version));
+    const measureRead = async () =>
+      await skillCitationReviewScalingScenario.measure(
+        skillHandlerContext(contextFor(colleague(), { params: { skillId } })),
+      );
+    const measureCheck = async (key: string) =>
+      await skillCitationDecisionScalingScenario.measure(
+        skillHandlerContext({
+          ...contextFor(editor, {
+            params: { skillId },
+            body: { key, checked: true, expectedCopyVersion: version },
+          }),
+          auditEvents: events,
+        }),
+      );
+    const firstWrite = await measureCheck(item.key);
+    const firstRead = await measureRead();
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain(sentence);
     const other = await readReview(colleague());
@@ -570,6 +587,7 @@ describe("what a skill's readers learn", () => {
         )
       ).unwrap();
     const partial = await repeat(updated.unwrap().updatedAt, true);
+    expect((await measureRead()).statements).toBe(firstRead.statements);
     expect(await readReview(colleague())).toMatchObject({
       checked: 1,
       open: 1,
@@ -602,7 +620,9 @@ describe("what a skill's readers learn", () => {
       (await readReview(editor))?.items.at(0) ??
       panic("Expected an open citation");
     expect(reopened.key).not.toBe(item.key);
-    succeeded(await decide(editor, reopened.key, true, version));
+    expect((await measureCheck(reopened.key)).statements).toBe(
+      firstWrite.statements,
+    );
     await testDb
       .update(agentSkills)
       .set({
