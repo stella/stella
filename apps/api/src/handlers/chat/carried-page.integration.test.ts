@@ -48,13 +48,13 @@ const SEARCHED = "https://searched.invalid/page";
 const SEARCHED_TOO = "https://searched.invalid/other";
 const FOUND_BEFORE = "https://before.invalid/page";
 /** An address holding a personal detail, and as an anonymized turn sends it. */
-const PERSONAL = "https://personal.invalid/find?mail=jan.novak@example.com";
+const PERSONAL = "https://personal.invalid/find?mail=tomas.vrbicky@example.com";
 const PERSONAL_SENT = "https://personal.invalid/find?mail=[EMAIL_ADDRESS_1]";
 /** An address using a short name its page's title defines. The anonymizer
  *  gives both names one placeholder, restored as the full one. */
-const ALIASED = "https://aliased.invalid/Acme";
-const ALIASED_STORED = "https://aliased.invalid/Acme Corp.";
-const ALIASED_TITLE = 'Acme Corp. (hereinafter "Acme")';
+const ALIASED = "https://aliased.invalid/Harbourline";
+const ALIASED_STORED = "https://aliased.invalid/Harbourline Corp.";
+const ALIASED_TITLE = 'Harbourline Corp. (hereinafter "Harbourline")';
 const ASKED = "https://asked.invalid/page";
 const NAMED_BY_MODEL = "https://named.invalid/page";
 const NAMED_BY_SNIPPET = "https://linked.invalid/page";
@@ -473,7 +473,7 @@ describe("a page read of an anonymized turn", () => {
   test.each([
     { message: "Search", when: "the message names nobody" },
     {
-      message: "Search for jan.novak@example.com",
+      message: "Search for tomas.vrbicky@example.com",
       when: "the message already names someone",
     },
   ])(

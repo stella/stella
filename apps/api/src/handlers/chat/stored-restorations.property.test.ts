@@ -41,7 +41,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 // naming every text the restoration wrote, whenever its name first appeared.
 
 const COMPANIES = [
-  { full: "Acme Corp.", short: "Acme" },
+  { full: "Harbourline Corp.", short: "Harbourline" },
   { full: "Borealis GmbH", short: "Borealis" },
   { full: "Cygnus s.r.o.", short: "Cygnus" },
 ] as const;
@@ -567,13 +567,17 @@ describe("the restorations stored with an anonymized answer", () => {
       message: "Ask Borealis",
       steps: [
         { type: "search", titles: ["Cygnus"], urls: ["deadline"] },
-        { type: "search", titles: ["Acme Corp."], urls: ["Acme"] },
+        {
+          type: "search",
+          titles: ["Harbourline Corp."],
+          urls: ["Harbourline"],
+        },
       ],
     });
     expect(turn.pairs.map(({ original }) => original).toSorted()).toEqual([
-      "Acme Corp.",
       "Borealis",
       "Cygnus",
+      "Harbourline Corp.",
     ]);
     expect([...turn.addresses]).toEqual(["https://searched.invalid/deadline"]);
   });
@@ -581,7 +585,9 @@ describe("the restorations stored with an anonymized answer", () => {
   test("list a name that holds an issued token as it was written", async () => {
     const turn = await runTurn({
       continued: [],
-      history: [{ original: "Acme Corp.", placeholder: "[ORGANIZATION_1]" }],
+      history: [
+        { original: "Harbourline Corp.", placeholder: "[ORGANIZATION_1]" },
+      ],
       message: `Ask ${NAME_WITH_ISSUED_TOKEN}`,
       steps: [
         {
@@ -599,7 +605,9 @@ describe("the restorations stored with an anonymized answer", () => {
   test("keep a returned address that spells a literal's name bare", async () => {
     const turn = await runTurn({
       continued: [],
-      history: [{ original: "Acme Corp.", placeholder: "[ORGANIZATION_1]" }],
+      history: [
+        { original: "Harbourline Corp.", placeholder: "[ORGANIZATION_1]" },
+      ],
       message: "Ask [ORGANIZATION_1]",
       steps: [{ type: "search", titles: [], urls: ["LITERAL_PLACEHOLDER_1"] }],
     });

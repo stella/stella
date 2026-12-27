@@ -124,7 +124,8 @@ const storedAnonymized = async (returned: WebSearchOutput) => {
 };
 
 describe("the searches of an anonymized answer", () => {
-  const TITLE = 'Acme Corp. (hereinafter "Acme") v. Jan Novák';
+  const TITLE =
+    'Harbourline Corp. (hereinafter "Harbourline") v. Tomáš Vrbický';
   const page = (url: string) => ({
     ...OUTPUT,
     results: OUTPUT.results.map((result) => ({ ...result, title: TITLE, url })),
@@ -141,10 +142,10 @@ describe("the searches of an anonymized answer", () => {
   };
 
   test.each([
-    "https://searched.invalid/find?q=Acme",
-    "https://searched.invalid/Acme/page",
-    "https://searched.invalid/find?q=Acme%20Corp.",
-    "https://searched.invalid/find?q=Acme+Corp.",
+    "https://searched.invalid/find?q=Harbourline",
+    "https://searched.invalid/Harbourline/page",
+    "https://searched.invalid/find?q=Harbourline%20Corp.",
+    "https://searched.invalid/find?q=Harbourline+Corp.",
   ])("leave out %s, which is stored in another spelling", async (url) => {
     const { addresses, stored } = await listed(url);
     // The anonymizer still writes one spelling for both names.
