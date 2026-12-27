@@ -3,6 +3,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -41,11 +42,13 @@ import { unwrapStatus } from "@/api/http/status";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -55,6 +58,7 @@ import {
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getTestDb,
   releaseTestDb,
@@ -165,9 +169,15 @@ const seedFixture = async (db: GatedTestDb) => {
 
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
+type FixtureOptions = {
+  /** How long a comment's change waits for the chat, instead of the default. */
+  waitMs?: number;
+};
+
 const runOnFixture = async (
   db: GatedTestDb,
   run: (fixture: Fixture) => Promise<void>,
+  waiting: FixtureOptions = {},
 ) => {
   const fixture = await seedFixture(db);
   // The reads a member's connection cannot make run on this database.
@@ -181,6 +191,21 @@ const runOnFixture = async (
   const readersRead = spyOn(root, "readChatThreadReaders").mockImplementation(
     async () => await Promise.resolve([]),
   );
+  // PostgreSQL alone tells the owner connection from the reader's role.
+  const lockedWrite = spyOn(
+    root,
+    "runReaderWriteOnLockedThread",
+  ).mockImplementation(
+    async (write) =>
+      await db.transaction(
+        async (tx) =>
+          await runReaderWriteOnLockedThreadOnTx({
+            ...write,
+            ...waiting,
+            tx: testTransaction(tx),
+          }),
+      ),
+  );
   // Work owed is run by hand below, as the scheduler would.
   const startedWork = spyOn(root, "runOwnerOwedWork").mockImplementation(
     asTestRaw<typeof root.runOwnerOwedWork>(
@@ -193,6 +218,7 @@ const runOnFixture = async (
     peopleRead.mockRestore();
     readersRead.mockRestore();
     startedWork.mockRestore();
+    lockedWrite.mockRestore();
     mock.restore();
     await db
       .delete(legalHolds)
@@ -213,11 +239,14 @@ const runOnFixture = async (
   }
 };
 
-const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
+const withFixture = async (
+  run: (fixture: Fixture) => Promise<void>,
+  options?: FixtureOptions,
+) => {
   if (!runPostgresTests) {
     const db = await getTestDb();
     try {
-      await runOnFixture(asTestRaw<GatedTestDb>(db), run);
+      await runOnFixture(asTestRaw<GatedTestDb>(db), run, options);
     } finally {
       await releaseTestDb();
     }
@@ -227,7 +256,7 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
     panic("DATABASE_URL required for chat comment tests");
   }
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    await runOnFixture(openClient({ max: 6 }).db, run);
+    await runOnFixture(openClient({ max: 6 }).db, run, options);
   });
 };
 
@@ -1430,6 +1459,160 @@ describe.skipIf(!runPostgresTests)("comments written at once", () => {
       expect((await stateOf(fixture, thread)).shares).toHaveLength(2);
     });
   });
+
+  const COMMENT_ROUTE = "/v1/chat/threads/:threadId/comments/:commentId";
+
+  type CommentChange = "edit" | "deletion";
+  type CommentPlace = { thread: Thread; commentId: SafeId<"comment"> };
+
+  const changeAsReader = async (
+    fixture: Fixture,
+    { thread, commentId }: CommentPlace,
+    change: CommentChange,
+  ) => {
+    const at = { params: { threadId: thread.threadId, commentId } };
+    return change === "edit"
+      ? await call(updateThreadComment, fixture, "reader", COMMENT_ROUTE, {
+          ...at,
+          body: { body: "Jinak", mentions: [] },
+        })
+      : await call(deleteThreadComment, fixture, "reader", COMMENT_ROUTE, at);
+  };
+
+  /** A comment by a person the chat is shared with to read. */
+  const readersComment = async (fixture: Fixture): Promise<CommentPlace> => {
+    const thread = await seedThread(fixture, { workspaceId: null });
+    await share(fixture, thread, "reader");
+    const commentId = written(
+      await write(fixture, "reader", thread, plain("Moje")),
+    );
+    return { thread, commentId };
+  };
+
+  /**
+   * As a turn does it: the chat's row is locked, then draws on a matter a
+   * hold is on. The turn ends when `finish` is called.
+   */
+  const turnDrawingOnHeldMatter = async (
+    fixture: Fixture,
+    { threadId }: Thread,
+  ) => {
+    await fixture.db.insert(legalHolds).values({
+      id: createSafeId<"legalHold">(),
+      organizationId: fixture.organizationId,
+      scopeType: "matter",
+      workspaceId: fixture.matter,
+      reason: "Court ordered preservation",
+      placedBy: fixture.people.owner,
+    });
+    const drawn = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<undefined>();
+    const turn = fixture.db.transaction(async (tx) => {
+      await tx
+        .update(chatThreads)
+        .set({ dataWorkspaceIds: [fixture.matter] })
+        .where(eq(chatThreads.id, threadId));
+      drawn.resolve(undefined);
+      await finish.promise;
+    });
+    await drawn.promise;
+    return {
+      finish: async () => {
+        finish.resolve(undefined);
+        await turn;
+      },
+    };
+  };
+
+  const someoneWaits = async (fixture: Fixture) =>
+    await waitForExternalState({
+      description: "the change waits for the turn, or is over",
+      onTimeout: () => false,
+      timeoutMs: 4000,
+      read: async () => {
+        const waiting = await fixture.db.execute(
+          sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+        );
+        return waiting.length > 0;
+      },
+    });
+
+  test.each(["edit", "deletion"] as const)(
+    "a view reader's %s waits for a turn under way, and is refused once the chat draws on a held matter",
+    async (change) => {
+      await withFixture(async (fixture) => {
+        const place = await readersComment(fixture);
+        const turn = await turnDrawingOnHeldMatter(fixture, place.thread);
+        const changed = changeAsReader(fixture, place, change);
+        const waited = await someoneWaits(fixture);
+        await turn.finish();
+        expect(codeOf(await changed)).toEqual({
+          status: 409,
+          code: LEGAL_HOLD_ACTIVE,
+        });
+        expect(waited).toBe(true);
+        expect(await read(fixture, "owner", place.thread)).toEqual(["Moje"]);
+      });
+    },
+  );
+
+  test.each(["edit", "deletion"] as const)(
+    "a view reader's %s does not find the chat once their access ended while it waited, whatever holds it",
+    async (change) => {
+      await withFixture(async (fixture) => {
+        const place = await readersComment(fixture);
+        const turn = await turnDrawingOnHeldMatter(fixture, place.thread);
+        const changed = changeAsReader(fixture, place, change);
+        const waited = await someoneWaits(fixture);
+        await fixture.db
+          .delete(chatThreadShares)
+          .where(eq(chatThreadShares.threadId, place.thread.threadId));
+        await turn.finish();
+        const answer = await changed;
+        expect(codeOf(answer)).toEqual({
+          status: 404,
+          code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+        });
+        expect(JSON.stringify(answer.value)).not.toMatch(/hold/iu);
+        expect(waited).toBe(true);
+        expect(await read(fixture, "owner", place.thread)).toEqual(["Moje"]);
+      });
+    },
+  );
+
+  test.each(["the chat's row", "the organization's hold fence"] as const)(
+    "a comment's edit is refused, to be tried again, when %s stays locked past its limit",
+    async (locked) => {
+      await withFixture(
+        async (fixture) => {
+          const place = await readersComment(fixture);
+          const answer = await fixture.db.transaction(async (raw) => {
+            await (locked === "the chat's row"
+              ? raw
+                  .select({ id: chatThreads.id })
+                  .from(chatThreads)
+                  .where(eq(chatThreads.id, place.thread.threadId))
+                  .for("update")
+              : lockLegalHoldOrganization({
+                  tx: testTransaction(raw),
+                  organizationId: fixture.organizationId,
+                }));
+            return await changeAsReader(fixture, place, "edit");
+          });
+          expect(answer).toMatchObject({
+            status: 409,
+            value: { code: "conflict", retryable: true },
+          });
+          expect(await read(fixture, "owner", place.thread)).toEqual(["Moje"]);
+          expect(await changeAsReader(fixture, place, "edit")).toMatchObject({
+            status: 200,
+          });
+          expect(await read(fixture, "owner", place.thread)).toEqual(["Jinak"]);
+        },
+        { waitMs: 200 },
+      );
+    },
+  );
 
   test("a comment waits for a retry under way, and is refused once its message is gone", async () => {
     await withFixture(async (fixture) => {

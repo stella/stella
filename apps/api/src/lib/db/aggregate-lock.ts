@@ -7438,7 +7438,7 @@ export const lockOrganizationRowWithLegalHoldFence = async ({
  * For a rewrite of a chat's history: share the organization's hold fence,
  * then lock the thread as `lockChatThreadForTurnOnTx` does, in one statement.
  * The row lock is the plan's last step, so the fence is always taken first.
- * Returns whether the caller can see the thread.
+ * Returns whether the organization has the thread and the caller can see it.
  */
 export const lockChatThreadWithLegalHoldFence = async ({
   tx,
@@ -7452,7 +7452,7 @@ export const lockChatThreadWithLegalHoldFence = async ({
   assertChatRowBeforeMatterRows(tx, threadId);
   const rows = executedRows(
     await tx.execute(
-      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
+      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} AND ${chatThreads.organizationId} = ${organizationId} FOR UPDATE OF ${chatThreads}`,
     ),
   );
   return retainChatRow({ rows, threadId, tx });
