@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { INVOICE_STATUSES } from "@stll/api-contract/billing";
+import {
+  INVOICE_PAYMENT_METHODS,
+  INVOICE_STATUSES,
+} from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
@@ -10,6 +13,7 @@ import {
   invoiceAmountDue,
   invoiceCreditPreview,
   invoicePaymentAmounts,
+  invoicePaymentBreakdown,
   invoicePaymentState,
   invoiceReceivableTotals,
   invoiceSettlement,
@@ -319,4 +323,43 @@ test("a credit preview requires an issued, evidenced original and a bounded nega
       }),
     ).toBeNull();
   }
+});
+
+test("signed payments reconcile independently by method regardless of row order", () => {
+  assertProperty(
+    "signed payments reconcile independently by method regardless of row order",
+    fc.property(
+      fc.array(
+        fc.record({
+          method: fc.constantFrom(...INVOICE_PAYMENT_METHODS),
+          amount: fc.oneof(
+            fc.integer({ min: 1, max: 100_000_000 }),
+            fc.integer({ min: -100_000_000, max: -1 }),
+          ),
+        }),
+      ),
+      (rows) => {
+        const payments = rows.map((row, i) => ({ ...row, id: String(i) }));
+        const summary = invoicePaymentBreakdown(payments);
+        expect(summary).toEqual(invoicePaymentBreakdown(payments.toReversed()));
+        const gross = (items: typeof rows) => ({
+          received: items.reduce(
+            (sum, { amount }) => sum + Math.max(0, amount),
+            0,
+          ),
+          refunded: items.reduce(
+            (sum, { amount }) => sum + Math.max(0, -amount),
+            0,
+          ),
+        });
+        expect(summary).toEqual({
+          ...gross(rows),
+          methods: INVOICE_PAYMENT_METHODS.flatMap((method) => {
+            const selected = rows.filter((item) => item.method === method);
+            return selected.length > 0 ? [{ method, ...gross(selected) }] : [];
+          }),
+        });
+      },
+    ),
+  );
 });

@@ -1,6 +1,11 @@
 import { panic } from "better-result";
 
-import { INVOICE_STATUS, type InvoiceStatus } from "@stll/api-contract/billing";
+import {
+  INVOICE_PAYMENT_METHODS,
+  INVOICE_STATUS,
+  type InvoicePaymentMethod,
+  type InvoiceStatus,
+} from "@stll/api-contract/billing";
 import { cents, type CentsAmount, MoneyTotals } from "@stll/money";
 
 import type { InvoiceDocumentType } from "./types";
@@ -266,5 +271,56 @@ export const invoiceCreditPreview = ({
       status,
       creditedAmount: creditedAmount - creditAmount,
     }),
+  };
+};
+
+type SignedPayment = {
+  id: string;
+  method: InvoicePaymentMethod;
+  amount: number;
+};
+
+/** Reconcile one seller and currency at a time. Active receipt rows are
+ * positive and actual refunds negative. Neither side offsets the other. */
+export const invoicePaymentBreakdown = (payments: readonly SignedPayment[]) => {
+  const seen = new Set<string>();
+  const totals = new Map(
+    INVOICE_PAYMENT_METHODS.map((method) => {
+      const row = { method, received: 0, refunded: 0 };
+      return [method, row] as const;
+    }),
+  );
+  let received = 0;
+  let refunded = 0;
+  for (const { id, method, amount } of payments) {
+    const row = totals.get(method);
+    if (
+      !row ||
+      !id ||
+      seen.has(id) ||
+      !Number.isSafeInteger(amount) ||
+      amount === 0
+    ) {
+      return null;
+    }
+    seen.add(id);
+    if (amount > 0) {
+      received += amount;
+      row.received += amount;
+    } else {
+      refunded -= amount;
+      row.refunded -= amount;
+    }
+  }
+  // The method totals are subsets of the two nondecreasing gross magnitudes.
+  if (!Number.isSafeInteger(received) || !Number.isSafeInteger(refunded)) {
+    return null;
+  }
+  return {
+    received,
+    refunded,
+    methods: [...totals.values()].filter(
+      (row) => row.received > 0 || row.refunded > 0,
+    ),
   };
 };

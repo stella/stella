@@ -8,8 +8,8 @@ import {
   INVOICE_REPORT_FORMATS,
   type InvoiceReport,
   type InvoiceReportFormat,
-  type InvoiceReportGroup,
 } from "@stll/api-contract/invoice-report";
+import { invoicePaymentBreakdown } from "@stll/invoicing/payment-amounts";
 import {
   Accordion,
   AccordionItem,
@@ -111,6 +111,22 @@ type MonthlyReportOptions = {
   basis: InvoiceReport["basis"];
 };
 
+const reconcileReport = (report: InvoiceReport) => {
+  const groups = [];
+  for (const group of report.groups) {
+    const payments = invoicePaymentBreakdown(group.payments);
+    if (
+      !payments ||
+      payments.received !== group.received ||
+      payments.refunded !== group.refunded
+    ) {
+      return null;
+    }
+    groups.push({ ...group, paymentMethods: payments.methods });
+  }
+  return { ...report, groups };
+};
+
 const monthlyReportOptions = (
   grant: BillingReadGrant,
   { organizationId, userId, month, basis }: MonthlyReportOptions,
@@ -133,6 +149,7 @@ const monthlyReportOptions = (
             fetch: { signal },
           }),
         ),
+      select: reconcileReport,
       gcTime: 0,
     }),
     {
@@ -212,6 +229,7 @@ const MonthlyReport = ({
     }
     return t("workspaces.views.exportFailed");
   };
+  const preview = report.isSuccess ? report.data : null;
   const busy = download.isPending;
   return (
     <>
@@ -277,7 +295,7 @@ const MonthlyReport = ({
             {t("billing.accountant.fallback")}
           </p>
         )}
-        {report.isError && (
+        {(report.isError || (report.isSuccess && !preview)) && (
           <div role="alert">
             {failureMessage(report.error)}{" "}
             <Button variant="outline" size="sm" onClick={refresh}>
@@ -286,18 +304,17 @@ const MonthlyReport = ({
           </div>
         )}
         {report.isPending && <Loader label={t("common.loading")} size="sm" />}
-        {report.isSuccess && report.data.groups.length === 0 && (
+        {preview && preview.groups.length === 0 && (
           <p className="text-muted-foreground py-6 text-center text-sm">
             {t("common.noResults")}
           </p>
         )}
-        {report.isSuccess &&
-          report.data.groups.map((group) => (
-            <ReportGroup
-              key={JSON.stringify([group.sellerId, group.currency])}
-              group={group}
-            />
-          ))}
+        {preview?.groups.map((group) => (
+          <ReportGroup
+            key={JSON.stringify([group.sellerId, group.currency])}
+            group={group}
+          />
+        ))}
       </DialogPanel>
       <DialogFooter>
         <Select
@@ -322,16 +339,16 @@ const MonthlyReport = ({
             ))}
           </SelectPopup>
         </Select>
-        {report.isSuccess && report.data.groups.length > 0 && (
+        {preview && preview.groups.length > 0 && (
           <Button
             disabled={busy || report.isFetching}
             disabledReason={t("common.preparing")}
             onClick={() =>
               download.mutate(
                 {
-                  month: report.data.month,
-                  basis: report.data.basis,
-                  revision: report.data.revision,
+                  month: preview.month,
+                  basis: preview.basis,
+                  revision: preview.revision,
                   format,
                 },
                 { onSuccess: downloadInvoiceFile },
@@ -354,7 +371,11 @@ const MonthlyReport = ({
   );
 };
 
-const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
+const ReportGroup = ({
+  group,
+}: {
+  group: NonNullable<ReturnType<typeof reconcileReport>>["groups"][number];
+}) => {
   const t = useTranslations();
   const formatter = useFormatter();
   const money = (value: number) => formatCurrencyAmount(value, group.currency);
@@ -440,6 +461,38 @@ const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
               {formatter.number(group.payments.length)})
             </AccordionTrigger>
             <AccordionPanel size="compact">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>
+                      {t("billing.invoices.payments.method")}
+                    </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.received")}
+                    </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.refunded")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {group.paymentMethods.map(
+                    ({ method, received, refunded }) => (
+                      <TableRow key={method}>
+                        <TableCell>
+                          {t(`billing.invoices.payments.methods.${method}`)}
+                        </TableCell>
+                        <TableCell numeric align="end">
+                          {money(received)}
+                        </TableCell>
+                        <TableCell numeric align="end">
+                          {money(refunded)}
+                        </TableCell>
+                      </TableRow>
+                    ),
+                  )}
+                </TableBody>
+              </Table>
               <Table>
                 <TableHeader>
                   <TableRow>
