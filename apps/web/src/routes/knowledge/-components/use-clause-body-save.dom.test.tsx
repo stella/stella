@@ -63,14 +63,11 @@ const mountSave = ({
     defaultOptions: { mutations: { retry: false } },
   });
   const version = createClauseVersion(revision(A));
+  const initialProps: { initialBody: ClauseParagraph[]; stamp?: string } = {
+    initialBody: A,
+  };
   const hook = renderHook(
-    ({
-      initialBody,
-      stamp = updatedAt,
-    }: {
-      initialBody: ClauseParagraph[];
-      stamp?: string;
-    }) =>
+    ({ initialBody, stamp = updatedAt }) =>
       useClauseBodySave({
         initialHead: { body: initialBody, updatedAt: stamp },
         version,
@@ -94,7 +91,7 @@ const mountSave = ({
         },
       }),
     {
-      initialProps: { initialBody: A },
+      initialProps,
       wrapper: ({ children }) =>
         React.createElement(
           QueryClientProvider,
