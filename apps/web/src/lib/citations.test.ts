@@ -1,10 +1,59 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  answerSourceIn,
   citationFileFieldId,
   iterateJustificationCitations,
 } from "@/lib/citations";
 import type { JustificationContent } from "@/lib/types";
+
+describe("the place an answer opens its file at", () => {
+  const pages = (fileFieldId: string, pageNumbers: number[]) =>
+    ({
+      kind: "pdf-bates",
+      fileFieldId,
+      statements: pageNumbers.map((pageNumber) => ({
+        text: "quoted",
+        citations: [{ bates: `B-${String(pageNumber)}`, pageNumber }],
+      })),
+    }) satisfies JustificationContent["blocks"][number];
+  const wordQuote = (citationStatus: "verified" | "unverified") =>
+    ({
+      kind: "docx-folio",
+      fileFieldId: "field-1",
+      statements: [
+        {
+          text: "quoted",
+          citations: [
+            citationStatus === "verified"
+              ? { citationStatus, blockId: "b1", text: "clause" }
+              : { citationStatus, text: "clause" },
+          ],
+        },
+      ],
+    }) satisfies JustificationContent["blocks"][number];
+  const sourceOf = (...blocks: JustificationContent["blocks"]) =>
+    answerSourceIn({
+      content: { version: 1, blocks },
+      fileFieldId: "field-1",
+    });
+
+  test("the first page it cites in that file", () => {
+    expect(
+      sourceOf(pages("field-2", [1]), pages("field-1", [7, 3, 5])),
+    ).toEqual({ kind: "page", pageNumber: 3 });
+  });
+
+  test("the passage of a Word file, which has no fixed pages", () => {
+    expect(sourceOf(wordQuote("verified"))).toEqual({ kind: "passage" });
+  });
+
+  test("nowhere for a quote not found in the file, or none at all", () => {
+    expect(sourceOf(wordQuote("unverified"))).toBeNull();
+    expect(sourceOf(pages("field-2", [1]))).toBeNull();
+    expect(sourceOf()).toBeNull();
+  });
+});
 
 describe("iterateJustificationCitations — docx-folio status threading", () => {
   test("a verified citation yields a navigable blockId", () => {

@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "A(z) {field} mezőben megadott értékek egyike lehet",
     "validationPattern": "Érvénytelen formátum",
     "validationRequired": "Ez a mező kötelező",
-    "viewVersion": "Megtekintés",
     "whenNotToUse": "Mikor ne használja",
     "whenNotToUsePlaceholder": "Mikor kerülendő ez a sablon?",
     "whenToUsePlaceholder": "Mikor használandó ez a sablon? (segíti az AI sablonválasztását)"

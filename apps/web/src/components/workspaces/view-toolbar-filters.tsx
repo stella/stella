@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -23,6 +23,7 @@ import {
   MoreHorizontalIcon,
   ShapesIcon,
   SlidersHorizontalIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import {
@@ -42,7 +43,12 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { ViewFilterButton, ViewFilterChip } from "@stll/ui/view-toolbar";
+import {
+  ViewFilterButton,
+  ViewFilterChip,
+  ViewToolbarChipButton,
+} from "@stll/ui/view-toolbar";
+import { ViewToolbarChip } from "@stll/ui/view-toolbar-shell";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import type {
@@ -69,7 +75,10 @@ import {
 } from "@/components/workspaces/conditions/condition-select-values";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
 import { WORK_TYPES } from "@/components/workspaces/tasks/task-detail-constants";
-import { filterFieldsByLabel } from "@/components/workspaces/view-toolbar-filters.logic";
+import {
+  filterFieldsByLabel,
+  pickableFilterFields,
+} from "@/components/workspaces/view-toolbar-filters.logic";
 import {
   ADVANCED_FILTER_ICON_CLASS,
   FILTER_CHIP_FIELD_CLASS,
@@ -91,18 +100,68 @@ type FilterChipsProps = {
   properties: WorkspaceProperty[];
   facetContext?: FacetContext | undefined;
   isImplicitFilter?: (filter: ConditionNode) => boolean;
+  /** Whether the view shows tasks, which the built-in fields describe. */
+  showsTasks?: boolean;
   onUpdate: (filters: ConditionNode[]) => void;
 };
 
-export const FilterChips = ({
+/** The filters in use, then the button that adds one. */
+export const FilterChips = (props: FilterChipsProps) => {
+  const t = useTranslations();
+  const { addFilter, chips } = useFilterControls({
+    ...props,
+    addButton: (disabled) => (
+      <ViewFilterButton
+        disabled={disabled}
+        label={t("workspaces.views.filter")}
+      />
+    ),
+    removable: false,
+  });
+  return (
+    <>
+      {chips}
+      {addFilter}
+    </>
+  );
+};
+
+type FilterControlsOptions = FilterChipsProps & {
+  /** The button that opens the list of fields. */
+  addButton: (disabled: boolean) => React.ReactElement;
+  /** Whether a chip carries its own button to remove the filter. */
+  removable: boolean;
+};
+
+/**
+ * The two parts a host places itself: the button that adds a filter, and a
+ * chip for each filter in use.
+ */
+export const useFilterControls = ({
+  addButton,
+  removable,
   filters,
   properties,
   facetContext,
   isImplicitFilter,
+  showsTasks = true,
   onUpdate,
-}: FilterChipsProps) => {
+}: FilterControlsOptions) => {
   const t = useTranslations();
-  const fields = useFilterFields(properties);
+  const allFields = useFilterFields(properties);
+  const taskLabel = (label: string) =>
+    `${label} (${t("workspaces.overview.activity.filters.tasks")})`;
+  // A chip already in the view keeps its field, offered or not.
+  const fields = pickableFilterFields({
+    fields: allFields,
+    showsTasks: true,
+    taskLabel,
+  });
+  const offeredFields = pickableFilterFields({
+    fields: allFields,
+    showsTasks,
+    taskLabel,
+  });
   // Which filter chip's editor popover is open (simple or advanced; only one
   // can be open at a time). Set on creation, since a new chip carries no value
   // yet and is a dead end unopened.
@@ -138,8 +197,8 @@ export const FilterChips = ({
       node.operand.type === "kind",
   );
   const pickerFields = hasExplicitKindFilter
-    ? fields.filter((field) => field.operand.type !== "kind")
-    : fields;
+    ? offeredFields.filter((field) => field.operand.type !== "kind")
+    : offeredFields;
   // The backend caps a layout's top-level filters; disable the add trigger at
   // the cap so a view cannot be edited into a layout the server rejects.
   const atFilterCap = filters.length >= VIEW_FILTERS_MAX;
@@ -165,9 +224,7 @@ export const FilterChips = ({
     append(leafFromField(field));
   };
 
-  // One picker element, rendered alone when there are no filters and after the
-  // chips when there are.
-  const addFilterPicker = (
+  const addFilter = (
     <AddFilterPicker
       fields={
         atFilterCap
@@ -176,20 +233,11 @@ export const FilterChips = ({
       }
       onAddAdvanced={atFilterCap ? undefined : addAdvanced}
       onAddField={addField}
-      trigger={
-        <ViewFilterButton
-          disabled={atFilterCap && implicitIndex === -1}
-          label={t("workspaces.views.filter")}
-        />
-      }
+      trigger={addButton(atFilterCap && implicitIndex === -1)}
     />
   );
 
-  if (filters.length === 0) {
-    return addFilterPicker;
-  }
-
-  return (
+  const chips = (
     <>
       {filters.map((node, index) => {
         if (index === implicitIndex && openIndex !== index) {
@@ -207,6 +255,7 @@ export const FilterChips = ({
               onOpenChange={(nextOpen) => setOpenIndex(nextOpen ? index : null)}
               onRemove={() => removeAt(index)}
               open={openIndex === index}
+              removable={removable}
             />
           );
         }
@@ -221,12 +270,14 @@ export const FilterChips = ({
             onOpenChange={(nextOpen) => setOpenIndex(nextOpen ? index : null)}
             onRemove={() => removeAt(index)}
             open={openIndex === index}
+            removable={removable}
           />
         );
       })}
-      {addFilterPicker}
     </>
   );
+
+  return { addFilter, chips };
 };
 
 // ── Simple chip ───────────────────────────────────────────
@@ -239,6 +290,7 @@ type FilterChipProps = {
   onOpenChange: (open: boolean) => void;
   onChange: (next: ConditionNode) => void;
   onRemove: () => void;
+  removable: boolean;
 };
 
 const FilterChip = ({
@@ -249,6 +301,7 @@ const FilterChip = ({
   onOpenChange,
   onChange,
   onRemove,
+  removable,
 }: FilterChipProps) => {
   const t = useTranslations();
   const field = fieldForNode(node, fields);
@@ -262,7 +315,7 @@ const FilterChip = ({
 
   return (
     <Popover onOpenChange={onOpenChange} open={open}>
-      <PopoverTrigger render={<ViewFilterChip />}>
+      <FilterChipTrigger onRemove={onRemove} removable={removable}>
         <FieldTypeIcon field={field} />
         <span className={FILTER_CHIP_FIELD_CLASS}>{field.label}</span>
         {valueColor !== undefined && (
@@ -276,7 +329,7 @@ const FilterChip = ({
             operatorLabel: t(operatorLabelKey(field.valueType, operator)),
           })}
         </span>
-      </PopoverTrigger>
+      </FilterChipTrigger>
       <PopoverPopup align="start" className="w-72" padding="none">
         <FilterEditBody
           facetContext={facetContext}
@@ -291,6 +344,40 @@ const FilterChip = ({
         />
       </PopoverPopup>
     </Popover>
+  );
+};
+
+/** A chip that opens its filter and, where the host asks for it, removes it. */
+const FilterChipTrigger = ({
+  children,
+  onRemove,
+  removable,
+}: {
+  children: React.ReactNode;
+  onRemove: () => void;
+  removable: boolean;
+}) => {
+  const t = useTranslations();
+  const labelId = useId();
+  const removeId = useId();
+  return removable ? (
+    <ViewToolbarChip>
+      <PopoverTrigger id={labelId} render={<ViewToolbarChipButton />}>
+        {children}
+      </PopoverTrigger>
+      <Button
+        id={removeId}
+        aria-labelledby={`${removeId} ${labelId}`}
+        aria-label={t("common.remove")}
+        onClick={onRemove}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <XIcon />
+      </Button>
+    </ViewToolbarChip>
+  ) : (
+    <PopoverTrigger render={<ViewFilterChip />}>{children}</PopoverTrigger>
   );
 };
 
@@ -490,6 +577,7 @@ type AdvancedFilterChipProps = {
   onOpenChange: (open: boolean) => void;
   onChange: (next: GroupNode) => void;
   onRemove: () => void;
+  removable: boolean;
 };
 
 const AdvancedFilterChip = ({
@@ -500,12 +588,13 @@ const AdvancedFilterChip = ({
   onOpenChange,
   onChange,
   onRemove,
+  removable,
 }: AdvancedFilterChipProps) => {
   const t = useTranslations();
 
   return (
     <Popover onOpenChange={onOpenChange} open={open}>
-      <PopoverTrigger render={<ViewFilterChip />}>
+      <FilterChipTrigger onRemove={onRemove} removable={removable}>
         <SlidersHorizontalIcon className={ADVANCED_FILTER_ICON_CLASS} />
         <span className={FILTER_CHIP_FIELD_CLASS}>{t("common.advanced")}</span>
         <span className={FILTER_CHIP_SUMMARY_CLASS}>
@@ -513,7 +602,7 @@ const AdvancedFilterChip = ({
             count: node.children.length,
           })}
         </span>
-      </PopoverTrigger>
+      </FilterChipTrigger>
       <PopoverPopup
         align="start"
         className="w-[44rem] max-w-[92vw]"

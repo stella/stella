@@ -256,6 +256,10 @@ const upsertFileTab = (
     entityId: tab.entityId,
     workspaceId: tab.workspaceId,
     justificationFieldId: tab.justificationFieldId,
+    // A repeat press names the same answer and keeps the editor mounted.
+    justificationRequestSeq: tab.justificationFieldId
+      ? (existing.justificationRequestSeq ?? 0) + 1
+      : existing.justificationRequestSeq,
     propertyId: tab.propertyId,
     metadataLane: tab.metadataLane,
     facet: tab.facet ?? existing.facet,

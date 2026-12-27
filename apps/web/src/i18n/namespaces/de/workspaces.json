@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {
       "calculating": "Berechnung…",
-      "errored": "Fehler",
+      "errored": "Antwort fehlgeschlagen",
       "formatNotSupported": "Format nicht unterstützt",
       "recordChoose": "{count, plural, one {# Treffer bestätigen} other {Aus # Treffern auswählen}}",
       "recordCount": "{count, plural, one {# Eintrag} other {# Einträge}}",
@@ -1588,9 +1588,11 @@
         "locked": "Gesperrt",
         "unlock": "Zelle entsperren"
       },
+      "pageNumbers": "Seitenzahlen",
       "portraitDescription": "Drehen Sie das Gerät ins Querformat, um die ganze Tabelle zu sehen, oder zeigen Sie sie trotzdem hier an.",
       "portraitReveal": "Trotzdem anzeigen",
       "portraitTitle": "Ins Querformat drehen",
+      "rowHeight": "Zeilenhöhe",
       "tightContent": "Kompakt",
       "wrapContent": "Text umbrechen"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "XLSX exportieren",
       "filter": "Filtern",
       "filterByPlaceholder": "Filtern nach…",
+      "filterLimit": "Eine Ansicht kann höchstens {limit, number} Filter haben. Entfernen Sie einen, um einen weiteren hinzuzufügen.",
       "filtersWithCount": "{count, plural, one {# Filter} other {# Filter}}",
       "findAllColumns": "Alle Spalten",
       "findColumnMetadataNotSearchable": "Diese Spalte sortieren statt durchsuchen",
@@ -1710,6 +1713,7 @@
         "week": "Woche"
       },
       "useTemplate": "Voreinstellung verwenden…",
+      "view": "Ansicht",
       "viewSettings": "Ansichtseinstellungen",
       "viewSettingsFiltersActive": "Ansichtseinstellungen, Filter aktiv",
       "viewSettingsFiltersAndSortActive": "Ansichtseinstellungen, Filter und Sortierung aktiv",

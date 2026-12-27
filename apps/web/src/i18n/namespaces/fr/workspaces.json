@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
     "fields": {
       "calculating": "Calcul en cours…",
-      "errored": "Erreur",
+      "errored": "Réponse impossible",
       "formatNotSupported": "Format non pris en charge",
       "recordChoose": "{count, plural, one {Confirmer # correspondance} many {Choisir parmi # correspondances} other {Choisir parmi # correspondances}}",
       "recordCount": "{count, plural, one {# enregistrement} many {# enregistrements} other {# enregistrements}}",
@@ -1588,9 +1588,11 @@
         "locked": "Verrouillée",
         "unlock": "Déverrouiller la cellule"
       },
+      "pageNumbers": "Numéros de page",
       "portraitDescription": "Tournez l’appareil pour voir le tableau en entier, ou affichez-le ici quand même.",
       "portraitReveal": "Afficher quand même",
       "portraitTitle": "Passez en paysage",
+      "rowHeight": "Hauteur des lignes",
       "tightContent": "Compact",
       "wrapContent": "Retour à la ligne"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "Exporter en XLSX",
       "filter": "Filtrer",
       "filterByPlaceholder": "Filtrer par…",
+      "filterLimit": "Une vue peut comporter au plus {limit, number} filtres. Supprimez-en un pour en ajouter un autre.",
       "filtersWithCount": "{count, plural, one {# filtre} other {# filtres} many {# filtres}}",
       "findAllColumns": "Toutes les colonnes",
       "findColumnMetadataNotSearchable": "Triez cette colonne au lieu d’y rechercher",
@@ -1710,6 +1713,7 @@
         "week": "Semaine"
       },
       "useTemplate": "Utiliser le préréglage…",
+      "view": "Affichage",
       "viewSettings": "Paramètres de la vue",
       "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
       "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",

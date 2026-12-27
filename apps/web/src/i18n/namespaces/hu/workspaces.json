@@ -764,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
       "calculating": "Számítás…",
-      "errored": "Hiba",
+      "errored": "Nem sikerült válaszolni",
       "formatNotSupported": "Formátum nem támogatott",
       "recordChoose": "{count, plural, one {# találat megerősítése} other {Válasszon # találat közül}}",
       "recordCount": "{count, plural, one {# rekord} other {# rekord}}",
@@ -1588,9 +1588,11 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
+      "pageNumbers": "Oldalszámok",
       "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
       "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
+      "rowHeight": "Sormagasság",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"
     },
@@ -1628,6 +1630,7 @@
       "exportXlsx": "XLSX exportálása",
       "filter": "Szűrés",
       "filterByPlaceholder": "Szűrés…",
+      "filterLimit": "Egy nézetben legfeljebb {limit, number} szűrő lehet. Távolítson el egyet, ha újat szeretne hozzáadni.",
       "filtersWithCount": "{count, plural, one {# szűrő} other {# szűrő}}",
       "findAllColumns": "Minden oszlop",
       "findColumnMetadataNotSearchable": "Ezt az oszlopot rendezze ahelyett, hogy keresne benne",
@@ -1710,6 +1713,7 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
+      "view": "Nézet",
       "viewSettings": "Nézetbeállítások",
       "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
       "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",
