@@ -84,6 +84,8 @@ type ScriptedStep = {
   textAfterCalls?: string | undefined;
   toolCalls: readonly {
     arguments: string;
+    /** The response ends inside these arguments: no `TOOL_CALL_END` follows. */
+    cutInArguments?: true | undefined;
     /**
      * The input the adapter hands the engine on `TOOL_CALL_END`, when it
      * differs from `arguments`: a strict-mode provider spells an absent
@@ -249,6 +251,9 @@ async function* scriptedStepChunks({
     if (step.quietUntilAborted === "before-tool-end") {
       await untilAborted(signal);
       return;
+    }
+    if (call.cutInArguments) {
+      continue;
     }
     yield {
       type: EventType.TOOL_CALL_END,
