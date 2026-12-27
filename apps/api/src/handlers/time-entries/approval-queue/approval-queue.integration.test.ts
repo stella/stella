@@ -635,24 +635,49 @@ describe("who decides an entry", () => {
     },
   );
 
-  test("an entry the statement does not ask about has no approver who decides", async () => {
-    const { approverId, matterId } = await seedApprover();
-    const draft = await seedEntry({
-      workspaceId: matterId,
-      approverUserId: approverId,
-      status: "draft",
-    });
-    const rows = await db
-      .select({
-        decides: namedApproverDecides({
-          organizationId: ids.orgA,
-          approvers: { type: "submitted" },
-        }),
-      })
-      .from(timeEntries)
-      .where(eq(timeEntries.id, draft));
-    expect(rows).toEqual([{ decides: false }]);
-  });
+  test.each(["client", "internal"] as const)(
+    "an entry the statement does not ask about has no approver who decides: %s work",
+    async (work) => {
+      const { approverId, matterId } = await seedApprover();
+      const entry = {
+        approverUserId: approverId,
+        ...(work === "client"
+          ? { workspaceId: matterId }
+          : {
+              workspaceId: null,
+              activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+              billable: false,
+              billedMinutes: 0,
+              currency: UNPRICED_TIME_ENTRY_CURRENCY,
+            }),
+      };
+      const submitted = await seedEntry(entry);
+      const draft = await seedEntry({ ...entry, status: "draft" });
+      for (const { approvers, asked } of [
+        { approvers: { type: "submitted" }, asked: [submitted] },
+        { approvers: { type: "selected", ids: [draft] }, asked: [draft] },
+        {
+          approvers: { type: "person", userId: approverId },
+          asked: [submitted, draft],
+        },
+        { approvers: { type: "person", userId: ids.userAdmin }, asked: [] },
+      ] as const) {
+        const rows = await db
+          .select({ id: timeEntries.id })
+          .from(timeEntries)
+          .where(
+            and(
+              inArray(timeEntries.id, [submitted, draft]),
+              namedApproverDecides({ organizationId: ids.orgA, approvers }),
+            ),
+          );
+        expect(
+          rows.map(({ id }) => id).toSorted(),
+          JSON.stringify(approvers),
+        ).toEqual([...asked].toSorted());
+      }
+    },
+  );
 
   test("the count alone is the count of the queue", async () => {
     const { approverId, matterId } = await seedApprover();

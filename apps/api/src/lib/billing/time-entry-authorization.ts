@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -62,7 +63,28 @@ type NamedApproverDecidesOptions = {
   approvers: AskedApprovers;
 };
 
-/** Whether the client entry in scope names an approver who can decide it. */
+const reviewed = alias(timeEntries, "reviewed_entry");
+
+/** Whether the statement asks about this entry. */
+const isAsked = (
+  approvers: AskedApprovers,
+  entry: typeof timeEntries | typeof reviewed,
+): SQL => {
+  switch (approvers.type) {
+    case "submitted":
+      return eq(entry.status, BILLING_STATUS.SUBMITTED);
+    case "selected":
+      return inArray(entry.id, [...approvers.ids]);
+    case "person":
+      return eq(entry.approverUserId, approvers.userId);
+    default:
+      approvers satisfies never;
+      return panic("Unhandled approver scope");
+  }
+};
+
+/** Whether the client entry in scope, one the statement asks about, names an
+ *  approver who can decide it. */
 const matterApproverDecides = ({
   organizationId,
   approvers,
@@ -74,16 +96,10 @@ const matterApproverDecides = ({
       people: sql`SELECT ${approvers.userId}::text`,
     })})`;
   }
-  const reviewed = alias(timeEntries, "reviewed_entry");
-  const asked = (entry: typeof timeEntries | typeof reviewed) =>
-    approvers.type === "submitted"
-      ? eq(entry.status, BILLING_STATUS.SUBMITTED)
-      : inArray(entry.id, [...approvers.ids]);
   // Lists the pairs nobody can decide, not the many that somebody can: the
   // list stays short however many matters the approvers reach. EXCEPT reads
   // each side once; a join could be planned to search one side per pair.
-  return sql`${asked(timeEntries)}
-    AND ${timeEntries.approverUserId} IS NOT NULL
+  return sql`${timeEntries.approverUserId} IS NOT NULL
     AND ${pair} NOT IN (
       WITH named AS MATERIALIZED (
         SELECT DISTINCT ${reviewed.approverUserId} AS user_id, ${reviewed.workspaceId} AS workspace_id
@@ -92,7 +108,7 @@ const matterApproverDecides = ({
           eq(reviewed.organizationId, organizationId),
           isNotNull(reviewed.approverUserId),
           isNotNull(reviewed.workspaceId),
-          asked(reviewed),
+          isAsked(approvers, reviewed),
         )}
       )
       SELECT named.user_id, named.workspace_id FROM named
@@ -113,12 +129,12 @@ const matterApproverDecides = ({
  * their name from the entries.
  *
  * `approvers` covers every entry the statement asks about; an entry outside
- * it counts as undecidable.
+ * it, client or internal, counts as undecidable.
  */
 export const namedApproverDecides = (
   options: NamedApproverDecidesOptions,
 ): SQL<boolean> =>
-  sql<boolean>`COALESCE(CASE
+  sql<boolean>`COALESCE(${isAsked(options.approvers, timeEntries)} AND CASE
     WHEN ${timeEntries.workspaceId} IS NULL
     THEN ${timeEntries.approverUserId} IN (${decidingMembersSql(options.organizationId)})
     ELSE ${matterApproverDecides(options)}
