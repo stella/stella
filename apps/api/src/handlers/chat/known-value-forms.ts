@@ -4,7 +4,21 @@ import {
 } from "@stll/legal-morphology/function-words";
 import { stemLegalTerm } from "@stll/legal-morphology/stem";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
-import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
+
+import {
+  inSmallLetters,
+  joinOverlaps,
+  readingsOf,
+  type ReadText,
+  readTextOf,
+  spelledRangesIn,
+  type TextRange,
+  type TextReadings,
+  type ValueSpellings,
+  valueSpellingsOf,
+  withOverlaps,
+  writtenRangesOf,
+} from "@/api/handlers/chat/same-value";
 
 /** The languages whose written forms of a name are found. A text names no
  *  language and may mix several, so each one is tried on every word. */
@@ -20,17 +34,17 @@ const MIN_NAME_WORD_LENGTH = 3;
 
 /** A word, with any apostrophe inside it, that is no part of a longer token. */
 const WORD =
-  /(?<![\p{L}\p{M}\p{N}_])\p{L}(?:[\p{L}\p{M}]|['’](?=\p{L}))*(?![\p{L}\p{M}\p{N}_])/gu;
+  /(?<![\p{L}\p{M}\p{N}_])\p{L}(?:[\p{L}\p{M}]|'(?=\p{L}))*(?![\p{L}\p{M}\p{N}_])/gu;
 
-const APOSTROPHE = /['’]/u;
+const APOSTROPHE = /'/u;
 
 /** A name's word: a capital, then small letters, once or more ("McDonald"),
  *  after an initial with an apostrophe or none ("O'Connor"). */
 const NAME_WORD =
-  /^(?:\p{Lu}['’])?\p{Lu}(?:[\p{Ll}\p{M}]|(?<!\p{Lu})\p{Lu})*[\p{Ll}\p{M}]$/u;
+  /^(?:\p{Lu}')?\p{Lu}(?:[\p{Ll}\p{M}]|(?<!\p{Lu})\p{Lu})*[\p{Ll}\p{M}]$/u;
 
 /** A name's word written in capitals throughout. */
-const CAPITAL_NAME_WORD = /^\p{Lu}[\p{Lu}\p{M}'’]{2,}$/u;
+const CAPITAL_NAME_WORD = /^\p{Lu}[\p{Lu}\p{M}']{2,}$/u;
 
 /** Words inside a name that belong to no one in particular. */
 const NAME_PARTICLES: ReadonlySet<string> = new Set([
@@ -111,6 +125,7 @@ const TITLES = [
   "inžinierka",
   "magister",
   "magistra",
+  "mecenas",
   "notar",
   "notár",
   "notariusz",
@@ -149,8 +164,6 @@ const INITIALS_BEHIND =
 /** What stands between a title and the name it belongs to. */
 const TITLE_GAP = /^\.?\s+$/u;
 
-export type TextRange = { start: number; end: number };
-
 /** One word of one known name. */
 type NameWord = { name: number; word: number };
 
@@ -164,9 +177,6 @@ export type KnownNames = {
   /** The words looked up so far: a text repeats most of its words. */
   holdersByWord: Map<string, readonly NameWord[]>;
 };
-
-const wordKey = (word: string): string =>
-  normalizeUnicode(word, "NFC").replaceAll("’", "'").toLowerCase();
 
 const isFunctionWord = (word: string): boolean => {
   const key = functionWordKey(word);
@@ -203,9 +213,8 @@ const nameWordsOfPart = (part: string): NameWords => {
   const words: string[] = [];
   let titleEnd: number | undefined;
   let isTitled = false;
-  for (const { 0: written, index: start } of part.matchAll(WORD)) {
-    const word = normalizeUnicode(written, "NFC");
-    const key = wordKey(word);
+  for (const { 0: word, index: start } of part.matchAll(WORD)) {
+    const key = inSmallLetters(word);
     const isNameWord = NAME_WORD.test(word) || CAPITAL_NAME_WORD.test(word);
     const isTitle =
       EXACT_TITLES.has(key) ||
@@ -218,7 +227,7 @@ const nameWordsOfPart = (part: string): NameWords => {
         ));
     const isAfterTitle =
       titleEnd !== undefined && TITLE_GAP.test(part.slice(titleEnd, start));
-    titleEnd = isTitle ? start + written.length : undefined;
+    titleEnd = isTitle ? start + word.length : undefined;
     // A particle in front is an article as often as a part of the name.
     if (NAME_PARTICLES.has(key) && (words.length > 0 || !isFunctionWord(key))) {
       particles.add(key);
@@ -280,7 +289,7 @@ const addName = (known: KnownNames, { particles, words }: NameWords) => {
 const NO_HOLDERS: readonly NameWord[] = [];
 
 const holdersOf = (known: KnownNames, word: string): readonly NameWord[] => {
-  const key = wordKey(word);
+  const key = inSmallLetters(word);
   if (
     key.length < MIN_NAME_WORD_LENGTH ||
     !known.firstLetters.has(key.slice(0, 1))
@@ -317,7 +326,7 @@ const foundWordsIn = function* (
       continue;
     }
     // An elided word or an ending set off by an apostrophe is no part of it.
-    for (const { 0: part, index } of word.matchAll(/[^'’]+/gu)) {
+    for (const { 0: part, index } of word.matchAll(/[^']+/gu)) {
       const partHolders = holdersOf(known, part);
       if (partHolders.length > 0) {
         const partStart = start + index;
@@ -381,9 +390,8 @@ const addressesIn = (text: string): TextRange[] => {
 
 /** Longer than what stands between two words of one name. */
 const MAX_NAME_GAP_LENGTH = 40;
-const NAME_GAP = /^(?:[ \t\u00A0]{1,3}|[ \t]*\r?\n[ \t]*|-)$/u;
-const PARTICLE_GAP =
-  /^[ \t\u00A0]*(?<particles>\p{L}+(?: \p{L}+)?)[ \t\u00A0]*$/u;
+const NAME_GAP = /^[ -]$/u;
+const PARTICLE_GAP = /^ ?(?<particles>\p{L}+(?: \p{L}+)?) ?$/u;
 
 /** The particles that alone stand between two words, or `undefined` when
  *  something else parts them. */
@@ -423,10 +431,7 @@ const withWord = (
  * Where `text` writes a known name, whole or in part, in any of its forms.
  * Neighbouring words are one place while one name has them all, each once.
  */
-export const namePlacesIn = (text: string, known: KnownNames): NamePlace[] => {
-  if (known.holdersByStem.size === 0) {
-    return [];
-  }
+const namePlacesOf = (text: string, known: KnownNames): NamePlace[] => {
   const places: (TextRange & { words: TextRange[] })[] = [];
   let lastNames: PlaceNames = new Map();
   for (const { overlaps, range } of withOverlaps(
@@ -465,6 +470,50 @@ export const namePlacesIn = (text: string, known: KnownNames): NamePlace[] => {
   return places;
 };
 
+/** The places in `text` as it is written, for places in it as it is read. */
+const writtenPlacesOf = (
+  text: ReadText,
+  places: readonly NamePlace[],
+): NamePlace[] => {
+  const words = writtenRangesOf(
+    text,
+    places.flatMap((place) => place.words),
+  );
+  let from = 0;
+  return places.map((place) => {
+    const to = from + place.words.length;
+    const own = words.slice(from, to);
+    from = to;
+    return {
+      end: own.at(-1)?.end ?? place.end,
+      start: own.at(0)?.start ?? place.start,
+      words: own,
+    };
+  });
+};
+
+/**
+ * Where a text writes a known name, whole or in part, in any of its forms and
+ * spellings.
+ */
+export const namePlacesIn = (
+  { readings }: TextReadings,
+  known: KnownNames,
+): NamePlace[] => {
+  if (known.holdersByStem.size === 0) {
+    return [];
+  }
+  const places = readings.flatMap((text) =>
+    writtenPlacesOf(text, namePlacesOf(text.text, known)),
+  );
+  return readings.length === 1
+    ? places
+    : withOverlaps(
+        joinOverlaps(places),
+        joinOverlaps(places.flatMap(({ words }) => words)),
+      ).map(({ overlaps, range }) => ({ ...range, words: overlaps }));
+};
+
 /**
  * The names of `values`, in the order they became known, ready to be found in
  * any of their forms. A value the names before it already find is a form of
@@ -479,51 +528,18 @@ export const knownNamesOf = (values: Iterable<string>): KnownNames => {
     particles: [],
   };
   for (const value of values) {
-    const place = namePlacesIn(value, names).at(0);
-    if (place?.start === 0 && place.end === value.length) {
+    const { text } = readTextOf(value);
+    const place = namePlacesOf(text, names).at(0);
+    if (place?.start === 0 && place.end === text.length) {
       continue;
     }
-    const words = nameWordsOf(value);
+    const words = nameWordsOf(text);
     if (words.words.length > 0) {
       addName(names, words);
     }
   }
   return names;
 };
-
-/** Each of `ranges` with those of `others` it overlaps. Both lists are in
- *  order and free of overlaps of their own. */
-const withOverlaps = <T extends TextRange>(
-  ranges: readonly T[],
-  others: readonly TextRange[],
-): { overlaps: TextRange[]; range: T }[] => {
-  let first = 0;
-  return ranges.map((range) => {
-    while ((others[first]?.end ?? Infinity) <= range.start) {
-      first += 1;
-    }
-    const overlaps: TextRange[] = [];
-    for (let next = first; ; next += 1) {
-      const other = others[next];
-      if (other === undefined || other.start >= range.end) {
-        break;
-      }
-      overlaps.push(other);
-    }
-    return { overlaps, range };
-  });
-};
-
-const outside = <T extends TextRange>(
-  ranges: readonly T[],
-  others: readonly TextRange[],
-): T[] =>
-  withOverlaps(ranges, others).flatMap(({ overlaps, range }) =>
-    overlaps.length === 0 ? [range] : [],
-  );
-
-const inOrder = (ranges: readonly TextRange[]): TextRange[] =>
-  ranges.toSorted((left, right) => left.start - right.start);
 
 /** A value a thread knows. `order` grows as people become known. */
 export type KnownValue = {
@@ -532,7 +548,10 @@ export type KnownValue = {
   value: string;
 };
 
-export type KnownValues = { names: KnownNames; written: RegExp | undefined };
+export type KnownValues = {
+  names: KnownNames;
+  spellings: ValueSpellings | undefined;
+};
 
 /** The values a thread knows, ready to be found in a text. */
 export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
@@ -542,54 +561,38 @@ export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
       .toSorted((left, right) => left.order - right.order)
       .map(({ value }) => value),
   ),
-  written:
-    values.length === 0
-      ? undefined
-      : new RegExp(
-          `(?<![\\p{L}\\p{N}_])(?:${values
-            .map(({ value }) => value)
-            .toSorted((left, right) => right.length - left.length)
-            .map(escapeRegExp)
-            .join("|")})(?![\\p{L}\\p{N}_])`,
-          "gu",
-        ),
+  spellings: valueSpellingsOf(values.map(({ value }) => value)),
 });
 
 /**
- * Where `text` writes a known value, in order: every value as it was written
- * before, and a person's name in any of its forms. A name is one place even
- * where a part of it is a known value too, unless a value reaches beyond it.
+ * Where `text` writes a known value, in order: every value in any spelling, and
+ * a person's name in any of its forms. A name is one place unless a value
+ * reaches beyond it: then its words are. Places that overlap are one.
  */
 export const knownValueRangesIn = (
   text: string,
-  { names, written }: KnownValues,
+  { names, spellings }: KnownValues,
 ): TextRange[] => {
+  const readings = readingsOf(text);
   const values =
-    written === undefined
-      ? []
-      : [...text.matchAll(written)].map((match) => ({
-          end: match.index + match[0].length,
-          start: match.index,
-        }));
-  const places = namePlacesIn(text, names);
+    spellings === undefined ? [] : spelledRangesIn(readings, spellings);
+  const places = namePlacesIn(readings, names);
   if (places.length === 0) {
     return values;
   }
-  const whole: TextRange[] = [];
-  const single: TextRange[] = [];
+  const found = [...values];
   for (const { overlaps, range } of withOverlaps(places, values)) {
     if (
       overlaps.every(
         ({ end, start }) => range.start <= start && end <= range.end,
       )
     ) {
-      whole.push({ end: range.end, start: range.start });
+      found.push({ end: range.end, start: range.start });
     } else {
       for (const word of range.words) {
-        single.push(word);
+        found.push(word);
       }
     }
   }
-  const taken = inOrder([...whole, ...outside(values, whole)]);
-  return inOrder([...taken, ...outside(single, taken)]);
+  return joinOverlaps(found);
 };
