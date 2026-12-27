@@ -378,6 +378,7 @@ export const FAILURE_TAGS = [
   "InvalidNumericTokenError",
   "InvalidParentError",
   "InvalidScopeInputError",
+  "InvalidStatuteMove",
   "InvalidUuidError",
   "InvoiceExportUnsupportedError",
   "InvoicingInputError",

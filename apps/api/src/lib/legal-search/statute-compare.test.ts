@@ -285,12 +285,17 @@ test.each([
     const valid = multiBlockMoveAdapter(undefined);
     const adapter = {
       ...valid,
-      compare: (options) =>
-        valid
-          .compare(options)
-          .map((events) =>
-            ends.flatMap((end) => events.filter((event) => event.type === end)),
+      compare: (options) => {
+        const pair = valid.compare(options);
+        if (pair.isErr()) {
+          return pair;
+        }
+        return Result.ok(
+          ends.flatMap((end) =>
+            pair.value.filter((event) => event.type === end),
           ),
+        );
+      },
     } satisfies StatuteComparisonAdapter<ComparisonFailure>;
 
     const result = compareStatuteBlocks({
