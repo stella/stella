@@ -610,7 +610,8 @@
     "unread": "Neizlasīta",
     "unsupportedFileType": "Neatbalstīts faila tips",
     "untitled": "Saruna bez nosaukuma",
-    "uploadFailed": "Neizdevās apstrādāt failu"
+    "uploadFailed": "Neizdevās apstrādāt failu",
+    "waitingForYou": "{count, plural, zero {# tērzēšanu gaida jūs} one {# tērzēšana gaida jūs} other {# tērzēšanas gaida jūs}}"
   },
   "common": {
     "formerMember": "Bijušais dalībnieks",
@@ -880,7 +881,16 @@
     "warmTitle": "Turēt mikrofonu gatavu"
   },
   "law": {
+    "country": {
+      "CZ": "Čehija",
+      "EU": "Eiropas Savienība",
+      "HU": "Ungārija",
+      "PL": "Polija",
+      "SK": "Slovākija"
+    },
+    "countryTitle": "Valsts",
     "courtSentencesReadFailed": "Tiesas kopsavilkumus neizdevās ielādēt",
+    "emptyTitle": "Nolēmumu vēl nav",
     "headnote": "Kopsavilkums",
     "loadFailed": "Tiesu praksi neizdevās ielādēt.",
     "newest": "Jaunākie nolēmumi",
@@ -888,6 +898,7 @@
     "noResultsHint": "Mēģiniet mazāk vai citus vārdus: jēdzienus, ko lietotu nolēmums, nevis teikumu, kādā tiek uzdots jautājums.",
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
+    "searchPlaceholder": "Lietas numurs, ECLI vai vārdi, piem. 22 Cdo 2653/2012",
     "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "share": "Kopīgot",
     "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
@@ -895,7 +906,7 @@
     "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
     "textUnavailable": "Šim nolēmumam teksts nav pieejams",
     "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
-    "title": "Tiesu prakse"
+    "title": "Juridiskā datubāze"
   },
   "link": {
     "cancel": "Atcelt",
@@ -948,14 +959,18 @@
       "folder": "Mape",
       "task": "Uzdevums"
     },
+    "lastActive": "Pēdējoreiz aktīvs: {time}",
     "loadFailed": "Lietu neizdevās ielādēt.",
     "loadMore": "Ielādēt vairāk",
     "loadMoreFailed": "Vairāk ierakstu neizdevās ielādēt.",
     "newTask": "Jauns uzdevums",
+    "noDocuments": "Dokumentu vēl nav",
     "pauseTimer": "Apturēt taimeri",
+    "recentDocuments": "Nesenie dokumenti",
     "resumeTimer": "Turpināt taimeri",
     "retry": "Mēģināt vēlreiz",
     "scanDocument": "Skenēt dokumentu",
+    "showAll": "Rādīt visu",
     "startTimer": "Sākt taimeri",
     "status": {
       "cancelled": "Atcelts",
@@ -1042,6 +1057,7 @@
     "addPerson": "Pievienot “{name}” kā personu",
     "archivedEmpty": "Nav arhivētu lietu.",
     "archivedMatters": "Arhivētās lietas",
+    "byClient": "Pēc klienta",
     "client": "Klients",
     "contactsFailed": "Kontaktus neizdevās ielādēt.",
     "create": "Izveidot",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Lietu vēl nav",
     "findClient": "Atrast vai pievienot kontaktu",
     "groupBy": "Grupēt pēc",
-    "groupClient": "Klients",
     "loadFailed": "Jūsu lietas neizdevās ielādēt.",
     "name": "Lietas nosaukums",
     "newMatter": "Jauna lieta",
@@ -1070,7 +1085,7 @@
     "you": "Jūs"
   },
   "more": {
-    "timers": "Taimeri"
+    "timers": "Laiks"
   },
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
@@ -1379,7 +1394,7 @@
   "tabs": {
     "chat": "Tērzēšana",
     "close": "Aizvērt",
-    "law": "Tiesu prakse",
+    "law": "Juridiskā datubāze",
     "matters": "Lietas",
     "more": "Vairāk",
     "settings": "Iestatījumi",
@@ -1433,7 +1448,6 @@
     "emptyFilteredDescription": "Šim filtram atbilstošie uzdevumi tiks parādīti šeit.",
     "emptyFilteredTitle": "Nav uzdevumu",
     "emptyTitle": "Nav atvērtu uzdevumu",
-    "filter": "Filtrs",
     "findMatter": "Meklēt lietu",
     "linked": "Saistītie vienumi",
     "loadFailed": "Jūsu uzdevumus neizdevās ielādēt.",
@@ -1449,6 +1463,7 @@
     "noAccess": "Nav piekļuves",
     "nobody": "Nav piešķirts",
     "openMatter": "Atvērt lietu",
+    "overdueOn": "Kavējas kopš {day}",
     "pickDescription": "Izvēlieties uzdevumu no saraksta, lai to redzētu šeit.",
     "pickTitle": "Izvēlieties uzdevumu",
     "priority": {
@@ -1497,7 +1512,7 @@
     "start": "Sākt",
     "startFailed": "Taimeri neizdevās sākt. Mēģiniet vēlreiz.",
     "startTimer": "Sākt taimeri",
-    "title": "Taimeri",
+    "title": "Laiks",
     "unavailable": "Jūsu organizācijā laika uzskaite nav ieslēgta."
   },
   "updates": {

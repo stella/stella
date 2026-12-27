@@ -610,7 +610,8 @@
     "unread": "Non lue",
     "unsupportedFileType": "Type de fichier non pris en charge",
     "untitled": "Conversation sans titre",
-    "uploadFailed": "Échec du traitement du fichier"
+    "uploadFailed": "Échec du traitement du fichier",
+    "waitingForYou": "{count, plural, one {# conversation vous attend} other {# conversations vous attendent} many {# conversations vous attendent}}"
   },
   "common": {
     "formerMember": "Ancien membre",
@@ -880,7 +881,16 @@
     "warmTitle": "Garder le micro prêt"
   },
   "law": {
+    "country": {
+      "CZ": "Tchéquie",
+      "EU": "Union européenne",
+      "HU": "Hongrie",
+      "PL": "Pologne",
+      "SK": "Slovaquie"
+    },
+    "countryTitle": "Pays",
     "courtSentencesReadFailed": "Les sommaires de la juridiction n'ont pas pu être chargés",
+    "emptyTitle": "Aucune décision pour le moment",
     "headnote": "Sommaire",
     "loadFailed": "Impossible de charger la jurisprudence.",
     "newest": "Décisions les plus récentes",
@@ -888,6 +898,7 @@
     "noResultsHint": "Essayez moins de mots ou d’autres mots : les termes qu’emploierait une décision, et non la phrase dans laquelle une question est posée.",
     "openSource": "Ouvrir la source d’origine",
     "retry": "Réessayer",
+    "searchPlaceholder": "Numéro d'affaire, ECLI ou mots-clés, p. ex. 22 Cdo 2653/2012",
     "searchStopped": "La recherche s’est arrêtée avant la fin : il peut donc exister des résultats qu’elle n’a pas atteints. Essayez une recherche plus ciblée.",
     "share": "Partager",
     "textLeftCorpus": "Cette décision n'est plus disponible ici",
@@ -895,7 +906,7 @@
     "textReadFailed": "Le texte de la décision n'a pas pu être chargé",
     "textUnavailable": "Aucun texte n'est disponible pour cette décision",
     "textWithheld": "Les conditions de la source ne permettent pas d'afficher ce texte ici",
-    "title": "Jurisprudence"
+    "title": "Base de données juridique"
   },
   "link": {
     "cancel": "Annuler",
@@ -948,14 +959,18 @@
       "folder": "Classeur",
       "task": "Tâche"
     },
+    "lastActive": "Dernière activité {time}",
     "loadFailed": "Ce dossier n’a pas pu être chargé.",
     "loadMore": "Charger plus",
     "loadMoreFailed": "Les éléments suivants n’ont pas pu être chargés.",
     "newTask": "Nouvelle tâche",
+    "noDocuments": "Aucun document",
     "pauseTimer": "Mettre le minuteur en pause",
+    "recentDocuments": "Documents récents",
     "resumeTimer": "Reprendre le minuteur",
     "retry": "Réessayer",
     "scanDocument": "Numériser un document",
+    "showAll": "Tout afficher",
     "startTimer": "Démarrer le minuteur",
     "status": {
       "cancelled": "Annulée",
@@ -1042,6 +1057,7 @@
     "addPerson": "Ajouter « {name} » comme personne",
     "archivedEmpty": "Aucun dossier archivé.",
     "archivedMatters": "Dossiers archivés",
+    "byClient": "Par client",
     "client": "Client",
     "contactsFailed": "Les contacts n’ont pas pu être chargés.",
     "create": "Créer",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Aucun dossier pour le moment",
     "findClient": "Rechercher ou ajouter un contact",
     "groupBy": "Regrouper par ",
-    "groupClient": "Client",
     "loadFailed": "Impossible de charger vos dossiers.",
     "name": "Nom du dossier",
     "newMatter": "Nouveau dossier",
@@ -1070,7 +1085,7 @@
     "you": "Vous"
   },
   "more": {
-    "timers": "Chronomètres"
+    "timers": "Temps"
   },
   "network": {
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
@@ -1379,7 +1394,7 @@
   "tabs": {
     "chat": "Conversation",
     "close": "Fermer",
-    "law": "Jurisprudence",
+    "law": "Base de données juridique",
     "matters": "Dossiers",
     "more": "Plus",
     "settings": "Paramètres",
@@ -1433,7 +1448,6 @@
     "emptyFilteredDescription": "Les tâches correspondant à ce filtre apparaîtront ici.",
     "emptyFilteredTitle": "Aucune tâche",
     "emptyTitle": "Aucune tâche en cours",
-    "filter": "Filtrer",
     "findMatter": "Rechercher un dossier",
     "linked": "Éléments liés",
     "loadFailed": "Vos tâches n’ont pas pu être chargées.",
@@ -1449,6 +1463,7 @@
     "noAccess": "Pas d’accès",
     "nobody": "Non attribué",
     "openMatter": "Ouvrir le dossier",
+    "overdueOn": "En retard depuis le {day}",
     "pickDescription": "Choisissez une tâche dans la liste pour l’afficher ici.",
     "pickTitle": "Choisissez une tâche",
     "priority": {
@@ -1497,7 +1512,7 @@
     "start": "Démarrer",
     "startFailed": "Le minuteur n’a pas pu être démarré. Réessayez.",
     "startTimer": "Démarrer un minuteur",
-    "title": "Minuteurs",
+    "title": "Temps",
     "unavailable": "Le suivi du temps n’est pas activé pour votre organisation."
   },
   "updates": {

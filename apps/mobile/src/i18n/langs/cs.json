@@ -610,7 +610,8 @@
     "unread": "Nepřečteno",
     "unsupportedFileType": "Nepodporovaný typ souboru",
     "untitled": "Konverzace bez názvu",
-    "uploadFailed": "Zpracování souboru selhalo"
+    "uploadFailed": "Zpracování souboru selhalo",
+    "waitingForYou": "{count, plural, one {Na vás čeká # chat} few {Na vás čekají # chaty} many {Na vás čeká # chatu} other {Na vás čeká # chatů}}"
   },
   "common": {
     "formerMember": "Bývalý člen",
@@ -880,7 +881,16 @@
     "warmTitle": "Nechat mikrofon zapnutý"
   },
   "law": {
+    "country": {
+      "CZ": "Česko",
+      "EU": "Evropská unie",
+      "HU": "Maďarsko",
+      "PL": "Polsko",
+      "SK": "Slovensko"
+    },
+    "countryTitle": "Stát",
     "courtSentencesReadFailed": "Právní věty soudu se nepodařilo načíst",
+    "emptyTitle": "Zatím žádná rozhodnutí",
     "headnote": "Právní věta",
     "loadFailed": "Judikaturu se nepodařilo načíst.",
     "newest": "Nejnovější rozhodnutí",
@@ -888,6 +898,7 @@
     "noResultsHint": "Zkuste méně slov nebo jiná: výrazy, které by použilo rozhodnutí, ne větu, kterou se otázka pokládá.",
     "openSource": "Otevřít originál",
     "retry": "Zkusit znovu",
+    "searchPlaceholder": "Spisová značka, ECLI nebo slova, např. 22 Cdo 2653/2012",
     "searchStopped": "Hledání se zastavilo dřív, než skončilo, takže mohou existovat výsledky, ke kterým se nedostalo. Zkuste užší hledání.",
     "share": "Sdílet",
     "textLeftCorpus": "Toto rozhodnutí zde již není k dispozici",
@@ -895,7 +906,7 @@
     "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
     "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
     "textWithheld": "Podmínky zdroje nedovolují tento text zde zobrazit",
-    "title": "Judikatura"
+    "title": "Právní databáze"
   },
   "link": {
     "cancel": "Zrušit",
@@ -948,14 +959,18 @@
       "folder": "Složka",
       "task": "Úkol"
     },
+    "lastActive": "Naposledy aktivní {time}",
     "loadFailed": "Spis se nepodařilo načíst.",
     "loadMore": "Načíst další",
     "loadMoreFailed": "Další položky se nepodařilo načíst.",
     "newTask": "Nový úkol",
+    "noDocuments": "Zatím žádné dokumenty",
     "pauseTimer": "Pozastavit časovač",
+    "recentDocuments": "Nedávné dokumenty",
     "resumeTimer": "Pokračovat v časovači",
     "retry": "Zkusit znovu",
     "scanDocument": "Naskenovat dokument",
+    "showAll": "Zobrazit vše",
     "startTimer": "Spustit časovač",
     "status": {
       "cancelled": "Zrušený",
@@ -1042,6 +1057,7 @@
     "addPerson": "Přidat „{name}“ jako osobu",
     "archivedEmpty": "Žádné archivované spisy.",
     "archivedMatters": "Archivované spisy",
+    "byClient": "Podle klienta",
     "client": "Klient",
     "contactsFailed": "Kontakty se nepodařilo načíst.",
     "create": "Vytvořit",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Zatím žádné spisy",
     "findClient": "Najít nebo přidat kontakt",
     "groupBy": "Seskupit podle",
-    "groupClient": "Klient",
     "loadFailed": "Vaše spisy se nepodařilo načíst.",
     "name": "Název spisu",
     "newMatter": "Nový spis",
@@ -1070,7 +1085,7 @@
     "you": "Vy"
   },
   "more": {
-    "timers": "Časovače"
+    "timers": "Čas"
   },
   "network": {
     "offline": "Offline · změny se synchronizují po připojení"
@@ -1379,7 +1394,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Zavřít",
-    "law": "Judikatura",
+    "law": "Právní databáze",
     "matters": "Spisy",
     "more": "Další",
     "settings": "Nastavení",
@@ -1433,7 +1448,6 @@
     "emptyFilteredDescription": "Úkoly odpovídající tomuto filtru se zobrazí zde.",
     "emptyFilteredTitle": "Žádné úkoly",
     "emptyTitle": "Žádné otevřené úkoly",
-    "filter": "Filtr",
     "findMatter": "Najít spis",
     "linked": "Propojené položky",
     "loadFailed": "Vaše úkoly se nepodařilo načíst.",
@@ -1449,6 +1463,7 @@
     "noAccess": "Bez přístupu",
     "nobody": "Nepřiřazeno",
     "openMatter": "Otevřít spis",
+    "overdueOn": "Po termínu od {day}",
     "pickDescription": "Vyberte úkol ze seznamu a zobrazí se zde.",
     "pickTitle": "Vyberte úkol",
     "priority": {
@@ -1497,7 +1512,7 @@
     "start": "Spustit",
     "startFailed": "Časovač se nepodařilo spustit. Zkuste to znovu.",
     "startTimer": "Spustit časovač",
-    "title": "Časovače",
+    "title": "Čas",
     "unavailable": "Vaše organizace nemá zapnuté vykazování času."
   },
   "updates": {

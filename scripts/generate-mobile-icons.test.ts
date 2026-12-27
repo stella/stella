@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   BAR_GLYPH_SIZES,
+  barDrawableAssets,
   barGlyphAssets,
   glyphOutline,
   glyphSvg,
@@ -69,5 +70,25 @@ test("every bar glyph becomes a template image the app names", () => {
       },
     });
     expect(names?.contents).toContain(`"lucide-${glyph}"`);
+  }
+});
+
+test("every bar glyph becomes a drawable Android's buttons import", () => {
+  const all = Object.keys(BAR_GLYPH_SIZES)
+    .map((glyph) => sprite(glyph, filledPath(OUTLINE)))
+    .join("");
+  const artifacts = barDrawableAssets(all);
+  const names = artifacts.find(({ path }) =>
+    path.endsWith("bar-drawables.gen.ts"),
+  );
+  for (const [glyph, size] of Object.entries(BAR_GLYPH_SIZES)) {
+    const drawing = artifacts.find(({ path }) =>
+      path.endsWith(`bar-drawables/${glyph}.xml`),
+    )?.contents;
+    expect(drawing).toContain(`android:width="${String(size)}dp"`);
+    expect(drawing).toContain(
+      `android:fillType="evenOdd" android:pathData="${OUTLINE}"`,
+    );
+    expect(names?.contents).toContain(`"../assets/bar-drawables/${glyph}.xml"`);
   }
 });

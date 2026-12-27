@@ -6,6 +6,7 @@ import { useTimeZone, useTranslations } from "use-intl";
 
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
@@ -15,14 +16,16 @@ import { LoadFailedCard } from "@/components/load-failure";
 import { RoleFailureNotice } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
+import { TasksFilter } from "@/components/tasks-view";
+import type { TasksViewState } from "@/components/tasks-view";
 import type { AccessTokenSource } from "@/connection/session";
 import { dayAt, groupByDue } from "@/state/tasks";
-import type { TasksLoad, TaskSummary, TasksView } from "@/state/tasks";
+import type { TasksLoad, TaskSummary } from "@/state/tasks";
 import { useAppColors } from "@/theme";
 
 /**
- * The tasks a load returned, under when they fall due, or why they could
- * not load, with pull-to-refresh either way and the next page at the end.
+ * The tasks a load returned, or why they could not load: the most urgent one
+ * opens the screen, the others stand under when they fall due, with pull-to-refresh either way and the next page at the end.
  * The header's search filters them by name or matter.
  */
 export const LoadedTasks = ({
@@ -42,11 +45,13 @@ export const LoadedTasks = ({
   refreshing: boolean;
   showMatter: boolean;
   source: AccessTokenSource;
-  view: TasksView;
+  view: TasksViewState & { readonly matterId?: string | undefined };
 }) => {
   const t = useTranslations("tasks");
   const { bottom } = useSafeAreaInsets();
-  const { query } = useHeaderSearch();
+  // A matter's own list has no search field; the tab's stays with the tab.
+  const { query: searched } = useHeaderSearch();
+  const query = view.matterId === undefined ? searched : "";
   const colors = useAppColors();
   const timeZone = useTimeZone() ?? "UTC";
   const current = use(load);
@@ -117,6 +122,36 @@ export const LoadedTasks = ({
     );
   })();
 
+  const [mostUrgent, ...groups] = groupByDue(
+    tasks,
+    dayAt(current.loadedAt, timeZone),
+  );
+  const [first, ...others] = mostUrgent?.data ?? [];
+  // The most urgent task opens the screen, and is not listed again. A search
+  // lists what it found, and a task without a date is not urgent.
+  const lead =
+    query.trim() !== "" ||
+    first === undefined ||
+    mostUrgent === undefined ||
+    mostUrgent.due === "none" ||
+    mostUrgent.due === "closed"
+      ? undefined
+      : { due: mostUrgent.due, task: first };
+  const sections = (
+    mostUrgent === undefined
+      ? []
+      : [
+          {
+            due: mostUrgent.due,
+            data: lead === undefined ? mostUrgent.data : others,
+          },
+          ...groups,
+        ]
+  )
+    .filter(({ data }) => data.length > 0)
+    .map((section, index) => ({ ...section, first: index === 0 }));
+  const filter = <TasksFilter view={view} />;
+
   return (
     <SectionList
       contentContainerStyle={listContentStyle(
@@ -126,9 +161,27 @@ export const LoadedTasks = ({
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       keyExtractor={(task) => task.id}
-      ListEmptyComponent={empty}
-      // Why a role that could not be read offers no changes here.
-      ListHeaderComponent={<RoleFailureNotice />}
+      ListEmptyComponent={lead === undefined ? empty : undefined}
+      ListHeaderComponent={
+        <>
+          {/* Why a role that could not be read offers no changes here. */}
+          <RoleFailureNotice />
+          {lead === undefined ? null : (
+            <TaskRow
+              due={lead.due}
+              key={lead.task.id}
+              place="lead"
+              showMatter={showMatter}
+              source={source}
+              task={lead.task}
+            />
+          )}
+          {/* Without a heading to stand beside, the filter has a line of its own. */}
+          {sections.length > 0 ? null : (
+            <ListGroupHeader action={filter} first={lead === undefined} />
+          )}
+        </>
+      }
       ListFooterComponent={footer ?? undefined}
       refreshControl={
         <RefreshControl
@@ -139,23 +192,22 @@ export const LoadedTasks = ({
       }
       renderItem={({ index, item, section }) => (
         <TaskRow
-          last={index === section.data.length - 1}
-          overdue={section.due === "overdue"}
+          due={section.due}
+          place={listPlace(index, section.data.length)}
           showMatter={showMatter}
           source={source}
           task={item}
         />
       )}
       renderSectionHeader={({ section }) => (
-        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
-          <Text accessibilityRole="header" variant="section">
-            {t(`due.${section.due}`)}
-          </Text>
-        </View>
+        <ListGroupHeader
+          action={section.first ? filter : undefined}
+          first={section.first && lead === undefined}
+        >
+          {t(`due.${section.due}`)}
+        </ListGroupHeader>
       )}
-      sections={groupByDue(tasks, dayAt(current.loadedAt, timeZone)).map(
-        (section, index) => ({ ...section, first: index === 0 }),
-      )}
+      sections={sections}
       stickySectionHeadersEnabled={false}
     />
   );
