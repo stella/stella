@@ -299,6 +299,140 @@ async fn a_renamed_document_never_leaves_its_copy_under_an_unknown_name() {
   assert!(refusals > 0 && openings > 0, "{refusals} {openings}");
 }
 
+/// The app is about to give the reopened copy the document's new name, and the
+/// write that records it is refused.
+async fn renaming(refusal: impl FnOnce(PathBuf) -> RefusedWrite) -> Earlier {
+  let mut before = earlier(LOCAL_EDIT, EditorState::Closed).await;
+  go_on_with(&mut before.manager, before.stored.clone());
+  before.manager.persist_sessions_result().await.unwrap();
+  let costs = SessionCosts::default();
+  // The write before the renaming one still succeeds.
+  costs.refused_from.set(1).unwrap();
+  assert!(costs.refusal.set(refusal(before.path.clone())).is_ok());
+  before.manager.costs = Arc::new(costs);
+  before
+}
+
+fn renamed_request() -> OpenFileRequest {
+  let mut request = reopened_request();
+  request.remote_session.session_id = EARLIER_ID.into();
+  request.remote_session.file_name = "Agreement.docx".into();
+  request
+}
+
+async fn stored_paths(manager: &SessionManager) -> Vec<String> {
+  session_store::load_session_store(&manager.store_path)
+    .await
+    .sessions
+    .into_iter()
+    .map(|session| session.file_path)
+    .collect()
+}
+
+#[tokio::test]
+async fn an_undone_rename_keeps_what_the_editor_saved_meanwhile() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    ..
+  } = renaming(RefusedWrite::EditorSaves).await;
+
+  open(&mut manager, renamed_request()).await.unwrap_err();
+
+  let renamed = path.with_file_name("Agreement.docx");
+  assert_eq!(std::fs::read(&path).unwrap(), b"saved in the editor");
+  assert_eq!(std::fs::read(&renamed).unwrap(), LOCAL_EDIT);
+  let tracked = manager.sessions[EARLIER_ID].file_path.clone();
+  assert_eq!(tracked, path.to_string_lossy());
+  assert_eq!(stored_paths(&manager).await, [tracked.clone()]);
+
+  // Two copies are no reason to refuse the document from then on.
+  manager.costs = Arc::default();
+  let opened = open(&mut manager, renamed_request()).await.unwrap();
+  assert_eq!(opened.file_path, tracked);
+  assert_eq!(manager.sessions[EARLIER_ID].file_name, "Contract.docx");
+  assert_eq!(std::fs::read(&path).unwrap(), b"saved in the editor");
+  assert_eq!(std::fs::read(&renamed).unwrap(), LOCAL_EDIT);
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn a_rename_the_store_already_holds_is_not_undone() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    ..
+  } = renaming(|_| RefusedWrite::AfterReplacing).await;
+
+  open(&mut manager, renamed_request()).await.unwrap_err();
+
+  let tracked = manager.sessions[EARLIER_ID].file_path.clone();
+  assert_eq!(stored_paths(&manager).await, [tracked.clone()]);
+  assert_eq!(std::fs::read(&tracked).unwrap(), LOCAL_EDIT);
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_about_an_earlier_opening_does_not_end_the_edit() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    stored,
+    ..
+  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+  go_on_with(&mut manager, stored);
+  let mut request = reopened_request();
+  request.remote_session.session_id = EARLIER_ID.into();
+  open(&mut manager, request).await.unwrap();
+
+  let revoked = RemoteEnd::PermissionRevoked;
+  manager
+    .accept_probed_end(EARLIER_ID, "earlier-token", revoked)
+    .await;
+  assert!(manager.sessions.contains_key(EARLIER_ID));
+
+  manager
+    .accept_probed_end(EARLIER_ID, "next-token", revoked)
+    .await;
+  assert!(!manager.sessions.contains_key(EARLIER_ID));
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn only_a_document_the_person_still_has_takes_a_new_version() {
+  for (end, uploadable) in [
+    (RemoteEnd::Closed, true),
+    (RemoteEnd::DocumentRemoved, false),
+    (RemoteEnd::PermissionRevoked, false),
+  ] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    go_on_with(&mut manager, stored);
+    manager.close_remote_session(EARLIER_ID, end).await;
+    let bodies: Vec<String> = manager
+      .notices
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|(_, body)| body.clone())
+      .collect();
+    let [body] = bodies.as_slice() else {
+      panic!("{end:?}: {bodies:?}");
+    };
+    assert!(
+      body.contains("Settings › Set-aside edits"),
+      "{end:?}: {body}"
+    );
+    assert_eq!(body.contains("new version"), uploadable, "{end:?}: {body}");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
 /// An editor that saves by renaming hides the document for a moment.
 #[tokio::test]
 async fn a_copy_that_returns_after_its_editors_save_is_not_replaced() {

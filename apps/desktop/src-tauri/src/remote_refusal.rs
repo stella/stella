@@ -19,6 +19,14 @@ pub enum RemoteEnd {
 }
 
 impl RemoteEnd {
+  /// Whether the person can still open the document in stella.
+  pub fn leaves_the_document(self) -> bool {
+    match self {
+      Self::Closed => true,
+      Self::DocumentRemoved | Self::PermissionRevoked => false,
+    }
+  }
+
   pub fn title(self) -> &'static str {
     crate::i18n::t(match self {
       Self::Closed => "notification.editingEndedTitle",

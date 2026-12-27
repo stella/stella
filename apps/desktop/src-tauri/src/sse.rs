@@ -25,7 +25,10 @@ struct SseEvent {
 }
 
 enum RemoteSessionStatus {
-  Closed(RemoteEnd),
+  Closed {
+    end: RemoteEnd,
+    probed_token: String,
+  },
   Open,
   Retry,
   TakenOver {
@@ -82,15 +85,15 @@ pub fn spawn_sse_listener(
               SseRejection::ProbeStatus => {
                 match probe_remote_session_status(&manager, &session_id).await {
                   RemoteSessionStatus::Open | RemoteSessionStatus::Retry => {}
-                  RemoteSessionStatus::Closed(end) => {
+                  RemoteSessionStatus::Closed { end, probed_token } => {
                     let close = manager
                       .lock()
                       .await
-                      .close_remote_session_public(&session_id, end)
+                      .accept_probed_end(&session_id, &probed_token, end)
                       .await;
                     match close {
                       RemoteClose::Closed => return,
-                      RemoteClose::AwaitingFinalize => {}
+                      RemoteClose::AwaitingFinalize | RemoteClose::Outdated => {}
                     }
                   }
                   RemoteSessionStatus::TakenOver {
@@ -267,7 +270,12 @@ async fn probe_remote_session_status(
         probed_token: session_token,
       };
     }
-    RemoteRefusal::Ended(end) => return RemoteSessionStatus::Closed(end),
+    RemoteRefusal::Ended(end) => {
+      return RemoteSessionStatus::Closed {
+        end,
+        probed_token: session_token,
+      };
+    }
     RemoteRefusal::Other => {}
   }
 
