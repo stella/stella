@@ -32,6 +32,7 @@ import {
   timeEntries,
   timeTimers,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -113,7 +114,8 @@ const WORKED_MINUTES = 90;
 const NOW = new Date(clock.now() + WORKED_MINUTES * 60_000);
 const WORKED_ON = STARTED_AT.toISOString().slice(0, 10);
 
-/** A person in two organizations, assigned to a matter in the first. */
+/** A person in two organizations, assigned to a matter of their own in the
+ *  first: a clock one test leaves running counts in no other test's matter. */
 const createPerson = async () => {
   const userId = mintAuthProviderId<"user">();
   const email = `${userId.toLowerCase()}@offboarding.test`;
@@ -129,12 +131,22 @@ const createPerson = async () => {
       createdAt: STARTED_AT,
     })),
   );
-  await db.insert(workspaceMembers).values({
-    id: createSafeId<"workspaceMember">(),
-    workspaceId: ids.wsA1,
-    userId,
+  const matterId = createSafeId<"workspace">();
+  await db.insert(workspaces).values({
+    id: matterId,
+    organizationId: ids.orgA,
+    name: "Offboarding matter",
+    reference: matterId,
   });
-  return { userId, email };
+  // The colleague is who asks later whether a clock still runs on the matter.
+  await db.insert(workspaceMembers).values(
+    [userId, ids.userA1].map((memberId) => ({
+      id: createSafeId<"workspaceMember">(),
+      workspaceId: matterId,
+      userId: memberId,
+    })),
+  );
+  return { userId, email, matterId };
 };
 
 type Person = Awaited<ReturnType<typeof createPerson>>;
@@ -187,14 +199,14 @@ const startTimer = async ({
 
 /** A draft entry that a timer still runs on. */
 const startEntryTimer = async (
-  userId: SafeId<"user">,
+  { matterId, userId }: Person,
   { dateWorked, startedAt }: { dateWorked: string; startedAt: Date },
 ) => {
   const entryId = createSafeId<"timeEntry">();
   await db.insert(timeEntries).values({
     id: entryId,
     organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
+    workspaceId: matterId,
     userId,
     activityGroup: TIME_ENTRY_ACTIVITY_GROUP.CLIENT,
     dateWorked,
@@ -213,21 +225,21 @@ const startEntryTimer = async (
     organizationId: ids.orgA,
     startedAt,
     userId,
-    workspaceId: ids.wsA1,
+    workspaceId: matterId,
   });
   return { entryId, timerId };
 };
 
-const matterHasRunningTimers = async () =>
+const matterHasRunningTimers = async ({ matterId }: Person) =>
   await createScopedDb(
     db,
-    [ids.wsA1],
+    [matterId],
     ids.orgA,
     ids.userA1,
   )(async (tx) => {
     const [row] = await tx
       .select({
-        running: sql<boolean>`public.stella_matter_has_running_timers(${ids.wsA1}::uuid)`,
+        running: sql<boolean>`public.stella_matter_has_running_timers(${matterId}::uuid)`,
       })
       .from(sql`(SELECT 1) AS presence`);
     return row?.running;
@@ -241,7 +253,7 @@ describe("account deletion ends what member removal ends", () => {
         organizationId: ids.orgA,
         startedAt: STARTED_AT,
         userId: person.userId,
-        workspaceId: ids.wsA1,
+        workspaceId: person.matterId,
       }),
       await startTimer({
         organizationId: ids.orgB,
@@ -250,7 +262,7 @@ describe("account deletion ends what member removal ends", () => {
         workspaceId: null,
       }),
     ];
-    expect(await matterHasRunningTimers()).toBe(true);
+    expect(await matterHasRunningTimers(person)).toBe(true);
 
     expect(Result.isOk(await deleteAccount(person))).toBe(true);
 
@@ -268,12 +280,12 @@ describe("account deletion ends what member removal ends", () => {
       expect(timer.seconds).toBe(WORKED_MINUTES * 60);
     }
     // A clock that no one can stop would keep the matter from being archived.
-    expect(await matterHasRunningTimers()).toBe(false);
+    expect(await matterHasRunningTimers(person)).toBe(false);
   });
 
   test("ends an entry's timer into the same draft entry", async () => {
     const person = await createPerson();
-    const { entryId, timerId } = await startEntryTimer(person.userId, {
+    const { entryId, timerId } = await startEntryTimer(person, {
       dateWorked: WORKED_ON,
       startedAt: STARTED_AT,
     });
@@ -287,7 +299,7 @@ describe("account deletion ends what member removal ends", () => {
     expect(entry).toMatchObject({
       status: "draft",
       userId: person.userId,
-      workspaceId: ids.wsA1,
+      workspaceId: person.matterId,
       timerStartedAt: null,
     });
     expect(entry?.timerStoppedAt).toBeInstanceOf(Date);
@@ -313,7 +325,7 @@ describe("account deletion ends what member removal ends", () => {
 
   test("pauses a timer whose entry is in a locked month and leaves the entry as it is", async () => {
     const person = await createPerson();
-    const { entryId, timerId } = await startEntryTimer(person.userId, {
+    const { entryId, timerId } = await startEntryTimer(person, {
       dateWorked: "2026-01-15",
       startedAt: STARTED_AT,
     });
@@ -365,7 +377,7 @@ describe("account deletion ends what member removal ends", () => {
 
   test("removing a member still waits for the month to be unlocked", async () => {
     const person = await createPerson();
-    await startEntryTimer(person.userId, {
+    await startEntryTimer(person, {
       dateWorked: "2026-01-15",
       startedAt: STARTED_AT,
     });
