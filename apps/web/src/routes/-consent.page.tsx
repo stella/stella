@@ -392,6 +392,12 @@ const ConsentRequest = ({
   const clientPending = clientId !== null && clientQuery.isPending;
   return (
     <ConsentStepShell
+      setup={
+        <ConsentJurisdictionsNotice
+          organizationId={activeOrganizationId}
+          userId={userId}
+        />
+      }
       decision={
         <ConsentDecision
           allowBlocked={consentAllowBlocked({
@@ -469,10 +475,6 @@ const ConsentRequest = ({
         />
       )}
       {clientQuery.isError && <ConsentLoadError />}
-      <ConsentJurisdictionsNotice
-        organizationId={activeOrganizationId}
-        userId={userId}
-      />
     </ConsentStepShell>
   );
 };

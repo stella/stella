@@ -24,6 +24,8 @@ const RENDERED_HEADING_BINDING = "__oauthConsentRenderedHeading";
 const ORGANIZATION_LOGO =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ8UkDAAFuANd18Rx7AAAAAElFTkSuQmCC";
 
+// The app isolates names supplied by an unverified publisher in both headings.
+const claimedName = (id: string) => `\u2068Consent browser test ${id}\u2069`;
 const token = () => randomUUID().replaceAll("-", "");
 const loopbackRedirectUriFor = (id: string) =>
   `http://127.0.0.1:${CALLBACK_PORT}/oauth-consent/${id}`;
@@ -135,7 +137,7 @@ const openConsent = async ({
   });
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 };
@@ -258,7 +260,7 @@ test("OAuth consent skips loopback completion and keeps hosted completion", asyn
     if (decision === "allow" && destination === "hosted") {
       await expect(
         page.getByRole("heading", {
-          name: `Connected to Consent browser test ${id}`,
+          name: `Connected to ${claimedName(id)}`,
         }),
       ).toBeVisible();
     }
@@ -281,7 +283,7 @@ test("OAuth consent skips loopback completion and keeps hosted completion", asyn
         // Only the verified stella CLI is told the organization's name.
         expect(callbackParams.has("organization_name")).toBe(false);
         expect(renderedHeadings).not.toContain(
-          `Connected to Consent browser test ${id}`,
+          `Connected to ${claimedName(id)}`,
         );
       }
       expect(callbackParams.get("code")).not.toBeNull();
@@ -345,7 +347,7 @@ test("account switching preserves the signed OAuth query through auth routing", 
   });
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
   await expect(page).toHaveURL((url) => url.pathname === "/consent");
@@ -576,7 +578,7 @@ test("a client asking for account selection gets the organization step with the 
   await page.getByRole("button", { name: organizationName ?? "" }).click();
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 });
@@ -619,7 +621,7 @@ test("consent discloses permissions on demand and brands only verified locations
     );
     await expect(
       page.getByRole("heading", {
-        name: `Connect ${scenario.name ?? `Consent browser test ${id}`} to stella`,
+        name: `Connect ${scenario.name ?? claimedName(id)} to stella`,
       }),
     ).toBeVisible();
     if (scenario.publisher) {

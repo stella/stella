@@ -372,7 +372,7 @@ for (const locale of ["en", "cs"] as const) {
           }
           await client.goto("/auth/error", { waitUntil: "domcontentloaded" });
           await expect(
-            client.locator('[data-slot="frame-panel"] button'),
+            client.locator('[data-slot="sign-in-message"] button'),
           ).toBeVisible();
           await Promise.all([
             client.waitForRequest(

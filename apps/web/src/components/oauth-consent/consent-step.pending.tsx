@@ -20,11 +20,13 @@ export const ConsentStepShell = ({
   line,
   children,
   decision,
+  setup,
 }: {
   title: ReactNode;
   line: ReactNode;
   children: ReactNode;
   decision: ReactNode;
+  setup?: ReactNode;
 }) => (
   <div
     className="flex w-full max-w-md flex-col lg:my-auto"
@@ -38,6 +40,7 @@ export const ConsentStepShell = ({
     >
       {children}
       {decision}
+      {setup}
     </SignInStepShell>
   </div>
 );
@@ -86,7 +89,7 @@ export const ConsentPermissionsLayout = ({
   </div>
 );
 
-/** The main answer over the full width, the quiet ones under it. */
+/** The answers share a row on desktop and stack on smaller screens. */
 export const ConsentDecisionFace = ({
   allow,
   choices,
@@ -96,10 +99,15 @@ export const ConsentDecisionFace = ({
   choices: ReactNode;
   error?: ReactNode;
 }) => (
-  <div className="flex flex-col gap-3 lg:gap-1" data-slot="consent-decision">
-    {error}
+  <div
+    className="flex flex-col gap-3 lg:grid lg:grid-cols-[1fr_auto] lg:items-center lg:gap-6"
+    data-slot="consent-decision"
+  >
+    {error && <div className="col-span-full">{error}</div>}
     {allow}
-    <SignInChoices>{choices}</SignInChoices>
+    <div className="lg:pe-3">
+      <SignInChoices>{choices}</SignInChoices>
+    </div>
   </div>
 );
 
