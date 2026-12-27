@@ -133,6 +133,7 @@ const replaceStyleSet = async (
     styleSetId: created.id,
     replacementName: { type: "preserve" },
     file: packageFile("druhý styl"),
+    expectedUpdatedAt: created.updatedAt.toISOString(),
     editorId: ids.userA1,
     recordAuditEvent: faulty.insideWrite,
     enqueueCleanup,
@@ -168,6 +169,7 @@ describe("style set package and row", () => {
         styleSetId: created.id,
         replacementName: { type: "preserve" },
         file: packageFile("druhý styl"),
+        expectedUpdatedAt: created.updatedAt.toISOString(),
         editorId: ids.userA1,
         recordAuditEvent: async () => undefined,
         enqueueCleanup: watchClaim,
@@ -183,29 +185,26 @@ describe("style set package and row", () => {
     ).toEqual([...claimedForCreate, ...claimedForReplace]);
   });
 
-  test("a replacement keeps a rename made meanwhile, and the package older downloads still use", async () => {
+  test("a replacement keeps the style set's name, and the package older downloads still use", async () => {
     const created = (await createStyleSet(null)).unwrap();
     const before = (await storedRows()).at(0) ?? panic("No style set stored");
-    let renamed = false;
+    const [renamed] = await testDb
+      .update(styleSets)
+      .set({ name: "Přejmenované styly" })
+      .where(eq(styleSets.id, created.id))
+      .returning({ updatedAt: styleSets.updatedAt });
     const replaced = await replaceStoredStyleSet({
       safeDb: safeDbFromScoped(scopedDb),
       organizationId: ids.orgA,
       styleSetId: created.id,
       replacementName: { type: "preserve" },
       file: packageFile("druhý styl"),
+      expectedUpdatedAt: (
+        renamed ?? panic("The style set is gone")
+      ).updatedAt.toISOString(),
       editorId: ids.userA1,
       recordAuditEvent: async () => undefined,
-      // The claim falls between the read of the style set and its lock.
-      enqueueCleanup: async (claim) => {
-        await enqueueCleanup(claim);
-        if (!renamed) {
-          renamed = true;
-          await testDb
-            .update(styleSets)
-            .set({ name: "Přejmenované styly" })
-            .where(eq(styleSets.id, created.id));
-        }
-      },
+      enqueueCleanup,
     });
 
     expect(replaced.unwrap().name).toBe("Přejmenované styly");
@@ -249,12 +248,17 @@ describe("style set package and row", () => {
       styleSetId: created.id,
       replacementName: { type: "preserve" },
       file: packageFile("druhý styl"),
-      expectedUpdatedAt: new Date(
-        created.updatedAt.getTime() - 1,
-      ).toISOString(),
+      expectedUpdatedAt: created.updatedAt.toISOString(),
       editorId: ids.userA1,
       recordAuditEvent: async () => undefined,
-      enqueueCleanup,
+      // The claim falls between the read of the style set and its lock.
+      enqueueCleanup: async (claim) => {
+        await enqueueCleanup(claim);
+        await testDb
+          .update(styleSets)
+          .set({ updatedAt: new Date(created.updatedAt.getTime() + 1) })
+          .where(eq(styleSets.id, created.id));
+      },
     });
 
     expect(Result.isError(replaced)).toBe(true);
