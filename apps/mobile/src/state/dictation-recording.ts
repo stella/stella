@@ -1,5 +1,8 @@
 import { Result } from "better-result";
 
+/** Anything shorter was no dictation, whoever ended it. */
+export const SHORTEST_DICTATION_MS = 300;
+
 /** What the next stop of the recorder means. */
 export type StopMeaning = "cut" | "finish" | "cancel";
 
@@ -15,12 +18,13 @@ type RecordingEnd = {
  * whether something may have been said that no audio holds, which the person
  * hears of, and whether the dictation goes on with another recording. After
  * a restart of the system's audio without an error the recorder is ready
- * again, so the dictation goes on past the gap. A tap that ran for no time
- * holds no words.
+ * again, so the dictation goes on past the gap. One the person ended holds
+ * words once it `ranMs` long enough; Android ends a shorter tap with an
+ * error of its own.
  */
 export const recordingLeaves = (
   { url, hasError, mediaServicesDidReset = false }: RecordingEnd,
-  { meaning, pieceMs }: { meaning: StopMeaning; pieceMs: number },
+  { meaning, ranMs }: { meaning: StopMeaning; ranMs: number },
 ): {
   readonly audio: string | null;
   readonly gap: boolean;
@@ -32,7 +36,7 @@ export const recordingLeaves = (
         audio: url,
         gap:
           mediaServicesDidReset ||
-          (hasError && (meaning === "cut" || pieceMs > 0)),
+          (hasError && (meaning === "cut" || ranMs >= SHORTEST_DICTATION_MS)),
         goesOn: meaning === "cut" && !hasError,
       };
 

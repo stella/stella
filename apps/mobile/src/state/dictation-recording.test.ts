@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { recordingLeaves, recordNext } from "@/state/dictation-recording";
+import {
+  recordingLeaves,
+  recordNext,
+  SHORTEST_DICTATION_MS,
+} from "@/state/dictation-recording";
 
 const url = "file:///piece.m4a";
 const refuse = () => {
@@ -11,7 +15,7 @@ describe("what an ended recording leaves", () => {
   test.each(["cut", "finish"] as const)(
     "audio is transcribed, and only a cut without an error goes on (%s)",
     (meaning) => {
-      const at = { meaning, pieceMs: 2000 };
+      const at = { meaning, ranMs: 2000 };
       expect(recordingLeaves({ url, hasError: false }, at)).toEqual({
         audio: url,
         gap: false,
@@ -35,26 +39,38 @@ describe("what an ended recording leaves", () => {
       expect(
         recordingLeaves(
           { url: null, hasError, mediaServicesDidReset: true },
-          { meaning: "cut", pieceMs: 0 },
+          { meaning: "cut", ranMs: 0 },
         ),
       ).toEqual({ audio: null, gap: true, goesOn: !hasError });
     }
   });
 
-  test("a tap that ran for no time leaves nothing", () => {
+  test("a finished recording without audio is a gap once it ran long enough for words", () => {
+    const end = { url: null, hasError: true };
+    for (const [ranMs, gap] of [
+      [0, false],
+      [SHORTEST_DICTATION_MS - 1, false],
+      [SHORTEST_DICTATION_MS, true],
+    ] as const) {
+      expect(recordingLeaves(end, { meaning: "finish", ranMs })).toEqual({
+        audio: null,
+        gap,
+        goesOn: false,
+      });
+    }
+  });
+
+  test("a cancelled recording leaves nothing, however it ended", () => {
     expect(
       recordingLeaves(
         { url: null, hasError: true },
-        { meaning: "finish", pieceMs: 0 },
+        { meaning: "cancel", ranMs: 2000 },
       ),
     ).toEqual({ audio: null, gap: false, goesOn: false });
-  });
-
-  test("a cancelled recording leaves nothing", () => {
     expect(
       recordingLeaves(
         { url, hasError: true },
-        { meaning: "cancel", pieceMs: 2000 },
+        { meaning: "cancel", ranMs: 2000 },
       ),
     ).toEqual({ audio: null, gap: false, goesOn: false });
   });

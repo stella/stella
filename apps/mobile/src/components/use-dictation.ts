@@ -31,6 +31,7 @@ import {
   transcribePiece,
 } from "@/components/dictation-transcription";
 import { useKeptDictations } from "@/components/kept-dictations";
+import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -71,7 +72,11 @@ import {
   readDictationChoice,
 } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
-import { recordingLeaves, recordNext } from "@/state/dictation-recording";
+import {
+  recordingLeaves,
+  recordNext,
+  SHORTEST_DICTATION_MS,
+} from "@/state/dictation-recording";
 import type { StopMeaning } from "@/state/dictation-recording";
 import type {
   FinishedPiece,
@@ -120,12 +125,6 @@ const RECORDING_MODE = {
   allowsBackgroundRecording: true,
 } as const;
 
-/**
- * A dictation the system ends (a call, Siri, the microphone unplugged) is
- * transcribed once this much was heard; anything shorter was no dictation.
- */
-const SYSTEM_STOP_KEEPS_MS = 300;
-
 /** Gives the microphone back, so other apps' audio resumes. */
 const releaseMicrophone = async () => {
   releaseDictationRoute();
@@ -157,6 +156,10 @@ type Run = {
   readonly pieces: Promise<PieceOutcome>[];
   /** How long the current piece has run, as last reported. */
   pieceMs: number;
+  /** When the current piece began, by the phone's clock. */
+  startedAt: number;
+  /** When it was asked to stop; null while it records. */
+  stoppedAt: number | null;
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
   signal: SignalWatch;
@@ -318,6 +321,9 @@ export const useDictation = (
       return;
     }
     stopping.current = true;
+    if (run.current !== null) {
+      run.current.stoppedAt = epochMilliseconds();
+    }
     await recorder.stop();
   };
 
@@ -333,7 +339,7 @@ export const useDictation = (
     // The recorder's own count, as the last reading may be 250 ms old.
     const pieceMs = live.current ? recorder.getStatus().durationMillis : 0;
     const heardMs = current.doneMs + Math.max(current.pieceMs, pieceMs);
-    stop(heardMs >= SYSTEM_STOP_KEEPS_MS ? "finish" : "cancel").catch(fail);
+    stop(heardMs >= SHORTEST_DICTATION_MS ? "finish" : "cancel").catch(fail);
   });
 
   useCutAtPauses(reading, (latest) => {
@@ -397,18 +403,7 @@ export const useDictation = (
   return {
     phase,
     notice,
-    // Between pieces the recorder still reports one `doneMs` counts.
-    elapsedMs:
-      phase === "recording"
-        ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
-        : 0,
-    /** How loud the microphone hears the person, 0 to 1, while recording. */
-    level:
-      phase === "recording" && reading.isRecording
-        ? meterShare(reading.metering)
-        : 0,
-    /** The microphone gives no signal at all: muted, taken, or broken. */
-    noSignal: phase === "recording" && noSignal,
+    ...readoutOf({ phase, reading, doneMs, noSignal }),
     start: press.start,
     finish: press.finish,
     cancel: press.cancel,
@@ -420,6 +415,31 @@ export const useDictation = (
       setNotice(undefined);
     },
     ...keptControls,
+  };
+};
+
+/** What the composer shows while a dictation records. */
+const readoutOf = ({
+  phase,
+  reading,
+  doneMs,
+  noSignal,
+}: {
+  phase: DictationPhase;
+  reading: RecorderState;
+  doneMs: number;
+  noSignal: boolean;
+}) => {
+  const recording = phase === "recording";
+  return {
+    // Between pieces the recorder still reports one `doneMs` counts.
+    elapsedMs: recording
+      ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
+      : 0,
+    /** How loud the microphone hears the person, 0 to 1, while recording. */
+    level: recording && reading.isRecording ? meterShare(reading.metering) : 0,
+    /** The microphone gives no signal at all: muted, taken, or broken. */
+    noSignal: recording && noSignal,
   };
 };
 
@@ -441,6 +461,8 @@ const newRun = ({
   doneMs: 0,
   pieces: [],
   pieceMs: 0,
+  startedAt: epochMilliseconds(),
+  stoppedAt: null,
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
 });
@@ -658,7 +680,10 @@ const filePiece = ({
 }) => {
   const { audio, gap, goesOn } = recordingLeaves(status, {
     meaning: how,
-    pieceMs: current?.pieceMs ?? 0,
+    ranMs:
+      current === null
+        ? 0
+        : (current.stoppedAt ?? epochMilliseconds()) - current.startedAt,
   });
   if (current !== null && audio !== null) {
     current.pieces.push(pieceOutcome(current.setup, audio, current.matterId));
@@ -759,6 +784,8 @@ const continueRecording = async ({
     },
     record: () => {
       recorder.record({ forDuration: DICTATION_MAX_SECONDS });
+      current.startedAt = epochMilliseconds();
+      current.stoppedAt = null;
     },
     wanted: () => meaning.current === "cut" && run.current === current,
   });
