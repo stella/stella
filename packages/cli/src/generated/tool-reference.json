@@ -1581,7 +1581,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "corrections-create"],
-    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. workOnRemoval from invoices.get says where the work goes if the replacement is deleted or voided. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
+    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. workOnRemoval from invoices.get says where the work goes if the replacement is deleted or voided; once it is, the invoice can be corrected again when no issued credit note credits it. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
     "name": "capability:invoices.corrections.create",
     "title": "invoices.corrections.create"
   },
