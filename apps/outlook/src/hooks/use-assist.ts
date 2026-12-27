@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Result } from "better-result";
+import { useLocale } from "use-intl";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import {
@@ -33,11 +34,13 @@ const MAX_TURNS = 6;
 
 const request = async ({
   instruction,
+  prompt,
+  language,
   kind,
   skill,
   snapshot,
   workspaceId,
-}: AssistRequest): Promise<{
+}: AssistRequest & { language: string }): Promise<{
   sources: AskEmailSource[];
   text: string;
   ranOn: AIRanOn;
@@ -70,6 +73,8 @@ const request = async ({
   const response = await requestOutlookApi({
     body: buildAIAskRequest({
       question: instruction,
+      // Without a typed question the task text carries no language preference.
+      language: skill && !prompt ? language : undefined,
       skill: skill?.chat.id ?? null,
       snapshot,
       workspaceId,
@@ -118,6 +123,7 @@ export const assistFailure = (
  * reply drafts, each loading, ready or failed on its own.
  */
 export const useAssist = (words: AssistErrorWords) => {
+  const language = useLocale();
   const [turns, setTurns] = useState<AssistTurn[]>([]);
   const [assist] = useState(() =>
     createAssistTurns({
@@ -128,7 +134,7 @@ export const useAssist = (words: AssistErrorWords) => {
       send: async (args) => {
         const result = await Result.tryPromise({
           catch: (cause) => cause,
-          try: async () => await request(args),
+          try: async () => await request({ ...args, language }),
         });
         if (Result.isError(result)) {
           return assistFailure(result.error, words);

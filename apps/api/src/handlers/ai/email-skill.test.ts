@@ -58,7 +58,9 @@ describe("a skill picked for an email", () => {
     expect(draft).not.toContain("skill");
   });
 
-  test("the rules of an answer name no skill", () => {
+  test("both tasks allow the selected procedure without naming a skill in the rules", () => {
+    expect(EMAIL_ASK_SYSTEM_PROMPT).toContain("explicitly selected");
+    expect(EMAIL_DRAFT_SYSTEM_PROMPT).toContain("explicitly selected");
     expect(EMAIL_ASK_SYSTEM_PROMPT).not.toContain("skill");
     expect(EMAIL_DRAFT_SYSTEM_PROMPT).not.toContain("skill");
   });

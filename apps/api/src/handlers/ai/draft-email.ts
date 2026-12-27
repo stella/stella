@@ -125,7 +125,7 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId: noMatter("unscoped_request"),
+              workspaceId: workspaceId ?? noMatter("unscoped_request"),
             },
             feature: "email.draft_reply",
             modelTask: EMAIL_GENERATION_TASK,
@@ -136,6 +136,7 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
           }),
           abortSignal: actionSignal ?? request.signal,
           deadlineMs: yield* budget.remaining(),
+          tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
         }),
       );
 

@@ -171,7 +171,9 @@ test("a skill is picked with the mouse and goes without a word typed", async ({
     .getByRole("button", { exact: true, name: EN.addToQuestion })
     .click();
   await page.getByRole("menuitem", { name: EN.skills }).click();
-  await expect(list(page).getByText("Liability review")).toBeVisible();
+  await expect(
+    list(page).getByText("Liability review", { exact: true }),
+  ).toBeVisible();
   await expect(list(page).getByText("Playbook builder")).toHaveCount(0);
   await expect(search(page)).toHaveCount(0);
 });
@@ -225,7 +227,7 @@ test("seven usable skills need no search and Back restores the card", async ({
     page.getByRole("button", { name: EN.addToQuestion, exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: EN.useSkill }).click();
-  await expect(list(page).getByText("Other 4")).toBeVisible();
+  await expect(list(page).getByText("Other 4", { exact: true })).toBeVisible();
   await expect(list(page).getByText("Playbook builder")).toHaveCount(0);
   await expect(search(page)).toHaveCount(0);
   await expect(
@@ -354,6 +356,42 @@ test("a list that did not load can be loaded again", async ({ page }) => {
   await expect(
     list(page).getByRole("button", { name: /Liability review/u }),
   ).toBeVisible();
+});
+
+test("a second failed load leaves Back focused and Escape returns to the box", async ({
+  page,
+}) => {
+  await openPane(page, {
+    answer: async (route, pathname) => {
+      if (!pathname.endsWith("/ai/email-skills")) {
+        return false;
+      }
+      await answerJson(route, {}, 500);
+      return true;
+    },
+  });
+  await box(page).pressSequentially("/");
+  const retry = list(page).getByRole("button", { name: EN.tryAgain });
+  await retry.click();
+  await expect(retry).toBeVisible();
+  await expect(list(page).getByRole("button", { name: EN.back })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box(page)).toBeFocused();
+});
+
+test("a skill without a typed question asks for the pane language", async ({
+  page,
+}) => {
+  const words = messagesIn("de").outlook;
+  const asked = await openPane(page, { language: "de-DE" });
+  await page.getByRole("button", { name: words.useSkill, exact: true }).click();
+  await page.getByRole("button", { name: /Liability review/u }).click();
+  await page.getByRole("button", { name: words.ask, exact: true }).click();
+  await expect(page.getByText("The cap is usual.")).toBeVisible();
+  expect(asked[0]?.body).toMatchObject({
+    language: "de",
+    skill: "a".repeat(64),
+  });
 });
 
 test("a person without skills is told so", async ({ page }) => {

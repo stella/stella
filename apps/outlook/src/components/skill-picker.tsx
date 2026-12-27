@@ -107,6 +107,7 @@ export const SkillPicker = ({
       <div className="flex items-center justify-between px-1">
         <span className="text-sm font-medium">{t("skills")}</span>
         <Button
+          data-skill-back=""
           autoFocus={state.type !== "ready" || skills.length === 0}
           onKeyDown={handleKey}
           variant="ghost"
@@ -140,7 +141,12 @@ export const SkillPicker = ({
               onKeyDown={handleKey}
               variant="ghost"
               size="sm"
-              onClick={reload}
+              onClick={() => {
+                rows.current
+                  ?.querySelector<HTMLButtonElement>("[data-skill-back]")
+                  ?.focus();
+                reload();
+              }}
             >
               {t("tryAgain")}
             </Button>
@@ -153,7 +159,7 @@ export const SkillPicker = ({
         ) : null}
         {found.map((skill, index) => (
           <ListItem
-            className="group min-h-10 px-3 py-1.5"
+            className="group min-h-10 gap-2 px-3 py-1.5"
             key={skill.chat.id}
             render={
               <Button

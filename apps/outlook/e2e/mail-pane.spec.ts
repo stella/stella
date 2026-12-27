@@ -69,9 +69,6 @@ type OpenOptions = {
 const emailInView = (page: Page, { subject }: { subject: string }) =>
   page.getByRole("region", { exact: true, name: subject });
 
-/** The box at the pane's foot, which offers a draft too once something is typed. */
-const foot = (page: Page) => page.locator("footer");
-
 /** Opens the pane on the first message, the contract by default, and lists every write it sends. */
 const openMailPane = async (
   page: Page,
@@ -347,7 +344,7 @@ test("an author who edited the draft presses once more", async ({ page }) => {
   const instruction = "Accept the cap";
   await box.fill(instruction);
   await selectMessage(page, "draft-1-edited", "unheard");
-  const draft = foot(page).getByRole("button", { name: "Draft reply" });
+  const draft = page.getByRole("button", { name: "Draft reply", exact: true });
   await draft.click();
   await expect(page.getByText(/draft had changed/u)).toBeVisible();
   await expect(emailInView(page, { subject: "Our reply" })).toBeVisible();
@@ -449,7 +446,9 @@ test("a press on the former email leaves the next one alone", async ({
   await releaseReads(page);
   await expect(box).toHaveValue("Who is coming?");
   // The next press still has the question, so the held one took nothing.
-  await foot(page).getByRole("button", { name: "Draft this email" }).click();
+  await page
+    .getByRole("button", { name: "Draft this email", exact: true })
+    .click();
   await expect(
     page.locator("article").getByText("Who is coming?"),
   ).toBeVisible();
@@ -462,7 +461,7 @@ test("a read that fails keeps the pane as it was", async ({ page }) => {
   const box = page.getByRole("textbox", { name: "Ask about this email" });
   await box.fill("Accept the cap");
   await setReads(page, "fail");
-  await foot(page).getByRole("button", { name: "Draft reply" }).click();
+  await page.getByRole("button", { name: "Draft reply", exact: true }).click();
   await expect(page.getByText(SILENT)).toBeVisible();
   await expect(emailInView(page, DRAFT)).toBeVisible();
   await expect(box).toHaveValue("Accept the cap");
@@ -564,7 +563,14 @@ test("the former email stays, out of reach, until the next one is read", async (
   await selectMessage(page, LUNCH.id, "heard");
   await expect(emailInView(page, CONTRACT)).toBeVisible();
   await expect(page.getByText(CONTRACT.subject)).toBeVisible();
-  for (const name of ["File", "Change", "Summarize", "Draft reply", "Ask"]) {
+  for (const name of [
+    "File",
+    "Change",
+    "Summarize",
+    "Draft reply",
+    "Use a skill",
+    "Ask",
+  ]) {
     await expect(
       page.getByRole("button", { exact: true, name }),
     ).toHaveAttribute("aria-disabled", "true");
