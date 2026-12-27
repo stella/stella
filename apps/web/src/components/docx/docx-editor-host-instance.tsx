@@ -104,7 +104,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
       useDocxEditorHostStore.getState(),
       hostKey,
     );
-    const live = readDocxPosition(container);
+    const live = place.beforeMove();
     if (container.parentElement !== target) {
       moveHostedEditor(container, target);
     }
@@ -161,9 +161,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           onCompatibilityChange={bindings.onCompatibilityChange}
           onError={bindings.onError}
           onSaved={bindings.onSaved}
-          onScrollTopChange={
-            bindings.onScrollTopChange === undefined ? undefined : remember
-          }
+          onScrollTopChange={remember}
           onUnlockedChange={bindings.onUnlockedChange}
           propertyId={file.propertyId}
           scaleOffset={claim.scaleOffset}

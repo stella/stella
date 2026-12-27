@@ -241,6 +241,9 @@ export const createDocxReadingPlace = (container: HTMLElement) => {
         reopen = undefined;
       };
     },
+    // A pane swap can detach the old slot before the new one registers.
+    // The host belongs to this file and outlives both slots.
+    beforeMove: () => readDocxPosition(container) ?? last,
     remember: (position: DocxReadingPosition) => {
       last = position;
     },
