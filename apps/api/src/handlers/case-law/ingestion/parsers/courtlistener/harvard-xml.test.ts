@@ -700,7 +700,7 @@ describe("Harvard XML opinions composed into scopes", () => {
     );
   });
 
-  test("leaves a body unknown where row and markup state different classes", () => {
+  test("retains a declared dissent in a lead row and reports the conflict", () => {
     const row = opinionRow({
       id: "9",
       type: "020lead",
@@ -710,7 +710,7 @@ describe("Harvard XML opinions composed into scopes", () => {
     expect(
       outcome.status === "parsed" ? outcome.blocks[0] : null,
     ).toMatchObject({
-      role: "unknown",
+      role: "dissent",
     });
     expect(outcome.opinions[0]?.classConflicts).toBe(1);
   });
