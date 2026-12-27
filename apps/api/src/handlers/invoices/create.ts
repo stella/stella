@@ -80,7 +80,6 @@ const createInvoice = createSafeHandler(
             organizationId: session.activeOrganizationId,
             workspaceId,
             body: createInvoiceInput(body),
-            now: new Date(),
             recordAuditEvent,
           }),
       ).then((txResult) => txResult.mapError(invoiceCreationError)),

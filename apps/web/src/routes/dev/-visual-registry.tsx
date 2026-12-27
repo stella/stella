@@ -185,6 +185,13 @@ const visualLoaders = {
       return { default: DecisionButtonPlayground };
     },
   },
+  "entry-row": {
+    load: async () => {
+      const { EntryRowPlayground } =
+        await import("./-components/entry-row-playground");
+      return { default: EntryRowPlayground };
+    },
+  },
   "sortable-head": {
     load: async () => {
       const { SortableHeadPlayground } =

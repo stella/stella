@@ -11,7 +11,7 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
-import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
+import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 
 const MAX_GITHUB_SKILL_BYTES = 512 * 1024;
 
@@ -168,15 +168,15 @@ type ResolveGithubSkillContentOptions = {
 };
 
 /**
- * Resolve a github-sourced skill's `SKILL.md`, gated on the public-tools
- * launch flag and served through the pin-keyed cache. Dependencies are
+ * Resolve a github-sourced skill's `SKILL.md`, gated on the public
+ * Knowledge switch and served through the pin-keyed cache. Dependencies are
  * injectable for tests; production callers omit them to use the real
  * launch gate, fetcher, clock, and module cache.
  */
 export const resolveGithubSkillContent = async (
   slug: string,
   {
-    isEnabled = isPublicToolsRouteEnabled,
+    isEnabled = isPublicKnowledgeEnabled,
     fetchRawSkill = loadRawSkill,
     now = () => Temporal.Now.instant().epochMilliseconds,
     cache = getSkillCache(),

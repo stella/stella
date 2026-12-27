@@ -5,7 +5,10 @@ import {
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
 import type { CaseDecisionViewPayload } from "@/components/inspector/case-decision-view";
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
 import { CaseDecisionRailIcon } from "@/features/case-law/components/case-decision-rail-icon-lazy";
 
@@ -26,6 +29,7 @@ const CaseDecisionView = (
 
 registerInspectorView<CaseDecisionViewPayload>({
   type: CASE_DECISION_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.public,
   render: CaseDecisionView,
   railIcon: CaseDecisionRailIcon,
   // The rail icon is the case number in small type, like a statute's: the

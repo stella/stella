@@ -1584,6 +1584,9 @@ const GENERATOR_DECLARATIONS = [
       "scripts/api-test-impact.ts",
       // The import graph's module loads these with it.
       "scripts/api-test-shard-plan.ts",
+      "scripts/derived-output-changes.ts",
+      "scripts/generated-files.ts",
+      "scripts/mcp-app-build-inputs.ts",
       "scripts/plan-output-codec.ts",
       "scripts/offline-check-startup.ts",
       "scripts/valkey-acl-manifest.ts",
@@ -2062,6 +2065,7 @@ const GENERATOR_DECLARATIONS = [
         "scripts/generated-files.ts",
         "scripts/api-test-impact.ts",
         "scripts/api-test-shard-plan.ts",
+        "scripts/derived-output-changes.ts",
         "scripts/plan-output-codec.ts",
         "apps/api/src/tests/helpers/*.ts",
         "apps/api/src/tests/module-mock-batching.ts",

@@ -73,7 +73,10 @@ export type ProviderRequestScope = {
 
 const openIdentity = (
   abortSignal: AbortSignal | undefined,
-): ProviderRequestIdentity => ({ [requestOwner]: true, abortSignal });
+): ProviderRequestIdentity => ({
+  [requestOwner]: true,
+  abortSignal,
+});
 
 /**
  * A request that sent nothing: a caller's catch names a failure no request
@@ -200,6 +203,11 @@ export type ProviderAttempt = {
    */
   readonly adapterCalls: () => number;
   /**
+   * The model the provider says answered the run's latest model call, once
+   * its response named one.
+   */
+  readonly answeredModelId: () => string | undefined;
+  /**
    * Runs `listener` with this send's verdict: at once if the request has
    * decided, otherwise when the next send opens (`retried`) or the request
    * ends (`final`, or `abandoned` while it waited to resend). A send that
@@ -209,10 +217,13 @@ export type ProviderAttempt = {
 };
 
 /** A send prepared for one run: `dispatch` marks each call its run makes to
- *  the provider adapter, and the first opens the send. */
+ *  the provider adapter, and the first opens the send; `answeredBy` names the
+ *  model that call's response came from. */
 type ProviderSend = {
   readonly attempt: ProviderAttempt;
   readonly dispatch: () => void;
+  /** Takes the name as the response carried it, which no adapter checks. */
+  readonly answeredBy: (modelId: unknown) => void;
 };
 
 type OpenAttempt = {
@@ -224,10 +235,12 @@ const openAttempt = ({
   request,
   number,
   adapterCalls,
+  answeredModelId,
 }: {
   request: ProviderRequestIdentity;
   number: number;
   adapterCalls: () => number;
+  answeredModelId: () => string | undefined;
 }): OpenAttempt => {
   let verdict: ProviderAttemptVerdict | undefined;
   const listeners: ProviderAttemptListener[] = [];
@@ -237,6 +250,7 @@ const openAttempt = ({
       request,
       number,
       adapterCalls,
+      answeredModelId,
       onVerdict: (listener) => {
         if (verdict === undefined) {
           listeners.push(listener);
@@ -302,11 +316,13 @@ const openRequest = ({
       identity,
       send: () => {
         let adapterCalls = 0;
+        let answeredModelId: string | undefined;
         const number = sends + 1;
         const prepared = openAttempt({
           request: identity,
           number,
           adapterCalls: () => adapterCalls,
+          answeredModelId: () => answeredModelId,
         });
         return {
           attempt: prepared.attempt,
@@ -323,6 +339,10 @@ const openRequest = ({
               current = { attempt: prepared, phase: "sending" };
             }
             adapterCalls += 1;
+            answeredModelId = undefined;
+          },
+          answeredBy: (modelId) => {
+            answeredModelId = typeof modelId === "string" ? modelId : undefined;
           },
         };
       },

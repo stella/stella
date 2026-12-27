@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -15,7 +14,6 @@ import java.io.File
 import java.net.URI
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.log10
 
 // Each default is named by its property.
 @Suppress("MagicNumber")
@@ -40,6 +38,8 @@ data class CapturedPiece(
   val modelId: String? = null,
   val durationMs: Long,
   val last: Boolean,
+  /** Something may have been said here, and no audio of it was kept. */
+  val lost: Boolean = false,
   val cancelled: Boolean = false,
 )
 
@@ -77,10 +77,6 @@ object KeyboardDictationSession {
   private const val KEY_SEEN_AT = "keyboardSeenAt"
   private const val TICK_INTERVAL_MS = 100L
 
-  // Require consecutive non-silent ticks (>= 300ms) so single key-click or
-  // tap transients cannot trigger a hallucinated cloud decode.
-  private const val REQUIRED_SPEECH_TICKS = 3
-
   val SUPPORTED_LANGUAGES = listOf("auto", "cs", "sk", "en", "de", "pl")
   val SUPPORTED_LAYOUTS = setOf("qwertz", "qwerty")
   val SUPPORTED_HAPTICS = setOf("off", "light", "medium", "strong")
@@ -99,65 +95,19 @@ object KeyboardDictationSession {
   private var active = false
   private var phase = "ready"
   private var currentJobId: String? = null
-  private var currentLanguage = "auto"
-  private var currentModelId: String? = null
   private var currentRules = ChunkRules()
-  private var pieceIndex = 0
-  private var jobStartedAtMs = 0L
-  private var pieceStartedAtMs = 0L
-  private var silenceStartedAtMs: Long? = null
-  private var consecutiveSpeechTicks = 0
-  private var heardSpeechInPiece = false
   private var warmUntilMs: Long = 0L
 
-  private var recorder: MediaRecorder? = null
-  private var currentFile: File? = null
+  private var capture: KeyboardCapture? = null
 
-  // The decibel formula and the full scale of a 16-bit sample.
-  @Suppress("MagicNumber")
   private val tickRunnable =
     object : Runnable {
       override fun run() {
         synchronized(this@KeyboardDictationSession) {
-          if (phase != "recording") return
-          val now = System.currentTimeMillis()
-          val pieceElapsed = now - pieceStartedAtMs
-          val totalElapsed = now - jobStartedAtMs
-          val amplitude =
-            try {
-              recorder?.maxAmplitude ?: 0
-            } catch (_: Exception) {
-              0
-            }
-          val db = if (amplitude > 0) 20.0 * log10(amplitude / 32767.0) else -120.0
-          if (db <= currentRules.silenceDb) {
-            consecutiveSpeechTicks = 0
-            if (silenceStartedAtMs == null) {
-              silenceStartedAtMs = now
-            }
-          } else {
-            silenceStartedAtMs = null
-            consecutiveSpeechTicks += 1
-            if (consecutiveSpeechTicks >= REQUIRED_SPEECH_TICKS) {
-              heardSpeechInPiece = true
-            }
-          }
-          val pausedLongEnough =
-            silenceStartedAtMs != null && (now - (silenceStartedAtMs ?: now)) >= currentRules.pauseMs
-
-          when {
-            totalElapsed >= currentRules.totalMaxMs -> {
-              finishCaptureLocked(cancelled = false)
-              return
-            }
-
-            pieceElapsed >= currentRules.maximumMs ||
-              (pieceElapsed >= currentRules.minimumMs && pausedLongEnough) -> {
-              rotatePieceLocked()
-            }
-          }
+          val pieces = capture?.tick(System.currentTimeMillis()) ?: return
+          handOverLocked(pieces)
+          if (capture != null) scheduleTickLocked()
         }
-        mainHandler.postDelayed(this, TICK_INTERVAL_MS)
       }
     }
 
@@ -349,7 +299,7 @@ object KeyboardDictationSession {
   @Synchronized
   fun end() {
     if (phase == "recording") {
-      finishCaptureLocked(cancelled = true)
+      cancelCaptureLocked()
     }
     active = false
     phase = "ready"
@@ -380,33 +330,37 @@ object KeyboardDictationSession {
     val ctx = appContext ?: return false
     if (!hasRecordPermission(ctx)) return false
     if (phase == "recording") {
-      finishCaptureLocked(cancelled = true)
+      cancelCaptureLocked()
     }
-    val validLanguage = if (SUPPORTED_LANGUAGES.contains(language)) language else "auto"
-    currentJobId = jobId
-    currentLanguage = validLanguage
-    currentModelId = modelId?.trim()?.takeIf { it.isNotEmpty() } ?: getSelectedCloudModelId(ctx)
-    pieceIndex = 0
-    jobStartedAtMs = System.currentTimeMillis()
+    val request =
+      KeyboardCapture.Request(
+        jobId = jobId,
+        language = if (SUPPORTED_LANGUAGES.contains(language)) language else "auto",
+        modelId = modelId?.trim()?.takeIf { it.isNotEmpty() } ?: getSelectedCloudModelId(ctx),
+        rules = currentRules,
+      )
+    val now = System.currentTimeMillis()
+    val started = KeyboardCapture(request, startedAtMs = now) { index -> openRecorder(ctx, "$jobId-$index.m4a") }
     active = true
-    if (!beginRecorderLocked(ctx)) {
+    if (!started.open(now)) {
       currentJobId = null
-      currentModelId = null
       phase = "ready"
       emitStatus()
       return false
     }
+    capture = started
+    currentJobId = jobId
     phase = "recording"
-    mainHandler.removeCallbacks(tickRunnable)
-    mainHandler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+    scheduleTickLocked()
     emitStatus()
     return true
   }
 
   @Synchronized
   fun stopCapture(jobId: String): Boolean {
-    if (phase != "recording" || currentJobId != jobId) return false
-    finishCaptureLocked(cancelled = false)
+    val current = capture?.takeIf { currentJobId == jobId } ?: return false
+    val last = current.finish(System.currentTimeMillis())
+    handOverLocked(listOf(last))
     return true
   }
 
@@ -420,7 +374,7 @@ object KeyboardDictationSession {
   fun cancelCapture(jobId: String): Boolean {
     if (currentJobId != jobId) return false
     if (phase == "recording") {
-      finishCaptureLocked(cancelled = true)
+      cancelCaptureLocked()
     } else {
       phase = "ready"
       currentJobId = null
@@ -469,6 +423,7 @@ object KeyboardDictationSession {
           }
           put("durationMs", piece.durationMs)
           put("last", piece.last)
+          if (piece.lost) put("lost", true)
           if (piece.cancelled) put("cancelled", true)
         }
       }
@@ -508,13 +463,13 @@ object KeyboardDictationSession {
     }
   }
 
-  // The sampling rate and bit rate sit in the setters that name them.
-  @Suppress("MagicNumber")
-  private fun beginRecorderLocked(context: Context): Boolean {
+  /** The recorder writing to a new file, or null when the microphone does not open. */
+  private fun openRecorder(
+    context: Context,
+    name: String,
+  ): PieceRecorder? {
     val dir = File(context.cacheDir, "keyboard-dictation")
     if (!dir.exists()) dir.mkdirs()
-    val jobId = currentJobId ?: return false
-    val outFile = File(dir, "$jobId-$pieceIndex.m4a")
     val micPref = prefs(context).getString(KEY_MICROPHONE, "built-in")
     val audioSource =
       if (micPref == "system") {
@@ -522,139 +477,44 @@ object KeyboardDictationSession {
       } else {
         MediaRecorder.AudioSource.MIC
       }
+    return MediaPieceRecorder.open(context, audioSource, File(dir, name))
+  }
 
-    val mediaRecorder =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        MediaRecorder(context)
-      } else {
-        @Suppress("DEPRECATION")
-        MediaRecorder()
-      }
-    return try {
-      mediaRecorder.setAudioSource(audioSource)
-      mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-      mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-      mediaRecorder.setAudioSamplingRate(16_000)
-      mediaRecorder.setAudioEncodingBitRate(32_000)
-      mediaRecorder.setAudioChannels(1)
-      mediaRecorder.setOutputFile(outFile.absolutePath)
-      mediaRecorder.prepare()
-      mediaRecorder.start()
-      recorder = mediaRecorder
-      currentFile = outFile
-      pieceStartedAtMs = System.currentTimeMillis()
-      silenceStartedAtMs = null
-      consecutiveSpeechTicks = 0
-      heardSpeechInPiece = false
-      true
-    } catch (_: Exception) {
-      try {
-        mediaRecorder.release()
-      } catch (_: Exception) {
-      }
-      outFile.delete()
-      false
+  /** One tick is ever waiting, also when a tick under way meets a new capture. */
+  private fun scheduleTickLocked() {
+    mainHandler.removeCallbacks(tickRunnable)
+    mainHandler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+  }
+
+  private fun handOverLocked(pieces: List<CapturedPiece>) {
+    if (pieces.isEmpty()) return
+    pendingCaptures.addAll(pieces)
+    emitCapture()
+    if (pieces.last().last) {
+      mainHandler.removeCallbacks(tickRunnable)
+      capture = null
+      phase = "transcribing"
+      emitStatus()
     }
   }
 
-  private fun stopRecorderLocked(): Pair<File?, Long> {
-    val elapsed = (System.currentTimeMillis() - pieceStartedAtMs).coerceAtLeast(0L)
-    val file = currentFile
-    val activeRecorder = recorder
-    recorder = null
-    currentFile = null
-    if (activeRecorder != null) {
-      try {
-        activeRecorder.stop()
-      } catch (_: Exception) {
-        file?.delete()
-      } finally {
-        try {
-          activeRecorder.release()
-        } catch (_: Exception) {
-        }
-      }
-    }
-    val validFile = if (file != null && file.exists() && file.length() > 0L) file else null
-    return Pair(validFile, elapsed)
-  }
-
-  private fun rotatePieceLocked() {
-    val ctx = appContext ?: return
-    val jobId = currentJobId ?: return
-    val heardSpeech = heardSpeechInPiece
-    val (file, durationMs) = stopRecorderLocked()
-    if (file != null && heardSpeech) {
-      pendingCaptures.add(
-        CapturedPiece(
-          jobId = jobId,
-          index = pieceIndex,
-          uri = file.toURI().toString(),
-          language = currentLanguage,
-          modelId = currentModelId,
-          durationMs = durationMs,
-          last = false,
-        ),
-      )
-      pieceIndex += 1
-      emitCapture()
-    } else {
-      file?.delete()
-    }
-    if (!beginRecorderLocked(ctx)) {
-      finishCaptureLocked(cancelled = false)
-    }
-  }
-
-  private fun finishCaptureLocked(cancelled: Boolean) {
+  private fun cancelCaptureLocked() {
     mainHandler.removeCallbacks(tickRunnable)
     val jobId = currentJobId
-    val heardSpeech = heardSpeechInPiece
-    val (file, durationMs) = stopRecorderLocked()
-    if (cancelled || jobId == null) {
-      file?.delete()
-      if (jobId != null && pieceIndex > 0) {
-        // Drop queued audio and release any partial job already claimed by JS.
-        pendingCaptures.removeAll { piece ->
-          if (piece.jobId != jobId) return@removeAll false
-          piece.uri?.let { File(URI(it)).delete() }
-          true
-        }
-        pendingCaptures.add(
-          CapturedPiece(
-            jobId = jobId,
-            index = pieceIndex,
-            uri = null,
-            language = currentLanguage,
-            durationMs = 0L,
-            last = true,
-            cancelled = true,
-          ),
-        )
-        emitCapture()
+    val marker = capture?.cancel()
+    capture = null
+    if (marker != null) {
+      // Drop queued audio and release any partial job already claimed by JS.
+      pendingCaptures.removeAll { piece ->
+        if (piece.jobId != jobId) return@removeAll false
+        piece.uri?.let { File(URI(it)).delete() }
+        true
       }
-      phase = "ready"
-      currentJobId = null
-      currentModelId = null
-      emitStatus()
-      return
+      pendingCaptures.add(marker)
+      emitCapture()
     }
-    if (!heardSpeech) {
-      file?.delete()
-    }
-    pendingCaptures.add(
-      CapturedPiece(
-        jobId = jobId,
-        index = pieceIndex,
-        uri = if (heardSpeech) file?.toURI()?.toString() else null,
-        language = currentLanguage,
-        modelId = currentModelId,
-        durationMs = durationMs,
-        last = true,
-      ),
-    )
-    phase = "transcribing"
-    emitCapture()
+    phase = "ready"
+    currentJobId = null
     emitStatus()
   }
 

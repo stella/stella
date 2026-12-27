@@ -85,7 +85,10 @@ test("public tools render the same document content for both session states", as
     organizationName: organization.name,
   };
 
-  for (const path of ["/tools", "/tools/contract-review-anthropic"]) {
+  for (const path of [
+    "/knowledge/tools/catalogue",
+    "/knowledge/tools/contract-review-anthropic",
+  ]) {
     const signedIn = await context.request.get(path, {
       timeout: PUBLIC_SSR_TIMEOUT_MS,
     });
@@ -135,7 +138,7 @@ test("public tools catalogue returns SSR content for anonymous visitors", async 
 }) => {
   await context.clearCookies();
 
-  const response = await page.goto("/tools", {
+  const response = await page.goto("/knowledge/tools/catalogue", {
     timeout: PUBLIC_SSR_TIMEOUT_MS,
     waitUntil: "commit",
   });
@@ -143,12 +146,15 @@ test("public tools catalogue returns SSR content for anonymous visitors", async 
   assertSsrDocument({
     contentType: response?.headers()["content-type"] ?? null,
     html: (await response?.text()) ?? "",
-    requiredContent: ["<main", 'href="/tools/contract-review-anthropic"'],
+    requiredContent: [
+      "<main",
+      'href="/knowledge/tools/contract-review-anthropic"',
+    ],
     status: response?.status() ?? 0,
   });
 });
 
-test("anonymous visitors can search and browse by legal task", async ({
+test("anonymous visitors can search and browse by jurisdiction", async ({
   context,
   page,
 }) => {
@@ -163,7 +169,7 @@ test("anonymous visitors can search and browse by legal task", async ({
       hydrationErrors.push(text);
     }
   });
-  await page.goto("/tools", {
+  await page.goto("/knowledge/tools/catalogue", {
     timeout: PUBLIC_SSR_TIMEOUT_MS,
     waitUntil: "domcontentloaded",
   });
@@ -172,13 +178,13 @@ test("anonymous visitors can search and browse by legal task", async ({
   // The public shell's top bar owns the divider under its breadcrumb too.
   expect(await findChromeDividerProblems(page)).toEqual([]);
 
-  const workflowDiscovery = page.locator(
-    'section[aria-labelledby="featured-tools-heading"]',
-  );
-  await expect(workflowDiscovery).toBeVisible();
+  const companiesHouse = page.getByRole("link", { name: /Companies House/u });
+  const contractReview = page.getByRole("link", { name: /Contract Review/u });
+  await expect(companiesHouse).toBeVisible();
+  await expect(contractReview).toBeVisible();
 
   const search = page.getByRole("searchbox", {
-    name: "What do you need to do?",
+    name: "Search skills and tools",
   });
   // The route is SSR'd, so its controls can be visible just before React has
   // attached event handlers. Retry the first interaction until hydration has
@@ -186,7 +192,7 @@ test("anonymous visitors can search and browse by legal task", async ({
   await expect(async () => {
     await search.fill("");
     await search.fill("Companies House");
-    await expect(page.getByText("1 result", { exact: true })).toBeVisible({
+    await expect(contractReview).toHaveCount(0, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
     });
   }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
@@ -231,20 +237,22 @@ test("anonymous visitors can search and browse by legal task", async ({
     expect(shellValue, name).toBe(expectedValue);
   }
 
-  await expect(
-    page.getByRole("link", { name: /Companies House/u }),
-  ).toBeVisible();
-  await expect(workflowDiscovery).toHaveCount(0);
+  await expect(companiesHouse).toBeVisible();
 
   await page.getByRole("button", { name: "Clear search" }).click();
-  await page.getByRole("button", { name: "Review agreements" }).click();
-  await expect(
-    page.getByRole("link", { name: /Contract Review/u }),
-  ).toBeVisible();
-  await expect(page.getByText("1 result", { exact: true })).toBeVisible();
+  await expect(contractReview).toBeVisible();
+  await page.getByRole("button", { name: "Jurisdiction", exact: true }).click();
+  await page.getByRole("button", { name: "CZ", exact: true }).click();
+  // A tool of another country leaves; one for any country stays.
+  await expect(companiesHouse).toHaveCount(0);
+  await expect(contractReview).toBeVisible();
   await policy.assertClean();
-  await page.getByRole("link", { name: /Contract Review/u }).click();
-  await expect(page).toHaveURL(/\/tools\/contract-review-anthropic$/u);
+  // The chosen filter stays; its popup must not cover the list.
+  await page.keyboard.press("Escape");
+  await contractReview.click();
+  await expect(page).toHaveURL(
+    /\/knowledge\/tools\/contract-review-anthropic$/u,
+  );
   await expect(
     page.getByRole("heading", {
       level: 1,

@@ -228,6 +228,8 @@ const pieceSchema = v.object({
   modelId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   durationMs: v.number(),
   last: v.boolean(),
+  /** Something may have been said here, and the recorder kept no audio of it. */
+  lost: v.optional(v.literal(true)),
   cancelled: v.optional(v.literal(true)),
 });
 
@@ -346,6 +348,8 @@ export const handoffSession = (
 /** What a keyboard dictation came to, for the keyboard to insert or say. */
 export type KeyboardOutcome =
   | { readonly type: "text"; readonly text: string }
+  /** Text with a piece missing, which the keyboard inserts and says. */
+  | { readonly type: "partial"; readonly text: string }
   | { readonly type: "silent" }
   | { readonly type: "failed" };
 
@@ -389,9 +393,10 @@ type Job<Setup> = {
  * Keyboard dictations under way. Each piece is transcribed as it arrives,
  * while the next is recorded; the dictation ends once its last piece and
  * every one before it have come, in whatever order, and its pieces' texts
- * are joined in spoken order and delivered. A piece that failed
- * leaves a gap, and the rest is still delivered; with nothing heard, the
- * outcome says whether nothing was said or nothing could be transcribed.
+ * are joined in spoken order and delivered. A piece that failed or was
+ * lost leaves a gap: the rest is still delivered, as partial. With nothing
+ * heard, the outcome says whether nothing was said or nothing could be
+ * transcribed.
  */
 export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
   const jobs = new Map<string, Job<Setup>>();
@@ -413,7 +418,9 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
         };
         jobs.set(piece.jobId, job);
         const { uri } = piece;
-        if (uri !== undefined) {
+        if (piece.lost) {
+          job.pieces.set(piece.index, Promise.resolve(null));
+        } else if (uri !== undefined) {
           job.pieces.set(piece.index, transcribed(options, job, uri, piece));
         }
         job.seen.add(piece.index);
@@ -457,10 +464,9 @@ const conclude = async <Setup>(
   );
   const heard = texts.filter((text) => text !== null);
   const joined = joinChunks(heard);
+  const missing = heard.length < texts.length;
   if (joined === "") {
-    options.deliver(jobId, {
-      type: heard.length < texts.length ? "failed" : "silent",
-    });
+    options.deliver(jobId, { type: missing ? "failed" : "silent" });
     return;
   }
   const finished = await Result.tryPromise(
@@ -469,7 +475,7 @@ const conclude = async <Setup>(
   );
   const text =
     finished.isOk() && finished.value !== "" ? finished.value : joined;
-  options.deliver(jobId, { type: "text", text });
+  options.deliver(jobId, { type: missing ? "partial" : "text", text });
 };
 
 const timerNotices = {
