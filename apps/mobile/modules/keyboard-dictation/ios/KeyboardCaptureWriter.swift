@@ -95,7 +95,8 @@ final class KeyboardCaptureWriter {
         AVSampleRateKey: format.sampleRate,
         AVNumberOfChannelsKey: format.channelCount,
       ],
-      commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+      commonFormat: format.commonFormat, interleaved: format.isInterleaved
+    )
     return (file, url)
   }
 
@@ -168,7 +169,8 @@ final class KeyboardCaptureWriter {
     index += 1
     return KeyboardCapturePiece(
       jobId: jobId, index: index, uri: nil, language: language, modelId: modelId, durationMs: 0,
-      last: true, lost: true)
+      last: true, lost: true
+    )
   }
 
   /// Closes the current piece as the dictation's last.
@@ -197,7 +199,8 @@ final class KeyboardCaptureWriter {
     }
     return KeyboardCapturePiece(
       jobId: jobId, index: index, uri: recorded?.absoluteString, language: language,
-      modelId: modelId, durationMs: milliseconds(pieceFrames), last: last, lost: false)
+      modelId: modelId, durationMs: milliseconds(pieceFrames), last: last, lost: false
+    )
   }
 
   /// The buffer's loudness in dBFS, as the recorder meters it.
@@ -208,7 +211,7 @@ final class KeyboardCaptureWriter {
     let samples = channels[0]
     let count = Int(buffer.frameLength)
     var sum: Float = 0
-    for index in 0..<count {
+    for index in 0 ..< count {
       sum += samples[index] * samples[index]
     }
     let rms = (sum / Float(count)).squareRoot()

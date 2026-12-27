@@ -1,12 +1,13 @@
 // Runs on macOS, with real files:
-// swiftc modules/keyboard-dictation/ios/KeyboardCaptureWriter.swift tests/KeyboardCaptureWriterTests.swift -o /tmp/writer-tests && /tmp/writer-tests
+// swiftc modules/keyboard-dictation/ios/KeyboardCaptureWriter.swift
+// tests/KeyboardCaptureWriterTests.swift -o /tmp/writer-tests && /tmp/writer-tests
 import AVFAudio
 import Foundation
 
 @main
 struct KeyboardCaptureWriterTests {
-  static let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
-  static let frames: AVAudioFrameCount = 4_800
+  static let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+  static let frames: AVAudioFrameCount = 4800
 
   static func main() {
     everyPieceHoldsItsAudio()
@@ -21,7 +22,7 @@ struct KeyboardCaptureWriterTests {
   static func buffer(amplitude: Float) -> AVAudioPCMBuffer {
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
     buffer.frameLength = frames
-    for index in 0..<Int(frames) {
+    for index in 0 ..< Int(frames) {
       let tone = sin(Float(index) * 0.05) + Float((index * 7919) % 101) / 101 - 0.5
       buffer.floatChannelData![0][index] = amplitude * tone
     }
@@ -39,7 +40,9 @@ struct KeyboardCaptureWriterTests {
     let writer = try! KeyboardCaptureWriter(
       jobId: "job", language: "cs", modelId: nil, folder: folder, format: format,
       rules: KeyboardChunkRules(
-        minimumMs: 1_000, maximumMs: 2_000, silenceDb: -45, pauseMs: 300, totalMaxMs: 5_000))
+        minimumMs: 1000, maximumMs: 2000, silenceDb: -45, pauseMs: 300, totalMaxMs: 5000
+      )
+    )
     body(writer, folder)
   }
 
@@ -52,7 +55,7 @@ struct KeyboardCaptureWriterTests {
     -> [KeyboardCapturePiece]
   {
     var pieces: [KeyboardCapturePiece] = []
-    for _ in 0..<count where pieces.last?.last != true {
+    for _ in 0 ..< count where pieces.last?.last != true {
       pieces += writer.append(buffer(amplitude: amplitude))
     }
     return pieces
@@ -64,7 +67,7 @@ struct KeyboardCaptureWriterTests {
 
   /// JavaScript ends a dictation once every index up to the last has come.
   static func checkOrder(_ pieces: [KeyboardCapturePiece]) {
-    precondition(pieces.map(\.index) == Array(0..<pieces.count))
+    precondition(pieces.map(\.index) == Array(0 ..< pieces.count))
     precondition(pieces.map(\.last) == pieces.indices.map { $0 == pieces.count - 1 })
   }
 
@@ -72,7 +75,7 @@ struct KeyboardCaptureWriterTests {
     withWriter { writer, _ in
       let pieces = record(writer, count: 80)
       checkOrder(pieces)
-      precondition(pieces.map(readableFrames) == [96_000, 96_000, 48_000])
+      precondition(pieces.map(readableFrames) == [96000, 96000, 48000])
       precondition(pieces.allSatisfy { !$0.lost && $0.dictionary["lost"] == nil })
     }
   }
@@ -81,7 +84,7 @@ struct KeyboardCaptureWriterTests {
     withWriter { writer, _ in
       let pieces = record(writer, count: 25) + [writer.finish()]
       checkOrder(pieces)
-      precondition(pieces.map(readableFrames) == [96_000, 24_000])
+      precondition(pieces.map(readableFrames) == [96000, 24000])
       precondition(pieces.allSatisfy { !$0.lost })
     }
   }
@@ -99,7 +102,7 @@ struct KeyboardCaptureWriterTests {
       let pieces = record(writer, count: 80)
       writer.discard()
       precondition(writer.finish().uri == nil)
-      precondition(pieces.map(readableFrames) == [96_000, 96_000, 48_000])
+      precondition(pieces.map(readableFrames) == [96000, 96000, 48000])
     }
     withWriter { writer, folder in
       _ = record(writer, count: 5)
@@ -115,7 +118,7 @@ struct KeyboardCaptureWriterTests {
       pieces += record(writer, count: 30)
       checkOrder(pieces)
       precondition(pieces.map(\.lost) == [false, true])
-      precondition(readableFrames(pieces[0]) == 96_000)
+      precondition(readableFrames(pieces[0]) == 96000)
       precondition(pieces[1].uri == nil && pieces[1].dictionary["lost"] as? Bool == true)
     }
   }
@@ -128,14 +131,14 @@ struct KeyboardCaptureWriterTests {
     let before = limit
     withWriter { writer, _ in
       var pieces = record(writer, count: 25)
-      limit.rlim_cur = 4_096
+      limit.rlim_cur = 4096
       precondition(setrlimit(RLIMIT_FSIZE, &limit) == 0)
       pieces += record(writer, count: 20)
       limit = before
       precondition(setrlimit(RLIMIT_FSIZE, &limit) == 0)
       checkOrder(pieces)
       precondition(pieces.map(\.lost) == [false, false, true])
-      precondition(readableFrames(pieces[0]) == 96_000)
+      precondition(readableFrames(pieces[0]) == 96000)
       precondition(pieces[1].uri != nil && pieces[2].uri == nil)
     }
   }

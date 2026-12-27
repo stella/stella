@@ -37,7 +37,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private static let holdToTalk: TimeInterval = 0.35
-  private static let startWindowMs: Int64 = 3_000
+  private static let startWindowMs: Int64 = 3000
 
   private let strings = KeyboardStrings.current
   private let haptics = KeyboardHaptics()
@@ -86,7 +86,9 @@ final class KeyboardViewController: UIInputViewController {
     labels: KeyboardKeys.Labels(
       shift: strings.shift, capsLock: strings.capsLock, symbols: strings.symbols,
       moreSymbols: strings.moreSymbols, letters: strings.letters, space: strings.space,
-      delete: strings.delete, newLine: strings.newLine, nextKeyboard: strings.nextKeyboard))
+      delete: strings.delete, newLine: strings.newLine, nextKeyboard: strings.nextKeyboard
+    )
+  )
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -163,7 +165,8 @@ final class KeyboardViewController: UIInputViewController {
     selectedModelId = store?.selectedCloudModelId
     keys.use(
       store?.read(String.self, KeyboardDictationBridge.layoutKey)
-        .flatMap(KeyboardLayoutChoice.init(rawValue:)) ?? .fallback)
+        .flatMap(KeyboardLayoutChoice.init(rawValue:)) ?? .fallback
+    )
   }
 
   private func render() {
@@ -183,7 +186,7 @@ final class KeyboardViewController: UIInputViewController {
     // A reappearing keyboard can control the recording. Only the initiating
     // document can receive automatic insertion. Other fields offer Paste.
     if pendingJob == nil, let snapshot, snapshot.phase == .recording || snapshot.phase == .starting,
-      let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
+       let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
     {
       pendingJob = jobId
       pendingSince = now
@@ -217,13 +220,17 @@ final class KeyboardViewController: UIInputViewController {
     }
     apply(
       offered: pendingJob == nil && !store.offeredResults(at: now).isEmpty,
-      audioLevel: mode == .recording ? snapshot?.audioLevel : nil)
+      audioLevel: mode == .recording ? snapshot?.audioLevel : nil
+    )
   }
 
   private func showNotice(_ next: Notice) {
     notice = next
     noticeTimer?.invalidate()
-    noticeTimer = Timer.scheduledTimer(withTimeInterval: next == .offerApp ? 12 : 4, repeats: false) { [weak self] _ in
+    noticeTimer = Timer.scheduledTimer(
+      withTimeInterval: next == .offerApp ? 12 : 4,
+      repeats: false
+    ) { [weak self] _ in
       self?.notice = nil
       self?.render()
     }
@@ -236,8 +243,8 @@ final class KeyboardViewController: UIInputViewController {
         showNotice(.failed)
       }
       guard insertionTarget?.jobId == result.jobId,
-        insertionTarget?.document == textDocumentProxy.documentIdentifier,
-        let text = result.text, !text.isEmpty
+            insertionTarget?.document == textDocumentProxy.documentIdentifier,
+            let text = result.text, !text.isEmpty
       else { return }
       insert(text)
     case .cancelled: break
@@ -252,7 +259,8 @@ final class KeyboardViewController: UIInputViewController {
   private func markTaken(_ jobId: String, store: KeyboardDictationStore) {
     store.write(
       Array((store.inserted + [jobId]).suffix(KeyboardDictationBridge.keptInserted)),
-      KeyboardDictationBridge.insertedKey)
+      KeyboardDictationBridge.insertedKey
+    )
   }
 
   private func canUndoLastDictation() -> Bool {
@@ -263,7 +271,8 @@ final class KeyboardViewController: UIInputViewController {
     return undo.plan(
       before: proxy.documentContextBeforeInput ?? "",
       after: proxy.documentContextAfterInput ?? "",
-      selected: proxy.selectedText) != nil
+      selected: proxy.selectedText
+    ) != nil
   }
 
   private func apply(offered: Bool, audioLevel: Float?) {
@@ -271,15 +280,16 @@ final class KeyboardViewController: UIInputViewController {
       waveform.update(level: audioLevel)
     }
 
-    let nextAction: ActionKind
-    if mode == .starting || mode == .recording || mode == .transcribing || mode == .stalled {
-      nextAction = .cancel
+    let nextAction: ActionKind = if mode == .starting || mode == .recording || mode ==
+      .transcribing || mode == .stalled
+    {
+      .cancel
     } else if canUndoLastDictation() {
-      nextAction = .undo
+      .undo
     } else if offered {
-      nextAction = .paste
+      .paste
     } else {
-      nextAction = .none
+      .none
     }
 
     let busy = mode == .starting || mode == .transcribing
@@ -289,7 +299,7 @@ final class KeyboardViewController: UIInputViewController {
 
     let unchanged =
       lastRenderedMode == mode && lastRenderedAction == nextAction
-      && lastRenderedNotice == notice
+        && lastRenderedNotice == notice
     guard !unchanged else {
       return
     }
@@ -351,7 +361,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func activeNoticeText() -> String? {
-    if mode == .noFullAccess && notice == nil {
+    if mode == .noFullAccess, notice == nil {
       return strings.fullAccess
     }
     if mode == .stalled {
@@ -381,7 +391,8 @@ final class KeyboardViewController: UIInputViewController {
       timerButton.accessibilityLabel = strings.timers
       return
     }
-    timerButton.configuration = Self.iconCapsuleConfig(symbol: target.paused ? "play.fill" : "pause.fill")
+    timerButton.configuration = Self
+      .iconCapsuleConfig(symbol: target.paused ? "play.fill" : "pause.fill")
     timerButton.accessibilityLabel = target.paused ? strings.resumeTimer : strings.pauseTimer
   }
 
@@ -420,12 +431,14 @@ final class KeyboardViewController: UIInputViewController {
         self.changingTimer = false
         defer { self.updateTimerButton(); self.render() }
         self.timerTarget = nil
-        guard self.hasFullAccess, TimerActionsStore.load()?.generation == configuration.generation else {
+        guard self.hasFullAccess,
+              TimerActionsStore.load()?.generation == configuration.generation
+        else {
           self.showNotice(.timerSetup)
           return
         }
         switch outcome {
-        case .changed(let id, let operation):
+        case let .changed(id, operation):
           self.timerTarget = (configuration.generation, id, operation == .pause)
           switch operation {
           case .start: self.showNotice(.timerStarted)
@@ -527,7 +540,12 @@ final class KeyboardViewController: UIInputViewController {
     notice = nil
     let jobId = UUID().uuidString.lowercased()
     let now = KeyboardDictationBridge.now()
-    let handoff = KeyboardHandoff(jobId: jobId, language: language, modelId: selectedModelId, sentAt: now)
+    let handoff = KeyboardHandoff(
+      jobId: jobId,
+      language: language,
+      modelId: selectedModelId,
+      sentAt: now
+    )
     guard store?.submit(handoff, for: .microphone) == true else {
       showNotice(.openApp)
       render()
@@ -566,8 +584,8 @@ final class KeyboardViewController: UIInputViewController {
       performUndo()
     case .paste:
       if let store,
-        let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
-        let text = result.text
+         let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
+         let text = result.text
       {
         insert(text)
         if result.outcome == .partial {
@@ -590,7 +608,8 @@ final class KeyboardViewController: UIInputViewController {
       let plan = undo.plan(
         before: proxy.documentContextBeforeInput ?? "",
         after: proxy.documentContextAfterInput ?? "",
-        selected: proxy.selectedText)
+        selected: proxy.selectedText
+      )
     else {
       lastUndo = nil
       return
@@ -598,7 +617,7 @@ final class KeyboardViewController: UIInputViewController {
     if plan.toEnd != 0 {
       proxy.adjustTextPosition(byCharacterOffset: plan.toEnd)
     }
-    for _ in 0..<plan.deleteCount {
+    for _ in 0 ..< plan.deleteCount {
       proxy.deleteBackward()
     }
     if plan.back != 0 {
@@ -613,19 +632,21 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let command = KeyboardCommand(
-      id: UUID().uuidString.lowercased(), sessionId: sessionId, kind: kind, jobId: jobId, language: language,
-      modelId: selectedModelId, sentAt: KeyboardDictationBridge.now())
+      id: UUID().uuidString.lowercased(), sessionId: sessionId, kind: kind, jobId: jobId,
+      language: language,
+      modelId: selectedModelId, sentAt: KeyboardDictationBridge.now()
+    )
     store.write(
       Array((store.commands + [command]).suffix(KeyboardDictationBridge.keptCommands)),
-      KeyboardDictationBridge.commandsKey)
+      KeyboardDictationBridge.commandsKey
+    )
     KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
   }
 
   private func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
     let job = pendingJob
     let failed = { [weak self] in
-      guard let self else { return }
-      guard self.pendingJob == job else { return }
+      guard let self, self.pendingJob == job else { return }
       if let job, self.store?.pending(KeyboardHandoff.self, for: .microphone)?.jobId == job {
         self.store?.consume(.microphone)
       }
@@ -634,7 +655,8 @@ final class KeyboardViewController: UIInputViewController {
       self.render()
     }
     guard let configuration,
-      var components = URLComponents(string: "\(configuration.scheme)://\(configuration[keyPath: route])")
+          var components =
+          URLComponents(string: "\(configuration.scheme)://\(configuration[keyPath: route])")
     else {
       failed()
       return
@@ -728,7 +750,8 @@ final class KeyboardViewController: UIInputViewController {
         DispatchQueue.main.async { keyboard.render() }
       },
       KeyboardDictationBridge.snapshotNotification(group: group) as CFString,
-      nil, .deliverImmediately)
+      nil, .deliverImmediately
+    )
   }
 
   private func stopObserving() {
@@ -737,27 +760,30 @@ final class KeyboardViewController: UIInputViewController {
     }
     observing = false
     CFNotificationCenterRemoveEveryObserver(
-      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque()
+    )
   }
 
   deinit {
     CFNotificationCenterRemoveEveryObserver(
-      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque()
+    )
   }
 
   // MARK: - Layout
 
   private static func readConfiguration() -> Configuration? {
     guard let info = Bundle.main.infoDictionary,
-      let group = info["StellaAppGroup"] as? String,
-      let scheme = info["StellaAppScheme"] as? String,
-      let dictateRoute = info["StellaKeyboardDictateRoute"] as? String,
-      let setupRoute = info["StellaKeyboardSetupRoute"] as? String
+          let group = info["StellaAppGroup"] as? String,
+          let scheme = info["StellaAppScheme"] as? String,
+          let dictateRoute = info["StellaKeyboardDictateRoute"] as? String,
+          let setupRoute = info["StellaKeyboardSetupRoute"] as? String
     else {
       return nil
     }
     return Configuration(
-      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute)
+      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute
+    )
   }
 
   private static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
@@ -768,7 +794,8 @@ final class KeyboardViewController: UIInputViewController {
     config.contentInsets = .zero
     config.image = UIImage(
       systemName: symbol,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+    )
     return config
   }
 
@@ -789,7 +816,8 @@ final class KeyboardViewController: UIInputViewController {
     pinsButton.showsMenuAsPrimaryAction = true
     pinsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] complete in
       guard let self, self.hasFullAccess, let lease = self.store?.pins() else {
-        complete([UIAction(title: KeyboardStrings.current.pinsExpired, attributes: .disabled) { _ in }])
+        complete([UIAction(title: KeyboardStrings.current.pinsExpired, attributes: .disabled) { _ in
+        }])
         return
       }
       let document = self.textDocumentProxy.documentIdentifier
@@ -798,9 +826,11 @@ final class KeyboardViewController: UIInputViewController {
       complete(lease.groups.enumerated().map { section, group in
         UIMenu(title: group.name, children: group.pins.enumerated().map { index, text in
           UIAction(title: String(text.prefix(72))) { [weak self] _ in
-            guard let self, self.hasFullAccess, self.textDocumentProxy.documentIdentifier == document,
-              let current = self.store?.pins(), current.id == id,
-              current.groups.indices.contains(section), current.groups[section].pins.indices.contains(index)
+            guard let self, self.hasFullAccess,
+                  self.textDocumentProxy.documentIdentifier == document,
+                  let current = self.store?.pins(), current.id == id,
+                  current.groups.indices.contains(section),
+                  current.groups[section].pins.indices.contains(index)
             else { return }
             self.textDocumentProxy.insertText(current.groups[section].pins[index])
             self.keys.followCursor()
@@ -862,7 +892,8 @@ final class KeyboardViewController: UIInputViewController {
 
     secondaryActionButton.translatesAutoresizingMaskIntoConstraints = false
     secondaryActionButton.addTarget(
-      self, action: #selector(secondaryActionTapped), for: .touchUpInside)
+      self, action: #selector(secondaryActionTapped), for: .touchUpInside
+    )
     secondaryActionButton.isHidden = true
     accessoryRow.addSubview(secondaryActionButton)
 
@@ -877,7 +908,8 @@ final class KeyboardViewController: UIInputViewController {
     keys.translatesAutoresizingMaskIntoConstraints = false
     keys.haptics = haptics
     keys.nextKeyboardButton.addTarget(
-      self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+      self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents
+    )
     keys.presentEmoji = { [weak self] panel in
       guard let self else { return }
       panel.translatesAutoresizingMaskIntoConstraints = false
@@ -912,7 +944,8 @@ final class KeyboardViewController: UIInputViewController {
     view.addSubview(keys)
 
     let height = view.heightAnchor.constraint(
-      equalToConstant: KeyboardMetrics.contentHeight(compact: false))
+      equalToConstant: KeyboardMetrics.contentHeight(compact: false)
+    )
     height.priority = .defaultHigh
     heightConstraint = height
 
@@ -920,11 +953,14 @@ final class KeyboardViewController: UIInputViewController {
       height,
 
       accessoryRow.leadingAnchor.constraint(
-        equalTo: view.leadingAnchor, constant: KeyboardMetrics.horizontalInset),
+        equalTo: view.leadingAnchor, constant: KeyboardMetrics.horizontalInset
+      ),
       accessoryRow.trailingAnchor.constraint(
-        equalTo: view.trailingAnchor, constant: -KeyboardMetrics.horizontalInset),
+        equalTo: view.trailingAnchor, constant: -KeyboardMetrics.horizontalInset
+      ),
       accessoryRow.topAnchor.constraint(
-        equalTo: view.topAnchor, constant: KeyboardMetrics.accessoryTop),
+        equalTo: view.topAnchor, constant: KeyboardMetrics.accessoryTop
+      ),
       accessoryRow.heightAnchor.constraint(equalToConstant: KeyboardMetrics.accessoryHeight),
 
       micButton.trailingAnchor.constraint(equalTo: accessoryRow.trailingAnchor),
@@ -933,7 +969,8 @@ final class KeyboardViewController: UIInputViewController {
       micButton.heightAnchor.constraint(equalToConstant: 34),
 
       secondaryActionButton.trailingAnchor.constraint(
-        equalTo: micButton.leadingAnchor, constant: -6),
+        equalTo: micButton.leadingAnchor, constant: -6
+      ),
       secondaryActionButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
       secondaryActionButton.widthAnchor.constraint(equalToConstant: 44),
       secondaryActionButton.heightAnchor.constraint(equalToConstant: 34),
@@ -941,7 +978,8 @@ final class KeyboardViewController: UIInputViewController {
       leftControls.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
       leftControls.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
       leftControls.trailingAnchor.constraint(
-        lessThanOrEqualTo: secondaryActionButton.leadingAnchor, constant: -8),
+        lessThanOrEqualTo: secondaryActionButton.leadingAnchor, constant: -8
+      ),
 
       pinsButton.widthAnchor.constraint(equalToConstant: 44),
       pinsButton.heightAnchor.constraint(equalToConstant: 34),
@@ -962,7 +1000,8 @@ final class KeyboardViewController: UIInputViewController {
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       keys.topAnchor.constraint(
-        equalTo: accessoryRow.bottomAnchor, constant: KeyboardMetrics.accessoryGap),
+        equalTo: accessoryRow.bottomAnchor, constant: KeyboardMetrics.accessoryGap
+      ),
       keys.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
     ])
   }

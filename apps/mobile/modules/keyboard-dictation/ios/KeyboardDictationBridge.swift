@@ -36,13 +36,13 @@ enum KeyboardDictationBridge {
 
   /// A link from the keyboard older than this only opens the app: it never
   /// starts a recording the person no longer expects.
-  static let handoffWindowMs: Int64 = 10_000
+  static let handoffWindowMs: Int64 = 10000
   /// The app writes its heartbeat every second; a fresher one than this
   /// means the microphone is warm.
-  static let warmHeartbeatMs: Int64 = 3_000
+  static let warmHeartbeatMs: Int64 = 3000
   /// No heartbeat for this long while a dictation is under way: the app
   /// was stopped, and the keyboard says so.
-  static let stalledAfterMs: Int64 = 6_000
+  static let stalledAfterMs: Int64 = 6000
   /// A result the keyboard has not inserted stays offered this long.
   static let resultLifetimeMs: Int64 = 10 * 60 * 1000
   /// The keyboard keeps its latest commands, so two sent in quick
@@ -67,7 +67,8 @@ enum KeyboardDictationBridge {
   static func post(_ name: String) {
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(),
-      CFNotificationName(name as CFString), nil, nil, true)
+      CFNotificationName(name as CFString), nil, nil, true
+    )
   }
 }
 
@@ -214,8 +215,8 @@ struct KeyboardDictationStore {
     self.defaults = defaults
   }
 
-  // Defaults propagate asynchronously across processes. A launch or a
-  // Darwin notification must never overtake the request that caused it.
+  /// Defaults propagate asynchronously across processes. A launch or a
+  /// Darwin notification must never overtake the request that caused it.
   enum Request: String {
     case microphone
   }
@@ -225,7 +226,7 @@ struct KeyboardDictationStore {
       .appendingPathComponent("keyboard-\(request.rawValue).json")
   }
 
-  func submit<Value: Encodable>(_ value: Value, for request: Request) -> Bool {
+  func submit(_ value: some Encodable, for request: Request) -> Bool {
     guard let url = file(request), let data = try? JSONEncoder().encode(value) else { return false }
     return (try? data.write(to: url, options: .atomic)) != nil
   }
@@ -248,7 +249,7 @@ struct KeyboardDictationStore {
     return try? JSONDecoder().decode(type, from: data)
   }
 
-  func write<Value: Encodable>(_ value: Value, _ key: String) {
+  func write(_ value: some Encodable, _ key: String) {
     guard let data = try? JSONEncoder().encode(value) else {
       return
     }
@@ -316,7 +317,7 @@ struct KeyboardPinLease: Codable {
   let groups: [Group]
 
   func valid(at date: Date, uptime now: TimeInterval) -> Bool {
-    let lifetime = 0..<Self.duration
+    let lifetime = 0 ..< Self.duration
     return lifetime.contains(date.timeIntervalSince(created)) && lifetime.contains(now - uptime)
   }
 }
@@ -339,11 +340,19 @@ extension KeyboardDictationStore {
   func offerPins(_ json: String?) -> Bool {
     guard clearPins() else { return false }
     guard let json else { return true }
-    guard json.utf8.count <= 65_536,
-      let groups = try? JSONDecoder().decode([KeyboardPinLease.Group].self, from: Data(json.utf8)),
-      (1...24).contains(groups.count), groups.allSatisfy({ !$0.pins.isEmpty })
+    guard json.utf8.count <= 65536,
+          let groups = try? JSONDecoder().decode(
+            [KeyboardPinLease.Group].self,
+            from: Data(json.utf8)
+          ),
+          (1 ... 24).contains(groups.count), groups.allSatisfy({ !$0.pins.isEmpty })
     else { return false }
-    let lease = KeyboardPinLease(id: UUID(), created: Date(), uptime: ProcessInfo.processInfo.systemUptime, groups: groups)
+    let lease = KeyboardPinLease(
+      id: UUID(),
+      created: Date(),
+      uptime: ProcessInfo.processInfo.systemUptime,
+      groups: groups
+    )
     guard let data = try? JSONEncoder().encode(lease) else { return false }
     var item = pinQuery
     item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
@@ -358,8 +367,8 @@ extension KeyboardDictationStore {
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     var item: CFTypeRef?
     guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-      let data = item as? Data,
-      let lease = try? JSONDecoder().decode(KeyboardPinLease.self, from: data)
+          let data = item as? Data,
+          let lease = try? JSONDecoder().decode(KeyboardPinLease.self, from: data)
     else { return nil }
     guard lease.valid(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else {
       var expired = pinQuery

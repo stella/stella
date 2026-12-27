@@ -1,5 +1,5 @@
-import CryptoKit
 import AVFoundation
+import CryptoKit
 import Foundation
 
 enum KeyboardSessionStart: String {
@@ -27,9 +27,9 @@ final class KeyboardDictationSession {
   var onStatus: (() -> Void)?
 
   /// A session started for one dictation stays this long before it starts.
-  private static let oneShotGraceMs: Int64 = 30_000
+  private static let oneShotGraceMs: Int64 = 30000
   /// A command older than this is not acted on.
-  private static let staleCommandMs: Int64 = 30_000
+  private static let staleCommandMs: Int64 = 30000
   /// An interrupted recording shorter than this held no words.
   private static let shortestKeptMs: Int64 = 300
   /// A running audio engine does not guarantee that its input tap fires.
@@ -161,14 +161,16 @@ final class KeyboardDictationSession {
         return
       }
       preferredMicrophone = microphone
-      if active && captureJobId == nil {
+      if active, captureJobId == nil {
         restart()
       }
     }
     return true
   }
 
-  func start(warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules) -> KeyboardSessionStart {
+  func start(warmSeconds: Int, handoffJobId: String?,
+             rules: KeyboardChunkRules) -> KeyboardSessionStart
+  {
     queue.sync {
       guard store != nil else {
         return .failed
@@ -226,21 +228,18 @@ final class KeyboardDictationSession {
   func claimHandoff(jobId: String, language: String) -> Bool {
     queue.sync {
       guard let store,
-        let handoff = store.pending(KeyboardHandoff.self, for: .microphone),
-        handoff.jobId == jobId, handoff.language == language
-      else {
-        return false
-      }
-      guard store.consume(.microphone) else { return false }
+            let handoff = store.pending(KeyboardHandoff.self, for: .microphone),
+            handoff.jobId == jobId, handoff.language == language,
+            store.consume(.microphone) else { return false }
       let age = KeyboardDictationBridge.now() - handoff.sentAt
-      guard age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs else { return false }
+      guard age >= 0, age <= KeyboardDictationBridge.handoffWindowMs else { return false }
       claimedHandoff = handoff
       return true
     }
   }
 
-  // A cancel can arrive while the app is still asking for permission,
-  // before the warm-session command handler starts.
+  /// A cancel can arrive while the app is still asking for permission,
+  /// before the warm-session command handler starts.
   private func withdrawn(_ jobId: String, commands: [KeyboardCommand]? = nil) -> Bool {
     (commands ?? store?.commands ?? []).contains { $0.jobId == jobId && $0.kind != .start }
   }
@@ -251,9 +250,9 @@ final class KeyboardDictationSession {
       // can start, and the model must match the keyboard's original selection.
       guard let claimedHandoff, claimedHandoff.jobId == jobId else { return false }
       guard claimedHandoff.language == language, claimedHandoff.modelId == modelId,
-        !withdrawn(jobId), beginCapture(jobId: jobId, language: language, modelId: modelId)
+            !withdrawn(jobId), beginCapture(jobId: jobId, language: language, modelId: modelId)
       else {
-        if warmMs == 0 && captureJobId == nil && transcribing.isEmpty { endSession() }
+        if warmMs == 0, captureJobId == nil, transcribing.isEmpty { endSession() }
         return false
       }
       self.claimedHandoff = nil
@@ -293,7 +292,8 @@ final class KeyboardDictationSession {
     let result = KeyboardResult(jobId: jobId, outcome: outcome, text: text, finishedAt: now)
     let kept = keptResults(store: store, now: now) + [result]
     store.write(
-      Array(kept.suffix(KeyboardDictationBridge.keptResults)), KeyboardDictationBridge.resultsKey)
+      Array(kept.suffix(KeyboardDictationBridge.keptResults)), KeyboardDictationBridge.resultsKey
+    )
     return true
   }
 
@@ -374,25 +374,26 @@ final class KeyboardDictationSession {
 
   private func beginCapture(jobId: String, language: String, modelId: String?) -> Bool {
     guard active, captureJobId == nil, let format, let rules,
-      !transcribing.contains(jobId),
-      UUID(uuidString: jobId) != nil,
-      KeyboardDictationBridge.languages.contains(language)
+          !transcribing.contains(jobId),
+          UUID(uuidString: jobId) != nil,
+          KeyboardDictationBridge.languages.contains(language)
     else {
       return false
     }
-    let resolvedModelId: String?
-    if let modelId, !modelId.isEmpty {
-      resolvedModelId = modelId
+    let resolvedModelId: String? = if let modelId, !modelId.isEmpty {
+      modelId
     } else {
-      resolvedModelId = store?.selectedCloudModelId
+      store?.selectedCloudModelId
     }
     let folder = FileManager.default.temporaryDirectory
       .appendingPathComponent("KeyboardDictation", isDirectory: true)
     guard
-      (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+      (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) !=
+      nil,
       let created = try? KeyboardCaptureWriter(
         jobId: jobId, language: language, modelId: resolvedModelId, folder: folder, format: format,
-        rules: rules)
+        rules: rules
+      )
     else {
       return false
     }
@@ -460,7 +461,7 @@ final class KeyboardDictationSession {
   }
 
   private func closeIfOneShot() {
-    if active && warmMs == 0 && captureJobId == nil && transcribing.isEmpty {
+    if active, warmMs == 0, captureJobId == nil, transcribing.isEmpty {
       endSession()
     } else {
       publish(notify: true)
@@ -527,7 +528,8 @@ final class KeyboardDictationSession {
     if let store {
       store.write(
         keptResults(store: store, now: KeyboardDictationBridge.now()),
-        KeyboardDictationBridge.resultsKey)
+        KeyboardDictationBridge.resultsKey
+      )
     }
     publish(notify: true)
   }
@@ -568,7 +570,8 @@ final class KeyboardDictationSession {
           continue
         }
         _ = beginCapture(
-          jobId: command.jobId, language: command.language, modelId: command.modelId)
+          jobId: command.jobId, language: command.language, modelId: command.modelId
+        )
       case .stop:
         _ = finishCapture(jobId: command.jobId)
       case .cancel:
@@ -592,8 +595,10 @@ final class KeyboardDictationSession {
         warmUntil: active ? warmUntil : 0,
         jobId: currentJob,
         recordingStartedAt: audio.startedAt,
-        audioLevel: audio.level),
-      KeyboardDictationBridge.snapshotKey)
+        audioLevel: audio.level
+      ),
+      KeyboardDictationBridge.snapshotKey
+    )
     if notify {
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
       DispatchQueue.main.async { [weak self] in self?.onStatus?() }
@@ -627,14 +632,16 @@ final class KeyboardDictationSession {
     if preferredMicrophone == "system" {
       try session.setCategory(
         .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
+        options: [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker]
+      )
       try? session.setPreferredInput(nil)
     } else {
       // Mixed with what else plays, from the phone's own microphone, so music
       // in headphones keeps playing and a headset never switches to call audio.
       try session.setCategory(
         .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+        options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker]
+      )
       if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
         try? session.setPreferredInput(builtIn)
       }
@@ -740,8 +747,10 @@ final class KeyboardDictationSession {
         self?.queue.async {
           self?.interrupted(
             type: raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)),
-            resume: options.map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) }
-              ?? false)
+            resume: options
+              .map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) }
+              ?? false
+          )
         }
       },
       // A new route (headphones in or out) stops the engine and may change
@@ -765,7 +774,7 @@ final class KeyboardDictationSession {
     case .began:
       if let jobId = captureJobId {
         if let began = writerLock.withLock({ firstAudioAt }),
-          KeyboardDictationBridge.now() - began >= Self.shortestKeptMs
+           KeyboardDictationBridge.now() - began >= Self.shortestKeptMs
         {
           _ = finishCapture(jobId: jobId)
         } else {
@@ -774,7 +783,7 @@ final class KeyboardDictationSession {
       }
     case .ended:
       if resume, (try? AVAudioSession.sharedInstance().setActive(true)) != nil,
-        (try? engine?.start()) != nil
+         (try? engine?.start()) != nil
       {
         publish(notify: true)
       } else {
@@ -819,7 +828,8 @@ final class KeyboardDictationSession {
         }
       },
       KeyboardDictationBridge.commandNotification(group: group) as CFString,
-      nil, .deliverImmediately)
+      nil, .deliverImmediately
+    )
     observedGroup = group
   }
 
@@ -831,7 +841,8 @@ final class KeyboardDictationSession {
       CFNotificationCenterGetDarwinNotifyCenter(),
       Unmanaged.passUnretained(self).toOpaque(),
       CFNotificationName(KeyboardDictationBridge.commandNotification(group: group) as CFString),
-      nil)
+      nil
+    )
     observedGroup = nil
   }
 
@@ -847,16 +858,16 @@ enum KeyboardDictationError: Error {
   case noInput
 }
 
-// App process only. The keyboard receives neither the key nor the encrypted packet.
+/// App process only. The keyboard receives neither the key nor the encrypted packet.
 enum PinSnapshot {
   static func open(code: String, ciphertext: String, context: String) -> String? {
     guard code.utf8.count == 64, code.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-      let bytes = Data(base64Encoded: ciphertext), (29...65_536).contains(bytes.count),
-      let box = try? AES.GCM.SealedBox(combined: bytes)
+          let bytes = Data(base64Encoded: ciphertext), (29 ... 65536).contains(bytes.count),
+          let box = try? AES.GCM.SealedBox(combined: bytes)
     else { return nil }
 
     var key = Data()
-    defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+    defer { key.resetBytes(in: key.startIndex ..< key.endIndex) }
     var remaining = code[...]
     while !remaining.isEmpty {
       guard let byte = UInt8(remaining.prefix(2), radix: 16) else { return nil }
@@ -864,9 +875,10 @@ enum PinSnapshot {
       remaining = remaining.dropFirst(2)
     }
     guard var plaintext = try? AES.GCM.open(
-      box, using: SymmetricKey(data: key), authenticating: Data(context.utf8))
+      box, using: SymmetricKey(data: key), authenticating: Data(context.utf8)
+    )
     else { return nil }
-    defer { plaintext.resetBytes(in: plaintext.startIndex..<plaintext.endIndex) }
+    defer { plaintext.resetBytes(in: plaintext.startIndex ..< plaintext.endIndex) }
     return String(data: plaintext, encoding: .utf8)
   }
 }
