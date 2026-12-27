@@ -9,11 +9,12 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import { leadingRows } from "@/api/lib/db/leading-rows";
+import { countOrganizationActiveSeats } from "@/api/lib/db/member-admission/member-limits";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import {
   approveOrganizationSsoPendingMember,
-  countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
   provisionSsoMemberOnSignIn,
   rejectOrganizationSsoPendingMember,
@@ -37,6 +38,21 @@ const unique = (prefix: string) =>
   `${prefix}-${Bun.randomUUIDv7().replaceAll("-", "").slice(-10)}`;
 
 let testDb: TestDatabase;
+
+const AUTO_CONNECT = { type: "auto_connect" } as const;
+
+const insertOwner = async (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+) => {
+  await testDb.insert(member).values({
+    id: unique("mem"),
+    organizationId,
+    userId,
+    role: "owner",
+    createdAt: new Date(clock.now()),
+  });
+};
 
 beforeAll(async () => {
   testDb = await initAgentAuthTestDb();
@@ -109,9 +125,7 @@ describe("sso-provisioning", () => {
     const first = await provisionSsoMemberOnSignIn(testDb, {
       organizationId: orgId,
       userId: emp1,
-      email: "emp1@bank.example.com",
-      name: "Employee One",
-      ssoProviderId: null,
+      route: AUTO_CONNECT,
       now: new Date(clock.now()),
     });
     expect(first.status).toBe("activated");
@@ -121,9 +135,7 @@ describe("sso-provisioning", () => {
     const second = await provisionSsoMemberOnSignIn(testDb, {
       organizationId: orgId,
       userId: emp2,
-      email: "emp2@bank.example.com",
-      name: "Employee Two",
-      ssoProviderId: null,
+      route: AUTO_CONNECT,
       now: new Date(clock.now()),
     });
     expect(second.status).toBe("pending");
@@ -167,6 +179,7 @@ describe("sso-provisioning", () => {
     const adminId = await insertUser(`${unique("adm2")}@law.example.com`);
     const applicant = await insertUser(`${unique("app")}@law.example.com`);
     const orgId = await insertOrg("Law Firm");
+    await insertOwner(orgId, adminId);
 
     await updateOrganizationSsoRequirement(testDb, {
       organizationId: orgId,
@@ -179,9 +192,7 @@ describe("sso-provisioning", () => {
     const outcome = await provisionSsoMemberOnSignIn(testDb, {
       organizationId: orgId,
       userId: applicant,
-      email: "applicant@law.example.com",
-      name: "Applicant",
-      ssoProviderId: null,
+      route: AUTO_CONNECT,
       now: new Date(clock.now()),
     });
     expect(outcome.status).toBe("pending");
@@ -198,7 +209,7 @@ describe("sso-provisioning", () => {
       recordAuditEvent: auditRecorderDouble(),
     });
     expect(rejected.isOk()).toBe(true);
-    expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
+    expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(1);
     expect(await pendingMembersOf(orgId)).toHaveLength(0);
   });
 
@@ -238,15 +249,20 @@ describe("sso-provisioning", () => {
             recordAuditEvent: auditRecorderDouble(),
           })
         ).unwrap();
-      const signIn = async (email: string, name: string, now: Date) =>
-        await provisionSsoMemberOnSignIn(testDb, {
+      const signIn = async (email: string, name: string, now: Date) => {
+        await testDb
+          .update(user)
+          .set({ email, name })
+          .where(eq(user.id, returning));
+        return await provisionSsoMemberOnSignIn(testDb, {
           organizationId: orgId,
           userId: returning,
-          email,
-          name,
-          ssoProviderId: null,
+          route: AUTO_CONNECT,
           now,
         });
+      };
+      const before = `${unique("before")}@law.example.com`;
+      const after = `${unique("after")}@law.example.com`;
       const review = (pendingId: string) => ({
         organizationId: orgId,
         pendingId,
@@ -261,7 +277,7 @@ describe("sso-provisioning", () => {
 
       await setPolicy({ provisioningMode: "admin_approval", seatLimit: null });
       const first = await signIn(
-        "before@law.example.com",
+        before,
         "Name Before",
         new Date("2026-01-01T00:00:00.000Z"),
       );
@@ -275,13 +291,13 @@ describe("sso-provisioning", () => {
         )
       ).unwrap();
       const later = new Date("2026-02-01T00:00:00.000Z");
-      expect(
-        await signIn("after@law.example.com", "Name After", later),
-      ).toEqual({ status: "already_member" });
+      expect(await signIn(after, "Name After", later)).toEqual({
+        status: "already_member",
+      });
 
       await testDb.delete(member).where(membership);
       await setPolicy(policy);
-      const again = await signIn("after@law.example.com", "Name After", later);
+      const again = await signIn(after, "Name After", later);
       if (again.status !== "pending") {
         panic("the later sign-in left no request");
       }
@@ -289,7 +305,7 @@ describe("sso-provisioning", () => {
         {
           id: again.pendingId,
           userId: returning,
-          email: "after@law.example.com",
+          email: after,
           name: "Name After",
           reason,
           status: "pending" as const,
@@ -346,9 +362,7 @@ describe("sso-provisioning", () => {
         return await provisionSsoMemberOnSignIn(testDb, {
           organizationId: orgId,
           userId,
-          email: "person@law.example.com",
-          name: "Fixture Person",
-          ssoProviderId: null,
+          route: AUTO_CONNECT,
           now: new Date(clock.now()),
         });
       };
@@ -365,6 +379,7 @@ describe("sso-provisioning", () => {
     const adminId = await insertUser(`${unique("adm4")}@law.example.com`);
     const applicant = await insertUser(`${unique("rej")}@law.example.com`);
     const orgId = await insertOrg("Rejecting Firm");
+    await insertOwner(orgId, adminId);
     await updateOrganizationSsoRequirement(testDb, {
       organizationId: orgId,
       requirement: "optional",
@@ -377,9 +392,7 @@ describe("sso-provisioning", () => {
       await provisionSsoMemberOnSignIn(testDb, {
         organizationId: orgId,
         userId: applicant,
-        email: "applicant@law.example.com",
-        name: "Fixture Person",
-        ssoProviderId: null,
+        route: AUTO_CONNECT,
         now,
       });
     const first = await signIn(requestedAt);
@@ -403,6 +416,6 @@ describe("sso-provisioning", () => {
         createdAt: requestedAt.toISOString(),
       }),
     ]);
-    expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
+    expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(1);
   });
 });

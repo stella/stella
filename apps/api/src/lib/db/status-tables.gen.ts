@@ -679,7 +679,7 @@ export const ENUM_COLUMNS = {
     "sanctions_monitoring_mode",
     "sharepoint_access_policy",
   ],
-  organization_sso_pending_member: ["reason"],
+  organization_sso_pending_member: ["reason", "requested_through"],
   organization_sso_policy: ["provisioning_mode", "requirement"],
   organization_two_factor_policy: ["requirement"],
   owed_work: ["kind"],

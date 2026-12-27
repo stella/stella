@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -13,12 +13,25 @@ import {
   verification,
 } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { accountDeletionRequests } from "@/api/db/schema";
+import {
+  accountDeletionRequests,
+  legalHolds,
+  workspaces,
+} from "@/api/db/schema";
+import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { assertUserIsNotSoleOrgOwner } from "@/api/lib/account-deletion-steps";
+import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import {
+  lockAccountHoldFences,
+  lockLegalHoldOrganization,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import { placeLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import type { Directory } from "@/api/tests/helpers/scim-directory";
@@ -29,6 +42,7 @@ import {
   userResource,
 } from "@/api/tests/helpers/scim-directory";
 import { unique } from "@/api/tests/helpers/sso-identity-provider";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -176,5 +190,188 @@ if (!databaseUrl || !runPostgresTests) {
         });
       },
     );
+  });
+
+  describe("an owner's account deletion and a directory's write (postgres)", () => {
+    test.each([
+      { write: "removes another member", status: 204, members: 2 },
+      { write: "adds a person", status: 201, members: 4 },
+    ])(
+      "both complete when the directory $write meanwhile",
+      async (expected) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: deletionDb } = openClient();
+          const directory = await createDirectory("scim-owner");
+          const { organizationId } = directory;
+          const ownerId = brandPersistedUserId(directory.owner.userId);
+          const colleague = await signInHuman(
+            `owner-${unique()}@${directory.domain}`,
+          );
+          await db.insert(member).values({
+            id: Bun.randomUUIDv7(),
+            organizationId,
+            userId: colleague.userId,
+            role: "owner",
+            createdAt: new Date(0),
+          });
+          const email = await managedMember(directory);
+          const provisioned = await scimRequest(
+            directory.token,
+            "POST",
+            "Users",
+            userResource(email),
+          );
+          expect(provisioned.status).toBe(201);
+          const { id: scimId } = v.parse(
+            v.object({ id: v.string() }),
+            await provisioned.json(),
+          );
+          const newcomer = await managedMember(directory);
+          const fenced = Promise.withResolvers<number>();
+          const proceed = Promise.withResolvers<undefined>();
+          // The deletion's own steps, paused between two of them.
+          const deletion = deletionDb.transaction(async (driverTx) => {
+            const tx = testTransaction(driverTx);
+            await lockAccountHoldFences({
+              tx,
+              organizationIds: [organizationId],
+              userId: ownerId,
+            });
+            const [row] = await tx
+              .select({ pid: sql<number>`pg_backend_pid()` })
+              .from(user)
+              .where(eq(user.id, ownerId));
+            fenced.resolve(row?.pid ?? panic("The owner has no row"));
+            await proceed.promise;
+            await assertUserIsNotSoleOrgOwner(tx, ownerId);
+          });
+          try {
+            const deletionPid = await fenced.promise;
+            const write =
+              expected.status === 204
+                ? scimRequest(directory.token, "DELETE", `Users/${scimId}`)
+                : scimRequest(
+                    directory.token,
+                    "POST",
+                    "Users",
+                    userResource(newcomer),
+                  );
+            if (expected.status === 204) {
+              await backendWaitingFor(db, deletionPid);
+            } else {
+              // Adding a person does not wait for the fence.
+              await write;
+            }
+            proceed.resolve(undefined);
+
+            const [, written] = await Promise.all([deletion, write]);
+            expect(written.status).toBe(expected.status);
+            expect(
+              await db.$count(
+                member,
+                eq(member.organizationId, organizationId),
+              ),
+            ).toBe(expected.members);
+          } finally {
+            proceed.resolve(undefined);
+            await Promise.allSettled([deletion]);
+            await deleteOrganizationsForTest(db, [organizationId]);
+            await db.delete(user).where(inArray(user.email, [email, newcomer]));
+            await db.delete(user).where(eq(user.id, colleague.userId));
+            await db.delete(user).where(eq(user.id, ownerId));
+          }
+        });
+      },
+    );
+  });
+
+  describe("a legal hold and a directory's write (postgres)", () => {
+    test("both complete when the directory removes a member during a placement", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: holdDb } = openClient();
+        const directory = await createDirectory("scim-hold");
+        const { organizationId } = directory;
+        const ownerId = brandPersistedUserId(directory.owner.userId);
+        const email = await managedMember(directory);
+        const provisioned = await scimRequest(
+          directory.token,
+          "POST",
+          "Users",
+          userResource(email),
+        );
+        expect(provisioned.status).toBe(201);
+        const { id: scimId } = v.parse(
+          v.object({ id: v.string() }),
+          await provisioned.json(),
+        );
+        const workspaceId = createSafeId<"workspace">();
+        await db.insert(workspaces).values({
+          id: workspaceId,
+          organizationId,
+          name: "Held matter",
+          reference: workspaceId,
+        });
+        const inHoldTransaction = createScopedDb(
+          markRlsDatabase(holdDb),
+          [workspaceId],
+          organizationId,
+          ownerId,
+        );
+        const fenced = Promise.withResolvers<number>();
+        const place = Promise.withResolvers<undefined>();
+        const placement = inHoldTransaction(async (tx) => {
+          await lockLegalHoldOrganization({ tx, organizationId });
+          const [row] = await tx
+            .select({ pid: sql<number>`pg_backend_pid()` })
+            .from(workspaces)
+            .where(eq(workspaces.id, workspaceId));
+          fenced.resolve(row?.pid ?? panic("The matter has no row"));
+          await place.promise;
+          return await placeLegalHold({
+            tx,
+            organizationId,
+            actorId: ownerId,
+            scope: { type: "matter", workspaceId },
+            reason: "Preserve the matter",
+            recordAuditEvent: auditRecorderDouble(),
+          });
+        });
+        try {
+          const fencePid = await fenced.promise;
+          const removal = scimRequest(
+            directory.token,
+            "DELETE",
+            `Users/${scimId}`,
+          );
+          // The removal holds what it takes before the fence by now.
+          await backendWaitingFor(db, fencePid);
+          place.resolve(undefined);
+
+          const [placed, removed] = await Promise.all([placement, removal]);
+          expect(placed.isOk()).toBe(true);
+          expect(removed.status).toBe(204);
+          expect(
+            await db.$count(
+              legalHolds,
+              eq(legalHolds.organizationId, organizationId),
+            ),
+          ).toBe(1);
+          expect(
+            await db.$count(member, eq(member.organizationId, organizationId)),
+          ).toBe(1);
+        } finally {
+          place.resolve(undefined);
+          await Promise.allSettled([placement]);
+          await db
+            .delete(legalHolds)
+            .where(eq(legalHolds.organizationId, organizationId));
+          await deleteOrganizationsForTest(db, [organizationId]);
+          await db.delete(user).where(eq(user.email, email));
+          await db.delete(user).where(eq(user.id, ownerId));
+        }
+      });
+    });
   });
 }

@@ -680,6 +680,10 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
     "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.memberLimitReached]:
+    "errors.apiCodes.ssoMemberLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved]:
+    "errors.apiCodes.ssoRequestProviderRemoved",
   [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
     "errors.apiCodes.ssoAlreadyReviewed",
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,

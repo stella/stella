@@ -2316,6 +2316,11 @@ const SEEDS = {
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
   ),
+  organization_sso_pending_member_requested_through_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_requested_through_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
+  ),
   comments_thread_fk: noRowSeed(
     "comments",
     "comments_thread_fk",
