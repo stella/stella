@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 
-import { Image, StyleSheet, useColorScheme, View } from "react-native";
+import {
+  Image,
+  StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import {
@@ -17,6 +23,9 @@ import { MessageSquareIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 import flutedGlass from "../../modules/device-privacy/ios/Resources/fluted-glass.png";
+
+/** From this text size on the page puts its action before the picture. */
+const LARGE_TEXT = 1.3;
 
 /**
  * A page before its first record, as the web's `EmptyScreen` has it: what the
@@ -36,6 +45,10 @@ export const FirstUsePage = ({
 }>) => {
   const t = useTranslations("firstUse");
   const isDark = useColorScheme() === "dark";
+  // Large text fills the screen before the picture ends, so the action goes
+  // ahead of it there.
+  const isLargeText = useWindowDimensions().fontScale >= LARGE_TEXT;
+  const actions = <View className="items-center gap-3">{children}</View>;
   return (
     <View className="gap-6 py-4">
       <Text
@@ -45,6 +58,7 @@ export const FirstUsePage = ({
       >
         {description}
       </Text>
+      {isLargeText ? actions : null}
       <View
         accessibilityElementsHidden
         className="bg-muted overflow-hidden rounded-2xl"
@@ -63,7 +77,7 @@ export const FirstUsePage = ({
           <View>{preview}</View>
         </View>
       </View>
-      <View className="items-center gap-3">{children}</View>
+      {isLargeText ? null : actions}
     </View>
   );
 };

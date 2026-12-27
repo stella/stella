@@ -793,8 +793,8 @@
   },
   "firstUse": {
     "chats": {
-      "judgment": "O que a nova sentença muda para os locadores?",
-      "notice": "Qual é o prazo de aviso prévio no contrato de locação?",
+      "judgment": "O que a nova sentença muda?",
+      "notice": "Qual é o prazo de aviso prévio do contrato?",
       "reply": "Redija uma resposta ao advogado da outra parte"
     },
     "example": "Exemplo"

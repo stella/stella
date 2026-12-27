@@ -793,7 +793,7 @@
   },
   "firstUse": {
     "chats": {
-      "judgment": "Mit változtat az új ítélet a bérbeadók számára?",
+      "judgment": "Mit változtat az új ítélet?",
       "notice": "Mennyi a felmondási idő a bérleti szerződésben?",
       "reply": "Írj választervezetet a másik fél ügyvédjének"
     },

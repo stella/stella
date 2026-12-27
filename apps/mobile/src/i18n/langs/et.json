@@ -793,7 +793,7 @@
   },
   "firstUse": {
     "chats": {
-      "judgment": "Mida muudab uus kohtuotsus üürileandjate jaoks?",
+      "judgment": "Mida uus kohtuotsus muudab?",
       "notice": "Kui pikk on üürilepingu etteteatamistähtaeg?",
       "reply": "Koosta vastus teise poole advokaadile"
     },

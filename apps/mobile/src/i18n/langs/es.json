@@ -793,8 +793,8 @@
   },
   "firstUse": {
     "chats": {
-      "judgment": "¿Qué cambia la nueva sentencia para los arrendadores?",
-      "notice": "¿Cuál es el plazo de preaviso del contrato de arrendamiento?",
+      "judgment": "¿Qué cambia la nueva sentencia?",
+      "notice": "¿Cuál es el plazo de preaviso del contrato?",
       "reply": "Redacta una respuesta al abogado de la otra parte"
     },
     "example": "Ejemplo"

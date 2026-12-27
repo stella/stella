@@ -793,8 +793,8 @@
   },
   "firstUse": {
     "chats": {
-      "judgment": "Che cosa cambia la nuova sentenza per i locatori?",
-      "notice": "Qual è il termine di preavviso nel contratto di locazione?",
+      "judgment": "Che cosa cambia la nuova sentenza?",
+      "notice": "Qual è il termine di preavviso del contratto?",
       "reply": "Prepara una risposta all’avvocato della controparte"
     },
     "example": "Esempio"
