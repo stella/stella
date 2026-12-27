@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
+  BILLING_STATUS,
   organizationSettings,
   sellerProfiles,
   TIME_ENTRY_SOURCE,
@@ -35,7 +36,10 @@ import { formatTodayInTimeZone } from "@/api/lib/timezone";
 
 const TIMER_BATCH_SIZE = 100;
 
-/** For a person whose stored time zone no longer exists. */
+/** Nobody is left to submit the entries, so they wait for approval at once. */
+const DEPARTING_TIME_STATUS = BILLING_STATUS.SUBMITTED;
+
+/** For a person without a time zone, or with one that no longer exists. */
 const FALLBACK_TIMEZONE = "UTC";
 
 /**
@@ -72,11 +76,24 @@ const readBillingLanguage = async (
   return invoiceLanguageForSeller(seller ?? null);
 };
 
-const dayOf = (now: Date, timezoneId: string): string => {
-  const day = formatTodayInTimeZone({ timezoneId, now });
-  return day.isOk()
-    ? day.value
-    : formatTodayInTimeZone({ timezoneId: FALLBACK_TIMEZONE, now }).unwrap();
+/**
+ * The day of the work and the zone it is a day in. The entry keeps that zone:
+ * its approval reads the day in it, so an unknown one would refuse for good.
+ */
+const workedDayOf = (startedAt: Date, storedZone: string | null) => {
+  const day =
+    storedZone === null
+      ? null
+      : formatTodayInTimeZone({ timezoneId: storedZone, now: startedAt });
+  return storedZone !== null && day?.isOk()
+    ? { timezoneId: storedZone, workedOn: day.value }
+    : {
+        timezoneId: FALLBACK_TIMEZONE,
+        workedOn: formatTodayInTimeZone({
+          timezoneId: FALLBACK_TIMEZONE,
+          now: startedAt,
+        }).unwrap(),
+      };
 };
 
 /** The day itself, or the first one after the locked months. */
@@ -88,18 +105,18 @@ const openDayFor = (policy: TimePolicy, workedOn: string) =>
         .add({ days: 1 })
         .toString();
 
-type DraftNarrativeOptions = {
+type EntryNarrativeOptions = {
   description: string | null;
   language: Awaited<ReturnType<typeof readBillingLanguage>>;
   /** The day of the work where the entry stands on another one. */
   movedFrom: string | null;
 };
 
-const draftNarrative = ({
+const entryNarrative = ({
   description,
   language,
   movedFrom,
-}: DraftNarrativeOptions) => {
+}: EntryNarrativeOptions) => {
   const text =
     description?.trim() || DEPARTING_TIMER_TEXT[language].recordedTime;
   if (movedFrom === null) {
@@ -112,7 +129,7 @@ const draftNarrative = ({
   return `${text}\n${DEPARTING_TIMER_TEXT[language].workedInLockedMonth(workedOn)}`;
 };
 
-type DraftDepartingTimersOptions = {
+type RecordDepartingTimersOptions = {
   tx: Transaction;
   owner: TimerOwner;
   now: Date;
@@ -123,20 +140,21 @@ type DraftDepartingTimersOptions = {
 
 /**
  * Turns the unrecorded timers of a person who leaves the organization into
- * draft time entries, for whoever reviews that person's drafts. The caller
- * holds the timer owner's lock and the matters of the timers. Nothing about
+ * submitted time entries: they wait for the matter's lead, or for the owners
+ * and admins where no approver can decide them. The caller holds the timer
+ * owner's lock and the matters of the timers. Nothing about
  * the entry may stop the departure: a locked month moves it to the first open
  * day and says so, a missing text or rate has its default, and the entry
  * limits do not apply. Each timer is consumed with its entry, so a repeated
  * departure finds none.
  */
-export const draftDepartingTimers = async ({
+export const recordDepartingTimers = async ({
   tx,
   owner,
   now,
   cause,
   recordAuditEvent,
-}: DraftDepartingTimersOptions): Promise<void> => {
+}: RecordDepartingTimersOptions): Promise<void> => {
   const nextTimers = async () =>
     await readLeading(
       tx
@@ -165,20 +183,22 @@ export const draftDepartingTimers = async ({
     )
     .where(eq(user.id, userId))
     .limit(1);
-  const timezoneId = person?.timezoneId ?? FALLBACK_TIMEZONE;
   const billedMatters = new Set<SafeId<"workspace">>();
 
   while (timers.length > 0) {
     for (const timer of timers) {
       const { workspaceId } = timer;
-      const workedOn = dayOf(timer.startedAt, timezoneId);
+      const { timezoneId, workedOn } = workedDayOf(
+        timer.startedAt,
+        person?.timezoneId ?? null,
+      );
       const dateWorked = openDayFor(policy, workedOn);
       const moved = dateWorked !== workedOn;
       const work = {
         dateWorked,
         timezoneId,
         durationMinutes: Math.max(1, Math.round(timerSeconds(timer, now) / 60)),
-        narrative: draftNarrative({
+        narrative: entryNarrative({
           description: timer.description,
           language,
           movedFrom: moved ? workedOn : null,
@@ -193,6 +213,7 @@ export const draftDepartingTimers = async ({
           ...owner,
           prepared: work,
           source: TIME_ENTRY_SOURCE.TIMER,
+          status: DEPARTING_TIME_STATUS,
           recordAuditEvent,
         });
       } else {
@@ -209,6 +230,7 @@ export const draftDepartingTimers = async ({
           ...owner,
           workspaceId,
           source: TIME_ENTRY_SOURCE.TIMER,
+          status: DEPARTING_TIME_STATUS,
           prepared: {
             ...work,
             workItemId: null,

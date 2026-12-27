@@ -22,7 +22,7 @@ import {
 } from "@/api/lib/billing-time";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
 import {
-  draftDepartingTimers,
+  recordDepartingTimers,
   unrecordedTimers,
 } from "@/api/lib/billing/departing-timers";
 import {
@@ -121,7 +121,8 @@ const timerMatters = async (
 /**
  * End every timer of a departing member while the caller's offboarding
  * transaction owns the user/workspace locks: one that runs on an entry stops
- * there, and the time of the others becomes draft entries.
+ * there, and the time of the others becomes entries
+ * that wait for approval.
  */
 export const closeRemovedMemberActiveTimer = async ({
   cause = "organization_member_removed",
@@ -307,7 +308,7 @@ export const closeRemovedMemberActiveTimer = async ({
         }
       }
       const now = new Date();
-      await draftDepartingTimers({ tx, owner, now, cause, recordAuditEvent });
+      await recordDepartingTimers({ tx, owner, now, cause, recordAuditEvent });
       // What is left runs on an entry of its own.
       await pauseRunningTimers({ tx, owner, now, recordAuditEvent });
       const [remaining] = await tx

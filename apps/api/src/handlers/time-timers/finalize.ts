@@ -426,6 +426,7 @@ const insertTimerEntry = async ({
         ...owner,
         prepared: preparedEntry.prepared,
         source: TIME_ENTRY_SOURCE.TIMER,
+        status: BILLING_STATUS.DRAFT,
         recordAuditEvent,
       }),
     );
@@ -453,6 +454,7 @@ const insertTimerEntry = async ({
       ...owner,
       workspaceId,
       source: TIME_ENTRY_SOURCE.TIMER,
+      status: BILLING_STATUS.DRAFT,
       prepared: preparedEntry.prepared,
       recordAuditEvent,
     }),
