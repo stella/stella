@@ -288,7 +288,9 @@ test("a run names each gap of its short checks once, pass or fail", async () => 
           stderr: "",
         }),
       io: {
-        log: (line) => lines.push(line),
+        log: (line) => {
+          lines.push(line);
+        },
         error: () => undefined,
         writeStdout: () => undefined,
         writeStderr: () => undefined,
