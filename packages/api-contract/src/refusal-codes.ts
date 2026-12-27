@@ -521,6 +521,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_blocked"
   | "invoice_removal_changed"
   | "invoice_removal_reason_required"
+  | "invoice_replacement_live"
   | "invoice_report_archive_too_large"
   | "invoice_report_import_unsupported"
   | "invoice_seller_unavailable"

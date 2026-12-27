@@ -121,6 +121,7 @@ const invoice = {
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
+  workOnRemoval: { type: "freed" },
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",

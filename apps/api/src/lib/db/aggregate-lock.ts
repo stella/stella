@@ -5137,6 +5137,7 @@ export const lockInvoiceInStatus = async (
       buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
+      correctsInvoiceId: invoices.correctsInvoiceId,
       finalizedAt: invoices.finalizedAt,
       currency: invoices.currency,
       language: invoices.language,
@@ -5271,6 +5272,43 @@ export const lockOriginalInvoice = async (
     )
     .limit(1)
     .for("update");
+
+type LockInvoiceCreditNotesOptions = {
+  originalInvoiceId: SafeId<"invoice">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks and returns every credit note of an original, in id order. Issuing or
+ * voiding a credit note locks the note and then its original, so a caller
+ * that needs both calls this before `lockOriginalInvoice`.
+ */
+export const lockInvoiceCreditNotes = async (
+  tx: Transaction,
+  { originalInvoiceId, workspaceId }: LockInvoiceCreditNotesOptions,
+) => {
+  const read = await readBounded(
+    {
+      limit: (cap) =>
+        tx
+          .select({ id: invoices.id, status: invoices.status })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.originalInvoiceId, originalInvoiceId),
+              invoiceInMatter(invoices, workspaceId),
+            ),
+          )
+          .orderBy(asc(invoices.id))
+          .limit(cap)
+          .for("update"),
+    },
+    LIMITS.invoicesPerWorkspace,
+  );
+  return read.type === "overflow"
+    ? panic("An invoice has more credit notes than a matter holds invoices")
+    : read.rows;
+};
 
 type LockDeductedAdvancesOptions = {
   advanceInvoiceIds: readonly SafeId<"invoice">[];
