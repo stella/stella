@@ -136,11 +136,12 @@ export const sharedSpellingOf = (value: string): string =>
 /** What takes no width. */
 const NO_WIDTH = String.raw`\u00AD\u200B-\u200D\u2060\uFEFF`;
 const NO_WIDTH_RUN = new RegExp(`[${NO_WIDTH}]+`, "gu");
-/** The same where it may part two words: a mark belongs to its letter. */
-const NO_WIDTH_GAP = new RegExp(`[${NO_WIDTH}]+(?![${NO_WIDTH}\\p{M}])`, "gu");
+/** The same with a mark after it. It parts no two words: a mark belongs to the
+ *  letter before. */
+const NO_WIDTH_AND_MARK = new RegExp(`[${NO_WIDTH}]+(\\p{M})?`, "gu");
 /** The same, and every space other than the ordinary one. */
 const GAP = String.raw`\t-\r\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000${NO_WIDTH}`;
-const GAP_CHUNK = `[${GAP}][ ${GAP}]*| [ ${GAP}]+`;
+const GAP_CHUNK = `[${NO_WIDTH}]+\\p{M}|[${GAP}][ ${GAP}]*| [ ${GAP}]+`;
 /** The parts of a composed text that are read in another way. */
 const COMPOSED_CHUNK = new RegExp(`${GAP_CHUNK}|[\\u0130\\u2011\\u2019]`, "gu");
 /** The same for any other text, with the letters that may be composed. What
@@ -179,7 +180,12 @@ const readTextWith = (
     const read =
       readOfChunk.get(chunk) ??
       readWithout(
-        noWidth === "inside" ? chunk : chunk.replaceAll(NO_WIDTH_GAP, " "),
+        noWidth === "inside"
+          ? chunk
+          : chunk.replaceAll(
+              NO_WIDTH_AND_MARK,
+              (_, mark: string | undefined) => mark ?? " ",
+            ),
         DIFFERENCES_BUT_CASE,
       );
     readOfChunk.set(chunk, read);
@@ -284,37 +290,46 @@ const wholeWords = (values: Iterable<string>, wordCharacters: string): RegExp =>
 export type ValueSpellings = {
   written: RegExp;
   read: RegExp;
-  /** The keys of values that also start with a small letter: those written so,
-   *  and e-mail addresses. Any other is a word of the language there. */
-  startingSmall: ReadonlySet<string>;
+  /** The values that are also found starting with a small letter: those
+   *  written so, or without a letter, and e-mail addresses. Any other is a word
+   *  of the language there. */
+  readSmall: RegExp | undefined;
 };
 
 export const valueSpellingsOf = (
   values: readonly string[],
 ): ValueSpellings | undefined => {
   const keys = new Set<string>();
-  const startingSmall = new Set<string>();
+  const smallKeys = new Set<string>();
   for (const value of values) {
     const key = valueKey(value);
     if (key === "") {
       continue;
     }
     keys.add(key);
-    if (startsSmall(value) || value.includes("@")) {
-      startingSmall.add(key);
+    if (
+      startsSmall(value) ||
+      value.includes("@") ||
+      !FIRST_LETTER.test(value)
+    ) {
+      smallKeys.add(key);
     }
   }
-  return keys.size === 0
-    ? undefined
-    : {
-        read: wholeWords(keys, `${WORD_CHARACTERS}\\p{M}`),
-        startingSmall,
-        written: wholeWords(values, WORD_CHARACTERS),
-      };
+  if (keys.size === 0) {
+    return undefined;
+  }
+  const readCharacters = `${WORD_CHARACTERS}\\p{M}`;
+  return {
+    read: wholeWords(keys, readCharacters),
+    readSmall:
+      smallKeys.size === 0 ? undefined : wholeWords(smallKeys, readCharacters),
+    written: wholeWords(values, WORD_CHARACTERS),
+  };
 };
 
 /** Every place where `pattern` matches, also inside or across another: two
- *  values may share a word. */
+ *  values may share a word. Of those that begin at one place it is the
+ *  longest, which covers the others. */
 const matchesOf = (text: string, pattern: RegExp): TextRange[] => {
   const search = new RegExp(pattern, "gu");
   const matches: TextRange[] = [];
@@ -332,17 +347,17 @@ const matchesOf = (text: string, pattern: RegExp): TextRange[] => {
 const readRangesIn = (
   text: ReadText,
   written: string,
-  { read, startingSmall }: ValueSpellings,
+  { read, readSmall }: ValueSpellings,
 ): TextRange[] => {
   const readText = inSmallLetters(text.text);
-  const matches = matchesOf(readText, read);
-  return writtenRangesOf(text, matches).filter(
-    ({ end, start }, index) =>
-      !startsSmall(written.slice(start, end)) ||
-      startingSmall.has(
-        readText.slice(matches[index]?.start, matches[index]?.end),
-      ),
-  );
+  const rangesOf = (pattern: RegExp) =>
+    writtenRangesOf(text, matchesOf(readText, pattern));
+  return [
+    ...rangesOf(read).filter(
+      ({ end, start }) => !startsSmall(written.slice(start, end)),
+    ),
+    ...(readSmall === undefined ? [] : rangesOf(readSmall)),
+  ];
 };
 
 /** Each of `ranges` with those of `others` it overlaps. Both lists are in

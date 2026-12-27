@@ -163,9 +163,82 @@ describe("a value", () => {
     expect(foundIn("VRBICKY\u00AD\u0301", "Vrbický")).toEqual([
       "VRBICKY\u00AD\u0301",
     ]);
+    // No letter is composed of these two, nor of a syllable and a mark.
+    expect(foundIn("VRBICKX\u200B\u0301", "Vrbickx")).toEqual([]);
+    const marked = `${normalizeUnicode("김철", "NFD")}\u200B\u0301`;
+    expect(readingsOf(marked).readings.map(({ text }) => text)).toEqual([
+      "김철\u0301",
+      "김철\u0301",
+    ]);
     const syllables = normalizeUnicode("김\u200B철수", "NFD");
     expect(foundIn(syllables, "김")).toEqual([normalizeUnicode("김", "NFD")]);
     expect(foundIn(syllables, "김철수")).toEqual([syllables]);
+  });
+
+  test("is found in small letters where a longer one is not", () => {
+    expect(
+      foundIn(
+        "von\u00A0Hollensteiner s.r.o.",
+        "von Hollensteiner",
+        "Von Hollensteiner s.r.o.",
+      ),
+    ).toEqual(["von\u00A0Hollensteiner"]);
+    expect(foundIn("1\u00A02 synové", "1 2", "1 2 Synové")).toEqual([
+      "1\u00A02",
+    ]);
+  });
+
+  test("is found whichever other values are known", () => {
+    const words = ["von", "Hollensteiner", "Harbourline", "s.r.o.", "a", "12"];
+    const written = [
+      (word: string) => word,
+      (word: string) => word.toLowerCase(),
+      (word: string) => word.toUpperCase(),
+      (word: string) => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`,
+    ] as const;
+    const word = fc
+      .tuple(fc.constantFrom(...words), fc.constantFrom(...written))
+      .map(([plain, write]) => write(plain));
+    const part = fc.tuple(
+      fc.nat({ max: 5 }),
+      fc.integer({ max: 3, min: 1 }),
+      fc.constantFrom(...written),
+    );
+    const gap = fc.constantFrom(" ", "\u00A0", "  ", "\u200B");
+    assertProperty(
+      "is found whichever other values are known",
+      fc.property(
+        fc.array(fc.tuple(word, gap), { maxLength: 6, minLength: 1 }),
+        fc.array(part, { maxLength: 4, minLength: 2 }),
+        (parts, slices) => {
+          const text = parts.flat().join("");
+          const values = slices.map(([from, count, write]) =>
+            write(
+              parts
+                .slice(from % parts.length)
+                .slice(0, count)
+                .map(([plain]) => plain)
+                .join(" "),
+            ),
+          );
+          const rangesOf = (known: readonly string[]) => {
+            const spellings = valueSpellingsOf(known);
+            return spellings === undefined
+              ? []
+              : spelledRangesIn(readingsOf(text), spellings);
+          };
+          const all = rangesOf(values);
+
+          for (const range of values.flatMap((value) => rangesOf([value]))) {
+            expect(
+              all.some(
+                ({ end, start }) => start <= range.start && range.end <= end,
+              ),
+            ).toBe(true);
+          }
+        },
+      ),
+    );
   });
 
   test("is found whole, whichever values it shares its words with", () => {
@@ -178,9 +251,12 @@ describe("a value", () => {
         fc.array(part, { maxLength: 4, minLength: 1 }),
         fc.constantFrom(" ", "\u00A0", "  ", "\n", "\u200B"),
         (written, parts, gap) => {
-          const values = parts
-            .map(([from, count]) => written.slice(from, from + count).join(" "))
-            .filter((value) => value !== "");
+          const values = parts.map(([from, count]) =>
+            written
+              .slice(from % written.length)
+              .slice(0, count)
+              .join(" "),
+          );
           const found = foundIn(written.join(gap).toUpperCase(), ...values);
 
           for (const value of values) {
@@ -200,6 +276,31 @@ describe("a value", () => {
 });
 
 describe("a text", () => {
+  test("takes time in step with a run of what takes no width", () => {
+    const leastTimeOf = (text: string) =>
+      Math.min(
+        ...Array.from({ length: 5 }, () => {
+          const started = process.cpuUsage();
+          readingsOf(text);
+          const { system, user } = process.cpuUsage(started);
+          return system + user;
+        }),
+      );
+    for (const [before, after] of [
+      ["a", "\u0301"],
+      ["x", "\u0301"],
+      ["a\u0301", "b"],
+      ["\u1112\u1161", "\u0301"],
+      ["\u1112\u1161", "\u11AB"],
+    ] as const) {
+      const textOf = (length: number) =>
+        `${before}${"\u200B".repeat(length)}${after}`;
+      // Eight times the text: some eight times the time, not sixty-four.
+      const short = leastTimeOf(textOf(50_000));
+      expect(leastTimeOf(textOf(400_000))).toBeLessThan(short * 30);
+    }
+  });
+
   test("is read as a value is", () => {
     assertProperty(
       "is read as a value is",

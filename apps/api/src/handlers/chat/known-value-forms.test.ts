@@ -18,7 +18,6 @@ import {
 import {
   readingsOf,
   spelledRangesIn,
-  valueKey,
   valueSpellingsOf,
 } from "@/api/handlers/chat/same-value";
 import type { TextRange } from "@/api/handlers/chat/same-value";
@@ -980,7 +979,7 @@ describe("the spellings of the values in a publisher's text", () => {
             ? []
             : spelledRangesIn(readingsOf(text), {
                 ...spellings,
-                startingSmall: new Set(found.map(valueKey)),
+                readSmall: spellings.read,
               });
         },
       });
