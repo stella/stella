@@ -29,12 +29,22 @@ import { deleteDesktopEditSessionsAndHandoffs } from "@/api/lib/account-deletion
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
-import { retainedMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockLegalHoldOrganization,
+  retainedMatterIdsForAccount,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockMattersForSealing,
+  sealMattersForDeletion,
+} from "@/api/lib/workspaces/status-transition";
 import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import {
   mintAuthProviderId,
@@ -931,12 +941,24 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       expect(keys).toHaveLength(1);
       const { requestIds } = await withAggregateTransaction(
         rootDb,
-        async (tx) =>
-          await completeWorkspaceDeletion({
+        async (tx) => {
+          const { organizationId, workspaceId } = f;
+          await lockLegalHoldOrganization({ tx, organizationId });
+          await lockWorkspaceLifecycle(tx, workspaceId);
+          const lock = await lockMattersForSealing({
             tx,
-            organizationId: f.organizationId,
-            workspaceId: f.workspaceId,
-          }),
+            organizationId,
+            workspaceIds: [workspaceId],
+          });
+          expect(
+            await sealMattersForDeletion({ lock, from: ["active"] }),
+          ).toHaveLength(1);
+          return await completeWorkspaceDeletion({
+            tx,
+            organizationId,
+            workspaceId,
+          });
+        },
       );
       expect(await rows()).toEqual([]);
       const requests = await rootDb

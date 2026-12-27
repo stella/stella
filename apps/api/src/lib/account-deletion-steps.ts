@@ -1978,9 +1978,8 @@ export const deletePushDevices = async (
   tx: Transaction,
   currentUserId: SafeId<"user">,
 ): Promise<void> => {
-  // audit: skip - the account deletion request records this erasure
+  // audit: skip - the account deletion request records erasure of both device registrations.
   await tx.delete(pushDevices).where(eq(pushDevices.userId, currentUserId));
-  // audit: skip - the account deletion request records this erasure
   await tx
     .delete(timerActivityDevices)
     .where(eq(timerActivityDevices.userId, currentUserId));
