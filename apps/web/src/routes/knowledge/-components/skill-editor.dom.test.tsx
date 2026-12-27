@@ -547,6 +547,46 @@ const mount = ({
   const calls: { method: string; pathname: string; text: string }[] = [];
   /** What the skill answers with from now on; a test may change it. */
   const answer = { patchStatus, readStatus: 200 };
+  let confirmed = false;
+  const reviewResponse = async (request: Request, pathname: string) => {
+    if (pathname.endsWith("/citation-check")) {
+      return Response.json({ state: "checked", check: null });
+    }
+
+    const checkedAt = "2026-03-05T12:00:00.000Z";
+    if (request.method === "POST") {
+      const body: unknown = await request.json();
+      requests.push({ method: request.method, pathname, body });
+      confirmed = Boolean(
+        body &&
+        typeof body === "object" &&
+        "checked" in body &&
+        body.checked === true,
+      );
+      return Response.json({ checkedAt: confirmed ? checkedAt : null });
+    }
+    return Response.json({
+      review: {
+        copyVersion: "copy-1",
+        contentHash: "hash",
+        canCheck: true,
+        reviewer: "Alex Reed",
+        checked: confirmed ? 1 : 0,
+        open: confirmed ? 0 : 1,
+        stella: 12,
+        items: [
+          {
+            key: (confirmed ? "b" : "a").repeat(64),
+            path: "SKILL.md",
+            citation: "Clause 8.2",
+            sentence: "Clause 8.2 requires six months of notice.",
+            source: null,
+            checkedAt: confirmed ? checkedAt : null,
+          },
+        ],
+      },
+    });
+  };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -589,8 +629,8 @@ const mount = ({
             },
           );
         }
-        if (pathname.endsWith("/citation-check")) {
-          return Response.json({ state: "checked", check: null });
+        if (/\/citation-(?:check|review)$/u.test(pathname)) {
+          return await reviewResponse(request, pathname);
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
@@ -920,6 +960,39 @@ test("a refused invocation change snaps back to the saved setting", async () => 
       messages.knowledge.agentSkills.settingsPage.auto,
     );
   });
+});
+
+test("the author can check one citation in context and undo it separately from stella", async () => {
+  const { client, requests } = mount({ opensText: false });
+  const { citationReview } = messages.knowledge.agentSkills;
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    {
+      state: "partly_checked",
+      check: {
+        checkedAt: "2026-03-05T12:00:00.000Z",
+        currentContentHash: "hash",
+      },
+    },
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: citationReview.title }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: citationReview.title }),
+  );
+  await dialog.findByText("Clause 8.2 requires six months of notice.");
+  expect(dialog.queryByRole("link")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: citationReview.mark }));
+  await dialog.findByText(/Checked by Alex Reed/u);
+  await dialog.findByText("12 checked by stella, 1 by Alex Reed, 0 open");
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.undo }));
+  await dialog.findByText("12 checked by stella, 0 by Alex Reed, 1 open");
+  expect(requests.map((request) => request.body)).toEqual([
+    { checked: true, key: "a".repeat(64), expectedCopyVersion: "copy-1" },
+    { checked: false, key: "b".repeat(64), expectedCopyVersion: "copy-1" },
+  ]);
 });
 
 test("a check shows its date and follows the copy on screen", async () => {

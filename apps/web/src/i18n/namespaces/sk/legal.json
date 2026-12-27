@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Vstavané zručnosti",
+      "citationReview": {
+        "by": "Kontrola: {name}, {date}",
+        "count": "Skontrolované: stella {stella}, {name} {person}. Zostáva {open}.",
+        "edit": "Upraviť text",
+        "failed": "Otvorte citáciu znova a skontrolujte aktuálny text.",
+        "mark": "Označiť ako skontrolované",
+        "title": "Skontrolovať citácie"
+      },
       "contextEmpty": "Pripojte referenčné dokumenty, kontrolné zoznamy alebo vzory, z ktorých môže asistent čerpať.",
       "create": {
         "addBook": "Pridať knihu",

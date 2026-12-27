@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Sisseehitatud oskused",
+      "citationReview": {
+        "by": "Kontrollis {name}, {date}",
+        "count": "stella kontrollis {stella}, {name} kontrollis {person}, kontrollimata {open}",
+        "edit": "Muuda teksti",
+        "failed": "Praeguse teksti kontrollimiseks ava viide uuesti.",
+        "mark": "Märgi kontrollituks",
+        "title": "Kontrolli viiteid"
+      },
       "contextEmpty": "Lisage viitedokumendid, kontrollnimekirjad või mallid, mida assistent saab kasutada.",
       "create": {
         "addBook": "Lisa raamat",

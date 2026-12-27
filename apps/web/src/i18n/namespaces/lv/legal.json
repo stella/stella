@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Iebūvētās prasmes",
+      "citationReview": {
+        "by": "Pārbaudīja {name}, {date}",
+        "count": "Pārbaudīja stella: {stella}, {name}: {person}. Atlikušas: {open}.",
+        "edit": "Rediģēt tekstu",
+        "failed": "Vēlreiz atveriet atsauci, lai pārbaudītu pašreizējo tekstu.",
+        "mark": "Atzīmēt kā pārbaudītu",
+        "title": "Pārbaudīt atsauces"
+      },
       "contextEmpty": "Pievienojiet atsauces dokumentus, kontrolsarakstus vai veidnes, kuras asistents var izmantot.",
       "create": {
         "addBook": "Pievienot grāmatu",

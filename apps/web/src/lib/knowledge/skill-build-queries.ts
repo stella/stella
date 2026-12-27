@@ -70,3 +70,31 @@ export type SkillBuildRead = Awaited<
   ReturnType<NonNullable<ReturnType<typeof threadSkillBuildOptions>["queryFn"]>>
 >;
 export type SkillBuild = NonNullable<SkillBuildRead["build"]>;
+
+export const skillCitationReviewOptions = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...knowledgeKeys.skills.citationCheck(organizationId, userId, skillId),
+        "review",
+      ],
+      queryFn: async ({ signal }) => {
+        const skill = api["skill-builds"].skills({
+          skillId: toSafeId<"agentSkill">(skillId),
+        });
+        const response = await skill["citation-review"].get({
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );

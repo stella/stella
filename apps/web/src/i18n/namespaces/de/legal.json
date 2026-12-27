@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Integrierte Skills",
+      "citationReview": {
+        "by": "Geprüft von {name}, {date}",
+        "count": "{stella} von stella geprüft, {person} von {name}, {open} offen",
+        "edit": "Text bearbeiten",
+        "failed": "Öffnen Sie das Zitat erneut, um den aktuellen Text zu prüfen.",
+        "mark": "Als geprüft markieren",
+        "title": "Zitate prüfen"
+      },
       "contextEmpty": "Fügen Sie Referenzdokumente, Checklisten oder Vorlagen hinzu, auf die der Assistent zugreifen kann.",
       "create": {
         "addBook": "Buch hinzufügen",

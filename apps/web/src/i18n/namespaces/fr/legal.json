@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Compétences intégrées",
+      "citationReview": {
+        "by": "Vérifiée par {name}, le {date}",
+        "count": "Vérifications par stella : {stella}, par {name} : {person}. À vérifier : {open}.",
+        "edit": "Modifier le texte",
+        "failed": "Rouvrez la citation pour vérifier le texte actuel.",
+        "mark": "Marquer comme vérifiée",
+        "title": "Vérifier les citations"
+      },
       "contextEmpty": "Joignez des documents de référence, listes de contrôle ou modèles que l'assistant peut consulter.",
       "create": {
         "addBook": "Ajouter un livre",

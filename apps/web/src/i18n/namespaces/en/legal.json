@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Built-in skills",
+      "citationReview": {
+        "by": "Checked by {name}, {date}",
+        "count": "{stella} checked by stella, {person} by {name}, {open} open",
+        "edit": "Edit the text",
+        "failed": "Open the citation again to review the latest text.",
+        "mark": "Mark as checked",
+        "title": "Check the citations"
+      },
       "contextEmpty": "Attach reference documents, checklists, or templates the assistant can consult.",
       "create": {
         "addBook": "Add a book",

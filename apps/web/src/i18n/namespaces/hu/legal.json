@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Beépített készségek",
+      "citationReview": {
+        "by": "Ellenőrizte: {name}, {date}",
+        "count": "Ellenőrizte stella: {stella}, {name}: {person}. Hátravan: {open}.",
+        "edit": "Szöveg szerkesztése",
+        "failed": "Nyissa meg újra a hivatkozást az aktuális szöveg ellenőrzéséhez.",
+        "mark": "Megjelölés ellenőrzöttként",
+        "title": "Hivatkozások ellenőrzése"
+      },
       "contextEmpty": "Csatoljon hivatkozási dokumentumokat, ellenőrzőlistákat vagy sablonokat, amelyeket az asszisztens felhasználhat.",
       "create": {
         "addBook": "Könyv hozzáadása",

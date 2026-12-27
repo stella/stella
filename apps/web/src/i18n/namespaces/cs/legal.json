@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Vestavěné dovednosti",
+      "citationReview": {
+        "by": "Kontrola: {name}, {date}",
+        "count": "Zkontrolováno: stella {stella}, {name} {person}. Zbývá {open}.",
+        "edit": "Upravit text",
+        "failed": "Otevřete citaci znovu a zkontrolujte aktuální text.",
+        "mark": "Označit jako zkontrolované",
+        "title": "Zkontrolovat citace"
+      },
       "contextEmpty": "Připojte referenční dokumenty, kontrolní seznamy nebo vzory, ze kterých může asistent čerpat.",
       "create": {
         "addBook": "Přidat knihu",

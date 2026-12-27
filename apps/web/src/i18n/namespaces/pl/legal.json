@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Wbudowane umiejętności",
+      "citationReview": {
+        "by": "Sprawdzenie: {name}, {date}",
+        "count": "Sprawdzone przez stella: {stella}, przez {name}: {person}. Pozostało: {open}.",
+        "edit": "Edytuj tekst",
+        "failed": "Otwórz cytowanie ponownie, aby sprawdzić aktualny tekst.",
+        "mark": "Oznacz jako sprawdzone",
+        "title": "Sprawdź cytowania"
+      },
       "contextEmpty": "Dołącz dokumenty referencyjne, listy kontrolne lub szablony, z których asystent może korzystać.",
       "create": {
         "addBook": "Dodaj książkę",

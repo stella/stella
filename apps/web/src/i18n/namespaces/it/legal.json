@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Skill integrate",
+      "citationReview": {
+        "by": "Verificata da {name}, {date}",
+        "count": "Verificate da stella: {stella}, da {name}: {person}. Da verificare: {open}.",
+        "edit": "Modifica il testo",
+        "failed": "Riapri la citazione per verificare il testo attuale.",
+        "mark": "Segna come verificata",
+        "title": "Verifica le citazioni"
+      },
       "contextEmpty": "Allega documenti di riferimento, checklist o modelli che l’assistente può consultare.",
       "create": {
         "addBook": "Aggiungi un libro",

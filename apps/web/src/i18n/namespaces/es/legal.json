@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Habilidades integradas",
+      "citationReview": {
+        "by": "Revisada por {name}, {date}",
+        "count": "{stella} revisadas por stella, {person} por {name}, {open} pendientes",
+        "edit": "Editar el texto",
+        "failed": "Vuelve a abrir la cita para revisar el texto actual.",
+        "mark": "Marcar como revisada",
+        "title": "Revisar las citas"
+      },
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
       "create": {
         "addBook": "Añadir un libro",

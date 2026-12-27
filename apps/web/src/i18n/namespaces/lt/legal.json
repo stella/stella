@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Integruoti įgūdžiai",
+      "citationReview": {
+        "by": "Patikrino {name}, {date}",
+        "count": "Patikrino stella: {stella}, {name}: {person}. Liko: {open}.",
+        "edit": "Redaguoti tekstą",
+        "failed": "Atverkite nuorodą dar kartą ir patikrinkite dabartinį tekstą.",
+        "mark": "Pažymėti kaip patikrintą",
+        "title": "Tikrinti nuorodas"
+      },
       "contextEmpty": "Pridėkite žinynus, kontrolinius sąrašus ar šablonus, kuriais asistentas galėtų remtis.",
       "create": {
         "addBook": "Pridėti knygą",

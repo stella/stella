@@ -1038,6 +1038,14 @@
         }
       },
       "builtInSection": "Habilidades integradas",
+      "citationReview": {
+        "by": "Conferida por {name}, {date}",
+        "count": "Conferidas pela stella: {stella}, por {name}: {person}. Pendentes: {open}.",
+        "edit": "Editar o texto",
+        "failed": "Abra a citação novamente para conferir o texto atual.",
+        "mark": "Marcar como conferida",
+        "title": "Conferir as citações"
+      },
       "contextEmpty": "Anexe documentos de referência, checklists ou modelos que o assistente possa consultar.",
       "create": {
         "addBook": "Adicionar um livro",
