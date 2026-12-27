@@ -388,7 +388,7 @@ const holdMemberInserts = async (
   };
 };
 
-describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
+describe.skipIf(!runPostgresTests)(
   "an administrator's removal beside a way in",
   () => {
     const url = databaseUrl ?? "";
