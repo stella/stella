@@ -1,9 +1,12 @@
 SET LOCAL lock_timeout = '2s';--> statement-breakpoint
 SET LOCAL statement_timeout = '30s';--> statement-breakpoint
 
+-- Both tables are empty: no released code writes them before the runner ships.
+-- A row would fail this statement, not receive a made-up value.
 -- stella-migration-safety: reviewed drop-constraint - widen the status check atomically before the first run
 ALTER TABLE "case_law_reread_runs"
   DROP CONSTRAINT "case_law_reread_runs_status_values",
+  -- squawk-ignore adding-required-field
   ADD COLUMN parser_version integer NOT NULL,
   ADD COLUMN settled_count integer NOT NULL DEFAULT 0,
   ADD COLUMN technical_streak integer NOT NULL DEFAULT 0,
@@ -12,7 +15,9 @@ ALTER TABLE "case_law_reread_runs"
     CHECK ("status" IN ('active', 'paused', 'completed', 'stopped')
       AND ("status" = 'stopped') = ("stop_reason" IS NOT NULL)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "case_law_reread_items"
+  -- squawk-ignore adding-required-field
   ADD COLUMN input_digest text NOT NULL,
+  -- squawk-ignore adding-required-field
   ADD COLUMN output_digest text NOT NULL,
   ADD COLUMN attempts integer NOT NULL DEFAULT 0,
   ADD COLUMN settle_no integer;--> statement-breakpoint

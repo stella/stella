@@ -3407,7 +3407,7 @@ export const installPgliteCaseLawRereadTriggers = async (
   const ledger = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261227110000_case_law_reread_ledger",
+      "20261227014205_case_law_reread_ledger",
       "migration.sql",
     ),
   ).filter((statement) => /^(CREATE|REVOKE) /u.test(executableSql(statement)));

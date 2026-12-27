@@ -468,7 +468,7 @@ export const EXECUTABLE_ONLINE_UNIQUE_INDEXES = [
   {
     createSql: `CREATE UNIQUE INDEX CONCURRENTLY "case_law_reread_items_settle_idx" ON public.case_law_reread_items USING btree (run_id, settle_no)`,
     definitionBody: `ON public.case_law_reread_items USING btree (run_id, settle_no)`,
-    introducedBy: "20261227110000_case_law_reread_ledger",
+    introducedBy: "20261227014205_case_law_reread_ledger",
     isUnique: true,
     name: "case_law_reread_items_settle_idx",
     tableName: "case_law_reread_items",
