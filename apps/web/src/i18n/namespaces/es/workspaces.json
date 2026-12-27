@@ -698,6 +698,7 @@
       "moveOption": "Mover (eliminar original)",
       "moved": "Movido al asunto",
       "noOtherMatters": "No hay otros asuntos disponibles",
+      "notMovedCount": "{count, plural, one {# elemento no se ha movido} many {# elementos no se han movido} other {# elementos no se han movido}}",
       "operation": "Operación",
       "rootFolder": "(Carpeta raíz)",
       "sourceChanged": "El elemento cambió mientras se movía. Inténtalo de nuevo.",
@@ -705,10 +706,16 @@
       "sourceInUse": "El elemento está en uso. Finaliza el procesamiento, la edición, la colaboración o la firma e inténtalo de nuevo.",
       "sourceListItem": "Este elemento pertenece a una lista y no se puede copiar ni mover. Créalo en la lista donde lo necesites.",
       "sourceReferenced": "Este elemento está vinculado a registros de tiempo o gastos y no se puede mover.",
+      "sourceUnavailable": "Este elemento no se puede mover ahora. Puedes copiarlo en su lugar.",
       "sourceVersionLimit": "Este elemento tiene demasiadas versiones o valores de campos y no se puede mover.",
       "targetFolder": "Carpeta de destino (opcional)",
       "targetMatter": "Asunto de destino",
-      "title": "Copiar a asunto"
+      "title": "Copiar a asunto",
+      "unsavedColleagueDraft": "{editorName} tiene cambios en \"{documentName}\" que no están guardados como versión. Pídele que los guarde o los descarte y vuelve a mover el documento.",
+      "unsavedOwnDesktopEdit": "Tus cambios en \"{documentName}\" hechos en la aplicación de escritorio de stella no están guardados como versión. Termina la edición en la aplicación. Si no puedes, sube la copia de tu ordenador como nueva versión y mueve el documento más tarde.",
+      "unsavedOwnDraft": "Tienes cambios en \"{documentName}\" que no están guardados como versión. Abre el documento, guárdalos o descártalos y vuelve a moverlo.",
+      "unsavedRecoveryDraft": "\"{documentName}\" conserva un borrador guardado en la columna \"{columnName}\", que no existe en el otro asunto. Añade allí esa columna de archivos y vuelve a mover el documento.",
+      "unsavedSharedEdit": "\"{documentName}\" tiene cambios compartidos que no están guardados como versión. Abre el documento, guárdalos como versión y vuelve a moverlo."
     },
     "create": {
       "matterName": "Nombre del asunto",

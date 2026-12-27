@@ -7,6 +7,7 @@ export type ReleasedOperations<
   AdditionalCode extends string,
   OpenValue,
   AdditionalDiagnosticCode extends string,
+  AdditionalUnsavedText,
 > = {
   v1: {
     contacts: {
@@ -18,7 +19,11 @@ export type ReleasedOperations<
           };
           query: unknown;
           headers: ReadHeaders;
-          response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
+          response: Refusals<
+            AdditionalCode,
+            AdditionalDiagnosticCode,
+            AdditionalUnsavedText
+          > & {
             200: {
               id: SafeId<"contact">;
               organizationId: SafeId<"organization">;
@@ -146,7 +151,11 @@ export type ReleasedOperations<
             format?: ExportFormat;
           };
           headers: ReadHeaders;
-          response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
+          response: Refusals<
+            AdditionalCode,
+            AdditionalDiagnosticCode,
+            AdditionalUnsavedText
+          > & {
             200:
               | string
               | {
@@ -191,7 +200,11 @@ export type ReleasedOperations<
               toolName: string;
             };
             headers: ReadHeaders;
-            response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
+            response: Refusals<
+              AdditionalCode,
+              AdditionalDiagnosticCode,
+              AdditionalUnsavedText
+            > & {
               200: {
                 covered: boolean;
               };
@@ -211,7 +224,8 @@ export type ReleasedOperations<
                   headers: ReadHeaders;
                   response: Refusals<
                     AdditionalCode,
-                    AdditionalDiagnosticCode
+                    AdditionalDiagnosticCode,
+                    AdditionalUnsavedText
                   > & {
                     200:
                       | ReadableStream<
@@ -231,7 +245,8 @@ export type ReleasedOperations<
                   headers: ReadHeaders;
                   response: Refusals<
                     AdditionalCode,
-                    AdditionalDiagnosticCode
+                    AdditionalDiagnosticCode,
+                    AdditionalUnsavedText
                   > & {
                     200: Preparing | Running | Transcript<OpenValue>;
                   };
@@ -288,15 +303,17 @@ type Preparing = {
 type StringList = string[] | null;
 type BillingFormat = "categories" | "ledes";
 type NullableText = string | null;
-type Refusals<C extends string, D extends string> = Record<
+type Refusals<C extends string, D extends string, U> = Record<
   400 | 401 | 402 | 403 | 404 | 409 | 413 | 426 | 428 | 429 | 500 | 502 | 503,
-  Refusal<C, D>
-> & { 422: InvalidRequest | Refusal<C, D> };
+  Refusal<C, D, U>
+> & { 422: InvalidRequest | Refusal<C, D, U> };
 
 type Refusal<
   AdditionalCode extends string,
   AdditionalDiagnosticCode extends string,
+  AdditionalUnsavedText,
 > = {
+  unsavedText?: AdditionalUnsavedText;
   providerDiagnostic?: Diagnostic<AdditionalDiagnosticCode>;
   code?: ReleasedCode | AdditionalCode;
   message: string;

@@ -5661,6 +5661,51 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   }
 };
 
+type LockDocumentEditsOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityIds: readonly SafeId<"entity">[];
+};
+
+/**
+ * Hold every edit of these documents as it is, so none stores more text until
+ * the transaction ends. The caller locks the documents first, which keeps new
+ * edits out. Rejects with lock-not-available when another transaction holds
+ * one: nothing here waits, so no order can close a cycle.
+ */
+export const lockDocumentEditsNoWaitOnTx = async ({
+  tx,
+  workspaceId,
+  entityIds,
+}: LockDocumentEditsOptions): Promise<void> => {
+  // SAFETY: both locks cover only the documents one transfer names, and an
+  // edit left out by a cap could still store text the transfer would drop.
+  await tx
+    .select({ id: desktopEditSessions.id })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        inArray(desktopEditSessions.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update", { noWait: true });
+  await tx
+    .select({ id: folioCollabRooms.id })
+    .from(folioCollabRooms)
+    .where(
+      and(
+        eq(folioCollabRooms.workspaceId, workspaceId),
+        inArray(folioCollabRooms.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(folioCollabRooms.id))
+    .for("update", { noWait: true });
+};
+
 type LockChatThreadsNoWaitOptions = {
   /** The chats, by id or as a select of ids. */
   threadIds: readonly SafeId<"chatThread">[] | SQLWrapper;

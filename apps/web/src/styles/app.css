@@ -33,6 +33,14 @@
 
 @source "../../../../packages/decision-reader/src/**/*.{ts,tsx}";
 
+/* A tap can reach a choice as soon as the example mounts. Keep its panel
+ * visible and still while the surrounding illustration settles. */
+@media (any-pointer: coarse) {
+  [data-slot="empty-screen"] [data-setup-scene] > :has(button) {
+    animation: none;
+  }
+}
+
 /* The browser's selection blue is the loudest thing in a chat answer once the
  * selection bar opens over it; a tint of the theme's own ink marks the words
  * without shouting (the clause editor's selection uses the same mix). */

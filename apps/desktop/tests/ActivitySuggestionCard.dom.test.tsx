@@ -106,6 +106,7 @@ const SelectedRangeCard = ({
         undo: null,
         written: 0,
         workedMinutes: null,
+        workedText: null,
       }}
       flags={[]}
       recordedElsewhere={recordedElsewhere}
@@ -334,6 +335,7 @@ const ConsentCard = ({
       undo: null,
       written: 0,
       workedMinutes: null,
+      workedText: null,
     }}
     flags={[]}
     recordedElsewhere={NOTHING_ELSEWHERE}
@@ -537,6 +539,7 @@ const renderAssist = async (
           undo: null,
           written: 0,
           workedMinutes: null,
+          workedText: null,
         }}
         flags={[]}
         recordedElsewhere={NOTHING_ELSEWHERE}

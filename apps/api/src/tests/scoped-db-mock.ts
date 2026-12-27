@@ -16,6 +16,7 @@ import {
   libraryEditions,
   organizationSettings,
   searchProjectionRepairQueue,
+  workspaces,
 } from "@/api/db/schema";
 import { withSnapshotRunner } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
@@ -126,6 +127,8 @@ type ScopedDbMockOptions = {
     entityVersion?: readonly string[];
     field?: readonly string[];
   };
+  /** Matters a write still finds active once it holds their locks. */
+  activeMatters?: readonly string[];
 };
 
 class FixtureQuery<TRow> extends QueryPromise<TRow[]> {
@@ -160,7 +163,7 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
       limit,
       offset,
       for: async () => await Promise.resolve(rows),
-      orderBy: () => ({ limit, offset }),
+      orderBy: () => Object.assign(new FixtureQuery(rows), { limit, offset }),
     });
   type JoinedQuery = FixtureQuery<TRow> & {
     where: typeof where;
@@ -175,6 +178,18 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
     });
   return { from };
 };
+
+/** The rows of a read of matters' status, or null when it reads another. */
+const matterStatusRows = (
+  columns: readonly unknown[],
+  activeMatters: ScopedDbMockOptions["activeMatters"],
+) =>
+  activeMatters !== undefined &&
+  columns.length === 2 &&
+  columns.includes(workspaces.id) &&
+  columns.includes(workspaces.status)
+    ? activeMatters.map((id) => ({ id, status: "active" }))
+    : null;
 
 const fixtureSelect =
   (tx: unknown, options?: ScopedDbMockOptions) => (selection: unknown) => {
@@ -273,6 +288,10 @@ const fixtureSelect =
           return createSelectQueryMock(ids.map((id) => ({ id })));
         }
       }
+    }
+    const matters = matterStatusRows(columns, options?.activeMatters);
+    if (matters !== null) {
+      return createSelectQueryMock(matters);
     }
     if (
       options?.siblingRows !== undefined &&
