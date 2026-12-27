@@ -925,12 +925,11 @@ test("a refused invocation change snaps back to the saved setting", async () => 
 test("the icon beside the name opens the set, finds one by its name and saves it at once", async () => {
   const { patches } = mount();
   const names = messages.knowledge.agentSkills.icons.names;
+  const trigger = await screen.findByRole("button", {
+    name: new RegExp(names.cap, "u"),
+  });
   await act(async () => {
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: new RegExp(names.cap, "u"),
-      }),
-    );
+    fireEvent.click(trigger);
   });
   const search = await screen.findByRole("searchbox", {
     name: messages.knowledge.agentSkills.icons.search,

@@ -85,7 +85,6 @@ test(
     });
 
     const openProposal = async () => {
-      await openSkillText(page);
       await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
       // The open proposal carries the same title above its text.
       await page
@@ -97,6 +96,7 @@ test(
     await page.goto(`/knowledge/tools/skills/${created.id}`, {
       waitUntil: "commit",
     });
+    await openSkillText(page);
     await openProposal();
 
     // Update to current base before publishing. The proposal keeps its own

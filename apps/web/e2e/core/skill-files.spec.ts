@@ -139,6 +139,12 @@ test(
       new RegExp(`${skillPath}/changes$`, "u"),
       ready,
     );
+    await expect(page.getByText("Approvals", { exact: true })).toBeVisible(
+      ready,
+    );
+    await page
+      .getByRole("button", { name: "Compare line by line", exact: true })
+      .click(ready);
     await expect(
       page.getByRole("button", { name: /^approvals\.md\b/u }),
       "the review lists the new file",
@@ -167,6 +173,7 @@ test(
 
     // 4. A later draft without the new file is given up. The server does it,
     // but its answer is lost: asking again ends in the same published skill.
+    await openSkillText(page);
     await file("approvals.md").press("Delete", ready);
     await page
       .getByRole("alertdialog")
