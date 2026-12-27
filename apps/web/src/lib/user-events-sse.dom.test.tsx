@@ -68,7 +68,7 @@ const { lawSuggestionComputerOptions } =
   await import("@/features/law-suggestions/law-suggestion-computer-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
-const { notificationsOptions } =
+const { notificationsOptions, taskMuteStateOptions } =
   await import("@/lib/notifications/notification-queries");
 const { useUserEventRefreshes } = await import("./user-events-sse");
 const { taskDetailOptions, taskKeys } =
@@ -133,6 +133,13 @@ const mount = () => {
   });
   // One open chat's queue.
   const chatQueue = chatKeys.queue(ORGANIZATION, USER, "thread-one");
+  const taskMuteState = taskMuteStateOptions({
+    organizationId: ORGANIZATION,
+    taskId: "task-one",
+    userId: USER,
+    workspaceId: "matter-one",
+  }).queryKey;
+  queryClient.setQueryData(taskMuteState, { muteState: "unmuted" });
   // What people said in one open chat.
   const chatComments = [
     ...chatKeys.commentLists(ORGANIZATION, USER),
@@ -203,6 +210,7 @@ const mount = () => {
     otherFirmContacts,
     pendingApprovals: pendingApprovals.queryKey,
     queryClient,
+    taskMuteState,
     timers: timers.queryKey,
   };
 };
@@ -226,13 +234,14 @@ test("an organization contact change refreshes that firm's contacts only", async
   expect(view.isStale(view.notifications)).toBe(false);
 });
 
-test("a notification event refreshes the notifications", async () => {
+test("a notification event refreshes the notifications and the mute of the open task", async () => {
   const view = mount();
   await act(async () => {
     FakeEventSource.opened.at(0)?.push(newNotificationRealtimeEvent());
   });
 
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(false);
 });
 
@@ -573,6 +582,7 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.chatQueue)).toBe(true);
   expect(view.isStale(view.chatComments)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
   expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);

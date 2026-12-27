@@ -78,7 +78,7 @@ describe("a page of notifications", () => {
         readScalingViolations({
           small: atOne,
           large: atMany,
-          budget: { maxStatements: 5, maxTransactionRoundTrips: 0 },
+          budget: { maxStatements: 6, maxTransactionRoundTrips: 0 },
         }),
       ).toEqual([]);
     } finally {

@@ -1100,6 +1100,12 @@
     },
     "loadFailed": "Nie udało się wczytać Twoich powiadomień.",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
+    "mute": {
+      "failed": "Zmiana nie została zapisana. Spróbuj ponownie.",
+      "mute": "Wycisz to zadanie. Wzmianki nadal będą zgłaszane.",
+      "muted": "Wyciszone",
+      "unmute": "Wyciszone. Wyłącz wyciszenie tego zadania"
+    },
     "newCount": "{count, plural, one {# nowe} few {# nowe} many {# nowych} other {# nowego}}",
     "preferences": {
       "channel": {

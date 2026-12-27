@@ -30,6 +30,7 @@ const items = [
     readAt: null,
     createdAt: ago(4),
     item: { status: "available", name: "Share purchase agreement" },
+    muteState: "unmuted",
     unreadEventCount: 3,
   },
   {
@@ -44,6 +45,7 @@ const items = [
     readAt: null,
     createdAt: ago(190),
     item: { status: "available", name: "Confirm the seller's shareholding" },
+    muteState: "muted",
     unreadEventCount: 1,
   },
   {
@@ -58,6 +60,7 @@ const items = [
     readAt: null,
     createdAt: ago(60 * 26),
     item: { status: "available", name: null },
+    muteState: null,
     unreadEventCount: 1,
   },
   {
@@ -72,6 +75,7 @@ const items = [
     readAt: ago(60 * 40),
     createdAt: ago(60 * 50),
     item: { status: "available", name: "Disclosure letter" },
+    muteState: "unmuted",
     unreadEventCount: 0,
   },
   {
@@ -86,6 +90,7 @@ const items = [
     readAt: ago(60 * 70),
     createdAt: ago(60 * 80),
     item: { status: "unavailable" },
+    muteState: "unmuted",
     unreadEventCount: 0,
   },
   {
@@ -100,6 +105,7 @@ const items = [
     readAt: ago(60 * 24 * 6),
     createdAt: ago(60 * 24 * 7),
     item: { status: "none" },
+    muteState: null,
     unreadEventCount: 0,
   },
 ] as const satisfies readonly Notification[];
@@ -126,6 +132,7 @@ export const NotificationPanelPlayground = () => (
         listError={null}
         onLoadOlder={noop}
         onMarkAllRead={noop}
+        onMute={noop}
         onRead={noop}
         onRetry={noop}
         placement="toolbar"

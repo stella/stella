@@ -163,6 +163,7 @@ import {
 } from "./surface";
 import {
   taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
   taskPeopleScalingScenario,
 } from "./task-comments";
 import { timeEntryReportScalingScenario } from "./time-entry-report";
@@ -258,6 +259,7 @@ const measuredApiScenarios = [
   myOpenTasksScalingScenario,
   memberCandidatesScalingScenario,
   taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
   taskPeopleScalingScenario,
   notificationsScalingScenario,
   hiddenTextScalingScenario,

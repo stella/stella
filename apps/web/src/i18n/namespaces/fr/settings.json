@@ -101,6 +101,11 @@
     },
     "loadOlder": "Charger les plus anciennes",
     "markAllRead": "Tout marquer comme lu",
+    "mute": {
+      "mute": "Désactiver les notifications de cette tâche. Les mentions vous seront toujours signalées.",
+      "muted": "En sourdine",
+      "unmute": "En sourdine. Réactiver les notifications de cette tâche"
+    },
     "newCount": "{count, plural, one {# nouvelle} many {# nouvelles} other {# nouvelles}}",
     "preferences": {
       "channel": {

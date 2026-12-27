@@ -657,6 +657,7 @@ export const ENUM_COLUMNS = {
   mcp_user_connections: ["response_disposition", "write_policy"],
   mcp_web_handoff: ["kind"],
   model_run_budgets: ["run_kind"],
+  notification_mutes: ["entity_feature_gate"],
   notifications: ["entity_feature_gate", "entity_type", "kind"],
   number_series: ["document_type"],
   number_series_allocations: ["document_type"],

@@ -1154,7 +1154,7 @@ describe("expense approval", () => {
     await clickIn(rowOf("Expense expense-billed"), messages.billing.approve);
 
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     expect(rowOf("Expense expense-billed").contains(alert)).toBe(true);
     expect(testing.screen.getAllByRole("alert")).toHaveLength(1);
     expect(server.expenseCalls).toMatchObject([
@@ -1217,7 +1217,7 @@ describe("expense approval", () => {
 
     await releaseHeld(0);
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     await releaseHeld(1);
     await testing.waitFor(() =>
       expect(canApprove("Expense expense-open")).toBe(false),

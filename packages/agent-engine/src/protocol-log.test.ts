@@ -618,6 +618,22 @@ describe("protocol log redaction", () => {
       );
     });
 
+    test("a refused result names the refusal this code knows, any other by size and fingerprint", () => {
+      const refused = (apiError: unknown) =>
+        redact({
+          channel: "claude-code",
+          direction: "in",
+          message: { type: "result", api_error: apiError },
+        });
+      expect(refused("model_requires_usage_credits")).toBe(
+        "type=result api_error=model_requires_usage_credits",
+      );
+      expect(refused(prompt)).toMatch(
+        new RegExp(`^type=result api_error=${OPAQUE}$`, "u"),
+      );
+      expect(refused({ message: prompt })).toBe("type=result api_error=obj:1");
+    });
+
     test("system init keeps the model and version, not the folder", () => {
       const line = redact({
         channel: "claude-code",

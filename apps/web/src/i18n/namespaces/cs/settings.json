@@ -101,6 +101,11 @@
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "mute": {
+      "mute": "Ztlumit tento úkol. Zmínky o vás vám budeme dál oznamovat.",
+      "muted": "Ztlumeno",
+      "unmute": "Ztlumeno. Zrušit ztlumení tohoto úkolu"
+    },
     "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {

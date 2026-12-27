@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl";
 import {
   isBusinessRegistryExplicitOnly,
   isBusinessRegistrySlug,
-} from "@stll/api-contract";
+} from "@stll/api-contract/business-registries";
 import { DESKTOP_REGISTRY_DEFAULT_FORMAT_SOURCE } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopRegistryConfig,

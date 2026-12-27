@@ -8,17 +8,21 @@ import { useTranslations } from "use-intl";
 import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
   notificationItemKey,
 } from "@stll/api-contract/notifications";
 import type {
   NotificationEntityType,
   NotificationKind,
+  NotificationMuteState,
 } from "@stll/api-contract/notifications";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AtSignIcon,
+  BellIcon,
+  BellOffIcon,
   CircleAlertIcon,
   FileCheckIcon,
   LaptopIcon,
@@ -59,6 +63,7 @@ import {
   refetchFirstNotificationsPage,
 } from "@/lib/notifications/notification-queries";
 import type { Notification } from "@/lib/notifications/notification-queries";
+import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { toSafeId } from "@/lib/safe-id";
@@ -115,6 +120,8 @@ export const NotificationBell = ({
     });
     notifyUserError(listError, t("common.unexpectedError"));
   }, [analytics, listError, t]);
+
+  const setTaskMuteState = useSetTaskMuteState();
 
   const reportFailure = (error: unknown) => {
     notifyUserError(error, t("errors.actionFailed"));
@@ -181,6 +188,9 @@ export const NotificationBell = ({
         onMarkAllRead={() => {
           detached(markAllRead(), "notification-bell.mark-all-read");
         }}
+        onMute={(task) => {
+          setTaskMuteState.mutate(task);
+        }}
         onRead={(notification) => {
           detached(markRead(notification), "notification-bell.mark-read");
         }}
@@ -194,6 +204,13 @@ export const NotificationBell = ({
   );
 };
 
+/** What the bell's row asks for: one task's news on or off. */
+type TaskMuteRequest = {
+  muteState: NotificationMuteState;
+  taskId: string;
+  workspaceId: string;
+};
+
 type NotificationPanelProps = {
   hasOlder: boolean;
   isFetchingOlder: boolean;
@@ -201,6 +218,7 @@ type NotificationPanelProps = {
   listError: Error | null;
   onLoadOlder: () => void;
   onMarkAllRead: () => void;
+  onMute: (task: TaskMuteRequest) => void;
   onRead: (notification: Notification) => void;
   onRetry: () => void;
   placement: NotificationBellPlacement;
@@ -219,6 +237,7 @@ export const NotificationPanel = ({
   listError,
   onLoadOlder,
   onMarkAllRead,
+  onMute,
   onRead,
   onRetry,
   placement,
@@ -255,6 +274,7 @@ export const NotificationPanel = ({
       renderRow={(notification) => (
         <NotificationRow
           notification={notification}
+          onMute={onMute}
           onRead={() => onRead(notification)}
         />
       )}
@@ -265,6 +285,7 @@ export const NotificationPanel = ({
 
 type NotificationRowProps = {
   notification: Notification;
+  onMute: (task: TaskMuteRequest) => void;
   onRead: () => void;
 };
 
@@ -273,7 +294,11 @@ type NotificationRowProps = {
  * under it. An item without a name of its own is its news alone, and one that
  * cannot be opened any more says only that, in place of a link.
  */
-const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
+const NotificationRow = ({
+  notification,
+  onMute,
+  onRead,
+}: NotificationRowProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
   const { item, unreadEventCount } = notification;
@@ -288,7 +313,7 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
   // The dot already says that one thing is new.
   const hasMore = unreadEventCount > 1;
   const rowClassName =
-    "hover:bg-muted focus-visible:ring-ring mx-1.5 flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-start text-sm outline-none focus-visible:ring-2";
+    "hover:bg-muted focus-visible:ring-ring ms-1.5 flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-start text-sm outline-none focus-visible:ring-2";
   const body = (
     <>
       <NotificationAvatar notification={notification} />
@@ -343,22 +368,64 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
   const target = notificationTarget(notification);
 
   return (
-    <li className="flex flex-col">
-      {target === null ? (
-        <Button className="block w-full" onClick={onRead} variant="plain">
-          <span className={rowClassName}>{body}</span>
-        </Button>
-      ) : (
-        <NotificationLink
-          className={rowClassName}
-          commentId={notification.commentId}
-          onRead={onRead}
-          target={target}
-        >
-          {body}
-        </NotificationLink>
-      )}
+    <li className="group/notification flex items-start">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {target === null ? (
+          <Button className="block w-full" onClick={onRead} variant="plain">
+            <span className={rowClassName}>{body}</span>
+          </Button>
+        ) : (
+          <NotificationLink
+            className={rowClassName}
+            commentId={notification.commentId}
+            onRead={onRead}
+            target={target}
+          >
+            {body}
+          </NotificationLink>
+        )}
+      </div>
+      {/* Kept for every row, so their times line up. */}
+      <div className="me-1.5 flex w-7 shrink-0 justify-center pt-2">
+        <NotificationMuteButton notification={notification} onMute={onMute} />
+      </div>
     </li>
+  );
+};
+
+/** Beside the row it silences; nothing where the item cannot be muted. */
+const NotificationMuteButton = ({
+  notification: { entityId, muteState, workspaceId },
+  onMute,
+}: Pick<NotificationRowProps, "notification" | "onMute">) => {
+  const t = useTranslations();
+  if (muteState === null || entityId === null || workspaceId === null) {
+    return null;
+  }
+  const task = { taskId: entityId, workspaceId };
+  return muteState === NOTIFICATION_MUTE_STATE.muted ? (
+    <Button
+      aria-label={t("notifications.mute.unmute")}
+      onClick={() =>
+        onMute({ ...task, muteState: NOTIFICATION_MUTE_STATE.unmuted })
+      }
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellOffIcon />
+    </Button>
+  ) : (
+    <Button
+      aria-label={t("notifications.mute.mute")}
+      className="opacity-0 group-hover/notification:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+      onClick={() =>
+        onMute({ ...task, muteState: NOTIFICATION_MUTE_STATE.muted })
+      }
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellIcon />
+    </Button>
   );
 };
 

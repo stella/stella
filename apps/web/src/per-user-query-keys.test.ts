@@ -67,7 +67,10 @@ import {
   skillBlindTestsOptions,
 } from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
-import { notificationsOptions } from "@/lib/notifications/notification-queries";
+import {
+  notificationsOptions,
+  taskMuteStateOptions,
+} from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
@@ -705,6 +708,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       taskCommentsOptions({
         taskId: "task-probe",
         viewer: { organizationId: ORG, userId: USER },
+        workspaceId: WORKSPACE,
+      }).queryKey,
+    ],
+  },
+  "tasks/mute-state/get.ts": {
+    kind: "keyed",
+    calls: ['api.tasks()()["mute-state"].get'],
+    files: ["lib/notifications/notification-queries.ts"],
+    keys: () => [
+      taskMuteStateOptions({
+        organizationId: ORG,
+        taskId: "task-probe",
+        userId: USER,
         workspaceId: WORKSPACE,
       }).queryKey,
     ],

@@ -13,6 +13,7 @@ import {
 } from "@/state/notifications";
 import type { NotificationSummary } from "@/state/notifications";
 import { routeForNotification } from "@/state/push-route";
+import { readTaskMuteState, setTaskMuteState } from "@/state/task-comments";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -67,6 +68,7 @@ const row = (
   createdAt: "2026-12-01T09:00:00.000Z",
   item: { status: "available", name: "Draft the lease" },
   unreadEventCount: 2,
+  muteState: "unmuted",
   ...changes,
 });
 
@@ -161,5 +163,18 @@ describe("the notifications list", () => {
         [row({ id: "n0", unreadEventCount: 1 }), toldAgain],
       ),
     ).toEqual([newest, told, toldAgain]);
+  });
+
+  test("a task is silenced at its own address, and read there", async () => {
+    const task = { matterId: "w1", taskId: "t/1" };
+    const written = phoneAnswering({ muteState: "muted" });
+    const outcome = await setTaskMuteState({ ...task, ...written }, "muted");
+    expect(outcome.isOk()).toBe(true);
+    expect(written.sent).toEqual(["PATCH /v1/tasks/w1/t%2F1/mute-state"]);
+
+    const reading = phoneAnswering({ muteState: "muted" });
+    const read = await readTaskMuteState({ ...task, ...reading });
+    expect(read.isOk() && read.value).toBe("muted");
+    expect(reading.sent).toEqual(["GET /v1/tasks/w1/t%2F1/mute-state"]);
   });
 });

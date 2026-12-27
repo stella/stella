@@ -101,6 +101,11 @@
     },
     "loadOlder": "Régebbiek betöltése",
     "markAllRead": "Összes megjelölése olvasottként",
+    "mute": {
+      "mute": "Feladat némítása. Az említésekről továbbra is értesítést kap.",
+      "muted": "Némítva",
+      "unmute": "Némítva. Feladat némításának feloldása"
+    },
     "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {

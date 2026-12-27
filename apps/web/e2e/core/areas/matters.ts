@@ -99,6 +99,12 @@ export const mattersArea = {
       "comments",
       "delete-comment",
       "comments",
+      "mute-task",
+      "mute-state",
+      "navigation",
+      "mute-state",
+      "mute-task",
+      "mute-state",
     ],
     [tags.deadline]: [
       "assign-task",
@@ -447,6 +453,11 @@ export const mattersArea = {
         /^DELETE \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
       domain: "tasks",
     },
+    "mute-task": {
+      pattern:
+        /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/mute-state$/u,
+      domain: "tasks",
+    },
     "create-view": {
       pattern: /^PUT \/v1\/views\/(?<workspaceId>[^/]+)$/u,
       domain: "views",
@@ -527,6 +538,10 @@ export const mattersArea = {
     comments: {
       pattern:
         /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments$/u,
+    },
+    "mute-state": {
+      pattern:
+        /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/mute-state$/u,
     },
     // A filtered agenda can hide a duplicate task. Require the whole matter,
     // including completed tasks and other assignees.

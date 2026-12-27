@@ -1100,6 +1100,12 @@
     },
     "loadFailed": "Teie teavitusi ei õnnestunud laadida.",
     "markAllRead": "Märgi kõik loetuks",
+    "mute": {
+      "failed": "Muudatust ei salvestatud. Proovige uuesti.",
+      "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
+      "muted": "Vaigistatud",
+      "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"
+    },
     "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
