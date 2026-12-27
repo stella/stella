@@ -141,13 +141,16 @@ test(
         .getByRole("main")
         .getByRole("button", { name: "Details", exact: true })
         .click(ready);
-      const filing = page.locator("section").filter({
-        has: page.getByRole("heading", { name: "How it was filed" }),
-      });
-      await expect(filing).toContainText(MEMBER, ready);
-      await expect(filing).toContainText(
-        `Forwarded by ${member} · authenticated`,
-      );
+      const main = page.getByRole("main");
+      await expect(
+        main.getByText(`Forwarded by ${member} · authenticated`, {
+          exact: true,
+        }),
+      ).toBeVisible(ready);
+      await expect(
+        main.getByRole("listitem").getByText(MEMBER, { exact: true }),
+        "the message names who filed it",
+      ).toBeVisible(ready);
       await expect(page.getByText(BODY)).toBeVisible(ready);
       await expect(
         page.getByRole("button", { name: ATTACHMENT, exact: true }),

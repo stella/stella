@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 
-import { apiGet, apiUploadDocx } from "../helpers/api";
+import { apiGet, apiPost, apiUploadDocx } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { readFiledMail } from "../helpers/filed-mail";
 import { loseFirstReply } from "../helpers/lost-reply";
@@ -133,6 +133,13 @@ test(
     const addBox = async () => {
       await addButton.click(ready);
     };
+
+    // Only a firm that practises in Czechia is offered data boxes.
+    await apiPost(request, "/organization-settings/practice-jurisdictions", {
+      add: ["CZ"],
+      remove: [],
+      primary: "CZ",
+    });
 
     // A mistyped ID is refused on the page and not sent.
     await page.goto(SETTINGS, { waitUntil: "commit" });
