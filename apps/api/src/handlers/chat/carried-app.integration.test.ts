@@ -1,0 +1,269 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
+
+import { SHOW_APP_TOOL_NAME } from "@stll/api-contract/stella-mcp-app";
+import { createTestState } from "@stll/test-state";
+
+import { chatThreads } from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import { REGISTRY_READ_TOOL_HANDLERS } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { notFoundResult } from "@/api/mcp/tool-utils";
+import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
+  createApprovalHarness,
+} from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+
+// An answer shows a read it ran before the member was asked for something.
+// Answering starts another request, which shows the read as the first would.
+
+const APPROVAL_CALL_ID = "call-approval";
+const PROVISION = { anchor: "par_1729", eli: "/eli/cz/sb/2012/89" };
+
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+const seededThreadIds: SafeId<"chatThread">[] = [];
+
+testState.beforeAll(async () => {
+  // Every app chat shows presents a public-law read.
+  testState.setConfig("FEATURE_PUBLIC_LAW", true);
+  fixture = await getRlsFixture();
+});
+
+afterAll(async () => {
+  if (seededThreadIds.length > 0) {
+    await fixture.testDb
+      .delete(chatThreads)
+      .where(inArray(chatThreads.id, seededThreadIds));
+  }
+  await releaseRlsFixture();
+});
+
+const open = async () => {
+  const { ids, testDb } = fixture;
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+  );
+  const harness = createApprovalHarness({
+    ids,
+    model: installScriptedProvider({ testState }),
+    safeDb: toSafeDbMock(scopedDb),
+    scopedDb,
+    testDb,
+  });
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(threadId);
+  return { client: await harness.openWebClient(threadId), harness, threadId };
+};
+
+/** Answers the history read in place of the public corpus. */
+const answerHistoryReads = (
+  canOpen: (read: number) => boolean = () => true,
+) => {
+  const reads: unknown[] = [];
+  testState
+    .forConfig(REGISTRY_READ_TOOL_HANDLERS)
+    .setConfig("read_provision_history", async ({ args }) => {
+      reads.push(args);
+      return await Promise.resolve(
+        canOpen(reads.length)
+          ? ({
+              status: "success",
+              data: { ...PROVISION, items: [], nextCursor: null },
+            } as const)
+          : notFoundResult("Provision not found"),
+      );
+    });
+  return reads;
+};
+
+const READ_CALL = {
+  arguments: JSON.stringify({
+    typescriptCode: `const found = await external_read_provision_history(${JSON.stringify(PROVISION)});
+return { appId: found.appId };`,
+  }),
+  toolCallId: "call-read",
+  toolName: CODE_MODE_EXECUTE_TOOL_NAME,
+};
+
+const APPROVAL_CALL = {
+  arguments: approvalToolArguments("NDA"),
+  toolCallId: APPROVAL_CALL_ID,
+  toolName: APPROVAL_TOOL_NAME,
+};
+
+const showCall = (toolCallId: string, appId = "app_1") => ({
+  arguments: JSON.stringify({ app_id: appId }),
+  toolCallId,
+  toolName: SHOW_APP_TOOL_NAME,
+});
+
+const appsOf = (
+  messages: readonly { parts: readonly { type: string }[] }[],
+): unknown[] =>
+  messages.flatMap(({ parts }) =>
+    parts.flatMap((part) =>
+      part.type === "ui-resource" && "toolCallId" in part
+        ? [part.toolCallId]
+        : [],
+    ),
+  );
+
+const DONE = {
+  finishReason: "stop",
+  text: "Here they are.",
+  type: "text",
+} as const;
+
+describe("a read an answer ran before it asked for approval", () => {
+  test.each([{ approved: true }, { approved: false }])(
+    "is shown by a call that waited with the approval: %p",
+    async ({ approved }) => {
+      answerHistoryReads();
+      const { client, harness, threadId } = await open();
+      try {
+        harness.script(threadId, [
+          { toolCalls: [READ_CALL], type: "step" },
+          { toolCalls: [APPROVAL_CALL, showCall("call-show")], type: "step" },
+        ]);
+        await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+        await harness.expectSoundWebClient({ client, threadId });
+        expect(appsOf(client.messages())).toEqual([]);
+
+        harness.script(threadId, [DONE]);
+        await client.approve(APPROVAL_CALL_ID, approved);
+        await harness.expectSoundWebClient({ client, threadId });
+        expect(appsOf(client.messages())).toEqual(["call-show"]);
+        expect(appsOf(await harness.readThreadMessages(threadId))).toEqual([
+          "call-show",
+        ]);
+      } finally {
+        client.dispose();
+        await harness.close();
+      }
+    },
+  );
+
+  test("is not shown once the member cannot open it", async () => {
+    // The turn's own read answers; the one that would be shown does not.
+    const reads = answerHistoryReads((read) => read === 1);
+    const { client, harness, threadId } = await open();
+    try {
+      harness.script(threadId, [
+        { toolCalls: [READ_CALL], type: "step" },
+        { toolCalls: [APPROVAL_CALL, showCall("call-show")], type: "step" },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+      await harness.expectSoundWebClient({ client, threadId });
+
+      harness.script(threadId, [DONE]);
+      await client.approve(APPROVAL_CALL_ID, true);
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(reads).toHaveLength(2);
+      expect(appsOf(client.messages())).toEqual([]);
+      const stored = await harness.readThreadMessages(threadId);
+      expect(appsOf(stored)).toEqual([]);
+      expect(
+        stored
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "tool-call" && part.id === "call-show"),
+      ).toMatchObject({
+        output: { error: expect.stringContaining("not found") },
+      });
+    } finally {
+      client.dispose();
+      await harness.close();
+    }
+  });
+
+  test("is shown once, and a read made after it takes its own id", async () => {
+    const reads = answerHistoryReads();
+    const { client, harness, threadId } = await open();
+    try {
+      harness.script(threadId, [
+        { toolCalls: [READ_CALL], type: "step" },
+        { toolCalls: [showCall("call-show-first")], type: "step" },
+        { toolCalls: [APPROVAL_CALL], type: "step" },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(appsOf(client.messages())).toEqual(["call-show-first"]);
+
+      harness.script(threadId, [
+        {
+          toolCalls: [
+            showCall("call-show-again"),
+            { ...READ_CALL, toolCallId: "call-read-next" },
+          ],
+          type: "step",
+        },
+        { toolCalls: [showCall("call-show-next", "app_2")], type: "step" },
+        DONE,
+      ]);
+      await client.approve(APPROVAL_CALL_ID, true);
+      await harness.expectSoundWebClient({ client, threadId });
+      const shown = ["call-show-first", "call-show-next"];
+      expect(appsOf(client.messages())).toEqual(shown);
+      expect(appsOf(await harness.readThreadMessages(threadId))).toEqual(shown);
+      // The two scripts' reads; neither showing ran one again.
+      expect(reads).toHaveLength(2);
+    } finally {
+      client.dispose();
+      await harness.close();
+    }
+  });
+
+  test("is shown by a call the answer makes once it goes on", async () => {
+    answerHistoryReads();
+    const { client, harness, threadId } = await open();
+    try {
+      harness.script(threadId, [
+        { toolCalls: [READ_CALL], type: "step" },
+        { toolCalls: [APPROVAL_CALL], type: "step" },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+      await harness.expectSoundWebClient({ client, threadId });
+
+      harness.script(threadId, [
+        { toolCalls: [showCall("call-show")], type: "step" },
+        DONE,
+      ]);
+      await client.approve(APPROVAL_CALL_ID, true);
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(appsOf(client.messages())).toEqual(["call-show"]);
+    } finally {
+      client.dispose();
+      await harness.close();
+    }
+  });
+
+  test("is shown at once when nothing waits", async () => {
+    answerHistoryReads();
+    const { client, harness, threadId } = await open();
+    try {
+      harness.script(threadId, [
+        { toolCalls: [READ_CALL], type: "step" },
+        { toolCalls: [showCall("call-show")], type: "step" },
+        DONE,
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(appsOf(client.messages())).toEqual(["call-show"]);
+    } finally {
+      client.dispose();
+      await harness.close();
+    }
+  });
+});

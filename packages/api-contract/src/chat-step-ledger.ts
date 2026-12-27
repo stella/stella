@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { chatRefTokenSchema } from "./chat-ref-token";
 import { isSafeIdValue } from "./safe-id";
+import { SHOW_APP_LIMITS, showAppInputSchema } from "./stella-mcp-app";
 
 /**
  * What a chat step looked up and what came back, recorded by the server for
@@ -169,14 +170,33 @@ const chatStepCallSchema = v.strictObject({
   foundOmitted: countSchema,
 });
 
+/**
+ * A read of the step an app can show, under the id the turn gave it. The
+ * request that ran the read holds its result; a later request of the same
+ * turn runs the read again from this.
+ */
+const chatStepAppReadSchema = v.strictObject({
+  appId: showAppInputSchema.entries.app_id,
+  tool: boundedText,
+  input: v.record(v.string(), v.unknown()),
+});
+
 export const chatStepLedgerSchema = v.strictObject({
   calls: v.pipe(
     v.array(chatStepCallSchema),
     v.maxLength(CHAT_STEP_LEDGER_LIMITS.calls),
   ),
   callsOmitted: countSchema,
+  /** Absent when the step ran no read an app can show. */
+  apps: v.optional(
+    v.pipe(
+      v.array(chatStepAppReadSchema),
+      v.maxLength(SHOW_APP_LIMITS.appsPerTurn),
+    ),
+  ),
 });
 
+export type ChatStepAppRead = v.InferOutput<typeof chatStepAppReadSchema>;
 export type ChatStepFilter = v.InferOutput<typeof chatStepFilterSchema>;
 export type ChatStepRef = v.InferOutput<typeof chatStepRefSchema>;
 export type ChatStepCall = v.InferOutput<typeof chatStepCallSchema>;
