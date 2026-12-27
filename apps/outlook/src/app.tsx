@@ -21,7 +21,10 @@ import type { MatterView } from "@/components/filing-section";
 import { PaneRow, RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import { SignInPanel } from "@/components/sign-in-panel";
-import { assistRequestName } from "@/hooks/assist-turns.logic";
+import {
+  assistRequestName,
+  type AssistSkill,
+} from "@/hooks/assist-turns.logic";
 import { createMessageActions } from "@/hooks/message-actions.logic";
 import type {
   RunOnMessage,
@@ -354,7 +357,11 @@ const MessageApp = ({
   // Filing still waits for the user's click on it.
   const target = selectedWorkspace ?? suggestedWorkspace;
 
-  const assist = useAssist(t("aiErrorFallback"));
+  const assist = useAssist({
+    fallback: t("aiErrorFallback"),
+    skillNeedsChat: t("skillNeedsChat"),
+    skillNotFound: t("skillNotFound"),
+  });
   const fileEmail = useFileEmail({
     attachmentError: t("attachmentReadError"),
     attachmentRequirement: t("fileNeedsNewerOutlook"),
@@ -362,6 +369,7 @@ const MessageApp = ({
     tooLarge: t("emailTooLarge"),
   });
 
+  const [pickedSkill, setSkill] = useState<AssistSkill | null>(null);
   const [matterView, setMatterView] = useState<MatterView>("card");
   const [placedDrafts, setPlacedDrafts] = useState<ReadonlySet<string>>(
     new Set(),
@@ -378,7 +386,8 @@ const MessageApp = ({
 
   return (
     <AssistSection
-      hasMatter={matter !== null}
+      pickedSkill={pickedSkill}
+      setSkill={setSkill}
       isBusy={assist.isBusy}
       isCatchingUp={isCatchingUp}
       onAsk={async ({ onAsked, ...request }) => {
@@ -415,6 +424,7 @@ const MessageApp = ({
       snapshot={snapshot}
       t={t}
       turns={assist.turns}
+      workspaceId={workspaceId}
     >
       {isCatchingUp ? (
         <p className="text-muted-foreground -mb-2 flex items-center gap-1.5 px-1 text-xs">
@@ -438,6 +448,9 @@ const MessageApp = ({
         matches={filteredWorkspaces}
         matters={matters}
         onChoose={(id) => {
+          if (id !== workspaceId) {
+            setSkill(null);
+          }
           setSelectedWorkspaceId(id);
           setQuery("");
           setMatterView(assist.turns.length === 0 ? "card" : "line");

@@ -33,6 +33,7 @@ import type {
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
 import { publishedCopyVersion } from "@/api/lib/agent-skills/copy-version";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import {
   readSkillCopy,
   readSkillFolder,
@@ -437,6 +438,8 @@ const readChatSkillCatalog = async ({
         tx
           .select({
             id: agentSkills.id,
+            icon: agentSkills.icon,
+            origin: agentSkills.origin,
             long: forMenu ? instructionsTooLong : sql<boolean>`false`,
             scope: agentSkills.scope,
             name: agentSkills.name,
@@ -474,7 +477,10 @@ export const listAvailableChatSkillMetadata = async (
 // display and selection data, never a catalog for the model.
 const chatSkillChoice = (
   skill: AvailableChatSkill,
-  long: ReadonlySet<string>,
+  details: ReadonlyMap<
+    string,
+    { long: boolean; icon: ReturnType<typeof skillIconOf> }
+  >,
 ) => {
   const display = {
     name: skill.name,
@@ -485,7 +491,8 @@ const chatSkillChoice = (
   return skill.source === CHAT_SKILL_SOURCE.installed
     ? ({
         ...display,
-        long: long.has(skill.id),
+        long: details.get(skill.id)?.long ?? true,
+        icon: details.get(skill.id)?.icon,
         source: skill.source,
         id: skill.id,
         command: skill.command,
@@ -506,11 +513,13 @@ export const listChatSkillChoices = async ({
   if (Result.isError(available)) {
     return Result.err(available.error);
   }
-  const long = new Set(
-    available.value.filter((row) => row.long).map((row) => row.id),
+  const details = new Map(
+    available.value.map(
+      (row) => [row.id, { long: row.long, icon: skillIconOf(row) }] as const,
+    ),
   );
   const skills = resolveSkillPrecedence(available.value).map((skill) =>
-    chatSkillChoice(skill, long),
+    chatSkillChoice(skill, details),
   );
   if (!forActiveSkill) {
     return Result.ok(skills);

@@ -39,6 +39,7 @@ import {
   type EmailCompletionDeps,
   generateEmailText,
 } from "./email-generation";
+import { loadEmailSkill, recordEmailSkillUse } from "./email-skill";
 import { askEmailBodySchema } from "./schema";
 
 const ASK_MAX_OUTPUT_TOKENS = 1024;
@@ -124,6 +125,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       body,
       getWorkspaceAccess,
       modelAdmission,
+      recordAuditEvent,
       request,
       safeDb,
       scopedDb,
@@ -146,6 +148,16 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       const workspaceId = yield* resolveEmailWorkspace(
         body,
         getWorkspaceAccess,
+      );
+      const skill = yield* Result.await(
+        loadEmailSkill({
+          organizationId,
+          recordAuditEvent,
+          safeDb,
+          selectionId: body.skill,
+          userId: user.id,
+          workspaceId,
+        }),
       );
       let passages: AskPassage[] = [];
       if (workspaceId !== null) {
@@ -171,7 +183,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
           completion: (completionDeps ?? customerCompletionDeps)(safeDb),
           request: {
             system: EMAIL_ASK_SYSTEM_PROMPT,
-            message: buildEmailAskMessage({ body, passages }),
+            message: buildEmailAskMessage({ body, passages, skill }),
             maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
             failureMessage: "Could not answer the question. Please try again.",
           },
@@ -211,6 +223,13 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
           tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
         }),
       );
+
+      await recordEmailSkillUse({
+        organizationId,
+        safeDb,
+        skill,
+        userId: user.id,
+      });
 
       return Result.ok({
         answer,

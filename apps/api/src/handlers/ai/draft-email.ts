@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { OutlookAIDraftResponse } from "@stll/api-contract/outlook-ai";
 
+import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
@@ -26,6 +27,7 @@ import {
   type EmailCompletionDeps,
   generateEmailText,
 } from "./email-generation";
+import { loadEmailSkill, recordEmailSkillUse } from "./email-skill";
 import { draftEmailBodySchema } from "./schema";
 
 const DRAFT_MAX_OUTPUT_TOKENS = 2048;
@@ -59,7 +61,9 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
     async function* ({
       actionSignal,
       body,
+      getWorkspaceAccess,
       modelAdmission,
+      recordAuditEvent,
       request,
       safeDb,
       session,
@@ -78,13 +82,27 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
       } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
+      const workspaceId = yield* resolveEmailWorkspace(
+        body,
+        getWorkspaceAccess,
+      );
+      const skill = yield* Result.await(
+        loadEmailSkill({
+          organizationId,
+          recordAuditEvent,
+          safeDb,
+          selectionId: body.skill,
+          userId: user.id,
+          workspaceId,
+        }),
+      );
       const admission = configuredModelAdmission({ modelAdmission });
       const { text: draft, ranOn } = yield* Result.await(
         generateEmailText({
           completion: (completionDeps ?? customerCompletionDeps)(safeDb),
           request: {
             system: EMAIL_DRAFT_SYSTEM_PROMPT,
-            message: buildEmailDraftMessage(body),
+            message: buildEmailDraftMessage(body, skill),
             maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
             failureMessage: "Could not draft the email. Please try again.",
           },
@@ -120,6 +138,13 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
           deadlineMs: yield* budget.remaining(),
         }),
       );
+
+      await recordEmailSkillUse({
+        organizationId,
+        safeDb,
+        skill,
+        userId: user.id,
+      });
 
       return Result.ok({
         draft,

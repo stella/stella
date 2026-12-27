@@ -44,6 +44,8 @@ const outlookAISkillsResponseSchema = v.object({
   /** In the order the chat's own menu offers them. */
   skills: v.array(
     v.object({
+      /** Optional while a pane and the API can be updated separately. */
+      icon: v.optional(v.string()),
       /** A selection for a new chat. It grants no access. */
       chat: v.object({
         id: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),

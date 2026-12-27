@@ -7,6 +7,7 @@ import {
   parseOutlookAIDraftResponse,
   parseOutlookAISummaryResponse,
 } from "@stll/api-contract/outlook-ai";
+import { EMAIL_SKILL_REFUSAL_CODE } from "@stll/api-contract/outlook-ai-codes";
 
 import {
   buildAIAskRequest,
@@ -16,6 +17,7 @@ import {
 import {
   type AssistRequest,
   type AssistTurn,
+  type AssistTurnState,
   createAssistTurns,
 } from "@/hooks/assist-turns.logic";
 import { type AskEmailSource, parseAskEmailResponse } from "@/lib/api-schemas";
@@ -32,6 +34,7 @@ const MAX_TURNS = 6;
 const request = async ({
   instruction,
   kind,
+  skill,
   snapshot,
   workspaceId,
 }: AssistRequest): Promise<{
@@ -51,7 +54,12 @@ const request = async ({
   }
   if (kind === "draft") {
     const response = await requestOutlookApi({
-      body: buildAIDraftRequest({ intent: instruction, snapshot }),
+      body: buildAIDraftRequest({
+        intent: instruction,
+        skill: skill?.chat.id ?? null,
+        snapshot,
+        workspaceId,
+      }),
       method: "POST",
       parse: parseOutlookAIDraftResponse,
       path: "/ai/draft-email",
@@ -60,7 +68,12 @@ const request = async ({
     return { sources: [], text: response.draft, ranOn: response.ranOn };
   }
   const response = await requestOutlookApi({
-    body: buildAIAskRequest({ question: instruction, snapshot, workspaceId }),
+    body: buildAIAskRequest({
+      question: instruction,
+      skill: skill?.chat.id ?? null,
+      snapshot,
+      workspaceId,
+    }),
     method: "POST",
     parse: parseAskEmailResponse,
     path: "/ai/ask-email",
@@ -73,15 +86,42 @@ const request = async ({
   };
 };
 
+/** What a turn that got no answer says, in the pane's language. */
+export type AssistErrorWords = {
+  fallback: string;
+  skillNeedsChat: string;
+  skillNotFound: string;
+};
+
+export const assistFailure = (
+  error: unknown,
+  words: AssistErrorWords,
+): Extract<AssistTurnState, { type: "error" }> => {
+  if (!(error instanceof OutlookAPIError)) {
+    return { message: words.fallback, next: "retry", type: "error" };
+  }
+  if (error.code === EMAIL_SKILL_REFUSAL_CODE.needsChat) {
+    return { message: words.skillNeedsChat, next: "chat", type: "error" };
+  }
+  if (error.code === EMAIL_SKILL_REFUSAL_CODE.notFound) {
+    return { message: words.skillNotFound, next: "none", type: "error" };
+  }
+  return {
+    message: outlookUserErrorMessage(error, words.fallback),
+    next: "retry",
+    type: "error",
+  };
+};
+
 /**
  * The assistant's turns for one email, newest last: summaries, answers and
  * reply drafts, each loading, ready or failed on its own.
  */
-export const useAssist = (errorFallback: string) => {
+export const useAssist = (words: AssistErrorWords) => {
   const [turns, setTurns] = useState<AssistTurn[]>([]);
   const [assist] = useState(() =>
     createAssistTurns({
-      errorFallback,
+      errorFallback: words.fallback,
       maxTurns: MAX_TURNS,
       newId: () => crypto.randomUUID(),
       onChange: setTurns,
@@ -91,13 +131,7 @@ export const useAssist = (errorFallback: string) => {
           try: async () => await request(args),
         });
         if (Result.isError(result)) {
-          return {
-            message:
-              result.error instanceof OutlookAPIError
-                ? outlookUserErrorMessage(result.error, errorFallback)
-                : errorFallback,
-            type: "error",
-          };
+          return assistFailure(result.error, words);
         }
         return {
           sources: result.value.sources,

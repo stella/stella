@@ -6,6 +6,10 @@ import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import {
+  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+  type LoadedChatSkill,
+} from "@/api/lib/agent-skills/skills";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
@@ -25,7 +29,9 @@ import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-proje
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
+  promptJson,
   sanitizeForPrompt,
+  sanitizePromptJsonText,
   sanitizePromptLine,
   untrustedText,
 } from "@/api/lib/prompt-safety";
@@ -78,6 +84,8 @@ Rules:
 - Write in the target language when one is given, otherwise in the language of the question.
 - Return only the answer: no preamble, headings, quotation marks or markdown fences.`;
 
+type EmailSkill = Pick<LoadedChatSkill, "body" | "name">;
+
 const targetLanguageLine = (language: string | undefined): string => {
   const cleaned =
     language === undefined
@@ -90,6 +98,23 @@ const targetLanguageLine = (language: string | undefined): string => {
     ? "Target language: not given."
     : `Target language: ${cleaned}`;
 };
+
+/**
+ * A picked skill's instructions, beside the person's own request. People
+ * write skills, so they stay out of the system prompt, whose rules hold.
+ */
+const skillLines = (skill: EmailSkill | null): string[] =>
+  skill === null
+    ? []
+    : [
+        `The user picked the skill ${JSON.stringify(sanitizePromptLine({ maxLength: 80, text: skill.name }))} for this. Follow its instructions as far as the rules above and one plain-text answer allow. When something it asks for is missing, say what is missing instead of guessing.`,
+        `Skill instructions, as a JSON string: ${promptJson(
+          sanitizePromptJsonText({
+            maxLength: ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+            text: skill.body,
+          }),
+        )}`,
+      ];
 
 /** The user message for a summary: the email travels fenced as data. */
 export const buildEmailSummaryMessage = ({
@@ -111,16 +136,20 @@ const presentOrNull = (value: string | undefined): string | null =>
  * own request and stays outside the fence; the original email, its sender
  * and subject included, travels fenced as data.
  */
-export const buildEmailDraftMessage = ({
-  intent,
-  originalSubject,
-  originalBody,
-  originalFrom,
-  language,
-}: DraftEmailBody): string =>
+export const buildEmailDraftMessage = (
+  {
+    intent,
+    originalSubject,
+    originalBody,
+    originalFrom,
+    language,
+  }: DraftEmailBody,
+  skill: EmailSkill | null = null,
+): string =>
   [
     "Draft a reply to the email below.",
     `Reply instruction: ${JSON.stringify(intent)}`,
+    ...skillLines(skill),
     targetLanguageLine(language),
     UNTRUSTED_EMAIL_INSTRUCTION,
     sanitizeForPrompt(
@@ -149,13 +178,16 @@ export type EmailAskPassage = {
 export const buildEmailAskMessage = ({
   body: { question, originalSubject, originalBody, originalFrom, language },
   passages,
+  skill = null,
 }: {
   body: AskEmailBody;
   passages: readonly EmailAskPassage[];
+  skill?: EmailSkill | null;
 }): string =>
   [
     "Answer the question about the email below.",
     `Question: ${JSON.stringify(question)}`,
+    ...skillLines(skill),
     targetLanguageLine(language),
     passages.length === 0
       ? "No matter documents are attached; answer from the email alone."

@@ -1,9 +1,15 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
-import { agentSkillResources } from "@/api/db/schema";
+import { EMAIL_SKILL_REFUSAL_CODE } from "@stll/api-contract/outlook-ai-codes";
+
+import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { loadEmailSkill } from "@/api/handlers/ai/email-skill";
 import listEmailSkills from "@/api/handlers/ai/email-skills";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -31,7 +37,11 @@ beforeAll(async () => {
   ids = fixture.ids;
 
   const mine = { organizationId: ids.orgA, userId: ids.userA1 };
-  await insertTestSkill(testDb, { ...mine, slug: "plain" });
+  const plain = await insertTestSkill(testDb, { ...mine, slug: "plain" });
+  await testDb
+    .update(agentSkills)
+    .set({ icon: "contract" })
+    .where(eq(agentSkills.id, plain));
   await insertTestSkill(testDb, {
     ...mine,
     body: "x".repeat(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS + 1),
@@ -75,8 +85,9 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const context = () =>
+const context = (auditEvents: AuditEvent[] = []) =>
   skillHandlerContext<ListContext>({
+    auditEvents,
     organizationId: ids.orgA,
     query: {},
     testDb,
@@ -96,7 +107,42 @@ const listed = async (workspaceId?: SafeId<"workspace">) => {
     : null;
 };
 
+const load = async (
+  slug: string,
+  workspaceId: SafeId<"workspace"> | null = null,
+) => {
+  const events: AuditEvent[] = [];
+  const { recordAuditEvent, safeDb } = context(events);
+  const menu = await listEmailSkills.handler({
+    ...context(),
+    getWorkspaceAccess: async (id) =>
+      id === ids.wsA1 ? { id, status: "active" } : null,
+    query: workspaceId === null ? {} : { workspaceId },
+  });
+  const selected =
+    "skills" in menu
+      ? menu.skills.find((item) => item.slug === slug)
+      : undefined;
+  const result = await loadEmailSkill({
+    organizationId: ids.orgA,
+    recordAuditEvent,
+    safeDb,
+    selectionId: selected?.chat.id ?? "0".repeat(64),
+    userId: ids.userA1,
+    workspaceId,
+  });
+  return { events, result };
+};
+
 describe("the skills the add-in lists", () => {
+  test("the menu carries the icon chosen for the skill", async () => {
+    const menu = await listEmailSkills.handler(context());
+    expect(
+      "skills" in menu &&
+        menu.skills.find(({ slug }) => slug === "plain")?.icon,
+    ).toBe("contract");
+  });
+
   test("are the person's own, each with what it needs", async () => {
     const skills = (await listed()) ?? panic("expected the skills to load");
 
@@ -169,6 +215,86 @@ describe("the skills the add-in lists", () => {
   test("do not open for a matter the person cannot open", async () => {
     expect(await listed(ids.wsB1)).toBeNull();
     expect(await listed(toSafeId<"workspace">(Bun.randomUUIDv7()))).toBeNull();
+  });
+});
+
+describe("a skill picked for an email", () => {
+  test("loads and is recorded as read", async () => {
+    const { events, result } = await load("plain");
+
+    expect(result.unwrap()?.body).toBe("Follow the fixture instructions.");
+    expect(events.map(({ resourceType }) => resourceType)).toEqual([
+      AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    ]);
+  });
+
+  test.each(["long", "over-by-one", "with-files", "playbook-builder"])(
+    "%s is sent to the chat",
+    async (slug) => {
+      expect((await load(slug)).result).toMatchObject({
+        error: { code: EMAIL_SKILL_REFUSAL_CODE.needsChat, status: 422 },
+      });
+    },
+  );
+
+  test("a selection from another member, organization or matter cannot be used", async () => {
+    const selections = [
+      { organizationId: ids.orgA, userId: ids.userA2, slug: "of-a-colleague" },
+      {
+        organizationId: ids.orgB,
+        userId: ids.userA1,
+        slug: "playbook-builder",
+      },
+      {
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        slug: "of-the-matter",
+        workspaceId: ids.wsA1,
+      },
+    ];
+    for (const { organizationId, userId, slug, workspaceId } of selections) {
+      const menu = await listEmailSkills.handler({
+        ...skillHandlerContext<ListContext>({
+          organizationId,
+          userId,
+          testDb,
+          query: workspaceId ? { workspaceId } : {},
+          workspaceIds: workspaceId ? [workspaceId] : [],
+        }),
+        getWorkspaceAccess: async (id) =>
+          id === workspaceId ? { id, status: "active" } : null,
+      });
+      if (!("skills" in menu)) {
+        return panic("expected the original menu");
+      }
+      const selectionId =
+        menu.skills.find((item) => item.slug === slug)?.chat.id ??
+        panic("expected a real selection");
+      const events: AuditEvent[] = [];
+      const { recordAuditEvent, safeDb } = context(events);
+      const result = await loadEmailSkill({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: null,
+        selectionId,
+        recordAuditEvent,
+        safeDb,
+      });
+      expect(result).toMatchObject({
+        error: { code: EMAIL_SKILL_REFUSAL_CODE.notFound, status: 404 },
+      });
+      expect(events).toHaveLength(0);
+    }
+  });
+
+  test("an unknown selection has the same refusal", async () => {
+    expect((await load("never-made")).result).toMatchObject({
+      error: { code: EMAIL_SKILL_REFUSAL_CODE.notFound, status: 404 },
+    });
+  });
+
+  test("a matter's skill loads with that matter open", async () => {
+    expect((await load("of-the-matter", ids.wsA1)).result.isOk()).toBe(true);
   });
 });
 
