@@ -189,7 +189,10 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
 test("a decision links its summary and falls back to the case number", async () => {
   const { client } = await mount({ history: "none", shelf: "empty" });
   const decision = {
-    id: "c0123456-0000-4000-8000-111111111111",
+    id: toSafeId<"caseLawDecision">("c0123456-0000-4000-8000-111111111111"),
+    citationCount: 0,
+    decisionType: null,
+    ecli: null,
     country: COUNTRY,
     court: "Nejvyšší soud",
     caseNumber: "DEMO 1/2026",
@@ -202,12 +205,16 @@ test("a decision links its summary and falls back to the case number", async () 
   for (const headnote of [
     { type: "present", text: title, truncated: false },
     { type: "absent" },
-  ]) {
+  ] as const) {
     await act(async () => {
       client.setQueryData(latestDecisionsOptions(COUNTRY).queryKey, {
         country: COUNTRY,
         courts: [
-          { court: decision.court, decisions: [{ ...decision, headnote }] },
+          {
+            court: decision.court,
+            tierLabel: "supreme",
+            decisions: [{ ...decision, headnote }],
+          },
         ],
       });
     });
