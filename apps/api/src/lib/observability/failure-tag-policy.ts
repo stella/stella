@@ -417,6 +417,7 @@ export const TAGGED_FAILURE_REASON = {
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
   LegislationCountryChangeRefused: "tagged_failure",
+  LegislationCutoffRefused: "request_invalid",
   LegislationFacetsError: "tagged_failure",
   LegislationShelfError: "tagged_failure",
   LinkRecallPayloadError: "tagged_failure",
