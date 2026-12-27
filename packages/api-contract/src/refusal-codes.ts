@@ -439,6 +439,7 @@ export type StructuralApiRefusalCode =
   | "entity_limit_reached"
   | "entity_not_found"
   | "entity_read_only"
+  | "entity_transfer_drops_task_links"
   | "entity_transfer_folder_holds_list_items"
   | "entity_transfer_list_item"
   | "entity_transfer_source_changed"

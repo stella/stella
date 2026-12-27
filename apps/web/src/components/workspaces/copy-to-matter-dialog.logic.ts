@@ -59,6 +59,11 @@ export type CopyToMatterEntity = {
   ancestorIds: string[];
 };
 
+export type MoveMode = "copy" | "move";
+
+/** An item with the number of task links the person agrees to lose. */
+export type LinkedItem = CopyToMatterEntity & { confirmedTaskLinks: number };
+
 // Walk the immediate-parent links up to the root. The lookup must span every
 // entity so the chain is unbroken even when an intermediate folder is not part
 // of the selection; the visited guard stops a cyclic parent link.

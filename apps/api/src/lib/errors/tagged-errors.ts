@@ -30,6 +30,7 @@
 // parser-output-unchanged: declared failure grades and refusal stop kinds affect failed operations only, preserving parsed records.
 // parser-output-unchanged: a validation issue may name its refusal reason; parsed records are identical.
 // parser-output-unchanged: a refusal may name unsaved document text; parsed records are identical.
+// parser-output-unchanged: a refusal may count task links; parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
@@ -125,6 +126,8 @@ type HandlerErrorBaseProps<
   attachments?: HandlerErrorAttachment[] | undefined;
   /** The text a request would have removed (`HandlerErrorUnsavedText`). */
   unsavedText?: SafeErrorBody["unsavedText"] | undefined;
+  /** The task links a move would remove (`HandlerErrorTaskLinks`). */
+  taskLinks?: SafeErrorBody["taskLinks"] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -164,6 +167,7 @@ export class HandlerError<
   declare matters?: HandlerErrorMatter[] | undefined;
   declare attachments?: HandlerErrorAttachment[] | undefined;
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
+  declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -185,6 +189,7 @@ export class HandlerError<
     this.matters = props.matters;
     this.attachments = props.attachments;
     this.unsavedText = props.unsavedText;
+    this.taskLinks = props.taskLinks;
   }
 }
 

@@ -26,6 +26,7 @@ import {
   rollbackS3Copies,
   selectTransferableEntries,
   snapshotOfCurrentVersion,
+  validateCopyTarget,
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
 import { canRecoverDrafts } from "@/api/handlers/entities/recovery-drafts/eligible";
@@ -33,6 +34,7 @@ import {
   readRetainedRecoveryDrafts,
   recoveryDraftFileSources,
 } from "@/api/handlers/entities/recovery-drafts/transfer";
+import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
 import {
   recoveryDraftWithoutColumn,
   refuseUnsavedText,
@@ -97,6 +99,9 @@ const copyToWorkspaceBodySchema = v.object({
   deleteSource: v.boolean(),
   sourceFieldId: v.optional(resourceIdSchema("field")),
   targetEntityId: v.optional(resourceIdSchema("entity", { usage: "creation" })),
+  confirmedTaskLinks: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(0)),
+  ),
 });
 
 type CopyToWorkspaceBody = v.InferOutput<typeof copyToWorkspaceBodySchema>;
@@ -571,6 +576,66 @@ const refuseColumnlessDraft = ({
   });
 };
 
+type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
+  Pick<
+    CopyToWorkspaceHandlerProps,
+    "safeDb" | "organizationId" | "sourceWorkspaceId" | "targetWorkspaceId"
+  > & {
+    targetParentId: SafeId<"entity"> | null;
+    transfer: EntityTransfer;
+    confirmedTaskLinks: number | undefined;
+  };
+
+/** What still keeps the documents from moving once their columns are mapped. */
+const refuseBeforeCopying = async ({
+  safeDb,
+  organizationId,
+  sourceWorkspaceId,
+  targetWorkspaceId,
+  targetParentId,
+  transfer,
+  confirmedTaskLinks,
+  ...drafts
+}: RefuseBeforeCopyingOptions): Promise<
+  Result<HandlerError | null, SafeDbError>
+> => {
+  if (transfer.type === "copy") {
+    return Result.ok(null);
+  }
+  const columnless = refuseColumnlessDraft(drafts);
+  if (columnless !== null) {
+    return Result.ok(columnless);
+  }
+  const entityIds = drafts.sourceEntities.map(({ id }) => id);
+  return await safeDb(async (tx) => {
+    const hold = await requireNoHold({
+      tx,
+      organizationId,
+      target: { type: "entities", entityIds },
+    });
+    if (hold.isErr()) {
+      return legalHoldRefusal(hold.error);
+    }
+    const target = await validateCopyTarget({
+      tx,
+      copyCount: drafts.sourceEntities.length,
+      sourceWorkspaceId,
+      targetParentId,
+      targetWorkspaceId,
+    });
+    if (Result.isError(target)) {
+      return target.error;
+    }
+    // Asked last, so nobody confirms a move that is refused anyway.
+    return await refuseDroppedTaskLinks({
+      tx,
+      workspaceId: sourceWorkspaceId,
+      entityIds,
+      confirmedTaskLinks,
+    });
+  });
+};
+
 const copyToWorkspaceHandler = async function* ({
   safeDb,
   organizationId,
@@ -586,6 +651,7 @@ const copyToWorkspaceHandler = async function* ({
     deleteSource,
     sourceFieldId,
     targetEntityId,
+    confirmedTaskLinks,
   },
   dependencies,
 }: CopyToWorkspaceHandlerProps) {
@@ -755,14 +821,23 @@ const copyToWorkspaceHandler = async function* ({
     );
   }
 
-  const columnless = refuseColumnlessDraft({
-    recoveryDrafts,
-    propertyIdMap,
-    sourceEntities,
-    mayRecoverDrafts,
-  });
-  if (columnless !== null) {
-    return Result.err(columnless);
+  const refusal = yield* Result.await(
+    refuseBeforeCopying({
+      safeDb,
+      organizationId,
+      sourceWorkspaceId,
+      targetWorkspaceId,
+      targetParentId,
+      transfer,
+      confirmedTaskLinks,
+      recoveryDrafts,
+      propertyIdMap,
+      sourceEntities,
+      mayRecoverDrafts,
+    }),
+  );
+  if (refusal !== null) {
+    return Result.err(refusal);
   }
 
   const propertyRemappedEntities = remapPropertyIds(
@@ -900,6 +975,7 @@ const copyToWorkspaceHandler = async function* ({
               sourceWorkspaceId,
               sourceSnapshot: sourceEntities,
               savedText: { ...savedText, files: fileMappings.value },
+              confirmedTaskLinks,
             }
           : { type: "copy" },
         fieldMapping:
@@ -1057,7 +1133,9 @@ const config = {
     "are dropped rather than remapped, so a move can lose column values; " +
     "read-only entities are refused, and so is a move while an edit holds " +
     "text that is in no version: nothing moves, and the answer names the " +
-    "document. Send your own targetEntityId with a copy " +
+    "document. A move also removes the links between its items and tasks: it " +
+    "is refused with their number until you repeat it with that number as " +
+    "confirmedTaskLinks. Send your own targetEntityId with a copy " +
     "to repeat it safely: a repeat returns the first copy.",
   permissions: { entity: ["create", "delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
