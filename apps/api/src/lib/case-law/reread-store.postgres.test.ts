@@ -64,6 +64,7 @@ const buildPriorState = (
   sourceRawS3Key: string,
   contentHash: string,
 ): CaseLawRereadPriorState => ({
+  decisionState: JSON.stringify({ row: { contentHash } }),
   textS3Key: keys.textKey,
   normalizedS3Key: keys.sectionsKey,
   astS3Key: keys.astKey,
@@ -265,6 +266,9 @@ if (!databaseUrl || !runPostgresTests) {
           state: "done",
           completedAt: sql`now()`,
           priorSnapshot,
+          priorTextS3Key: priorSnapshot.textS3Key,
+          priorNormalizedS3Key: priorSnapshot.normalizedS3Key,
+          priorAstS3Key: priorSnapshot.astS3Key,
           priorExpiresAt,
         })
         .where(
@@ -370,6 +374,9 @@ if (!databaseUrl || !runPostgresTests) {
             first.sourceRawS3Key,
             first.contentHash,
           ),
+          priorTextS3Key: first.keys.textKey,
+          priorNormalizedS3Key: first.keys.sectionsKey,
+          priorAstS3Key: first.keys.astKey,
           priorExpiresAt: sql`now() + interval '30 days'`,
         }),
         "23514",
@@ -545,6 +552,79 @@ if (!databaseUrl || !runPostgresTests) {
       expect(remainingItems).toEqual([]);
     });
 
+    test("settlement requires all three matching pointers and freezes each until clearing", async () => {
+      const row = await seedDecision("Dovolání se odmítá.");
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            decisionIds: [row.id],
+          }),
+      );
+      runIds.push(runId);
+      const snapshot = buildPriorState(
+        row.id,
+        row.keys,
+        row.sourceRawS3Key,
+        row.contentHash,
+      );
+      const keys = {
+        priorTextS3Key: row.keys.textKey,
+        priorNormalizedS3Key: row.keys.sectionsKey,
+        priorAstS3Key: row.keys.astKey,
+      };
+      const expiresAt = sql`now() + interval '30 days'`;
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ state: "done", completedAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /prior_keys_match_state/u,
+      );
+      for (const key of Object.keys(keys)) {
+        for (const replacement of [null, "other"]) {
+          // db-await-in-loop: each rejected transition must leave the item pending
+          await expectPgError(
+            db
+              .update(caseLawRereadItems)
+              .set({
+                state: "done",
+                completedAt: sql`now()`,
+                priorExpiresAt: expiresAt,
+                priorSnapshot: snapshot,
+                ...keys,
+                [key]: replacement,
+              })
+              .where(eq(caseLawRereadItems.runId, runId)),
+            "23514",
+            /prior_keys_match_state/u,
+          );
+        }
+      }
+      await markItemDoneWithPrior(runId, 1, snapshot, expiresAt);
+      for (const key of Object.keys(keys)) {
+        // db-await-in-loop: probe each column separately
+        await expectPgError(
+          db
+            .update(caseLawRereadItems)
+            .set({ [key]: "other" })
+            .where(eq(caseLawRereadItems.runId, runId)),
+          "23514",
+          /Cannot alter a finished/u,
+        );
+      }
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ priorExpiresAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /Cannot alter a finished/u,
+      );
+      expect((await readItem(runId, 1))?.priorSnapshot).toEqual(snapshot);
+    });
+
     test("prior_state mark guard refuses redacted, withdrawn, retired, and missing decisions, and serializes with erasure in both orders across two connections", async () => {
       const redacted = await seedDecision("Rozhodnutí již vymazané.");
       const withdrawn = await seedDecision("Rozhodnutí již stažené.");
@@ -662,8 +742,14 @@ if (!databaseUrl || !runPostgresTests) {
           pidB = rows.at(0)?.pid ?? 0;
           snapPidReadyA();
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 5`,
-            [priorA, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 5`,
+            [
+              priorA,
+              raceA.keys.textKey,
+              raceA.keys.sectionsKey,
+              raceA.keys.astKey,
+              runId,
+            ],
           );
         });
         await snapPidStartedA;
@@ -705,8 +791,14 @@ if (!databaseUrl || !runPostgresTests) {
           );
           pidB = rows.at(0)?.pid ?? 0;
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 6`,
-            [priorB, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 6`,
+            [
+              priorB,
+              raceB.keys.textKey,
+              raceB.keys.sectionsKey,
+              raceB.keys.astKey,
+              runId,
+            ],
           );
           snapLockedB();
           await snapHoldB;
@@ -1178,6 +1270,9 @@ if (!databaseUrl || !runPostgresTests) {
               ownerRedacted.sourceRawS3Key,
               ownerRedacted.contentHash,
             ),
+            priorTextS3Key: ownerRedacted.keys.textKey,
+            priorNormalizedS3Key: ownerRedacted.keys.sectionsKey,
+            priorAstS3Key: ownerRedacted.keys.astKey,
             priorExpiresAt: futureExpiry,
             priorClearedAt: null,
             priorClearReason: null,
@@ -1398,6 +1493,9 @@ if (!databaseUrl || !runPostgresTests) {
               decisions[0]!.sourceRawS3Key,
               decisions[0]!.contentHash,
             ),
+            priorTextS3Key: decisions[0]!.keys.textKey,
+            priorNormalizedS3Key: decisions[0]!.keys.sectionsKey,
+            priorAstS3Key: decisions[0]!.keys.astKey,
             priorExpiresAt: sql`now() + interval '30 days'`,
             priorClearedAt: null,
             priorClearReason: null,

@@ -37,6 +37,7 @@ import {
   type HarnessFailure,
   type HarnessQuestion,
   harnessSessionId,
+  type HarnessSessionLoss,
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
@@ -61,6 +62,7 @@ import {
   isCapacityFailure,
   isPlanUsageLimit,
   mergeRateLimits,
+  sessionLossOf,
 } from "./errors";
 import {
   codexItemHandling,
@@ -469,6 +471,8 @@ export class CodexTurnSession {
    * whatever else ends the turn meanwhile reports this failure.
    */
   private failing: HarnessFailure | null = null;
+  /** Why no later turn can resume the thread, once the turn's failure said so. */
+  private lost: HarnessSessionLoss | null = null;
   private readonly early: EarlyMessage[] = [];
   private readonly toolCalls = new Map<string, HarnessToolCall>();
   /**
@@ -618,13 +622,16 @@ export class CodexTurnSession {
   }
 
   turn(): HarnessTurn {
-    return this.lifecycle.turn({
-      respond: (response) => this.respond(response),
-      steer: (input) => {
-        this.steer(input);
-      },
-      interrupt: async () => this.interrupt(),
-    });
+    return {
+      ...this.lifecycle.turn({
+        respond: (response) => this.respond(response),
+        steer: (input) => {
+          this.steer(input);
+        },
+        interrupt: async () => this.interrupt(),
+      }),
+      sessionLost: () => this.lost,
+    };
   }
 
   /**
@@ -889,6 +896,7 @@ export class CodexTurnSession {
       rateLimits: this.rateLimits,
       now: Temporal.Now.instant(),
     });
+    this.lost = sessionLossOf(failure);
     const client = this.client;
     // Each turn starts a new process, so a limit the turn hits before Codex
     // sends its rate limits has no reset time yet: read them.

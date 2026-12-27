@@ -28,7 +28,10 @@ import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session
 import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
-import { firstNotificationsPageRefresh } from "@/lib/notifications/notification-queries";
+import {
+  firstNotificationsPageRefresh,
+  taskMuteStatesRefresh,
+} from "@/lib/notifications/notification-queries";
 import { organizationEventQueryKeys } from "@/lib/organization/realtime.logic";
 import { organizationResourceQueryActions } from "@/lib/workspace-realtime";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
@@ -273,8 +276,11 @@ export const useUserEventRefreshes = ({
 }): void => {
   const queryClient = useQueryClient();
 
-  const notifications = (): UserEventRefresh =>
-    firstNotificationsPageRefresh({ organizationId, queryClient, userId });
+  // A mute, set on any device, shows in the bell and on the open task.
+  const notifications = (): UserEventRefresh[] => [
+    firstNotificationsPageRefresh({ organizationId, queryClient, userId }),
+    taskMuteStatesRefresh({ organizationId, userId }),
+  ];
   const activeChatRuns = (): UserEventRefresh => ({
     queryKey: activeChatRunsOptions({
       activeOrganizationId: organizationId,
@@ -362,7 +368,7 @@ export const useUserEventRefreshes = ({
       chatThreadLists(),
       ...sharedChatThreads(),
     ],
-    [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
+    [USER_EVENT_READ.NOTIFICATIONS]: notifications,
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,

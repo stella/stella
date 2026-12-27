@@ -7,6 +7,7 @@ import { Loader } from "@stll/ui/loader";
 
 import { useRevisedLoad } from "@/components/changes";
 import { LoadedTasks } from "@/components/loaded-tasks";
+import type { TasksViewState } from "@/components/tasks-view";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -16,7 +17,12 @@ import {
   listTasks,
   NO_TASKS_LOADED,
 } from "@/state/tasks";
-import type { TasksLoad, TasksView } from "@/state/tasks";
+import type { TasksLoad } from "@/state/tasks";
+
+/** Which tasks to list, with what changes that, in one matter or across all. */
+type MatterTasksView = TasksViewState & {
+  readonly matterId?: string | undefined;
+};
 
 /**
  * The tasks `view` asks for, loaded once, again on every pull to refresh,
@@ -31,7 +37,7 @@ export const TasksList = ({
   /** Whether each row names its matter: not in a matter's own list. */
   showMatter: boolean;
   source: AccessTokenSource;
-  view: TasksView;
+  view: MatterTasksView;
 }) => (
   <TasksLoader
     // Another view is another list.
@@ -49,7 +55,7 @@ const TasksLoader = ({
 }: {
   showMatter: boolean;
   source: AccessTokenSource;
-  view: TasksView;
+  view: MatterTasksView;
 }) => {
   const { end } = useSession();
   const timeZone = useTimeZone() ?? "UTC";

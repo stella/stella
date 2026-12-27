@@ -14,7 +14,7 @@ const COLLEAGUE = "Radim Vrbenský";
 const TASK_NAME = "Check the liability cap";
 
 test(
-  "a comment that names a colleague reaches them, and its author's edit and delete survive a reload",
+  "a comment that names a colleague reaches them, and its author's edit, delete and mute survive a reload",
   { tag: CORE_WORKFLOW.taskComments },
   async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
@@ -120,5 +120,27 @@ test(
     await expect(reopened.box).toBeVisible(ready);
     await expect(kept).toHaveCount(0, ready);
     expect(await stored(member.api)).toEqual([]);
+
+    const muteStateFor = async (api = request) => {
+      const { muteState } = await apiGet<
+        ApiOk<"v1/tasks/:workspaceId/:taskId/mute-state", "get">
+      >(api, `/tasks/${matter.id}/${task.entityId}/mute-state`);
+      return muteState;
+    };
+    await reopened.pane
+      .getByRole("button", { name: /^Mute this task/u })
+      .click(ready);
+    const muted = { name: "Muted. Unmute this task" };
+    await expect(reopened.pane.getByRole("button", muted)).toBeVisible(ready);
+    expect(await muteStateFor()).toBe("muted");
+    // The colleague still hears of the task.
+    expect(await muteStateFor(member.api)).toBe("unmuted");
+
+    const silenced = await openTask(page);
+    await silenced.pane.getByRole("button", muted).click(ready);
+    await expect(
+      silenced.pane.getByRole("button", { name: /^Mute this task/u }),
+    ).toBeVisible(ready);
+    expect(await muteStateFor()).toBe("unmuted");
   },
 );

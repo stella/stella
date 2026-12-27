@@ -1673,6 +1673,46 @@ export const FAKE_SCENARIOS = {
       params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
     },
   ],
+  /** The thread resumes, and its model refuses the history it holds. */
+  resume_history_refused: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "invalid_encrypted_content: could not decrypt history",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
+  /** The thread resumes, and its turn fails for a reason stella does not know. */
+  resume_turn_failed: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "The model could not answer.",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
   fork_ok: [
     ...handshake(),
     {

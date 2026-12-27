@@ -17,7 +17,7 @@ export const PUBLIC_VISITOR_ROUTE_DEFS = [
     resolve: () => ({
       path: "/knowledge/templates/catalogue",
       heading: messages.knowledge.sections.templates.title,
-      level: 2,
+      level: 1,
     }),
   },
   {

@@ -9,6 +9,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
+import type { VerifiedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/decision-reread";
 import type {
   CaseLawCorpusDependencies,
   CaseLawJudgeDependencies,
@@ -26,7 +27,9 @@ import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/sup
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
+import type { RereadGateDecision } from "@/api/lib/case-law/reread-gate";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
@@ -101,6 +104,11 @@ export const DECISION_ROW_WRITE_STATUS = {
    * write, while this observation still owns it: plan again from the row.
    */
   STALE_PAYLOAD: "stale-payload",
+  /**
+   * An optional re-read gate refused, moved, or found unchanged the planned
+   * overwrite before any change landed on `case_law_decisions`.
+   */
+  REREAD_REFUSED: "reread-refused",
 } as const;
 
 export type DecisionRowWriteStatus =
@@ -208,12 +216,22 @@ export type DecisionRecoveryFence = {
   quarantineCaseNumber?: string;
 };
 
+export type ProtectedReplacement = {
+  readonly mode: "reread";
+  readonly item: { runId: SafeId<"caseLawRereadRun">; seq: number };
+  readonly gate: RereadGateDecision;
+  /** Payload already read from the prior corpus addresses. Never persisted in the ledger. */
+  readonly prior: CorpusPayload;
+  readonly original: Uint8Array;
+};
+
 /** A fresh observation or the exact immutable object a stored parse consumed. */
 export type DecisionInputProvenance =
   | { type: "observation" }
   | { type: "recovery"; fence: DecisionRecoveryFence }
   | {
       type: "stored";
+      replacement?: VerifiedReplacement;
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;
     };

@@ -3,10 +3,17 @@ import { Suspense, use, useState, useTransition } from "react";
 
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import {
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import {
   Sheet,
   SheetClose,
@@ -20,16 +27,17 @@ import { Text } from "@stll/ui/text";
 import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
+import { OnwardIcon } from "@/components/direction-icons";
 import { screenStyles } from "@/components/empty-state-screen";
 import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
 import { useCurrentUser } from "@/components/role";
+import { LIST_PADDING_TOP } from "@/components/screen-content";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   BellIcon,
-  ChevronRightIcon,
   DictateIcon,
   ExternalLinkIcon,
   KeyboardIcon,
@@ -78,43 +86,36 @@ const SettingsScreen = () => {
       <ScrollView
         alwaysBounceVertical={false}
         className="bg-background flex-1"
-        contentContainerStyle={[screenStyles.content, { gap: 24 }]}
+        contentContainerStyle={[
+          screenStyles.content,
+          { gap: 24, paddingTop: LIST_PADDING_TOP },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
       >
         <AppUpdateBanner />
         {session === null ? null : (
-          <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
-            <Button
-              className="active:bg-accent/60 w-full rounded-none border-0"
+          <ListSurface place="only">
+            <ListItem
+              media={<UserAvatar size={32} user={currentUser} />}
               onPress={() => {
                 setAccountOpen(true);
               }}
-              variant="plain"
             >
-              <View className="flex-row items-center gap-3.5 pl-4">
-                <UserAvatar size={36} user={currentUser} />
-                <View className="min-h-16 flex-1 flex-row items-center gap-2 py-3 pr-4">
-                  <View className="flex-1 gap-0.5">
-                    <Text numberOfLines={1} variant="rowTitle">
-                      {currentUser?.name?.trim() || t("settings.accountTitle")}
-                    </Text>
-                    <Text numberOfLines={1} variant="caption">
-                      {currentUser?.email?.trim() || serverHost}
-                    </Text>
-                  </View>
-                  <ChevronRightIcon color={ui.mutedForeground} size={18} />
-                </View>
-              </View>
-            </Button>
-          </View>
+              <ListItemContent
+                description={currentUser?.email?.trim() || serverHost}
+                title={currentUser?.name?.trim() || t("settings.accountTitle")}
+                end={<OnwardIcon color={ui.mutedForeground} size={18} />}
+              />
+            </ListItem>
+          </ListSurface>
         )}
 
         {session !== null && state.status === "signed-in" ? (
-          <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+          <View>
             <SettingsDisclosureRow
               Icon={BellIcon}
               label={t("notifications.title")}
-              last={false}
+              place="first"
               onPress={() => {
                 // Each opening reads what other devices saved; a save still
                 // on its way keeps the value it shows.
@@ -126,7 +127,7 @@ const SettingsScreen = () => {
             <SettingsDisclosureRow
               Icon={DictateIcon}
               label={t("settings.dictationTitle")}
-              last={!showKeyboard}
+              place={showKeyboard ? "middle" : "last"}
               onPress={() => {
                 setDictationOpen(true);
               }}
@@ -135,7 +136,7 @@ const SettingsScreen = () => {
               <SettingsDisclosureRow
                 Icon={KeyboardIcon}
                 label={t("keyboardDictation.title")}
-                last
+                place="last"
                 onPress={() => {
                   router.push("/keyboard/setup");
                 }}
@@ -151,12 +152,12 @@ const SettingsScreen = () => {
           />
         )}
 
-        {TIMER_ACTIVITY_PUSH && session !== null ? (
+        {Platform.OS === "ios" && TIMER_ACTIVITY_PUSH && session !== null ? (
           <TimerDetailsSetting key={session.signInId} session={session} />
         ) : null}
 
         <View className="gap-2">
-          <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+          <View className="border-border bg-background overflow-hidden rounded-xl border">
             <Button
               className="active:bg-accent/60 min-h-13 w-full items-center justify-center rounded-none border-0 px-4"
               disabled={pending}
@@ -212,40 +213,31 @@ const SettingsScreen = () => {
 const SettingsDisclosureRow = ({
   Icon,
   label,
-  last,
   onPress,
-  subtitle,
+  place,
 }: {
   readonly Icon: ComponentType<{ color: string; size: number }>;
   readonly label: string;
-  readonly last: boolean;
   readonly onPress: () => void;
-  readonly subtitle?: string | undefined;
+  readonly place: ListPlace;
 }) => {
   const ui = useUiColors();
   return (
-    <Button
-      className="active:bg-accent/60 w-full rounded-none border-0"
-      onPress={onPress}
-      variant="plain"
-    >
-      <View className="flex-row items-center gap-3.5 pl-4">
-        <Icon color={ui.mutedForeground} size={20} />
-        <View
-          className={`min-h-14 flex-1 flex-row items-center gap-2 py-3 pr-4 ${last ? "" : "border-border/60 border-b"}`}
-        >
-          <View className="flex-1 gap-0.5">
-            <Text variant="rowTitle">{label}</Text>
-            {subtitle === undefined ? null : (
-              <Text numberOfLines={1} variant="caption">
-                {subtitle}
-              </Text>
-            )}
-          </View>
-          <ChevronRightIcon color={ui.mutedForeground} size={18} />
-        </View>
-      </View>
-    </Button>
+    <ListSurface place={place}>
+      <ListItem
+        media={
+          <ListItemMedia>
+            <Icon color={ui.mutedForeground} size={16} />
+          </ListItemMedia>
+        }
+        onPress={onPress}
+      >
+        <ListItemContent
+          title={label}
+          end={<OnwardIcon color={ui.mutedForeground} size={18} />}
+        />
+      </ListItem>
+    </ListSurface>
   );
 };
 
@@ -270,7 +262,7 @@ const AccountSheet = ({
           <SheetClose>{t("signIn.done")}</SheetClose>
         </SheetHeader>
         <View className="gap-5">
-          <View className="border-border/60 bg-card gap-1 rounded-2xl border p-4">
+          <View className="border-border bg-background gap-1 rounded-xl border p-4">
             <Text variant="caption">{t("settings.server")}</Text>
             <Text selectable>{serverUrl}</Text>
           </View>
@@ -384,7 +376,7 @@ const TimerDetailsSetting = ({ session }: { session: StoredSession }) => {
           {t("lockScreenTitle")}
         </Text>
       </View>
-      <View className="border-border/60 bg-card min-h-14 flex-row items-center gap-3 rounded-2xl border px-4 py-3">
+      <View className="border-border bg-background min-h-14 flex-row items-center gap-3 rounded-xl border px-4 py-3">
         <Text className="flex-1" variant="rowTitle">
           {t("timerDetails")}
         </Text>

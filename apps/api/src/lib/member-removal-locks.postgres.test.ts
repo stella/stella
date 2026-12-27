@@ -18,6 +18,7 @@ import { ACCOUNT_DELETION_ERROR_CODE } from "@/api/lib/account-deletion-steps";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isPgConstraintError, isPgError, PG_ERROR } from "@/api/lib/pg-error";
@@ -407,6 +408,51 @@ if (!databaseUrl || !runPostgresTests) {
           releaseMatter.resolve(undefined);
           // The happy path already awaited it; this only drains a failed run.
           await Promise.allSettled([matterWork]);
+          await data.cleanUp();
+        }
+      });
+    });
+
+    test("erasure refuses while the person's timer changes, and retries", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: timerDb } = openClient();
+        const data = await fixture(db);
+        const timerHeld = Promise.withResolvers<undefined>();
+        const releaseTimer = Promise.withResolvers<undefined>();
+        const timerWork = timerDb.transaction(async (tx) => {
+          await lockTimerOwner(testTransaction(tx), {
+            organizationId: data.organizationId,
+            userId: data.leaverId,
+          });
+          timerHeld.resolve(undefined);
+          await releaseTimer.promise;
+        });
+        try {
+          await Promise.race([timerHeld.promise, timerWork]);
+          const refused = await verifyAndDeleteUser(
+            data.leaverId,
+            data.email,
+            data.code,
+          );
+          expect(Result.isError(refused) ? refused.error : null).toMatchObject({
+            status: 409,
+            code: "member_removal_busy",
+            retryable: true,
+          });
+          expect(await data.otpRows()).toBe(1);
+          releaseTimer.resolve(undefined);
+          await timerWork;
+          const retried = await verifyAndDeleteUser(
+            data.leaverId,
+            data.email,
+            data.code,
+          );
+          expect(Result.isOk(retried)).toBe(true);
+        } finally {
+          releaseTimer.resolve(undefined);
+          // The happy path already awaited it; this only drains a failed run.
+          await Promise.allSettled([timerWork]);
           await data.cleanUp();
         }
       });

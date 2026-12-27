@@ -39,7 +39,7 @@ export const useUnconfirmedWriteNotice = () => {
     stellaToast.add({
       type: "warning",
       title: t("sharepoint.save.title"),
-      description: t("sharepoint.import.unconfirmed"),
+      description: t("common.notConfirmed"),
     });
   };
 };

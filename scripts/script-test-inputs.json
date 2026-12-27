@@ -240,6 +240,7 @@
     "scripts/ci-postgres-test-plan.test.ts": ["**"],
     "scripts/ci-pr-depth-workflow.test.ts": ["**"],
     "scripts/ci-pr-pilot.test.ts": ["**"],
+    "scripts/ci-pre-install-scripts.test.ts": ["**"],
     "scripts/ci-result-supersession.test.ts": ["**"],
     "scripts/ci-root-check-inputs.test.ts": ["**"],
     "scripts/ci-root-checks.test.ts": ["**"],

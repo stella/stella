@@ -20,7 +20,7 @@ registerDomEnvironment({ url: "http://localhost:3000/" });
 
 const THREAD_ID = "00000000-0000-7000-8000-0000000000a1";
 
-const { act } = await import("react");
+const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider, useChanged } = await import("@/components/changes");
@@ -30,6 +30,7 @@ const { ChatThreadView } = await import("@/components/chat-thread-view");
 const {
   EarlierVersionComments,
   MessageComments,
+  SoughtComment,
   ThreadCommentsProvider,
   ThreadCommentsStatus,
 } = await import("@/components/thread-comments");
@@ -268,6 +269,97 @@ test("a chat's comments stand at their own message, and a failed read says so un
   expect(at("answer-3").textContent).toContain("Too short");
   expect(at("answer-1").textContent).not.toContain("Which court?");
   expect(container.textContent).toContain("Which court?");
+});
+
+test("a page further up that cannot be read is asked for again only by the reader", async () => {
+  globalThis.fetch = Object.assign(
+    async () =>
+      Response.json({
+        items: [
+          {
+            id: "c1",
+            messageId: "answer-0",
+            afterMessageId: null,
+            authorId: "user-2",
+            authorImage: null,
+            authorName: "Eva Nova",
+            body: "Check the date",
+            createdAt: "2026-01-01T10:00:00.000Z",
+            editedAt: null,
+            mentions: [],
+            mine: false,
+          },
+        ],
+        nextCursor: null,
+      }),
+    { preconnect: () => undefined },
+  );
+  let asked = 0;
+  const revealed: (string | null)[] = [];
+  const Transcript = () => {
+    const [older, setOlder] = useState<"failed" | "idle" | "loading">("idle");
+    const loadOlder = async () => {
+      asked += 1;
+      setOlder("loading");
+      await Promise.resolve();
+      setOlder("failed");
+    };
+    return (
+      <>
+        <SoughtComment
+          loadOlder={() => {
+            void loadOlder();
+          }}
+          older={older}
+          reveal={(messageId) => {
+            revealed.push(messageId);
+          }}
+        />
+        <button
+          onClick={() => {
+            void loadOlder();
+          }}
+          type="button"
+        >
+          {older}
+        </button>
+      </>
+    );
+  };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
+  };
+  await act(async () => {
+    root.render(
+      <SessionProvider>
+        <ChangesProvider>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <ThreadCommentsProvider
+              loaded={{ hasOlder: true, messageIds: ["answer-1"] }}
+              sought="c1"
+              source={testSource()}
+              stored
+              threadId={THREAD_ID}
+            >
+              <Transcript />
+            </ThreadCommentsProvider>
+          </IntlProvider>
+        </ChangesProvider>
+      </SessionProvider>,
+    );
+  });
+  const retry = container.querySelector("button");
+  expect(retry?.textContent).toBe("failed");
+  expect(asked).toBe(1);
+  await act(async () => {
+    retry?.click();
+  });
+  expect(asked).toBe(2);
+  expect(revealed).toEqual([]);
 });
 
 /** A chat an agent worked in: one without messages shows its start instead. */

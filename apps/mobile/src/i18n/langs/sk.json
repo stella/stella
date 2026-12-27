@@ -610,7 +610,8 @@
     "unread": "Neprečítané",
     "unsupportedFileType": "Nepodporovaný typ súboru",
     "untitled": "Konverzácia bez názvu",
-    "uploadFailed": "Spracovanie súboru zlyhalo"
+    "uploadFailed": "Spracovanie súboru zlyhalo",
+    "waitingForYou": "{count, plural, one {Na vás čaká # chat} few {Na vás čakajú # chaty} many {Na vás čaká # chatu} other {Na vás čaká # chatov}}"
   },
   "common": {
     "formerMember": "Bývalý člen",
@@ -880,7 +881,16 @@
     "warmTitle": "Nechať mikrofón zapnutý"
   },
   "law": {
+    "country": {
+      "CZ": "Česko",
+      "EU": "Európska únia",
+      "HU": "Maďarsko",
+      "PL": "Poľsko",
+      "SK": "Slovensko"
+    },
+    "countryTitle": "Krajina",
     "courtSentencesReadFailed": "Právne vety súdu sa nepodarilo načítať",
+    "emptyTitle": "Zatiaľ žiadne rozhodnutia",
     "headnote": "Právna veta",
     "loadFailed": "Judikatúru sa nepodarilo načítať.",
     "newest": "Najnovšie rozhodnutia",
@@ -888,6 +898,7 @@
     "noResultsHint": "Skúste menej slov alebo iné: výrazy, ktoré by použilo rozhodnutie, nie vetu, ktorou sa otázka kladie.",
     "openSource": "Otvoriť originál",
     "retry": "Skúsiť znova",
+    "searchPlaceholder": "Spisová značka, ECLI alebo slová, napr. 1Cdo/12/2020",
     "searchStopped": "Vyhľadávanie sa zastavilo skôr, než sa dokončilo, takže môžu existovať výsledky, ku ktorým sa nedostalo. Skúste užšie vyhľadávanie.",
     "share": "Zdieľať",
     "textLeftCorpus": "Toto rozhodnutie tu už nie je k dispozícii",
@@ -895,7 +906,7 @@
     "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
     "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
     "textWithheld": "Podmienky zdroja nedovoľujú tento text tu zobraziť",
-    "title": "Judikatúra"
+    "title": "Právna databáza"
   },
   "link": {
     "cancel": "Zrušiť",
@@ -948,14 +959,18 @@
       "folder": "Priečinok",
       "task": "Úloha"
     },
+    "lastActive": "Naposledy aktívny {time}",
     "loadFailed": "Spis sa nepodarilo načítať.",
     "loadMore": "Načítať ďalšie",
     "loadMoreFailed": "Ďalšie položky sa nepodarilo načítať.",
     "newTask": "Nová úloha",
+    "noDocuments": "Zatiaľ žiadne dokumenty",
     "pauseTimer": "Pozastaviť časovač",
+    "recentDocuments": "Nedávne dokumenty",
     "resumeTimer": "Pokračovať v časovači",
     "retry": "Skúsiť znova",
     "scanDocument": "Naskenovať dokument",
+    "showAll": "Zobraziť všetko",
     "startTimer": "Spustiť časovač",
     "status": {
       "cancelled": "Zrušená",
@@ -1042,6 +1057,7 @@
     "addPerson": "Pridať „{name}“ ako osobu",
     "archivedEmpty": "Žiadne archivované spisy.",
     "archivedMatters": "Archivované spisy",
+    "byClient": "Podľa klienta",
     "client": "Klient",
     "contactsFailed": "Kontakty sa nepodarilo načítať.",
     "create": "Vytvoriť",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Zatiaľ žiadne spisy",
     "findClient": "Nájsť alebo pridať kontakt",
     "groupBy": "Zoskupiť podľa",
-    "groupClient": "Klient",
     "loadFailed": "Vaše spisy sa nepodarilo načítať.",
     "name": "Názov spisu",
     "newMatter": "Nový spis",
@@ -1070,12 +1085,37 @@
     "you": "Vy"
   },
   "more": {
-    "timers": "Časovače"
+    "timers": "Čas"
   },
   "network": {
     "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
   },
   "notifications": {
+    "cannotOpen": "Túto položku už nie je možné otvoriť",
+    "empty": "Zatiaľ žiadne oznámenia",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
+      "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
+      "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
+      "flowRunAwaitingApproval": "Pracovný postup <bdi>{flowName}</bdi> čaká na vaše schválenie",
+      "flowRunCompleted": "Pracovný postup <bdi>{flowName}</bdi> bol dokončený",
+      "flowRunFailed": "Pracovný postup <bdi>{flowName}</bdi> zlyhal",
+      "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
+      "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
+      "reportExportFailed": "Export správy zlyhal",
+      "reportExportSucceeded": "Vaša správa je pripravená",
+      "taskAssigned": "<bdi>{actorName}</bdi>: nová úloha pre vás"
+    },
+    "loadFailed": "Vaše oznámenia sa nepodarilo načítať.",
+    "markAllRead": "Označiť všetko ako prečítané",
+    "mute": {
+      "failed": "Zmena sa neuložila. Skúste to znova.",
+      "mute": "Stlmiť túto úlohu. Zmienky o vás vám budeme naďalej oznamovať.",
+      "muted": "Stlmené",
+      "unmute": "Stlmené. Zrušiť stlmenie tejto úlohy"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nové} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1138,7 +1178,8 @@
       "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
       "saveUnconfirmed": "Server neodpovedal, takže toto nastavenie možno nie je uložené. Načítajte znova a uvidíte, čo sa uložilo."
     },
-    "title": "Oznámenia"
+    "title": "Oznámenia",
+    "unreadLabel": "{count, plural, one {# neprečítané oznámenie} few {# neprečítané oznámenia} other {# neprečítaných oznámení} many {# neprečítaného oznámenia}}"
   },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",
@@ -1359,7 +1400,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Zavrieť",
-    "law": "Judikatúra",
+    "law": "Právna databáza",
     "matters": "Spisy",
     "more": "Ďalšie",
     "settings": "Nastavenia",
@@ -1413,7 +1454,6 @@
     "emptyFilteredDescription": "Úlohy zodpovedajúce tomuto filtru sa zobrazia tu.",
     "emptyFilteredTitle": "Žiadne úlohy",
     "emptyTitle": "Žiadne otvorené úlohy",
-    "filter": "Filter",
     "findMatter": "Nájsť spis",
     "linked": "Prepojené položky",
     "loadFailed": "Vaše úlohy sa nepodarilo načítať.",
@@ -1429,6 +1469,7 @@
     "noAccess": "Bez prístupu",
     "nobody": "Nepriradené",
     "openMatter": "Otvoriť spis",
+    "overdueOn": "Po termíne od {day}",
     "pickDescription": "Vyberte úlohu zo zoznamu a zobrazí sa tu.",
     "pickTitle": "Vyberte úlohu",
     "priority": {
@@ -1477,7 +1518,7 @@
     "start": "Spustiť",
     "startFailed": "Časovač sa nepodarilo spustiť. Skúste to znova.",
     "startTimer": "Spustiť časovač",
-    "title": "Časovače",
+    "title": "Čas",
     "unavailable": "Vaša organizácia nemá zapnuté vykazovanie času."
   },
   "updates": {

@@ -1,6 +1,3 @@
-import { useState, useTransition } from "react";
-
-import { Result } from "better-result";
 import { Alert, StyleSheet, View } from "react-native";
 import { useTimeZone, useTranslations } from "use-intl";
 
@@ -8,11 +5,10 @@ import { clockOf, elapsedSeconds } from "@stll/api-contract/timer-activity";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { useCan } from "@/components/role";
+import type { TimerChange } from "@/components/use-timer-change";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
-import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
-import { useSession } from "@/connection/session-provider";
-import type { ApiError } from "@/state/api-request";
 import { discardTimer, saveTimer, toggleTimer } from "@/state/timers";
 import type { Timer } from "@/state/timers";
 
@@ -22,20 +18,21 @@ const CLOCK_STYLE = StyleSheet.create({
 }).clock;
 
 /**
- * One timer: its clock, counting while it runs, what it is for and its
- * matter, and what can be done with it: pause or resume, save it as a draft
- * time entry, or discard it. The screen loads afresh after each.
+ * One timer in full: its clock, counting while it runs, what it is for and
+ * its matter, and what can be done with it: save it as a draft time entry,
+ * pause or resume it, or discard it, which asks first and only a role that
+ * may delete time is offered.
  */
-export const TimerCard = ({
+export const TimerDetail = ({
+  change: { act, busy, failure },
   matterName,
   now,
-  onChanged,
   source,
   timer,
 }: {
+  change: TimerChange;
   matterName: string | undefined;
   now: number;
-  onChanged: () => void;
   source: AccessTokenSource;
   timer: Timer;
 }) => {
@@ -44,26 +41,8 @@ export const TimerCard = ({
   const words = useTranslations("timerActivity");
   const tMatter = useTranslations("matterInfo");
   const timeZone = useTimeZone() ?? "UTC";
-  const { end } = useSession();
-  const [failure, setFailure] = useState<WriteFailure | null>(null);
-  const [busy, startBusy] = useTransition();
+  const canDiscard = useCan({ timeEntry: ["delete"] });
   const running = timer.state === "running";
-
-  const act = (change: () => Promise<Result<unknown, ApiError>>) => {
-    startBusy(async () => {
-      setFailure(null);
-      const changed = await change();
-      if (Result.isOk(changed)) {
-        onChanged();
-        return;
-      }
-      if (changed.error._tag === "SignedOutError") {
-        end(source);
-        return;
-      }
-      setFailure(writeFailure(changed.error));
-    });
-  };
 
   const askToDiscard = () => {
     Alert.alert(t("discardTitle"), t("discardMessage"), [
@@ -79,8 +58,8 @@ export const TimerCard = ({
   };
 
   return (
-    <View className="border-border bg-card gap-3 rounded-xl border p-4">
-      <View className="gap-0.5">
+    <View className="gap-4 px-1 py-3">
+      <View className="gap-1">
         <Text
           accessibilityLabel={words(running ? "running" : "paused")}
           className={running ? "" : "text-muted-foreground"}
@@ -89,23 +68,22 @@ export const TimerCard = ({
         >
           {clockOf(elapsedSeconds(timer, now))}
         </Text>
-        <Text numberOfLines={2} variant="rowTitle">
-          {timer.description === null ||
-          timer.description === undefined ||
-          timer.description === ""
-            ? words("noDescription")
-            : timer.description}
+        <Text variant="rowTitle">
+          {timer.description || words("noDescription")}
         </Text>
-        <Text numberOfLines={1} variant="caption">
-          {[
-            matterName ?? words("noMatter"),
-            words(running ? "running" : "paused"),
-          ].join(" · ")}
-        </Text>
+        <Text variant="caption">{matterName ?? words("noMatter")}</Text>
       </View>
-      <View className="flex-row gap-2">
+      <View className="flex-row flex-wrap items-center justify-end gap-2">
+        {canDiscard ? (
+          <Button
+            disabled={busy}
+            onPress={askToDiscard}
+            variant="destructive-ghost"
+          >
+            {t("discard")}
+          </Button>
+        ) : null}
         <Button
-          className="flex-1"
           disabled={busy}
           onPress={() => {
             act(async () => await toggleTimer({ fetch, source, timer }));
@@ -115,7 +93,6 @@ export const TimerCard = ({
           {words(running ? "pause" : "resume")}
         </Button>
         <Button
-          className="flex-1"
           disabled={busy}
           onPress={() => {
             act(
@@ -126,15 +103,10 @@ export const TimerCard = ({
           {common("save")}
         </Button>
       </View>
-      <Button
-        disabled={busy}
-        onPress={askToDiscard}
-        size="sm"
-        variant="destructive-ghost"
-      >
-        {t("discard")}
-      </Button>
-      <WriteFailureNotice failure={failure} message={t("changeFailed")} />
+      <WriteFailureNotice
+        failure={failure === null ? null : writeFailure(failure)}
+        message={t("changeFailed")}
+      />
     </View>
   );
 };

@@ -402,6 +402,13 @@ const PermissionDenialSchema = v.object({
   auto_mode_unchecked: v.optional(v.string()),
 });
 
+/**
+ * The result's `api_error` when the member's plan runs the model only on
+ * extra usage credits. The CLI reports it as a rate limit too, but no reset
+ * lifts it: another model does.
+ */
+export const CLAUDE_MODEL_REQUIRES_CREDITS = "model_requires_usage_credits";
+
 export const ResultMessageSchema = v.object({
   type: v.literal("result"),
   subtype: v.string(),
@@ -414,6 +421,8 @@ export const ResultMessageSchema = v.object({
   structured_output: v.optional(v.unknown()),
   errors: v.optional(v.array(v.string())),
   api_error_status: v.nullish(v.number()),
+  /** The CLI's own name for the API's refusal, where it has one. */
+  api_error: v.optional(v.unknown()),
   usage: v.optional(MessageUsageSchema),
   /** Per model the turn used: its context window among the rest. */
   modelUsage: v.optional(

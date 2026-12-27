@@ -42,6 +42,7 @@ import {
   FAKE_FORKED_THREAD_ID,
   FAKE_OUTDATED_VERSION,
   FAKE_PRIVATE_TEXT,
+  FAKE_RESUMED_THREAD_ID,
   FAKE_THREAD_ID,
   type FakeScenario,
 } from "../../scripts/fake-codex-app-server";
@@ -976,6 +977,33 @@ describe("harness holder over its socket", () => {
     expect(args.filter((arg) => arg.startsWith("--session-id="))).toHaveLength(
       1,
     );
+  });
+
+  test.each([
+    {
+      ends: "whose Codex history was refused finishes without its session",
+      scenario: "resume_history_refused",
+      sessionId: null,
+      lost: "session_not_saved",
+    },
+    {
+      ends: "that failed for any other reason keeps its session",
+      scenario: "resume_turn_failed",
+      sessionId: FAKE_RESUMED_THREAD_ID,
+      lost: null,
+    },
+  ] as const)("a run $ends", async ({ scenario, sessionId, lost }) => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const runId = runStart(client, holder, scenario, {
+      session: { type: "resume", sessionId: FAKE_RESUMED_THREAD_ID },
+    });
+    expect(await client.waitFor(is("run.finished", runId))).toMatchObject({
+      outcome: "failed",
+      harnessSessionId: sessionId,
+      harnessBoundary: null,
+      harnessSessionLost: lost,
+    });
   });
 
   test("a kept Claude Code process that could not save its session says so as it exits, and a restarted holder starts the chat's next turn fresh", async () => {

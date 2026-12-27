@@ -610,7 +610,8 @@
     "unread": "No leída",
     "unsupportedFileType": "Tipo de archivo no compatible",
     "untitled": "Conversación sin título",
-    "uploadFailed": "Error al procesar el archivo"
+    "uploadFailed": "Error al procesar el archivo",
+    "waitingForYou": "{count, plural, one {# chat espera su respuesta} other {# chats esperan su respuesta} many {# chats esperan su respuesta}}"
   },
   "common": {
     "formerMember": "Antiguo miembro",
@@ -880,7 +881,16 @@
     "warmTitle": "Mantener el micrófono listo"
   },
   "law": {
+    "country": {
+      "CZ": "Chequia",
+      "EU": "Unión Europea",
+      "HU": "Hungría",
+      "PL": "Polonia",
+      "SK": "Eslovaquia"
+    },
+    "countryTitle": "País",
     "courtSentencesReadFailed": "No se han podido cargar los sumarios del tribunal",
+    "emptyTitle": "Aún no hay resoluciones",
     "headnote": "Sumario",
     "loadFailed": "No se pudo cargar la jurisprudencia.",
     "newest": "Resoluciones más recientes",
@@ -888,6 +898,7 @@
     "noResultsHint": "Pruebe con menos palabras o con otras: los términos que usaría una resolución, no la frase con la que se formula una pregunta.",
     "openSource": "Abrir fuente original",
     "retry": "Reintentar",
+    "searchPlaceholder": "Número de asunto, ECLI o palabras, p. ej. 22 Cdo 2653/2012",
     "searchStopped": "La búsqueda se detuvo antes de terminar, por lo que puede haber resultados a los que no llegó. Pruebe con una búsqueda más acotada.",
     "share": "Compartir",
     "textLeftCorpus": "Esta resolución ya no está disponible aquí",
@@ -895,7 +906,7 @@
     "textReadFailed": "No se ha podido cargar el texto de la resolución",
     "textUnavailable": "No hay texto disponible para esta resolución",
     "textWithheld": "Las condiciones de la fuente no permiten mostrar este texto aquí",
-    "title": "Jurisprudencia"
+    "title": "Base de datos jurídica"
   },
   "link": {
     "cancel": "Cancelar",
@@ -948,14 +959,18 @@
       "folder": "Carpeta",
       "task": "Tarea"
     },
+    "lastActive": "Última actividad {time}",
     "loadFailed": "No se pudo cargar este asunto.",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más elementos.",
     "newTask": "Nueva tarea",
+    "noDocuments": "Aún no hay documentos",
     "pauseTimer": "Pausar temporizador",
+    "recentDocuments": "Documentos recientes",
     "resumeTimer": "Reanudar temporizador",
     "retry": "Reintentar",
     "scanDocument": "Escanear un documento",
+    "showAll": "Mostrar todo",
     "startTimer": "Iniciar temporizador",
     "status": {
       "cancelled": "Cancelada",
@@ -1042,6 +1057,7 @@
     "addPerson": "Añadir «{name}» como persona",
     "archivedEmpty": "No hay asuntos archivados.",
     "archivedMatters": "Asuntos archivados",
+    "byClient": "Por cliente",
     "client": "Cliente",
     "contactsFailed": "No se pudieron cargar los contactos.",
     "create": "Crear",
@@ -1051,7 +1067,6 @@
     "emptyTitle": "Aún no hay asuntos",
     "findClient": "Buscar o añadir un contacto",
     "groupBy": "Agrupar por",
-    "groupClient": "Cliente",
     "loadFailed": "No se pudieron cargar tus asuntos.",
     "name": "Nombre del asunto",
     "newMatter": "Nuevo asunto",
@@ -1070,12 +1085,37 @@
     "you": "Tú"
   },
   "more": {
-    "timers": "Temporizadores"
+    "timers": "Tiempo"
   },
   "network": {
     "offline": "Sin conexión · los cambios se sincronizarán al reconectar"
   },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
+    "empty": "Aún no hay notificaciones",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
+      "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
+      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
+      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
+      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
+      "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
+      "reportExportFailed": "Error al exportar tu informe",
+      "reportExportSucceeded": "Tu informe está listo",
+      "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
+    },
+    "loadFailed": "No se pudieron cargar sus notificaciones.",
+    "markAllRead": "Marcar todo como leído",
+    "mute": {
+      "failed": "El cambio no se guardó. Inténtelo de nuevo.",
+      "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"
+    },
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "email": "Correo electrónico",
@@ -1138,7 +1178,8 @@
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."
     },
-    "title": "Notificaciones"
+    "title": "Notificaciones",
+    "unreadLabel": "{count, plural, one {# notificación sin leer} other {# notificaciones sin leer} many {# notificaciones sin leer}}"
   },
   "palette": {
     "noResults": "Nada coincide con «{query}»",
@@ -1359,7 +1400,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Cerrar",
-    "law": "Jurisprudencia",
+    "law": "Base de datos jurídica",
     "matters": "Asuntos",
     "more": "Más",
     "settings": "Configuración",
@@ -1413,7 +1454,6 @@
     "emptyFilteredDescription": "Las tareas que coincidan con este filtro aparecerán aquí.",
     "emptyFilteredTitle": "No hay tareas",
     "emptyTitle": "No hay tareas abiertas",
-    "filter": "Filtrar",
     "findMatter": "Buscar un asunto",
     "linked": "Elementos vinculados",
     "loadFailed": "No se pudieron cargar sus tareas.",
@@ -1429,6 +1469,7 @@
     "noAccess": "Sin acceso",
     "nobody": "Sin asignar",
     "openMatter": "Abrir asunto",
+    "overdueOn": "Vencida desde el {day}",
     "pickDescription": "Elija una tarea de la lista para verla aquí.",
     "pickTitle": "Elija una tarea",
     "priority": {
@@ -1477,7 +1518,7 @@
     "start": "Iniciar",
     "startFailed": "No se pudo iniciar el temporizador. Inténtelo de nuevo.",
     "startTimer": "Iniciar un temporizador",
-    "title": "Temporizadores",
+    "title": "Tiempo",
     "unavailable": "El registro de tiempo no está activado en su organización."
   },
   "updates": {

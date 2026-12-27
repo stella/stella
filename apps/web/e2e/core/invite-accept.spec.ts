@@ -42,9 +42,11 @@ test(
       .getByRole("button", { name: "Invite", exact: true })
       .first()
       .click(ready);
-    const dialog = page.getByRole("dialog", { name: "Invite member" });
-    await dialog.getByRole("textbox", { name: "Email address" }).fill(email);
-    await dialog.getByRole("combobox", { name: "Role" }).click(ready);
+    const dialog = page.getByRole("dialog", { name: "Invite people" });
+    await dialog.getByRole("textbox", { name: "Email addresses" }).fill(email);
+    await dialog
+      .getByRole("combobox", { name: "Role for everyone on the list" })
+      .click(ready);
     await page
       .getByRole("option", { name: "Intern", exact: true })
       .click(ready);

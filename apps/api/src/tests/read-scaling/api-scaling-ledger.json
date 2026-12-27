@@ -763,12 +763,6 @@
       }
     },
     {
-      "id": "GET /v1/notifications",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/notifications/events",
       "reason": {
         "type": "awaits-read-scenario"
@@ -2781,6 +2775,12 @@
     },
     {
       "id": "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/tasks/:workspaceId/:taskId/mute-state",
       "reason": {
         "type": "awaits-write-harness"
       }
