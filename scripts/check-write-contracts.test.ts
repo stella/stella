@@ -5,13 +5,13 @@ import {
   checkWriteContracts,
   DEFERRED_REPLACEMENT_REASON,
   enumerateWriteContracts,
-  staleWriteTest,
   writeContractBaseline,
 } from "./check-write-contracts";
 import type {
   WriteContractBaseline,
   WriteRoute,
 } from "./check-write-contracts";
+import { staleWriteTest } from "./stale-write-tests";
 
 const handler = "apps/api/src/handlers/example/update.ts";
 const owner = "apps/api/src/lib/write-contract/write-contract.ts";
@@ -894,6 +894,9 @@ describe("a replacement reaches the owner's enforcement", () => {
       });
     expect(run(proof)).toEqual([]);
     expect(run(undefined)).toContainEqual(missing);
+    expect(
+      run(`${proof}\nmock.module('${subject}', () => ({}));`),
+    ).toContainEqual(missing);
     for (const [part, other] of [
       [`'${subject}'`, "'@/api/handlers/another'"],
       ["'@/api/tests/helpers/stale-write-proof'", "'./lookalike'"],

@@ -779,7 +779,7 @@
         "title": "¿Quitar los enlaces a plantillas de Word?",
         "unknownLocation": "Ubicación de la plantilla: una dirección que stella no puede verificar"
       },
-      "changedMeanwhile": "Otra persona guardó este archivo mientras usted lo editaba. Su texto se conserva y se muestra comparado con la nueva versión. Guarde de nuevo para sustituirla.",
+      "changedMeanwhile": "Otra persona guardó este archivo mientras lo editabas. Tu texto se conserva y se muestra comparado con la nueva versión. Guarda de nuevo para sustituirla.",
       "checkingFiles": "Comprobando archivos…",
       "desktopEdit": {
         "accountRequiredTitle": "Conecta stella desktop a tu cuenta",

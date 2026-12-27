@@ -35,16 +35,16 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
+import {
+  hasStaleWriteTest,
+  moduleExportName,
+  type SourceLoader,
+  stringText,
+} from "./stale-write-tests";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const OWNER = "apps/api/src/lib/write-contract/write-contract.ts";
 const BASELINE = BASELINE_PATHS.writeContracts;
-const STALE_WRITE_TESTS = "apps/api/src/tests/stale-writes";
-const STALE_WRITE_HELPER = {
-  module: "@/api/tests/helpers/stale-write-proof",
-  register: "testRefusesStaleWrite",
-  gate: "STELLA_RUN_POSTGRES_TESTS",
-} as const;
 const writeContractBaselineSchema = v.array(
   v.strictObject({
     key: v.string(),
@@ -56,7 +56,6 @@ const writeContractBaselineSchema = v.array(
 export type WriteContractBaseline = v.InferOutput<
   typeof writeContractBaselineSchema
 >;
-type SourceLoader = (file: string) => string | undefined;
 /**
  * Loaders that lock an aggregate row and answer a value read under that lock.
  * `revisions` are the members of the answer that name its stored revision; the
@@ -153,24 +152,6 @@ const isConstDeclaration = (node: Node): node is VariableDeclaration =>
 
 const isNullLiteral = (node: Node) =>
   node.type === "Literal" && node.value === null && !("regex" in node);
-
-const stringText = (node: Node): string | undefined => {
-  if (node.type === "Literal") {
-    return typeof node.value === "string" ? node.value : undefined;
-  }
-  return node.type === "TemplateLiteral" && node.expressions.length === 0
-    ? (node.quasis.at(0)?.value.cooked ?? "")
-    : undefined;
-};
-
-const moduleExportName = (name: Node): string | undefined => {
-  if (name.type === "Identifier") {
-    return name.name;
-  }
-  return name.type === "Literal" && typeof name.value === "string"
-    ? name.value
-    : undefined;
-};
 
 // The statement an `export` (named or default) declares, or the statement.
 const declaredStatement = (statement: Node): Node => {
@@ -2479,75 +2460,6 @@ const stringsField = (
 
 const routeKey = ({ method, path: routePath }: WriteRoute) =>
   `${method} ${routePath}`;
-
-/** The file that must hold the stale-write test of a handler's default export. */
-export const staleWriteTest = (endpoint: string): string | undefined => {
-  const id = /^apps\/api\/src\/handlers\/(.+)\.ts$/u.exec(endpoint)?.[1];
-  return id === undefined
-    ? undefined
-    : `${STALE_WRITE_TESTS}/${id.replaceAll("/", ".")}.postgres.test.ts`;
-};
-
-/**
- * Whether the handler's own test file registers it, at the top level, with the
- * shared stale-write helper. The helper refuses a scenario it never verified.
- */
-const hasStaleWriteTest = (load: SourceLoader, endpoint: string): boolean => {
-  const file = staleWriteTest(endpoint);
-  const source = file === undefined ? undefined : load(file);
-  if (file === undefined || source === undefined) {
-    return false;
-  }
-  const { program } = parseSource(file, source);
-  const subject = endpoint
-    .replace("apps/api/src/", "@/api/")
-    .replace(/\.ts$/u, "");
-  const subjects = new Set<string>();
-  let importsHelper = false;
-  for (const node of program.body) {
-    if (node.type !== "ImportDeclaration" || node.importKind === "type") {
-      continue;
-    }
-    for (const specifier of node.specifiers) {
-      if (
-        node.source.value === subject &&
-        specifier.type === "ImportDefaultSpecifier"
-      ) {
-        subjects.add(specifier.local.name);
-      }
-      if (
-        node.source.value === STALE_WRITE_HELPER.module &&
-        specifier.type === "ImportSpecifier" &&
-        moduleExportName(specifier.imported) === STALE_WRITE_HELPER.register &&
-        specifier.local.name === STALE_WRITE_HELPER.register
-      ) {
-        importsHelper = true;
-      }
-    }
-  }
-  return (
-    importsHelper &&
-    program.body.some((node) => {
-      if (
-        node.type !== "ExpressionStatement" ||
-        node.expression.type !== "CallExpression" ||
-        node.expression.callee.type !== "Identifier" ||
-        node.expression.callee.name !== STALE_WRITE_HELPER.register
-      ) {
-        return false;
-      }
-      const [tested, title, run, gate] = node.expression.arguments;
-      return (
-        tested?.type === "Identifier" &&
-        subjects.has(tested.name) &&
-        title !== undefined &&
-        run?.type === "ArrowFunctionExpression" &&
-        gate !== undefined &&
-        stringText(gate) === STALE_WRITE_HELPER.gate
-      );
-    })
-  );
-};
 
 type EnumerateWriteContractsOptions = {
   routes: readonly WriteRoute[];
