@@ -2,7 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type {
   DocxFolioJustificationBlock,
   JustificationBlock,
@@ -29,6 +29,7 @@ export type GenerateBBoxesProps = {
   /** Bound on the page's model call; it fails as a named deadline. */
   deadlineMs: number;
   justificationId: SafeId<"justification">;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   orgAIConfig?: OrgAIConfig | null;

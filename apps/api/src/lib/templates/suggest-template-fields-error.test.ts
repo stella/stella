@@ -35,6 +35,7 @@ describe("suggestTemplateFields", () => {
     // propagates the failure. Callers (suggest-fields.ts, prepare.ts,
     // template-tools.ts) are responsible for calling captureError.
     const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "customer",
       analytics: {
         capture: () => undefined,
@@ -74,6 +75,7 @@ describe("suggestTemplateFieldsOrEmpty", () => {
   test("degrades to [] and captures the failure instead of rejecting", async () => {
     const captured: ServerAnalyticsCaptureParams[] = [];
     const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "customer",
       analytics: {
         capture: (params) => {

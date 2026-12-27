@@ -20,6 +20,7 @@ import {
   isAsk,
   localSource,
   REQUEST_ID,
+  RUNNER_RUN_ID,
 } from "@/api/tests/helpers/fake-local-computer";
 
 const toolCall = {
@@ -204,6 +205,35 @@ describe("a change the run asks for in its open document", () => {
 });
 
 describe("a local turn another task adopted", () => {
+  test.each(["started", "adopted"] as const)(
+    "reports only completed answers under the durable identity of a %s run",
+    async (kind) => {
+      for (const cancelled of [false, true]) {
+        const computer = createComputer();
+        const chunks = await turnChunks();
+        computer.events(
+          chunks.map((chunk) =>
+            cancelled && chunk.type === EventType.RUN_FINISHED
+              ? { ...chunk, outcome: { type: "cancelled" as const } }
+              : chunk,
+          ),
+        );
+        computer.finish();
+        if (kind === "adopted") {
+          computer.releaseAt(0);
+        }
+        const ids: string[] = [];
+        const source = kind === "started" ? localSource : adoptedSource;
+        await readAll(
+          source(computer, (id) => {
+            ids.push(id);
+          })(new AbortController().signal),
+        );
+        expect(ids).toEqual(cancelled ? [] : [RUNNER_RUN_ID]);
+      }
+    },
+  );
+
   test("reads on as the uninterrupted read would, from every cut", async () => {
     const chunks = await turnChunks();
     const whole = await uninterruptedRead(chunks);

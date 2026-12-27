@@ -25,7 +25,7 @@ import type {
   StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
 
-const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
+export const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
 export const REQUEST_ID = "0198c0de-0000-7000-8000-000000000002";
 export const THREAD_ID = toSafeId<"chatThread">("thread_bound");
 export const TURN_ID = toSafeId<"chatTurn">("turn_bound");
@@ -271,7 +271,10 @@ export const createComputer = () => {
 };
 
 export const localSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "start",
@@ -288,6 +291,7 @@ export const localSource =
         await Promise.resolve();
       },
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],
@@ -300,12 +304,16 @@ export const localSource =
 
 /** The turn's run as a task that adopted the turn reads it on. */
 export const adoptedSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "adopt",
       harness: DESTINATION.harness,
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],

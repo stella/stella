@@ -109,6 +109,7 @@ const generateBoundingBoxes = createSafeHandler(
       const pageBoxesResult = await generateFn({
         abortSignal: request.signal,
         deadlineMs: 60_000,
+        safeDb,
         admission: configuredModelAdmission({ modelAdmission }),
         justificationId,
         organizationId,

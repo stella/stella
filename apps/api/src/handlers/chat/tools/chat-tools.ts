@@ -1823,6 +1823,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const templateTools = canUseTemplates
     ? withAccountAuthorizedTemplateFill(
         createTemplateTools({
+          workspaceId: requestWorkspaceId,
           scopedDb,
           safeDb,
           organizationId,
@@ -1843,6 +1844,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // `use` but not `create`) cannot reach authoring assistance.
   const templateAuthoringTools = areTemplateAuthoringToolsRegistered(memberRole)
     ? createTemplateAuthoringTools({
+        workspaceId: requestWorkspaceId,
         safeDb,
         organizationId,
         modelAdmission,

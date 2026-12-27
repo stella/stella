@@ -44,6 +44,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const READER_ANSWER_GENERATION_FAILURE = failureSink({
@@ -412,7 +413,7 @@ export const streamReaderAnswer = ({
                                 safeDb: scope.safeDb,
                                 serviceTier: "standard",
                                 userId: scope.userId,
-                                workspaceId: null,
+                                workspaceId: noMatter("public_corpus"),
                               },
                               onDelta: (delta) => {
                                 if (expired()) {

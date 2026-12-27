@@ -8,6 +8,7 @@ import {
   memberAIAccessError,
   storedAIConfigUnreadableError,
 } from "@/api/lib/ai-config-response";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { applicationErrorMessage } from "@/api/lib/errors/application-error-message";
@@ -15,6 +16,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { memberSessionStreamBinding, sseResponse } from "@/api/lib/sse";
 import { streamTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 const MAX_PREFIX_CHARS = 8000;
 const MAX_SUFFIX_CHARS = 4000;
@@ -119,6 +121,7 @@ const autocompleteStream = createSafeRootHandler(
   config,
   async function* ({
     body,
+    safeDb,
     scopedDb,
     session,
     request,
@@ -164,6 +167,19 @@ const autocompleteStream = createSafeRootHandler(
     const stream = yield* Result.try({
       try: () =>
         streamTanStackTextForTask({
+          analytics: createTanStackAIAnalyticsCallbacks({
+            feature: "ai.autocomplete",
+            dataClass: "customer",
+            modelTask: "short-text",
+            modelTier: admission.modelAdmission.modelTier,
+            orgAIConfig,
+            traceId: Bun.randomUUIDv7(),
+            usageMetering: uncountedUsage(
+              admission.modelAdmission,
+              safeDb,
+              noMatter("unscoped_request"),
+            ),
+          }),
           userId: user.id,
           dataClass: "customer",
           task: "short-text",

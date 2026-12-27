@@ -15,6 +15,7 @@ import {
 } from "@/api/lib/tanstack-ai-generate";
 import { clearByokAdapterCache } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { streamCarrying } from "@/api/tests/helpers/provider-wire-answer";
 import {
@@ -113,7 +114,7 @@ const recording = () => {
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("unscoped_request"),
     },
   });
   return { analytics, rows };

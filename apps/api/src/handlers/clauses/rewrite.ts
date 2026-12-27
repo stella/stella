@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * AI assist for clause authoring: revise a clause body's prose in place,
  * guided by the clause's usage notes and a free-text instruction from the
@@ -12,8 +13,6 @@
  * authored. Reuses the `generateTanStackObjectForTask` structured-output
  * pattern (see suggest-template-fields).
  */
-
-import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
@@ -43,6 +42,7 @@ import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const REWRITE_TIMEOUT_MS = 45_000;
 
@@ -190,7 +190,7 @@ export const createRewriteClause = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "clauses.rewrite",
         modelTask: "short-text",

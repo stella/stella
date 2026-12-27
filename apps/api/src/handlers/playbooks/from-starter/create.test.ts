@@ -235,6 +235,7 @@ describe("starter playbook content", () => {
 
     for (const starter of STARTER_PLAYBOOKS) {
       await deriveAutoAsks(instantiateStarterPositions(starter.positions), {
+        safeDb: createScopedDbMock({}).safeDb,
         admitModelAction: testModelActionAdmitter(ids.orgA),
         organizationId: ids.orgA,
         orgAIConfig: null,

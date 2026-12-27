@@ -52,6 +52,7 @@ import {
   addTokenUsage,
   tokenUsageFromTerminalChunk,
 } from "@/api/lib/tanstack-ai-usage";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 type RunSubagentMetering = {
   safeDb: SafeDb;
@@ -376,7 +377,7 @@ export const runSubagent = async (
       safeDb: options.metering.safeDb,
       serviceTier: options.metering.serviceTier,
       userId: options.metering.userId,
-      workspaceId: options.metering.workspaceId,
+      workspaceId: options.metering.workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: options.metering.feature,
     modelTask: options.task,

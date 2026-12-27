@@ -15,11 +15,7 @@ import {
 } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import type {
-  UsageActionType,
-  UsageEventLane,
-  UsageServiceTier,
-} from "@/api/db/schema";
+import type { UsageActionType, UsageServiceTier } from "@/api/db/schema";
 import {
   type ModelLookup,
   modelLookupLabel,
@@ -76,12 +72,18 @@ import {
   resolveEffectiveServiceTierForProvider,
 } from "@/api/lib/tanstack-ai-models";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+import { recordDesktopUsage } from "@/api/lib/usage/desktop-usage";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import {
   normalizeProviderPromptTokens,
   providerUsageFromTokens,
 } from "@/api/lib/usage/unit-model";
+import {
+  type noMatter,
+  type UsageLane,
+  usageSettlement,
+} from "@/api/lib/usage/usage-attribution";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
 import {
   adapterTokenCounts,
@@ -216,12 +218,12 @@ export type TanStackAIUsageMetering = {
    * Budget this turn settles against, decided at routing time.
    * Omitted = the org pool (every caller before lane routing landed).
    */
-  lane?: UsageEventLane;
+  lane?: UsageLane;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   serviceTier: UsageServiceTier;
   userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
+  workspaceId: SafeId<"workspace"> | ReturnType<typeof noMatter>;
 };
 
 export type AIUsageMetering = TanStackAIUsageMetering;
@@ -325,6 +327,7 @@ export type ChatRunAnalytics = Pick<
 
 /** One answer a member's computer produced for an AI action. */
 export type DesktopGeneration = {
+  runId: string;
   harness: string;
   model: string;
   latencyMs: number;
@@ -536,12 +539,13 @@ const recordTanStackConsumption = async ({
       ? usage
       : { unitsConsumed: 0, rawUsageMicroUnits: null };
 
-  const lane = metering.lane ?? "pool";
+  const settlement = usageSettlement(unitsConsumed, metering.lane);
+  const { lane } = settlement;
   const result = await metering.safeDb(async (tx) => {
     const recorded = await recordUsageEvent({
       tx,
       actionType: metering.actionType,
-      unitsConsumed: lane === "pool" ? unitsConsumed : 0,
+      unitsConsumed: settlement.unitsConsumed,
       isByok: modelInfo.keySource === "byok",
       lane,
       modelTask: modelLookupLabel(analyticsModelLookup(config)),
@@ -557,7 +561,8 @@ const recordTanStackConsumption = async ({
       idempotencyKey: `${config.traceId}:${runId}:${usageCallIndex}`,
       traceId: config.traceId,
       userId: metering.userId,
-      workspaceId: metering.workspaceId,
+      workspaceId:
+        typeof metering.workspaceId === "string" ? metering.workspaceId : null,
     });
     // Allowance/fallback consumption settles against the user's lane
     // counter in the SAME transaction as the event, so a crash between
@@ -1635,10 +1640,20 @@ const createFamilyMember = (
   };
 
   const captureDesktopGeneration = ({
+    runId,
     harness,
     model,
     latencyMs,
   }: DesktopGeneration) => {
+    if (config.usageMetering) {
+      recordDesktopUsage({
+        metering: config.usageMetering,
+        modelTask: modelLookupLabel(analyticsModelLookup(config)),
+        model,
+        runId,
+        traceId: config.traceId,
+      });
+    }
     // The same privacy contract as a cloud generation: model, latency and
     // trace only, never the prompt or the answer. No cost: the member's own
     // subscription served it.
@@ -1891,13 +1906,16 @@ const createFamilyMember = (
  */
 export const createTanStackAIAnalyticsCallbacks = ({
   analytics = getServerAnalytics(),
+  usageMetering,
   ...config
-}: TanStackAIAnalyticsProps): TanStackAIFeatureAnalytics =>
+}: Omit<TanStackAIAnalyticsProps, "usageMetering"> & {
+  usageMetering: TanStackAIUsageMetering | "no_member" | "no_organization";
+}): TanStackAIFeatureAnalytics =>
   createFamilyMember(
     {
       analytics,
       requests: { startedAt: new WeakMap() },
     },
-    config,
+    typeof usageMetering === "string" ? config : { ...config, usageMetering },
     undefined,
   );

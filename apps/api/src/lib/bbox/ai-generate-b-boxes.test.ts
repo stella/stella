@@ -15,6 +15,7 @@ import type {
   RecordingAnalytics,
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { generateBBoxData } from "./ai-generate-b-boxes";
 
@@ -34,6 +35,7 @@ const generateObjectForTest =
 
 const generate = async () =>
   await generateBBoxData({
+    safeDb: createScopedDbMock({}).safeDb,
     pdfData: modelPdf,
     prompt: "Which court decided this?",
     fieldContent: "Nejvyšší soud",

@@ -710,6 +710,7 @@ type OwnedOptions = {
   analytics?:
     | {
         captureDesktopGeneration?: (generation: {
+          runId: string;
           harness: string;
           model: string;
           latencyMs: number;
@@ -1382,6 +1383,7 @@ const runOnDesktopWithRecord = async ({
     return answered;
   }
   options.analytics?.captureDesktopGeneration?.({
+    runId: answered.runId,
     harness: computer.harness.id,
     model: computer.model,
     latencyMs: answered.latencyMs,

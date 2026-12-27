@@ -30,6 +30,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const fileFieldId = toSafeId<"field">("field_file");
 const propertyId = toSafeId<"property">("property_extract");
@@ -72,6 +73,14 @@ const props = {
   batch: { id: "batch_0", inputs: [propertyId], properties: [aiProperty] },
   entityVersionId: toSafeId<"entityVersion">("entity_version_test"),
   organizationId: toSafeId<"organization">("org_test"),
+  usageMetering: {
+    actionType: "chat",
+    serviceTier: "standard",
+    organizationId: toSafeId<"organization">("org_test"),
+    userId: toSafeId<"user">("user_test"),
+    workspaceId: toSafeId<"workspace">("workspace_test"),
+    safeDb: createScopedDbMock({}).safeDb,
+  },
   admission: testModelAdmission(toSafeId<"organization">("org_test")),
   workspaceId: toSafeId<"workspace">("workspace_test"),
   scopedDb: scopedDbDouble(async () => {

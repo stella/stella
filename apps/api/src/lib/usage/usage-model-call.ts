@@ -6,7 +6,7 @@ import type {
 /** Who served a metered model call: a text or decision provider, or the one
  *  transcription provider reached without a gateway. */
 export type UsageModelProvider =
-  OrganizationAIProvider | DecisionModelProvider | "elevenlabs";
+  OrganizationAIProvider | DecisionModelProvider | "elevenlabs" | "desktop";
 
 /** The provider named no such count. Stored as null, and never as 0. */
 export const TOKENS_NOT_REPORTED = "not_reported";
@@ -76,7 +76,7 @@ export const adapterTokenCounts = (
 
 // A model id as providers name models. The answering id comes from the
 // provider's response, so anything else is not kept.
-const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
+export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
 
 /**
  * The answering model's id, where it is one to keep. An organization's own

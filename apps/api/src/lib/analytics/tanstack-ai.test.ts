@@ -159,6 +159,7 @@ const createMiddlewareContext = ({
 });
 
 const recordedUsageLedger = () => {
+  const inserted = Promise.withResolvers<unknown>();
   const insertedRows: unknown[] = [];
   const { safeDb } = createScopedDbMock({
     select: () => ({
@@ -178,6 +179,7 @@ const recordedUsageLedger = () => {
     insert: () => ({
       values: (values: unknown) => {
         insertedRows.push(values);
+        inserted.resolve(values);
         return {
           onConflictDoNothing: () => ({
             returning: async () => [{ id: "usage_event_1" }],
@@ -186,10 +188,54 @@ const recordedUsageLedger = () => {
       },
     }),
   });
-  return { insertedRows, safeDb };
+  return { insertedRows, safeDb, firstRow: inserted.promise };
 };
 
 describe("createTanStackAIAnalyticsCallbacks", () => {
+  test("records the matter of a desktop answer without charging the plan", async () => {
+    const { createTanStackAIAnalyticsCallbacks } =
+      await loadTanStackAIAnalytics();
+    const { safeDb, firstRow } = recordedUsageLedger();
+    const callbacks = createTanStackAIAnalyticsCallbacks({
+      modelTier: MANAGED_MODEL_TIER.standard,
+      dataClass: "customer",
+      analytics: {
+        capture: () => undefined,
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      feature: "chat.thread_recap",
+      modelTask: "short-text",
+      traceId: "trace_desktop",
+      usageMetering: {
+        organizationId: orgId,
+        userId,
+        workspaceId,
+        safeDb,
+        serviceTier: "standard",
+        actionType: "chat",
+      },
+    });
+    callbacks.captureDesktopGeneration?.({
+      harness: "local",
+      model: "local-model",
+      runId: "run_1",
+      latencyMs: 200,
+    });
+    expect(await firstRow).toMatchObject({
+      workspaceId,
+      userId,
+      organizationId: orgId,
+      modelProvider: "desktop",
+      modelId: "local-model",
+      idempotencyKey: "desktop:run_1",
+      unitsConsumed: 0,
+      rawUsageMicroUnits: null,
+      inputTokens: null,
+      outputTokens: null,
+    });
+  });
+
   test("captures completion events from TanStack middleware hooks", async () => {
     const { createTanStackAIAnalyticsCallbacks } =
       await loadTanStackAIAnalytics();
@@ -202,6 +248,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       identifyOrganizationGroup: () => undefined,
     };
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -309,6 +356,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     // organization id must group generation, completion, and failure events
     // exactly like the metering-derived id does.
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -1105,6 +1153,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       identifyOrganizationGroup: () => undefined,
     };
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -1154,6 +1203,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       await loadTanStackAIAnalytics();
     const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics: {
@@ -1199,6 +1249,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     configState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
 
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -1244,6 +1295,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       const { logger } = await import("@/api/lib/observability/logger");
       const errorSpy = spyOn(logger, "error");
       const callbacks = createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -1358,6 +1410,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const errorSpy = spyOn(logger, "error");
     const warnSpy = spyOn(logger, "warn");
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics: {
@@ -1485,6 +1538,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     try {
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -1496,6 +1550,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         traceId: "trace_provider_unavailable",
       }).captureError({ status: 503 });
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -1546,6 +1601,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const errorSpy = spyOn(logger, "error");
     const warnSpy = spyOn(logger, "warn");
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "public_corpus",
       analytics: {
         capture: () => undefined,
@@ -1847,6 +1903,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       identifyOrganizationGroup: () => undefined,
     };
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -1943,6 +2000,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     try {
       const runOn = async (promptCacheSurface: "chat" | undefined) => {
         const callbacks = createTanStackAIAnalyticsCallbacks({
+          usageMetering: "no_organization",
           modelTier: MANAGED_MODEL_TIER.standard,
           analytics: {
             capture: () => undefined,
@@ -2015,6 +2073,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     // Template filling shares one callbacks instance across concurrent
     // field resolutions: each run's totals and tool count must stay its own.
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -2115,6 +2174,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       identifyOrganizationGroup: () => undefined,
     };
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics,
@@ -2161,6 +2221,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     try {
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -2232,6 +2293,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     try {
       for (const error of anticipated) {
         createTanStackAIAnalyticsCallbacks({
+          usageMetering: "no_organization",
           modelTier: MANAGED_MODEL_TIER.standard,
           dataClass: "public_corpus",
           analytics: silentAnalytics,
@@ -2243,6 +2305,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       expect(recording.exceptions()).toEqual([]);
 
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: silentAnalytics,
@@ -2277,6 +2340,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     try {
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -2310,6 +2374,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     try {
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -2346,6 +2411,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     try {
       createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
@@ -2380,6 +2446,7 @@ describe("a model call's record belongs to an adapter call", () => {
       await loadTanStackAIAnalytics();
     const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     const callbacks = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics: {
@@ -2501,6 +2568,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
       await loadTanStackAIAnalytics();
     const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     const root = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       modelTier: MANAGED_MODEL_TIER.standard,
       dataClass: "public_corpus",
       analytics: {

@@ -244,6 +244,11 @@ export type LocalRunContext = {
 };
 
 type LocalRunStreamInput = {
+  /** The server-issued runner identity stays private to the usage ledger. */
+  onAnswer?: (
+    runnerRunId: string,
+    chunk: Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }>,
+  ) => void;
   /** The chat run this attempt answers; every run event carries it. */
   chatRunId: string;
   /**
@@ -298,6 +303,7 @@ export const isChatTurnReleasedChunk = (chunk: StreamChunk): boolean =>
 
 /** A chat turn bound to a computer: started on a new turn, continued on a resume. */
 export type LocalChatRun = {
+  readonly requestedModel?: string | undefined;
   readonly harness: ChatLocalRunHarness;
   /** The same run, copying these files into its folder before it starts. */
   readonly withAttachments: (
@@ -1793,6 +1799,7 @@ const createRunReports = (
 };
 
 type ReadRunOptions = {
+  onAnswer: LocalRunStreamInput["onAnswer"];
   context: LocalRunContext;
   runnerRunId: string;
   /** The chat turn reading the run, whose steering the read tells. */
@@ -2718,6 +2725,7 @@ async function* stepCaughtUpRun({
 }
 
 async function* readRunChunks({
+  onAnswer,
   context,
   runnerRunId,
   chatTurnId,
@@ -2872,6 +2880,9 @@ async function* readRunChunks({
             // The harness finished its turn: nothing is left to interrupt,
             // only the run's own end to read.
             releaseRun();
+            if (chunk.outcome?.type !== "cancelled") {
+              onAnswer?.(runnerRunId, chunk);
+            }
             yield chunk;
             finished = true;
             continue;
@@ -3132,6 +3143,7 @@ async function* startLocalRun({
     input.onHistoryTrimmed?.();
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: outcome.runId,
@@ -3190,6 +3202,7 @@ async function* adoptLocalRun({
     return;
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: run.runId,
@@ -3266,6 +3279,7 @@ const localChatRun = (
   plan: LocalRunPlan,
   attachments: readonly LocalRunAttachment[],
 ): LocalChatRun => ({
+  requestedModel: plan.type === "start" ? plan.target.model : undefined,
   harness: plan.type === "start" ? plan.target.harness : plan.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
   withOpenDocument: (openDocument) =>

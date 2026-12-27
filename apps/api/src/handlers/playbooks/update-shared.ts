@@ -109,6 +109,7 @@ export const updatePlaybookDefinitionHandler = async function* ({
   // `derived` whose `rulesHash` still matches is reused (no LLM call); a
   // failed derivation persists with `derived` absent.
   const positions = await deriveAutoAsks(body.positions, {
+    safeDb,
     admitModelAction,
     organizationId,
     orgAIConfig,
