@@ -405,12 +405,13 @@ test.each([true, false])(
 );
 
 test.each([
-  [true, false],
-  [false, false],
-  [true, true],
+  [true, false, false],
+  [false, false, false],
+  [true, true, false],
+  [false, false, true],
 ] as const)(
-  "pages settle before the highlight with jump finished %s and earlier clamp %s",
-  async (finished, clamped) => {
+  "a late mark with completed jump %s, earlier clamp %s and stale scrollend %s",
+  async (finished, clamped, stale) => {
     const fonts = pendingFonts();
     try {
       const { container, root, show } = reader();
@@ -424,6 +425,11 @@ test.each([
         throw new Error("The overlay will move");
       });
       await nextPaint();
+      if (stale) {
+        root.scrollTop = 620;
+        root.dispatchEvent(new Event("scrollend"));
+        root.scrollTop = 750;
+      }
       if (finished) {
         fonts.finish();
         fonts.start();
@@ -441,6 +447,7 @@ test.each([
       root.append(overlay);
       overlay.append(line(1070));
       if (clamped) {
+        height = 1200;
         root.scrollTop = 700;
       }
       fonts.finish();

@@ -105,9 +105,16 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       (!before || Math.abs(current.contentTop - before.contentTop) < 1)
     ) {
       before = current;
-      if (completedTop !== undefined) {
-        // A shorter page stack may already have clamped scrollTop by the
-        // time the old highlight becomes measurable.
+      // A completion from an earlier jump can be stale. Allow a different
+      // offset only when pagination shortened the scroll range beneath it.
+      const end = root.scrollHeight - root.clientHeight;
+      if (
+        completedTop !== undefined &&
+        (root.scrollTop === completedTop ||
+          (root.scrollHeight < height &&
+            completedTop > end &&
+            Math.abs(root.scrollTop - end) < 1))
+      ) {
         const top = current.contentTop - completedTop;
         if (top >= 0 && top + current.height <= root.clientHeight) {
           destination = top;
