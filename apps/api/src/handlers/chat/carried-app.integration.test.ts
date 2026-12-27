@@ -1,9 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
+import { CHAT_STEP_LEDGER_LIMITS } from "@stll/api-contract/chat-step-ledger";
 import { SHOW_APP_TOOL_NAME } from "@stll/api-contract/stella-mcp-app";
+import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
+import { member } from "@/api/db/auth-schema";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -12,6 +15,7 @@ import { REGISTRY_READ_TOOL_HANDLERS } from "@/api/handlers/chat/tools/registry-
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { notFoundResult } from "@/api/mcp/tool-utils";
+import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
@@ -89,14 +93,15 @@ const answerHistoryReads = (
   return reads;
 };
 
-const READ_CALL = {
+const readCall = (provision: typeof PROVISION) => ({
   arguments: JSON.stringify({
-    typescriptCode: `const found = await external_read_provision_history(${JSON.stringify(PROVISION)});
+    typescriptCode: `const found = await external_read_provision_history(${JSON.stringify(provision)});
 return { appId: found.appId };`,
   }),
   toolCallId: "call-read",
   toolName: CODE_MODE_EXECUTE_TOOL_NAME,
-};
+});
+const READ_CALL = readCall(PROVISION);
 
 const APPROVAL_CALL = {
   arguments: approvalToolArguments("NDA"),
@@ -109,6 +114,29 @@ const showCall = (toolCallId: string, appId = "app_1") => ({
   toolCallId,
   toolName: SHOW_APP_TOOL_NAME,
 });
+
+/** Turns the deployment's law library off; a local one always has it on. */
+const closeLawLibrary = async () => {
+  const giveBackMode = setRuntimeModeForTesting({ mode: RUNTIME_MODE.strict });
+  testState.setConfig("FEATURE_PUBLIC_LAW", false);
+  return await Promise.resolve(async () => {
+    testState.setConfig("FEATURE_PUBLIC_LAW", true);
+    giveBackMode();
+    await Promise.resolve();
+  });
+};
+
+/** What `toolCallId` answered, as the thread stores it. */
+const storedCall = (
+  messages: readonly { parts: readonly { type: string }[] }[],
+  toolCallId: string,
+) =>
+  messages
+    .flatMap(({ parts }) => parts)
+    .find(
+      (part) =>
+        part.type === "tool-call" && "id" in part && part.id === toolCallId,
+    );
 
 const appsOf = (
   messages: readonly { parts: readonly { type: string }[] }[],
@@ -181,6 +209,141 @@ describe("a read an answer ran before it asked for approval", () => {
           .find((part) => part.type === "tool-call" && part.id === "call-show"),
       ).toMatchObject({
         output: { error: expect.stringContaining("not found") },
+      });
+    } finally {
+      client.dispose();
+      await harness.close();
+    }
+  });
+
+  test.each([
+    {
+      lost: "the law library, before the request that would show it",
+      at: "between requests",
+      take: closeLawLibrary,
+      told: undefined,
+    },
+    {
+      lost: "the law library, while that request runs",
+      at: "in the request",
+      take: closeLawLibrary,
+      told: "not enabled",
+    },
+    {
+      lost: "their membership, while that request runs",
+      at: "in the request",
+      take: async () => {
+        const removed = await fixture.testDb
+          .delete(member)
+          .where(
+            and(
+              eq(member.organizationId, fixture.ids.orgA),
+              eq(member.userId, fixture.ids.userA1),
+            ),
+          )
+          .returning();
+        expect(removed).toHaveLength(1);
+        return async () => {
+          await fixture.testDb.insert(member).values(removed);
+        };
+      },
+      told: "no longer a member",
+    },
+  ])(
+    "is not read again once the member lost $lost",
+    async ({ at, take, told }) => {
+      const reads = answerHistoryReads();
+      const { client, harness, threadId } = await open();
+      const lost: { giveBack?: () => Promise<void> } = {};
+      const takeAccess = async () => {
+        lost.giveBack = await take();
+      };
+      const between = at === "between requests";
+      try {
+        harness.script(threadId, [
+          { toolCalls: [READ_CALL], type: "step" },
+          {
+            toolCalls: between
+              ? [APPROVAL_CALL, showCall("call-show")]
+              : [APPROVAL_CALL],
+            type: "step",
+          },
+        ]);
+        await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+        await harness.expectSoundWebClient({ client, threadId });
+        expect(reads).toHaveLength(1);
+
+        if (between) {
+          await takeAccess();
+          harness.script(threadId, [DONE]);
+        } else {
+          harness.script(threadId, [
+            {
+              // The request has its tools by now; the call has not run.
+              pause: { at: "before-tool-end", wait: takeAccess },
+              toolCalls: [showCall("call-show")],
+              type: "step",
+            },
+            DONE,
+          ]);
+        }
+        await client.approve(APPROVAL_CALL_ID, true);
+        expect(lost.giveBack).toBeDefined();
+        expect(reads).toHaveLength(1);
+        expect(appsOf(client.messages())).toEqual([]);
+        const stored = await harness.readThreadMessages(threadId);
+        expect(appsOf(stored)).toEqual([]);
+        expect(storedCall(stored, "call-show")).toMatchObject({
+          output: {
+            error:
+              told === undefined
+                ? expect.any(String)
+                : expect.stringContaining(told),
+          },
+        });
+      } finally {
+        await lost.giveBack?.();
+        client.dispose();
+        await harness.close();
+      }
+    },
+  );
+
+  test("is shown by its own request alone when its input is too long to keep", async () => {
+    const reads = answerHistoryReads();
+    const { client, harness, threadId } = await open();
+    const long = readCall({
+      ...PROVISION,
+      anchor: "x".repeat(CHAT_STEP_LEDGER_LIMITS.appInputChars),
+    });
+    try {
+      harness.script(threadId, [
+        {
+          toolCalls: [long, { ...long, toolCallId: "call-read-second" }],
+          type: "step",
+        },
+        { toolCalls: [showCall("call-show")], type: "step" },
+        {
+          toolCalls: [APPROVAL_CALL, showCall("call-show-late", "app_2")],
+          type: "step",
+        },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Show the history");
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(appsOf(client.messages())).toEqual(["call-show"]);
+
+      harness.script(threadId, [DONE]);
+      await client.approve(APPROVAL_CALL_ID, true);
+      await harness.expectSoundWebClient({ client, threadId });
+      expect(reads).toHaveLength(2);
+      const stored = await harness.readThreadMessages(threadId);
+      expect(appsOf(stored)).toEqual(["call-show"]);
+      expect(storedCall(stored, "call-show-late")).toMatchObject({
+        output: { error: expect.stringContaining("can no longer be shown") },
+      });
+      // The step still says what it looked up.
+      expect(storedCall(stored, "call-read")).toMatchObject({
+        output: { stepLedger: { calls: [{ tool: "read_provision_history" }] } },
       });
     } finally {
       client.dispose();

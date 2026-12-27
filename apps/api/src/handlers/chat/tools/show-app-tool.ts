@@ -2,6 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import { readChatStepLedger } from "@stll/api-contract/chat-step-ledger";
 import {
@@ -21,6 +22,7 @@ import { isRegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapt
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import type { ChatPart } from "@/api/handlers/chat/types";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 
@@ -32,7 +34,8 @@ export type TurnAppRead = {
   call: StellaMcpAppCall;
 };
 
-type StoredRead = { toolName: string; input: Record<string, unknown> };
+/** `input` is null for a read whose input was too long to store. */
+type StoredRead = { toolName: string; input: Record<string, unknown> | null };
 
 /** A read an earlier request of the turn named, as the answer stores it. */
 export type StoredTurnApp = StoredRead & { appId: string; shown: boolean };
@@ -48,7 +51,9 @@ type CreateTurnAppLedgerOptions = {
 };
 
 const appNumber = (appId: string): number =>
-  Number(appId.slice(APP_ID_PREFIX.length));
+  parseIntegerToken(appId.slice(APP_ID_PREFIX.length), {
+    sign: "unsigned",
+  }).unwrap("An app id ends in its number");
 
 /**
  * The reads of one chat turn that an app can show, by the id the turn gave
@@ -87,9 +92,11 @@ export const createTurnAppLedger = ({
       entries.set(appId, { type: "held", read, shown: false });
       return appId;
     },
-    take: async (
+    /** Hands a read to `present`, once: what it fails to show stays free. */
+    show: async <T>(
       appId: string,
-    ): Promise<Result<TurnAppRead, ChatToolError>> => {
+      present: (read: TurnAppRead) => Result<T, ChatToolError>,
+    ): Promise<Result<T, ChatToolError>> => {
       const entry = entries.get(appId);
       if (entry === undefined) {
         return Result.err(
@@ -109,14 +116,18 @@ export const createTurnAppLedger = ({
       }
       // Set before the read runs, so two calls never show one app twice.
       entry.shown = true;
-      if (entry.type === "held") {
-        return Result.ok(entry.read);
+      let presented = false;
+      try {
+        const read =
+          entry.type === "held"
+            ? Result.ok(entry.read)
+            : await readAgain(entry.read);
+        const shown = read.andThen(present);
+        presented = Result.isOk(shown);
+        return shown;
+      } finally {
+        entry.shown = presented;
       }
-      const read = await readAgain(entry.read);
-      if (Result.isError(read)) {
-        entry.shown = false;
-      }
-      return read;
     },
   };
 };
@@ -141,7 +152,7 @@ export const storedTurnApps = (parts: readonly ChatPart[]): StoredTurnApp[] => {
   );
   return calls.flatMap(({ name, output }) =>
     isCodeToolName(name)
-      ? (readChatStepLedger(output)?.apps ?? []).map(
+      ? arrayOrEmpty(readChatStepLedger(output)?.apps).map(
           ({ appId, input, tool }) => ({
             appId,
             input,
@@ -166,7 +177,11 @@ export const readForApp = async (
           "This read can no longer be shown; answer from its result instead.",
       }),
     );
-  if (!isRegistryReadToolName(toolName)) {
+  if (
+    input === null ||
+    !isRegistryReadToolName(toolName) ||
+    chatMcpAppForTool(toolName) === undefined
+  ) {
     return unavailable();
   }
   const kept: TurnAppRead[] = [];
@@ -236,25 +251,26 @@ export const createShowAppTool = ({
         }),
       );
     }
-    const read = await ledger.take(parsed.output.app_id);
-    if (Result.isError(read)) {
-      return raiseChatToolError(read.error);
-    }
-    const part = origin.issueMcpApp({
-      call: read.value.call,
-      toolCallId: context.toolCallId,
-      toolName: read.value.toolName,
-    });
-    if (Result.isError(part)) {
-      return raiseChatToolError(
-        new ChatToolError({
-          kind: "invalid-input",
-          message:
-            "This read is too large to show; answer from its result instead.",
-        }),
-      );
-    }
-    context.emitCustomEvent("ui-resource", part.value);
-    return { shown: true, tool: read.value.toolName };
+    const { emitCustomEvent, toolCallId } = context;
+    const shown = await ledger.show(
+      parsed.output.app_id,
+      ({ call, toolName }): Result<ShowAppOutput, ChatToolError> => {
+        const part = origin.issueMcpApp({ call, toolCallId, toolName });
+        if (Result.isError(part)) {
+          return Result.err(
+            new ChatToolError({
+              kind: "invalid-input",
+              message:
+                "This read is too large to show; answer from its result instead.",
+            }),
+          );
+        }
+        emitCustomEvent("ui-resource", part.value);
+        return Result.ok({ shown: true, tool: toolName });
+      },
+    );
+    return Result.isError(shown)
+      ? raiseChatToolError(shown.error)
+      : shown.value;
   }),
 });

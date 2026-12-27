@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { chatRefTokenSchema } from "./chat-ref-token";
@@ -31,6 +32,8 @@ export const CHAT_STEP_LEDGER_LIMITS = {
   queriesPerCall: 5,
   filtersPerCall: 8,
   textLength: 240,
+  /** Characters of one app read's serialized input; past them it is null. */
+  appInputChars: 8 * 1024,
 } as const;
 
 /** Filters a read narrowed by, as the person would name them. */
@@ -170,16 +173,63 @@ const chatStepCallSchema = v.strictObject({
   foundOmitted: countSchema,
 });
 
+const appInputFits = (input: unknown): boolean => {
+  const text = Result.try((): unknown => JSON.stringify(input)).unwrapOr(null);
+  return (
+    typeof text === "string" &&
+    text.length <= CHAT_STEP_LEDGER_LIMITS.appInputChars
+  );
+};
+
 /**
  * A read of the step an app can show, under the id the turn gave it. The
  * request that ran the read holds its result; a later request of the same
- * turn runs the read again from this.
+ * turn runs the read again from `input`. An input past the limit is stored
+ * as null: only its own request can show that read, and its id stays taken.
  */
 const chatStepAppReadSchema = v.strictObject({
   appId: showAppInputSchema.entries.app_id,
   tool: boundedText,
-  input: v.record(v.string(), v.unknown()),
+  input: v.nullable(
+    v.pipe(
+      v.record(v.string(), v.unknown()),
+      v.check(
+        (input) => appInputFits(input),
+        "Keep the input within its limit.",
+      ),
+    ),
+  ),
 });
+export type ChatStepAppRead = v.InferOutput<typeof chatStepAppReadSchema>;
+
+/** `read` as a step's ledger keeps it. */
+export const toChatStepAppRead = ({
+  appId,
+  input,
+  tool,
+}: {
+  appId: string;
+  input: Record<string, unknown>;
+  tool: string;
+}): ChatStepAppRead => ({
+  appId,
+  tool,
+  input: appInputFits(input) ? input : null,
+});
+
+/** The app reads of a ledger. The calls are what the person reads, so an
+ *  entry this release cannot read is left out and costs them nothing. */
+const chatStepAppReadsSchema = v.pipe(
+  v.unknown(),
+  v.transform((entries): ChatStepAppRead[] =>
+    (Array.isArray(entries) ? entries : [])
+      .flatMap((entry: unknown) => {
+        const read = v.safeParse(chatStepAppReadSchema, entry);
+        return read.success ? [read.output] : [];
+      })
+      .slice(0, SHOW_APP_LIMITS.appsPerTurn),
+  ),
+);
 
 export const chatStepLedgerSchema = v.strictObject({
   calls: v.pipe(
@@ -188,15 +238,9 @@ export const chatStepLedgerSchema = v.strictObject({
   ),
   callsOmitted: countSchema,
   /** Absent when the step ran no read an app can show. */
-  apps: v.optional(
-    v.pipe(
-      v.array(chatStepAppReadSchema),
-      v.maxLength(SHOW_APP_LIMITS.appsPerTurn),
-    ),
-  ),
+  apps: v.optional(chatStepAppReadsSchema),
 });
 
-export type ChatStepAppRead = v.InferOutput<typeof chatStepAppReadSchema>;
 export type ChatStepFilter = v.InferOutput<typeof chatStepFilterSchema>;
 export type ChatStepRef = v.InferOutput<typeof chatStepRefSchema>;
 export type ChatStepCall = v.InferOutput<typeof chatStepCallSchema>;

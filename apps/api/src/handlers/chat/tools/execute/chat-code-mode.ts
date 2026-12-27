@@ -22,6 +22,7 @@ import type { ChatSourceScope } from "@stll/api-contract";
 import {
   CHAT_STEP_LEDGER_KEY,
   chatStepLedgerSchema,
+  toChatStepAppRead,
 } from "@stll/api-contract/chat-step-ledger";
 import { listSkillMetadata } from "@stll/skills";
 import { readDocumentedChatReads } from "@stll/skills/frontmatter";
@@ -650,11 +651,13 @@ export const buildChatCodeMode = (
             : (read) => {
                 const appId = recordAppRead(read);
                 if (appId !== undefined) {
-                  step.keptForApp({
-                    appId,
-                    tool: read.toolName,
-                    input: read.call.input,
-                  });
+                  step.keptForApp(
+                    toChatStepAppRead({
+                      appId,
+                      tool: read.toolName,
+                      input: read.call.input,
+                    }),
+                  );
                 }
                 return appId;
               },

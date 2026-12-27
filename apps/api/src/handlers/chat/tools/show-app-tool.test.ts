@@ -9,17 +9,25 @@ import {
   STELLA_MCP_APP_MIME_TYPE,
   stellaMcpAppPartSchema,
 } from "@stll/api-contract/stella-mcp-app";
+import { chatPresentationTools } from "@stll/mcp-apps/manifest";
 import { CASE_LAW_RESULTS_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
 
 import { classifyChatPartForPersistence } from "@/api/handlers/chat/chat-message-parts";
+import {
+  callInputRefs,
+  READ_TOOL_REF_FIELD_MAP,
+} from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
+import { isRegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
+import { CHAT_MCP_APPS } from "@/api/lib/chat/mcp-app-catalog";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   createShowAppTool,
   createTurnAppLedger,
+  readForApp,
   storedTurnApps,
 } from "./show-app-tool";
 import type { TurnAppRead } from "./show-app-tool";
@@ -38,6 +46,12 @@ const turnLedger = () =>
     stored: [],
     readAgain: () => panic("A first request holds its reads"),
   });
+
+/** The read `appId` shows, as `show_app` gets it. */
+const take = async (
+  ledger: ReturnType<typeof createTurnAppLedger>,
+  appId: string,
+) => await ledger.show(appId, (read) => Result.ok(read));
 
 type Emitted = { name: string; value: unknown };
 
@@ -100,10 +114,10 @@ describe("the turn's ledger of reads an app can show", () => {
     const thisTurn = turnLedger();
     const otherTurn = turnLedger();
     const appId = thisTurn.record(searchRead) ?? panic("Read not kept");
-    expect(Result.isError(await otherTurn.take(appId))).toBe(true);
-    expect((await thisTurn.take(appId)).unwrap()).toEqual(searchRead);
-    expect(Result.isError(await thisTurn.take(appId))).toBe(true);
-    expect(Result.isError(await thisTurn.take("app_9"))).toBe(true);
+    expect(Result.isError(await take(otherTurn, appId))).toBe(true);
+    expect((await take(thisTurn, appId)).unwrap()).toEqual(searchRead);
+    expect(Result.isError(await take(thisTurn, appId))).toBe(true);
+    expect(Result.isError(await take(thisTurn, "app_9"))).toBe(true);
   });
 });
 
@@ -126,8 +140,8 @@ describe("the ledger of a turn that goes on in another request", () => {
     });
     expect(asked).toEqual([]);
     const [first, second] = await Promise.all([
-      ledger.take("app_2"),
-      ledger.take("app_2"),
+      take(ledger, "app_2"),
+      take(ledger, "app_2"),
     ]);
     expect(first.unwrap()).toEqual(searchRead);
     expect(Result.isError(second)).toBe(true);
@@ -148,9 +162,22 @@ describe("the ledger of a turn that goes on in another request", () => {
       readAgain: async () =>
         await Promise.resolve(answers.shift() ?? panic("Read too often")),
     });
-    const first = await ledger.take("app_2");
+    const first = await take(ledger, "app_2");
     expect(Result.isError(first) ? first.error : undefined).toBe(refused);
-    expect((await ledger.take("app_2")).unwrap()).toEqual(searchRead);
+    expect((await take(ledger, "app_2")).unwrap()).toEqual(searchRead);
+  });
+
+  test("says a read whose input was not kept can no longer be shown, and keeps its id", async () => {
+    const ledger = createTurnAppLedger({
+      stored: [{ ...stored, input: null }],
+      readAgain: async (read) =>
+        await readForApp(read, () => panic("There is no input to read with")),
+    });
+    const shown = await take(ledger, "app_2");
+    expect(Result.isError(shown) ? shown.error.message : undefined).toContain(
+      "can no longer be shown",
+    );
+    expect(ledger.record(searchRead)).toBe("app_3");
   });
 
   test("refuses a stored read already shown and names new reads after the stored ones", async () => {
@@ -158,7 +185,7 @@ describe("the ledger of a turn that goes on in another request", () => {
       stored: [{ ...stored, shown: true }],
       readAgain: () => panic("A shown read is not run again"),
     });
-    expect(Result.isError(await ledger.take("app_2"))).toBe(true);
+    expect(Result.isError(await take(ledger, "app_2"))).toBe(true);
     expect(ledger.record(searchRead)).toBe("app_3");
   });
 
@@ -206,7 +233,45 @@ describe("the ledger of a turn that goes on in another request", () => {
   });
 });
 
+// A read is kept with the input its handler ran with, after refs became ids.
+// A ref parameter would store a tenant id with the answer, and the read run
+// again would refuse the id where it expects a ref.
+test("no tool an app presents takes a ref", () => {
+  const presented = CHAT_MCP_APPS.flatMap((app) => chatPresentationTools(app));
+  expect(presented.length).toBeGreaterThan(0);
+  for (const toolName of presented) {
+    if (!isRegistryReadToolName(toolName)) {
+      panic("A chat app presents a tool that is no registry read");
+    }
+    const entry = READ_TOOL_REF_FIELD_MAP[toolName];
+    expect(
+      entry.chatProjectable ? callInputRefs(toolName, entry.inputRefs) : [],
+      toolName,
+    ).toEqual([]);
+  }
+});
+
 describe("show_app", () => {
+  test("leaves a read free that it could not show", async () => {
+    const ledger = turnLedger();
+    const appId = ledger.record(searchRead) ?? panic("Read not kept");
+    const origin = createVisualResourceOrigin();
+    const refused = await runTool({
+      tool: createShowAppTool({
+        ledger,
+        origin: { issueMcpApp: () => Result.err("Too large") },
+      }),
+      appId,
+    });
+    expect(Result.isError(refused.outcome)).toBe(true);
+    expect(refused.emitted).toEqual([]);
+    const { outcome } = await runTool({
+      tool: createShowAppTool({ ledger, origin }),
+      appId,
+    });
+    expect(outcome.unwrap()).toEqual({ shown: true, tool: "search_case_law" });
+  });
+
   test("mints the app for a read of this turn under the tool's own call", async () => {
     const ledger = turnLedger();
     const origin = createVisualResourceOrigin();
