@@ -140,6 +140,13 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
     entityId: SafeId<"correspondenceDropLog">;
     workspaceId: SafeId<"workspace">;
   };
+  // The draft itself, since its document may be gone; it opens in the list of
+  // its matter's saved drafts.
+  [NOTIFICATION_KIND.DRAFT_KEPT]: {
+    entityType: typeof NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT;
+    entityId: SafeId<"desktopEditSession">;
+    workspaceId: SafeId<"workspace">;
+  };
   [NOTIFICATION_KIND.ANNOUNCEMENT]: {
     entityType: null;
     entityId: null;

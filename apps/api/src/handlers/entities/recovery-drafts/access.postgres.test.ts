@@ -57,7 +57,7 @@ const databaseUrl = process.env["DATABASE_URL"] ?? "";
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
-  test("recovery requires management authority, a recent revocation and live document access at download time", async () => {
+  test("recovery is for the author and for administrators, for 30 days, decided anew at download time", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
       const organizationId = mintAuthProviderId<"organization">();
@@ -205,13 +205,14 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
               checkpointedAt: now.toISOString(),
               expiresAt: new Date(now.getTime() + 30 * DAY_IN_MS).toISOString(),
               sizeBytes: session.checkpointSizeBytes,
+              startedFromVersion: 1,
             },
           ],
         };
         expect(await list("owner")).toEqual(expected);
         expect(await list("admin")).toEqual(expected);
-        expect(unwrapStatus(await list("member")).code).toBe(403);
-        expect(await downloadCode("member", entityId)).toBe(403);
+        // The author, without any management authority.
+        expect(await list("member")).toEqual(expected);
         expect(await downloadCode("owner", createSafeId<"entity">())).toBe(404);
 
         await changeSession("cancelled", now);
@@ -317,25 +318,36 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
         expect(await list("owner")).toEqual(expected);
         expect(await downloads()).toEqual(receipt);
 
-        const withdrawing = createDraftDownload(async ({ key }) => {
+        // A deleted document no longer answers for the draft; its matter does.
+        const deleting = createDraftDownload(async ({ key }) => {
           await writer.db
-            .update(entityVersions)
-            .set({ deletedAt: now, deletedBy: actors.owner })
-            .where(eq(entityVersions.id, baseVersionId));
+            .update(desktopEditSessions)
+            .set({
+              entityId: null,
+              baseVersionId: null,
+              closeReason: "document_deleted",
+            })
+            .where(eq(desktopEditSessions.id, session.id));
           return testDocxFile(checkpoint, key);
         });
         expect(
-          unwrapStatus(
-            await withdrawing.handler(downloadInput("owner", entityId)),
-          ).code,
+          unwrapStatus(await deleting.handler(downloadInput("owner", entityId)))
+            .code,
         ).toBe(404);
         expect(await downloads()).toEqual(receipt);
         await expectUnavailable();
         await db
+          .update(desktopEditSessions)
+          .set({ entityId, baseVersionId, closeReason: null })
+          .where(eq(desktopEditSessions.id, session.id));
+
+        // Withdrawing the version it started from does not take it away.
+        await db
           .update(entityVersions)
-          .set({ deletedAt: null, deletedBy: null })
+          .set({ deletedAt: now, deletedBy: actors.owner })
           .where(eq(entityVersions.id, baseVersionId));
         expect(await list("owner")).toEqual(expected);
+        expect(await list("member")).toEqual(expected);
         // Grow this same document's eligible history past its list cap.
         // Keep the original draft newest and download that exact file twice.
         const measureWithOlderDrafts = async (additional: number) => {
@@ -414,11 +426,6 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
         } finally {
           store.stop();
         }
-
-        await db
-          .delete(fields)
-          .where(eq(fields.entityVersionId, currentVersionId));
-        await expectUnavailable();
       } finally {
         await deleteOrganizationsForTest(db, [organizationId]);
         await db.delete(user).where(inArray(user.id, Object.values(actors)));

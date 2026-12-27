@@ -2640,6 +2640,7 @@ const handleDeleteTaskTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       body: { entityIds: [taskId] },
     }),

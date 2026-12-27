@@ -473,6 +473,7 @@ const NOTIFICATION_MARK = {
     tone: "text-destructive",
   },
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: { icon: LaptopIcon, tone: null },
+  [NOTIFICATION_KIND.DRAFT_KEPT]: { icon: FileCheckIcon, tone: null },
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { icon: MegaphoneIcon, tone: null },
 } as const satisfies Record<
   NotificationKind,
@@ -490,7 +491,8 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
     kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
     kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
     kind !== NOTIFICATION_KIND.REQUEST_DECLINED &&
-    kind !== NOTIFICATION_KIND.REQUEST_REOPENED
+    kind !== NOTIFICATION_KIND.REQUEST_REOPENED &&
+    kind !== NOTIFICATION_KIND.DRAFT_KEPT
   ) {
     return null;
   }
@@ -789,6 +791,22 @@ const NotificationLink = ({
           {children}
         </UnfiledEmailLink>
       );
+    // Its document may be gone, so it opens in the matter's list of drafts.
+    case NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT:
+      return (
+        <PopoverClose
+          render={
+            <Link
+              className={className}
+              onClick={onRead}
+              params={{ workspaceId }}
+              to="/workspaces/$workspaceId/saved-drafts"
+            />
+          }
+        >
+          {children}
+        </PopoverClose>
+      );
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return (
         <PopoverClose
@@ -861,6 +879,7 @@ const NOTIFICATION_MESSAGE_KEY = {
     "notifications.kind.reportExportFailed",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notifications.kind.localRunLimitReset",
+  [NOTIFICATION_KIND.DRAFT_KEPT]: "notifications.kind.draftKept",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notifications.kind.announcement",
 } as const satisfies Record<NotificationKind, TranslationKey>;
 
@@ -897,6 +916,7 @@ const NotificationMessage = ({
   notification: Notification;
 }): ReactNode => {
   const t = useTranslations();
+  const format = useFormatter();
   // Every dynamic fragment below is somebody's name or an operator's title:
   // user-authored text of unknown direction dropped into a sentence whose
   // direction comes from the UI locale. Without the isolate, a Latin name
@@ -971,6 +991,14 @@ const NotificationMessage = ({
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET],
       );
+    case NOTIFICATION_KIND.DRAFT_KEPT:
+      return t.rich("notifications.kind.draftKept", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+        keptUntil: format.dateTime(new Date(Number(metadata["keptUntil"])), {
+          dateStyle: "medium",
+        }),
+      });
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return t.rich("notifications.kind.announcement", {
         bdi,

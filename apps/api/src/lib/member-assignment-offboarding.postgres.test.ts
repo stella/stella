@@ -1446,6 +1446,7 @@ if (!databaseUrl || !runPostgresTests) {
         const [revoked] = await db
           .select({
             status: desktopEditSessions.status,
+            closeReason: desktopEditSessions.closeReason,
             closedAt: desktopEditSessions.closedAt,
             checkpointFileId: desktopEditSessions.checkpointFileId,
             size: desktopEditSessions.checkpointSizeBytes,
@@ -1454,6 +1455,7 @@ if (!databaseUrl || !runPostgresTests) {
           .where(eq(desktopEditSessions.id, sessionId));
         expect(revoked).toMatchObject({
           status: "revoked",
+          closeReason: "access_removed",
           checkpointFileId,
           size: 47,
         });

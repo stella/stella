@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Apri stella per leggerlo.",
       "chatShared": "Apri stella per leggere la chat.",
+      "draftKept": "Apri stella per scaricare la tua bozza prima che venga rimossa.",
       "inboxItem": "Apri stella per vedere i dettagli.",
       "localRunLimitReset": "Apri stella per continuare la chat.",
       "mention": "Apri stella per leggere il commento.",
@@ -96,6 +97,7 @@
     "chatShared": "È stata condivisa una chat con te",
     "comment": "C’è un nuovo commento su un’attività",
     "inboundEmailRefused": "Un’email inviata a una pratica non è stata archiviata",
+    "draftKept": "La tua bozza salvata è conservata dopo un’eliminazione",
     "inboxItemPassedOn": "Ti è stato passato un elemento",
     "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
     "mention": "Hai ricevuto una menzione in un commento",

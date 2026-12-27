@@ -434,7 +434,8 @@ const authorizeSession = async (
     .limit(1);
 
   const session = rows.at(0);
-  if (!session) {
+  // A kept draft outlives its document, and then names none.
+  if (!session || session.entityId === null) {
     return { status: "missing", reason: "document-removed" };
   }
   if (session.sessionStatus !== "open") {
@@ -542,6 +543,7 @@ export const readFinishedDesktopEditSession = async ({
   ).at(0);
   if (
     !session ||
+    session.entityId === null ||
     (session.sessionStatus !== "finalized" &&
       session.sessionStatus !== "cancelled") ||
     session.closedAt === null ||

@@ -38,6 +38,7 @@ import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
 import { generateVerificationCode } from "@/api/lib/document-reference";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
@@ -1158,8 +1159,10 @@ test.each([false, true])(
           closedAt: draft.closedAt,
         }),
       );
-      const { baseVersionId, checkpointFileId, entityId, propertyId } =
+      const { checkpointFileId, propertyId, ...onto } =
         carried ?? panic("The draft was removed");
+      const { baseVersionId, entityId } =
+        editOnDocument(onto) ?? panic("The draft lost its document");
       expect(
         await db
           .select({ name: entities.name })
@@ -1221,6 +1224,60 @@ test.each([false, true])(
     }
   },
 );
+
+test("a draft kept from a withdrawn version travels with that version", async () => {
+  const f = await seed(false);
+  try {
+    const draft = await keepRecoveryDraft(f);
+    const [withdrawn] = await db
+      .update(entityVersions)
+      .set({ deletedAt: HOUR_AGO, deletedBy: f.userId })
+      .where(
+        and(
+          eq(entityVersions.entityId, f.documentId),
+          eq(entityVersions.versionNumber, 1),
+        ),
+      )
+      .returning({
+        id: entityVersions.id,
+        withdrawnAt: entityVersions.deletedAt,
+      });
+    await db
+      .update(desktopEditSessions)
+      .set({
+        baseVersionId: withdrawn?.id ?? panic("The first version is missing"),
+        closeReason: "version_withdrawn",
+      })
+      .where(eq(desktopEditSessions.id, draft.id));
+
+    expect(await f.run(true)).toHaveProperty("entityId");
+
+    expect(
+      await db
+        .select({
+          workspaceId: desktopEditSessions.workspaceId,
+          closeReason: desktopEditSessions.closeReason,
+          versionNumber: entityVersions.versionNumber,
+          withdrawnAt: entityVersions.deletedAt,
+        })
+        .from(desktopEditSessions)
+        .innerJoin(
+          entityVersions,
+          eq(entityVersions.id, desktopEditSessions.baseVersionId),
+        )
+        .where(eq(desktopEditSessions.id, draft.id)),
+    ).toEqual([
+      {
+        workspaceId: f.targetWorkspaceId,
+        closeReason: "version_withdrawn",
+        versionNumber: 1,
+        withdrawnAt: withdrawn?.withdrawnAt ?? panic("Nothing was withdrawn"),
+      },
+    ]);
+  } finally {
+    f.fake.stop();
+  }
+});
 
 test("the target matter alone decides who may recover a draft that travelled", async () => {
   const f = await seed(false);

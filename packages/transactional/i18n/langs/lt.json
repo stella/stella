@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Atidarykite stella, kad jį perskaitytumėte.",
       "chatShared": "Atidarykite stella, kad perskaitytumėte pokalbį.",
+      "draftKept": "Atidarykite stella ir atsisiųskite savo juodraštį, kol jis nepašalintas.",
       "inboxItem": "Atidarykite stella, kad pamatytumėte išsamią informaciją.",
       "localRunLimitReset": "Atidarykite stella, kad tęstumėte pokalbį.",
       "mention": "Atidarykite stella, kad perskaitytumėte komentarą.",
@@ -96,6 +97,7 @@
     "chatShared": "Su jumis pasidalyta pokalbiu",
     "comment": "Prie užduoties pridėtas naujas komentaras",
     "inboundEmailRefused": "Į bylą išsiųstas el. laiškas nebuvo išsaugotas",
+    "draftKept": "Jūsų įrašytas juodraštis po ištrynimo išsaugotas",
     "inboxItemPassedOn": "Jums perduotas elementas",
     "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
     "mention": "Jus paminėjo komentare",

@@ -235,6 +235,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/workspaces/$workspaceId/expenses": "private-no-store",
   "/workspaces/$workspaceId/invoices": "private-no-store",
   "/workspaces/$workspaceId/lists": "private-no-store",
+  "/workspaces/$workspaceId/saved-drafts": "private-no-store",
   "/workspaces/$workspaceId/timesheets": "private-no-store",
   "/knowledge/company-formats/$registry/$companyId": "private-no-store",
   "/knowledge/tools/$entry/download": "public-anonymous",

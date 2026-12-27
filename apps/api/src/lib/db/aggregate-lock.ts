@@ -152,6 +152,7 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
   DOCUMENT_REVIEW_RUN_EXECUTOR,
@@ -9041,20 +9042,84 @@ export const lockMemberDesktopEditPage = async (
     LIMITS.memberRemovalCleanupBatchSize,
   );
 
+/**
+ * Hold every edit of these documents, before the documents themselves: saving
+ * an edit takes the same locks in this order. One begun in between is locked
+ * when it is ended.
+ */
+export const lockEditsBeforeDocuments = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    entityIds: readonly SafeId<"entity">[];
+  },
+): Promise<void> => {
+  if (entityIds.length === 0) {
+    return;
+  }
+  // SAFETY: covers only the documents one deletion names, and an edit left out
+  // by a cap would lose its text with the document.
+  await tx
+    .select({ id: desktopEditSessions.id })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        inArray(desktopEditSessions.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+};
+
+/** Hold the matter's open edits that an act is about to end. */
+export const lockOpenDesktopEdits = async (
+  tx: Transaction,
+  { workspaceId, where }: { workspaceId: SafeId<"workspace">; where: SQL },
+) =>
+  // SAFETY: only the open edits of the documents or the version one request
+  // names, and one left out by a cap would lose its text.
+  await tx
+    .select({
+      ...desktopEditClosureColumns(),
+      createdBy: desktopEditSessions.createdBy,
+      savedAt: desktopEditSessions.checkpointUpdatedAt,
+      hash: desktopEditSessions.checkpointSha256Hex,
+    })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        eq(desktopEditSessions.status, "open"),
+        where,
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every open edit must end; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+
 /** Lock the oldest matching session before a handoff, reopen or publication. */
 export const lockDesktopEditSession = async (
   tx: Pick<Transaction, "select">,
   where: SQL | undefined,
 ) =>
-  (
-    await tx
-      .select()
-      .from(desktopEditSessions)
-      .where(where ?? panic("A desktop session lock must identify its target"))
-      .orderBy(desktopEditSessions.createdAt)
-      .limit(1)
-      .for("update")
-  ).at(0);
+  editOnDocument(
+    (
+      await tx
+        .select()
+        .from(desktopEditSessions)
+        .where(
+          where ?? panic("A desktop session lock must identify its target"),
+        )
+        .orderBy(desktopEditSessions.createdAt)
+        .limit(1)
+        .for("update")
+    ).at(0),
+  );
 
 /**
  * Hold a session open against its end while a row that points at it is

@@ -1139,6 +1139,7 @@
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
       "inboundEmailRefused": "An email from <bdi>{actorName}</bdi> was not filed",
+      "draftKept": "<bdi>{actorName}</bdi> deleted the document or version you were editing. Your saved draft is kept until {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
@@ -1184,6 +1185,10 @@
         "inboundEmailRefused": {
           "description": "When an email sent to a matter was not filed.",
           "title": "Emails not filed"
+        },
+        "draftKept": {
+          "description": "When someone deletes the document or version you were editing and your saved draft is kept.",
+          "title": "Kept drafts"
         },
         "inboxItemPassedOn": {
           "description": "When someone passes an item on to you.",

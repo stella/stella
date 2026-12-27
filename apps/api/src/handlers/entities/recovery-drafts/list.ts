@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 
 import {
-  canRecoverDrafts,
   eligibleDrafts,
+  recoveryDraftView,
 } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
   ACCOUNT_ACCESS,
@@ -10,15 +10,15 @@ import {
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   description:
-    "List up to 50 recent saved drafts available to administrators after matter access was removed.",
-  permissions: { workspace: ["read"], organizationSettings: ["update"] },
+    "List up to 50 recent kept drafts of a document: text saved in an edit " +
+    "that somebody else ended. A member sees their own, an administrator all.",
+  permissions: { workspace: ["read"] },
   access: "read",
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({ entityId: resourceIdSchema("entity") }),
@@ -26,12 +26,7 @@ const config = {
 
 const listRecoveryDrafts = createSafeHandler(
   config,
-  async function* ({ memberRole, safeDb, workspaceId, params, user, session }) {
-    if (!canRecoverDrafts(memberRole)) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
+  async function* ({ safeDb, workspaceId, params, user, session }) {
     const rows = yield* Result.await(
       safeDb(
         async (tx) =>
@@ -43,17 +38,7 @@ const listRecoveryDrafts = createSafeHandler(
           }),
       ),
     );
-    return Result.ok({
-      drafts: rows.map(
-        ({ id, fileName, checkpointedAt, sizeBytes, expiresAt }) => ({
-          id,
-          fileName,
-          checkpointedAt,
-          sizeBytes,
-          expiresAt,
-        }),
-      ),
-    });
+    return Result.ok({ drafts: rows.map(recoveryDraftView) });
   },
 );
 export default listRecoveryDrafts;

@@ -4,9 +4,10 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { desktopEditSessions as drafts, properties } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { FileCopySource } from "@/api/handlers/entities/copy-utils";
-import { retainedRecoveryDraft } from "@/api/handlers/entities/recovery-drafts/retained";
 import type { SafeId } from "@/api/lib/branded-types";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
+import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import { createFileKey } from "@/api/lib/file-key";
 import type { MintedFileId } from "@/api/lib/files/file-object-ids";
 import { brandPersistedUserFileId } from "@/api/lib/safe-id-boundaries";
@@ -23,8 +24,8 @@ export const readRetainedRecoveryDrafts = async ({
   tx,
   workspaceId,
   entityIds,
-}: DocumentsScope) =>
-  await tx
+}: DocumentsScope) => {
+  const rows = await tx
     .select({
       id: drafts.id,
       entityId: drafts.entityId,
@@ -56,6 +57,8 @@ export const readRetainedRecoveryDrafts = async ({
     // one transfer names, and a draft left out by a cap would be lost.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- every retained draft must travel; see SAFETY above
     .orderBy(asc(drafts.id));
+  return rows.flatMap((row) => editOnDocument(row) ?? []);
+};
 
 export type RetainedRecoveryDraft = Awaited<
   ReturnType<typeof readRetainedRecoveryDrafts>

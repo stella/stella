@@ -1139,6 +1139,7 @@
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
+      "draftKept": "<bdi>{actorName}</bdi>: usunięcie edytowanego przez Ciebie dokumentu lub wersji. Twoja zapisana wersja robocza będzie dostępna do {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -1184,6 +1185,10 @@
         "inboundEmailRefused": {
           "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
           "title": "Niezapisane e-maile"
+        },
+        "draftKept": {
+          "description": "Gdy ktoś usunie edytowany przez Ciebie dokument lub wersję, a Twoja zapisana wersja robocza zostanie zachowana.",
+          "title": "Zachowane wersje robocze"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",

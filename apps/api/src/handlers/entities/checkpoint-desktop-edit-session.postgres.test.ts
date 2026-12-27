@@ -63,6 +63,7 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
+import { deleteEntitiesHandler } from "./delete";
 import { finalizeExpiredDocxDraft } from "./finalize-desktop-edit-session";
 import { statusDesktopEditSessionHandler } from "./status-desktop-edit-session";
 
@@ -879,6 +880,78 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     expect(other).toEqual(one);
     expect((await fixture.read()).versions).toHaveLength(2);
   });
+
+  test.each(["save", "deletion"] as const)(
+    "a save and the document's deletion at once keep the last accepted text (%s first)",
+    async (leading) => {
+      const { colleagueId, document, f, store } = fixture;
+      const opened = await openBrowser();
+      const { rotatedSessionToken } = await fixture.save(opened, first);
+      const saveAgain = async () =>
+        await fixture.send(opened, second, rotatedSessionToken);
+      const remove = async () =>
+        await Result.gen(() =>
+          deleteEntitiesHandler({
+            body: { entityIds: [document.entityId] },
+            deletedByUserId: colleagueId,
+            enqueueCleanup: async () => undefined,
+            flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+            organizationId: f.organizationId,
+            recordAuditEvent: f.recordAuditEvent,
+            safeDb: f.safeDb,
+            workspaceId: f.workspaceId,
+          }),
+        );
+      // Both start while the edit's row is held, so neither ends before the
+      // other has begun.
+      const { saving, removing } = await rootDb.transaction(async (holder) => {
+        await holder
+          .select({ id: desktopEditSessions.id })
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, opened.sessionId))
+          .for("update");
+        const leader =
+          leading === "save"
+            ? { saving: saveAgain(), removing: undefined }
+            : { saving: undefined, removing: remove() };
+        await waitForExternalState({
+          description: `the ${leading} waits for the edit`,
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await holder.execute(sql.raw(text)),
+            )) > 0,
+        });
+        return {
+          saving: leader.saving ?? saveAgain(),
+          removing: leader.removing ?? remove(),
+        };
+      });
+      const saved = await saving;
+      Result.unwrap(await removing);
+
+      const kept =
+        (await rootDb.query.desktopEditSessions.findFirst({
+          where: { id: { eq: opened.sessionId } },
+        })) ?? panic("The kept draft is missing");
+      const last = isHttpStatusResponse(saved) ? first : second;
+      expect(kept).toMatchObject({
+        status: "revoked",
+        closeReason: "document_deleted",
+        entityId: null,
+        baseVersionId: null,
+        checkpointSha256Hex: sha256Hex(last),
+      });
+      const key = createFileKey({
+        fileId: kept.checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+      });
+      expect(store.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes).toEqual(
+        last,
+      );
+    },
+  );
 
   test("a cancelled draft that never became a version is not called unchanged", async () => {
     const opened = await openBrowser();

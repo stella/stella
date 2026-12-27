@@ -1139,6 +1139,7 @@
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebol uložený do spisu",
+      "draftKept": "<bdi>{actorName}</bdi>: vymazanie dokumentu alebo verzie, ktorú ste upravovali. Váš uložený koncept zostane k dispozícii do {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
@@ -1184,6 +1185,10 @@
         "inboundEmailRefused": {
           "description": "Keď sa e-mail zaslaný do spisu neuloží.",
           "title": "Neuložené e-maily"
+        },
+        "draftKept": {
+          "description": "Keď niekto vymaže dokument alebo verziu, ktorú ste upravovali, a váš uložený koncept zostane zachovaný.",
+          "title": "Zachované koncepty"
         },
         "inboxItemPassedOn": {
           "description": "Keď vám niekto odovzdá položku.",

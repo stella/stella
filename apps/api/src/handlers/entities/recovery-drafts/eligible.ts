@@ -1,6 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 
@@ -8,23 +7,21 @@ import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
   desktopEditSessions as drafts,
-  entities,
   entityVersions,
-  fields,
   workspaces,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import {
   recoveryDraftExpiresAt,
   retainedRecoveryDraft,
-} from "@/api/handlers/entities/recovery-drafts/retained";
-import type { SafeId } from "@/api/lib/branded-types";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
-import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
+} from "@/api/lib/entities/retained-drafts";
 import {
   type AuthorizedMemberRole,
   hasManagementPermission,
 } from "@/api/lib/permission-authorization";
 
+/** Whether the role recovers the drafts of others, not only its own. */
 export const canRecoverDrafts = (role: AuthorizedMemberRole) =>
   hasManagementPermission(role, {
     workspace: ["read"],
@@ -33,18 +30,21 @@ export const canRecoverDrafts = (role: AuthorizedMemberRole) =>
 
 type DraftScope = {
   workspaceId: SafeId<"workspace">;
-  entityId: SafeId<"entity">;
+  /** One document's drafts; without it the matter's, deleted documents too. */
+  entityId?: SafeId<"entity">;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   sessionId?: SafeId<"desktopEditSession">;
 };
 
-// The grant and the list must agree even after a version is withdrawn or
-// a file property is removed. The delivery grant locks the current file first.
+/**
+ * The kept drafts this person may recover now: their own, and as an
+ * administrator everybody's. Both need access to the matter at this moment,
+ * held until the transaction ends, so the grant and the list agree.
+ */
 export const eligibleDrafts = async (
   tx: Transaction,
   { workspaceId, entityId, sessionId, userId, organizationId }: DraftScope,
-  grantFieldId?: SafeId<"field">,
 ) => {
   const access = await holdMemberAccessOnTx(tx, {
     organizationId,
@@ -54,17 +54,9 @@ export const eligibleDrafts = async (
   if (access.type !== "held" || !access.workspaceIds.includes(workspaceId)) {
     return [];
   }
-  if (
-    grantFieldId !== undefined &&
-    !(await lockLiveVersionField(tx, grantFieldId, workspaceId))
-  ) {
-    return [];
-  }
-  const base = alias(entityVersions, "draft_base");
   const rows = await tx
     .select({
       id: drafts.id,
-      fieldId: fields.id,
       fileName: drafts.fileName,
       fileType: drafts.fileType,
       fileId: drafts.checkpointFileId,
@@ -72,6 +64,8 @@ export const eligibleDrafts = async (
       sizeBytes: drafts.checkpointSizeBytes,
       checkpointedAt: drafts.checkpointUpdatedAt,
       closedAt: drafts.closedAt,
+      /** Null once the document is deleted. */
+      startedFromVersion: entityVersions.versionNumber,
     })
     .from(drafts)
     .innerJoin(
@@ -83,53 +77,25 @@ export const eligibleDrafts = async (
     )
     .innerJoin(
       member,
-      and(
-        eq(member.organizationId, organizationId),
-        eq(member.userId, userId),
-        inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
-      ),
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
     )
-    .innerJoin(
-      entities,
-      and(
-        eq(entities.id, drafts.entityId),
-        eq(entities.workspaceId, workspaceId),
-      ),
-    )
-    .innerJoin(
-      base,
-      and(
-        eq(base.id, drafts.baseVersionId),
-        eq(base.entityId, entities.id),
-        eq(base.workspaceId, workspaceId),
-        isNull(base.deletedAt),
-      ),
-    )
-    .innerJoin(
+    .leftJoin(
       entityVersions,
       and(
-        eq(entityVersions.id, entities.currentVersionId),
-        eq(entityVersions.entityId, entities.id),
+        eq(entityVersions.id, drafts.baseVersionId),
         eq(entityVersions.workspaceId, workspaceId),
-        isNull(entityVersions.deletedAt),
-      ),
-    )
-    .innerJoin(
-      fields,
-      and(
-        eq(fields.entityVersionId, entityVersions.id),
-        eq(fields.workspaceId, workspaceId),
-        eq(fields.propertyId, drafts.propertyId),
-        sql`${fields.content}->>'type' = 'file'`,
       ),
     )
     .where(
       and(
         eq(drafts.workspaceId, workspaceId),
-        eq(drafts.entityId, entityId),
+        entityId === undefined ? undefined : eq(drafts.entityId, entityId),
         sessionId === undefined ? undefined : eq(drafts.id, sessionId),
+        or(
+          eq(drafts.createdBy, userId),
+          inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
+        ),
         retainedRecoveryDraft(),
-        grantFieldId === undefined ? undefined : eq(fields.id, grantFieldId),
       ),
     )
     .orderBy(desc(drafts.closedAt), desc(drafts.id))
@@ -147,3 +113,22 @@ export const eligibleDrafts = async (
     };
   });
 };
+
+type EligibleDraft = Awaited<ReturnType<typeof eligibleDrafts>>[number];
+
+/** What a list tells of a draft; where its file is stored stays inside. */
+export const recoveryDraftView = ({
+  id,
+  fileName,
+  checkpointedAt,
+  sizeBytes,
+  expiresAt,
+  startedFromVersion,
+}: EligibleDraft) => ({
+  id,
+  fileName,
+  checkpointedAt,
+  sizeBytes,
+  expiresAt,
+  startedFromVersion,
+});

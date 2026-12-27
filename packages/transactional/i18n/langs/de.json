@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Öffnen Sie stella, um sie zu lesen.",
       "chatShared": "Öffnen Sie stella, um den Chat zu lesen.",
+      "draftKept": "Öffnen Sie stella, um Ihren Entwurf herunterzuladen, bevor er entfernt wird.",
       "inboxItem": "Öffnen Sie stella, um die Details zu sehen.",
       "localRunLimitReset": "Öffnen Sie stella, um den Chat fortzusetzen.",
       "mention": "Öffnen Sie stella, um den Kommentar zu lesen.",
@@ -96,6 +97,7 @@
     "chatShared": "Ein Chat wurde mit Ihnen geteilt",
     "comment": "Es gibt einen neuen Kommentar zu einer Aufgabe",
     "inboundEmailRefused": "Eine an eine Akte gesendete E-Mail wurde nicht abgelegt",
+    "draftKept": "Ihr gespeicherter Entwurf bleibt nach einer Löschung erhalten",
     "inboxItemPassedOn": "Ihnen wurde ein Eintrag weitergegeben",
     "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
     "mention": "Sie wurden in einem Kommentar erwähnt",

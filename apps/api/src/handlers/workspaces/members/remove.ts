@@ -469,7 +469,11 @@ export const removeWorkspaceMemberHandler = async function* ({
       });
       const closedSessions = await tx
         .update(desktopEditSessions)
-        .set({ status: closure.status, closedAt: closure.closedAt })
+        .set({
+          status: closure.status,
+          closedAt: closure.closedAt,
+          closeReason: closure.closeReason,
+        })
         .where(
           and(
             eq(desktopEditSessions.workspaceId, workspaceId),

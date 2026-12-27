@@ -1139,6 +1139,7 @@
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
       "inboundEmailRefused": "No se ha archivado un correo de <bdi>{actorName}</bdi>",
+      "draftKept": "<bdi>{actorName}</bdi> ha eliminado el documento o la versión que estabas editando. Tu borrador guardado se conserva hasta el {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
@@ -1184,6 +1185,10 @@
         "inboundEmailRefused": {
           "description": "Cuando no se archiva un correo enviado a un asunto.",
           "title": "Correos no archivados"
+        },
+        "draftKept": {
+          "description": "Cuando alguien elimina el documento o la versión que estabas editando y se conserva tu borrador guardado.",
+          "title": "Borradores conservados"
         },
         "inboxItemPassedOn": {
           "description": "Cuando alguien te pasa un elemento.",

@@ -64,39 +64,60 @@ export const entityVersionsKeys = {
       : [...entitiesKeys.versions(workspaceId, entityId), { filePropertyId }],
 };
 
+const recoveryDraftsKeys = {
+  /** Beside the document's versions, or under the whole matter. */
+  of: (workspaceId: string, entityId: string | null) =>
+    entityId === null
+      ? entitiesKeys.all(workspaceId)
+      : entitiesKeys.versions(workspaceId, entityId),
+};
+
 export type RecoveryDraft =
   WebApiRoutes["entities"][":workspaceId"]["entity"][":entityId"]["recovery-drafts"]["get"]["response"][200]["drafts"][number];
 
 type RecoveryDraftsKey = {
   organizationId: string;
   userId: string;
+  /** Decides whose drafts are listed, so a change of role lists them anew. */
+  role: string;
   workspaceId: string;
-  entityId: string;
+  /** Null lists the matter's, those of deleted documents too. */
+  entityId: string | null;
 };
 
 export const recoveryDraftsOptions = ({
   organizationId,
   userId,
+  role,
   workspaceId,
   entityId,
 }: RecoveryDraftsKey) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: [
-        ...entityVersionsKeys.all({ workspaceId, entityId }),
+        ...recoveryDraftsKeys.of(workspaceId, entityId),
         "recovery-drafts",
         organizationId,
         userId,
+        role,
       ],
       gcTime: 0,
       staleTime: 0,
       retry: false,
       queryFn: async ({ signal }) => {
-        const entity = api.entities({ workspaceId }).entity({ entityId });
-        const response = await entity["recovery-drafts"].get({
-          fetch: { signal, cache: "no-store" },
-        });
-        return unwrapApiResponse(response).drafts;
+        const matter = api.entities({ workspaceId });
+        if (entityId === null) {
+          return unwrapApiResponse(
+            await matter["recovery-drafts"].get({
+              fetch: { signal, cache: "no-store" },
+            }),
+          ).drafts;
+        }
+        return unwrapApiResponse(
+          await matter.entity({ entityId })["recovery-drafts"].get({
+            fetch: { signal, cache: "no-store" },
+          }),
+        ).drafts;
       },
     }),
     {

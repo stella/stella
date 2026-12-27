@@ -1139,6 +1139,7 @@
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-pasts netika saglabāts lietā",
+      "draftKept": "<bdi>{actorName}</bdi> izdzēsa dokumentu vai versiju, ko rediģējāt. Jūsu saglabātais melnraksts būs pieejams līdz {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
@@ -1184,6 +1185,10 @@
         "inboundEmailRefused": {
           "description": "Kad uz lietu nosūtīts e-pasts netiek saglabāts.",
           "title": "Nesaglabātie e-pasti"
+        },
+        "draftKept": {
+          "description": "Kad kāds izdzēš dokumentu vai versiju, ko rediģējāt, un jūsu saglabātais melnraksts paliek pieejams.",
+          "title": "Paturētie melnraksti"
         },
         "inboxItemPassedOn": {
           "description": "Kad kāds jums nodod vienumu.",

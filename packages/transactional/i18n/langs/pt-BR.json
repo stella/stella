@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Abra o stella para lê-lo.",
       "chatShared": "Abra o stella para ler o chat.",
+      "draftKept": "Abra o stella para baixar seu rascunho antes que ele seja removido.",
       "inboxItem": "Abra o stella para ver os detalhes.",
       "localRunLimitReset": "Abra o stella para continuar o chat.",
       "mention": "Abra o stella para ler o comentário.",
@@ -96,6 +97,7 @@
     "chatShared": "Um chat foi compartilhado com você",
     "comment": "Há um novo comentário em uma tarefa",
     "inboundEmailRefused": "Um e-mail enviado a um caso não foi arquivado",
+    "draftKept": "Seu rascunho salvo foi mantido após uma exclusão",
     "inboxItemPassedOn": "Um item foi repassado a você",
     "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
     "mention": "Você foi mencionado em um comentário",

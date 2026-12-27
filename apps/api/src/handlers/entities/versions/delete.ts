@@ -3,7 +3,6 @@ import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
-import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopEditSessions,
@@ -24,6 +23,7 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
+import { endEditsKeepingText } from "@/api/lib/entities/end-edits";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -385,17 +385,15 @@ export const deleteEntityVersionHandler = async function* ({
       // Withdraw desktop sessions in the same transaction so none can resume
       // from the tombstoned version. Durable collaboration rooms were rejected
       // above because they have no participant-owned close transition.
-      const cancelledSessions = await tx
-        .update(desktopEditSessions)
-        .set({ status: "cancelled", closedAt: new Date() })
-        .where(
-          and(
-            eq(desktopEditSessions.baseVersionId, params.versionId),
-            eq(desktopEditSessions.workspaceId, workspaceId),
-            lifecycleIs(desktopEditSessions.status, "open"),
-          ),
-        )
-        .returning({ id: desktopEditSessions.id });
+      const endedEdits = await endEditsKeepingText({
+        tx,
+        organizationId: workspace.organizationId,
+        workspaceId,
+        where: eq(desktopEditSessions.baseVersionId, params.versionId),
+        reason: "version_withdrawn",
+        actorUserId: deletedByUserId,
+        now: new Date(),
+      });
       // A signature over the tombstoned version could never be stored, so its
       // open signing exchanges end here, with the reason the browser shows.
       const cancelledSignings = await tx
@@ -443,14 +441,8 @@ export const deleteEntityVersionHandler = async function* ({
           },
         });
       }
-      for (const session of cancelledSessions) {
-        events.push({
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-          resourceId: session.id,
-          changes: { status: { old: "open", new: "cancelled" } },
-          metadata: { reason: "base_version_tombstoned" },
-        });
+      for (const ended of endedEdits) {
+        events.push(ended);
       }
       for (const signing of cancelledSignings) {
         events.push({

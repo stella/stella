@@ -64,6 +64,7 @@
     "line": {
       "announcement": "افتح stella لقراءته.",
       "chatShared": "افتح stella لقراءة الدردشة.",
+      "draftKept": "افتح stella لتنزيل مسودتك قبل إزالتها.",
       "inboxItem": "افتح stella لعرض التفاصيل.",
       "localRunLimitReset": "افتح stella لمتابعة الدردشة.",
       "mention": "افتح stella لقراءة التعليق.",
@@ -96,6 +97,7 @@
     "chatShared": "تمت مشاركة دردشة معك",
     "comment": "هناك تعليق جديد على مهمة",
     "inboundEmailRefused": "لم تُحفظ رسالة بريد إلكتروني أُرسلت إلى ملف",
+    "draftKept": "مسودتك المحفوظة باقية بعد عملية حذف",
     "inboxItemPassedOn": "تمت إحالة عنصر إليك",
     "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
     "mention": "تمت الإشارة إليك في تعليق",

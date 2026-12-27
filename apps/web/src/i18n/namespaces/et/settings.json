@@ -108,6 +108,7 @@
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-kirja ei salvestatud toimikusse",
+      "draftKept": "<bdi>{actorName}</bdi> kustutas dokumendi või versiooni, mida te muutsite. Teie salvestatud mustand säilib kuni {keptUntil}.",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
@@ -151,6 +152,10 @@
         "inboundEmailRefused": {
           "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",
           "title": "Salvestamata e-kirjad"
+        },
+        "draftKept": {
+          "description": "Kui keegi kustutab dokumendi või versiooni, mida te muutsite, ja teie salvestatud mustand säilib.",
+          "title": "Säilitatud mustandid"
         },
         "inboxItemPassedOn": {
           "description": "Kui keegi annab teile üksuse edasi.",
