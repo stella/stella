@@ -1,6 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import {
+  MCP_DEFAULT_RESOURCE_SCOPES,
+  MCP_OAUTH_PROTOCOL_SCOPES,
+} from "@stll/api-contract";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
 import { getStorageKey } from "../../src/consts";
@@ -112,6 +116,7 @@ const setEnglishLocale = async (page: Page) => {
 };
 
 type OpenConsentOptions = {
+  scopes?: string;
   page: Page;
   clientId: string;
   id: string;
@@ -123,8 +128,9 @@ const openConsent = async ({
   clientId,
   id,
   redirectUri,
+  scopes = CONSENT_SCOPES,
 }: OpenConsentOptions) => {
-  await page.goto(authorizeUrlFor({ clientId, id, redirectUri }), {
+  await page.goto(authorizeUrlFor({ clientId, id, redirectUri, scopes }), {
     waitUntil: "commit",
   });
   await expect(
@@ -141,18 +147,30 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
   await setEnglishLocale(page);
   const csp = await installContentSecurityPolicyCollector(page);
   for (const viewport of [
+    { width: 1440, height: 900 },
     { width: 1280, height: 720 },
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
+    const desktop = viewport.width >= 1280;
+    const scopes = desktop
+      ? [...MCP_DEFAULT_RESOURCE_SCOPES, ...MCP_OAUTH_PROTOCOL_SCOPES].join(" ")
+      : CONSENT_SCOPES;
     const id = token();
     const redirectUri = hostedRedirectUriFor(id);
     const clientId = await registerClient({
       request: context.request,
       id,
       redirectUri,
+      scopes,
     });
-    await openConsent({ page, clientId, id, redirectUri });
+    await openConsent({ page, clientId, id, redirectUri, scopes });
+    if (desktop) {
+      await expect(page.getByRole("switch")).toHaveCount(2);
+    }
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     for (const name of ["Allow", "Decline"]) {
       await expect(page.getByRole("button", { name })).toBeInViewport({
         ratio: 1,

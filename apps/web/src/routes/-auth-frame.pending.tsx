@@ -46,6 +46,8 @@ const ClaimText = () =>
  * `lg`, one column that scrolls, with the note after the page. There the line
  * puts a step in the optical middle of what the phone's keyboard leaves
  * (`--room`), so the keyboard covers neither the field nor its button.
+ * On desktop the consent step uses the available height to keep both
+ * answers together. A long request starts at the top and can still scroll.
  */
 export const AuthFrameShell = ({
   children,
@@ -75,7 +77,7 @@ export const AuthFrameShell = ({
       </header>
       <main
         style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}
-        className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(0rem,calc(var(--room,100dvh)*0.45-15rem),12rem)] [--auth-message:max(0px,calc(45dvh-11.7rem-var(--auth-anchor)))] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16 lg:[--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)]"
+        className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(0rem,calc(var(--room,100dvh)*0.45-15rem),12rem)] [--auth-message:max(0px,calc(45dvh-11.7rem-var(--auth-anchor)))] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16 lg:[--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:has-[[data-slot=consent-step]]:py-2"
       >
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
           <p className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
@@ -89,7 +91,7 @@ export const AuthFrameShell = ({
           axis="vertical"
           className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
         >
-          <div className="flex w-full min-w-0 justify-center pt-(--auth-anchor) lg:min-h-full lg:items-start">
+          <div className="flex w-full min-w-0 justify-center pt-(--auth-anchor) lg:min-h-full lg:items-start lg:has-[[data-slot=consent-step]]:pt-0">
             {children}
           </div>
         </ScrollArea>

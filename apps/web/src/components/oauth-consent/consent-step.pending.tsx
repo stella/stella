@@ -26,8 +26,12 @@ export const ConsentStepShell = ({
   children: ReactNode;
   decision: ReactNode;
 }) => (
-  <div className="flex w-full max-w-md flex-col" data-slot="consent-step">
+  <div
+    className="flex w-full max-w-md flex-col lg:my-auto"
+    data-slot="consent-step"
+  >
     <SignInStepShell
+      className="lg:gap-1"
       heading={
         <SignInHeading line={line} lineState="visible-reserved" title={title} />
       }
@@ -92,7 +96,7 @@ export const ConsentDecisionFace = ({
   choices: ReactNode;
   error?: ReactNode;
 }) => (
-  <div className="flex flex-col gap-3" data-slot="consent-decision">
+  <div className="flex flex-col gap-3 lg:gap-1" data-slot="consent-decision">
     {error}
     {allow}
     <SignInChoices>{choices}</SignInChoices>
