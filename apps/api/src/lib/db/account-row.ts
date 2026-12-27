@@ -267,6 +267,28 @@ export const shareAccountRow = async (
   });
 };
 
+/** {@link shareAccountRow}, with the address the row holds under the lock. */
+export const shareAccountAddress = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+): Promise<{ email: string; emailVerified: boolean } | undefined> => {
+  const result = await withAggregateRowQuery({
+    tx,
+    aggregate: "account",
+    id: userId,
+    mode: "share",
+    select: (lockedTx) =>
+      lockedTx
+        .select({
+          id: user.id,
+          email: user.email,
+          emailVerified: user.emailVerified,
+        })
+        .from(user),
+  });
+  return result.rows.at(0);
+};
+
 export const readAccountAccess = async (
   db: Pick<Transaction, "select">,
   userId: SafeId<"user">,
