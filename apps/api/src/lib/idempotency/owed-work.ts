@@ -18,6 +18,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 /**
  * Work a write owes once it has committed.
@@ -573,15 +574,21 @@ const removeExpired = async (
  * probe each for its earliest row, and reads at most `limit` rows of those with
  * something due. Due rows alone, in time order, would not do: finding the other
  * organizations would mean reading through one organization's whole backlog.
+ * Kinds this release has no work for are left alone: a newer release beside
+ * it wrote them, and does them.
  */
-const dueInTurns = (limit: number) => sql`(
+const dueInTurns = (limit: number, works: DrainOwedWorkOptions["works"]) => {
+  const isKnown = (kind: SQL) =>
+    sql`${kind} = ANY(${typedPgArray(Object.keys(works), "text")})`;
+  return sql`(
   WITH RECURSIVE owing (organization_id, earliest) AS (
     (
       SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
       WHERE (
-        SELECT first.run_at FROM ${owedWork} first ORDER BY first.run_at LIMIT 1
+        SELECT first.run_at FROM ${owedWork} first WHERE ${isKnown(sql`first.kind`)} ORDER BY first.run_at LIMIT 1
       ) <= now()
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.organization_id, o.run_at
       LIMIT 1
     )
@@ -592,6 +599,7 @@ const dueInTurns = (limit: number) => sql`(
       SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
       WHERE o.organization_id > owing.organization_id
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.organization_id, o.run_at
       LIMIT 1
     ) following
@@ -607,6 +615,7 @@ const dueInTurns = (limit: number) => sql`(
       FROM ${owedWork} o
       WHERE o.organization_id = owing.organization_id
         AND o.run_at <= now()
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.run_at, o.kind, o.source_id
       LIMIT ${limit}
     ) oldest
@@ -615,6 +624,7 @@ const dueInTurns = (limit: number) => sql`(
   ORDER BY ranked.place, ranked.run_at, ranked.kind, ranked.source_id
   LIMIT ${limit}
 ) turn`;
+};
 
 type DrainOwedWorkOptions = {
   db: SchedulerDb;
@@ -636,7 +646,7 @@ export const drainOwedWork = async ({
     .select(getColumns(owedWork))
     .from(owedWork)
     .innerJoin(
-      dueInTurns(limit),
+      dueInTurns(limit, works),
       and(
         eq(owedWork.kind, sql`turn.kind`),
         eq(owedWork.sourceId, sql`turn.source_id`),
