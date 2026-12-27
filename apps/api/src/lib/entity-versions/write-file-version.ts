@@ -78,6 +78,9 @@ export type FileVersionWritePolicy =
     }
   | {
       type: "replace-current-file-from-version";
+      /** A staged upload supplies its own name, unlike an in-place edit. */
+      uploaded?: true;
+      expectedPropertyId?: SafeId<"property"> | undefined;
       expectedCurrentVersionId: SafeId<"entityVersion">;
     }
   | {
@@ -543,7 +546,8 @@ const mainFileMoved = (
   writePolicy: FileVersionWritePolicy,
   fileField: RevisionFileField | undefined,
 ): boolean =>
-  writePolicy.type === "replace-current-file" &&
+  (writePolicy.type === "replace-current-file" ||
+    writePolicy.type === "replace-current-file-from-version") &&
   writePolicy.expectedPropertyId !== undefined &&
   writePolicy.expectedPropertyId !== fileField?.propertyId;
 
@@ -727,9 +731,12 @@ const settleFileName = async ({
   }
   const documentFile = await keepDocumentName(tx, {
     ...version,
-    uploaded: BRINGS_FILE_NAME[writePolicy.type]
-      ? { fieldId, fileName }
-      : undefined,
+    uploaded:
+      BRINGS_FILE_NAME[writePolicy.type] ||
+      (writePolicy.type === "replace-current-file-from-version" &&
+        writePolicy.uploaded)
+        ? { fieldId, fileName }
+        : undefined,
   });
   return documentFile?.fieldId === fieldId ? documentFile.fileName : fileName;
 };

@@ -279,6 +279,12 @@ const createTemplateArgsSchema = nullAsAbsent(
           "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it",
         ),
       ),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description("On update copy updatedAt from list_templates"),
+        ),
+      ),
       name: v.optional(
         v.pipe(
           displayNameSchema(),
@@ -302,6 +308,15 @@ const createTemplateArgsSchema = nullAsAbsent(
       ),
       file: v.optional(OPENAI_FILE_REFERENCE_SCHEMA),
     }),
+    v.forward(
+      v.partialCheck(
+        [["template_id"], ["expected_updated_at"]],
+        ({ template_id, expected_updated_at }) =>
+          template_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a template",
+      ),
+      ["expected_updated_at"],
+    ),
     v.forward(
       v.partialCheck(
         [["template_id"], ["docx_base64"], ["file"]],
@@ -364,7 +379,7 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   description:
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
-    "template, pass its template_id with the document; template_id with only " +
+    "template, pass its template_id and expected_updated_at from list_templates. Providing only " +
     "a name renames it. A name never matches an existing template. For the " +
     "document, pass file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
@@ -721,19 +736,6 @@ const handleListTemplatesTool: TypedMcpToolHandler<
     return selection.refusal;
   }
 
-  // A full read adds one template's field configuration to its row.
-  let detail: TemplateDetailPayload | undefined;
-  if (selection.full !== undefined) {
-    const described = await describeTemplateForAgent({
-      context,
-      templateId: brandPersistedTemplateId(selection.full),
-    });
-    if (isToolErrorResult(described)) {
-      return described;
-    }
-    detail = described;
-  }
-
   let boundary:
     NonNullable<ReturnType<typeof decodeTemplateListCursor>> | undefined;
   if (requestedCursor !== undefined) {
@@ -753,6 +755,7 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .select({
         id: templates.id,
         cursorCreatedAt: templateCursorCreatedAt,
+        updatedAt: templates.updatedAt,
         name: templates.name,
         fieldCount: templates.fieldCount,
         tags: templates.tags,
@@ -778,6 +781,21 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .limit(limit + 1),
   );
 
+  // Read the token before describing the document. An edit between reads
+  // can cause a conflict, but can never give old content a newer token.
+  // A full read adds one template's field configuration to its row.
+  let detail: TemplateDetailPayload | undefined;
+  if (selection.full !== undefined) {
+    const described = await describeTemplateForAgent({
+      context,
+      templateId: brandPersistedTemplateId(selection.full),
+    });
+    if (isToolErrorResult(described)) {
+      return described;
+    }
+    detail = described;
+  }
+
   const page = createCursorPage({
     rows,
     limit,
@@ -788,7 +806,10 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   // scope. Only the org-authored free text (name, usage guidance, tags) is
   // redacted; ids and field counts pass through.
   let listed: ListedTemplate[] = page.items.map(
-    ({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
+    ({ cursorCreatedAt: _cursorCreatedAt, updatedAt, ...item }) => ({
+      ...item,
+      updatedAt: updatedAt.toISOString(),
+    }),
   );
   if (selection.full !== undefined) {
     // A full read answers the one template it names, or says it is not there.
@@ -2221,11 +2242,13 @@ const createTemplateDocxSource = (input: {
  */
 const upsertStoredTemplate = async ({
   file,
+  expectedUpdatedAt,
   context,
   name,
   templateId,
 }: {
   file: ScannedFile | null;
+  expectedUpdatedAt: string;
   context: AuthorizedMcpRequestContext;
   name: string | undefined;
   templateId: SafeId<"template">;
@@ -2236,6 +2259,7 @@ const upsertStoredTemplate = async ({
         safeDb: context.safeDb,
         organizationId: context.organizationId,
         templateId,
+        expectedUpdatedAt,
         name: name ?? panic("rename branch reached without a name"),
         editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
@@ -2254,7 +2278,7 @@ const upsertStoredTemplate = async ({
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt },
       editorId: context.userId,
       ...(name === undefined ? {} : { metadata: { name } }),
       recordAuditEvent: context.recordAuditEvent,
@@ -2317,6 +2341,9 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
     const templateId = brandPersistedTemplateId(input.template_id);
     const upserted = await upsertStoredTemplate({
       file,
+      expectedUpdatedAt:
+        input.expected_updated_at ??
+        panic("Template update requires a version"),
       context,
       name: input.name,
       templateId,

@@ -28,6 +28,7 @@ import type {
 } from "drizzle-orm/pg-core/query-builders/select.types";
 import * as v from "valibot";
 
+import { READER_ANNOTATION_MAX_SPANS } from "@stll/api-contract/legal-reader-annotations";
 import {
   WORKSPACE_STATUS,
   WORKSPACE_STATUSES,
@@ -89,9 +90,11 @@ import {
   correspondenceAllowedSenders,
   desktopEditSessions,
   documentReviewRuns,
+  documentTypes,
   docxSuggestions,
   entities,
   entityVersions,
+  entityViews,
   fields,
   fileChatThreads,
   folioCollabRooms,
@@ -102,6 +105,7 @@ import {
   legalListFactDetails,
   legalListItems,
   legalLists,
+  legalReaderAnnotations,
   legislationDocuments,
   libraryEditions,
   libraryRevisions,
@@ -5954,6 +5958,7 @@ export const lockClauseVariantForEdit = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -5998,6 +6003,7 @@ export const lockClauseVariantsForMove = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -8077,6 +8083,44 @@ export const lockWorkspaceView = async (
   return view;
 };
 
+/** Lock in stable ID order, including a sentinel past the creation cap. */
+export const lockEntityViewsForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: entityViews,
+    query: tx
+      .select({ id: entityViews.id, position: entityViews.position })
+      .from(entityViews)
+      .where(
+        and(
+          eq(entityViews.organizationId, organizationId),
+          eq(entityViews.userId, userId),
+        ),
+      )
+      .orderBy(entityViews.id)
+      .limit(limit),
+  });
+
+/** The immutable key also breaks ties in the document-type list. */
+export const lockDocumentTypesForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: documentTypes,
+    query: tx
+      .select({ id: documentTypes.id, position: documentTypes.sortOrder })
+      .from(documentTypes)
+      .where(eq(documentTypes.organizationId, organizationId))
+      .orderBy(documentTypes.key)
+      .limit(limit),
+  });
+
 /**
  * Locks every view in a workspace in ascending primary-key order and pins the
  * subsequent reorder update to the exact rows locked.
@@ -8464,6 +8508,8 @@ export const lockTemplateForMetadataEdit = async (
     query: tx
       .select({
         id: templates.id,
+        s3Key: templates.s3Key,
+        currentVersion: templates.currentVersion,
         fieldCount: templates.fieldCount,
         updatedAt: templates.updatedAt,
         name: templates.name,
@@ -8674,3 +8720,48 @@ export const lockExpiredRereadItemsForClearTx = async (
     )
     .limit(limit)
     .for("update", { skipLocked: true });
+
+/** A column definition is edited under the workspace lifecycle lock. */
+export const lockPropertyForUpdate = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+  propertyId: SafeId<"property">,
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      updatedAt: properties.updatedAt,
+      name: properties.name,
+      content: properties.content,
+      tool: properties.tool,
+      kinds: properties.kinds,
+      role: properties.role,
+      status: properties.status,
+      playbookSourceId: properties.playbookSourceId,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.id, propertyId),
+        eq(properties.workspaceId, workspaceId),
+      ),
+    )
+    .for("update");
+
+/** Any span can identify the mark. Lock the whole group in stable order. */
+export const lockAnnotationForUpdate = async (
+  tx: Transaction,
+  target: SQL | undefined,
+) =>
+  await lockRowsForWrite({
+    table: legalReaderAnnotations,
+    query: tx
+      .select({
+        id: legalReaderAnnotations.id,
+        updatedAt: legalReaderAnnotations.updatedAt,
+      })
+      .from(legalReaderAnnotations)
+      .where(target ?? panic("Annotation identity is required"))
+      .orderBy(legalReaderAnnotations.id)
+      .limit(READER_ANNOTATION_MAX_SPANS),
+  });

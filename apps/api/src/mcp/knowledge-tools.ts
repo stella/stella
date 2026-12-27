@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import * as v from "valibot";
 
@@ -298,7 +298,9 @@ const readClauseDetail = async ({
       return { ok: false, refusal: unrecognizedClauseBody() };
     }
     variants.push({
-      ...rawVariant,
+      id: rawVariant.id,
+      label: rawVariant.label,
+      sortOrder: rawVariant.sortOrder,
       body: rawVariant.body,
       createdAt: rawVariant.createdAt.toISOString(),
     });
@@ -458,7 +460,15 @@ const handleListClausesTool: TypedMcpToolHandler<
     if (found === undefined) {
       return notFoundResult("Clause not found");
     }
-    clauses = [{ ...found[0], ...full.value }];
+    // The full body and its token must come from the same read. A listing
+    // requested afterwards can already describe a more recent edit.
+    clauses = [
+      {
+        ...found[0],
+        ...full.value,
+        updatedAt: full.value.detail?.updatedAt ?? found[0].updatedAt,
+      },
+    ];
   }
 
   // Sequential await, not Promise.all: a single safeDb client cannot multiplex
@@ -647,6 +657,14 @@ const saveClauseArgsSchema = nullAsAbsent(
         ),
       ),
       body: v.optional(clauseBodyArgSchema),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "On update copy updatedAt from list_clauses with full detail",
+          ),
+        ),
+      ),
       expected_body: v.optional(
         v.pipe(
           nonEmptyArraySchema(
@@ -728,6 +746,15 @@ const saveClauseArgsSchema = nullAsAbsent(
         "body is required to create a clause",
       ),
       ["body"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["clause_id"], ["expected_updated_at"]],
+        ({ clause_id, expected_updated_at }) =>
+          clause_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a clause",
+      ),
+      ["expected_updated_at"],
     ),
     // A version snapshot only makes sense for an existing clause.
     v.forward(
@@ -876,6 +903,9 @@ const handleSaveClauseTool: TypedMcpToolHandler<
       editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(clauseBody === undefined ? {} : { body: clauseBody }),
         ...(input.expected_body === undefined
@@ -1713,9 +1743,9 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
         ...(description === null ? {} : { description }),
         ...(scope === null ? {} : { scope }),
         positions: { version: 3, items: merged.items },
-        ...(input.expected_updated_at === undefined
-          ? {}
-          : { expectedUpdatedAt: input.expected_updated_at }),
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
       },
     }),
   );
@@ -1960,7 +1990,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
     consumesServices: false,
     description:
       "Create or update a library clause. Omit clause_id to create (title and " +
-      "body required); include it to update. body contains ordered paragraphs. " +
+      "body required); include it and expected_updated_at to update. body contains ordered paragraphs. " +
       "Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) " +
       "in the template body. Clear category_id, language, description, usage_notes " +
       "or metadata with null. Set snapshot_version true to append a body version " +

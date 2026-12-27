@@ -1,4 +1,4 @@
-import { Result, UnhandledException } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
@@ -54,6 +54,7 @@ afterAll(async () => await releaseRlsFixture());
 
 const fixture = async () => {
   const templateId = createSafeId<"template">();
+  const updatedAt = new Date("2026-01-02T09:00:00Z");
   const s3Key = buildTemplateS3Key(ids.orgA, templateId);
   const initial = await docxWithMarkers(["initial"]);
   const manifest = await deriveManifestFromDocx(testDocxFile(initial));
@@ -64,6 +65,7 @@ const fixture = async () => {
     id: templateId,
     organizationId: ids.orgA,
     name: "Writer test",
+    updatedAt,
     fileName: "template.docx",
     s3Key,
     sizeBytes: 1,
@@ -157,11 +159,25 @@ const fixture = async () => {
       .from(auditLogs)
       .where(eq(auditLogs.resourceId, templateId)),
   });
-  return { options, prepare, writeObject, objects, state, s3Key };
+  return {
+    options,
+    prepare,
+    writeObject,
+    objects,
+    state,
+    s3Key,
+    expectedUpdatedAt: updatedAt.toISOString(),
+  };
 };
 
 const WRITE_MODES = ["new-version", "current-version"] as const;
-const modeFor = (type: (typeof WRITE_MODES)[number]) => ({ type });
+const modeFor = (
+  type: (typeof WRITE_MODES)[number],
+  expectedUpdatedAt: string,
+) =>
+  type === "new-version"
+    ? ({ type, expectedUpdatedAt } as const)
+    : ({ type } as const);
 
 test.each(
   WRITE_MODES.flatMap((first) =>
@@ -175,7 +191,7 @@ test.each(
     const result = await Result.gen(() =>
       writeStoredTemplate({
         ...f.options,
-        mode: modeFor(first),
+        mode: modeFor(first, f.expectedUpdatedAt),
         prepare: f.prepare,
         async writeObject(object, ownership) {
           await f.writeObject(object, ownership);
@@ -184,7 +200,7 @@ test.each(
             const winner = await Result.gen(() =>
               writeStoredTemplate({
                 ...f.options,
-                mode: modeFor(second),
+                mode: modeFor(second, f.expectedUpdatedAt),
                 prepare: f.prepare,
                 writeObject: f.writeObject,
               }),
@@ -195,18 +211,23 @@ test.each(
         },
       }),
     );
-    expect(Result.isOk(result)).toBe(true);
+    const replayable = first === "current-version";
+    expect(Result.isOk(result)).toBe(replayable);
+    if (!replayable) {
+      expect(result).toMatchObject({
+        error: { status: 409, code: "version_conflict" },
+      });
+    }
     const state = await f.state();
-    const expectedVersion =
-      1 + Number(first === "new-version") + Number(second === "new-version");
+    const expectedVersion = 1 + Number(second === "new-version");
     expect(state.current?.currentVersion).toBe(expectedVersion);
     // The writer stores the scanned file it was handed, and says so.
     expect(state.current?.scanState).toBe("scanned");
-    expect(state.current?.manifest?.fields).toHaveLength(3);
+    expect(state.current?.manifest?.fields).toHaveLength(replayable ? 3 : 2);
     expect(state.versions.map(({ version }) => version)).toEqual(
       Array.from({ length: expectedVersion }, (_, index) => index + 1),
     );
-    expect(state.audits).toHaveLength(2);
+    expect(state.audits).toHaveLength(replayable ? 2 : 1);
     expect(state.intents).toHaveLength(1);
     expect(state.intents.at(0)?.status).toBe("orphaned");
     for (const version of state.versions) {
@@ -259,7 +280,7 @@ test("a lost commit acknowledgement cannot reclaim the committed object's bytes"
     writeStoredTemplate({
       ...f.options,
       safeDb: uncertainDb,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt: f.expectedUpdatedAt },
       prepare: f.prepare,
       writeObject: f.writeObject,
     }),
@@ -306,7 +327,7 @@ test("failed audit rolls back publication and retains recovery ownership", async
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt: f.expectedUpdatedAt },
       prepare: f.prepare,
       writeObject: f.writeObject,
       async recordAuditEvent(tx, event) {
@@ -367,7 +388,7 @@ test("storage and preparation never run inside a database transaction", async ()
     writeStoredTemplate({
       ...f.options,
       safeDb: observedDb,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt: f.expectedUpdatedAt },
       async prepare(snapshot) {
         expect(active).toBe(0);
         return await f.prepare(snapshot);
@@ -491,10 +512,13 @@ test("the version limit is enforced at publication and leaves the candidate reco
     .update(templates)
     .set({ currentVersion: LIMITS.templateVersionsPerTemplate })
     .where(eq(templates.id, f.options.templateId));
+  const expectedUpdatedAt =
+    (await f.state()).current?.updatedAt.toISOString() ??
+    panic("Template missing");
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt },
       prepare: f.prepare,
       writeObject: f.writeObject,
     }),
@@ -517,7 +541,7 @@ test("repeated competing writes exhaust a bounded retry budget without publishin
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version" },
+      mode: { type: "current-version" },
       prepare: f.prepare,
       async writeObject(object, ownership) {
         await f.writeObject(object, ownership);

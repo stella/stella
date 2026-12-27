@@ -1008,6 +1008,24 @@ describe("presigned upload finalize lifecycle", () => {
     expect(pages.map((page) => page.text.trim())).toEqual([text]);
   });
 
+  test("a later finalize cannot replace a version saved during the upload", async () => {
+    const earlier = await stageDocxVersion("earlier.docx");
+    const newer = await stageDocxVersion("newer.docx");
+    expect(await finalizeAsOwner(newer.uploadId)).toHaveProperty(
+      "finalizedResult.type",
+      "entity_version",
+    );
+    const acceptedCount = await versionCount(ids.entityA1);
+    for (const uploadId of [earlier.uploadId, earlier.uploadId]) {
+      expect(await finalizeAsOwner(uploadId)).toMatchObject({
+        code: 409,
+        response: { code: "version_conflict" },
+      });
+    }
+    expect(await versionCount(ids.entityA1)).toBe(acceptedCount);
+    expect(await uploadStatus(earlier.uploadId)).toBe("rejected");
+  });
+
   test("replays a finalized upload's result without creating another version", async () => {
     const { uploadId } = await stageDocxVersion("replayed.docx");
     const first = await finalizeAsOwner(uploadId);

@@ -1256,6 +1256,7 @@ if (!databaseUrl || !enabled) {
               purposeData: {
                 type: "entity_version",
                 entityId: fixture.entityId,
+                expectedCurrentVersionId: fixture.versionId,
               },
               scanned: testScannedFile({ bytes, mimeType: "text/plain" }),
               scanWarnings: undefined,

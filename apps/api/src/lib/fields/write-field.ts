@@ -26,6 +26,7 @@ import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditAction, AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCellLock } from "@/api/lib/cell-lock";
 import { displayNameSchema, userIdSchema } from "@/api/lib/custom-schema";
@@ -394,7 +395,8 @@ export type WriteFieldValueProps = {
    * row by the time it is locked, someone wrote it meanwhile, and the write is
    * refused rather than replacing what the caller never saw.
    */
-  expectedFieldId?: SafeId<"field"> | undefined;
+  // A replaced field no longer exists. This is a comparison token, never a lookup.
+  expectedFieldId?: string | undefined;
   flushSearchRepairs?: boolean;
 };
 
@@ -411,6 +413,47 @@ const scheduleEntitySearchRepairFlush = (entityId: SafeId<"entity">): void => {
       "write-field.flush-entity-search-repairs",
     );
   });
+};
+
+/** The caller already holds both the entity row and the cell lock. */
+const storeLockedValue = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    propertyId,
+    entityVersionId,
+    storedContent,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    propertyId: SafeId<"property">;
+    entityVersionId: SafeId<"entityVersion">;
+    storedContent: FieldWriteContent | null;
+  },
+) => {
+  // audit: skip - writeFieldValue records both old and new content in this transaction.
+  await tx
+    .delete(fields)
+    .where(
+      and(
+        eq(fields.propertyId, propertyId),
+        eq(fields.entityVersionId, entityVersionId),
+      ),
+    );
+
+  let fieldId: SafeId<"field"> | null = null;
+  if (storedContent !== null) {
+    fieldId = createSafeId<"field">();
+    // audit: skip - writeFieldValue records both old and new content in this transaction.
+    await tx.insert(fields).values({
+      id: fieldId,
+      workspaceId,
+      propertyId,
+      entityVersionId,
+      content: storedContent,
+    });
+  }
+
+  return fieldId;
 };
 
 /**
@@ -510,7 +553,7 @@ export const writeFieldValue = async function* ({
       });
       if (
         expectedFieldId !== undefined &&
-        existingField?.id !== expectedFieldId
+        (existingField?.id ?? "empty") !== expectedFieldId
       ) {
         return { status: "cell-changed" as const };
       }
@@ -527,24 +570,12 @@ export const writeFieldValue = async function* ({
         replaced: existingField,
       });
 
-      await tx
-        .delete(fields)
-        .where(
-          and(
-            eq(fields.propertyId, property.id),
-            eq(fields.entityVersionId, entityVersionId),
-          ),
-        );
-
-      if (storedContent !== null) {
-        await tx.insert(fields).values({
-          workspaceId,
-          propertyId: property.id,
-          entityVersionId,
-          content: storedContent,
-        });
-      }
-
+      const fieldId = await storeLockedValue(tx, {
+        workspaceId,
+        propertyId: property.id,
+        entityVersionId,
+        storedContent,
+      });
       await tx
         .update(entities)
         .set({ updatedAt: new Date() })
@@ -585,7 +616,7 @@ export const writeFieldValue = async function* ({
 
       await enqueueEntitySearchRepairs(tx, [entityId]);
 
-      return { status: "ok" as const };
+      return { status: "ok" as const, fieldId };
     }),
   );
 
@@ -644,5 +675,11 @@ export const writeFieldValue = async function* ({
   if (flushSearchRepairs) {
     scheduleEntitySearchRepairFlush(entityId);
   }
-  return Result.ok({});
+  // Deltas compose against the locked set. Replacements return the exact
+  // revision the next edit in a local queue may build on.
+  return Result.ok({
+    ...(content?.type !== "multi-select-change" && {
+      fieldId: writeResult.fieldId,
+    }),
+  });
 };

@@ -46,7 +46,10 @@ const denyListChangeSchema = v.strictObject({
 });
 let denyList: v.InferOutput<typeof denyListChangeSchema>["add"] = [];
 let denyListReply: "sent" | "lost" = "sent";
-const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
+const reorderSchema = v.object({
+  expectedOrder: v.string(),
+  orderedIds: v.array(v.string()),
+});
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   id: `type-${label}`,
   key: label.toLowerCase(),
@@ -547,6 +550,14 @@ test("a second move made while the first is saving starts from the first", async
     expect(client.isMutating()).toBe(0);
     expect(client.isFetching()).toBe(0);
   });
+  expect(
+    writes.map(
+      (body) => v.parse(reorderSchema, JSON.parse(body)).expectedOrder,
+    ),
+  ).toEqual([
+    "type-Lease,type-Pleading,type-Will",
+    "type-Pleading,type-Lease,type-Will",
+  ]);
   expect(shown()).toEqual(["Pleading", "Will", "Lease"]);
   expect(documentTypes.map(({ label }) => label)).toEqual([
     "Pleading",

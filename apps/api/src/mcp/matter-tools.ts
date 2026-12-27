@@ -127,6 +127,7 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { occurredOnSchema } from "@/api/lib/lists/fact-details";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   brandPersistedContactId,
@@ -1656,6 +1657,8 @@ const readTaskDetail = async ({
       where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
       columns: {
         id: true,
+        updatedAt: true,
+        createdAt: true,
         name: true,
         status: true,
         priority: true,
@@ -1898,6 +1901,7 @@ const readFullTask = async ({
     ok: true,
     value: {
       taskId: taskRow.id,
+      updatedAt: (taskRow.updatedAt ?? taskRow.createdAt).toISOString(),
       name: taskRow.name,
       status: taskRow.status,
       priority: taskRow.priority,
@@ -1919,6 +1923,14 @@ const readFullTask = async ({
 const saveTaskArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
+      expected_updated_at: v.optional(
+        v.pipe(
+          expectedUpdatedAtSchema,
+          v.description(
+            "When changing task fields copy detail.updatedAt from a full list_tasks read.",
+          ),
+        ),
+      ),
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
@@ -2451,6 +2463,11 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
+  if (hasTaskUpdate && input.expected_updated_at === undefined) {
+    return errorResult(
+      "Read the task with list_tasks first and pass detail.updatedAt as expected_updated_at.",
+    );
+  }
   const saveTaskAndAssignee = async function* (safeDb: SafeDb) {
     if (hasTaskUpdate) {
       const updated = yield* updateTaskHandler({
@@ -2460,6 +2477,9 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         recordAuditEvent,
         body: {
           taskId,
+          ...(input.expected_updated_at === undefined
+            ? {}
+            : { expectedUpdatedAt: input.expected_updated_at }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),

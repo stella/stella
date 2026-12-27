@@ -33,7 +33,7 @@ import { normalizeOptionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { appToday } from "@/lib/local-iso-date";
@@ -171,6 +171,7 @@ export const useCalendarCreateTask = ({
         {
           workspaceId,
           propertyId: datePropertyId,
+          expectedFieldId: "empty",
           entityId,
           content: {
             type: "date",
@@ -505,6 +506,11 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
     if (!isEditable) {
       return;
     }
+    const opened = calendarTasks.find((item) => item.taskId === entityId);
+    if (!opened) {
+      notifyUserProblem("expected", t("errors.actionFailed"));
+      return;
+    }
     if (datePropertyId === CALENDAR_TASK_DATE.DUE && kind === "task") {
       detached(
         (async () => {
@@ -514,6 +520,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
                 .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
                 .patch({
                   taskId: toSafeId<"entity">(entityId),
+                  expectedUpdatedAt: opened.updatedAt ?? opened.createdAt,
                   dueDate: date,
                 }),
             ),
@@ -544,6 +551,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
                 .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
                 .patch({
                   taskId: toSafeId<"entity">(entityId),
+                  expectedUpdatedAt: opened.updatedAt ?? opened.createdAt,
                   allDay: true,
                   startAt: toDayStartDateTime(date),
                 }),
@@ -584,6 +592,9 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
         {
           workspaceId,
           propertyId: datePropertyId,
+          expectedFieldId:
+            opened.fields.find((field) => field.propertyId === datePropertyId)
+              ?.id ?? "empty",
           entityId,
           content: {
             type: "date",

@@ -179,6 +179,11 @@ const TaskDetailPanelContent = ({
         .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
           ...taskUpdateBody(update),
+          expectedUpdatedAt:
+            update.expectedUpdatedAt ??
+            task?.updatedAt ??
+            task?.createdAt ??
+            panic("Task must be open before editing"),
           taskId: toSafeId<"entity">(update.taskId),
         });
       return unwrapApiResponse(response);
@@ -418,13 +423,19 @@ const TaskDetailPanelContent = ({
   const handleRename = (
     value: string,
     showError: (message: string) => boolean,
+    expectedUpdatedAt: string,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
     const saveName = async () => {
       const saved = await Result.tryPromise(
         async () =>
-          await updateMutation.mutateAsync({ taskId, type: "name", value }),
+          await updateMutation.mutateAsync({
+            taskId,
+            type: "name",
+            value,
+            expectedUpdatedAt,
+          }),
       );
       if (Result.isError(saved)) {
         showError(
@@ -686,6 +697,7 @@ const TaskDetailPanelContent = ({
           <TaskNameField
             autoEdit={isNewTask}
             name={task.name}
+            updatedAt={task.updatedAt ?? task.createdAt}
             onRename={handleRename}
           />
         </div>

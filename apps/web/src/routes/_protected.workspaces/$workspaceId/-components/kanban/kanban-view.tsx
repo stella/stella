@@ -419,11 +419,22 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     },
   };
 
-  const patchTaskStatus = async (taskId: string, status: string) => {
+  const patchTaskStatus = async (
+    taskId: string,
+    status: string,
+    expectedUpdatedAt: string | undefined,
+  ) => {
+    if (!expectedUpdatedAt) {
+      throw new ClientOperationError({
+        action: "move-kanban-card",
+        message: "Reopen the card before moving it.",
+      });
+    }
     const response = await api
       .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
       .patch({
         taskId: toSafeId<"entity">(taskId),
+        expectedUpdatedAt,
         status,
       });
     unwrapApiResponse(response);
@@ -498,8 +509,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       const status = targetValue;
       await settleCardMoves({
         cards,
-        moveCard: async ({ entityId }) => {
-          await patchTaskStatus(entityId, status);
+        moveCard: async ({ entityId, openedAt }) => {
+          await patchTaskStatus(entityId, status, openedAt);
           return Result.ok(undefined);
         },
         touchesTasks: true,
@@ -515,9 +526,10 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     }
     await settleCardMoves({
       cards,
-      moveCard: async ({ entityId }) =>
+      moveCard: async ({ entityId, fieldIds: openedFields }) =>
         Result.ok(
           await upsertFieldRequest({
+            expectedFieldId: openedFields?.[groupByPropertyId] ?? "empty",
             workspaceId,
             propertyId: groupByPropertyId,
             entityId,
@@ -626,6 +638,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       };
 
       upsertField.mutate({
+        expectedFieldId: "empty",
         workspaceId,
         propertyId: groupByPropertyId,
         entityId,
@@ -659,6 +672,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
           workspaceId,
           propertyId: groupByPropertyId,
           name: groupByProperty.name,
+          expectedUpdatedAt:
+            groupByProperty.updatedAt ?? groupByProperty.createdAt,
           content: {
             ...groupByProperty.content,
             options: updatedOptions,
@@ -695,6 +710,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
           workspaceId,
           propertyId: groupByPropertyId,
           name: groupByProperty.name,
+          expectedUpdatedAt:
+            groupByProperty.updatedAt ?? groupByProperty.createdAt,
           content: {
             ...groupByProperty.content,
             options: updatedOptions,
@@ -786,6 +803,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     }
 
     await upsertField.mutateAsync({
+      expectedFieldId: "empty",
       workspaceId,
       propertyId: subgroup.property.id,
       entityId,
@@ -834,7 +852,12 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
   // One card into one subgroup cell. A rejection marks that card as failed;
   // `settleCardMoves` refreshes and reports the whole drop.
   const moveCardToCell = async (
-    { entityId, subgroupValue: sourceSubgroupValue }: KanbanDraggedCard,
+    {
+      entityId,
+      subgroupValue: sourceSubgroupValue,
+      openedAt,
+      fieldIds: openedFields,
+    }: KanbanDraggedCard,
     columnValue: string,
     laneValue: string | null,
   ) => {
@@ -860,13 +883,14 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
         );
       }
       if (isStatusGrouping) {
-        await patchTaskStatus(entityId, columnValue);
+        await patchTaskStatus(entityId, columnValue, openedAt);
         return Result.ok(undefined);
       }
       if (isBuiltInGrouping || isReadOnlyVerdictGrouping) {
         panic("Read-only Kanban primary grouping accepted a drag");
       }
       await upsertFieldRequest({
+        expectedFieldId: openedFields?.[groupByPropertyId] ?? "empty",
         workspaceId,
         propertyId: groupByPropertyId,
         entityId,
@@ -883,7 +907,16 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     if (subgroupContent === null) {
       panic("Writable Kanban subgroup has no field content");
     }
+    if (!openedAt) {
+      return Result.err(
+        new ClientOperationError({
+          action: "move-kanban-card",
+          message: "Reopen the card before moving it.",
+        }),
+      );
+    }
     await updateKanbanPlacementRequest({
+      expectedUpdatedAt: openedAt,
       workspaceId,
       entityId,
       ...(isStatusGrouping && { status: columnValue }),
@@ -892,6 +925,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
           ? [
               {
                 propertyId: groupByPropertyId,
+                expectedFieldId: openedFields?.[groupByPropertyId] ?? "empty",
                 content: {
                   version: 1 as const,
                   type: "single-select" as const,
@@ -902,6 +936,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
           : []),
         {
           propertyId: subgroup.property.id,
+          expectedFieldId: openedFields?.[subgroup.property.id] ?? "empty",
           content: subgroupContent,
         },
       ],
@@ -984,6 +1019,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
         workspaceId,
         propertyId: groupByPropertyId,
         name: groupByProperty.name,
+        expectedUpdatedAt:
+          groupByProperty.updatedAt ?? groupByProperty.createdAt,
         content: { ...groupByProperty.content, options: opts },
         tool: groupByProperty.tool,
       });

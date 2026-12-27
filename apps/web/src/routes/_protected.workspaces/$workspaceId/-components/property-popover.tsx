@@ -298,6 +298,7 @@ export const PropertyPopover = ({
           await updateProperty.mutateAsync({
             workspaceId,
             propertyId: id,
+            expectedUpdatedAt: property.updatedAt ?? property.createdAt,
             name,
             content,
             tool: { ...tool, dependencies: nextDependencies },

@@ -44,6 +44,7 @@ import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
 
 type AgendaTask = {
+  updatedAt: string;
   assignedTo: string | null;
   assignedToDeletedAt: string | null;
   assignedToImage: string | null;
@@ -196,12 +197,17 @@ const AgendaRow = ({
     detached(
       completing.run(
         async () =>
-          await changeStatus(task.entityId, TASK_STATUS.DONE, shownStatus),
+          await changeStatus(
+            task.entityId,
+            TASK_STATUS.DONE,
+            shownStatus,
+            task.updatedAt,
+          ),
       ),
       "overview-agenda.complete-task",
     );
   const isOverdue = task.dueDate !== null && isPast(task.dueDate);
-  const status = statusAction(task.entityId, shownStatus);
+  const status = statusAction(task.entityId, shownStatus, task.updatedAt);
   const due = task.dueDate !== null && (
     <span
       className={cn(
