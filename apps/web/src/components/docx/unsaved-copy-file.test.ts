@@ -93,7 +93,7 @@ describe("the copies of a document that cannot be written", () => {
     expect(file?.format).toBe("docx");
     expect(await textOf(file?.file ?? panic("No file"))).toContain("Kept text");
     expect(state?.format).toBe("editor-state");
-    expect(await state?.download.text()).toBe("Kept text");
+    expect(await state?.download?.text()).toBe("Kept text");
   });
 
   test("a real document is built anew with its own text", async () => {
@@ -129,7 +129,7 @@ describe("the copies of a document that cannot be written", () => {
     const download = state?.download ?? panic("No download");
     expect(download.size).toBeGreaterThan(0);
     expect(await download.text()).toContain("Kept text");
-    expect(download.name).toBe("Lease.docx.json");
+    expect(download.name).toBe("Lease.docx.txt");
   });
 
   test("paragraph breaks alone never stand in for the stored text", async () => {
@@ -141,12 +141,14 @@ describe("the copies of a document that cannot be written", () => {
     );
     const download = state?.download ?? panic("No download");
     expect(await download.text()).toContain("Stored text");
-    expect(download.name).toBe("Lease.docx.json");
+    expect(download.name).toBe("Lease.docx.txt");
     const restored = await docxFromEditorState(
-      await download.text(),
+      await (state ?? panic("Missing state")).file.text(),
       "Lease.docx",
     );
-    expect(Result.isError(restored)).toBe(true);
+    const copy = restored.unwrap();
+    expect(copy.holds).toBe("text");
+    expect(await copy.file.text()).toBe("Stored text");
   });
 
   test("when no file can be built, the state still restores the document", async () => {
@@ -198,6 +200,25 @@ describe("the copies of a document that cannot be written", () => {
       lines: ["Kept text"],
       document: null,
     });
+  });
+
+  test("text from the document survives unreadable live text and a cyclic state", async () => {
+    refuseEveryBuild();
+    const document = createEmptyDocument({
+      initialText: "Recovered paragraph",
+    });
+    Reflect.set(document.package, "self", document);
+    const [state] = await copiesOf({
+      getDocument: () => document,
+      getEditorRef: () => {
+        throw new Error("Editor unavailable");
+      },
+    });
+    const copy = state ?? panic("No copy");
+    expect(await copy.download?.text()).toBe("Recovered paragraph");
+    expect(JSON.parse(await copy.file.text()).lines).toEqual([
+      "Recovered paragraph",
+    ]);
   });
 
   test("words that cannot be read are never called kept", async () => {

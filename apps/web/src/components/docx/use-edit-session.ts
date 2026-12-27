@@ -23,6 +23,7 @@ import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-sug
 import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -408,6 +409,17 @@ export const useEditSession = ({
         };
       case "refused": {
         const { download } = kept.copy;
+        if (kept.copy.format === "editor-state") {
+          reportActionFailure("docx-editor");
+        }
+        if (!download) {
+          return {
+            type: "onScreen",
+            error: new UnkeptTextError({
+              message: "No text could be downloaded",
+            }),
+          };
+        }
         const stillOpen = () =>
           isMounted() && sessionRef.current?.draft === session.draft;
         return {

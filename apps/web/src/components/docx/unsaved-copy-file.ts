@@ -4,6 +4,7 @@ import {
   DOCX_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
+import { getDocumentText } from "@stll/folio-core/docx/storyPlainText";
 import { createDocx, createEmptyDocument } from "@stll/folio-react";
 import type { Document, DocxEditorRef } from "@stll/folio-react";
 
@@ -30,7 +31,7 @@ export type UnsavedCopyFile = {
   format: UnsavedCopyFormat;
   file: File;
   /** What the person can keep themselves when no server takes the copy. */
-  download: File;
+  download: File | null;
 };
 
 class UnsavedCopyError extends TaggedError("UnsavedCopyError")<{
@@ -171,57 +172,48 @@ const buildDocx = async (document: Document, fileName: string) =>
       new UnsavedCopyError({ message: "No file could be built", cause }),
   });
 
+/** The live text may be unavailable even while the document holds paragraphs. */
+const readableWords = (lines: string[], document: Document | null) => {
+  const words = lines.join("\n");
+  if (words.trim() || !document) {
+    return words;
+  }
+  return Result.try(() => getDocumentText(document.package.document)).unwrapOr(
+    "",
+  );
+};
+
+const textDownload = (words: string, fileName: string) =>
+  words.trim()
+    ? new File([words], `${fileName}.txt`, { type: PLAIN_TEXT_MIME_TYPE })
+    : null;
+
 const buildStateCopy = (
   editor: CopiedEditor,
   document: Document | null,
   fileName: string,
-): Result<UnsavedCopyFile, UnsavedCopyError> =>
-  Result.try({
-    try: () => plainLines(editor),
-    catch: (cause) =>
-      new UnsavedCopyError({ message: "The text was not read", cause }),
-  }).andThen((read) => {
-    if (read === null && document === null) {
-      return Result.err(
-        new UnsavedCopyError({ message: "The editor shows no document" }),
-      );
-    }
-    const lines = Array.isArray(read) ? read : [];
-    const state = { version: STATE_VERSION, lines };
-    const whole = Result.try(() =>
-      JSON.stringify({ ...state, document: encodeState(document) }),
+): Result<UnsavedCopyFile, UnsavedCopyError> => {
+  const read = Result.try(() => plainLines(editor)).unwrapOr(null);
+  const words = readableWords(read ?? [], document);
+  const state = { version: STATE_VERSION, lines: words.split("\n") };
+  const whole = Result.try(() =>
+    JSON.stringify({ ...state, document: encodeState(document) }),
+  );
+  const encoded = whole.unwrapOr(JSON.stringify({ ...state, document: null }));
+  if (
+    words.trim().length === 0 &&
+    (document === null || Result.isError(whole))
+  ) {
+    return Result.err(
+      new UnsavedCopyError({ message: "No document or words to download" }),
     );
-    if (Result.isError(whole) && read === null) {
-      return Result.err(
-        new UnsavedCopyError({
-          message: "The document was not read",
-          cause: whole.error,
-        }),
-      );
-    }
-    const encoded = whole.unwrapOr(
-      JSON.stringify({ ...state, document: null }),
-    );
-    const words = lines.join("\n");
-    if (
-      words.trim().length === 0 &&
-      (document === null || Result.isError(whole))
-    ) {
-      return Result.err(
-        new UnsavedCopyError({ message: "No document or words to download" }),
-      );
-    }
-    return Result.ok({
-      format: "editor-state",
-      file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
-      download:
-        words.trim().length === 0
-          ? new File([encoded], `${fileName}.json`, { type: STATE_MIME_TYPE })
-          : new File([words], `${fileName}.txt`, {
-              type: PLAIN_TEXT_MIME_TYPE,
-            }),
-    } as const);
-  });
+  }
+  return Result.ok({
+    format: "editor-state",
+    file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
+    download: textDownload(words, fileName),
+  } as const);
+};
 
 /**
  * The copies of an editor that could not write its document, best first: a
@@ -264,7 +256,9 @@ export type RestoredCopy = {
 export const docxFromEditorState = async (
   json: string,
   fileName: string,
-): Promise<Result<RestoredCopy, UnsavedCopyError>> => {
+): Promise<
+  Result<RestoredCopy | { holds: "text"; file: File }, UnsavedCopyError>
+> => {
   const parsed = Result.try({
     try: (): unknown => JSON.parse(json),
     catch: (cause) =>
@@ -286,16 +280,21 @@ export const docxFromEditorState = async (
       return Result.ok({ file: built.value, holds: "document" });
     }
   }
-  const { lines } = state;
-  if (
-    !Array.isArray(lines) ||
-    !lines.every((line) => typeof line === "string") ||
-    !lines.join("").trim()
-  ) {
+  const lines =
+    Array.isArray(state["lines"]) &&
+    state["lines"].every((line) => typeof line === "string")
+      ? state["lines"].map(String)
+      : [];
+  const text = readableWords(lines, isDocument(document) ? document : null);
+  const download = textDownload(text, fileName);
+  if (!download) {
     return Result.err(
       new UnsavedCopyError({ message: "The copy holds no text" }),
     );
   }
-  const words = await buildDocx(documentOfLines(lines.map(String)), fileName);
-  return words.map((file) => ({ file, holds: "words" }) as const);
+  const words = await buildDocx(documentOfLines(text.split("\n")), fileName);
+  if (Result.isOk(words) && words.value.size > 0) {
+    return Result.ok({ file: words.value, holds: "words" });
+  }
+  return Result.ok({ file: download, holds: "text" });
 };
