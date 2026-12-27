@@ -1,7 +1,6 @@
-import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { caseLawDecisionJudges, caseLawDecisions } from "@/api/db/schema";
+import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { removalFingerprint } from "@/api/lib/case-law/fallback-decision-identity";
@@ -15,23 +14,14 @@ export const preserveRemovalFingerprintTx = async (
   if (row.sourceDocumentId !== null || row.redactedAt !== null) {
     return 0;
   }
-  const judges = caseLawDecisionJudges;
-  const [roster] = await tx
-    .select({
-      entries: sql<unknown[]>`coalesce(jsonb_agg(jsonb_build_object(
-      'role', ${judges.role}, 'nameAsPrinted', ${judges.nameAsPrinted}
-    ) ORDER BY ${judges.position}, ${judges.role}, ${judges.nameKey}), '[]'::jsonb)`,
-    })
-    .from(judges)
-    .where(eq(judges.decisionId, row.id))
-    .limit(1);
-  const entries = roster?.entries ?? panic("Missing judge aggregate");
-  const proof = removalFingerprint({ ...row, judges: entries });
+  const proof = removalFingerprint(row);
   // The graph gate excludes competing claims even before the unique index
   // is built. A duplicate keeps its document proof behind the existing owner.
   const claim = proof.fallbackContentHash;
   const fallbackContentHash =
-    claim === null || row.fallbackContentHash !== null
+    proof.type === "uncertain" ||
+    claim === null ||
+    row.fallbackContentHash !== null
       ? claim
       : sql`CASE WHEN NOT EXISTS (
           SELECT FROM ${caseLawDecisions}

@@ -1,12 +1,3 @@
-/**
- * Erasing a decision's raw objects: everything it owns goes, nothing another
- * decision names goes with it, and no write, retry or leftover of the older
- * source-wide layout brings any of it back.
- *
- * The store is a fake S3 speaking the wire protocol, and every assertion is
- * about the keys it holds, so a key format drifting between writer and
- * eraser is what these tests catch rather than what they assume away.
- */
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -21,6 +12,16 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
+/**
+ * Erasing a decision's raw objects: everything it owns goes, nothing another
+ * decision names goes with it, and no write, retry or leftover of the older
+ * source-wide layout brings any of it back.
+ *
+ * The store is a fake S3 speaking the wire protocol, and every assertion is
+ * about the keys it holds, so a key format drifting between writer and
+ * eraser is what these tests catch rather than what they assume away.
+ */
+import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -65,6 +66,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { reconcilePublisherRemovals } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
+import {
+  countReplayability,
+  replayCaseLawSource,
+  replayReadmissionInputPredicate,
+} from "@/api/handlers/case-law/ingestion/replay";
 import { REMOVAL_RECONCILIATION_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/source-controls";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -89,6 +95,7 @@ import {
   enqueueCaseLawRawSweepTx,
   reconcileCaseLawRawSweeps,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   type CollectionDocumentPart,
   collectionDocumentPartSchema,
@@ -637,6 +644,69 @@ test("withdrawal retries when a retired address moves after the mark", async () 
       .from(corpusAddressHolds)
       .where(eq(corpusAddressHolds.address, textKey)),
   ).toHaveLength(1);
+});
+
+test("withdrawn retired members stay outside replay and readmission with retained raw", async () => {
+  const { canonicalId, retiredId, republisherSource } = await seedLinkedPair();
+  const sourceRawS3Key = `${prefixOf(republisherSource, retiredId)}payloads/retired`;
+  await db
+    .update(caseLawDecisions)
+    .set({ sourceRawS3Key })
+    .where(eq(caseLawDecisions.id, retiredId));
+  expect((await withdrawGroup(canonicalId)).type).toBe("withdrawn");
+  const read = async () =>
+    await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, retiredId));
+  const before = await read();
+  expect(before.at(0)).toMatchObject({
+    sourceRawS3Key,
+    fulltext: null,
+    textWithdrawnAt: null,
+  });
+  const scope = { type: "decision", decisionId: retiredId } as const;
+  const options = {
+    scopedDb,
+    sourceId: republisherSource,
+    scope,
+    bound: { type: "all" },
+  } as const;
+  const sourceLease =
+    (await acquireCaseLawSourceIngestionLease({
+      scopedDb,
+      sourceId: republisherSource,
+    })) ?? panic("Expected a free replay source");
+  try {
+    expect(
+      await replayCaseLawSource({
+        ...options,
+        adapter: plCourtsAdapter,
+        sourceLease,
+        fieldPreview: false,
+        pageSize: 1,
+        readStoredRaw: () => panic("A retired member has no replay input"),
+      }),
+    ).toMatchObject({ type: "ran", report: { visited: 0 } });
+  } finally {
+    await sourceLease.release();
+  }
+  expect(await countReplayability({ ...options, after: null })).toMatchObject({
+    type: "split",
+    storedLocally: 0,
+    needsRefetch: 0,
+  });
+  const readmitted = await db
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.id, retiredId),
+        replayReadmissionInputPredicate(2),
+      ),
+    );
+  expect(readmitted).toHaveLength(0);
+  expect(await read()).toEqual(before);
 });
 
 test("withdrawal empties retired payloads and fences their objects", async () => {

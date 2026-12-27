@@ -367,7 +367,7 @@ const rowExists = async (id: typeof DECISION_ID) =>
       .where(eq(caseLawDecisions.id, id))
   ).length === 1;
 
-test("legacy metadata fingerprints include the last judge and converge", async () => {
+test("legacy printed rosters retain the publication scope without inventing a crawl claim", async () => {
   await client.exec(`
     UPDATE case_law_decisions SET source_document_id = NULL, content_hash = NULL,
       fulltext = NULL, case_number = '4 As 3/2008';
@@ -387,9 +387,10 @@ test("legacy metadata fingerprints include the last judge and converge", async (
     });
   }
   const rows = await db.select().from(caseLawDecisions);
-  expect(new Set(rows.map((row) => row.fallbackContentHash)).size).toBe(2);
+  expect(new Set(rows.map((row) => row.fallbackPublicationHash)).size).toBe(1);
   for (const row of rows) {
-    expect(row.fallbackContentHash).toHaveLength(64);
+    expect(row.fallbackPublicationHash).toHaveLength(64);
+    expect(row.fallbackContentHash).toBeNull();
     expect(row.fallbackDocumentHash).toBeNull();
   }
 });
@@ -1888,8 +1889,8 @@ const retainedColumns: Record<string, readonly [string, string]> = {
     "Terminal receipt only applies to that raw generation.",
   ],
   case_law_reread_items: [
-    "state refusal_reason prior_clear_reason",
-    "Sealed run accounting after the snapshot is gone.",
+    "state refusal_reason prior_clear_reason input_digest output_digest",
+    "Sealed run accounting and immutable input and output proofs survive snapshot removal.",
   ],
   case_law_research_answers: [
     "organization_id state answer run failure_reason",
@@ -2114,6 +2115,8 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     reason: sql`'missing-payload'`,
   },
   case_law_reread_items: {
+    input_digest: sql`${DIGEST}`,
+    output_digest: sql`${DIGEST}`,
     run_id: sql`${GENERATION}`,
     seq: sql`1`,
     state: sql`'done'`,
@@ -2224,8 +2227,8 @@ const plantDependencies = async (tx: Transaction) => {
     VALUES ('CZE','cs','active',1) ON CONFLICT DO NOTHING`);
   await tx.execute(sql`INSERT INTO case_law_provision_extraction_revisions_registry
     (revision,jurisdiction,engine_input_digest,profile_digest,projection_revision) VALUES (91,'CZE',${DIGEST},${DIGEST},1)`);
-  await tx.execute(sql`INSERT INTO case_law_reread_runs(id,source_id,listed_count)
-    VALUES (${GENERATION},${SOURCE_ID},1),(${OTHER_DECISION_ID},${SOURCE_ID},1),(${DECISION_ID},${SOURCE_ID},1)`);
+  await tx.execute(sql`INSERT INTO case_law_reread_runs(id,source_id,listed_count,parser_version)
+    VALUES (${GENERATION},${SOURCE_ID},1,1),(${OTHER_DECISION_ID},${SOURCE_ID},1,1),(${DECISION_ID},${SOURCE_ID},1,1)`);
   await tx.execute(sql`INSERT INTO case_law_research_columns(id,organization_id,position,question,content,tool)
     VALUES (${GENERATION},${ORGANIZATION_ID},1,'Lhůta','{"version":1,"type":"text"}','{}')`);
   await tx.execute(
@@ -2247,8 +2250,9 @@ const plantDependencies = async (tx: Transaction) => {
     sql`UPDATE case_law_statute_citation_count_state SET cursor_decision_id = ${DECISION_ID} WHERE key = 'global'`,
   );
   // The CHECKs deliberately make these shapes mutually exclusive.
-  await tx.execute(sql`INSERT INTO case_law_reread_items (run_id,seq,decision_id)
-    VALUES (${OTHER_DECISION_ID},1,${DECISION_ID}),(${DECISION_ID},1,${DECISION_ID}),(${GENERATION},1,${DECISION_ID})`);
+  await tx.execute(sql`INSERT INTO case_law_reread_items (run_id,seq,decision_id,input_digest,output_digest)
+    SELECT id,1,${DECISION_ID},${DIGEST},${DIGEST} FROM case_law_reread_runs
+    WHERE id IN (${OTHER_DECISION_ID},${DECISION_ID},${GENERATION})`);
   await tx.execute(sql`UPDATE case_law_reread_items SET state='refused', completed_at=now(),refusal_reason='missing'
     WHERE run_id=${OTHER_DECISION_ID}`);
   await tx.execute(sql`UPDATE case_law_reread_items SET state='done', completed_at=now(),prior_cleared_at=now(),prior_clear_reason='expired'

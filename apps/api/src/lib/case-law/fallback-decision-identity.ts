@@ -33,10 +33,7 @@ import {
   storeDecisionIdentifiersInMetadata,
 } from "@/api/lib/legal-search/decision-identifier-metadata";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
-import {
-  PARTIAL_OBSERVATION_FIELD,
-  PARTIAL_OBSERVATION_KEY,
-} from "@/api/lib/legal-search/partial-observation-sql";
+import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
 import { sortDeep } from "@/api/lib/sort-deep";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -286,7 +283,6 @@ type PublicationFieldsInput = {
   sourceUrl?: string | null | undefined;
   documentUrl?: string | null | undefined;
   metadata?: Record<string, unknown> | null | undefined;
-  hasStoredDocument?: boolean;
 };
 
 /** Availability describes the observation, not contradictory publication evidence. */
@@ -376,7 +372,7 @@ const sharedPublicationFieldsAgree = ({
 
 export const decisionPublicationCompatible = (
   storage: DecisionStorageIdentity,
-  stored: PublicationFieldsInput,
+  stored: PublicationFieldsInput & { hasStoredDocument?: boolean },
 ) =>
   (storage.type === "content" || storage.type === "strong") &&
   sharedPublicationFieldsAgree({
@@ -429,9 +425,39 @@ const scopedDocumentHash = ({
     sha256Hex(JSON.stringify([evidence, publishedContentHash])),
   );
 
+type MetadataFingerprintInput = PublicationFieldsInput & {
+  textFields: unknown;
+};
+
+// Even a nonempty printed roster can have lost unmatched or ambiguous entries.
+// Only a saved crawl hash can attest to the whole metadata observation.
+const storedFingerprintFields = {
+  language: "exact",
+  caseNumber: "exact",
+  court: "exact",
+  courtId: "exact",
+  country: "exact",
+  identifiers: "uncertain",
+  decisionDate: "exact",
+  decisionType: "exact",
+  ecli: "exact",
+  sheetNumber: "exact",
+  sourceUrl: "exact",
+  documentUrl: "exact",
+  judges: "uncertain",
+  metadata: "uncertain",
+  textFields: "uncertain",
+} as const satisfies Record<
+  | keyof MetadataFingerprintInput
+  | keyof FallbackDecisionIdentityInput
+  | Exclude<keyof ReturnType<typeof publicationFields>, "evidence">
+  | keyof ReturnType<typeof publicationEvidence>,
+  "exact" | "uncertain"
+>;
+
 const metadataFingerprint = (
   identity: Exclude<FallbackDecisionIdentity, { type: "unidentifiable" }>,
-  result: PublicationFieldsInput & { textFields: unknown },
+  result: MetadataFingerprintInput,
 ) => {
   const fields = sortDeep({
     publicationHash: scopedPublicationHash(identity, ""),
@@ -582,44 +608,48 @@ export const removalFingerprint = (
 ) => {
   const identity = fallbackDecisionIdentity(row);
   if (identity.type === "unidentifiable") {
-    return row;
+    return {
+      type: "exact",
+      fallbackContentHash: row.fallbackContentHash,
+      fallbackDocumentHash: row.fallbackDocumentHash,
+      fallbackPublicationHash: row.fallbackPublicationHash,
+    } as const;
   }
   const document =
     row.fallbackDocumentHash ??
     (row.contentHash && !EMPTY_CORPUS_CONTENT_HASHES.includes(row.contentHash)
       ? row.contentHash
       : storedInlineDocumentProof(row));
-  let fallbackContentHash = row.fallbackContentHash;
-  if (!fallbackContentHash && identity.type !== "decision") {
-    if (document === null) {
-      // A textless insert adds a listing marker after hashing. Only markers
-      // already on the observation carry the placeholder field.
-      const { [PARTIAL_OBSERVATION_KEY]: marker, ...rest } = row.metadata ?? {};
-      const metadata =
-        isRecord(marker) &&
-        PARTIAL_OBSERVATION_FIELD.CASE_NUMBER_IS_PLACEHOLDER in marker
-          ? row.metadata
-          : rest;
-      fallbackContentHash = metadataFingerprint(identity, {
-        ...row,
-        judges: (row.judges?.length ?? 0) > 0 ? row.judges : undefined,
-        metadata,
-        textFields: splitStoredDecisionTextMetadata(rest).textFields,
-      });
-    } else {
-      fallbackContentHash = scopedDocumentHash({
-        identity,
-        evidence: publicationEvidence(row),
-        publishedContentHash: document,
-      });
-    }
+  const fallbackPublicationHash =
+    row.fallbackPublicationHash ?? scopedPublicationHash(identity, "");
+  if (row.fallbackContentHash !== null || identity.type === "decision") {
+    return {
+      type: "exact",
+      fallbackDocumentHash: document,
+      fallbackPublicationHash,
+      fallbackContentHash: row.fallbackContentHash,
+    } as const;
+  }
+  if (document === null) {
+    // A scope without a strong key, document or content claim records uncertainty.
+    return {
+      type: "uncertain",
+      fields: storedFingerprintFields,
+      fallbackPublicationHash,
+      fallbackDocumentHash: null,
+      fallbackContentHash: null,
+    } as const;
   }
   return {
+    type: "exact",
     fallbackDocumentHash: document,
-    fallbackPublicationHash:
-      row.fallbackPublicationHash ?? scopedPublicationHash(identity, ""),
-    fallbackContentHash,
-  };
+    fallbackPublicationHash,
+    fallbackContentHash: scopedDocumentHash({
+      identity,
+      evidence: publicationEvidence(row),
+      publishedContentHash: document,
+    }),
+  } as const;
 };
 
 export const decisionStoredDocumentMatches = (
@@ -968,13 +998,36 @@ export const decisionStorageEnrichmentMatch = (
     };
   }
   return {
-    ...scope,
-    AND: [
+    OR: [
       {
-        OR: [
-          { fallbackIdentityKey: ABSENT_FIELD },
-          { RAW: rowHoldsDocumentFor },
+        ...scope,
+        AND: [
+          {
+            OR: [
+              { fallbackIdentityKey: ABSENT_FIELD },
+              { RAW: rowHoldsDocumentFor },
+            ],
+          },
         ],
+      },
+      {
+        sourceDocumentId: ABSENT_FIELD,
+        redactedAt: { isNotNull: true as const },
+        ...(storage.identity.court.type === "unknown-court"
+          ? {}
+          : { ecli: ABSENT_FIELD, sheetNumber: ABSENT_FIELD }),
+        ...(storage.identity.evidence.decisionDate === null
+          ? {}
+          : {
+              OR: [
+                { decisionDate: ABSENT_FIELD },
+                { decisionDate: storage.identity.evidence.decisionDate },
+              ],
+            }),
+        fallbackPublicationHash: storage.publicationHash,
+        fallbackIdentityKey: ABSENT_FIELD,
+        fallbackDocumentHash: ABSENT_FIELD,
+        fallbackContentHash: ABSENT_FIELD,
       },
     ],
   };

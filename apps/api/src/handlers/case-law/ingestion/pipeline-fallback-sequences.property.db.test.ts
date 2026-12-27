@@ -19,6 +19,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionFallbackIdentities,
   caseLawDecisions,
+  caseLawJudges,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -28,6 +29,8 @@ import {
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { matchCzechDeclinedName } from "@/api/handlers/case-law/judges/czech-declined-name";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -547,68 +550,184 @@ const evidenceCases = [
   ]),
 ];
 
+const declined = (czechDeclinedName: string) => [
+  { role: DECISION_JUDGE_ROLE.PANEL_MEMBER, czechDeclinedName },
+];
+const roster = ["Jan Modřín", "Jan Lipan", "Jana Lipanová"].map((fullName) => ({
+  fullName,
+  nameKey: judgeNameKey(fullName),
+}));
+const rosters = [
+  [],
+  undefined,
+  optionalEvidence.judges,
+  declined("Jana Modřína"),
+  declined("Jana Skalníka"),
+  declined("Jana Lipana"),
+  [{ role: DECISION_JUDGE_ROLE.PANEL_MEMBER, nameAsPrinted: "A".repeat(1024) }],
+];
+
 // timeout: each field combination runs the crawl and reconstruction in separate transactions.
-test("removal reconstructs crawl fingerprints with each optional publication field present and absent", async () => {
-  const { client, source, scopedDb } = await removalDatabase();
+test("removed publications settle on recrawl and admit distinct proof across stored rosters", async () => {
+  const { client, db, source, scopedDb } = await removalDatabase();
+  const objects = startFakeS3();
   try {
-    for (const kind of ["weak-full", "textless"] as const) {
-      for (const fields of evidenceCases) {
-        const input = plainTextIngestionResult({
-          ...observation(kind),
-          ...Object.fromEntries(
-            Object.entries(optionalEvidence).filter(([key]) =>
-              fields.includes(key),
-            ),
+    expect(
+      ["Jana Modřína", "Jana Skalníka", "Jana Lipana"].map(
+        (name) => matchCzechDeclinedName(name, roster).type,
+      ),
+    ).toEqual(["matched", "unmatched", "ambiguous"]);
+    await db.insert(caseLawJudges).values(
+      roster.map((judge) => ({
+        ...judge,
+        id: createSafeId<"caseLawJudge">(),
+        country: "CZE",
+        court: observation("textless").court,
+      })),
+    );
+    const cases = [
+      ...rosters.flatMap((judges) =>
+        [[], ...evidenceKeys.map((key) => [key]), evidenceKeys].map(
+          (fields) => ({ kind: "textless" as const, fields, judges }),
+        ),
+      ),
+      ...evidenceCases.flatMap((fields) =>
+        (["weak-full", "textless"] as const).map((kind) => ({
+          kind,
+          fields,
+          judges: fields.includes("judges")
+            ? optionalEvidence.judges
+            : undefined,
+        })),
+      ),
+    ];
+    const check = async ({ kind, fields, judges }: (typeof cases)[number]) => {
+      const input = plainTextIngestionResult({
+        ...observation(kind),
+        ...Object.fromEntries(
+          Object.entries(optionalEvidence).filter(([key]) =>
+            fields.includes(key),
           ),
-        });
-        // db-await-in-loop: each combination starts from an independent publisher.
-        const { crawl, rows } = await source();
-        // db-await-in-loop: the crawl commits before reconstruction.
-        expect((await crawl(input)).status).toBe(
-          PROCESS_DECISION_STATUS.COMPLETE,
-        );
-        // db-await-in-loop: the persisted crawl claim is the compatibility oracle.
-        const [stored] = await rows();
-        if (!stored) {
-          panic("Missing crawled publication");
-        }
-        const {
-          fallbackContentHash,
-          fallbackDocumentHash,
-          fallbackPublicationHash,
-        } = stored;
-        expect(fallbackPublicationHash).not.toBeNull();
-        // db-await-in-loop: simulate the row before fallback claims were recorded.
-        await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
-          const [legacy] = await tx
-            .update(caseLawDecisions)
-            .set({
-              fallbackContentHash: null,
-              fallbackDocumentHash: null,
-              fallbackPublicationHash: null,
-            })
-            .where(eq(caseLawDecisions.id, stored.id))
-            .returning();
-          if (!legacy) {
-            panic("Missing legacy publication");
-          }
-          await preserveRemovalFingerprintTx(tx, legacy);
-        });
-        // db-await-in-loop: compare the independently committed removal claim.
-        expect(
-          (await rows()).at(0),
-          `${kind} ${fields.join(",")}`,
-        ).toMatchObject({
-          fallbackContentHash,
-          fallbackDocumentHash,
-          fallbackPublicationHash,
-        });
+        ),
+        judges,
+      });
+      const { crawl, rows } = await source();
+      expect((await crawl(input)).status).toBe(
+        PROCESS_DECISION_STATUS.COMPLETE,
+      );
+      const [stored] = await rows();
+      if (!stored) {
+        panic("Missing crawled publication");
       }
+      const {
+        fallbackContentHash,
+        fallbackDocumentHash,
+        fallbackPublicationHash,
+      } = stored;
+      expect(fallbackPublicationHash).not.toBeNull();
+      await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+        const [legacy] = await tx
+          .update(caseLawDecisions)
+          .set({
+            fallbackContentHash: null,
+            fallbackDocumentHash: null,
+            fallbackPublicationHash: null,
+          })
+          .where(eq(caseLawDecisions.id, stored.id))
+          .returning();
+        if (!legacy) {
+          panic("Missing legacy publication");
+        }
+        await preserveRemovalFingerprintTx(tx, legacy);
+      });
+      (
+        await redactCaseLawDecision({
+          decisionId: stored.id,
+          scopedDb,
+          reason: "import_rollback",
+        })
+      ).unwrap();
+      expect(await crawl(input), fields.join(",")).toMatchObject({
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+        inserted: false,
+      });
+      const removed = await rows();
+      expect(removed).toHaveLength(1);
+      expect(removed.at(0)).toMatchObject({
+        fallbackContentHash: kind === "textless" ? null : fallbackContentHash,
+        fallbackDocumentHash,
+        fallbackPublicationHash,
+      });
+      if (stored.fallbackIdentityKey === null) {
+        const different = plainTextIngestionResult({
+          ...input,
+          fulltext: "Další výrok.",
+          rawHash: "other",
+        });
+        expect((await crawl(different)).inserted).toBe(true);
+        expect(await rows()).toHaveLength(2);
+      }
+    };
+    for (const entry of cases) {
+      // db-await-in-loop: each case owns a separate source on one client.
+      await check(entry);
     }
   } finally {
+    objects.stop();
     await client.close();
   }
-}, 30_000);
+}, 120_000);
+
+test.each(["saved", "legacy"] as const)(
+  "a %s textless observation admits a different publication proof",
+  async (claim) => {
+    const { client, source, db, scopedDb } = await removalDatabase();
+    const objects = startFakeS3();
+    try {
+      const { crawl, rows } = await source();
+      const input = plainTextIngestionResult({
+        ...observation("textless"),
+        decisionDate: "2025-03-19",
+        judges: [],
+      });
+      expect((await crawl(input)).inserted).toBe(true);
+      const original =
+        (await rows()).at(0) ?? panic("Missing original publication");
+      if (claim === "legacy") {
+        await db
+          .update(caseLawDecisions)
+          .set({
+            fallbackContentHash: null,
+            fallbackCohortKey: null,
+            fallbackPublicationHash: null,
+          })
+          .where(eq(caseLawDecisions.id, original.id));
+      }
+      (
+        await redactCaseLawDecision({
+          decisionId: original.id,
+          scopedDb,
+          reason: "import_rollback",
+        })
+      ).unwrap();
+      const different = plainTextIngestionResult({
+        ...input,
+        ...(claim === "saved"
+          ? { judges: optionalEvidence.judges }
+          : { decisionDate: "2025-03-20" }),
+      });
+      expect((await crawl(different)).inserted).toBe(true);
+      expect(await crawl(input)).toMatchObject({
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+        inserted: false,
+      });
+      expect(await rows()).toHaveLength(2);
+    } finally {
+      objects.stop();
+      await client.close();
+    }
+  },
+);
 
 test.each(["distinct", "claimed", "claimed before indexing"] as const)(
   "removal of a weak publication keeps its %s sibling independent on recrawl",
