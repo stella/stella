@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
+import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract/error";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -9,6 +10,7 @@ import { organization, user } from "@/api/db/auth-schema";
 import {
   accountDeletionRemainders,
   aiMemories,
+  auditLogs,
   chatThreads,
   entities,
   entityVersions,
@@ -18,6 +20,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -26,11 +29,15 @@ import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 import { releaseLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import type {
+  GatedTestClient,
+  GatedTestDb,
+} from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { isBlockedBy } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const WRITTEN = new Date("2026-01-01T00:00:00.000Z");
@@ -167,19 +174,10 @@ const run = async (db: GatedTestDb) => {
   );
 };
 
-/** Whether a connection of the test database came to wait for another. */
-const waitsForLock = async (observer: GatedTestDb) =>
-  await waitForExternalState({
-    description: "one connection waits for another",
-    onTimeout: () => false,
-    timeoutMs: 4000,
-    read: async () => {
-      const waiting = await observer.execute(
-        sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
-      );
-      return waiting.length > 0;
-    },
-  });
+const backendPid = async ({ sql: client }: GatedTestClient) => {
+  const rows = await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+  return rows.at(0)?.pid ?? panic("A session has a process id");
+};
 
 const left = async (db: GatedTestDb, fixture: Fixture) => ({
   chats: await db.$count(chatThreads, eq(chatThreads.id, fixture.threadId)),
@@ -196,18 +194,37 @@ const onFixture = async (
     observer: GatedTestDb;
     other: GatedTestDb;
     sweep: GatedTestDb;
+    /** Whether the run came to wait for a lock the other connection holds. */
+    waitsForOther: () => Promise<boolean>;
   }) => Promise<void>,
 ) => {
   await withGatedTestClients(
     databaseUrl ?? panic("DATABASE_URL is required for PostgreSQL tests"),
     async ({ openClient }) => {
-      const { db: sweep } = openClient();
-      const { db: other } = openClient();
-      // A client has one connection, and the run under test keeps its own.
-      const { db: observer } = openClient();
+      // Each client has one connection, and with it one process id.
+      const sweepClient = openClient();
+      const otherClient = openClient();
+      const observerClient = openClient();
+      const sweep = sweepClient.db;
+      const pair = {
+        waitingPid: await backendPid(sweepClient),
+        holdingPid: await backendPid(otherClient),
+      };
       const fixture = await seed(sweep);
       try {
-        await check({ fixture, observer, other, sweep });
+        await check({
+          fixture,
+          observer: observerClient.db,
+          other: otherClient.db,
+          sweep,
+          waitsForOther: async () =>
+            await waitForExternalState({
+              description: "the run waits for the other connection",
+              onTimeout: () => false,
+              timeoutMs: 4000,
+              read: async () => await isBlockedBy(observerClient.sql, pair),
+            }),
+        });
       } finally {
         await remove(sweep, fixture);
       }
@@ -248,8 +265,28 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("two runs at once finish an account once", async () => {
+      await onFixture(async ({ fixture, other, sweep }) => {
+        await Promise.all([run(sweep), run(other)]);
+        expect(await left(sweep, fixture)).toEqual({
+          chats: 0,
+          memories: 0,
+          entries: [],
+        });
+        expect(
+          await sweep.$count(
+            auditLogs,
+            and(
+              eq(auditLogs.organizationId, fixture.organizationId),
+              sql`${auditLogs.metadata}->>'change' = 'account-retained-content-deleted'`,
+            ),
+          ),
+        ).toBe(1);
+      });
+    });
+
     test("an account taken off the list while the run waits keeps its content", async () => {
-      await onFixture(async ({ fixture, observer, other, sweep }) => {
+      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
         const taken = Promise.withResolvers<undefined>();
         const commit = Promise.withResolvers<undefined>();
         const removal = other.transaction(async (raw) => {
@@ -265,7 +302,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
         await taken.promise;
         const swept = run(sweep);
-        const waited = await waitsForLock(observer);
+        const waited = await waitsForOther();
         commit.resolve(undefined);
         await removal;
         await swept;
@@ -279,7 +316,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test("an account whose deletion is undone while the run waits keeps its content", async () => {
-      await onFixture(async ({ fixture, observer, other, sweep }) => {
+      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
         const undone = Promise.withResolvers<undefined>();
         const commit = Promise.withResolvers<undefined>();
         const restore = other.transaction(async (raw) => {
@@ -292,7 +329,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
         await undone.promise;
         const swept = run(sweep);
-        const waited = await waitsForLock(observer);
+        const waited = await waitsForOther();
         commit.resolve(undefined);
         await restore;
         await swept;
@@ -336,7 +373,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 );
               }),
           );
-          expect(Result.isError(erasure)).toBe(true);
+          expect(
+            Result.isError(erasure) && HandlerError.is(erasure.error.cause)
+              ? erasure.error.cause
+              : erasure,
+          ).toMatchObject({
+            status: 409,
+            code: MEMBER_REMOVAL_BUSY_CODE,
+            retryable: true,
+          });
         });
         expect(await claims()).toBe(1);
         expect(await left(sweep, fixture)).toEqual({
@@ -357,61 +402,63 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test("a release that waited for the fence counts from when it came free", async () => {
-      await onFixture(async ({ fixture, observer, other, sweep }) => {
-        const { organizationId, userId, workspaceId } = fixture;
-        const holdId = createSafeId<"legalHold">();
-        await sweep.insert(legalHolds).values({
-          id: holdId,
-          organizationId,
-          scopeType: "matter",
-          workspaceId,
-          placedBy: userId,
-          reason: "Preserve matter evidence",
-        });
-        const held = Promise.withResolvers<undefined>();
-        const commit = Promise.withResolvers<undefined>();
-        const holder = other.transaction(async (raw) => {
-          await lockLegalHoldOrganization({
-            tx: testTransaction(raw),
+      await onFixture(
+        async ({ fixture, observer, other, sweep, waitsForOther }) => {
+          const { organizationId, userId, workspaceId } = fixture;
+          const holdId = createSafeId<"legalHold">();
+          await sweep.insert(legalHolds).values({
+            id: holdId,
             organizationId,
+            scopeType: "matter",
+            workspaceId,
+            placedBy: userId,
+            reason: "Preserve matter evidence",
           });
-          held.resolve(undefined);
-          await commit.promise;
-        });
-        await held.promise;
-        const releasing = sweep.transaction(
-          async (raw) =>
-            await releaseLegalHold({
+          const held = Promise.withResolvers<undefined>();
+          const commit = Promise.withResolvers<undefined>();
+          const holder = other.transaction(async (raw) => {
+            await lockLegalHoldOrganization({
               tx: testTransaction(raw),
               organizationId,
-              actorId: userId,
-              scope: { type: "matter", workspaceId },
-              holdId,
-              reason: "Dispute settled",
-              recordAuditEvent: async () => undefined,
-            }),
-        );
-        const waited = await waitsForLock(observer);
-        const [free] = await observer.execute<{ at: string }>(
-          sql`SELECT clock_timestamp()::text AS at`,
-        );
-        commit.resolve(undefined);
-        await holder;
-        expect((await releasing).isOk()).toBe(true);
-        expect(waited).toBe(true);
-        expect(
-          await sweep
-            .select({
-              later: sql<boolean>`${legalHolds.releasedAt} >= ${free?.at}::timestamptz`,
-            })
-            .from(legalHolds)
-            .where(eq(legalHolds.id, holdId)),
-        ).toEqual([{ later: true }]);
-      });
+            });
+            held.resolve(undefined);
+            await commit.promise;
+          });
+          await held.promise;
+          const releasing = sweep.transaction(
+            async (raw) =>
+              await releaseLegalHold({
+                tx: testTransaction(raw),
+                organizationId,
+                actorId: userId,
+                scope: { type: "matter", workspaceId },
+                holdId,
+                reason: "Dispute settled",
+                recordAuditEvent: async () => undefined,
+              }),
+          );
+          const waited = await waitsForOther();
+          const [free] = await observer.execute<{ at: string }>(
+            sql`SELECT clock_timestamp()::text AS at`,
+          );
+          commit.resolve(undefined);
+          await holder;
+          expect((await releasing).isOk()).toBe(true);
+          expect(waited).toBe(true);
+          expect(
+            await sweep
+              .select({
+                later: sql<boolean>`${legalHolds.releasedAt} >= ${free?.at}::timestamptz`,
+              })
+              .from(legalHolds)
+              .where(eq(legalHolds.id, holdId)),
+          ).toEqual([{ later: true }]);
+        },
+      );
     });
 
     test("a hold being placed is waited for, and keeps what it covers", async () => {
-      await onFixture(async ({ fixture, observer, other, sweep }) => {
+      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
         const placed = Promise.withResolvers<undefined>();
         const commit = Promise.withResolvers<undefined>();
         const placement = other.transaction(async (raw) => {
@@ -432,7 +479,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
         await placed.promise;
         const swept = run(sweep);
-        const waited = await waitsForLock(observer);
+        const waited = await waitsForOther();
         commit.resolve(undefined);
         await placement;
         await swept;

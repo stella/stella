@@ -192,6 +192,7 @@ import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding"
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import {
+  accountRoomClaim,
   aiMemoryHeld,
   chatSubagentRunHeld,
   chatThreadHeld,
@@ -1178,6 +1179,7 @@ export const releaseFolioCollabSeedClaims = async ({
   organizationId: onlyOrganizationId,
   actor,
 }: AccountStepOptions): Promise<number> => {
+  const claimed = accountRoomClaim(brandPersistedUserId(currentUserId));
   const readClaims = async (candidateIds?: SafeId<"folioCollabRoom">[]) =>
     (
       await tx
@@ -1193,8 +1195,7 @@ export const releaseFolioCollabSeedClaims = async ({
         .innerJoin(workspaces, eq(workspaces.id, folioCollabRooms.workspaceId))
         .where(
           allOf([
-            eq(folioCollabRooms.seedClaimedBy, currentUserId),
-            eq(folioCollabRooms.seedState, "claimed"),
+            claimed,
             not(folioCollabRoomHeld),
             ...(onlyOrganizationId === undefined
               ? []
@@ -1294,8 +1295,7 @@ export const releaseFolioCollabSeedClaims = async ({
                     folioCollabRooms.workspaceId,
                     claimBatch.map((claim) => claim.workspaceId),
                   ),
-                  eq(folioCollabRooms.seedClaimedBy, currentUserId),
-                  eq(folioCollabRooms.seedState, "claimed"),
+                  claimed,
                 ),
               );
             const retiredSnapshots = claimBatch.flatMap((claim) =>

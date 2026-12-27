@@ -24,6 +24,7 @@ import {
   folioCollabRooms,
   folioCollabRoomTokens,
   legalHolds,
+  workspaces,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -115,8 +116,12 @@ const placeOf = (side: Side): AccountContentPlace =>
         runThreadId: ids.chatThreadWorkspaceB1,
       };
 
-const placeHold = async (side: Side) => {
-  const { organizationId, workspaceId } = placeOf(side);
+const placeHold = async (side: Side) => await placeHoldOn(placeOf(side));
+
+const placeHoldOn = async ({
+  organizationId,
+  workspaceId,
+}: Pick<AccountContentPlace, "organizationId" | "workspaceId">) => {
   const id = createSafeId<"legalHold">();
   await database.insert(legalHolds).values({
     id,
@@ -153,20 +158,25 @@ const eraseWithContent = async (): Promise<Written> => {
       }
     }
   });
+  await erase();
+  return written;
+};
+
+/** The steps of the account's deletion that a hold or the sweep concerns. */
+const erase = async (userId = ids.userA1) => {
   await database.transaction(async (raw) => {
     const tx = testTransaction(raw);
-    const step = { tx, currentUserId: ids.userA1 };
+    const step = { tx, currentUserId: userId };
     await openAccountDeletion({
       tx,
       organizationIds: [ids.orgA, ids.orgB],
-      userId: ids.userA1,
+      userId,
     });
     await releaseFolioCollabSeedClaims(step);
     await deleteHoldGovernedContent({ ...step, s3KeysToDelete: [] });
-    await recordAccountDeletionRemainders(tx, ids.userA1);
-    await anonymizeDeletedAccountRow(tx, ids.userA1);
+    await recordAccountDeletionRemainders(tx, userId);
+    await anonymizeDeletedAccountRow(tx, userId);
   });
-  return written;
 };
 
 /** The kinds whose row is as the person left it. */
@@ -641,25 +651,90 @@ test("the matters of the account's document claims are among those its deletion 
         userId,
       }),
   );
-  await database.transaction(async (raw) => {
-    const tx = testTransaction(raw);
-    for (const organizationId of [undefined, ids.orgA]) {
-      const account = {
-        tx,
-        userId,
-        ...(organizationId === undefined ? {} : { organizationId }),
-      };
-      expect(
+  const expectLocked = async (expected: SafeId<"workspace">[]) => {
+    await database.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      for (const organizationId of [undefined, ids.orgA]) {
+        const account = {
+          tx,
+          userId,
+          ...(organizationId === undefined ? {} : { organizationId }),
+        };
+        expect(
+          // db-await-in-loop: the two callers, one transaction
+          await selectMemberCleanupWorkspaceIds({
+            ...account,
+            reach: "account_content",
+          }),
+        ).toEqual(expected);
         // db-await-in-loop: the two callers, one transaction
-        await selectMemberCleanupWorkspaceIds({
-          ...account,
-          reach: "account_content",
-        }),
-      ).toEqual([ids.wsA1]);
-      // db-await-in-loop: the two callers, one transaction
-      expect(await selectMemberCleanupWorkspaceIds(account)).toEqual([]);
-    }
+        expect(await selectMemberCleanupWorkspaceIds(account)).toEqual([]);
+      }
+    });
+  };
+  // A claim a hold keeps is not released, so its matter needs no lock.
+  await expectLocked([]);
+  await release(holds.a);
+  await expectLocked([ids.wsA1]);
+});
+
+test("a run names the matters that still keep something of the account, and no other", async () => {
+  // Someone of whom the shared fixture has nothing.
+  const userId = mintAuthProviderId<"user">();
+  await database
+    .insert(user)
+    .values({ id: userId, name: "Departing", email: `${userId}@finish.test` });
+  const matter = async () => {
+    const workspaceId = createSafeId<"workspace">();
+    await database.insert(workspaces).values({
+      id: workspaceId,
+      organizationId: ids.orgA,
+      name: "Lease",
+      reference: workspaceId,
+    });
+    return { ...placeOf("a"), userId, workspaceId };
+  };
+  const keeping = await matter();
+  const freed = await matter();
+  await placeHoldOn(keeping);
+  const freedHold = await placeHoldOn(freed);
+  await database.transaction(async (tx) => {
+    await ACCOUNT_CONTENT_ROWS.ai_memories.write(tx, keeping);
+    await ACCOUNT_CONTENT_ROWS.pending_uploads.write(tx, freed);
+    // All there is of the person in the matter `holds.a` holds.
+    const roomId = await ACCOUNT_CONTENT_ROWS.folio_collab_rooms.write(tx, {
+      ...placeOf("a"),
+      userId,
+    });
+    await tx
+      .update(folioCollabRooms)
+      .set({ seedState: "seeded", seededAt: DUE_AT })
+      .where(sql`${folioCollabRooms.id} = ${roomId}`);
   });
+  await erase(userId);
+  await release(freedHold);
+  await run();
+
+  expect(
+    await database
+      .select({ report: accountDeletionRequests.erasureReport })
+      .from(accountDeletionRequests)
+      .where(eq(accountDeletionRequests.userId, userId)),
+  ).toEqual([
+    {
+      report: {
+        retainedMatterContent: [
+          expect.objectContaining({ workspaceId: keeping.workspaceId }),
+        ],
+      },
+    },
+  ]);
+  expect(
+    await database.$count(
+      accountDeletionRemainders,
+      eq(accountDeletionRemainders.userId, userId),
+    ),
+  ).toBe(1);
 });
 
 test("a run leaves the person's document access in other organizations alone", async () => {

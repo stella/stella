@@ -128,6 +128,8 @@ import {
 import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import {
+  accountRoomClaim,
+  folioCollabRoomHeld,
   outboundActionHeld,
   shareLegalHoldFences,
 } from "@/api/lib/workspaces/legal-holds/holds";
@@ -1088,7 +1090,10 @@ type RoomClaimSourcesOptions = {
   ) => SQL | undefined;
 };
 
-/** The matters of the rooms this user claims, for the end of their account. */
+/**
+ * The matters whose room claims the end of this user's account releases. Its
+ * caller holds the hold fences, so a claim a hold keeps now stays kept.
+ */
 const roomClaimSources = ({
   tx,
   userId,
@@ -1103,8 +1108,8 @@ const roomClaimSources = ({
             .from(folioCollabRooms)
             .where(
               and(
-                eq(folioCollabRooms.seedClaimedBy, userId),
-                eq(folioCollabRooms.seedState, "claimed"),
+                accountRoomClaim(userId),
+                not(folioCollabRoomHeld),
                 inOrganization(folioCollabRooms.workspaceId),
               ),
             ),

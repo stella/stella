@@ -590,13 +590,20 @@ const matterDeletionPredicate = (workspaceId: SafeId<"workspace">) =>
     sql` UNION ALL `,
   )}))`;
 
+/**
+ * Whether the room in scope is one the account claims. A room it once claimed
+ * and that is seeded since belongs to its matter.
+ */
+export const accountRoomClaim = (userId: SafeId<"user">) =>
+  sql`(${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRooms.seedState} = 'claimed')`;
+
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${chatThreads.userId} = ${userId})`)}
   UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
   UNION ALL SELECT 1 FROM ${userFiles} WHERE ${userFiles.userId} = ${userId} AND ${userFileRetained}
   UNION ALL SELECT 1 FROM ${fileChatThreads} WHERE ${fileChatThreads.userId} = ${userId} AND ${fileChatThreadRetained}
   UNION ALL SELECT 1 FROM ${outboundActions} WHERE ${outboundActions.userId} = ${userId} AND ${outboundActionRetained}
-  UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRoomRetained}
+  UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${accountRoomClaim(userId)} AND ${folioCollabRoomRetained}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} WHERE ${desktopEditSessions.createdBy} = ${userId} AND ${desktopEditSessionRetained}
   UNION ALL SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.createdBy} = ${userId} AND ${unsavedCopyRetained}
   UNION ALL SELECT 1 FROM ${desktopEditHandoffs} WHERE ${desktopEditHandoffs.createdBy} = ${userId} AND ${desktopEditHandoffRetained}
@@ -990,8 +997,7 @@ type AccountHoldOptions = {
 /**
  * The organization of every row of the account's that a hold can retain, by
  * table. Account erasure is system-scoped: former memberships must not hide
- * retained evidence. A room the account once claimed and that is seeded since
- * belongs to its matter.
+ * retained evidence.
  *
  * What a hold governs in an erasure is decided here: a governed step takes
  * only these tables (`holdGovernedRows`), and what is left of them hands the
@@ -1015,7 +1021,7 @@ const ACCOUNT_CONTENT = {
   skill_blind_tests: (userId: SafeId<"user">) =>
     sql`SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}`,
   folio_collab_rooms: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId} AND r.seed_state = 'claimed'`,
+    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} ON ${folioCollabRooms}.workspace_id = w.id WHERE ${accountRoomClaim(userId)}`,
   desktop_edit_sessions: (userId: SafeId<"user">) =>
     sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}`,
   unsaved_document_copies: (userId: SafeId<"user">) =>
