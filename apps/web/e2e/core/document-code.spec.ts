@@ -26,7 +26,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 const FILE = { name: "Engagement terms.docx", mimeType: DOCX_MIME_TYPE };
 const FIRST_TEXT = "Stella E2E test document.";
 const SECOND_TEXT = "E2E page fit document.";
-const UNKNOWN = "No document with this reference is available in your";
+const UNKNOWN = "No document with this reference";
 
 const fixture = async (name: string) =>
   await readFile(path.resolve(import.meta.dirname, `../fixtures/${name}`));
