@@ -77,7 +77,12 @@ export const LoadedTasks = ({
         title={t("loadFailed")}
       />
     ) : (
-      <NoTasks canAdd={canAdd} mineOpen={mineOpen} query={query.trim()} />
+      <NoTasks
+        canAdd={canAdd}
+        hasMore={current.nextCursor !== null}
+        mineOpen={mineOpen}
+        query={query.trim()}
+      />
     );
 
   const footer = (() => {

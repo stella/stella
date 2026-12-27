@@ -78,7 +78,7 @@ afterAll(async () => {
 const { firstUse, matters, search, tasks } = messages;
 const NO_MATCH = `${search.noResultsTitle}${search.noResults.replace("{query}", "rent")}`;
 
-const textOf = async (page: ReactNode): Promise<string | null> => {
+const shown = async (page: ReactNode) => {
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => {
@@ -89,11 +89,38 @@ const textOf = async (page: ReactNode): Promise<string | null> => {
     );
   });
   const text = container.textContent;
+  const headings = [
+    ...container.querySelectorAll('[accessibilityrole="header"]'),
+  ].map((heading) => heading.textContent);
   await act(async () => {
     root.unmount();
   });
-  return text;
+  return { headings, text };
 };
+const textOf = async (page: ReactNode) => (await shown(page)).text;
+
+test.each([
+  {
+    heading: matters.emptyDescription,
+    page: <NoMatters canAdd onOpenArchived={() => undefined} query="" />,
+  },
+  {
+    heading: tasks.emptyTitle,
+    page: <NoTasks canAdd hasMore={false} mineOpen query="" />,
+  },
+  {
+    heading: search.noResultsTitle,
+    page: <NoTasks canAdd hasMore={false} mineOpen query="rent" />,
+  },
+])("a screen reader finds the heading: $heading", async ({ heading, page }) => {
+  expect((await shown(page)).headings).toEqual([heading]);
+});
+
+test("a search says nothing is missing only once every task was read", async () => {
+  expect(await textOf(<NoTasks canAdd hasMore mineOpen query="rent" />)).toBe(
+    "",
+  );
+});
 
 test("matters before the first one show the page in use and how to start", async () => {
   const text = await textOf(
@@ -125,17 +152,17 @@ test.each([
   },
   {
     name: "tasks without an open one",
-    page: <NoTasks canAdd mineOpen query="" />,
+    page: <NoTasks canAdd hasMore={false} mineOpen query="" />,
     says: `${tasks.emptyTitle}${tasks.newTask}`,
   },
   {
     name: "tasks without one under a filter",
-    page: <NoTasks canAdd mineOpen={false} query="" />,
+    page: <NoTasks canAdd hasMore={false} mineOpen={false} query="" />,
     says: `${tasks.emptyFilteredTitle}${tasks.emptyFilteredDescription}`,
   },
   {
     name: "tasks without a match for a search",
-    page: <NoTasks canAdd mineOpen query="rent" />,
+    page: <NoTasks canAdd hasMore={false} mineOpen query="rent" />,
     says: NO_MATCH,
   },
 ])("$name say so", async ({ page, says }) => {

@@ -8,10 +8,13 @@ import { EmptyCard } from "@/components/empty-state-screen";
 /** Nothing left to do, or nothing that matches the filter or the search. */
 export const NoTasks = ({
   canAdd,
+  hasMore,
   mineOpen,
   query,
 }: {
   canAdd: boolean;
+  /** Whether the server holds tasks the search has not seen yet. */
+  hasMore: boolean;
   mineOpen: boolean;
   query: string;
 }) => {
@@ -19,7 +22,8 @@ export const NoTasks = ({
   const search = useTranslations("search");
   const router = useRouter();
   if (query !== "") {
-    return (
+    // The list's end offers the rest; until then nothing is known to be missing.
+    return hasMore ? null : (
       <EmptyCard
         description={search("noResults", { query })}
         title={search("noResultsTitle")}

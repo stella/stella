@@ -23,7 +23,9 @@ export const EmptyCard = ({
   title: string;
 }>) => (
   <View className="border-border bg-card min-h-64 flex-1 items-center justify-center gap-2 rounded-xl border p-8">
-    <Text variant="headline">{title}</Text>
+    <Text accessibilityRole="header" variant="headline">
+      {title}
+    </Text>
     {description === undefined ? null : (
       <Text className="max-w-90 text-center" variant="caption">
         {description}
