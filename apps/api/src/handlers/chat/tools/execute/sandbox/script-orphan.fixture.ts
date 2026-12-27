@@ -2,7 +2,7 @@
  * Run by script-process.test.ts as a parent to be killed: it opens the script
  * worker, gives it an endless script, and prints its pid.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { HostMessage } from "@/api/handlers/chat/tools/execute/sandbox/sandbox-protocol";
 import {
@@ -25,7 +25,7 @@ const opened = openMessageWorker({
   },
 });
 if (Result.isError(opened)) {
-  throw opened.error;
+  panic("The script worker did not open", opened.error);
 }
 const worker = opened.value;
 worker.send(
@@ -40,3 +40,4 @@ worker.send(
     },
   } satisfies HostMessage),
 );
+await worker.readToExit();

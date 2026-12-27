@@ -1182,12 +1182,68 @@ describe("runSandbox", () => {
     );
   });
 
+  it("carries any text between the script and the host unchanged", async () => {
+    // Pipes hand over chunks of any size. The text spans many of them, and the
+    // three paddings put every boundary at each place in a 3-byte character.
+    for (const padding of ["", "a", "aa"]) {
+      const heard: unknown[] = [];
+      const result = await runSandbox({
+        source: String.raw`
+          const sent = {
+            emoji: "😀",
+            lone: "\ud800",
+            text: "${padding}" + "€".repeat(300_000),
+          };
+          const back = await read.echo(sent);
+          console.log("😀 žluťoučký kůň");
+          console.log("lone \ud800 end");
+          console.log("😀".repeat(1_500));
+          return {
+            same: JSON.stringify(back) === JSON.stringify(sent),
+            emoji: back.emoji,
+            lone: back.lone,
+            text: back.text.slice(0, 20_000),
+          };
+        `,
+        registry: {
+          echo: {
+            execute: async ({ input }) => {
+              heard.push(input);
+              return await Promise.resolve(input);
+            },
+          },
+        },
+      });
+      const text = `${padding}${"€".repeat(300_000)}`;
+      expect(result.isErr() ? result.error.message : "ran").toBe("ran");
+      expect(
+        Bun.deepEquals(heard, [{ emoji: "😀", lone: "\ud800", text }]),
+      ).toBe(true);
+      expect(result.map(({ value }) => value).unwrapOr("failed")).toEqual({
+        same: true,
+        emoji: "😀",
+        lone: "\ud800",
+        text: text.slice(0, 20_000),
+      });
+      const logs = result.map((run) => run.logs).unwrapOr([]);
+      expect(logs).toHaveLength(3);
+      expect(logs.at(0)).toBe("😀 žluťoučký kůň");
+      // The engine hands a lone surrogate to the console as replacements.
+      expect(logs.at(1)).toMatch(/^lone .+ end$/u);
+      expect(logs.at(2)).toStartWith("😀".repeat(900));
+    }
+  });
+
   it("answers a host call that throws a value without a text", async () => {
+    const thrown = AbortSignal.abort(Object.create(null));
     const result = await runSandbox({
       source: `try { await read.fail({}); return "no error"; } catch (error) { return error.message; }`,
       registry: {
         fail: {
-          execute: async () => await Promise.reject(Object.create(null)),
+          execute: async () => {
+            thrown.throwIfAborted();
+            return await Promise.resolve("no error");
+          },
         },
       },
     });

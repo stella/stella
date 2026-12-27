@@ -57,7 +57,7 @@ const send = (message: ScriptMessage): void => {
 };
 
 const readHostMessages = async function* (): AsyncGenerator<HostMessage> {
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending: string[] = [];
   for await (const chunk of Bun.stdin.stream()) {
     const [first = "", ...rest] = decoder

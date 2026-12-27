@@ -526,7 +526,7 @@ const readBoundedLines = async ({
   maxLineBytes,
   onLine,
 }: ReadBoundedLinesOptions): Promise<"ended" | "overflow"> => {
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let parts: Uint8Array[] = [];
   let pendingBytes = 0;
   for await (const chunk of stream) {
@@ -566,16 +566,17 @@ export type MessageWorker = {
   /** Ends the worker at once, whatever it is doing. */
   kill: () => void;
   /**
-   * Resolves once the worker is gone and its output is read: ok after a clean
-   * exit. It never rejects.
+   * Hands every line to `onLine` and resolves once the worker is gone and its
+   * output is read: ok after a clean exit. It never rejects. Call it once, as
+   * soon as the worker is open: nothing is read before.
    */
-  exited: Promise<Result<void, SubprocessError>>;
+  readToExit: () => Promise<Result<void, SubprocessError>>;
 };
 
 /**
  * Starts a worker that exchanges lines with its caller for as long as it
- * runs. The caller owns its lifetime and must `kill` it on every path; the
- * worker also ends when this process does.
+ * runs. The caller owns its lifetime: it must `readToExit` and `kill` it on
+ * every path; the worker also ends when this process does.
  */
 export const openMessageWorker = ({
   workerPath,
@@ -619,7 +620,7 @@ export const openMessageWorker = ({
     },
   });
 
-  const finish = async (): Promise<Result<void, SubprocessError>> => {
+  const readToExit = async (): Promise<Result<void, SubprocessError>> => {
     const output = await Result.tryPromise(async () => {
       const [read] = await Promise.all([
         readBoundedLines({
@@ -679,7 +680,7 @@ export const openMessageWorker = ({
       }
     },
     kill,
-    exited: finish(),
+    readToExit,
   });
 };
 

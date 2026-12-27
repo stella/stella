@@ -20,6 +20,7 @@ import {
   type ScriptMessage,
   scriptMessageSchema,
 } from "@/api/handlers/chat/tools/execute/sandbox/sandbox-protocol";
+import { detached } from "@/api/lib/analytics/capture";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
   SandboxError,
@@ -107,7 +108,7 @@ const reportProcessFailure = (error: SubprocessError, operation: string) => {
  * Host calls still running, of every run: a run that ended leaves its calls
  * to settle on their own. Only the tests' idle check reads it.
  */
-const hostWorkInFlight = new Set<Promise<void>>();
+const hostWorkInFlight = new Set<symbol>();
 
 export const countHostWork = (): number => hostWorkInFlight.size;
 
@@ -116,11 +117,18 @@ export const forgetHostWork = (): void => {
   hostWorkInFlight.clear();
 };
 
+/**
+ * Counts running `work` until it settles. The work has started: `detached`
+ * may wait for a transaction to end, and here it only reports a rejection.
+ */
 export const trackHostWork = (work: Promise<void>): void => {
-  const tracked = work.finally(() => {
-    hostWorkInFlight.delete(tracked);
+  const id = Symbol("host work");
+  hostWorkInFlight.add(id);
+  const settled = work.finally(() => {
+    hostWorkInFlight.delete(id);
   });
-  hostWorkInFlight.add(tracked);
+  // loss-ok: the script that waits for the call ends with this process.
+  detached(() => settled, "chat.host-call");
 };
 
 /** Which of the two clocks expired, for the message a reader gets. */
@@ -759,7 +767,7 @@ export const runScriptProcess = async ({
   };
   signal?.addEventListener("abort", onAbort, { once: true });
   const gone = (async () => {
-    run.processGone(await worker.exited);
+    run.processGone(await worker.readToExit());
   })();
   worker.send(JSON.stringify(runMessage({ script, registry, limits, guided })));
 
