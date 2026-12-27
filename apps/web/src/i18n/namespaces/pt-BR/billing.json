@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Excluir selecionado",
     "duration": "Duração",
+    "durationField": {
+      "hint": "Por exemplo, 1:30, 1,5 ou 90 min",
+      "notWhole": "Isso não corresponde a minutos inteiros.",
+      "pick": "Escolher horas e minutos",
+      "tooLong": "Um lançamento pode ter no máximo 24 horas.",
+      "unclear": "Escreva uma duração como 1:30, 1,5 ou 90 min."
+    },
     "editEntry": "Editar entrada",
     "elapsed": "Decorrido",
     "enterNarrative": "Primeiro, insira uma descrição.",

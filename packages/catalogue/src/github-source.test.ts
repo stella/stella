@@ -24,6 +24,7 @@ const FULL_SHA = "a".repeat(40);
 
 const baseSkill = {
   kind: "skill",
+  skillIcon: "research",
   displayName: "German Law",
   description: "Community skill for German legal drafting.",
   author: "acme",

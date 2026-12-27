@@ -317,6 +317,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "apps/api/scripts/api-test-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/api-test-impact.ts",
     "scripts/ci-affected-selection.ts",
     "scripts/ci-api-test-plan.ts",

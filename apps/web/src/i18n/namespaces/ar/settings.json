@@ -93,10 +93,13 @@
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
       "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
       "reportExportFailed": "فشل تصدير تقريرك",
       "reportExportSucceeded": "تقريرك جاهز",
+      "requestAccepted": "<bdi>{actorName}</bdi>: قبول طلبك",
+      "requestDeclined": "<bdi>{actorName}</bdi>: رفض طلبك",
       "taskAssigned": "<bdi>{actorName}</bdi>: مهمة جديدة لك"
     },
     "loadOlder": "تحميل الأقدم",
@@ -141,6 +144,10 @@
           "description": "عندما يفشل سير عمل بدأته.",
           "title": "سير العمل الفاشل"
         },
+        "inboxItemPassedOn": {
+          "description": "عندما يحيل إليك أحد عنصرًا.",
+          "title": "العناصر المحالة إليك"
+        },
         "localRunLimitReset": {
           "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
           "title": "يمكن للوكيل المتابعة"
@@ -156,6 +163,14 @@
         "reportExportSucceeded": {
           "description": "عندما يصبح تصدير تقرير بدأته جاهزًا.",
           "title": "تصديرات التقارير الجاهزة"
+        },
+        "requestAccepted": {
+          "description": "عندما يقبل أحد طلبًا قدمته.",
+          "title": "الطلبات المقبولة"
+        },
+        "requestDeclined": {
+          "description": "عندما يرفض أحد طلبًا قدمته.",
+          "title": "الطلبات المرفوضة"
         },
         "taskAssigned": {
           "description": "عندما يسند إليك أحد مهمة.",

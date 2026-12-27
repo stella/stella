@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -14,17 +15,30 @@ import {
   PROFESSIONAL_USE_TERMS_VERSION,
 } from "@stll/api-contract/professional-use";
 import { organizationSsoSettingsResponseSchema } from "@stll/api-contract/sso";
+import {
+  SSO_SIGN_IN_METHOD_REQUIRED_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 
-import { account, member, ssoProvider } from "@/api/db/auth-schema";
+import {
+  account,
+  member,
+  organizationSsoDomain,
+  ssoProvider,
+} from "@/api/db/auth-schema";
 import {
   auditLogs,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
   userProfessionalUseAcceptances,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { apiApp } from "@/api/server";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -306,5 +320,186 @@ describe("removing one of two identity providers while SSO is required", () => {
     await bindTo(other.used, firm.owner);
 
     await expectRefused(firm, firm.used);
+  });
+});
+
+/** What the organization answers this session when it asks for its members. */
+const entryOf = async (browser: HumanBrowser, organizationId: string) => {
+  const url = new URL(getAuthEndpointUrl("organization/list-members"));
+  url.searchParams.set("organizationId", organizationId);
+  const response = await sendAuthRequest(
+    getAuth(),
+    new Request(url.toString(), { headers: browser.headers() }),
+  );
+  const text = await response.text();
+  return response.status === 200 ? "admitted" : refusalCode(text);
+};
+
+test("requiring SSO, then removing its domain, keeps in everyone the provider knows, an administrator included", async () => {
+  const firm = await createFirm();
+  await setSsoRequirement(db, firm.organizationId, "optional");
+  const colleague = await newPerson(firm.used, firm.domain);
+  await addToFirm(firm.organizationId, colleague.browser.userId, "member");
+  // This one works in a session started by an emailed code.
+  const byCode = await signInHuman(`kod-${unique()}@${firm.domain}`);
+  const codeUser = { browser: byCode, subject: unique(), email: byCode.email };
+  await addToFirm(firm.organizationId, byCode.userId, "member");
+  await bindTo(firm.used, codeUser);
+  expect(await entryOf(byCode, firm.organizationId)).toBe("admitted");
+
+  const required = await send(firm.owner.browser, {
+    method: "PUT",
+    path: "/policy",
+    body: { requirement: "required" },
+  });
+  expect(required.status, required.text).toBe(200);
+  expect(await entryOf(byCode, firm.organizationId)).toBe(
+    SSO_SIGN_IN_REQUIRED_CODE,
+  );
+
+  const signInAgain = async (person: Person) => {
+    const browser = signedInBrowser(await signInThrough(firm.used, person));
+    expect(browser.userId).toBe(person.browser.userId);
+    expect(await entryOf(browser, firm.organizationId)).toBe("admitted");
+    return browser;
+  };
+  for (const person of [firm.owner, colleague, codeUser]) {
+    await signInAgain(person);
+  }
+
+  const [domain] = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(eq(organizationSsoDomain.organizationId, firm.organizationId));
+  const removed = await send(firm.owner.browser, {
+    method: "DELETE",
+    path: `/domains/${domain?.id ?? panic("the firm has no domain")}`,
+  });
+  expect(removed.status, removed.text).toBe(200);
+
+  await signInAgain(colleague);
+  await signInAgain(codeUser);
+  const administrator = await signInAgain(firm.owner);
+  await administrator.setActiveOrganization(firm.organizationId);
+  expect(await readProviderIds(administrator)).toEqual(
+    idsOf(firm.used, firm.spare),
+  );
+  const newcomer = await signInThrough(firm.used, {
+    subject: unique(),
+    email: `novacek-${unique()}@${firm.domain}`,
+  });
+  expect(newcomer.location.searchParams.get("error")).toBe(
+    "sso_email_domain_not_allowed",
+  );
+});
+
+/** Each sign-in method the person has, by its provider. */
+const signInMethodsOf = async ({ browser }: Person) =>
+  new Map(
+    (
+      await db
+        .select({ id: account.id, providerId: account.providerId })
+        .from(account)
+        .where(eq(account.userId, browser.userId))
+    ).map(({ id, providerId }) => [providerId, id]),
+  );
+
+/** Confirms by emailed code and disconnects the method at `providerId`. */
+const disconnect = async (person: Person, providerId: string) => {
+  const accountId =
+    (await signInMethodsOf(person)).get(providerId) ??
+    panic("no such sign-in method");
+  const otp = (
+    await createConfirmationOtp({
+      purpose: "unlink-account",
+      email: person.email,
+    })
+  ).unwrap();
+  const headers = person.browser.headers();
+  headers.set("origin", new URL(env.FRONTEND_URL).origin);
+  headers.set("content-type", "application/json");
+  const response = await sendAuthRequest(
+    getAuth(),
+    new Request(getAuthEndpointUrl("unlink-account"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ accountId, otp }),
+    }),
+  );
+  return { status: response.status, text: await response.text() };
+};
+
+/** A sign-in method outside every organization, so another one always remains. */
+const connectGoogle = async ({ browser }: Person) => {
+  await db.insert(account).values({
+    id: Bun.randomUUIDv7(),
+    accountId: unique(),
+    providerId: "google",
+    userId: browser.userId,
+    createdAt: SEEDED_AT,
+    updatedAt: SEEDED_AT,
+  });
+};
+
+const expectKept = async (person: Person, providerId: string) => {
+  const before = await signInMethodsOf(person);
+  const refused = await disconnect(person, providerId);
+  expect(refused.status, refused.text).toBe(400);
+  expect(refusalCode(refused.text)).toBe(SSO_SIGN_IN_METHOD_REQUIRED_CODE);
+  expect(await signInMethodsOf(person)).toEqual(before);
+};
+
+const expectDisconnected = async (person: Person, providerId: string) => {
+  const removed = await disconnect(person, providerId);
+  expect(removed.status, removed.text).toBe(200);
+  expect([...(await signInMethodsOf(person)).keys()]).not.toContain(providerId);
+};
+
+describe("disconnecting a company sign-in while SSO is required", () => {
+  test("is refused for the only one the person has, and goes through once SSO is an option", async () => {
+    const firm = await createFirm();
+    await connectGoogle(firm.owner);
+    // A colleague's sign-ins are no way in for the owner.
+    const colleague = await newPerson(firm.used, firm.domain);
+    await addToFirm(firm.organizationId, colleague.browser.userId, "member");
+    await bindTo(firm.spare, colleague);
+
+    await expectKept(firm.owner, firm.used.providerId);
+    // Any other method may still go.
+    await expectDisconnected(firm.owner, "google");
+    await connectGoogle(firm.owner);
+
+    await setSsoRequirement(db, firm.organizationId, "optional");
+    await expectDisconnected(firm.owner, firm.used.providerId);
+  });
+
+  test("goes through while another one of the organization remains", async () => {
+    const firm = await createFirm();
+    await connectGoogle(firm.owner);
+    await bindTo(firm.spare, firm.owner);
+
+    await expectDisconnected(firm.owner, firm.used.providerId);
+    await expectKept(firm.owner, firm.spare.providerId);
+  });
+
+  test("does not count another organization's sign-in as another way in", async () => {
+    const firm = await createFirm();
+    const other = await createFirm();
+    await bindTo(other.used, firm.owner);
+
+    await expectKept(firm.owner, firm.used.providerId);
+    // The person is no member there, so nothing holds that one.
+    await expectDisconnected(firm.owner, other.used.providerId);
+  });
+
+  test("goes through when its provider is gone, which is no way in for the other one either", async () => {
+    const firm = await createFirm();
+    await connectGoogle(firm.owner);
+    await bindTo(firm.spare, firm.owner);
+    await expectRemoved(firm, firm.used);
+
+    await expectKept(firm.owner, firm.spare.providerId);
+    await expectDisconnected(firm.owner, firm.used.providerId);
+    await expectKept(firm.owner, firm.spare.providerId);
   });
 });

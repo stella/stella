@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "Atidarykite stella, kad peržiūrėtumėte veiksmą ir jį patvirtintumėte.",
       "flowRunCompleted": "Atidarykite stella, kad pamatytumėte rezultatą.",
       "flowRunFailed": "Atidarykite stella, kad pamatytumėte, kas nepavyko.",
+      "inboxItem": "Atidarykite stella, kad pamatytumėte išsamią informaciją.",
       "localRunLimitReset": "Atidarykite stella, kad tęstumėte pokalbį.",
       "mention": "Atidarykite stella, kad perskaitytumėte komentarą.",
       "taskAssigned": "Atidarykite stella, kad pamatytumėte užduotį."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
     "flowRunCompleted": "Darbo eiga baigta",
     "flowRunFailed": "Darbo eiga nepavyko",
+    "inboxItemPassedOn": "Jums perduotas elementas",
     "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
     "mention": "Jus paminėjo komentare",
+    "requestAccepted": "Jūsų prašymas priimtas",
+    "requestDeclined": "Jūsų prašymas atmestas",
     "taskAssigned": "Jums priskirta užduotis"
   },
   "reportExportStatus": {

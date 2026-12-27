@@ -36,12 +36,10 @@ import {
   FilePlusIcon,
   FolderPlusIcon,
   PlusIcon,
-  PowerIcon,
   UploadIcon,
 } from "@stll/ui/icons";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { Input } from "@stll/ui/input";
-import { Label } from "@stll/ui/label";
 import {
   Menu,
   MenuItem,
@@ -51,13 +49,7 @@ import {
 } from "@stll/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -112,6 +104,7 @@ import {
   canSwitchSkillOn,
   shownFileChanges,
   type SkillChanges,
+  type SkillDetail,
 } from "@/components/skill-publishing/skill-publish.logic";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
@@ -131,10 +124,9 @@ import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 
-import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
-import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
+import { exportSkillPackage } from "./skill-export-menu";
 import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
   followSkillMetadata,
@@ -154,6 +146,7 @@ import type {
   SkillTextWrites,
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
+import { SkillOverview } from "./skill-overview";
 import { SkillPageConflict } from "./skill-page-conflict";
 import { SkillPageHeader } from "./skill-page-header";
 import {
@@ -164,6 +157,7 @@ import {
   SkillFileCardHeader,
   SkillInstructionsTitle,
 } from "./skill-page-shape";
+import { SkillPageTools } from "./skill-page-tools";
 import { reserveReferencesPath } from "./skill-resource-path.logic";
 import {
   containsSkillFile,
@@ -172,6 +166,7 @@ import {
   type ResourceOperations,
   SkillResourceRow,
 } from "./skill-resource-row";
+import { SkillSettingsPanel } from "./skill-settings-panel";
 import { SkillTreeDialog, type SkillTreeRequest } from "./skill-tree-dialog";
 import {
   fileTreeFolderIds,
@@ -245,6 +240,115 @@ type SkillDraftView = { active: boolean; show: (draft: boolean) => void };
 
 const isActive = (view: SkillDraftView | undefined) => view?.active === true;
 
+/**
+ * Whether the skill's text is open under the overview. The reader opens it, and
+ * so does an address that moves to a file, a proposal or full screen; leaving
+ * one of them keeps it open.
+ */
+const useSkillTextOpen = (
+  fileNavigation: SkillFileNavigation | undefined,
+  proposalNavigation: SkillProposalNavigation | undefined,
+  filled: boolean,
+) => {
+  const named =
+    fileNavigation?.path ??
+    proposalNavigation?.proposalId ??
+    (filled ? "full-screen" : undefined);
+  const [textOpen, setTextOpen] = useState(named !== undefined);
+  const [lastNamed, setLastNamed] = useState(named);
+  if (lastNamed !== named) {
+    setLastNamed(named);
+    if (named !== undefined) {
+      setTextOpen(true);
+    }
+  }
+  return [textOpen, setTextOpen] as const;
+};
+
+/** The text shows once it is opened or fills the page. */
+const isTextShown = (filled: boolean, textOpen: boolean) => filled || textOpen;
+
+/** Where the row of tools stands: over the opened text, or over another view;
+ *  null while the overview is alone or one file fills the page. */
+const toolsPlaceOf = (
+  tab: SkillEditorTab,
+  filled: boolean,
+  textOpen: boolean,
+) => {
+  if (filled) {
+    return null;
+  }
+  if (tab !== "configure") {
+    return "view";
+  }
+  return textOpen ? "text" : null;
+};
+
+type EditedSkillOverviewProps = Omit<
+  ComponentProps<typeof SkillOverview>,
+  | "boundClientId"
+  | "boundWorkspaceId"
+  | "contentHash"
+  | "editingText"
+  | "enabled"
+  | "icon"
+  | "name"
+  | "onChangeIcon"
+  | "onUse"
+  | "published"
+  | "scope"
+  | "waitsForPublishing"
+> & {
+  editedBody: string;
+  canEditContent: boolean;
+  canEditIcon: boolean;
+  /** Whether the draft differs from what is published. */
+  changed: boolean;
+  filled: boolean;
+  onChangeIcon: (icon: SkillIconName) => void;
+  onUse: (skill: SkillDetail) => void;
+  /** Undefined until the skill is read. */
+  skill: SkillDetail | undefined;
+};
+
+const EditedSkillOverview = ({
+  editedBody,
+  canEditContent,
+  canEditIcon,
+  changed,
+  filled,
+  onChangeIcon,
+  onUse,
+  skill,
+  ...overview
+}: EditedSkillOverviewProps) => {
+  if (filled || skill === undefined) {
+    return null;
+  }
+  const { icon, name, publication, scope } = skill;
+  return (
+    <SkillOverview
+      {...overview}
+      boundClientId={skill.boundClientId}
+      boundWorkspaceId={skill.boundWorkspaceId}
+      contentHash={skill.contentHash}
+      editingText={
+        editedBody !== skill.body || overview.description !== skill.description
+      }
+      enabled={skill.enabled}
+      icon={icon}
+      name={name}
+      onChangeIcon={canEditIcon ? onChangeIcon : null}
+      onUse={() => onUse(skill)}
+      published={publication === "published"}
+      scope={scope}
+      waitsForPublishing={
+        canEditContent && (publication === "unpublished" || changed)
+      }
+    />
+  );
+};
+
 type SkillEditorProps = {
   draftView?: SkillDraftView | undefined;
   fileNavigation?: SkillFileNavigation | undefined;
@@ -254,7 +358,10 @@ type SkillEditorProps = {
 };
 
 type MetadataWrite =
-  SkillTextWrite | { enabled: boolean } | { invocation: SkillInvocation };
+  | SkillTextWrite
+  | { enabled: boolean }
+  | { icon: SkillIconName }
+  | { invocation: SkillInvocation };
 
 const metadataPatch = (request: MetadataWrite) => {
   if (!("field" in request)) {
@@ -288,7 +395,11 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataCopy | undefined) => {
   const [commandError, setCommandError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<
     SkillMetadataBaseline<SkillMetadataCopy>
-  >({ bases: {}, snapshot, writes: {} });
+  >({
+    bases: {},
+    snapshot,
+    writes: {},
+  });
   const { bases, writes: textWrites } = baseline;
   const setTextWrites = (
     update: (writes: SkillTextWrites) => SkillTextWrites,
@@ -579,7 +690,9 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
       notifyUserProblem(
         "expected",
         t("knowledge.agentSkills.fileSwitcher.notSaved", { name }),
-        { description: reason },
+        {
+          description: reason,
+        },
       );
     }
   };
@@ -722,6 +835,13 @@ export function SkillEditor({
   const filled = isFilled(resolvedTab, fullScreen);
   // Whether the settings were opened to change the skill's name.
   const [naming, setNaming] = useState(false);
+  const [textOpen, setTextOpen] = useSkillTextOpen(
+    fileNavigation,
+    proposalNavigation,
+    filled,
+  );
+  const textShown = isTextShown(filled, textOpen);
+  const toolsPlace = toolsPlaceOf(resolvedTab, filled, textOpen);
   const views: { label: string; value: SkillEditorTab }[] = [
     { label: t("organization.aiConfig.configure"), value: "configure" },
     ...(canViewMonitor
@@ -730,7 +850,7 @@ export function SkillEditor({
           { label: tSkills("blindTests.title"), value: "tests" as const },
         ]
       : []),
-    { label: tSkills("howItRuns"), value: "settings" },
+    { label: t("common.settings"), value: "settings" },
   ];
   const {
     bases,
@@ -1336,6 +1456,7 @@ export function SkillEditor({
     setEnabled(next);
     patchMetadata.mutate({ enabled: next });
   };
+  const changeIcon = (icon: SkillIconName) => patchMetadata.mutate({ icon });
   const changeInvocation = (next: SkillInvocation) => {
     if (next === invocation) {
       return;
@@ -1478,6 +1599,7 @@ export function SkillEditor({
       instructions.replace(toStoredMarkdown(markdown, bodyContent)),
     onShow: (shown) => {
       setActiveTab("configure");
+      setTextOpen(true);
       if (shown === "live" && openPath !== undefined) {
         fileNavigation?.select(undefined, { replace: false });
       }
@@ -1491,6 +1613,17 @@ export function SkillEditor({
     shownFullScreen === undefined
       ? null
       : { focus: toggleFocus, fullScreen: shownFullScreen };
+  const tryInChat = (skill: { name: string; slug: string }) =>
+    openChat({
+      activeSkill: skillEditorChatSkill({
+        access,
+        name: skill.name,
+        skillId,
+        slug: skill.slug,
+      }),
+      label: skill.name,
+      focus: INSPECTOR_FOCUS_INTENT.claim,
+    });
   const header = detail.data && (
     <SkillPageHeader
       access={access}
@@ -1502,18 +1635,6 @@ export function SkillEditor({
           ? toggleEnabled
           : null
       }
-      onPreview={() =>
-        openChat({
-          activeSkill: skillEditorChatSkill({
-            access,
-            name: detail.data.name,
-            skillId,
-            slug: detail.data.slug,
-          }),
-          label: detail.data.name,
-          focus: INSPECTOR_FOCUS_INTENT.claim,
-        })
-      }
       onRename={
         canEditContent && resolvedTab !== "settings"
           ? () => {
@@ -1522,22 +1643,31 @@ export function SkillEditor({
             }
           : null
       }
-      onSelectView={(next) => {
-        if (isSkillEditorTab(next)) {
-          setNaming(false);
-          setActiveTab(next);
-        }
-      }}
       onShow={(next) => draftView?.show(next === "draft")}
       review={review}
       saving={work.isSaving || patchMetadata.isPending}
       shown={state}
       text={text}
       typed={work}
-      view={resolvedTab}
-      views={views}
     />
   );
+  const toolsAt = (place: "text" | "view") =>
+    place === toolsPlace &&
+    detail.data && (
+      <SkillPageTools
+        onPreview={() => tryInChat(detail.data)}
+        onSelectView={(next) => {
+          if (isSkillEditorTab(next)) {
+            setNaming(false);
+            setTextOpen(true);
+            setActiveTab(next);
+          }
+        }}
+        review={review}
+        view={resolvedTab}
+        views={views}
+      />
+    );
 
   if (detail.isPending) {
     return <SkillDetailPending />;
@@ -1565,6 +1695,7 @@ export function SkillEditor({
         <SkillTextGuard text={text} work={work} />
       )}
       {header}
+      {toolsAt("view")}
 
       <SkillRecordPanel
         organizationId={activeOrganizationId}
@@ -1577,9 +1708,12 @@ export function SkillEditor({
           boundClientId={detail.data.boundClientId}
           boundWorkspaceId={detail.data.boundWorkspaceId}
           canEditContent={canEditContent}
+          canEditIcon={access !== "none"}
           command={command}
           commandError={commandError}
           enabled={enabled}
+          icon={detail.data.icon}
+          skill={detail.data}
           invocation={invocation}
           name={
             <Input
@@ -1598,6 +1732,7 @@ export function SkillEditor({
             setCommandError(null);
             typeDetail("command", next);
           }}
+          onChangeIcon={changeIcon}
           onChangeInvocation={changeInvocation}
           onCommitCommand={() => {
             setCommandError(null);
@@ -1615,9 +1750,28 @@ export function SkillEditor({
           className="min-h-0 flex-1 overflow-y-auto"
           {...pageDockedComposer(filled)}
         >
+          <EditedSkillOverview
+            canEditContent={canEditContent}
+            canEditIcon={access !== "none"}
+            canViewRecord={canViewMonitor}
+            changed={changes !== null}
+            editedBody={bodyContent}
+            description={description}
+            detailsOpen={textOpen}
+            filled={filled}
+            onChangeIcon={changeIcon}
+            onOpen={setActiveTab}
+            onToggleDetails={() => setTextOpen((open) => !open)}
+            onUse={tryInChat}
+            skill={detail.data}
+            skillId={skillId}
+          />
+          {toolsAt("text")}
           <div
+            hidden={!textShown}
             className={cn(
               "mx-auto flex w-full flex-col",
+              !textShown && "hidden",
               filled ? "min-h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
             )}
           >
@@ -1922,137 +2076,6 @@ function SkillInstructionsCard({
   );
 }
 
-type SkillSettingsPanelProps = {
-  boundClientId: string | null;
-  boundWorkspaceId: string | null;
-  canEditContent: boolean;
-  command: string;
-  commandError: string | null;
-  enabled: boolean;
-  invocation: SkillInvocation;
-  /** The field for the skill's name. */
-  name: ReactNode;
-  onChangeCommand: (value: string) => void;
-  onChangeInvocation: (next: SkillInvocation) => void;
-  onCommitCommand: () => void;
-  /** Null for a skill that publishing switches on. */
-  onToggleEnabled: (() => void) | null;
-  saving: boolean;
-  scope: "private" | "team";
-  skillId: string;
-  state: SkillState;
-};
-
-function SkillSettingsPanel({
-  boundClientId,
-  boundWorkspaceId,
-  canEditContent,
-  command,
-  commandError,
-  enabled,
-  invocation,
-  name,
-  onChangeCommand,
-  onChangeInvocation,
-  onCommitCommand,
-  onToggleEnabled,
-  saving,
-  scope,
-  skillId,
-  state,
-}: SkillSettingsPanelProps) {
-  const t = useTranslations();
-  const tSkills = useTranslations("knowledge.agentSkills");
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5">
-        <div className="rounded-xl border p-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <p className="text-foreground text-sm font-medium">
-              {tSkills("howItRuns")}
-            </p>
-            <div className="flex items-center gap-2">
-              <span className="text-muted-foreground rounded-md border px-2 py-0.5 text-xs">
-                {scope === "team"
-                  ? tSkills("scopeTeam")
-                  : tSkills("scopePrivate")}
-              </span>
-              <SkillExportMenu skillId={skillId} state={state} />
-              {onToggleEnabled !== null && (
-                <Button
-                  disabled={saving}
-                  disabledReason={t("common.saving")}
-                  onClick={onToggleEnabled}
-                  size="sm"
-                  variant={enabled ? "secondary" : "default"}
-                >
-                  <PowerIcon className="size-3.5" />
-                  {enabled ? tSkills("disableSkill") : tSkills("enableSkill")}
-                </Button>
-              )}
-            </div>
-          </div>
-          <div className="grid max-w-2xl grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-4">
-            <span className="text-muted-foreground mt-1.5 text-sm">
-              {t("common.name")}
-            </span>
-            {name}
-            <Label
-              className="mt-1.5"
-              htmlFor="edit-skill-command"
-              variant="muted"
-            >
-              <span className="font-normal">
-                {t("knowledge.skills.commandLabel")}
-              </span>
-            </Label>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-stretch">
-                <span className="bg-muted border-border flex items-center rounded-s-md border border-e-0 px-2 text-xs">
-                  /
-                </span>
-                <Input
-                  className={cn(
-                    "rounded-s-none",
-                    commandError && "border-destructive",
-                  )}
-                  dir="ltr"
-                  id="edit-skill-command"
-                  onBlur={onCommitCommand}
-                  onChange={(event) =>
-                    onChangeCommand(event.currentTarget.value)
-                  }
-                  placeholder={t("knowledge.skills.commandPlaceholder")}
-                  readOnly={!canEditContent}
-                  value={command}
-                />
-              </div>
-              {commandError ? (
-                <p className="text-destructive text-xs">{commandError}</p>
-              ) : (
-                <p className="text-muted-foreground text-xs">
-                  {t("knowledge.skills.commandHelp")}
-                </p>
-              )}
-            </div>
-            <SkillInvocationField
-              locked={!canEditContent}
-              onChange={onChangeInvocation}
-              saving={saving}
-              value={invocation}
-            />
-            <SkillAvailabilitySummary
-              boundClientId={boundClientId}
-              boundWorkspaceId={boundWorkspaceId}
-              scope={scope}
-            />
-          </div>
-        </div>
-      </div>
-    </ScrollArea>
-  );
-}
-
 type SkillFileChangeNoteProps = {
   file: SkillResource | undefined;
   files: SkillChanges["files"];
@@ -2108,59 +2131,6 @@ type SkillFileTreeProps = {
   selected: SelectedFile;
   setRenameValue: (value: string) => void;
 };
-
-/**
- * Whether the assistant may use the skill on its own or only when the user
- * invokes it. A label/field pair for the metadata grid it sits in.
- */
-function SkillInvocationField({
-  locked,
-  onChange,
-  saving,
-  value,
-}: {
-  /** The caller may not change this skill's settings. */
-  locked: boolean;
-  onChange: (next: SkillInvocation) => void;
-  saving: boolean;
-  value: SkillInvocation;
-}) {
-  const tSkills = useTranslations("knowledge.agentSkills");
-  const tCommon = useTranslations("common");
-  return (
-    <>
-      <Label className="mt-1.5" htmlFor="edit-skill-invocation" variant="muted">
-        <span className="font-normal">{tCommon("whenToUse")}</span>
-      </Label>
-      <div className="flex flex-col gap-1">
-        <Select
-          disabled={locked || saving}
-          onValueChange={(next) => {
-            if (next === "auto" || next === "manual") {
-              onChange(next);
-            }
-          }}
-          value={value}
-        >
-          <SelectTrigger className="w-fit min-w-48" id="edit-skill-invocation">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">{tSkills("invocationAuto")}</SelectItem>
-            <SelectItem value="manual">
-              {tSkills("invocationManual")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-        <p className="text-muted-foreground text-xs">
-          {value === "auto"
-            ? tSkills("invocationAutoHelp")
-            : tSkills("invocationManualHelp")}
-        </p>
-      </div>
-    </>
-  );
-}
 
 function ContextDownloads({
   picked,

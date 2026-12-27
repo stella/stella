@@ -67,6 +67,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/scripts/replay-provider-events.ts",
   "apps/api/scripts/seed-usage-policies.ts",
   "apps/api/src/db/migrate.ts",
+  "apps/api/src/handlers/chat/tools/execute/sandbox/script-worker.ts",
   "apps/api/src/lib/billing/invoice-pdf/typst/worker.ts",
   "apps/api/src/lib/files/document-mask-worker.ts",
   "apps/api/src/lib/files/office-evidence-worker.ts",

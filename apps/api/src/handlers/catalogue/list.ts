@@ -9,6 +9,8 @@ import {
   type LoadedCatalogueEntry,
   recommendedSlugsForJurisdictions,
 } from "@stll/catalogue";
+import { catalogueSkillIcon } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import {
   agentSkills,
@@ -28,6 +30,7 @@ import {
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -41,7 +44,7 @@ import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
-import { resolveCatalogueSkillHandleMaps } from "./skill-handles";
+import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
 
 const CUSTOM_SKILL_LIST_LIMIT =
   LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
@@ -78,11 +81,12 @@ const config = {
 /**
  * Distributes over the `LoadedCatalogueEntry` union so the per-member
  * `Omit` keeps each kind's discriminated fields (url/authType, entryPath,
- * backendSlug) intact while widening license/cost to nullable.
+ * backendSlug) intact while widening license/cost to nullable
+ * and narrowing the icon to the set a skill can carry.
  */
 type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
   ? Entry extends LoadedCatalogueEntry
-    ? Omit<Entry, "license" | "cost"> & {
+    ? Omit<Entry, "license" | "cost" | "skillIcon"> & {
         /**
          * License and cost are unknown for user-added custom MCP
          * connectors — the MCP spec exposes neither — so we surface null
@@ -138,6 +142,13 @@ type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
          * nothing (`null`, also for entries that are not installed skills).
          */
         binding: CatalogueSkillBinding | null;
+        /**
+         * Set for a skill the organization or the caller wrote or imported,
+         * null for one that comes with stella and for every other tool.
+         */
+        ownSkill: { published: boolean } | null;
+        /** The icon a skill is shown with; null for any other tool. */
+        skillIcon: SkillIconName | null;
       }
     : never
   : never;
@@ -198,6 +209,7 @@ const listCatalogue = createSafeRootHandler(
                   invocation: agentSkills.invocation,
                   origin: agentSkills.origin,
                   publication: agentSkills.publication,
+                  icon: agentSkills.icon,
                   userId: agentSkills.userId,
                   boundWorkspaceId: agentSkills.boundWorkspaceId,
                   boundClientId: agentSkills.boundClientId,
@@ -227,6 +239,7 @@ const listCatalogue = createSafeRootHandler(
             scope: agentSkills.scope,
             enabled: agentSkills.enabled,
             invocation: agentSkills.invocation,
+            icon: agentSkills.icon,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             boundClientId: agentSkills.boundClientId,
             userId: agentSkills.userId,
@@ -439,6 +452,12 @@ const listCatalogue = createSafeRootHandler(
         invocation,
         // Catalogue installs are never bound; only authored skills are.
         binding: null,
+        ...(entry.kind === "skill"
+          ? (skillHandles.displayBySlug.get(entry.slug) ?? {
+              ownSkill: null,
+              skillIcon: catalogueSkillIcon(entry),
+            })
+          : { ownSkill: null, skillIcon: null }),
       });
     }
 
@@ -569,6 +588,8 @@ const buildCustomMcpCatalogueEntry = (
     enabled: null,
     invocation: null,
     binding: null,
+    ownSkill: null,
+    skillIcon: null,
   };
 };
 
@@ -579,6 +600,7 @@ type CustomSkillRow = Pick<
   | "scope"
   | "enabled"
   | "invocation"
+  | "icon"
   | "boundWorkspaceId"
   | "boundClientId"
   | "userId"
@@ -715,6 +737,9 @@ const buildCustomSkillCatalogueEntry = ({
   enabled: skill.enabled,
   invocation: skill.invocation,
   binding: catalogueSkillBinding(skill),
+  // The starter skills stella adds to an organization can be edited there too.
+  ownSkill: ownSkillOf(skill),
+  skillIcon: skillIconOf(skill),
 });
 
 export default listCatalogue;

@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
@@ -18,6 +19,7 @@ import {
   DateAndDurationRow,
   DurationInput,
 } from "@/components/billing/duration-input";
+import { isUnreadDuration } from "@/components/billing/manual-time-entry.logic";
 import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
 import { StoredNow } from "@/components/billing/stored-now";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
@@ -133,6 +135,20 @@ const timeEntrySaveDisabledReason = ({
   return tBilling("quickEntry.narrativeRequired");
 };
 
+// A suggested duration is a default too, but only recorded time can
+// keep a value over the entry limit.
+const recordedDuration = ({
+  recordedDay,
+  storedValues,
+  defaultValues,
+}: Pick<
+  ManualTimeEntryFormProps,
+  "recordedDay" | "storedValues" | "defaultValues"
+>) =>
+  recordedDay === null
+    ? undefined
+    : (storedValues?.durationMinutes ?? defaultValues.durationMinutes);
+
 export const ManualTimeEntryForm = ({
   recordedDay,
   timezoneId,
@@ -164,6 +180,7 @@ export const ManualTimeEntryForm = ({
   const [durationMinutes, setDurationMinutes] = useState(
     initial.durationMinutes,
   );
+  const [durationText, setDurationText] = useState<string | null>(null);
   const [narrative, setNarrative] = useState(initial.narrative);
   const [narrativeLanguage, setNarrativeLanguage] = useState(
     initial.narrativeLanguage,
@@ -182,7 +199,10 @@ export const ManualTimeEntryForm = ({
     },
     take: {
       dateWorked: setDateWorked,
-      durationMinutes: setDurationMinutes,
+      durationMinutes: (minutes) => {
+        setDurationMinutes(minutes);
+        setDurationText(null);
+      },
       narrative: setNarrative,
       narrativeLanguage: setNarrativeLanguage,
       billable: setBillable,
@@ -201,7 +221,15 @@ export const ManualTimeEntryForm = ({
   const missingRate = rate.status === "missing";
   const missingRateMessage = useMissingRateMessage();
 
+  const storedMinutes = recordedDuration({
+    recordedDay,
+    storedValues,
+    defaultValues,
+  });
+  const tooLong =
+    durationMinutes > MAX_DAY_MINUTES && durationMinutes !== storedMinutes;
   const valid =
+    !tooLong &&
     refusal === undefined &&
     rate.status === "ready" &&
     dateRefusal === null &&
@@ -233,19 +261,22 @@ export const ManualTimeEntryForm = ({
   const { pending } = submission;
   const saveDisabledReason =
     refusal ??
-    timeEntrySaveDisabledReason({
-      pending,
-      rateStatus: rate.status,
-      missingRateMessage,
-      dateRefusal,
-      durationMinutes,
-      tCommon,
-      tBilling,
-    });
+    (tooLong
+      ? tBilling("durationField.tooLong")
+      : timeEntrySaveDisabledReason({
+          pending,
+          rateStatus: rate.status,
+          missingRateMessage,
+          dateRefusal,
+          durationMinutes,
+          tCommon,
+          tBilling,
+        }));
 
   const dirty =
     dateWorked !== defaultValues.dateWorked ||
     durationMinutes !== defaultValues.durationMinutes ||
+    isUnreadDuration(durationMinutes, durationText) ||
     narrative !== defaultValues.narrative ||
     narrativeLanguage !== defaultValues.narrativeLanguage ||
     billable !== defaultValues.billable;
@@ -257,6 +288,7 @@ export const ManualTimeEntryForm = ({
       onDiscard={() => {
         setDateWorked(defaultValues.dateWorked);
         setDurationMinutes(defaultValues.durationMinutes);
+        setDurationText(null);
         setNarrative(defaultValues.narrative);
         setNarrativeLanguage(defaultValues.narrativeLanguage);
         setBillable(defaultValues.billable);
@@ -281,14 +313,18 @@ export const ManualTimeEntryForm = ({
               <StoredNow change={stored.dateWorked} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label id={`${fieldId}-duration-label`}>
+              <Label htmlFor={`${fieldId}-duration`}>
                 {tBilling("duration")}
               </Label>
               <DurationInput
                 autoFocus={autofocusDuration}
                 id={`${fieldId}-duration`}
-                labelledBy={`${fieldId}-duration-label`}
-                onChange={setDurationMinutes}
+                onChange={(minutes, text) => {
+                  setDurationMinutes(minutes);
+                  setDurationText(text);
+                }}
+                storedMinutes={storedMinutes}
+                text={durationText}
                 value={durationMinutes}
               />
               <StoredNow change={stored.durationMinutes} />

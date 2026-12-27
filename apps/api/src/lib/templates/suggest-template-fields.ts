@@ -1,4 +1,6 @@
 import * as v from "valibot";
+
+import { isFieldPath } from "@stll/template-conditions";
 /**
  * The model half of AI template preparation: given a (typically filled)
  * document's plain text, ask the model which values should become fillable
@@ -15,8 +17,6 @@ import * as v from "valibot";
  * `{{marker}}`-discovery behaviour (`prepare.ts`), capturing the failure
  * first so it is not silent.
  */
-
-import { isFieldPath } from "@stll/template-conditions";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
@@ -35,6 +35,12 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { FieldSuggestion } from "@/api/lib/docx/apply-field-suggestions";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -94,11 +100,14 @@ const sanitizeFieldPath = (raw: string): string | null => {
   return dotted.length > 0 && isFieldPath(dotted) ? dotted : null;
 };
 
-const buildPrompt = (documentText: string, instructions?: string): string => {
+const buildPrompt = (
+  documentText: string,
+  instructions?: string,
+): DocumentPrompt => {
   const extra = instructions
     ? `Additional instructions from the user, follow them:\n${instructions}\n\n`
     : "";
-  return `${FIELD_SUGGESTION_SPEC}\n\n${extra}Document:\n${documentText}`;
+  return documentPrompt`${promptDirective(FIELD_SUGGESTION_SPEC)}\n\n${promptDirective(extra)}Document (JSON string, copy decoded values):\n${documentJson(documentText)}`;
 };
 
 /** A model field suggestion plus the proposed fill hint (FieldMeta.hint).
@@ -172,7 +181,7 @@ export const suggestTemplateFields = async ({
         scopeKey: organizationId,
       }),
       system: SYSTEM_PROMPT,
-      prompt: buildPrompt(documentText, instructions),
+      prompt: buildPrompt(documentText, instructions) satisfies DocumentPrompt,
       outputSchema: fieldSuggestionsSchema,
       deadlineMs,
       serviceTier: "standard",

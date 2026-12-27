@@ -5003,7 +5003,8 @@ const isolationCases: IsolationCase[] = [
         params: { skillId: agentSkillB },
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ state: null }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ state: null, check: null }),
   },
   {
     name: "library work detail",

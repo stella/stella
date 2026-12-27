@@ -197,6 +197,7 @@ import {
   fileChatThreadHeld,
   folioCollabRoomHeld,
   holdsLegalHoldFences,
+  outboundActionHeld,
   pdfSigningSessionHeld,
   pendingUploadHeld,
   skillBlindTestHeld,
@@ -1661,6 +1662,7 @@ const DELETE_CHAT_THREADS_TABLES = [
  * deletion. Subagent runs go by their member first: a run in a thread
  * shared with the account outlives that thread's owner. A run a legal hold
  * retains stays (`chatSubagentRunHeld`), as it does through its retention.
+ * An email the account sent, or may have, stays with a chat a hold retains.
  */
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
@@ -1678,28 +1680,26 @@ export const deleteChatThreadsAndFileLinks = async ({
       }),
     { tx, chatOf: (link) => link.chatThreadId },
   );
-  const deletedActions = tx
-    .$with("deleted_account_outbound_actions")
-    .as(
-      tx
-        .delete(outboundActions)
-        .where(eq(outboundActions.userId, currentUserId))
-        .returning({ organizationId: outboundActions.organizationId }),
-    );
-  const groups = await tx
-    .with(deletedActions)
-    .select({
-      organizationId: deletedActions.organizationId,
-      actionCount: count(),
-    })
-    .from(deletedActions)
-    .groupBy(deletedActions.organizationId);
+  const deletedActions = await holdGovernedRows(
+    tx
+      .delete(outboundActions)
+      .where(
+        and(eq(outboundActions.userId, currentUserId), not(outboundActionHeld)),
+      )
+      .returning({
+        organizationId: outboundActions.organizationId,
+        chatThreadId: outboundActions.chatThreadId,
+      }),
+    { tx, chatOf: (action) => action.chatThreadId },
+  );
   const userId = brandPersistedUserId(currentUserId);
   await recordAuditGroups({
     tx,
-    groups: groups.map((group) => ({
+    groups: [
+      ...Map.groupBy(deletedActions, (action) => action.organizationId),
+    ].map(([organizationId, actions]) => ({
       bindings: {
-        organizationId: group.organizationId,
+        organizationId,
         workspaceId: null,
         userId,
         execution: {
@@ -1711,10 +1711,10 @@ export const deleteChatThreadsAndFileLinks = async ({
         {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: group.organizationId,
+          resourceId: organizationId,
           metadata: {
             change: "account-outbound-actions-deleted",
-            actionCount: group.actionCount,
+            actionCount: actions.length,
           },
         },
       ],

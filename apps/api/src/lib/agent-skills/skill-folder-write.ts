@@ -13,6 +13,7 @@ import {
   agentSkillDrafts,
   agentSkillResources,
   agentSkills,
+  skillBuilds,
   type SkillDraftFields,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -740,4 +741,46 @@ export const writePublishedFolder = async (
     resourceId: skillId,
   });
   return row?.copyWrites ?? panic("Locked skill disappeared during a write");
+};
+
+/** Keep the linked skill's check timestamp in Postgres, including its microseconds. */
+export const writeSkillCheckSummary = async (
+  tx: Transaction,
+  build: Pick<
+    typeof skillBuilds.$inferSelect,
+    "id" | "skillId" | "checkedAt" | "checkBasis"
+  >,
+  {
+    editor,
+    event,
+  }: {
+    editor: { userId: SafeId<"user">; organizationId: SafeId<"organization"> };
+    event: Parameters<AuditRecorder>[1];
+  },
+  recordAuditEvent: AuditRecorder,
+) => {
+  if (build.skillId !== null) {
+    const cleared = build.checkedAt === null;
+    await tx
+      .update(agentSkills)
+      .set({
+        updatedBy: editor.userId,
+        citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
+        citationsCheckedHash: cleared ? null : build.checkBasis,
+        citationsCheckedBuildId: cleared ? null : build.id,
+      })
+      .from(skillBuilds)
+      .where(
+        and(
+          eq(skillBuilds.id, build.id),
+          eq(agentSkills.id, build.skillId),
+          eq(agentSkills.organizationId, editor.organizationId),
+          cleared
+            ? eq(agentSkills.citationsCheckedBuildId, build.id)
+            : sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
+        ),
+      );
+  }
+  // A check and its summary are one audited change to the same skill.
+  await recordAuditEvent(tx, event);
 };

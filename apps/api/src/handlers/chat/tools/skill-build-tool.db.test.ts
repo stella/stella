@@ -8,6 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills, skillBuilds } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
@@ -168,6 +169,29 @@ describe("skill_build", () => {
         ],
       }),
     );
+    const skillId = await insertTestSkill(testDb, turn(threadId).owner);
+    await linkSavedSkillToBuild({
+      ...turn(threadId),
+      skillId,
+      copyVersion: workingCopyVersion({ skillWrites: 1, draftWrites: 0 }),
+    });
+    const readSummary = async () =>
+      (
+        await testDb
+          .select({
+            at: agentSkills.citationsCheckedAt,
+            basis: agentSkills.citationsCheckedHash,
+          })
+          .from(agentSkills)
+          .where(eq(agentSkills.id, skillId))
+      ).at(0);
+    const summary = await readSummary();
+    expect(summary?.at).toEqual(expect.any(Date));
+    expect(summary?.basis).toBe("0".repeat(64));
+    await testDb
+      .update(agentSkills)
+      .set({ contentHash: "a".repeat(64) })
+      .where(eq(agentSkills.id, skillId));
     const second = built(
       await call(threadId, {
         basedOn: first.updatedAt,
@@ -196,6 +220,19 @@ describe("skill_build", () => {
       { path: "references/lhuty.md", checked: 0, corrected: 1, unverified: 0 },
     ]);
     expect(second.unverified).toEqual([]);
+    expect(await readSummary()).toEqual(summary);
+    const unchanged = built(
+      await call(threadId, { basedOn: second.updatedAt, checks: [] }),
+    );
+    expect(await readSummary()).toEqual(summary);
+    await call(threadId, {
+      basedOn: unchanged.updatedAt,
+      checks: [
+        { path: "references/lhuty.md", citations: [] },
+        { path: "references/odvolani.md", citations: [] },
+      ],
+    });
+    expect(await readSummary()).toEqual({ at: null, basis: null });
   });
 
   test("a row that does not fit its kind is refused by name and writes nothing", async () => {

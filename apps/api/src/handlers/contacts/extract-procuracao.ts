@@ -40,6 +40,11 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
+import {
   headObject,
   readTenantS3ArrayBuffer,
   S3ObjectMissingError,
@@ -104,8 +109,8 @@ Field notes:
 - estadoCivil, profissao, nacionalidade, uniaoEstavel: only set when the document states them for that specific outorgante; leave null otherwise.
 - contactType: "person" for an individual outorgante, "organization" for a company outorgante.`;
 
-const buildPrompt = (documentText: string): string =>
-  `Document (procuração):\n---\n${documentText}\n---`;
+const buildPrompt = (documentText: string): DocumentPrompt =>
+  documentPrompt`Document (procuração, JSON string):\n${documentJson(documentText)}`;
 
 const config = {
   effect: "write",
@@ -470,7 +475,9 @@ export const createExtractProcuracao = (
           reads: null,
           cacheScopeKey: null,
           system: SYSTEM_PROMPT,
-          prompt: buildPrompt(normalizedText.slice(0, MAX_SOURCE_CHARS)),
+          prompt: buildPrompt(
+            normalizedText.slice(0, MAX_SOURCE_CHARS),
+          ) satisfies DocumentPrompt,
           outputSchema: extractProcuracaoOutputSchema,
           serviceTier: "standard",
           fallback: {

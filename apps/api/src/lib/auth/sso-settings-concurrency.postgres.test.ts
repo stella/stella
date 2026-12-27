@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { SSO_SIGN_IN_METHOD_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
+  account,
   organization,
   organizationSsoDomain,
   scimManagedConnection,
@@ -15,15 +17,19 @@ import {
 import {
   createOrgOidcProvider,
   createOrgSsoDomain,
+  deleteOrgSsoProvider,
   recordOrgSsoDomainCheck,
   rootDb,
+  updateOrgSsoRequirement,
 } from "@/api/db/root";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -52,6 +58,8 @@ const DOMAIN_VERIFIED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 const organizations: string[] = [];
 const owners: SafeId<"user">[] = [];
+/** Owners whose account audit history may keep their row. */
+const auditedOwners: SafeId<"user">[] = [];
 
 const createFirm = async () => {
   const owner = await signInHuman(`settings-owner-${unique()}@stella.dev`);
@@ -72,6 +80,7 @@ const createFirm = async () => {
   return {
     organizationId,
     userId: owner.userId,
+    email: owner.email,
     domain,
     domainId,
     // Writes the entry, which refers to the organization's row.
@@ -184,6 +193,82 @@ const outcomes = (
     .map((result) => (result.isOk() ? "saved" : result.error.reason))
     .toSorted();
 
+/** Connects one more provider and binds the owner to it. */
+const connectOwner = async (firm: Firm) => {
+  const providerRecordId = Bun.randomUUIDv7();
+  const accountId = Bun.randomUUIDv7();
+  const providerId = `sso_${unique()}`;
+  await rootDb.insert(ssoProvider).values({
+    id: providerRecordId,
+    providerId,
+    organizationId: firm.organizationId,
+    issuer: IDP_ORIGIN,
+    domain: firm.domain,
+    oidcConfig: fixtureOidcConfig(),
+  });
+  await rootDb.insert(account).values({
+    id: accountId,
+    accountId: unique(),
+    providerId,
+    ssoProviderId: providerRecordId,
+    userId: firm.userId,
+    createdAt: DOMAIN_VERIFIED_AT,
+    updatedAt: DOMAIN_VERIFIED_AT,
+  });
+  return { providerRecordId, accountId };
+};
+
+const requireSso = async (firm: Firm) => {
+  const [outcome] = outcomes([
+    await updateOrgSsoRequirement({
+      organizationId: firm.organizationId,
+      requirement: "required",
+      recordAuditEvent: firm.recordAuditEvent,
+    }),
+  ]);
+  return outcome;
+};
+
+const removeProvider = async (firm: Firm, providerId: string) => {
+  const [outcome] = outcomes([
+    await deleteOrgSsoProvider({
+      organizationId: firm.organizationId,
+      providerId,
+      recordAuditEvent: firm.recordAuditEvent,
+    }),
+  ]);
+  return outcome;
+};
+
+/** The owner confirms by emailed code and disconnects one sign-in. */
+const disconnect = async ({ userId, email }: Firm, accountId: string) => {
+  owners.splice(owners.indexOf(userId), 1);
+  auditedOwners.push(userId);
+  const otp = (
+    await createConfirmationOtp({ purpose: "unlink-account", email })
+  ).unwrap();
+  const result = await unlinkAccountWithConfirmation({
+    session: { user: { id: userId, email } },
+    body: { accountId, otp },
+  });
+  return result.isOk() ? "saved" : result.error.body?.code;
+};
+
+/** The owner's sign-ins that a provider of the firm still backs. */
+const ownersWaysIn = async ({ organizationId, userId }: Firm) =>
+  (
+    await rootDb
+      .select({ id: account.id })
+      .from(account)
+      .innerJoin(ssoProvider, eq(account.ssoProviderId, ssoProvider.id))
+      .where(
+        and(
+          eq(account.userId, userId),
+          eq(ssoProvider.organizationId, organizationId),
+        ),
+      )
+  ).length;
+
 const discover = async () => {
   const idp = await createIdentityProvider();
   return (
@@ -214,6 +299,17 @@ if (!databaseUrl || !runPostgresTests) {
     afterEach(async () => {
       await deleteOrganizationsForTest(rootDb, organizations.splice(0));
       await rootDb.delete(user).where(inArray(user.id, owners.splice(0)));
+      for (const id of auditedOwners.splice(0)) {
+        await rootDb.delete(account).where(eq(account.userId, id));
+        await rootDb
+          .update(user)
+          .set({
+            name: "Removed account",
+            email: `${id}@removed.sign-in.test`,
+            deletedAt: DOMAIN_VERIFIED_AT,
+          })
+          .where(eq(user.id, id));
+      }
     });
 
     test("two identity providers asked for at once stop at the limit", async () => {
@@ -332,6 +428,61 @@ if (!databaseUrl || !runPostgresTests) {
       expect(stored.map(({ status }) => status)).toEqual(["active", "active"]);
       expect(new Set(stored.map(({ connection }) => connection)).size).toBe(1);
     });
+
+    test.each([
+      { first: "removal", second: SSO_SIGN_IN_METHOD_REQUIRED_CODE },
+      { first: "disconnect", second: "sso_provider_in_use_while_required" },
+    ] as const)(
+      "removing one provider while the owner disconnects from the other leaves them a way in: $first first",
+      async ({ first, second }) => {
+        const firm = await createFirm();
+        const removedOne = await connectOwner(firm);
+        const otherOne = await connectOwner(firm);
+        expect(await requireSso(firm)).toBe("saved");
+
+        const answers = await twiceAtOnce(databaseUrl, firm, async (index) =>
+          (index === 0) === (first === "removal")
+            ? await removeProvider(firm, removedOne.providerRecordId)
+            : await disconnect(firm, otherOne.accountId),
+        );
+
+        expect(answers).toEqual(["saved", second]);
+        expect(await ownersWaysIn(firm)).toBe(1);
+      },
+    );
+
+    test.each([
+      {
+        first: "requirement",
+        second: SSO_SIGN_IN_METHOD_REQUIRED_CODE,
+        waysIn: 1,
+      },
+      { first: "disconnect", second: "sso_members_not_signed_in", waysIn: 0 },
+    ] as const)(
+      "requiring SSO while the owner disconnects their only company sign-in: $first first",
+      async ({ first, second, waysIn }) => {
+        const firm = await createFirm();
+        const { accountId } = await connectOwner(firm);
+        // One more sign-in method, so the disconnected one is not their last.
+        await rootDb.insert(account).values({
+          id: Bun.randomUUIDv7(),
+          accountId: unique(),
+          providerId: "google",
+          userId: firm.userId,
+          createdAt: DOMAIN_VERIFIED_AT,
+          updatedAt: DOMAIN_VERIFIED_AT,
+        });
+
+        const answers = await twiceAtOnce(databaseUrl, firm, async (index) =>
+          (index === 0) === (first === "requirement")
+            ? await requireSso(firm)
+            : await disconnect(firm, accountId),
+        );
+
+        expect(answers).toEqual(["saved", second]);
+        expect(await ownersWaysIn(firm)).toBe(waysIn);
+      },
+    );
 
     test("saving a domain's check waits for the organization before it takes the domain", async () => {
       const firm = await createFirm();

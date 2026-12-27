@@ -805,6 +805,7 @@
       "ssoProviderUnreachable": "Nepavyko susisiekti su tapatybės teikėju. Netrukus bandykite dar kartą.",
       "ssoSamlMetadataInvalidDocument": "Faile arba adresu nėra galiojančių SAML metaduomenų.",
       "ssoSeatLimitReached": "Pasiektas vietų limitas. Padidinkite jį, kad patvirtintumėte daugiau žmonių.",
+      "ssoSignInMethodRequired": "Jūsų organizacijoje SSO yra privalomas, ir tai vienintelis jūsų būdas prie jos prisijungti. Pirmiausia paprašykite administratoriaus padaryti SSO pasirenkamą.",
       "usageLimitExceeded": "Pasiektas naudojimo limitas.",
       "validationInvalid": "Lauke yra reikšmė, kurios negalima išsaugoti.",
       "validationRequired": "Privalomas laukas tuščias.",

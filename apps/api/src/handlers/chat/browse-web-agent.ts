@@ -529,10 +529,11 @@ const runBrowseWeb = async function* (
 
   // The task is the main model's own text: it crosses the boundary as
   // message content does (`runSubagent` treats its brief the same way).
-  reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: [input] });
+  const brief = taskText(input);
+  reserveThirdPartyBoundarySourcePlaceholders({ boundary, texts: [brief] });
   const preparedTask = await prepareTextForThirdParty({
     boundary,
-    text: taskText(input),
+    text: brief,
   });
   if (Result.isError(preparedTask)) {
     // Refused at the boundary: the run fails with the refusal, as a turn

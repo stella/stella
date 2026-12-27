@@ -14,7 +14,10 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { SKILL_FILE_TITLE_SLOT } from "@/routes/knowledge/-components/skill-page-shape";
+import {
+  SKILL_FILE_TITLE_SLOT,
+  SKILL_TITLE_SLOT,
+} from "@/routes/knowledge/-components/skill-page-shape";
 
 type SkillLawSuggestionsProps = {
   organizationId: string;
@@ -68,6 +71,10 @@ const LawSuggestionQuestion = () => {
   const { note: noteAnswered } = useFocusAfterRow({
     shown: asked !== null,
     findNext: () =>
+      // The skill's own title is there unless a file fills the page.
+      document.querySelector<HTMLElement>(
+        `[data-slot="${SKILL_TITLE_SLOT}"]`,
+      ) ??
       document.querySelector<HTMLElement>(
         `[data-slot="${SKILL_FILE_TITLE_SLOT}"]`,
       ),

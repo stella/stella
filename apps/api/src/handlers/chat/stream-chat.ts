@@ -1058,14 +1058,13 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [
-      systemSafeText,
-      systemUntrusted,
-      messages,
-      resume,
+    messages,
+    resume,
+    texts: [systemSafeText, systemUntrusted],
+    tools: [
       offer.tools,
       offer.connectors?.tools,
-      browserTool,
+      { [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
