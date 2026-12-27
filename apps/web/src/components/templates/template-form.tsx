@@ -27,7 +27,7 @@ import {
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
-import { Form } from "@stll/ui/form";
+import { focusDateDraft, Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
@@ -895,10 +895,12 @@ const FieldRenderer = ({
           required={required}
         />
         <DatePickerPopover
+          dateInputLabel={label}
           day="personal"
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}
           value={typeof value === "string" ? value : ""}
+          variant="field"
         />
         <DateQuickChips
           onPick={(iso) => {
@@ -2349,9 +2351,15 @@ export const TemplateForm = ({
     );
   };
 
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const datesReady = () => !focusDateDraft(fieldsRef.current);
+
   /** "Move to matter": validate first so the picker only opens over a
    *  submittable form. */
   const handleChooseMatter = () => {
+    if (!datesReady()) {
+      return;
+    }
     if (!validateAll(values)) {
       notifyUserProblem("expected", t("templates.validationErrors"), {
         id: validationToastId,
@@ -2387,6 +2395,7 @@ export const TemplateForm = ({
   };
 
   const submission = useBlockingSubmission({
+    validate: datesReady,
     onSubmit: async () => {
       if (letterheadDisabledReason === null) {
         await createDocument();
@@ -2499,7 +2508,7 @@ export const TemplateForm = ({
       onSubmit={submission.submit}
     >
       <BlockingFields pending={loading}>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={fieldsRef} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl p-6">
             {/* Transient (upload) fill shows the form header + "upload different";
             server-side fill is embedded in the Studio's Fill tab, which labels

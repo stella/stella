@@ -135,7 +135,10 @@
     "customize": "Customize",
     "date": "Date",
     "datePicker": {
+      "hint": "For example 3/4 or tomorrow",
+      "invalid": "Enter a valid date.",
       "label": "Date picker",
+      "monthLimit": "{month} has {days} days in {year}.",
       "nextDecade": "Next decade",
       "nextMonth": "Next month",
       "nextYear": "Next year",

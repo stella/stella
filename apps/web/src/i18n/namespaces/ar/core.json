@@ -135,7 +135,10 @@
     "customize": "تخصيص",
     "date": "التاريخ",
     "datePicker": {
+      "hint": "مثلاً ٣/٤ أو غدًا",
+      "invalid": "أدخل تاريخًا صحيحًا.",
       "label": "منتقي التاريخ",
+      "monthLimit": "عدد أيام {month} في {year} هو {days}.",
       "nextDecade": "العقد التالي",
       "nextMonth": "الشهر التالي",
       "nextYear": "السنة التالية",

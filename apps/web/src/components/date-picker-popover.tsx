@@ -6,6 +6,7 @@ import type { DatePickerPopoverProps as UIDatePickerPopoverProps } from "@stll/u
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useMessageLocale } from "@/i18n/message-locale";
 import type { DayReading } from "@/lib/organization/day-reading";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 
@@ -40,11 +41,20 @@ const LocalizedDatePicker = ({
   ...props
 }: UIDatePickerPopoverProps) => {
   const appLocale = useFormattingLocale();
+  const language = useMessageLocale();
   const t = useTranslations();
 
   return (
     <UIDatePickerPopover
       {...props}
+      editable={props.variant === "field"}
+      fieldLabels={{
+        language,
+        hint: t("common.datePicker.hint"),
+        invalid: t("common.datePicker.invalid"),
+        monthLimit: ({ month, days, year }) =>
+          t("common.datePicker.monthLimit", { month, days, year }),
+      }}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -120,6 +120,7 @@ const ClientInvoiceSelection = ({
 }) => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const periodFields = useRef<HTMLDivElement>(null);
   const [periodStart, setPeriodStart] = useState<string | null>(null);
   const [periodEnd, setPeriodEnd] = useState<string | null>(null);
   // Saving refreshes the prefill below, which may then offer other work or
@@ -199,7 +200,7 @@ const ClientInvoiceSelection = ({
         // send an approver to, so it shows no pending-approval hint.
         pendingApprovalCount={0}
         workspaceId={first.workspaceId}
-        client={{ clientId, matters: currencyMatters }}
+        client={{ clientId, matters: currencyMatters, periodFields }}
         prefill={{
           ...first.prefill,
           currency,
@@ -232,7 +233,7 @@ const ClientInvoiceSelection = ({
   }
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <div className="flex flex-wrap gap-4 px-4 sm:px-6">
+      <div ref={periodFields} className="flex flex-wrap gap-4 px-4 sm:px-6">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="client-invoice-period-start">
             {t("billing.clientComposer.periodStart")}
@@ -241,6 +242,7 @@ const ClientInvoiceSelection = ({
             day="organization"
             disabled={saving}
             id="client-invoice-period-start"
+            dateInputLabel={t("billing.clientComposer.periodStart")}
             value={periodStart}
             onChange={(day) => {
               if (!saving && day !== periodStart) {
@@ -248,6 +250,7 @@ const ClientInvoiceSelection = ({
                 setPeriodStart(day);
               }
             }}
+            variant="field"
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -258,6 +261,7 @@ const ClientInvoiceSelection = ({
             day="organization"
             disabled={saving}
             id="client-invoice-period-end"
+            dateInputLabel={t("billing.clientComposer.periodEnd")}
             value={periodEnd}
             onChange={(day) => {
               if (!saving && day !== periodEnd) {
@@ -265,6 +269,7 @@ const ClientInvoiceSelection = ({
                 setPeriodEnd(day);
               }
             }}
+            variant="field"
           />
         </div>
         {currency !== undefined && currencies.length > 1 && (

@@ -135,7 +135,10 @@
     "customize": "Testreszabás",
     "date": "Dátum",
     "datePicker": {
+      "hint": "Például 4. 3. vagy holnap",
+      "invalid": "Adjon meg egy érvényes dátumot.",
       "label": "Dátumválasztó",
+      "monthLimit": "{year}. {month} csak {days} napos.",
       "nextDecade": "Következő évtized",
       "nextMonth": "Következő hónap",
       "nextYear": "Következő év",

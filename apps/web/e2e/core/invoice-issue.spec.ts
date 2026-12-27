@@ -65,21 +65,38 @@ test(
       await page
         .getByRole("button", { name: "Continue to details" })
         .click(ready);
-      // The only button named after a date opens the invoice date's calendar.
+      const dateField = page.getByRole("textbox", {
+        name: "Invoice date",
+        exact: true,
+      });
+      const pickDate = page.getByRole("button", {
+        name: "Invoice date",
+        exact: true,
+      });
+      await dateField.fill("31/31");
+      await dateField.press("Tab");
+      await expect(dateField).toHaveAttribute("aria-invalid", "true");
       await page
-        .getByRole("button", { name: /^\D*\d{1,2}\D+\d{4}$/u })
+        .getByRole("button", { name: "Continue to issue" })
         .click(ready);
+      await expect(dateField).toHaveValue("31/31");
+      await pickDate.click(ready);
       const calendar = page.getByRole("dialog", { name: "Date picker" });
       await calendar
         .getByRole("button", { name: "Previous month", exact: true })
         .click(ready);
       // The six weeks shown never hold a second 15th.
       const day = calendar.locator('[data-date$="-15"]');
-      await day.click(ready);
-      await expect(day).toHaveAttribute("aria-selected", "true");
       const invoiceDate =
         (await day.getAttribute("data-date")) ??
         panic("The calendar's day has no date");
+      await day.click(ready);
+      await expect(calendar).toBeHidden(ready);
+      await expect(dateField).toBeFocused();
+      await pickDate.click(ready);
+      await expect(
+        calendar.locator(`[data-date="${invoiceDate}"]`),
+      ).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Escape");
       await expect(calendar).toBeHidden(ready);
       await pressNext(

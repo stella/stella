@@ -1254,7 +1254,7 @@ const EditInvoiceForm = ({
           </Field>
         )}
       </form.Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
@@ -1266,6 +1266,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                variant="field"
               />
               <FieldError />
             </Field>
@@ -1282,6 +1283,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                variant="field"
               />
               <FieldError />
             </Field>

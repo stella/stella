@@ -135,7 +135,10 @@
     "customize": "Personalizza",
     "date": "Data",
     "datePicker": {
+      "hint": "Ad esempio 3/4 o domani",
+      "invalid": "Inserisci una data valida.",
       "label": "Selettore di data",
+      "monthLimit": "Nel {year} il mese di {month} ha {days} giorni.",
       "nextDecade": "Decennio successivo",
       "nextMonth": "Mese successivo",
       "nextYear": "Anno successivo",
