@@ -23,6 +23,7 @@ type EscapeStopCheck = {
   readonly key: string;
   readonly defaultPrevented: boolean;
   readonly isComposing: boolean;
+  readonly editorComposing: boolean;
   readonly metaKey: boolean;
   readonly ctrlKey: boolean;
   readonly altKey: boolean;
@@ -39,6 +40,7 @@ export const shouldStopTurnOnComposerEscape = ({
   key,
   defaultPrevented,
   isComposing,
+  editorComposing,
   metaKey,
   ctrlKey,
   altKey,
@@ -49,6 +51,7 @@ export const shouldStopTurnOnComposerEscape = ({
   key === "Escape" &&
   !defaultPrevented &&
   !isComposing &&
+  !editorComposing &&
   !metaKey &&
   !ctrlKey &&
   !altKey &&

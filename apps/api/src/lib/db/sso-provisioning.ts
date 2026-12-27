@@ -25,7 +25,6 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
-import { leadingRows } from "@/api/lib/db/leading-rows";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import { defineTransitions, transition } from "@/api/lib/db/transitions";
@@ -81,8 +80,8 @@ export const countOrganizationActiveSeats = async (
 export const listOrganizationPendingSsoMembers = async (
   db: SsoManagementDb,
   organizationId: SafeId<"organization">,
-): Promise<OrganizationSsoPendingMemberSummary[]> => {
-  const read = await readCapped(
+) =>
+  await readCapped(
     db
       .select({
         id: organizationSsoPendingMember.id,
@@ -103,16 +102,23 @@ export const listOrganizationPendingSsoMembers = async (
       .orderBy(asc(organizationSsoPendingMember.createdAt)),
     MAX_PENDING_MEMBERS_PER_ORG,
   );
-  return leadingRows(read).map((row) => ({
-    id: row.id,
-    userId: row.userId,
-    email: row.email,
-    name: row.name,
-    reason: row.reason,
-    status: row.status,
-    createdAt: row.createdAt.toISOString(),
-  }));
-};
+
+type PendingSsoMemberRow = Omit<
+  OrganizationSsoPendingMemberSummary,
+  "createdAt"
+> & { createdAt: Date };
+
+export const toPendingMemberSummary = (
+  row: PendingSsoMemberRow,
+): OrganizationSsoPendingMemberSummary => ({
+  id: row.id,
+  userId: row.userId,
+  email: row.email,
+  name: row.name,
+  reason: row.reason,
+  status: row.status,
+  createdAt: row.createdAt.toISOString(),
+});
 
 /**
  * How the organization admits a person who is not yet a member: no stored

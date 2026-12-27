@@ -985,8 +985,8 @@ const REFUSALS: Refusal[] = [
   },
   {
     name: "connecting SAML beyond fifty identity providers",
-    status: 400,
-    code: "invalid_config",
+    status: 409,
+    code: "sso_provider_limit_reached",
     prepare: async ({ organizationId, owner, domain }) => {
       for (let connected = 0; connected < 49; connected += 1) {
         await registerProvider(db, organizationId, [domain]);

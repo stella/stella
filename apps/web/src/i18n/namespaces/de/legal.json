@@ -901,7 +901,6 @@
     "statedLinksImportHint": "Sie können das Buch so importieren, wie es ist. Ein nicht gefundener Verweis bleibt, wie der Autor ihn geschrieben hat.",
     "statedLinksNotStored": "Das Buch wurde importiert und sein Text ist gespeichert, seine Verweise auf Rechtsquellen wurden aber nicht gespeichert.",
     "statedLinksSummary": "Verweise: {stated}. Gefunden: {found}. Nicht gefunden: {notFound}. Nicht geprüft: {notChecked}.",
-    "statedLinksTruncated": "Nur die ersten {count} werden angezeigt.",
     "statedLinksUnavailable": "Die Verweise konnten gerade nicht geprüft werden. Der Import prüft sie noch einmal.",
     "statusLinkingFailed": "Verweise auf Vorschriften fehlen",
     "statusLinkingLaw": "Vorschriften werden verknüpft…",

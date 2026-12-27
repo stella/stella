@@ -901,7 +901,6 @@
     "statedLinksImportHint": "Puedes importar el libro tal como está. Un enlace no encontrado queda como lo escribió el autor.",
     "statedLinksNotStored": "El libro se ha importado y su texto está guardado, pero no se han guardado sus enlaces a la legislación y la jurisprudencia.",
     "statedLinksSummary": "Enlaces: {stated}. Encontrados: {found}. No encontrados: {notFound}. Sin comprobar: {notChecked}.",
-    "statedLinksTruncated": "Solo se muestran los primeros {count}.",
     "statedLinksUnavailable": "Ahora no se han podido comprobar los enlaces. La importación los volverá a comprobar.",
     "statusLinkingFailed": "Faltan los enlaces a la legislación",
     "statusLinkingLaw": "Enlazando la legislación…",

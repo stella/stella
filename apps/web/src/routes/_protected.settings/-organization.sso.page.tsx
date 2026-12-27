@@ -106,7 +106,11 @@ export const OrganizationSsoPage = () => {
       {hasSsoProvider(settings) ? (
         <SsoActive onChanged={invalidate} settings={settings} />
       ) : (
-        <SsoOverview domains={settings.domains} onChanged={invalidate} />
+        <SsoOverview
+          domains={settings.domains}
+          domainsTruncated={settings.truncatedLists.includes("domains")}
+          onChanged={invalidate}
+        />
       )}
       <AutoConnectSection settingsQuery={autoConnectQuery} />
     </OrganizationSsoPageShell>

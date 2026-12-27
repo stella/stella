@@ -21,6 +21,7 @@ import {
 } from "@stll/api-contract/sso";
 
 import {
+  account,
   member,
   organizationSsoDomain,
   organizationSsoPendingMember,
@@ -31,6 +32,10 @@ import {
   ssoProvider,
   user,
 } from "@/api/db/auth-schema";
+import {
+  discoverSsoByEmailDomain,
+  listOrgSsoProvidersForMember,
+} from "@/api/db/root";
 import { auditLogs } from "@/api/db/schema";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import {
@@ -588,13 +593,15 @@ describe("the number of identity providers", () => {
 
     const refused = await send(firm, request(firm));
 
-    expect(refused.status, refused.text).toBe(400);
+    expect(refused.status, refused.text).toBe(409);
     expect(refusalOf(refused)).toEqual({
-      code: "invalid_config",
+      code: "sso_provider_limit_reached",
       message: "An organization can configure at most 50 SSO providers",
     });
     expect(await storedState(firm)).toEqual(before);
-    expect((await readSettings(firm)).providers).toHaveLength(PROVIDER_LIMIT);
+    const settings = await readSettings(firm);
+    expect(settings.providers).toHaveLength(PROVIDER_LIMIT);
+    expect(settings.truncatedLists).toEqual([]);
   });
 
   test("a repeated SAML save at the limit answers with the stored connection", async () => {
@@ -618,21 +625,84 @@ describe("the number of identity providers", () => {
 
     const oldest = oldestFirst.at(0) ?? panic("no provider");
 
-    const shown = (await readSettings(firm)).providers;
-    expect(shown.map(({ id }) => id)).toEqual(
+    const shown = await readSettings(firm);
+    expect(shown.providers.map(({ id }) => id)).toEqual(
       oldestFirst.slice(0, PROVIDER_LIMIT),
     );
+    expect(shown.truncatedLists).toEqual(["providers"]);
     const refused = await send(firm, oidcRequest(firm));
-    expect(refused.status, refused.text).toBe(400);
+    expect(refused.status, refused.text).toBe(409);
 
     const removed = await send(firm, {
       method: "DELETE",
       path: `/providers/${oldest}`,
     });
     expect(removed.status, removed.text).toBe(200);
-    expect((await readSettings(firm)).providers.map(({ id }) => id)).toEqual(
-      oldestFirst.slice(1),
+    const next = await readSettings(firm);
+    expect(next.providers.map(({ id }) => id)).toEqual(oldestFirst.slice(1));
+    expect(next.truncatedLists).toEqual([]);
+  });
+
+  test("above the limit, sign-in finds the provider of the person's domain and a member still gets a list", async () => {
+    const firm = await createFirm();
+    await seedProviders(firm, PROVIDER_LIMIT + 1);
+    const parent = `parent-${unique()}.test`;
+    const branch = `branch.${parent}`;
+    const added = await registerProvider(db, firm.organizationId, [
+      `first-${unique()}.test`,
+      branch,
+    ]);
+
+    // Registered last, so it stands behind a full list of the firm's others.
+    const found = await discoverSsoByEmailDomain(branch);
+    expect(found.map(({ providerId }) => providerId)).toEqual([
+      added.providerId,
+    ]);
+    // A provider for a subdomain does not cover the domain above it.
+    await db
+      .insert(organizationSsoDomain)
+      .values(domainRow(firm.organizationId, parent, SEEDED_AT));
+    expect(await discoverSsoByEmailDomain(parent)).toEqual([]);
+
+    expect(await discoverSsoByEmailDomain(firm.domain)).toHaveLength(
+      PROVIDER_LIMIT,
     );
+    const listedFor = async (userId: Firm["userId"]) =>
+      (
+        await listOrgSsoProvidersForMember({
+          organizationId: firm.organizationId,
+          userId,
+        })
+      ).map(({ providerId }) => providerId);
+    const listed = await listedFor(firm.userId);
+    expect(listed).toHaveLength(PROVIDER_LIMIT);
+    expect(listed).not.toContain(added.providerId);
+
+    // The provider that signs this member in leads the list; the others keep
+    // their order.
+    await db.insert(account).values({
+      id: Bun.randomUUIDv7(),
+      accountId: unique(),
+      providerId: added.providerId,
+      userId: firm.userId,
+      ssoProviderId: added.id,
+      createdAt: SEEDED_AT,
+      updatedAt: SEEDED_AT,
+    });
+    expect(await listedFor(firm.userId)).toEqual([
+      added.providerId,
+      ...listed.slice(0, -1),
+    ]);
+    // Another member's binding does not change the list.
+    const colleague = await createFirm();
+    await db.insert(member).values({
+      id: Bun.randomUUIDv7(),
+      organizationId: firm.organizationId,
+      userId: colleague.userId,
+      role: "member",
+      createdAt: SEEDED_AT,
+    });
+    expect(await listedFor(colleague.userId)).toEqual(listed);
   });
 
   test("another organization's providers do not count", async () => {
@@ -655,9 +725,9 @@ describe("the number of domains", () => {
     expect(before.domains).toHaveLength(DOMAIN_LIMIT);
 
     const refused = await send(firm, domainRequest(`more-${unique()}.test`));
-    expect(refused.status, refused.text).toBe(400);
+    expect(refused.status, refused.text).toBe(409);
     expect(refusalOf(refused)).toEqual({
-      code: "invalid_config",
+      code: "sso_domain_limit_reached",
       message: "An organization can list at most 100 SSO domains",
     });
     // A domain already listed is named as such, not as one too many.
@@ -666,16 +736,20 @@ describe("the number of domains", () => {
     expect(refusalOf(repeated).code).toBe("domain_already_exists");
 
     expect(await storedState(firm)).toEqual(before);
-    expect((await readSettings(firm)).domains).toHaveLength(DOMAIN_LIMIT);
+    const settings = await readSettings(firm);
+    expect(settings.domains).toHaveLength(DOMAIN_LIMIT);
+    expect(settings.truncatedLists).toEqual([]);
   });
 
   test("the settings open above the limit, and one more is still refused", async () => {
     const firm = await createFirm();
     await seedDomainsUpTo(firm, DOMAIN_LIMIT + 1);
 
-    expect((await readSettings(firm)).domains).toHaveLength(DOMAIN_LIMIT);
+    const settings = await readSettings(firm);
+    expect(settings.domains).toHaveLength(DOMAIN_LIMIT);
+    expect(settings.truncatedLists).toEqual(["domains"]);
     const refused = await send(firm, domainRequest(`more-${unique()}.test`));
-    expect(refused.status, refused.text).toBe(400);
+    expect(refused.status, refused.text).toBe(409);
   });
 });
 
@@ -684,17 +758,20 @@ test("the settings open with more requests to join than they show, the longest w
   const waiting = await seedRequests(firm, SHOWN_REQUESTS + 1);
   const longest = waiting.at(0) ?? panic("no request");
 
-  const shown = (await readSettings(firm)).pendingMembers;
-  expect(shown.map(({ id }) => id)).toEqual(waiting.slice(0, SHOWN_REQUESTS));
+  const shown = await readSettings(firm);
+  expect(shown.pendingMembers.map(({ id }) => id)).toEqual(
+    waiting.slice(0, SHOWN_REQUESTS),
+  );
+  expect(shown.truncatedLists).toEqual(["pendingMembers"]);
 
   const answered = await send(firm, {
     method: "POST",
     path: `/pending-members/${longest}/reject`,
   });
   expect(answered.status, answered.text).toBe(200);
-  expect((await readSettings(firm)).pendingMembers.map(({ id }) => id)).toEqual(
-    waiting.slice(1),
-  );
+  const next = await readSettings(firm);
+  expect(next.pendingMembers.map(({ id }) => id)).toEqual(waiting.slice(1));
+  expect(next.truncatedLists).toEqual([]);
 });
 
 describe("a directory token the directory plugin refuses", () => {

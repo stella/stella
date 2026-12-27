@@ -44,6 +44,7 @@ export const replacementFixture = (
   sourceId: SafeId<"caseLawSource">,
   scopedDb: ScopedDb,
   previousText = "Soud žalobu zamít.",
+  extra = "",
 ) => {
   const decisionId = createSafeId<"caseLawDecision">();
   const court =
@@ -125,6 +126,9 @@ export const replacementFixture = (
     fulltext: old.fulltext,
     documentAst: old.documentAst,
   });
+  if (extra) {
+    prior.text += extra;
+  }
   const planned = prepare(input);
   const contentHash = corpusContentHash(prior);
   const keys = corpusKeys({

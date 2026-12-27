@@ -1894,6 +1894,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -2178,6 +2180,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
