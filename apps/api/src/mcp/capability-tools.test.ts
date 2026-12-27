@@ -3292,7 +3292,10 @@ describe("capability executor upload purpose gate", () => {
     ) =>
       await run(
         transactionDouble({
+          // The organization's hold fence, and the work owed for a held upload.
+          execute: async () => [{ id: "org_1" }],
           insert: () => ({
+            select: () => ({ onConflictDoNothing: async () => {} }),
             values: async (row: unknown) => {
               reserved.push(row);
             },

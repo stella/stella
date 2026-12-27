@@ -12,10 +12,13 @@ import { owedWork, type OwedWorkKind, workspaces } from "@/api/db/schema";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { errorTag } from "@/api/lib/errors/utils";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 /**
  * Work a write owes once it has committed.
@@ -31,6 +34,8 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
 const CLAIM_MINUTES = 10;
 const RETRY_BASE_MINUTES = 1;
 const RETRY_MAX_MINUTES = 6 * 60;
+/** The longest wait of work that is tried until its row's last moment. */
+const RETRY_UNTIL_EXPIRY_MAX_MINUTES = 60;
 /** Claims of one row before it is dropped, claims whose process ended included. */
 export const OWED_WORK_MAX_ATTEMPTS = 8;
 
@@ -130,6 +135,12 @@ const OWED_WORK_PAYLOADS = {
       }),
     ),
   }),
+  // Names no matter: a hold keeps the uploads of an archived one too.
+  held_upload: v.strictObject({
+    uploadId: resourceIdSchema("pendingUpload"),
+    /** The deletion it owes, one however often the work is repeated. */
+    cleanupId: resourceIdSchema("pendingUpload"),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;
@@ -155,6 +166,26 @@ type OwedWorkFirstTry =
 /** Rows per insert, far below the parameters one statement may carry. */
 const OWED_WORK_INSERT_BATCH = 500;
 
+const newOwedWork = (tx: Pick<Transaction, "insert">) =>
+  // audit: skip - internal coordination; the write that owes the work is audited.
+  tx.insert(owedWork);
+
+/**
+ * Records one kind's work for every row a query answers, as `source_id`,
+ * `organization_id`, `payload`, `run_at` and `keep_until`. Work a source owes
+ * already stands as it is.
+ */
+export const oweWorkOfRows = async (
+  tx: Pick<Transaction, "insert">,
+  { kind, rows }: { kind: OwedWorkKind; rows: SQL },
+): Promise<void> => {
+  await newOwedWork(tx)
+    .select(
+      sql`SELECT ${kind}, owed.source_id, owed.organization_id, owed.payload, 0, owed.run_at, owed.keep_until FROM (${rows}) owed`,
+    )
+    .onConflictDoNothing();
+};
+
 /** Records many pieces of work in the transaction that causes them. */
 export const oweWorkRows = async (
   tx: Pick<Transaction, "insert">,
@@ -166,14 +197,11 @@ export const oweWorkRows = async (
       ? sql`now()`
       : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`;
   for (let at = 0; at < rows.length; at += OWED_WORK_INSERT_BATCH) {
-    // audit: skip - internal coordination; the write that owes the work is audited.
-    await tx
-      .insert(owedWork)
-      .values(
-        rows
-          .slice(at, at + OWED_WORK_INSERT_BATCH)
-          .map((row) => ({ ...row, runAt })),
-      );
+    await newOwedWork(tx).values(
+      rows
+        .slice(at, at + OWED_WORK_INSERT_BATCH)
+        .map((row) => ({ ...row, runAt })),
+    );
   }
 };
 
@@ -191,9 +219,18 @@ class OwedWorkUnreadableError extends TaggedError("OwedWorkUnreadableError")<{
   message: string;
 }> {}
 
+/**
+ * How long failing work is tried. `attempts`: `OWED_WORK_MAX_ATTEMPTS` times,
+ * each failure reported. `until-expiry`: to the row's `keep_until`, which the
+ * kind sets on every row; a failure on the way is logged, and the end is
+ * reported once.
+ */
+type OwedWorkRetry = "attempts" | "until-expiry";
+
 /** One kind's work, reading its own payload from the row. */
 export type OwedWork = {
   kind: OwedWorkKind;
+  retry: OwedWorkRetry;
   attempt: (
     row: OwedWorkRow,
     db: SchedulerDb,
@@ -242,8 +279,10 @@ export const defineOwedWork = <const K extends OwedWorkKind>(
     },
     db: SchedulerDb,
   ) => Promise<Result<void, unknown>>,
+  { retry = "attempts" }: { retry?: OwedWorkRetry } = {},
 ): OwedWork => ({
   kind,
+  retry,
   attempt: async (row, db) => {
     const payload = v.safeParse(OWED_WORK_PAYLOADS[kind], row.payload);
     if (!payload.success) {
@@ -325,7 +364,8 @@ const run = async (
   work: OwedWork,
 ): Promise<OwedWorkOutcome> => {
   const ctx = { source: "owed-work", phase: read.kind };
-  if (read.attempts >= OWED_WORK_MAX_ATTEMPTS) {
+  const untilExpiry = work.retry === "until-expiry" && read.keepUntil !== null;
+  if (!untilExpiry && read.attempts >= OWED_WORK_MAX_ATTEMPTS) {
     const removed = await settleRows(db, claimed(read), { type: "remove" });
     if (removed.length === 0) {
       return "taken";
@@ -345,11 +385,22 @@ const run = async (
     return "taken";
   }
   const outcome = await work.attempt(row, db);
-  if (Result.isError(outcome) && row.attempts < OWED_WORK_MAX_ATTEMPTS) {
-    observeFailure(outcome.error, { sink: ATTEMPT_FAILED, ctx });
+  if (
+    Result.isError(outcome) &&
+    (untilExpiry || row.attempts < OWED_WORK_MAX_ATTEMPTS)
+  ) {
+    if (untilExpiry) {
+      logger.warn("owed_work.attempt_deferred", {
+        "error.type": errorTag(outcome.error),
+        "owed_work.kind": row.kind,
+        "owed_work.attempts": row.attempts,
+      });
+    } else {
+      observeFailure(outcome.error, { sink: ATTEMPT_FAILED, ctx });
+    }
     const minutes = Math.min(
       RETRY_BASE_MINUTES * 2 ** row.attempts,
-      RETRY_MAX_MINUTES,
+      untilExpiry ? RETRY_UNTIL_EXPIRY_MAX_MINUTES : RETRY_MAX_MINUTES,
     );
     await settleRows(db, claimed(row), {
       type: "set",
@@ -510,15 +561,21 @@ const removeExpired = async (
  * probe each for its earliest row, and reads at most `limit` rows of those with
  * something due. Due rows alone, in time order, would not do: finding the other
  * organizations would mean reading through one organization's whole backlog.
+ * Kinds this release has no work for are left alone: a newer release beside
+ * it wrote them, and does them.
  */
-const dueInTurns = (limit: number) => sql`(
+const dueInTurns = (limit: number, works: DrainOwedWorkOptions["works"]) => {
+  const isKnown = (kind: SQL) =>
+    sql`${kind} = ANY(${typedPgArray(Object.keys(works), "text")})`;
+  return sql`(
   WITH RECURSIVE owing (organization_id, earliest) AS (
     (
       SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
       WHERE (
-        SELECT first.run_at FROM ${owedWork} first ORDER BY first.run_at LIMIT 1
+        SELECT first.run_at FROM ${owedWork} first WHERE ${isKnown(sql`first.kind`)} ORDER BY first.run_at LIMIT 1
       ) <= now()
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.organization_id, o.run_at
       LIMIT 1
     )
@@ -529,6 +586,7 @@ const dueInTurns = (limit: number) => sql`(
       SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
       WHERE o.organization_id > owing.organization_id
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.organization_id, o.run_at
       LIMIT 1
     ) following
@@ -544,6 +602,7 @@ const dueInTurns = (limit: number) => sql`(
       FROM ${owedWork} o
       WHERE o.organization_id = owing.organization_id
         AND o.run_at <= now()
+        AND ${isKnown(sql`o.kind`)}
       ORDER BY o.run_at, o.kind, o.source_id
       LIMIT ${limit}
     ) oldest
@@ -552,6 +611,7 @@ const dueInTurns = (limit: number) => sql`(
   ORDER BY ranked.place, ranked.run_at, ranked.kind, ranked.source_id
   LIMIT ${limit}
 ) turn`;
+};
 
 type DrainOwedWorkOptions = {
   db: SchedulerDb;
@@ -573,7 +633,7 @@ export const drainOwedWork = async ({
     .select(getColumns(owedWork))
     .from(owedWork)
     .innerJoin(
-      dueInTurns(limit),
+      dueInTurns(limit, works),
       and(
         eq(owedWork.kind, sql`turn.kind`),
         eq(owedWork.sourceId, sql`turn.source_id`),

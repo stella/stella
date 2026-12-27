@@ -213,6 +213,10 @@ import {
 } from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
 import { reconcileFlowSchedules } from "@/api/lib/scheduler/tasks/flow-schedule-reconcile";
 import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  createHeldUploadBackfill,
+} from "@/api/lib/scheduler/tasks/held-upload-backfill";
+import {
   ERASE_HOSTED_CUSTOMERS_TASK,
   eraseHostedCustomers,
   runHostedCustomerErasures,
@@ -453,6 +457,9 @@ const SCHEDULER_TASKS = {
   [SWEEP_REGISTRATIONS_TASK]: sweepRegistrationRecords,
   [PURGE_SYSTEM_AUDIT_RUNS_TASK]: purgeSystemAuditRunsTask,
   [BACKFILL_WORK_OBLIGATIONS_TASK]: backfillWorkObligations,
+  [BACKFILL_HELD_UPLOADS_TASK]: createHeldUploadBackfill({
+    clock: () => Temporal.Now.instant().epochMilliseconds,
+  }),
   [BACKFILL_CASE_LAW_LISTING_ONLY_TASK]: createCaseLawListingOnlyBackfill({
     clock: () => Temporal.Now.instant().epochMilliseconds,
   }),
