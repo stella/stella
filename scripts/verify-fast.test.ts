@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { GENERATORS } from "./generated-files";
@@ -39,6 +40,7 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
   );
   expect(ids(steps)).toEqual([
     "bun-lint-type-aware",
+    "result-consumption-rest",
     "transfer-read-guard",
     "ui-usage-ledger",
     "ratchet-changed-files",
@@ -234,6 +236,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
   // The ledger counts every workspace that uses the design system, the API too.
   expect(ids(plan("apps/api/src/server.ts"))).toEqual([
     "bun-lint-type-aware",
+    "result-consumption-api",
     "transfer-read-guard",
     "ui-usage-ledger",
     "ratchet-changed-files",
@@ -264,6 +267,60 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
   expect(ids(plan("packages/errors/package.json"))).not.toContain(
     "ratchet-changed-files",
   );
+});
+
+test("planFastPreflightSteps scans result consumption in the legs that own a changed source file", () => {
+  const plan = (files: string[], missingFiles = new Set<string>()) =>
+    planFastPreflightSteps(files, "abc1234", { missingFiles }).filter(
+      ({ id }) => id.startsWith("result-consumption"),
+    );
+  expect(plan(["apps/api/src/server.ts"])).toEqual([
+    {
+      id: "result-consumption-api",
+      name: "Result consumption (api, changed files)",
+      command: [
+        "bun",
+        "packages/scripts/src/result-consumption.ts",
+        "--without-importers",
+        "--base",
+        "abc1234",
+        "--leg",
+        "api",
+      ],
+      unseen: "unchanged callers of a function that now returns a Result",
+    },
+  ]);
+  expect(
+    ids(
+      plan([
+        "packages/errors/src/index.ts",
+        "apps/web/src/App.tsx",
+        "apps/api/src/server.ts",
+      ]),
+    ),
+  ).toEqual(["result-consumption-api", "result-consumption-rest"]);
+  expect(plan(["docs/guide.md", "apps/api/package.json"])).toEqual([]);
+  expect(plan(["apps/api/src/server.test.ts"])).toEqual([]);
+  expect(
+    plan(["apps/api/src/gone.ts"], new Set(["apps/api/src/gone.ts"])),
+  ).toEqual([]);
+});
+
+test("a changed web source file names the scan that only CI runs", () => {
+  const unseen = (file: string) =>
+    planFastPreflightSteps([file], "abc1234").find(
+      ({ id }) => id === "bun-lint-type-aware",
+    )?.unseen;
+  expect(unseen("apps/web/src/App.tsx")).toBe(
+    "Result consumption in the web leg",
+  );
+  expect(unseen("apps/web/src/App.test.tsx")).toBeUndefined();
+  expect(unseen("apps/api/src/server.ts")).toBeUndefined();
+  expect(
+    planFastPreflightSteps(["apps/web/src/App.tsx"], "abc1234").filter(
+      ({ id }) => id.startsWith("result-consumption"),
+    ),
+  ).toEqual([]);
 });
 
 test("a run names each gap of its short checks once, pass or fail", async () => {
@@ -391,6 +448,45 @@ test("workflow evidence compares product and test changes with the selected base
   );
 });
 
+test("a step that rewrites sources waits for the planned steps that read them", async () => {
+  const planned = planFastPreflightSteps(
+    ["apps/api/src/handlers/chat/send.ts"],
+    "origin/main",
+  );
+  const order = planned.map(({ id }) => id);
+  expect(order).toContain("result-consumption-api");
+  expect(order.indexOf("result-consumption-api")).toBeLessThan(
+    order.indexOf("mcp-surface-compat"),
+  );
+  for (const concurrency of [1, 2, planned.length]) {
+    const events: string[] = [];
+    await runFastPreflightSteps({
+      steps: planned,
+      unchecked: [],
+      concurrency,
+      run: async (step) => {
+        events.push(`start ${step.id}`);
+        if (step.id === "result-consumption-api") {
+          // Every other step that may start has started by then.
+          await setImmediate();
+        }
+        events.push(`end ${step.id}`);
+        return { step, exitCode: 0, elapsedMs: 1, stdout: "", stderr: "" };
+      },
+      io: {
+        log: () => undefined,
+        error: () => undefined,
+        writeStdout: () => undefined,
+        writeStderr: () => undefined,
+      },
+    });
+    expect(events).toHaveLength(planned.length * 2);
+    expect(events.indexOf("end result-consumption-api")).toBeLessThan(
+      events.indexOf("start mcp-surface-compat"),
+    );
+  }
+});
+
 test("the MCP surface check runs when a tool, a capability or a contract schema changes", () => {
   for (const file of [
     "apps/api/src/mcp/tools/case-law.ts",
@@ -406,6 +502,7 @@ test("the MCP surface check runs when a tool, a capability or a contract schema 
       id: "mcp-surface-compat",
       name: "MCP surface compatibility with the last release",
       command: ["bun", "run", "check:mcp-surface-compat"],
+      after: ["result-consumption-api", "result-consumption-rest"],
     });
   }
   for (const file of [
@@ -631,13 +728,16 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
     );
     expect(ids(steps)).toEqual([
       "bun-lint-type-aware",
+      "result-consumption-rest",
       "dedupe-check",
       "lint-ws",
     ]);
     expect(formatFastPreflightPlan(steps, [])).toEqual([
       "fast: bun lint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
+      `fast: Result consumption (rest, changed files) — bun packages/scripts/src/result-consumption.ts --without-importers --base ${dirtyDiff.base} --leg rest`,
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
+      "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
     ]);
   } finally {
     rmSync(tempRepo, { recursive: true, force: true });
