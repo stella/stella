@@ -49,6 +49,7 @@ import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-
 import {
   listCommitBlobs,
   readBlobs,
+  readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
@@ -160,10 +161,15 @@ const isExcludedFromResultConventionMetrics = (file: string): boolean =>
 // Every metric scans the same checkout, so each distinct glob is walked once
 // and each file is read once, however many metrics select it.
 
+// A disk scan skips hidden entries; `Bun.Glob.match` does not.
+const HIDDEN_PATH = /(?:^|\/)\./u;
+
 type SourceTree = {
   readonly root: string;
   readonly role: MeasurementRole;
   readonly trackedFiles?: ReadonlySet<string> | undefined;
+  /** The only files of the tree: globs match these and never walk the disk. */
+  readonly onlyFiles?: readonly string[] | undefined;
   readonly globs: Map<string, readonly string[]>;
   readonly contents: Map<string, string>;
 };
@@ -184,9 +190,16 @@ const globFiles = (tree: SourceTree, glob: string): readonly string[] => {
   if (cached !== undefined) {
     return cached;
   }
-  const files = [...new Bun.Glob(glob).scanSync(tree.root)].filter(
-    (rel) => tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
-  );
+  const matcher = new Bun.Glob(glob);
+  const files =
+    tree.onlyFiles === undefined
+      ? [...matcher.scanSync(tree.root)].filter(
+          (rel) =>
+            tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
+        )
+      : tree.onlyFiles.filter(
+          (rel) => !HIDDEN_PATH.test(rel) && matcher.match(rel),
+        );
   tree.globs.set(glob, files);
   return files;
 };
@@ -5482,9 +5495,6 @@ const scanMergeBase = ({ ref, previous }: ScanMergeBaseOptions): Baseline =>
       }).snapshot,
   );
 
-// A disk scan skips hidden entries; `Bun.Glob.match` does not.
-const HIDDEN_PATH = /(?:^|\/)\./u;
-
 // The affected lint planner shares the ratchet's exact debt measurement;
 // no committed allowlist can exempt a newly introduced violation. Its metrics
 // count each file alone, so it reads just the files they select from Git's
@@ -5891,14 +5901,18 @@ type CheckAllowancesOptions = {
   base: string;
   head: string;
   diffs: readonly MetricDiff[];
+  /** The metrics `diffs` holds, in its order. */
+  metrics?: readonly RatchetMetric[];
 };
 
 const checkAllowances = ({
   base,
   head,
   diffs,
+  metrics = RATCHET_METRICS,
 }: CheckAllowancesOptions): string[] => {
   const errors: string[] = [];
+  const measured = new Set(metrics.map(({ id }) => id));
   const filesAt = (ref: string) =>
     readGit([
       "ls-tree",
@@ -5923,6 +5937,9 @@ const checkAllowances = ({
       continue;
     }
     const { allowance } = parsed;
+    if (!measured.has(allowance.metric)) {
+      continue;
+    }
     const key = allowanceKey({
       metric: allowance.metric,
       file: allowance.file,
@@ -5937,8 +5954,7 @@ const checkAllowances = ({
   }
 
   for (const [index, diff] of diffs.entries()) {
-    const metric =
-      RATCHET_METRICS.at(index) ?? panic("ratchet diff has no metric");
+    const metric = metrics.at(index) ?? panic("ratchet diff has no metric");
     const increases =
       metricGate(metric).perFile === true
         ? diff.regressedFiles.map(({ file, from, to }) => ({
@@ -6013,6 +6029,100 @@ const scanCheckedHead = (headRef: string | undefined): TreeScan => {
   const tree = openSourceTree(REPO_ROOT, { trackedFiles });
   printReportOnlyMetrics(tree);
   return scanTree({ tree, metrics: RATCHET_METRICS });
+};
+
+const isFileMetric = (metric: RatchetMetric): metric is FileMetric =>
+  metric.scope === "file";
+
+type ScanChangedFilesOptions = {
+  base: string;
+  metrics: readonly FileMetric[];
+};
+
+/**
+ * The file metrics of the files that differ from `base`, on both sides. A file
+ * metric counts each file alone, so the unchanged files add the same number to
+ * both totals and the difference is the one a scan of the two trees gives.
+ */
+const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
+  const renamedFrom = renamedFiles(base, undefined);
+  const changed = readGit(["diff", "--no-renames", "--name-only", "-z", base])
+    .split("\0")
+    .filter(Boolean);
+  const before = readRevisionFiles({
+    repository: REPO_ROOT,
+    revision: base,
+    files: changed,
+    missingObjects: "fetch",
+  });
+  if (before.type === "failed") {
+    return panic(`Cannot read the files of ${base}: ${before.detail}`);
+  }
+  const decoder = new TextDecoder();
+  const baseTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT, { role: "base" }),
+    onlyFiles: [...before.contents.keys()],
+    contents: new Map(
+      [...before.contents].map(([file, bytes]) => [
+        file,
+        decoder.decode(bytes),
+      ]),
+    ),
+  };
+  const headTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT),
+    onlyFiles: changed.filter((file) => existsSync(path.join(REPO_ROOT, file))),
+  };
+  return {
+    changed,
+    renamedFrom,
+    current: scanTree({ tree: headTree, metrics }).snapshot,
+    baseline: scanTree({ tree: baseTree, metrics }).snapshot,
+  };
+};
+
+const runChangedCheck = (): number => {
+  const base = comparisonBase();
+  const metrics = RATCHET_METRICS.filter(isFileMetric);
+  const { changed, renamedFrom, current, baseline } = scanChangedFiles({
+    base,
+    metrics,
+  });
+  const { diffs } = assessMeasurements({
+    current,
+    baseline,
+    metrics,
+    renamedFrom,
+  });
+  const scope = `${metrics.length} of ${RATCHET_METRICS.length} metrics on ${changed.length} changed file(s)`;
+  const unread =
+    "Not checked: metrics that read the whole tree. CI runs them with `--check`.";
+  const errors = checkAllowances({ base, head: "HEAD", diffs, metrics });
+  if (errors.length === 0) {
+    console.log(`ratchet --check --changed: OK. ${scope}. ${unread}`);
+    return 0;
+  }
+  console.error(`\nratchet --check --changed: ${scope}. ${unread}\n`);
+  for (const error of errors) {
+    console.error(`  ${error}`);
+  }
+  for (const { id, regressedFiles, status } of diffs) {
+    if (status === "regressed") {
+      console.error(`  ${id}:`);
+      for (const { file, from, to } of regressedFiles) {
+        console.error(`      ${file}: ${from} -> ${to}`);
+      }
+    }
+  }
+  for (const [index, metric] of metrics.entries()) {
+    if (
+      metric.allowlist !== undefined &&
+      diffs.at(index)?.status === "regressed"
+    ) {
+      console.error(`\n${metric.allowlist}`);
+    }
+  }
+  return 1;
 };
 
 const runCheck = (): number => {
@@ -9036,6 +9146,8 @@ Modes:
   --self-test     Run the ratchet's counter and gate checks.
 
 Options:
+  --changed       With --check: only the changed files, and only the metrics
+                  that count each file alone. Seconds instead of minutes.
   --base <commit> Compare against this revision instead of the merge base.
   --head <commit> Measure this revision instead of the working tree.
   --details       Include per-file counts in report mode.
@@ -9054,6 +9166,7 @@ const printUsage = (write: (message: string) => void = console.log): void => {
 const main = (): number => {
   const supportedFlags = new Set([
     "--check",
+    "--changed",
     "--self-test",
     "--base",
     "--head",
@@ -9072,6 +9185,14 @@ const main = (): number => {
   }
   if (process.argv.includes("--self-test")) {
     return runSelfTest();
+  }
+  if (process.argv.includes("--changed")) {
+    if (!process.argv.includes("--check") || process.argv.includes("--head")) {
+      console.error("--changed needs --check and takes no --head\n");
+      printUsage(console.error);
+      return 1;
+    }
+    return runChangedCheck();
   }
   if (process.argv.includes("--check")) {
     return runCheck();

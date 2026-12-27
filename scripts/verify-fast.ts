@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
+import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -9,6 +11,8 @@ export type FastPreflightStep = {
   name: string;
   command: readonly string[];
   env?: Record<string, string>;
+  /** What CI's run of this check sees and this shorter one does not. */
+  unseen?: string;
 };
 
 export type FastPreflightContext = {
@@ -43,6 +47,8 @@ const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
+const RATCHET_SOURCE_RE =
+  /^(?:apps|packages|scripts)\/.+\.(?:[cm]?[jt]sx?|css|astro)$/u;
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>
@@ -75,6 +81,113 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
         },
       ]
     : [];
+
+/**
+ * Each package's `i18n:check` and its catalogs. CI also runs it for a source
+ * change, which can only leave a key unused; that takes a scan of every source.
+ */
+const I18N_CHECKS = [
+  { directory: "apps/web", catalogs: "apps/web/src/i18n/" },
+  { directory: "apps/landing", catalogs: "apps/landing/src/i18n/" },
+  { directory: "apps/desktop", catalogs: "apps/desktop/src/i18n/" },
+  { directory: "apps/mobile", catalogs: "apps/mobile/src/i18n/" },
+  { directory: "apps/outlook", catalogs: "apps/outlook/src/i18n/" },
+  {
+    directory: "packages/transactional",
+    catalogs: "packages/transactional/i18n/",
+  },
+] as const;
+
+/** Read by the check of every package. */
+const isSharedI18nInput = (file: string): boolean =>
+  file === "apps/web/src/i18n/glossary.json" ||
+  /^packages\/scripts\/src\/(?:i18n-|glossary-)[^/]*\.ts$/u.test(file);
+
+const i18nSteps = (changed: readonly string[]): FastPreflightStep[] =>
+  I18N_CHECKS.filter(({ catalogs }) =>
+    changed.some(
+      (file) => isSharedI18nInput(file) || file.startsWith(catalogs),
+    ),
+  ).map(({ directory }) => ({
+    id: `i18n-${path.posix.basename(directory)}`,
+    name: `i18n sync (${directory})`,
+    command: ["bun", "run", "--cwd", directory, "i18n:check"],
+  }));
+
+const DESIGN_LINT_BACKLOG_FILES: ReadonlySet<string> = new Set(
+  Object.values(designLintBacklog).flatMap((counts) => Object.keys(counts)),
+);
+
+/** The lint rules and settings behind the backlog's counts. */
+const isDesignLintDefinition = (file: string): boolean =>
+  file === "scripts/design-lint-baseline.json" ||
+  file === "scripts/design-lint-baseline.ts" ||
+  file === "scripts/design-lint-policy.ts" ||
+  file.startsWith("lint/design/");
+
+const TRANSFER_READ_SOURCE_RE = /^(?:apps|packages)\/.+\/src\/.+\.tsx?$/u;
+
+const isTransferReadDefinition = (file: string): boolean =>
+  file === "scripts/transfer-read-guard.ts" ||
+  file === "scripts/transfer-read-guard-baseline.json";
+
+const isTransferReadSource = (file: string): boolean =>
+  TRANSFER_READ_SOURCE_RE.test(file) &&
+  !TEST_FILE_RE.test(file) &&
+  !file.includes("/tests/");
+
+const UI_USAGE_GLOBS = DESIGN_SYSTEM_CONSUMER_FILES.map(
+  (pattern) => new Bun.Glob(pattern),
+);
+
+const isUiUsageInput = (file: string): boolean =>
+  file === ".oxlint-plugins/ui-usage-ledger.json" ||
+  file === "scripts/ui-drift-ledgers.ts" ||
+  (!TEST_FILE_RE.test(file) &&
+    UI_USAGE_GLOBS.some((pattern) => pattern.match(file)));
+
+/** Repository checks that take seconds and depend on the changed files. */
+const ledgerSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const steps = i18nSteps(changed);
+  if (
+    changed.some(
+      (file) =>
+        DESIGN_LINT_BACKLOG_FILES.has(file) || isDesignLintDefinition(file),
+    )
+  ) {
+    steps.push({
+      id: "design-lint-baseline",
+      name: "design lint baseline check",
+      command: ["bun", "scripts/design-lint-baseline.ts", "--check"],
+    });
+  }
+  const transferSources = changed.filter(isTransferReadSource);
+  const transferDefinition = changed.some(isTransferReadDefinition);
+  if (transferDefinition || transferSources.length > 0) {
+    steps.push({
+      id: "transfer-read-guard",
+      name: "Transfer timeout and fixed read guard",
+      command: [
+        "bun",
+        "scripts/transfer-read-guard.ts",
+        ...(transferDefinition ? [] : ["--files", ...transferSources]),
+      ],
+    });
+  }
+  if (changed.some(isUiUsageInput)) {
+    steps.push({
+      id: "ui-usage-ledger",
+      name: "UI usage ledger",
+      command: [
+        "bun",
+        "test",
+        // Bun takes a hidden directory as a path only with the leading `./`.
+        "./.oxlint-plugins/__tests__/ui-usage-ledger.test.ts",
+      ],
+    });
+  }
+  return steps;
+};
 
 const isWorkflowEvidenceInput = (file: string): boolean =>
   file === "docs/capability-coverage.md" ||
@@ -228,12 +341,8 @@ export const planFastPreflightSteps = (
     });
   }
 
-  if (normalized.includes("scripts/design-lint-baseline.json")) {
-    steps.push({
-      id: "design-lint-baseline",
-      name: "design lint baseline check",
-      command: ["bun", "scripts/design-lint-baseline.ts", "--check"],
-    });
+  for (const item of ledgerSteps(normalized)) {
+    steps.push(item);
   }
 
   const hasAgentInstructionChange = normalized.some(
@@ -293,6 +402,14 @@ export const planFastPreflightSteps = (
       name: "ratchet check",
       command: ["bun", "scripts/ratchet.ts", "--check"],
       env: { RATCHET_BASE_REF: base },
+    });
+  } else if (normalized.some((file) => RATCHET_SOURCE_RE.test(file))) {
+    steps.push({
+      id: "ratchet-changed-files",
+      name: "ratchet check (changed files)",
+      command: ["bun", "scripts/ratchet.ts", "--check", "--changed"],
+      env: { RATCHET_BASE_REF: base },
+      unseen: "metrics that read the whole tree",
     });
   }
 
@@ -466,6 +583,12 @@ const uncheckedLines = (unchecked: readonly string[]): string[] =>
         `verify --fast: not checked here: ${unchecked.join(", ")}: run bun run verify`,
       ];
 
+/** One line per gap, so a short run is not taken for the full check. */
+const unseenLines = (steps: readonly FastPreflightStep[]): string[] =>
+  [...new Set(steps.flatMap(({ unseen }) => unseen ?? []))].map(
+    (unseen) => `verify --fast: not seen here, only in CI: ${unseen}`,
+  );
+
 export const formatFastPreflightPlan = (
   steps: readonly FastPreflightStep[],
   unchecked: readonly string[],
@@ -475,6 +598,7 @@ export const formatFastPreflightPlan = (
   }
   return [
     ...steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`),
+    ...unseenLines(steps),
     ...uncheckedLines(unchecked),
   ];
 };
@@ -545,7 +669,7 @@ export const runFastPreflightSteps = async ({
   io = DEFAULT_FAST_PREFLIGHT_IO,
 }: FastPreflightRun): Promise<number> => {
   const logUnchecked = () => {
-    for (const line of uncheckedLines(unchecked)) {
+    for (const line of [...unseenLines(steps), ...uncheckedLines(unchecked)]) {
       io.log(line);
     }
   };
