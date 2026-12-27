@@ -30,6 +30,7 @@ import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
+  organizationMemberRemoval,
   organizationSsoDomain,
   organizationSsoPendingMember,
   organizationTrustedIssuer,
@@ -154,6 +155,7 @@ import {
   withAggregateLock,
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
+import { forgetAccountRemovals } from "@/api/lib/db/member-admission/administrator-removal";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import {
   consumeInBatches,
@@ -316,6 +318,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   twoFactor,
   invitation,
   apikey,
+  organizationMemberRemoval,
   organizationSsoDomain,
   organizationSsoPendingMember,
   organizationTrustedIssuer,
@@ -389,6 +392,7 @@ export const revokeAuthCredentialsAndInvitations = async ({
     .update(organizationSsoPendingMember)
     .set({ reviewedBy: null })
     .where(eq(organizationSsoPendingMember.reviewedBy, currentUserId));
+  await forgetAccountRemovals(tx, currentUserId);
   // Remove SCIM directory records for the soft-deleted user (user FK cascade does not fire on soft-delete).
   // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
   await tx

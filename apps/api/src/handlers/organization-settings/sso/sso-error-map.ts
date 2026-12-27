@@ -130,6 +130,12 @@ export const mapSsoProvisioningError = (
         code: error.reason,
         message: error.message,
       });
+    case "plan_limit_reached":
+      return new HandlerError({
+        status: 409,
+        code: SSO_SETTINGS_REFUSAL_CODE.planLimitReached,
+        message: error.message,
+      });
     case "provider_removed":
       return new HandlerError({
         status: 409,

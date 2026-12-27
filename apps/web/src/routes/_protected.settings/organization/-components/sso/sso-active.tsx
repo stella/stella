@@ -515,6 +515,51 @@ export const SsoProvisioningModeField = ({
   );
 };
 
+const PENDING_REASON = {
+  admin_approval: {
+    label: "settings.organization.sso.active.pendingReasonApproval",
+    tone: "neutral",
+  },
+  seat_limit_reached: {
+    label: "settings.organization.sso.active.pendingReasonSeatLimit",
+    tone: "warning",
+  },
+  member_limit_reached: {
+    label: "settings.organization.sso.active.pendingReasonMemberLimit",
+    tone: "warning",
+  },
+} as const satisfies Record<
+  OrganizationSsoPendingMemberSummary["reason"],
+  { label: TranslationKey; tone: "neutral" | "warning" }
+>;
+
+/** Why the person waits: who removed them before, or what holds them up. */
+const PendingMemberReason = ({
+  pending: { reason, removal },
+}: {
+  pending: OrganizationSsoPendingMemberSummary;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  if (removal === null) {
+    const { label, tone } = PENDING_REASON[reason];
+    return <ListItemStatus tone={tone}>{t(label)}</ListItemStatus>;
+  }
+  const date = format.dateTime(new Date(removal.removedAt), {
+    dateStyle: "medium",
+  });
+  return (
+    <ListItemStatus tone="warning">
+      {removal.removedByName === null
+        ? t("settings.organization.sso.active.pendingRemoved", { date })
+        : t("settings.organization.sso.active.pendingRemovedBy", {
+            date,
+            name: removal.removedByName,
+          })}
+    </ListItemStatus>
+  );
+};
+
 type NewPeopleProps = {
   provisioningMode: OrganizationSsoProvisioningMode;
   seatLimit: number | null;
@@ -679,17 +724,7 @@ const SsoNewPeople = ({
                   {" · "}
                 </>
               )}
-              <ListItemStatus
-                tone={
-                  pending.reason === "seat_limit_reached"
-                    ? "warning"
-                    : "neutral"
-                }
-              >
-                {pending.reason === "seat_limit_reached"
-                  ? t("settings.organization.sso.active.pendingReasonSeatLimit")
-                  : t("settings.organization.sso.active.pendingReasonApproval")}
-              </ListItemStatus>
+              <PendingMemberReason pending={pending} />
             </>
           }
           key={pending.id}

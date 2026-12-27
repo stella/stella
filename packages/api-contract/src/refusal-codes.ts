@@ -621,6 +621,7 @@ export type StructuralApiRefusalCode =
   | "pdf_signing_would_break_signatures"
   | "pending_not_found"
   | "permission_denied"
+  | "plan_member_limit_reached"
   | "playbook_scope_unresolved"
   | "practice_jurisdiction_limit_reached"
   | "practice_jurisdiction_unknown"

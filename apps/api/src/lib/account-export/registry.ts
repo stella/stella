@@ -607,6 +607,11 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
+  // The organization's own decision about who may be its member.
+  organization_member_removal: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   // Pending SSO membership requests awaiting admin review.
   organization_sso_pending_member: {
     type: "exempt",

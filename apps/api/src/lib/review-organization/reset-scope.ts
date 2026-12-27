@@ -75,6 +75,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "SCIM directory provisioning state managed by @better-auth/scim, not reviewer content.",
   scim_user:
     "SCIM directory provisioning state managed by @better-auth/scim, not reviewer content.",
+  organization_member_removal:
+    "Who an administrator removed from the organization, not reviewer content.",
   organization_sso_pending_member:
     "Pending SSO membership approval queue managed by operators, not reviewer content.",
   agent_skill_law_member_settings:

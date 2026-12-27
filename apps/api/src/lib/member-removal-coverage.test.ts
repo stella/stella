@@ -398,8 +398,12 @@ const RETAINED_MEMBER_COLUMNS = {
     "Who added the organization's SSO domain verification record; the domain belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_trusted_issuer.created_by":
     "Who added the organization's trusted Claude issuer; the issuer belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
+  "organization_member_removal.user_id":
+    "The record that an administrator removed the person; written by the removal, grants nothing and keeps them out.",
+  "organization_member_removal.removed_by":
+    "Which administrator removed the person; the decision stands when that administrator leaves.",
   "organization_sso_pending_member.user_id":
-    "Pending SSO access request isolated from organization membership; holds no workspace authority and cascades on user deletion.",
+    "A request to join; holds no workspace authority and cascades on user deletion. An administrator's removal deletes it, leaving keeps it.",
   "scim_connection_binding.decommission_cursor_user_id":
     "SCIM decommission cursor managed by @better-auth/scim; grants no organization or matter membership.",
   "scim_group_member.scim_user_id":

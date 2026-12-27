@@ -4,9 +4,9 @@ import type {
 } from "@better-auth/core/db/adapter";
 import { APIError } from "better-auth/api";
 import { panic } from "better-result";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
-import { invitation, member } from "@/api/db/auth-schema";
+import { invitation, member, organization } from "@/api/db/auth-schema";
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -97,7 +97,11 @@ type MembershipChange = {
 type RefusedAcceptance = {
   tx: AdmissionTx;
   organizationId: SafeId<"organization">;
-  reason: Extract<AdmissionOutcome, { status: "refused" }>["reason"];
+  /** An invitation from before a removal is answered as one no longer open. */
+  reason: Exclude<
+    Extract<AdmissionOutcome, { status: "refused" }>["reason"],
+    "removed_by_administrator"
+  >;
 };
 
 export type MembershipWriteDependencies = {
@@ -147,19 +151,34 @@ const holdOrganization = async (organizationId: SafeId<"organization">) => {
   });
 };
 
+/**
+ * By the database's clock, as the removal is that an invitation must be younger
+ * than: the servers that write the two may disagree about the time.
+ */
+const sentNow = async (organizationId: SafeId<"organization">) => {
+  const [clock] = await requireAuthAdapterTransaction()
+    .select({
+      now: sql`clock_timestamp()`.mapWith(invitation.createdAt),
+    })
+    .from(organization)
+    .where(eq(organization.id, organizationId))
+    .limit(1);
+  return clock?.now ?? panic("The held organization is missing");
+};
+
 const recordInvitation = async (
   auditRecorderFor: AuditRecorderFor,
   change: InvitationChange,
   { id, organizationId, inviterId, role }: StoredInvitation,
 ) => {
-  const organization = brandPersistedOrganizationId(organizationId);
+  const invitedTo = brandPersistedOrganizationId(organizationId);
   await auditRecorderFor({
-    organizationId: organization,
+    organizationId: invitedTo,
     subjectUserId: brandPersistedUserId(inviterId),
   })(requireAuthAdapterTransaction(), {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-    resourceId: organization,
+    resourceId: invitedTo,
     metadata: { change: `invitation-${change}`, invitationId: id, role },
   });
 };
@@ -169,7 +188,7 @@ type ChangeInvitationOptions<Value> = {
   invitationId: string;
   change: InvitationChange;
   /** Writes the invitation only while it is open; null when it is not. */
-  write: () => Promise<Value | null>;
+  write: (organizationId: SafeId<"organization">) => Promise<Value | null>;
 };
 
 const changeInvitation = async <Value>({
@@ -191,8 +210,9 @@ const changeInvitation = async <Value>({
   if (stored === undefined) {
     throw invitationNotOpen();
   }
-  await holdOrganization(brandPersistedOrganizationId(stored.organizationId));
-  const written = await write();
+  const organizationId = brandPersistedOrganizationId(stored.organizationId);
+  await holdOrganization(organizationId);
+  const written = await write(organizationId);
   if (written === null) {
     throw invitationNotOpen();
   }
@@ -211,12 +231,30 @@ const completeAcceptance = async (
     organizationId,
     subjectUserId: userId,
   });
+  // This transaction has marked the invitation accepted, so nobody sends it
+  // again meanwhile.
+  const [accepted] = await tx
+    .select({ invitedAt: invitation.createdAt })
+    .from(invitation)
+    .where(eq(invitation.id, invitationId))
+    .limit(1);
+  if (accepted === undefined) {
+    throw invitationNotOpen();
+  }
   const outcome = await admitMember(tx, {
     admission,
-    route: { type: "invitation", role, recordAuditEvent },
+    route: {
+      type: "invitation",
+      role,
+      invitedAt: accepted.invitedAt,
+      recordAuditEvent,
+    },
     now: new Date(),
   });
   if (outcome.status === "refused") {
+    if (outcome.reason === "removed_by_administrator") {
+      throw invitationNotOpen();
+    }
     throw await admissionRefusal({
       tx,
       organizationId,
@@ -346,7 +384,15 @@ const membershipWrites = ({
           return panic("An invitation names its organization");
         }
         await holdOrganization(brandPersistedOrganizationId(organizationId));
-        const created = await bound.create<T, R & StoredInvitation>(args);
+        const created = await bound.create<T, R & StoredInvitation>({
+          ...args,
+          data: {
+            ...args.data,
+            createdAt: await sentNow(
+              brandPersistedOrganizationId(organizationId),
+            ),
+          },
+        });
         await recordInvitation(auditRecorderFor, "created", created);
         return created;
       });
@@ -361,9 +407,14 @@ const membershipWrites = ({
               auditRecorderFor,
               invitationId: idIn(args.where),
               change: "resent",
-              write: async () =>
+              // Sending it again is inviting again, so it counts from now.
+              write: async (organizationId: SafeId<"organization">) =>
                 await bound.update<T>({
                   ...args,
+                  update: {
+                    ...args.update,
+                    createdAt: await sentNow(organizationId),
+                  },
                   where: [...args.where, OPEN_INVITATION],
                 }),
             }),

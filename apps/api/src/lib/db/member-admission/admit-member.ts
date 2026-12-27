@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import {
   member,
+  organizationMemberRemoval,
   organizationSsoPendingMember,
   user,
 } from "@/api/db/auth-schema";
@@ -136,6 +137,8 @@ export type AdmissionRoute =
   | {
       type: "invitation";
       role: MemberRole;
+      /** When an administrator last sent it. */
+      invitedAt: Date;
       recordAuditEvent: AuditRecorder;
     };
 
@@ -143,7 +146,32 @@ export type AdmissionOutcome =
   | { status: "admitted"; memberId: string; role: MemberRole }
   /** The role stays as it is, also when an invitation names another one. */
   | { status: "already_member"; memberId: string; role: string }
-  | { status: "refused"; reason: "account_deleted" | ReachedMemberLimit };
+  | {
+      status: "refused";
+      reason:
+        "account_deleted" | "removed_by_administrator" | ReachedMemberLimit;
+    };
+
+/** Whether this way in is an administrator's decision made after the removal. */
+const letsBackIn = (route: AdmissionRoute, removedAt: Date): boolean => {
+  switch (route.type) {
+    // A removal deletes the requests that were waiting, so the one approved
+    // here was made after it.
+    case "approval":
+      return true;
+    // A removal cancels the invitations to the person's address. One to an
+    // address they took on since is still open, and only its age tells.
+    case "invitation":
+      return route.invitedAt >= removedAt;
+    case "company_sign_in":
+    case "auto_connect":
+    case "directory":
+      return false;
+    default:
+      route satisfies never;
+      return panic("Unhandled admission route");
+  }
+};
 
 type AdmissionAudit = { recordAuditEvent: AuditRecorder; event: AuditEvent };
 
@@ -230,9 +258,26 @@ export const admitMember = async (
       role: existing.role,
     };
   }
+  // After the membership, in a statement of its own: whoever is found without
+  // one is read here as the removal that ended it left them.
+  const removalOfPerson = and(
+    eq(organizationMemberRemoval.organizationId, organizationId),
+    eq(organizationMemberRemoval.userId, userId),
+  );
+  const [removal] = await tx
+    .select({ removedAt: organizationMemberRemoval.removedAt })
+    .from(organizationMemberRemoval)
+    .where(removalOfPerson)
+    .limit(1);
+  if (removal !== undefined && !letsBackIn(route, removal.removedAt)) {
+    return { status: "refused", reason: "removed_by_administrator" };
+  }
   const limit = await readReachedMemberLimit(tx, organizationId);
   if (limit !== null) {
     return { status: "refused", reason: limit };
+  }
+  if (removal !== undefined) {
+    await tx.delete(organizationMemberRemoval).where(removalOfPerson);
   }
 
   const memberId = Bun.randomUUIDv7();

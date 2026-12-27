@@ -124,6 +124,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "organization_data_exports",
   "organization_group_members",
   "organization_groups",
+  "organization_member_removal",
   "organization_professional_use_acceptances",
   "organization_sso_domain",
   "organization_sso_pending_member",

@@ -256,6 +256,7 @@ describe("a settings list with more entries than the page shows", () => {
       reason: "admin_approval",
       status: "pending",
       createdAt: "2026-11-30T10:00:00.000Z",
+      removal: null,
     })),
   };
   const cut = (count: number) =>
@@ -318,6 +319,41 @@ test("removing a provider members still need says to make SSO an option first", 
     ),
   ).toBeDefined();
   expect(changed).toEqual([]);
+});
+
+test("a request from someone who was removed says when, and by whom while that is known", async () => {
+  const request = {
+    userId: "user",
+    email: "person@example.test",
+    reason: "admin_approval",
+    status: "pending",
+    createdAt: "2026-12-02T10:00:00.000Z",
+  } as const;
+  const removedAt = "2026-12-01T10:00:00.000Z";
+  await mount({
+    ...SETTINGS,
+    pendingMembers: [
+      {
+        ...request,
+        id: "known",
+        name: "Jana Malá",
+        removal: { removedAt, removedByName: "Petr Novák" },
+      },
+      {
+        ...request,
+        id: "forgotten",
+        name: "Eva Nová",
+        removal: { removedAt, removedByName: null },
+      },
+      { ...request, id: "new", name: "Jan Dvořák", removal: null },
+    ],
+  });
+
+  expect(
+    await screen.findByText("Removed by Petr Novák on Dec 1, 2026"),
+  ).toBeDefined();
+  expect(screen.getByText("Removed on Dec 1, 2026")).toBeDefined();
+  expect(screen.getAllByText(/^Removed/u)).toHaveLength(2);
 });
 
 test("the seat count sits under the seat limit it qualifies", async () => {

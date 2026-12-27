@@ -2326,6 +2326,11 @@ const SEEDS = {
     "organization_sso_pending_member_requested_through_check",
     `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
   ),
+  organization_sso_pending_member_reason_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_reason_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
+  ),
   comments_thread_fk: noRowSeed(
     "comments",
     "comments_thread_fk",

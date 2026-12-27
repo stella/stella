@@ -310,6 +310,7 @@ describe("sso-provisioning", () => {
           reason,
           status: "pending" as const,
           createdAt: later.toISOString(),
+          removal: null,
         },
       ];
       expect(await pendingMembersOf(orgId)).toEqual(waiting);
