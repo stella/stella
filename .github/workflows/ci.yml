@@ -76,6 +76,8 @@ concurrency:
   # into one pending run. A re-run attempt of a metadata run (ci-result
   # refreshing its copy of a re-run code run) gets its own group: several are
   # re-run at once, and a pending one must never replace another.
+  # A version head can have a pending approval and an idle refresh at once.
+  # Keep both isolated. The planner cancels only runs for the replaced SHA.
   group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow || inputs.heavy_only == true && format('main-heavy-suites-{0}', inputs.sha) || github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'ci-' || '' }}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && format('version-{0}', github.run_id) || github.event_name == 'pull_request' && (contains(fromJSON('["labeled","unlabeled","auto_merge_enabled"]'), github.event.action) && github.event.label.name != 'prove-fix') && format('pr-{0}-{1}-meta{2}', github.event.pull_request.number, github.event.pull_request.head.sha, github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '') || github.event_name == 'pull_request' && format('pr-{0}{1}', github.event.pull_request.number || github.ref, github.event.pull_request.draft && '-draft' || '') || github.event_name == 'workflow_dispatch' && format('ci-dispatch-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (inputs.heavy_only != true && ((github.event_name == 'pull_request' && (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || github.event.label.name == 'prove-fix')) || github.event_name == 'workflow_dispatch')) }}
 
@@ -597,18 +599,18 @@ jobs:
             // or unavailable live state runs the armed suites on this head.
             if (version) {
               const event = context.payload.pull_request;
-              const idle = (pull) => pull?.state === "open" && pull.draft === false
+              const batch = (pull) => pull?.state === "open" && pull.draft === false
                 && pull.title === "chore: version packages"
                 && pull.user?.login === "stella-provenance-updater[bot]" && pull.user.type === "Bot"
                 && pull.head?.ref === versionBranch && pull.base?.ref === "main"
                 && pull.head.repo?.full_name === context.repo.owner + "/" + context.repo.repo
                 && pull.head.repo.id === pull.base.repo?.id && Number.isSafeInteger(pull.head.repo.id)
                 && pull.number === event.number && Number.isSafeInteger(pull.number)
-                && pull.head.sha === event.head.sha && /^[a-f0-9]{40}$/.test(pull.head.sha)
-                && pull.auto_merge === null && Array.isArray(pull.labels)
+                && pull.head.sha === event.head.sha && /^[a-f0-9]{40}$/.test(pull.head.sha);
+              const idle = (pull) => batch(pull) && pull.auto_merge === null && Array.isArray(pull.labels)
                 && pull.labels.every(label => typeof label?.name === "string"
                   && ![ARMED_LABEL, "prove-fix"].includes(label.name));
-              if (idle(event) && !scopeLabel
+              if ((idle(event) || (batch(event) && context.payload.action === "synchronize")) && !scopeLabel
                   && ["opened", "synchronize", "labeled", "unlabeled"].includes(context.payload.action)
                   && (!["labeled", "unlabeled"].includes(context.payload.action)
                     || typeof context.payload.label?.name === "string")) {
@@ -626,12 +628,34 @@ jobs:
                   if (pull.state === "OPEN" && pull.isDraft === false && pull.title === event.title
                       && pull.headRefOid === event.head.sha && pull.baseRefName === "main"
                       && pull.baseRefOid === event.base.sha && /^[a-f0-9]{40}$/.test(event.base.sha)
-                      && pull.autoMergeRequest === null && pull.mergeQueueEntry === null
+                  ) {
+                    const { action, before, after } = context.payload;
+                    if (action === "synchronize" && after === pull.headRefOid && before !== after
+                        && typeof before === "string" && /^[a-f0-9]{40}$/.test(before)) {
+                      // Shared concurrency groups can evict a pending run on the
+                      // same SHA. Target the push's predecessor explicitly.
+                      const { data } = await github.rest.actions.listWorkflowRuns({
+                        ...context.repo, workflow_id: "ci.yml", event: "pull_request",
+                        branch: versionBranch, head_sha: before, per_page: 100,
+                        request: { timeout: 10000 }
+                      });
+                      const replaced = data.workflow_runs.filter(run =>
+                        run.event === "pull_request" && run.head_branch === versionBranch
+                        && run.head_repository?.id === event.head.repo.id && run.head_sha === before
+                        && run.pull_requests?.some(pr => pr.number === event.number)
+                        && ["queued", "in_progress", "pending", "waiting", "requested"].includes(run.status)
+                        && Number.isSafeInteger(run.id) && run.id < context.runId);
+                      await Promise.allSettled(replaced.map(run => github.rest.actions.cancelWorkflowRun({
+                        ...context.repo, run_id: run.id, request: { timeout: 10000 }
+                      })));
+                    }
+                    if (idle(event) && pull.autoMergeRequest === null && pull.mergeQueueEntry === null
                       && pull.labels.pageInfo.hasNextPage === false
                       && idle({...event, labels:pull.labels.nodes})) {
-                    core.setOutput("version_deferred", "true");
-                    core.setOutput("run_required", "false");
-                    return;
+                      core.setOutput("version_deferred", "true");
+                      core.setOutput("run_required", "false");
+                      return;
+                    }
                   }
                 } catch {
                   core.info("Version state unavailable. Running the suites.");
@@ -7468,7 +7492,7 @@ jobs:
   ci-result:
     # A deferred batch must leave the required context absent. A skipped
     # job named ci-result would satisfy branch protection.
-    name: ${{ (needs.ci-plan.outputs.version_deferred == 'true' || (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.draft == true)) && 'version-waiting' || 'ci-result' }}
+    name: ${{ ((needs.ci-plan.result == 'success' && needs.ci-plan.outputs.version_deferred == 'true') || (needs.ci-plan.result == 'skipped' && github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.draft == true)) && 'version-waiting' || 'ci-result' }}
     if: always()
     needs:
       [
@@ -7569,7 +7593,7 @@ jobs:
           CI_RESULT_PLAN_JSON
 
       - name: Evaluate CI outcome
-        if: needs.ci-plan.outputs.version_deferred != 'true'
+        if: needs.ci-plan.result != 'success' || needs.ci-plan.outputs.version_deferred != 'true'
         id: outcome
         env:
           EVENT: ${{ github.event_name }}

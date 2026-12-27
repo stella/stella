@@ -55,7 +55,7 @@ if [[ -n "$number" ]] && jq -e --argjson number "$number" --argjson chain "${VER
   map(select(.isCrossRepository == false)) |
   any(.[]; (.headRefName // "") | startswith("release/v")) and
   any(.[]; .headRefName == "changeset-release/main" and
-    (.number as $pr | $pr == $number or any($chain[]?; .pr == $pr)))' <<< "$pull_requests" >/dev/null; then
+    (.number as $pr | $pr == $number or any($chain[]?; .pr == $pr)))' <<<"$pull_requests" >/dev/null; then
   echo "Version publication waits until the open release is complete." >&2
   exit 1
 fi

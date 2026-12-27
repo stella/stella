@@ -445,7 +445,7 @@ fi
 
 # Only a pull request or a manual run is ever superseded by a newer
 # run; a cancelled merge group certifies nothing.
-if [[ "$PLAN_RESULT" == "cancelled" && "$EVENT" != "merge_group" ]]; then
+if [[ "$PLAN_RESULT" == "cancelled" && "$EVENT" != "merge_group" && "${HEAD_REF:-}" != "changeset-release/main" ]]; then
   if jq -e 'all(.[]; .result == "success" or .result == "skipped" or .result == "cancelled")' <<< "$NEEDS" > /dev/null && cancelled_dependencies_were_superseded; then
     echo "CI run was superseded by a newer run (cancel-in-progress). Passing."
     pass_through_reason=superseded

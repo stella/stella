@@ -910,6 +910,7 @@ type SuiteDepth = (typeof SUITE_DEPTH)[keyof typeof SUITE_DEPTH];
 const FULL_DEPTH_EVENTS = [EVENT.mergeGroup, EVENT.workflowDispatch] as const;
 
 type EvaluateResultOptions = {
+  headRef?: string;
   event: Event | "push";
   results: Record<string, string>;
   suiteDepth?: SuiteDepth | "";
@@ -1191,6 +1192,8 @@ const separateCancelJobs = (conclusion: CancelJobConclusion | undefined) =>
         },
       ];
 
+const resultHead = (head?: string) => head ?? PULL_REQUEST_HEAD.ref;
+
 const resultGateCase = ({
   event,
   results,
@@ -1202,6 +1205,7 @@ const resultGateCase = ({
   trusted = "true",
   liveDraft,
   suiteResults = {},
+  headRef,
   cancellationEvidence = "timeout",
   apiFailure,
   missingJob = false,
@@ -1393,7 +1397,7 @@ const resultGateCase = ({
       REPO: PULL_REQUEST.repo,
       HEAD_SHA: "a".repeat(40),
       HEAD_REPO_ID: String(PULL_REQUEST_HEAD.repoId),
-      HEAD_REF: PULL_REQUEST_HEAD.ref,
+      HEAD_REF: resultHead(headRef),
       METADATA_ONLY: codeRun.enabled,
       RUN_REQUIRED: codeRun.runRequired,
       PLAN_RESULT: needs["ci-plan"]?.result ?? "",
@@ -3365,6 +3369,9 @@ test("a manual run supersedes only an older manual run on the same branch", () =
   expect(concurrency.group).toContain(
     "format('pr-{0}{1}', github.event.pull_request.number || github.ref, github.event.pull_request.draft && '-draft' || '')",
   );
+  expect(concurrency.group).toContain(
+    "github.head_ref == 'changeset-release/main' && format('version-{0}', github.run_id)",
+  );
   expect(concurrency.group).toContain("format('run-{0}', github.run_id)");
 });
 
@@ -3525,6 +3532,7 @@ test("metadata runs report the required result while scope-changing labels still
     expect(
       evaluateExpression(bareExpression(result.name), {
         values: {
+          "needs.ci-plan.result": "success",
           "needs.ci-plan.outputs.version_deferred": deferred,
           "github.event_name": "pull_request",
           "github.head_ref": "changeset-release/main",
@@ -3532,6 +3540,29 @@ test("metadata runs report the required result while scope-changing labels still
         },
       }),
     ).toBe(deferred === "true" ? "version-waiting" : "ci-result");
+  }
+  for (const status of ["failure", "cancelled"] as const) {
+    for (const deferred of ["", "true"]) {
+      expect(
+        evaluateExpression(bareExpression(result.name), {
+          values: {
+            "needs.ci-plan.result": status,
+            "needs.ci-plan.outputs.version_deferred": deferred,
+            "github.event_name": "pull_request",
+            "github.head_ref": "changeset-release/main",
+            "github.event.pull_request.draft": false,
+          },
+        }),
+      ).toBe("ci-result");
+    }
+    expect(
+      evaluateResult({
+        event: EVENT.pullRequest,
+        headRef: "changeset-release/main",
+        results: { "ci-plan": status },
+        cancellationEvidence: "superseded",
+      }),
+    ).toBe(1);
   }
   expect(plan.outputs["metadata_only"]).toBe(
     `\${{ steps.completed-depth.outputs.metadata_only }}`,

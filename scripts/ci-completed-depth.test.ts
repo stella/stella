@@ -243,6 +243,8 @@ type LookupOptions = {
   groupRef?: string;
   pull?: typeof pr & { auto_merge?: unknown };
   liveVersion?: unknown;
+  before?: string;
+  candidates?: unknown[];
   /** The label a labeled/unlabeled event carries. */
   label?: string;
   evidence?: unknown;
@@ -280,6 +282,8 @@ const decide = async ({
   sourceRun = successfulRun,
   pull = pr,
   liveVersion,
+  before,
+  candidates = [],
   label,
   queueDepth = "full",
   comparison = { status: "ahead", merge_base_commit: { sha: pull.head.sha } },
@@ -304,7 +308,9 @@ const decide = async ({
   const outputs = new Map<string, string>();
   const requests: unknown[] = [];
   // Metadata events mirror the head's earlier code run; one exists here.
-  const listWorkflowRuns = async (_request: unknown) => ({ data: undefined });
+  const listWorkflowRuns = async (_request: unknown) => ({
+    data: { workflow_runs: candidates },
+  });
   await new Script(`(async () => {${lookup}\n})()`).runInNewContext({
     Buffer,
     require: (name: string) => {
@@ -344,6 +350,8 @@ const decide = async ({
       payload: {
         action,
         ...(label === undefined ? {} : { label: { name: label } }),
+        before,
+        after: pull.head.sha,
         pull_request: pull,
         merge_group: { head_ref: groupRef, head_sha: "c".repeat(40) },
       },
@@ -392,6 +400,8 @@ const decide = async ({
         },
         actions: {
           listWorkflowRuns,
+          cancelWorkflowRun: async ({ run_id }: { run_id: number }) =>
+            requests.push(run_id),
           downloadArtifact: async (request: { artifact_id: number }) => {
             requests.push(request);
             if (downloadFailure) {
@@ -2273,6 +2283,49 @@ test("only idle version batches wait without a completion receipt", async () => 
     mergeQueueEntry: null,
     labels: { nodes: [], pageInfo: { hasNextPage: false } },
   };
+  const before = "d".repeat(40);
+  const old = {
+    id: 70,
+    event: "pull_request",
+    head_branch: pull.head.ref,
+    head_repository: pull.head.repo,
+    head_sha: before,
+    status: "in_progress",
+    pull_requests: [{ number: pull.number }],
+  };
+  const candidates = [
+    old,
+    { ...old, id: 71, status: "queued" },
+    { ...old, id: 72, head_sha: pull.head.sha },
+    { ...old, id: 73, pull_requests: [] },
+    { ...old, id: 74, status: "completed" },
+    { ...old, id: 101 },
+  ];
+  for (const auto_merge of [null, {}]) {
+    const input = {
+      before,
+      candidates,
+      pull: { ...pull, auto_merge },
+      liveVersion,
+    };
+    const pushed = await decide({ ...input, action: "synchronize" });
+    expect(pushed.requests).toEqual([70, 71]);
+    expect(pushed.outputs.has("version_deferred")).toBe(auto_merge === null);
+    for (const action of ["labeled", "auto_merge_enabled", "opened"]) {
+      expect(
+        (await decide({ ...input, action, label: "chore" })).requests,
+      ).toEqual([]);
+    }
+    expect(
+      (
+        await decide({
+          ...input,
+          action: "synchronize",
+          liveVersion: { ...liveVersion, headRefOid: before },
+        })
+      ).requests,
+    ).toEqual([]);
+  }
   for (const action of ["opened", "synchronize", "labeled", "unlabeled"]) {
     const { outputs } = await decide({
       action,
