@@ -263,9 +263,9 @@ describe("a cited provision's wording", () => {
       panic("Missing note");
     expect(edition.sourceRowId).toBe("123-html-columbia");
     await act(async () => call.focus());
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
-      note,
-    );
+    expect(
+      document.querySelector('[data-slot="tooltip-popup"]')?.textContent,
+    ).toContain(note);
     await act(async () => call.click());
     expect(document.activeElement === target).toBe(true);
     const back =

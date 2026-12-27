@@ -1440,12 +1440,12 @@ test("the source walk rejects shifted pages and missing word borders", () => {
 });
 
 test("a window cannot bridge two printings", () => {
-  const a = "A".repeat(100);
+  const a = "AAAAAAAAAA ".repeat(10);
   const b = "B".repeat(8);
   const c = "C".repeat(8);
   const columns = {
     xml_harvard: xml(a + b),
-    html: html(c + a + "D".repeat(100)),
+    html: html(c + a + "DDDDDDDDDD ".repeat(10)),
     plain_text: a + "X".repeat(24) + b + c + "Y".repeat(24),
   };
   expect(
@@ -1454,9 +1454,9 @@ test("a window cannot bridge two printings", () => {
 });
 
 test("a short ruling must occur in full", () => {
-  for (const short of ["Affirmed.", `${"A".repeat(62)}B`]) {
+  for (const short of ["Affirmed.", `${"AAAAAAAAAA ".repeat(6)}AAB`]) {
     const xml_harvard = xml(short);
-    const plain_text = "A".repeat(500);
+    const plain_text = "AAAAAAAAAA ".repeat(10) + "Z".repeat(400);
     expect(
       readAll([{ type: "020lead", columns: { xml_harvard, plain_text } }]),
     ).toMatchObject({
