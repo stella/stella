@@ -778,7 +778,7 @@
       "sharepointSyncUnavailable": "Das automatische Aktualisieren von Dateien aus SharePoint und OneDrive ist nicht verfügbar.",
       "sharepointThrottled": "Microsoft begrenzt die Anfragen. Versuchen Sie es in Kürze erneut.",
       "sharepointWriteNotGranted": "Das Speichern in SharePoint und OneDrive ist für Ihr Microsoft-Konto oder Ihre Organisation nicht erlaubt.",
-      "signalDeadlineDateFixed": "Übernehmen Sie das vorgeschlagene Fristdatum. Nach der Annahme können Sie es in der Aufgabe ändern.",
+      "signalDeadlineDateFixed": "Übernehmen Sie das vorgeschlagene Fristdatum.",
       "signalDueDateNotApplicable": "Entfernen Sie das Fälligkeitsdatum. Diese Aktion erstellt weder eine Aufgabe noch eine Frist.",
       "skillFromChatAnonymizedThread": "Aus einer anonymisierten Konversation kann noch kein Skill erstellt werden.",
       "skillFromChatEmptyThread": "Diese Konversation enthält noch nichts, woraus ein Skill erstellt werden kann.",

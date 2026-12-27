@@ -52,6 +52,7 @@ type Acceptance = {
   signalId: SafeId<"signal">;
   suggestionKind: Input["body"]["suggestionKind"];
   dueDate?: string;
+  result?: { type: "workspace"; workspaceId: SafeId<"workspace"> };
   governedWorkflow?: boolean;
 };
 
@@ -259,6 +260,49 @@ if (!databaseUrl || !runPostgres) {
         ).toMatchObject({ code: 404 });
         expect(await tasksOf(firm, matter)).toEqual([]);
         expect((await stateOf(firm, signalId)).status).toBe(SIGNAL_STATUS.NEW);
+      });
+    });
+
+    test("promotion checks the reported matter again before saving the answer", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["petra"],
+        });
+        const signalId = await firm.signal({
+          matter: null,
+          createdBy: "iva",
+          evidence: requestEvidence("Open a matter for the lease."),
+          suggestions: [{ kind: SUGGESTION_KIND.PROMOTE_TO_WORKSPACE }],
+        });
+        const report = async () =>
+          await accept(firm, {
+            by: "petra",
+            signalId,
+            suggestionKind: SUGGESTION_KIND.PROMOTE_TO_WORKSPACE,
+            result: { type: "workspace", workspaceId: matter },
+          });
+        await firm.db
+          .update(workspaces)
+          .set({ status: WORKSPACE_STATUS.archived })
+          .where(eq(workspaces.id, matter));
+        expect(await report()).toMatchObject({ code: 404 });
+        expect(await stateOf(firm, signalId)).toEqual({
+          status: SIGNAL_STATUS.NEW,
+          taken: null,
+        });
+        await firm.db
+          .update(workspaces)
+          .set({ status: WORKSPACE_STATUS.active })
+          .where(eq(workspaces.id, matter));
+        await report();
+        expect(await stateOf(firm, signalId)).toEqual({
+          status: SIGNAL_STATUS.ACCEPTED,
+          taken: {
+            suggestionKind: SUGGESTION_KIND.PROMOTE_TO_WORKSPACE,
+            result: { type: "workspace", workspaceId: matter },
+          },
+        });
       });
     });
 

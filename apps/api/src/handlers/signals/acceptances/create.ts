@@ -282,6 +282,7 @@ export const createAcceptSignal = (
         checkTargetMatter({ getWorkspaceAccess, suggestion, body }),
       );
 
+      const targetMatter = targetMatterOf(suggestion, body);
       let acceptedResult: SignalAcceptedResult;
 
       switch (suggestion.kind) {
@@ -466,8 +467,25 @@ export const createAcceptSignal = (
       }
 
       yield* Result.await(
-        resultTx(safeDb, async (transaction) =>
-          withVisibleSignal(
+        resultTx(safeDb, async (transaction) => {
+          // A promoted request has no matter of its own. Lock the reported
+          // matter under the caller's current scope before locking the signal.
+          if (targetMatter !== null) {
+            const status = await lockWorkspaceForEntityCreate(
+              transaction,
+              targetMatter,
+            );
+            if (!workspaceAcceptsWrites(status)) {
+              return Result.err(
+                new HandlerError({
+                  status: 404,
+                  code: "not_found",
+                  message: "Matter not found",
+                }),
+              );
+            }
+          }
+          return await withVisibleSignal(
             {
               tx: transaction,
               organizationId,
@@ -506,8 +524,8 @@ export const createAcceptSignal = (
               });
               return result;
             },
-          ),
-        ),
+          );
+        }),
       );
 
       const row = yield* yield* loadVisibleSignal({

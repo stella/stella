@@ -248,11 +248,10 @@ test.each([
   },
   {
     code: "signal_deadline_date_fixed",
-    guidance:
-      "Use the suggested deadline date. You can change it in the task after accepting.",
+    guidance: "Use the suggested deadline date.",
   },
 ])(
-  "the Inbox shows how to correct the date for $code",
+  "the Inbox renders the server’s date guidance for $code",
   async ({ code, guidance }) => {
     render(<ToastProvider closeLabel={messages.common.close} />);
     try {
