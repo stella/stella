@@ -186,11 +186,11 @@ export const SignInMessage = ({
     data-slot="sign-in-message"
     role={role}
   >
-    <Heading level={1} variant="display">
+    <Heading className="w-full" level={1} variant="display">
       {title}
     </Heading>
     <p className="text-muted-foreground mt-2 text-sm text-balance">{line}</p>
-    <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+    <div className="mt-6 flex flex-wrap items-center justify-center gap-2 *:min-w-28">
       {actions}
     </div>
   </div>
