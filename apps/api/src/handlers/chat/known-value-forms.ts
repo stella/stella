@@ -127,6 +127,7 @@ const TITLES = [
   "inžinierka",
   "magister",
   "magistra",
+  "mecenas",
   "notar",
   "notár",
   "notariusz",

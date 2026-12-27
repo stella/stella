@@ -388,6 +388,7 @@ describe("the forms of a name", () => {
       ["Dipl. Ing. Hans Zimmerle", "dipl ing"],
       ["Dr. Bc. Hans Zimmerle, MBA, DiS.", "dr bc mba dis"],
       ["Adv. Hans Zimmerle", "adv"],
+      ["Mecenas Marek Wierzbicki", "mecenasa mecenasowi"],
       ["Advokátka Dana Vrbická", "advokátky advokátkou"],
       ["Inžinier Juraj Bielik", "inžiniera inžinierovi"],
       ["Magistra Dana Vrbická", "magistry magistře"],
