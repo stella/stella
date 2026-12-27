@@ -215,7 +215,7 @@ describe("stable block anchors", () => {
 
 test("suffixes match the restarting allocator", () => {
   assertProperty(
-    "stable anchor suffix compatibility",
+    "suffixes match the restarting allocator",
     fc.property(
       fc.array(fc.constantFrom("Appeal", "Dismissed", "Granted"), {
         maxLength: 30,

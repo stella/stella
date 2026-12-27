@@ -51,7 +51,9 @@ const sameDecision = (
   indexText(index, long);
   let shared = 0;
   for (let i = width; i <= short.length; i++) {
-    shared += Number(index.has(short.slice(i - width, i)));
+    if (index.has(short.slice(i - width, i))) {
+      shared++;
+    }
   }
   return shared * 2 >= short.length - width + 1;
 };

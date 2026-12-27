@@ -1,3 +1,4 @@
+// parser-output-unchanged: Used anchors only accumulate, so resuming at the first untried suffix yields the same first free anchor.
 // parser-output-unchanged: Without further editions the same ordered blocks claim the same anchors and links.
 // parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 /**

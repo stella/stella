@@ -125,7 +125,7 @@ test(
 
 test("an unfinished start before another tag keeps the printed words", () => {
   for (const name of [
-    ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
     "strong",
     "span",
     "summary",

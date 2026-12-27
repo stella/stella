@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] US reporter printings change document annotations only. These jurisdictions write no citation graph rows.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
