@@ -315,6 +315,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     const { author, colleagueId, keep, hasCopies, drop } = fixture;
     const id = copyId();
     expect(await hasCopies(author)).toBe(false);
+    expect(await fixture.seen(author)).toEqual([]);
     expect(await keep(author, id, 1, first)).toBe(200);
     expect(await hasCopies(author)).toBe(true);
     expect(await hasCopies(colleagueId)).toBe(false);
@@ -740,8 +741,10 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       }),
     );
     expect(Result.isOk(deleted)).toBe(true);
-    expect(await fixture.seen(author)).toEqual([]);
-    expect(await fixture.seen(colleagueId)).toEqual([]);
+    for (const reader of [author, colleagueId]) {
+      const answer = await listCopies.handler(fixture.listInput(reader));
+      expect(isHttpStatusResponse(answer) && answer.code).toBe(404);
+    }
     expect(await rows()).toEqual([]);
     const requests = await rootDb
       .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
