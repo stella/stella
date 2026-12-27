@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  createPieceClock,
+  createRecordedPiece,
   recordFirst,
   recordingLeaves,
   recordNext,
+  REFUSED_STOP,
   SHORTEST_DICTATION_MS,
-  stopRecording,
   systemStop,
 } from "@/state/dictation-recording";
 
@@ -109,115 +109,121 @@ describe("recording the next piece", () => {
   });
 });
 
-describe("how long a dictation ran", () => {
+describe("the piece being recorded", () => {
   const setUp = () => {
     let now = 5000;
     return {
-      clock: createPieceClock(() => now),
+      piece: createRecordedPiece(() => now),
       wait: (ms: number) => {
         now += ms;
       },
     };
   };
+  const finish = () => "finish" as const;
+  const stops = async () => undefined;
+  const refuses = async () => refuse();
 
-  test("a piece runs from its start to the first request to stop", () => {
-    const { clock, wait } = setUp();
+  test("it runs from its start to the first request to stop", async () => {
+    const { piece, wait } = setUp();
     wait(1000);
-    expect(clock.ranMs()).toBe(0);
-    clock.begin();
+    expect(piece.ranMs()).toBe(0);
+    expect(await piece.stop({ stop: refuses, meaning: finish })).toBe("none");
+    piece.begin();
     wait(200);
-    expect(clock.ranMs()).toBe(200);
-    clock.stop();
+    expect(piece.isStopping()).toBe(false);
+    expect(await piece.stop({ stop: stops, meaning: finish })).toBe("none");
+    expect(piece.isStopping()).toBe(true);
     wait(900);
-    clock.stop();
-    expect(clock.end()).toBe(200);
-    expect(clock.ranMs()).toBe(0);
-    clock.begin();
-    wait(50);
-    // The recorder refused: the piece still runs.
-    clock.stop();
-    wait(50);
-    clock.resume();
-    expect(clock.end()).toBe(100);
+    // Asked once: the recorder's status is due.
+    expect(await piece.stop({ stop: refuses, meaning: finish })).toBe("none");
+    expect(piece.end()).toBe(200);
+    expect(piece.ranMs()).toBe(0);
+    expect(piece.isStopping()).toBe(false);
   });
 
-  test.each([
-    [SHORTEST_DICTATION_MS - 1, "cancel"],
-    [SHORTEST_DICTATION_MS, "finish"],
-  ] as const)(
-    "a dictation the system ends after %d ms, with nothing reported yet: %s",
-    (ranMs, meaning) => {
-      const { clock, wait } = setUp();
-      clock.begin();
-      wait(ranMs);
-      expect(systemStop({ doneMs: 0, ranMs: clock.ranMs() })).toBe(meaning);
-      // The same time decides whether the ended piece is a gap.
-      expect(
-        recordingLeaves(
-          { url: null, hasError: true },
-          { meaning: "finish", ranMs: clock.end() },
-        ).gap,
-      ).toBe(meaning === "finish");
-    },
-  );
-
-  test("finished pieces count when the system ends the next one early", () => {
-    expect(systemStop({ doneMs: 15_000, ranMs: 0 })).toBe("finish");
-  });
-});
-
-describe("stopping a recording", () => {
-  const meanings = ["cut", "finish", "cancel"] as const;
-
-  test.each(meanings)(
-    "a recorder that stops says the rest itself (%s)",
-    async (meaning) => {
-      const stop = async () => undefined;
-      expect(
-        await stopRecording({
-          stop,
-          meaning: () => meaning,
-          wanted: () => true,
-        }),
-      ).toBe("stopping");
-    },
-  );
-
-  test.each([
-    ["cut", "again"],
-    ["finish", "gap"],
-    ["cancel", "ended"],
-  ] as const)(
-    "a recorder that refuses still ends a %s: %s",
-    async (meaning, outcome) => {
-      const stop = async () => refuse();
-      expect(
-        await stopRecording({
-          stop,
-          meaning: () => meaning,
-          wanted: () => true,
-        }),
-      ).toBe(outcome);
-      // Its finished status came first.
-      expect(
-        await stopRecording({
-          stop,
-          meaning: () => meaning,
-          wanted: () => false,
-        }),
-      ).toBe("stopping");
-    },
-  );
-
-  test("a person who finishes during a cut is heard", async () => {
+  test("a refused cut lets the piece run on, and it can be stopped again", async () => {
+    const { piece, wait } = setUp();
+    piece.begin();
+    wait(100);
+    expect(await piece.stop({ stop: refuses, meaning: () => "cut" })).toBe(
+      "again",
+    );
+    wait(100);
+    expect(piece.ranMs()).toBe(200);
+    for (const meaning of ["finish", "cancel"] as const) {
+      const other = setUp().piece;
+      other.begin();
+      expect(await other.stop({ stop: refuses, meaning: () => meaning })).toBe(
+        meaning,
+      );
+    }
+    // The person finished while the cut was being refused.
     let meaning: "cut" | "finish" = "cut";
     const stop = async () => {
       meaning = "finish";
       refuse();
     };
-    expect(
-      await stopRecording({ stop, meaning: () => meaning, wanted: () => true }),
-    ).toBe("gap");
+    expect(await piece.stop({ stop, meaning: () => meaning })).toBe("finish");
+  });
+
+  test("a late refusal for an earlier piece leaves the next one alone", async () => {
+    const { piece, wait } = setUp();
+    const first = Promise.withResolvers<null>();
+    const second = Promise.withResolvers<null>();
+    piece.begin();
+    wait(1000);
+    const cut = piece.stop({
+      stop: async () => {
+        await first.promise;
+      },
+      meaning: finish,
+    });
+    // Its finished status comes first, and the next piece is stopped too.
+    expect(piece.end()).toBe(1000);
+    piece.begin();
+    wait(400);
+    const last = piece.stop({
+      stop: async () => {
+        await second.promise;
+      },
+      meaning: finish,
+    });
+    first.reject(new TypeError("refused late"));
+    expect(await cut).toBe("none");
+    expect(piece.isStopping()).toBe(true);
+    second.resolve(null);
+    expect(await last).toBe("none");
+    expect(piece.end()).toBe(400);
+  });
+
+  test.each([
+    [SHORTEST_DICTATION_MS - 1, false],
+    [SHORTEST_DICTATION_MS, true],
+  ] as const)(
+    "after %d ms a refused stop, a recording without audio and the system agree: words %p",
+    async (ranMs, words) => {
+      const { piece, wait } = setUp();
+      piece.begin();
+      wait(ranMs);
+      expect(systemStop({ doneMs: 0, ranMs: piece.ranMs() })).toBe(
+        words ? "finish" : "cancel",
+      );
+      const stop = async () => {
+        wait(500);
+        refuse();
+      };
+      expect(await piece.stop({ stop, meaning: finish })).toBe("finish");
+      expect(
+        recordingLeaves(REFUSED_STOP, {
+          meaning: "finish",
+          ranMs: piece.end(),
+        }),
+      ).toEqual({ audio: null, gap: words, next: "none" });
+    },
+  );
+
+  test("finished pieces count when the system ends the next one early", () => {
+    expect(systemStop({ doneMs: 15_000, ranMs: 0 })).toBe("finish");
   });
 });
 

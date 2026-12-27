@@ -73,14 +73,18 @@ import {
 } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
 import {
-  createPieceClock,
+  createRecordedPiece,
   recordFirst,
   recordingLeaves,
   recordNext,
-  stopRecording,
+  REFUSED_STOP,
   systemStop,
 } from "@/state/dictation-recording";
-import type { PieceClock, StopMeaning } from "@/state/dictation-recording";
+import type {
+  RecordedPiece,
+  RecordingEnd,
+  StopMeaning,
+} from "@/state/dictation-recording";
 import type {
   FinishedPiece,
   KeptDictations,
@@ -157,8 +161,8 @@ type Run = {
   doneMs: number;
   /** What came of each finished piece, in spoken order. */
   readonly pieces: Promise<PieceOutcome>[];
-  /** Says how long the current piece ran, whatever the recorder reports. */
-  readonly clock: PieceClock;
+  /** The piece being recorded. */
+  readonly piece: RecordedPiece;
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
   signal: SignalWatch;
@@ -217,10 +221,6 @@ export const useDictation = (
   const [noSignal, setNoSignal] = useState(false);
   // A stop the recorder makes by itself, at a piece's limit, is a cut.
   const meaning = useRef<StopMeaning>("cut");
-  const stopping = useRef(false);
-  // Whether a piece is open: recording, or paused by the system, which
-  // still has to be stopped for its audio to count.
-  const live = useRef(false);
   const run = useRef<Run | null>(null);
   const fail = () => {
     setPhase("idle");
@@ -260,7 +260,8 @@ export const useDictation = (
   const conclude = async (current: Run, how: "finish" | "cancel") => {
     run.current = null;
     const released = await Result.tryPromise(releaseMicrophone);
-    if (how === "cancel") {
+    // No piece: a tap too short for words, which needs no answer.
+    if (how === "cancel" || current.pieces.length === 0) {
       discardWhenSettled(current.pieces);
       return;
     }
@@ -287,8 +288,6 @@ export const useDictation = (
     if (!status.isFinished) {
       return;
     }
-    stopping.current = false;
-    live.current = false;
     const how = meaning.current;
     meaning.current = "cut";
     const current = run.current;
@@ -306,7 +305,6 @@ export const useDictation = (
             current,
             meaning,
             run,
-            live,
             conclude,
           })
         : conclude(current, how === "cancel" ? "cancel" : "finish"),
@@ -321,12 +319,11 @@ export const useDictation = (
     meaning.current = how;
     // Between pieces nothing records: the next piece reads the meaning
     // before it starts.
-    if (stopping.current || !live.current) {
-      return;
-    }
-    const ended = await stopPiece({ recorder, meaning, stopping, live, run });
-    if (ended !== null) {
-      settle(conclude(ended.current, ended.how));
+    const current = run.current;
+    const ended =
+      current === null ? null : await stopPiece({ recorder, meaning, current });
+    if (current !== null && ended !== null) {
+      settle(conclude(current, ended));
     }
   };
 
@@ -339,8 +336,8 @@ export const useDictation = (
     if (current === null || meaning.current !== "cut") {
       return;
     }
-    const { clock, doneMs: finishedMs } = current;
-    stop(systemStop({ doneMs: finishedMs, ranMs: clock.ranMs() })).catch(fail);
+    const { piece, doneMs: finishedMs } = current;
+    stop(systemStop({ doneMs: finishedMs, ranMs: piece.ranMs() })).catch(fail);
   });
 
   useCutAtPauses(reading, (latest) => {
@@ -349,7 +346,9 @@ export const useDictation = (
       return;
     }
     setNoSignal(heardNoSignal(current, latest));
-    const action = stopping.current ? null : nextStop(current, latest);
+    const action = current.piece.isStopping()
+      ? null
+      : nextStop(current, latest);
     if (action !== null) {
       void stop(action).catch(() => undefined);
     }
@@ -386,7 +385,7 @@ export const useDictation = (
       locale,
     });
     run.current = current;
-    const first = await recordFirstPiece({ recorder, live, current, run });
+    const first = await recordFirstPiece({ recorder, current, run });
     if (first === "failed") {
       setNotice("failed");
       return;
@@ -401,6 +400,7 @@ export const useDictation = (
     run.current = null;
     meaning.current = "cancel";
     if (dropped !== null) {
+      dropped.piece.end();
       discardWhenSettled(dropped.pieces);
     }
   });
@@ -489,7 +489,7 @@ const newRun = ({
   locale,
   doneMs: 0,
   pieces: [],
-  clock: createPieceClock(monotonicMilliseconds),
+  piece: createRecordedPiece(monotonicMilliseconds),
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
 });
@@ -711,10 +711,10 @@ const filePiece = ({
   how,
 }: {
   current: Run | null;
-  status: RecordingStatus;
+  status: RecordingEnd;
   how: StopMeaning;
 }) => {
-  const ranMs = current?.clock.end() ?? 0;
+  const ranMs = current?.piece.end() ?? 0;
   const { audio, gap, next } = recordingLeaves(status, {
     meaning: how,
     ranMs,
@@ -796,20 +796,17 @@ const openMicrophone = async ({
  */
 const recordFirstPiece = async ({
   recorder,
-  live,
   current,
   run,
 }: {
   recorder: AudioRecorder;
-  live: { current: boolean };
   current: Run;
   run: { current: Run | null };
 }) =>
   await recordFirst({
     record: () => {
-      current.clock.begin();
+      current.piece.begin();
       recorder.record({ forDuration: DICTATION_MAX_SECONDS });
-      live.current = true;
     },
     undo: async () => {
       run.current = null;
@@ -817,78 +814,31 @@ const recordFirstPiece = async ({
     },
   });
 
-/** Asks the recorder to stop; `stopping` stays set only while a status is due. */
-const askToStop = async ({
-  recorder,
-  meaning,
-  stopping,
-  current,
-  run,
-}: {
-  recorder: AudioRecorder;
-  meaning: { readonly current: StopMeaning };
-  stopping: { current: boolean };
-  current: Run | null;
-  run: { readonly current: Run | null };
-}) => {
-  let refused = true;
-  stopping.current = true;
-  try {
-    const outcome = await stopRecording({
-      stop: async () => {
-        await recorder.stop();
-      },
-      meaning: () => meaning.current,
-      wanted: () => stopping.current && run.current === current,
-    });
-    refused = outcome !== "stopping";
-    return outcome;
-  } finally {
-    if (refused) {
-      stopping.current = false;
-    }
-  }
-};
-
 /**
- * Stops the piece under way. The recorder's finished status goes on from
- * there; a recorder that refuses sends none, so the dictation to conclude
- * is returned instead, unless it only meant to cut.
+ * Stops the piece `current` records. The recorder's finished status goes on
+ * from there; a recorder that refuses sends none, so the piece is filed here
+ * and how the dictation ends is returned, unless it only meant to cut.
  */
 const stopPiece = async ({
   recorder,
   meaning,
-  stopping,
-  live,
-  run,
+  current,
 }: {
   recorder: AudioRecorder;
   meaning: { readonly current: StopMeaning };
-  stopping: { current: boolean };
-  live: { current: boolean };
-  run: { readonly current: Run | null };
-}): Promise<{ current: Run; how: "finish" | "cancel" } | null> => {
-  const current = run.current;
-  current?.clock.stop();
-  const outcome = await askToStop({
-    recorder,
-    meaning,
-    stopping,
-    current,
-    run,
+  current: Run;
+}): Promise<"finish" | "cancel" | null> => {
+  const how = await current.piece.stop({
+    stop: async () => {
+      await recorder.stop();
+    },
+    meaning: () => meaning.current,
   });
-  if (outcome === "stopping" || current === null) {
+  if (how === "none" || how === "again") {
     return null;
   }
-  if (outcome === "again") {
-    current.clock.resume();
-    return null;
-  }
-  live.current = false;
-  if (outcome === "gap") {
-    current.pieces.push(Promise.resolve({ type: "lost" }));
-  }
-  return { current, how: outcome === "gap" ? "finish" : "cancel" };
+  filePiece({ current, status: REFUSED_STOP, how });
+  return how;
 };
 
 /**
@@ -902,7 +852,6 @@ const continueRecording = async ({
   current,
   meaning,
   run,
-  live,
   conclude,
 }: {
   recorder: AudioRecorder;
@@ -911,7 +860,6 @@ const continueRecording = async ({
   current: Run;
   meaning: { readonly current: StopMeaning };
   run: { readonly current: Run | null };
-  live: { current: boolean };
   conclude: (current: Run, how: "finish" | "cancel") => Promise<void>;
 }) => {
   const next = await recordNext({
@@ -923,13 +871,12 @@ const continueRecording = async ({
       routeForDictation(current.builtInMicrophone);
     },
     record: () => {
-      current.clock.begin();
+      current.piece.begin();
       recorder.record({ forDuration: DICTATION_MAX_SECONDS });
     },
     wanted: () => meaning.current === "cut" && run.current === current,
   });
   if (next === "recording") {
-    live.current = true;
     return;
   }
   if (next === "gap") {
