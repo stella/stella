@@ -104,7 +104,8 @@ diff-aware local preflight of about 20 s for a small change: it runs `--type-awa
 --type-check` lint on changed TypeScript files plus the path-scoped guards
 touched by your diff (`dedupe`, `parser-versions`, `generated-files`, `ratchet`,
 `test-peak-rss` memory batches, i18n sync of changed catalogs, the lint backlog,
-transfer timeouts and the UI usage ledger). A shortened check names what only CI sees. A change to an
+transfer timeouts, the UI usage ledger and Result consumption outside the web
+leg). A shortened check names what only CI sees. A change to an
 MCP tool, a handler or an `api-contract` schema also runs
 `check:mcp-surface-compat`, which reads the last release and takes longer. It checks no
 generated file against a fresh run: its last line names the affected ones, which

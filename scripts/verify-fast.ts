@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
@@ -13,6 +14,8 @@ export type FastPreflightStep = {
   env?: Record<string, string>;
   /** What CI's run of this check sees and this shorter one does not. */
   unseen?: string;
+  /** Earlier planned steps that must end first: they read files this one rewrites. */
+  after?: readonly string[];
 };
 
 export type FastPreflightContext = {
@@ -57,6 +60,11 @@ const normalizePath = (filePath: string): string =>
 const isSrcPath = (filePath: string): boolean =>
   filePath.startsWith("src/") || filePath.includes("/src/");
 
+const RESULT_CONSUMPTION_LEGS = ["api", "rest"] as const;
+const RESULT_CONSUMPTION_STEP_IDS = RESULT_CONSUMPTION_LEGS.map(
+  (leg) => `result-consumption-${leg}`,
+);
+
 /**
  * The released MCP surface: curated tools, the capabilities projected from
  * handler configs (and their committed CLI shards), and the contract schemas
@@ -78,6 +86,8 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
           id: "mcp-surface-compat",
           name: "MCP surface compatibility with the last release",
           command: ["bun", "run", "check:mcp-surface-compat"],
+          // Restores the generated capability modules, removing them for a moment.
+          after: RESULT_CONSUMPTION_STEP_IDS,
         },
       ]
     : [];
@@ -112,6 +122,32 @@ const i18nSteps = (changed: readonly string[]): FastPreflightStep[] =>
     id: `i18n-${path.posix.basename(directory)}`,
     name: `i18n sync (${directory})`,
     command: ["bun", "run", "--cwd", directory, "i18n:check"],
+  }));
+
+/**
+ * CI scans the changed files with every module that imports them, one leg per
+ * runner. This scans the changed files alone, in the legs that own one. The
+ * web leg loads too large a program for a short preflight; CI alone scans it.
+ */
+const resultConsumptionSteps = (
+  sourceFiles: readonly string[],
+  base: string,
+): FastPreflightStep[] =>
+  RESULT_CONSUMPTION_LEGS.filter((leg) =>
+    sourceFiles.some((file) => ownsCodeCheckPath(file, leg)),
+  ).map((leg) => ({
+    id: `result-consumption-${leg}`,
+    name: `Result consumption (${leg}, changed files)`,
+    command: [
+      "bun",
+      "packages/scripts/src/result-consumption.ts",
+      "--without-importers",
+      "--base",
+      base,
+      "--leg",
+      leg,
+    ],
+    unseen: "unchanged callers of a function that now returns a Result",
   }));
 
 const DESIGN_LINT_BACKLOG_FILES: ReadonlySet<string> = new Set(
@@ -231,6 +267,8 @@ export const planFastPreflightSteps = (
       !file.startsWith(OXLINT_FIXTURES_DIR) &&
       !(missingFiles?.has(file) ?? false),
   );
+  // The scan reports product code only; a changed test cannot add a finding.
+  const productFiles = tsFiles.filter((file) => !TEST_FILE_RE.test(file));
   if (tsFiles.length > 0) {
     steps.push({
       id: "bun-lint-type-aware",
@@ -242,7 +280,15 @@ export const planFastPreflightSteps = (
         "--no-error-on-unmatched-pattern",
         ...tsFiles,
       ],
+      // Named here because the web leg has no Result step to name it.
+      ...(productFiles.some((file) => ownsCodeCheckPath(file, "web"))
+        ? { unseen: "Result consumption in the web leg" }
+        : {}),
     });
+  }
+
+  for (const item of resultConsumptionSteps(productFiles, base)) {
+    steps.push(item);
   }
 
   // Install-free CI runs this planner, so the script owns the precise filter.
@@ -686,6 +732,9 @@ export const runFastPreflightSteps = async ({
   const results = Array.from<FastPreflightStepResult | undefined>({
     length: steps.length,
   });
+  const ended = new Map(
+    steps.map((step) => [step.id, Promise.withResolvers<undefined>()]),
+  );
   let nextIndex = 0;
 
   const worker = async (): Promise<void> => {
@@ -696,8 +745,16 @@ export const runFastPreflightSteps = async ({
       if (step === undefined) {
         return;
       }
+      // Steps start in order, so an earlier step is already running or done.
+      const earlier = new Set(steps.slice(0, index).map(({ id }) => id));
+      for (const id of step.after ?? []) {
+        if (earlier.has(id)) {
+          await ended.get(id)?.promise;
+        }
+      }
       const result = await run(step);
       results[index] = result;
+      ended.get(step.id)?.resolve(undefined);
       const badge = result.exitCode === 0 ? "ok" : `FAIL(${result.exitCode})`;
       io.log(
         `verify --fast: [${badge} ${formatSeconds(result.elapsedMs)}] ${step.name}`,
