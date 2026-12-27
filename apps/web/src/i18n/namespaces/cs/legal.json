@@ -1802,10 +1802,14 @@
   "lawHome": {
     "clearRecent": "Vymazat nedávné",
     "clearRecentConfirmation": "Smazat všechna vaše nedávná hledání, rozhodnutí a předpisy v této organizaci? Tuto akci nelze vrátit zpět.",
+    "courtsIn": "Soudy ({country})",
+    "decisionsByYear": "Dostupná rozhodnutí podle roku",
+    "findCourt": "Najít soud",
     "importFailed": "Místní historii se nepodařilo importovat. Zůstává uložená v tomto zařízení.",
     "inForceFrom": "Účinné od {date}",
+    "newAndChangedLaws": "Nové a změněné zákony",
+    "newFromHighestCourts": "Nejnovější rozhodnutí nejvyšších soudů",
     "noRecent": "Zatím žádná nedávná aktivita",
-    "prompt": "Co hledáte?",
     "recent": "Nedávné",
     "recentCasesFilter": "Rozhodnutí",
     "recentLoadFailed": "Nedávnou aktivitu se nepodařilo načíst.",
@@ -1813,7 +1817,6 @@
     "recentUpdateFailed": "Nedávnou aktivitu se nepodařilo aktualizovat.",
     "searchLabel": "Hledat v právní databázi",
     "searchPlaceholder": "Spisová značka, číslo předpisu, ECLI nebo klíčová slova",
-    "signals": "Signály",
     "topCourts": "Z vrcholných soudů"
   },
   "legalReader": {

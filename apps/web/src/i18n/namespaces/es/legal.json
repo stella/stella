@@ -1802,10 +1802,14 @@
   "lawHome": {
     "clearRecent": "Borrar recientes",
     "clearRecentConfirmation": "¿Eliminar todas sus búsquedas, resoluciones y normas recientes en esta organización? Esta acción no se puede deshacer.",
+    "courtsIn": "Tribunales ({country})",
+    "decisionsByYear": "Resoluciones disponibles por año",
+    "findCourt": "Buscar un tribunal",
     "importFailed": "No se ha podido importar el historial local. Sigue guardado en este dispositivo.",
     "inForceFrom": "En vigor desde el {date}",
+    "newAndChangedLaws": "Leyes nuevas y modificadas",
+    "newFromHighestCourts": "Novedades de los tribunales superiores",
     "noRecent": "No hay actividad reciente",
-    "prompt": "¿Qué busca?",
     "recent": "Recientes",
     "recentCasesFilter": "Resoluciones",
     "recentLoadFailed": "No se ha podido cargar la actividad reciente.",
@@ -1813,7 +1817,6 @@
     "recentUpdateFailed": "No se ha podido actualizar la actividad reciente.",
     "searchLabel": "Buscar en la base de datos jurídica",
     "searchPlaceholder": "Número de asunto, número de norma, ECLI o palabras clave",
-    "signals": "Señales",
     "topCourts": "De los tribunales superiores"
   },
   "legalReader": {

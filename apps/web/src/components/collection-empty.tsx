@@ -64,6 +64,11 @@ export type CollectionEmptyProps = CollectionEmptyNarrowing &
     | {
         /** `list`: the empty row inside a `List`. */
         layout: "list";
+        noRecords: ReactElement | string;
+      }
+    | {
+        /** A search miss and its action side by side, wrapping on narrow screens. */
+        layout: "row";
         /** The empty row's content: one line, or a line with its action. */
         noRecords: ReactElement | string;
       }
@@ -110,7 +115,7 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
       if (typeof noRecords !== "string") {
         return noRecords;
       }
-      return layout === "inline" ? (
+      return layout === "inline" || layout === "row" ? (
         <p className="text-muted-foreground text-sm">{noRecords}</p>
       ) : (
         <div className="text-muted-foreground flex flex-1 items-center justify-center p-8 text-center text-sm">
@@ -147,6 +152,25 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
     default:
       reason satisfies never;
       return panic("Unhandled collection empty reason");
+  }
+
+  if (layout === "row") {
+    return (
+      <div
+        className="flex flex-wrap items-center gap-3 py-3"
+        data-collection-empty={reason.kind}
+      >
+        <p
+          className="text-muted-foreground text-sm wrap-anywhere"
+          role="status"
+        >
+          {miss.line}
+        </p>
+        <Button onClick={miss.clear.onClear} size="sm" variant="outline">
+          {miss.clear.label}
+        </Button>
+      </div>
+    );
   }
 
   if (layout === "list") {
@@ -209,7 +233,11 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
     );
   }
 
-  if (reason.kind === "no-matches" && props.elsewhere !== null) {
+  if (
+    props.layout === "page" &&
+    reason.kind === "no-matches" &&
+    props.elsewhere !== null
+  ) {
     return (
       <div
         className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8"

@@ -1802,10 +1802,14 @@
   "lawHome": {
     "clearRecent": "Clear recent",
     "clearRecentConfirmation": "Delete all your recent searches, decisions and statutes in this organization? This cannot be undone.",
+    "courtsIn": "Courts in {country}",
+    "decisionsByYear": "Decisions available by year",
+    "findCourt": "Find a court",
     "importFailed": "Local history could not be imported. It is still saved on this device.",
     "inForceFrom": "In force from {date}",
+    "newAndChangedLaws": "New and changed laws",
+    "newFromHighestCourts": "New from the highest courts",
     "noRecent": "No recent activity",
-    "prompt": "What are you looking for?",
     "recent": "Recent",
     "recentCasesFilter": "Cases",
     "recentLoadFailed": "Recent activity could not be loaded.",
@@ -1813,7 +1817,6 @@
     "recentUpdateFailed": "Recent activity could not be updated.",
     "searchLabel": "Search the legal database",
     "searchPlaceholder": "Case number, act number, ECLI or keywords",
-    "signals": "Signals",
     "topCourts": "From the top courts"
   },
   "legalReader": {

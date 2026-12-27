@@ -3,8 +3,16 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
+import { ChevronRightIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { cn } from "@stll/ui/utils";
 
 import type { CaseLawBrowseTarget } from "@/features/case-law/browse-path";
 import { createCaseLawBrowsePath } from "@/features/case-law/browse-path";
@@ -37,34 +45,63 @@ export const PublicLawHubHeader = ({
     <Heading className="wrap-break-word" level={1} variant="title">
       {title}
     </Heading>
-    <p className="text-muted-foreground text-sm">{description}</p>
+    <p className="sr-only">{description}</p>
   </header>
 );
 
 const LINK_CLASS =
-  "hover:bg-muted focus-visible:ring-ring inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm underline-offset-2 hover:underline focus-visible:ring-2";
+  "hover:bg-muted focus-visible:ring-ring inline-flex min-h-12 min-w-0 items-center gap-3 rounded-md px-2 text-sm wrap-anywhere focus-visible:ring-2";
+
+/** Keep every link in the server HTML, even with JavaScript off. */
+const INITIAL_ROWS = 12;
+const HUB_GRID = "grid grid-cols-1 gap-x-8 @2xl/hub:grid-cols-2";
 
 export const PublicLawHubSection = ({
   children,
   heading,
-}: PropsWithChildren<{ heading: string }>) => (
-  <section className="flex flex-col gap-2">
-    <Heading level={2} tone="muted" variant="note">
-      {heading}
-    </Heading>
-    <ul className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-      {children}
-    </ul>
-  </section>
-);
+}: {
+  children: readonly ReactNode[];
+  heading?: string | undefined;
+}) => {
+  const t = useTranslations();
+  const rows = children;
+  const split = rows.length > INITIAL_ROWS + 1 ? INITIAL_ROWS : rows.length;
+  return (
+    <section className="@container/hub flex flex-col gap-2">
+      {heading && (
+        <Heading level={2} variant="section">
+          {heading}
+        </Heading>
+      )}
+      <ul className={HUB_GRID}>{rows.slice(0, split)}</ul>
+      {split < rows.length && (
+        <Collapsible>
+          <CollapsibleTrigger className="group flex min-h-11 items-center">
+            <span className="text-muted-foreground hover:text-foreground text-sm group-aria-expanded:hidden">
+              {t("common.showMore")}
+            </span>
+            <span className="text-muted-foreground hover:text-foreground hidden text-sm group-aria-expanded:inline">
+              {t("common.showLess")}
+            </span>
+          </CollapsibleTrigger>
+          <CollapsiblePanel keepMounted>
+            <ul className={HUB_GRID}>{rows.slice(split)}</ul>
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+    </section>
+  );
+};
 
 type BrowseLinkProps = PropsWithChildren<{
+  prominent?: boolean;
   countryParam: string;
   target: CaseLawBrowseTarget;
 }>;
 
 /** A link into the browse tree, rendered as a plain `<a href>`. */
 export const CaseLawBrowseLink = ({
+  prominent = false,
   children,
   countryParam,
   target,
@@ -75,11 +112,21 @@ export const CaseLawBrowseLink = ({
   );
   return (
     <Link
-      className={LINK_CLASS}
+      className={cn(
+        prominent
+          ? "inline-flex min-h-11 items-center gap-1 text-base font-medium underline-offset-4 hover:underline"
+          : LINK_CLASS,
+      )}
       params={{ country: countryParam, _splat: splat }}
       to="/law/$country/courts/$"
     >
       {children}
+      {prominent && (
+        <DirectionalIcon
+          className="text-muted-foreground size-4"
+          icon={ChevronRightIcon}
+        />
+      )}
     </Link>
   );
 };
@@ -88,11 +135,17 @@ export const PublicLawHubItem = ({
   children,
   meta,
 }: PropsWithChildren<{ meta?: string | null }>) => (
-  <li className="flex min-w-0 items-baseline gap-2">
+  <li className="hover:bg-muted relative flex min-h-12 min-w-0 items-center gap-2 border-b pe-2 [&>a]:flex-1 [&>a]:after:absolute [&>a]:after:inset-0">
     {children}
     {meta ? (
-      <span className="text-muted-foreground shrink-0 text-xs">{meta}</span>
+      <span className="text-muted-foreground text-end text-sm tabular-nums">
+        {meta}
+      </span>
     ) : null}
+    <DirectionalIcon
+      className="text-muted-foreground size-4 shrink-0"
+      icon={ChevronRightIcon}
+    />
   </li>
 );
 

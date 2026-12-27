@@ -1802,10 +1802,14 @@
   "lawHome": {
     "clearRecent": "Notīrīt nesenos",
     "clearRecentConfirmation": "Vai dzēst visus jūsu nesenos meklējumus, tiesu nolēmumus un tiesību aktus šajā organizācijā? Šo darbību nevar atsaukt.",
+    "courtsIn": "Tiesas ({country})",
+    "decisionsByYear": "Pieejamie nolēmumi pa gadiem",
+    "findCourt": "Meklēt tiesu",
     "importFailed": "Neizdevās importēt vietējo vēsturi. Tā joprojām ir saglabāta šajā ierīcē.",
     "inForceFrom": "Stājas spēkā {date}",
+    "newAndChangedLaws": "Jauni un grozīti likumi",
+    "newFromHighestCourts": "Augstāko tiesu jaunākie nolēmumi",
     "noRecent": "Vēl nav nesenu darbību",
-    "prompt": "Ko jūs meklējat?",
     "recent": "Nesenie",
     "recentCasesFilter": "Nolēmumi",
     "recentLoadFailed": "Neizdevās ielādēt nesenās darbības.",
@@ -1813,7 +1817,6 @@
     "recentUpdateFailed": "Neizdevās atjaunināt nesenās darbības.",
     "searchLabel": "Meklēt tiesību datubāzē",
     "searchPlaceholder": "Lietas numurs, akta numurs, ECLI vai atslēgvārdi",
-    "signals": "Signāli",
     "topCourts": "No augstākajām tiesām"
   },
   "legalReader": {
