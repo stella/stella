@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
@@ -113,6 +113,7 @@ import { clearOrganizationCorrespondenceAssignments } from "@/api/lib/email/corr
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { MAX_FLOW_STEPS } from "@/api/lib/flows/flow-types";
 import { LIMITS } from "@/api/lib/limits";
+import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/outbound-action-delivery";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
@@ -124,7 +125,10 @@ import {
 } from "@/api/lib/tasks/assignment-membership";
 import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
-import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  outboundActionHeld,
+  shareLegalHoldFences,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 type AssignmentScope =
   | { type: "workspace"; workspaceId: SafeId<"workspace"> }
@@ -1278,8 +1282,9 @@ export const selectMemberCleanupWorkspaceIds = async ({
 
 /**
  * The chats an account's erasure takes content from: its own, and those that
- * hold a file, a file link or a subagent run of it. Holding them, a hold's
- * reach over that content cannot grow between the steps that delete it.
+ * hold a file, a file link, an outbound action or a subagent run of it.
+ * Holding them, a hold's reach over that content cannot grow between the steps
+ * that delete it.
  */
 const accountContentChatIds = (tx: Transaction, userId: SafeId<"user">) =>
   tx
@@ -1297,6 +1302,12 @@ const accountContentChatIds = (tx: Transaction, userId: SafeId<"user">) =>
         .select({ id: fileChatThreads.chatThreadId })
         .from(fileChatThreads)
         .where(eq(fileChatThreads.userId, userId)),
+    )
+    .union(
+      tx
+        .select({ id: outboundActions.chatThreadId })
+        .from(outboundActions)
+        .where(eq(outboundActions.userId, userId)),
     )
     .union(
       tx
@@ -1914,13 +1925,16 @@ const clearMemberConnectorAuthorization = async ({
   // The connections and their OAuth states are credentials:
   // `removeOrganizationMemberWithAuthArtifacts` revokes them later in this
   // transaction.
+  // What they sent, or may have, stays with its chat, held or not; what never
+  // left goes.
   await tx
     .delete(outboundActions)
     .where(
       and(
         eq(outboundActions.organizationId, organizationId),
         eq(outboundActions.userId, userId),
-        eq(outboundActions.status, "pending"),
+        inArray(outboundActions.status, NEVER_SENT_OUTBOUND_ACTION_STATUSES),
+        not(outboundActionHeld),
       ),
     );
   // What they left in flight in threads other members own and shared with
