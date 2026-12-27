@@ -101,6 +101,7 @@ import { useDockedComposerFocus } from "@/components/inspector/use-docked-compos
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import { useOfferBuildQuestion } from "@/features/chat/build-interview";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
@@ -397,6 +398,19 @@ const LoadedChatTabPanel = ({
     threadExists: data.threadExists,
     threadRef,
     workspaceId: tabWorkspaceId,
+  });
+  useOfferBuildQuestion({
+    threadId: threadRef.threadId,
+    organizationId: activeOrganizationId,
+    userId,
+    chat,
+    question:
+      tabActiveSkill?.skillName === SKILL_BUILDER_SKILL_NAME &&
+      !anonymized &&
+      !data.usedAnonymization
+        ? messageAnswers
+        : null,
+    submit: handleAskUserSubmit,
   });
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,

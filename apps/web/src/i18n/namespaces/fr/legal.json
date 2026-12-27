@@ -1107,6 +1107,17 @@
         "fromTemplate": "Partir d’un modèle",
         "fromYourLibrary": "De votre bibliothèque",
         "haveFiles": "J’ai déjà les fichiers",
+        "interview": {
+          "check": "3. Vérification",
+          "choose": "Choisissez une réponse ou rédigez la vôtre.",
+          "colleagues": "4. Équipe",
+          "next": "Continuer",
+          "own": "Ma propre réponse",
+          "ownHint": "Décrivez un autre rôle ou une autre approche.",
+          "sources": "2. Sources",
+          "task": "1. Tâche",
+          "write": "Écrivez d’abord votre réponse."
+        },
         "keptAsTheyAre": "Conservés tels quels",
         "lawAsOf": "Droit à jour au {date}",
         "letStellaBuild": "Laisser plutôt stella la créer",

@@ -16,6 +16,7 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
+import { useBuildInterview } from "@/features/chat/build-interview";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
@@ -49,6 +50,7 @@ import {
   threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
+import { BuildQuestions } from "@/routes/knowledge/-member/skill-build/build-questions";
 import { LinkedChatLoadFailed } from "@/routes/knowledge/-member/skill-build/linked-chat-load-failed";
 import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
 import {
@@ -327,6 +329,10 @@ const NewSkill = ({
     }
   }, [buildThread, mode, navigate, threadId]);
 
+  const { interview, close } = useBuildInterview(
+    { organizationId, userId, threadId },
+    mode === "stella" && skillId === undefined && !templatesOpen,
+  );
   const showSkill = (id: string) =>
     detached(
       navigate({
@@ -362,6 +368,25 @@ const NewSkill = ({
     );
   };
 
+  if (interview) {
+    return (
+      <BuildQuestions
+        interview={interview}
+        threadId={threadId}
+        step={
+          recorded.type === "items" &&
+          recorded.items.build?.country &&
+          recorded.items.build.language
+            ? 1
+            : 0
+        }
+        close={() => {
+          close();
+          openBuildChat(threadId, INSPECTOR_FOCUS_INTENT.reveal);
+        }}
+      />
+    );
+  }
   if (mode === "own_files") {
     return (
       <OwnFilesSkill

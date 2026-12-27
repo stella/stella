@@ -1107,6 +1107,17 @@
         "fromTemplate": "البدء من قالب",
         "fromYourLibrary": "من مكتبتك",
         "haveFiles": "لديّ الملفات بالفعل",
+        "interview": {
+          "check": "٣. المراجعة",
+          "choose": "اختر إجابة أو اكتب إجابتك الخاصة.",
+          "colleagues": "٤. الزملاء",
+          "next": "متابعة",
+          "own": "إجابتي الخاصة",
+          "ownHint": "صِف دورًا آخر أو نهجًا مختلفًا.",
+          "sources": "٢. المصادر",
+          "task": "١. المهمة",
+          "write": "اكتب إجابتك أولًا."
+        },
         "keptAsTheyAre": "تبقى كما هي",
         "lawAsOf": "القانون حتى {date}",
         "letStellaBuild": "دع stella تنشئها بدلًا من ذلك",
