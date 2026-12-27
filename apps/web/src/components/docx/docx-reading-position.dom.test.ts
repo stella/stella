@@ -308,7 +308,9 @@ test.each([
     if (action !== "failed") {
       y += 120;
     }
+    root.dispatchEvent(new Event("scrollend"));
     fonts.finish();
+    root.dispatchEvent(new Event("scrollend"));
     await nextPaint();
     const expected = action === "settle" ? 870 : 750;
     expect(root.scrollTop).toBe(input ? 80 : expected);

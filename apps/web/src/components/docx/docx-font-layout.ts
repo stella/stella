@@ -75,7 +75,15 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   const height = root.scrollHeight;
   let before: ReturnType<typeof markPosition>;
   const capture = () => {
-    before = markPosition(root) ?? before;
+    const current = markPosition(root);
+    // A scroll moves the viewport but preserves the line's content offset.
+    // Once layout has moved the line, even a late scrollend must keep the original.
+    if (
+      current &&
+      (!before || Math.abs(current.contentTop - before.contentTop) < 1)
+    ) {
+      before = current;
+    }
   };
   // Folio schedules the first scroll on a frame. A nearby jump may be smooth.
   const frame = requestAnimationFrame(capture);
