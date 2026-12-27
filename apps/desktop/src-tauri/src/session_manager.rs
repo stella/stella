@@ -1511,7 +1511,8 @@ impl SessionManager {
       // A copy set aside at once has its own notice. One that waits for its
       // editor to close would otherwise give way to the new copy unannounced.
       let waits_for_editor = self.retired_sessions.iter().any(|record| {
-        record.session_id == eid && matches!(record.copy, CopyRetirement::Pending { .. })
+        record.session_id == eid
+          && matches!(record.copy, CopyRetirement::Pending { .. })
       });
       if let Some(file_name) = edited_file.filter(|_| waits_for_editor) {
         self.show_notification(
@@ -4023,7 +4024,9 @@ mod tests {
         }
         Self::RemoteClosed => {
           assert_eq!(
-            manager.close_remote_session_public(id, RemoteEnd::Closed).await,
+            manager
+              .close_remote_session_public(id, RemoteEnd::Closed)
+              .await,
             RemoteClose::Closed
           );
           return;

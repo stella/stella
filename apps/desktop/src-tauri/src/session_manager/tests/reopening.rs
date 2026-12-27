@@ -137,7 +137,14 @@ async fn changes_that_never_arrived_stay_beside_the_current_version() {
     assert_ne!(next_path, earlier_path);
     assert_eq!(std::fs::read(&next_path).unwrap(), CURRENT);
     assert_eq!(listed(&manager), ["Contract.docx"], "{editor_state:?}");
-    if editor_state != EditorState::Closed {
+    let (kept_title, kept_body) = manager.notices.lock().unwrap()[0].clone();
+    assert!(kept_body.contains("Settings › Set-aside edits"));
+    assert!(kept_body.contains("new version"));
+    if editor_state == EditorState::Closed {
+      assert_eq!(kept_title, "Edits set aside");
+    } else {
+      assert_eq!(kept_title, "Earlier edits kept");
+      assert!(kept_body.contains("Contract.docx"));
       // An editor may still write to the earlier copy, so it stays in place.
       assert_eq!(std::fs::read(&earlier_path).unwrap(), LOCAL_EDIT);
     }
@@ -178,5 +185,104 @@ async fn an_unchanged_earlier_copy_leaves_nothing_behind() {
   assert!(!earlier_path.exists());
   assert_eq!(std::fs::read(next_path).unwrap(), CURRENT);
   assert!(listed(&manager).is_empty());
+  let notices = manager.notices.lock().unwrap().clone();
+  assert_eq!(
+    notices,
+    [(
+      "Opened in stella desktop".to_string(),
+      "Contract.docx is ready to edit. Save normally".to_string()
+    )]
+  );
   std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[test]
+fn only_a_newer_version_is_named_and_an_older_server_names_none() {
+  crate::i18n::init_en();
+  let mut answer = serde_json::to_value(reopened_request().remote_session).unwrap();
+  answer["newerVersionNumber"] = 3.into();
+  let remote: OpenFileRemoteSession = serde_json::from_value(answer.clone()).unwrap();
+  let note = newer_version_note(&remote).unwrap();
+  assert!(note.contains("version 2") && note.contains("version 3"));
+
+  answer.as_object_mut().unwrap().remove("newerVersionNumber");
+  let remote: OpenFileRemoteSession = serde_json::from_value(answer).unwrap();
+  assert_eq!(newer_version_note(&remote), None);
+}
+
+/// Saves an edit and gives the session stella's answer to it.
+async fn save_answered(
+  status: u16,
+  body: serde_json::Value,
+) -> (Arc<Mutex<SessionManager>>, PathBuf) {
+  let (manager, fs, _) = idle_test_manager();
+  let (base_url, _, server) = upload_server(vec![Some((status, body))]).await;
+  let mut mgr = manager.lock().await;
+  mgr.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+  let session = mgr.sessions.get_mut("idle-0").unwrap();
+  session.api_base_url = base_url;
+  session.editor_state = EditorState::Closed;
+  let path = PathBuf::from(&session.file_path);
+  crate::local_store::create_private_dir(path.parent().unwrap()).unwrap();
+  crate::local_store::write_private_atomic(&path, LOCAL_EDIT).unwrap();
+  fs.put(&path.to_string_lossy(), LOCAL_EDIT, 2);
+  let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
+  let client = mgr.http_client.clone();
+  let answer = SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+  mgr
+    .apply_checkpoint("idle-0", input.fingerprint, input.generation, answer)
+    .await;
+  drop(mgr);
+  server.abort();
+  (manager, path)
+}
+
+#[tokio::test]
+async fn an_edit_that_cannot_go_on_ends_says_why_and_keeps_its_copy() {
+  for (status, code, title) in [
+    (
+      404,
+      Some("desktop_edit_session_document_removed"),
+      "Document moved or no longer available",
+    ),
+    (404, None, "Editing ended in stella"),
+    (
+      403,
+      Some("desktop_edit_session_permission_revoked"),
+      "You can no longer edit this document",
+    ),
+  ] {
+    let body = serde_json::json!({ "code": code, "message": "refused" });
+    let (manager, _) = save_answered(status, body).await;
+    let mgr = manager.lock().await;
+    assert!(!mgr.sessions.contains_key("idle-0"), "{title}");
+    let (shown, told) = mgr.notices.lock().unwrap()[0].clone();
+    assert_eq!(shown, title);
+    assert!(told.contains("Settings › Set-aside edits"), "{told}");
+    let kept = mgr
+      .retired_sessions
+      .iter()
+      .find_map(|record| match &record.copy {
+        CopyRetirement::Quarantined { path, .. } => Some(path.clone()),
+        _ => None,
+      })
+      .expect("the copy is set aside");
+    assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(mgr.store_path.parent().unwrap()).unwrap();
+  }
+}
+
+#[tokio::test]
+async fn an_edit_that_opening_again_would_continue_stays_open() {
+  for (status, code) in [
+    (401, "desktop_edit_session_token_expired"),
+    (503, "unavailable"),
+  ] {
+    let body = serde_json::json!({ "code": code, "message": "refused" });
+    let (manager, path) = save_answered(status, body).await;
+    let mgr = manager.lock().await;
+    assert!(mgr.sessions.contains_key("idle-0"), "{status}");
+    assert_eq!(std::fs::read(path).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(mgr.store_path.parent().unwrap()).unwrap();
+  }
 }
