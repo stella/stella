@@ -5,6 +5,7 @@ import {
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
+import { SKILL_BUILD_ENTRY_FILE } from "@stll/api-contract/skill-build";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS, skillPathExclusion } from "@stll/skills/format";
 
@@ -17,6 +18,11 @@ import {
   type SkillDraftFields,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  anchorCitations,
+  reconcileCitations,
+  reviewBasis,
+} from "@/api/lib/agent-skills/citation-review";
 import {
   type prepareSkillCitations,
   rewriteSkillCitations,
@@ -42,6 +48,7 @@ import {
 } from "@/api/lib/agent-skills/resource-originals";
 import {
   draftChangesText,
+  readSkillFolderFiles,
   type SkillDraftRow,
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
@@ -53,6 +60,7 @@ import {
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -749,12 +757,14 @@ export const writeSkillCheckSummary = async (
   tx: Transaction,
   build: Pick<
     typeof skillBuilds.$inferSelect,
-    "id" | "skillId" | "checkedAt" | "checkBasis"
+    "id" | "skillId" | "checkedAt" | "checkBasis" | "checks"
   >,
   {
     editor,
     event,
+    partial = false,
   }: {
+    partial?: boolean;
     editor: { userId: SafeId<"user">; organizationId: SafeId<"organization"> };
     event: Parameters<AuditRecorder>[1];
   },
@@ -762,11 +772,56 @@ export const writeSkillCheckSummary = async (
 ) => {
   if (build.skillId !== null) {
     const cleared = build.checkedAt === null;
-    await tx
+    // Serialize with a manual decision. A partial pass must not advance
+    // the whole-skill check date or replace a different build's summary.
+    const { rows } = await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id: { id: build.skillId, organizationId: editor.organizationId },
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            review: agentSkills.citationReview,
+            body: agentSkills.body,
+            hash: agentSkills.contentHash,
+            buildId: agentSkills.citationsCheckedBuildId,
+          })
+          .from(agentSkills),
+      tx,
+    });
+    const [existing] = rows;
+    const previous = existing?.review;
+    if (partial && (!previous || existing.buildId !== build.id || cleared)) {
+      await recordAuditEvent(tx, event);
+      return;
+    }
+    let review: SkillRow["citationReview"] = null;
+    if (previous && build.checkedAt && previous.reviewerId === editor.userId) {
+      const files = await readSkillFolderFiles(tx, {
+        skillId: build.skillId,
+        state: "published",
+      });
+      if (files.isOk()) {
+        review = reconcileCitations(
+          previous,
+          anchorCitations(
+            build.checks,
+            [
+              { path: SKILL_BUILD_ENTRY_FILE, content: existing.body },
+              ...files.value,
+            ],
+            reviewBasis(build.id, build.checkedAt, build.checkBasis),
+            editor.userId,
+          ),
+          existing.hash === build.checkBasis,
+        );
+      }
+    }
+    const written = await tx
       .update(agentSkills)
       .set({
         updatedBy: editor.userId,
-        citationReview: null,
+        citationReview: review,
         citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
         citationsCheckedHash: cleared ? null : build.checkBasis,
         citationsCheckedBuildId: cleared ? null : build.id,
@@ -781,7 +836,22 @@ export const writeSkillCheckSummary = async (
             ? eq(agentSkills.citationsCheckedBuildId, build.id)
             : sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
         ),
-      );
+      )
+      .returning({ id: agentSkills.id });
+    if (previous && written.length > 0) {
+      const confirmed = (state: SkillRow["citationReview"]) =>
+        state?.anchors.filter((a) => a.checkedAt !== null).length ?? 0;
+      const before = confirmed(previous);
+      const after = confirmed(review);
+      if (before !== after) {
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+          resourceId: build.skillId,
+          changes: { citationRecheck: { old: before, new: after } },
+        });
+      }
+    }
   }
   // A check and its summary are one audited change to the same skill.
   await recordAuditEvent(tx, event);

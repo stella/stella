@@ -5,7 +5,6 @@ import {
   SKILL_BUILD_ENTRY_FILE,
   SKILL_BUILD_LIMITS,
 } from "@stll/api-contract/skill-build";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import { member, user } from "@/api/db/auth-schema";
 import { agentSkillCitations, skillBuilds } from "@/api/db/schema";
@@ -14,6 +13,7 @@ import { skillEditAccess } from "@/api/lib/agent-skills/access";
 import {
   anchorCitations,
   citationRows,
+  reviewBasis,
 } from "@/api/lib/agent-skills/citation-review";
 import {
   readSkillFolderFiles,
@@ -65,12 +65,10 @@ export const reviewState = async (
         ),
       )
       .limit(1);
-    const basis = sha256Hex(
-      JSON.stringify([
-        buildId,
-        skill.citationsCheckedAt,
-        skill.citationsCheckedHash,
-      ]),
+    const basis = reviewBasis(
+      buildId,
+      skill.citationsCheckedAt,
+      skill.citationsCheckedHash,
     );
     const stored = skill.citationReview;
     const current = skill.contentHash === skill.citationsCheckedHash;

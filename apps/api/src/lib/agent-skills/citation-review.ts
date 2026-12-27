@@ -48,7 +48,7 @@ const completeCitation = (text: string, start: number, length: number) => {
   const before = text.slice(0, start);
   const after = text.slice(start + length);
   return (
-    !/[\p{L}\p{M}\p{N}_]$/u.test(before) &&
+    !/[\p{L}\p{M}\p{N}_][./(–-]?$/u.test(before) &&
     !/^(?:[\p{L}\p{M}\p{N}_]|[./(–-][\p{L}\p{N}])/u.test(after)
   );
 };
@@ -181,4 +181,31 @@ export const citationRows = (
       },
     ];
   });
+};
+
+export const reviewBasis = (id: string, date: Date, hash: string | null) =>
+  sha256Hex(JSON.stringify([id, date, hash]));
+
+// A new automated pass may change the set of open items without changing
+// what a person checked. Match on the file, sentence and exact citation.
+export const reconcileCitations = (
+  previous: CitationReview,
+  next: CitationReview,
+  current: boolean,
+): CitationReview => {
+  const identity = (a: CitationAnchor) =>
+    JSON.stringify([a.file, a.sentence, a.start, a.length]);
+  const prior = new Map(previous.anchors.map((a) => [identity(a), a]));
+  const anchors = next.anchors.flatMap((anchor) => {
+    const matching = prior.get(identity(anchor));
+    if (matching) {
+      return [matching];
+    }
+    return current ? [anchor] : [];
+  });
+  return {
+    ...next,
+    unresolved: next.unresolved + next.anchors.length - anchors.length,
+    anchors,
+  };
 };

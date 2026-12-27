@@ -353,15 +353,22 @@ const CitationsRow = ({
   const changed =
     check !== null &&
     (contentHash === null || contentHash !== check.currentContentHash);
-  const dated =
+  const dated = (human: boolean) =>
     check === null ? null : (
       <ListItemDescription variant="paragraph">
         <time dateTime={check.checkedAt}>
-          {tOverview("lastCheck", {
-            date: format.dateTime(new Date(check.checkedAt), {
-              dateStyle: "long",
-            }),
-          })}
+          {human
+            ? t("knowledge.agentSkills.citationReview.by", {
+                name: "stella",
+                date: format.dateTime(new Date(check.checkedAt), {
+                  dateStyle: "long",
+                }),
+              })
+            : tOverview("lastCheck", {
+                date: format.dateTime(new Date(check.checkedAt), {
+                  dateStyle: "long",
+                }),
+              })}
         </time>
       </ListItemDescription>
     );
@@ -405,8 +412,8 @@ const CitationsRow = ({
     <OverviewRow
       action={action()}
       title={
-        attributed && !changed && summary
-          ? summary
+        attributed && !changed
+          ? t("knowledge.agentSkills.citationReview.scope")
           : tOverview(changed ? "citationsChanged" : key)
       }
       tone={
@@ -415,7 +422,10 @@ const CitationsRow = ({
           : tone
       }
     >
-      {dated}
+      {dated(attributed)}
+      {attributed && !changed && (
+        <ListItemDescription variant="paragraph">{summary}</ListItemDescription>
+      )}
       {key === "citationsSome" && !attributed && (
         <ListItemDescription variant="paragraph">
           {tOverview("citationsSomeBody")}

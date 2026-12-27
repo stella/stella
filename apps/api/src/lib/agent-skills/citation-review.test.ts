@@ -82,3 +82,16 @@ test("one complete citation has one stable audit identity and a changing confirm
   expect(updated?.auditKey).toBe(row.auditKey);
   expect(updated?.key).not.toBe(row.key);
 });
+
+test("a suffix or prefix of a longer reference stays open", () => {
+  for (const number of ["7.8.2", "7/8.2", "8.2.7", "8.2/7"]) {
+    expect(
+      anchorCitations(
+        [{ ...check, citation: "8.2" }],
+        [{ path, content: `See clause ${number} for details.` }],
+        "basis",
+        "author",
+      ),
+    ).toMatchObject({ unresolved: 1, anchors: [] });
+  }
+});

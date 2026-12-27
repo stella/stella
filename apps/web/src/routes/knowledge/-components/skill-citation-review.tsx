@@ -105,7 +105,8 @@ export const SkillCitationReview = ({
   });
   const remaining = review.items.filter((item) => item.checkedAt === null);
   const checked = review.items.filter((item) => item.checkedAt !== null);
-  const active = remaining.at(position) ?? remaining.at(0);
+  const current = position < remaining.length ? position : 0;
+  const active = remaining.at(current);
   const last = recent
     ? checked.find((item) => item.checkedAt === recent)
     : undefined;
@@ -182,15 +183,6 @@ export const SkillCitationReview = ({
               </Button>
             </div>
           )}
-          {!review.canCheck && remaining.length > 1 && (
-            <Button
-              className="self-start"
-              variant="outline"
-              onClick={() => setPosition((position + 1) % remaining.length)}
-            >
-              {labels("common.next")}
-            </Button>
-          )}
         </>
       )}
       {last && !history && (
@@ -260,6 +252,18 @@ export const SkillCitationReview = ({
           <Heading level={2} variant="section">
             {title}
           </Heading>
+          {remaining.length > 1 && (
+            <Button
+              className="ms-auto"
+              size="sm"
+              variant="ghost"
+              disabled={decide.isPending}
+              disabledReason={labels("common.saving")}
+              onClick={() => setPosition((current + 1) % remaining.length)}
+            >
+              {labels("common.next")}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"

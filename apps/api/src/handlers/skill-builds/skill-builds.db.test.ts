@@ -540,7 +540,47 @@ describe("what a skill's readers learn", () => {
       canCheck: false,
       reviewer: expect.any(String),
     });
-    const checked = other?.items.at(0) ?? panic("Expected attributed citation");
+    const repeat = async (stamp: Date, partial: boolean) =>
+      (
+        await scopedQuery(
+          [],
+          ids.orgA,
+          async (tx) =>
+            await writeBuild(testTransaction(tx), {
+              changes: {
+                checks: partial
+                  ? [
+                      ...checks,
+                      {
+                        path: "SKILL.md",
+                        citation: "clause 9",
+                        state: "unverified",
+                      },
+                    ]
+                  : checks,
+              },
+              keepsEarlierChecks: partial,
+              id: build.id,
+              owner: editor,
+              expectedUpdatedAt: stamp.toISOString(),
+              interfaceLanguage: "en",
+              recordAuditEvent: async () => undefined,
+            }),
+          editor.userId,
+        )
+      ).unwrap();
+    const partial = await repeat(updated.unwrap().updatedAt, true);
+    expect(await readReview(colleague())).toMatchObject({
+      checked: 1,
+      open: 1,
+      stella: 1,
+    });
+    await repeat(partial.updatedAt, false);
+    const rechecked = await readReview(colleague());
+    expect(rechecked).toMatchObject({ checked: 1, open: 0, stella: 1 });
+    const checked =
+      rechecked?.items.at(0) ?? panic("Expected attributed citation");
+    expect(checked.checkedAt).toBe(other?.items.at(0)?.checkedAt);
     expect(checked.checkedAt).toEqual(expect.any(String));
     expect(
       handlerFailure(await decide(editor, item.key, true, version))?.code,

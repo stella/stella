@@ -574,17 +574,28 @@ const mount = ({
         files: [
           {
             path: "SKILL.md",
-            content: "Clause 8.2 requires six months of notice.",
+            content:
+              "See clause 2.4 for rates. Clause 8.2 requires six months of notice.",
           },
         ],
         checked: confirmed ? 1 : 0,
-        open: confirmed ? 0 : 1,
+        open: confirmed ? 1 : 2,
         stella: 12,
         items: [
           {
-            key: (confirmed ? "b" : "a").repeat(64),
+            key: "c".repeat(64),
             path: "SKILL.md",
             offset: 0,
+            wording: null,
+            citation: "clause 2.4",
+            sentence: "See clause 2.4 for rates.",
+            source: null,
+            checkedAt: null,
+          },
+          {
+            key: (confirmed ? "b" : "a").repeat(64),
+            path: "SKILL.md",
+            offset: "See clause 2.4 for rates. ".length,
             wording: null,
             citation: "Clause 8.2",
             sentence: "Clause 8.2 requires six months of notice.",
@@ -990,12 +1001,16 @@ test("the author can check one citation in context and undo it separately from s
   const panel = within(
     await screen.findByRole("complementary", { name: citationReview.title }),
   );
+  await panel.findByText("See clause 2.4 for rates.");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.next }));
+  expect(requests).toHaveLength(0);
   await panel.findByText("Clause 8.2 requires six months of notice.");
   expect(panel.queryByRole("link")).toBeNull();
   expect(panel.getByText(citationReview.missing)).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: citationReview.mark }));
   await panel.findByText(/Checked by Alex Reed/u);
   await panel.findByText("12 by stella, 1 by Alex Reed");
+  await panel.findByText("See clause 2.4 for rates.");
   fireEvent.click(panel.getByRole("button", { name: messages.common.undo }));
   await panel.findByText("12 by stella, 0 by Alex Reed");
   expect(requests.map((request) => request.body)).toEqual([

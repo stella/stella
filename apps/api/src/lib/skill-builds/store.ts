@@ -656,13 +656,13 @@ export const writeLockedSkillBuild = async (
       skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
   } satisfies Parameters<AuditRecorder>[1];
-  if (changes.checks === undefined || keepsEarlierChecks) {
+  if (changes.checks === undefined) {
     await recordAuditEvent(tx, event);
   } else {
     await writeSkillCheckSummary(
       tx,
       updated,
-      { editor: owner, event },
+      { editor: owner, event, partial: keepsEarlierChecks },
       recordAuditEvent,
     );
   }
