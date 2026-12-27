@@ -82,12 +82,15 @@ type LoadTestDurationWeightsOptions = {
   notice?: (message: string) => void;
 };
 
-/** Cached main measurements are an optional external input, never a test gate. */
-export const loadTestDurationWeights = ({
+/**
+ * The recorded seconds of `files`; a file without a measurement is absent.
+ * Cached main measurements are an optional external input, never a test gate.
+ */
+export const loadMeasuredTestDurations = ({
   files,
   path,
   notice = console.log,
-}: LoadTestDurationWeightsOptions) => {
+}: LoadTestDurationWeightsOptions): Readonly<Record<string, number>> => {
   let durations: Readonly<Record<string, number>> = {};
   let fallbackNoticed = false;
   if (path === undefined || path === "") {
@@ -127,8 +130,17 @@ export const loadTestDurationWeights = ({
       "::notice::API test duration cache has no live entries; using uniform weights",
     );
   }
-  return testFileDurationWeights(files, durations);
+  return Object.fromEntries(
+    files.flatMap((file) => {
+      const seconds = durations[file];
+      return seconds === undefined ? [] : [[file, seconds] as const];
+    }),
+  );
 };
+
+export const loadTestDurationWeights = (
+  options: LoadTestDurationWeightsOptions,
+) => testFileDurationWeights(options.files, loadMeasuredTestDurations(options));
 
 const timingSchema = v.strictObject({
   version: v.literal(1),

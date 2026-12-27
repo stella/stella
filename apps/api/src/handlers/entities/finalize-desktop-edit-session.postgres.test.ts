@@ -37,6 +37,7 @@ import {
   entityVersions,
   fields,
   folioCollabRooms,
+  legalHolds,
   notifications,
   properties,
   workspaceMembers,
@@ -52,6 +53,7 @@ import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
 import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
+import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { runOwedWork } from "@/api/lib/idempotency/owed-work";
@@ -908,6 +910,12 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           expect(result).toMatchObject({
             outcome: kind === "finalized" ? "finalized" : "no_changes",
           });
+          // Object and record go together: `intents` is empty above.
+          expect(
+            fixture.store.objects.has(
+              `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+            ),
+          ).toBe(false);
         }
         if (kind === "finalized") {
           expect(state.versions).toHaveLength(2);
@@ -1076,6 +1084,63 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       await fixture.dispose();
     }
   });
+
+  test.each([
+    { kind: "base_version_diverged", caller: "browser", discard: true },
+    { kind: "checkpoint_matches_base", caller: "client", discard: false },
+    { kind: "finalized", caller: "client", discard: false },
+  ] as const)(
+    "a $kind draft of a held matter stays until the hold ends",
+    async ({ caller, discard, kind }) => {
+      const fixture = await prepareDesktopClose(kind, caller);
+      const stored = () =>
+        fixture.store.objects.has(
+          `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+        );
+      const holdId = createSafeId<"legalHold">();
+      await rootDb.insert(legalHolds).values({
+        id: holdId,
+        organizationId: fixture.f.organizationId,
+        scopeType: "matter",
+        workspaceId: fixture.f.workspaceId,
+        placedBy: fixture.f.userId,
+        reason: "Preserve matter evidence",
+      });
+      try {
+        const closed = await fixture.finalize(discard ? "discard" : undefined);
+        expect(closed).toMatchObject({
+          outcome: kind === "finalized" ? "finalized" : "no_changes",
+        });
+        expect(stored()).toBe(true);
+        expect((await fixture.read()).intents).toEqual([
+          expect.objectContaining({
+            objectKey: fixture.checkpointKey,
+            status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+          }),
+        ]);
+        await rootDb
+          .update(legalHolds)
+          .set({
+            releasedAt: new Date(clock.now()),
+            releasedBy: fixture.f.userId,
+            releaseReason: "The matter is closed",
+          })
+          .where(eq(legalHolds.id, holdId));
+        expect(
+          Result.isOk(
+            await deleteOrganizationFileWithSignal(
+              fixture.checkpointKey,
+              new AbortController().signal,
+            ),
+          ),
+        ).toBe(true);
+        expect(stored()).toBe(false);
+      } finally {
+        await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+        await fixture.dispose();
+      }
+    },
+  );
 
   test.each(["client", "browser", "expiry"] as const)(
     "a %s draft saved over a saved shared edit takes it along",

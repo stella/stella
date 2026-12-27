@@ -22,11 +22,12 @@
       "approveSelected": "اعتماد {count, plural, zero {لا قيود محددة} one {قيد محدد واحد} two {قيدين محددين} few {# قيود محددة} many {# قيدًا محددًا} other {# قيد محدد}}",
       "billedTotal": "{duration} مفوتر",
       "changedFrom": "{field}، سابقًا: <bdi>{value}</bdi>",
+      "changedTo": "سابقًا <bdi>{before}</bdi>، والآن <bdi>{now}</bdi>",
       "choiceLeft": "لم تعد القيود التي حددتها في هذه القائمة.",
       "empty": "لا يوجد ما ينتظر الاعتماد في هذا الملف القانوني",
       "emptyWeek": "لا شيء بانتظار الاعتماد هذا الأسبوع. يظهر الوقت المُرسَل هنا.",
+      "entryChanged": "تغيّر هذا القيد",
       "everyone": "الجميع",
-      "goOnWithChange": "المتابعة بالنسخة الجديدة",
       "loggedDuration": "{duration} مسجّلة",
       "myTime": "وقتي",
       "pending": "{count, plural, zero {لا قيود للاعتماد} one {قيد واحد للاعتماد} two {قيدان للاعتماد} few {# قيود للاعتماد} many {# قيدًا للاعتماد} other {# قيد للاعتماد}}",
@@ -40,6 +41,7 @@
         "unpriced": "لا يوجد سعر لهذا القيد. اضبط سعرًا لهذا الملف القانوني ثم اعتمد القيد.",
         "wrongStatus": "هذا القيد لم يعد مسودة. حدّث القائمة."
       },
+      "return": "إرجاع",
       "returnComment": "سبب الإرجاع",
       "returnCommentRequired": "أدخل سبب إعادة قيد الوقت.",
       "returnRefusals": {

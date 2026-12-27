@@ -54,13 +54,15 @@ export const buildDesktopEditCheckpointCleanupIntents = ({
     }));
 };
 
+/** Records the cleanup of the checkpoints; answers the ids of its records. */
 export const scheduleDesktopEditCheckpointCleanup = async (
   tx: Transaction,
   options: BuildDesktopEditCheckpointCleanupIntentsOptions,
-) => {
+): Promise<SafeId<"pendingUpload">[]> => {
   const intents = buildDesktopEditCheckpointCleanupIntents(options);
   await insertInChunks(intents, (batch) =>
     // audit: skip - the audited expiry or revocation owns this exact-key cleanup in the same transaction.
     tx.insert(bufferObjectCleanupIntents).values(batch),
   );
+  return intents.map(({ id }) => id);
 };

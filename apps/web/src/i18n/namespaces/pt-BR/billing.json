@@ -22,11 +22,12 @@
       "approveSelected": "Aprovar {count, plural, one {# registro selecionado} other {# registros selecionados} many {# registros selecionados}}",
       "billedTotal": "{duration} faturado",
       "changedFrom": "{field}, antes: <bdi>{value}</bdi>",
+      "changedTo": "antes <bdi>{before}</bdi>, agora <bdi>{now}</bdi>",
       "choiceLeft": "Os registros selecionados não estão mais nesta lista.",
       "empty": "Nada aguarda aprovação neste caso",
       "emptyWeek": "Nada aguarda aprovação nesta semana. O tempo enviado aparece aqui.",
+      "entryChanged": "Este registro mudou",
       "everyone": "Todos",
-      "goOnWithChange": "Continuar com a nova versão",
       "loggedDuration": "{duration} registrados",
       "myTime": "Meu tempo",
       "pending": "{count, plural, one {# lançamento para aprovar} other {# lançamentos para aprovar} many {# lançamentos para aprovar}}",
@@ -40,6 +41,7 @@
         "unpriced": "Este registro não tem taxa. Defina uma taxa para este caso e depois aprove o registro.",
         "wrongStatus": "Este registro não é mais um rascunho. Atualize a lista."
       },
+      "return": "Devolver",
       "returnComment": "Motivo da devolução",
       "returnCommentRequired": "Informe o motivo da devolução do registro de tempo.",
       "returnRefusals": {

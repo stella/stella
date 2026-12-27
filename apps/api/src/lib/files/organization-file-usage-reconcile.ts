@@ -28,7 +28,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { recordOrganizationFileMismatchTransitions } from "@/api/lib/db/file-object-transitions";
 import type { MaintenanceDb } from "@/api/lib/db/maintenance-db";
-import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
+import { deleteUnheldOrganizationFiles } from "@/api/lib/files/delete-organization-file";
 import {
   commitOrganizationFilesBytes,
   FILE_RESERVATION_ABANDON_DELAY_MS,
@@ -389,13 +389,17 @@ export const reconcileAbandonedOrganizationFileReservations = async ({
     }
     // One fenced, chunked deletion for every abandoned object of the sweep.
     if (toDelete.length > 0) {
-      yield* await deleteOrganizationFilesWithSignal(
+      const held = yield* await deleteUnheldOrganizationFiles(
         toDelete.map(({ objectKey }) => objectKey),
         signal ?? AbortSignal.timeout(30_000),
         { fileUsageDb: db },
       );
-      pushEach(toRelease, toDelete);
-      deleted += toDelete.length;
+      // A held object keeps its reservation, so a later sweep tries it again.
+      const gone = toDelete.filter(
+        ({ objectKey }) => held?.objectKeys.has(objectKey) !== true,
+      );
+      pushEach(toRelease, gone);
+      deleted += gone.length;
     }
     if (mismatchedObjectKeys.length > 0) {
       yield* await Result.tryPromise({
