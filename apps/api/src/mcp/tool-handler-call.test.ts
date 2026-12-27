@@ -125,8 +125,9 @@ describe("the call envelope", () => {
       toolName: "search_legislation",
       caller,
       signal: undefined,
-      admit: async ({ run }) => {
+      admit: async ({ run, onWaited }) => {
         admissions += 1;
+        onWaited?.(3000);
         return Result.ok({ status: "leased", value: await run(slot.signal) });
       },
       run: async () => {
@@ -142,11 +143,35 @@ describe("the call envelope", () => {
     expect(answered).toBe("page");
     expect(admissions).toBe(1);
     const budgetMs = mcpToolLatencyBudgetMs("search_legislation");
-    expect(seen.at(0)?.leftMs).toBeGreaterThan(budgetMs - 1000);
+    expect(seen.at(0)?.leftMs).toBeGreaterThan(budgetMs + 2000);
     expect(seen.at(0)?.statementBudgetMs).toBeDefined();
     expect(seen.at(0)?.slotSignal?.aborted).toBe(false);
     slot.abort(new Error("Slot lost"));
     expect(seen.at(0)?.slotSignal?.aborted).toBe(true);
+  });
+
+  test("takes one slot for a call already inside the envelope", async () => {
+    let admissions = 0;
+    const call = async (run: () => Promise<string>) =>
+      await runToolHandlerCall({
+        toolName: "search_legislation",
+        caller,
+        signal: undefined,
+        admit: async ({ run: admitted }) => {
+          admissions += 1;
+          return Result.ok({
+            status: "leased",
+            value: await admitted(new AbortController().signal),
+          });
+        },
+        run,
+        failed: () => panic("An admitted call does not fail"),
+      });
+    const page = async () => await Promise.resolve("page");
+    expect(await call(async () => await call(page))).toBe("page");
+    expect(admissions).toBe(1);
+    expect(await call(page)).toBe("page");
+    expect(admissions).toBe(2);
   });
 
   test("runs any other tool as it is", async () => {

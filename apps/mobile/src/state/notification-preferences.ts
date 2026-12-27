@@ -8,8 +8,8 @@ import {
   type NotificationPreferenceUpdate,
 } from "@stll/api-contract/notification-preferences";
 import {
+  listedNotificationKinds,
   NOTIFICATION_KIND,
-  NOTIFICATION_KIND_ORDER,
   type NotificationKind,
 } from "@stll/api-contract/notifications";
 
@@ -70,7 +70,8 @@ const kindEntries = {
 const matrixSchema = v.pipe(
   v.object(kindEntries),
   v.transform((matrix): readonly NotificationPreferenceRow[] =>
-    NOTIFICATION_KIND_ORDER.flatMap((kind) => {
+    // The phone has no Inbox.
+    listedNotificationKinds({ inbox: false }).flatMap((kind) => {
       const channels = matrix[kind];
       return channels === undefined ? [] : [{ kind, channels }];
     }),

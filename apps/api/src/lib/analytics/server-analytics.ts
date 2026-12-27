@@ -155,6 +155,7 @@ export type McpSessionInitializedProperties = {
 };
 
 type McpToolCalledBaseProperties = {
+  slot_wait_ms?: number;
   tool: string;
   mode: McpMode;
   duration_ms: number;

@@ -67,6 +67,7 @@ import {
   createChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
 import { readChatThreadNames } from "@/api/lib/chat/thread-names";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
@@ -334,6 +335,15 @@ const expectNoViolations = (violations: readonly OracleViolation[]): void => {
   }
 };
 
+/**
+ * When a request loses its admission, before its run produces anything:
+ * - `preparing`: the send holds the turn and answers the request with a
+ *   refusal;
+ * - `started`: the run has the turn and answers with a stream.
+ */
+export const ADMISSION_LOSSES = ["preparing", "started"] as const;
+type AdmissionLoss = (typeof ADMISSION_LOSSES)[number];
+
 export const createApprovalHarness = ({
   compactMessages = compactMessagesForContext,
   beforeTurnSettles,
@@ -460,6 +470,26 @@ export const createApprovalHarness = ({
   const turnBudgets = new Map<string, ChatTurnBudget>();
   /** Threads whose next stream refuses to open (`refuseNextStream`). */
   const refusingThreads = new Set<string>();
+  /** Per thread: when its next request loses its admission. */
+  const admissionLosses = new Map<string, AdmissionLoss>();
+  /** Per thread: ends the admission its newest request holds. */
+  const heldAdmissions = new Map<string, AbortController>();
+  /** Ends `threadId`'s admission if it is to be lost at `loss`. */
+  const loseAdmissionAt = (threadId: string, loss: AdmissionLoss) => {
+    if (admissionLosses.get(threadId) !== loss) {
+      return;
+    }
+    admissionLosses.delete(threadId);
+    const held =
+      heldAdmissions.get(threadId) ??
+      panic("The request holds no admission to lose");
+    held.abort(
+      new ActionAdmissionError({
+        message: "Admission lease lost",
+        reason: "lease_lost",
+      }),
+    );
+  };
   /** Every run started on a thread, by its terminal promise. */
   const runSettlements = new Map<string, Promise<unknown>[]>();
   const notifyTurnSettlement = (threadId: string) => {
@@ -650,6 +680,7 @@ export const createApprovalHarness = ({
           }),
         };
       }
+      loseAdmissionAt(props.threadId, "started");
       const turnBudget = turnBudgets.get(props.threadId);
       const localRun = localRunOf?.(props.threadId);
       provider.startTurn(props.threadId, props.offer);
@@ -687,6 +718,25 @@ export const createApprovalHarness = ({
     }
     const created = createSendMessage({
       ...sendMessageDependencies,
+      startAdmission: async (options) => {
+        const admitted = await sendMessageDependencies.startAdmission(options);
+        if (Result.isError(admitted)) {
+          return admitted;
+        }
+        const held = new AbortController();
+        heldAdmissions.set(threadId, held);
+        const { reservePeriod, ...admission } = admitted.value;
+        return Result.ok({
+          ...admission,
+          // Reserved once the send holds the turn.
+          reservePeriod: async (...args) => {
+            const reserved = await reservePeriod(...args);
+            loseAdmissionAt(threadId, "preparing");
+            return reserved;
+          },
+          signal: AbortSignal.any([admission.signal, held.signal]),
+        });
+      },
       createRefRegistry: (bindings, retired) => {
         requestRegistry = createChatRefRegistry(bindings, retired);
         return refLedger.track(threadId, requestRegistry);
@@ -2201,6 +2251,16 @@ export const createApprovalHarness = ({
      */
     refuseNextStream: (threadId: SafeId<"chatThread">) => {
       refusingThreads.add(threadId);
+    },
+    /**
+     * Makes `threadId`'s next request lose its admission before its run
+     * produces anything: a continuation then returns to the card it answered.
+     */
+    loseNextAdmission: (
+      threadId: SafeId<"chatThread">,
+      loss: AdmissionLoss,
+    ) => {
+      admissionLosses.set(threadId, loss);
     },
     /** The execution `threadId`'s crashed request left running, if any. */
     crashedExecutionOf: (threadId: SafeId<"chatThread">) =>
