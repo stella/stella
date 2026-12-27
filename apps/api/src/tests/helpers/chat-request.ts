@@ -1,8 +1,10 @@
-import { openRequestContext } from "@/api/lib/observability/request-context";
-import { runWithHttpRequestScope } from "@/api/lib/observability/request-scope";
+import {
+  openRequestContext,
+  runWithRequestIdScope,
+} from "@/api/lib/observability/request-context";
 
-// These handlers are called directly. Each dispatch needs the same fresh
-// request scope as the HTTP pipeline, including its streaming continuations.
+// A direct handler call needs the HTTP pipeline's request identity for its
+// callback tree. Keep the harness's enclosing query measurements intact.
 export const dispatchChatRequest = async <
   Context extends { request: Request },
   Answer,
@@ -10,7 +12,7 @@ export const dispatchChatRequest = async <
   route: { handler: (context: Context) => Answer },
   context: Context,
 ) =>
-  await runWithHttpRequestScope(async () => {
+  await runWithRequestIdScope(async () => {
     openRequestContext(undefined, context.request);
     return await route.handler(context);
   });
