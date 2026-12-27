@@ -11,6 +11,7 @@ import {
   createBilledMatter,
   createIncompleteSeller,
   HOURLY_RATE,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
@@ -81,9 +82,10 @@ test(
         panic("The calendar's day has no date");
       await page.keyboard.press("Escape");
       await expect(calendar).toBeHidden(ready);
-      await page
-        .getByRole("button", { name: "Continue to issue" })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Continue to issue" }),
+        ready,
+      );
       return invoiceDate;
     };
     const issue = page.getByRole("button", {
@@ -157,7 +159,7 @@ test(
       },
     );
     await expect(reason).toHaveCount(0);
-    await issue.click(ready);
+    await pressNext(issue, ready);
     await expect(
       page.getByRole("heading", { name: /^Invoice \S+ issued$/u }),
     ).toBeVisible(ready);
