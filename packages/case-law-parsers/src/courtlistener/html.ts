@@ -785,7 +785,13 @@ const parseHtml =
         reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
       };
     }
-    const text = escaped.markup;
+    // A paragraph closing immediately after the raised return would
+    // implicitly close the note before its first block. End the paragraph
+    // before the note instead, keeping the explicit note boundary.
+    const text = escaped.markup.replace(
+      /(<p\b[^>]*>\s*)(<footnote_body\b[^>]*>\s*<sup\b[^>]*>\s*<a\b[^>]*>[^<]+<\/a>\s*<\/sup>)\s*(?:<\/p>)?(?=\s*<[a-z])/giu,
+      "$1</p>$2",
+    );
     const outer = loadDocument(budget, text);
     if (outer.status === "over-limit") {
       return outer;

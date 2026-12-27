@@ -308,3 +308,47 @@ test("a publisher attribute named like the call mark links nothing", () => {
     ).toEqual([]);
   }
 });
+
+test("a note whose raised return ends a paragraph owns the following block", () => {
+  for (const parse of Object.values(COURTLISTENER_HTML_PARSERS)) {
+    for (const tag of [
+      "blockquote",
+      "p",
+      "div",
+      "pre",
+      "section",
+      "h2",
+      "address",
+      "ul",
+      "ol",
+      "dl",
+      "article",
+      "aside",
+      "footer",
+      "header",
+      "main",
+      "center",
+    ]) {
+      for (const mark of [...MARKS, "5", "12", "‡"]) {
+        for (const end of ["</p>", ""]) {
+          const parsed = parse({
+            text: `<p>Held<sup id="r"><a href="#n">${mark}</a></sup></p>
+          <p><footnote_body><sup id="n"><a href="#r">${mark}</a></sup>${end}
+          <${tag}>Note body.</${tag}></footnote_body>`,
+            prefix: "o1",
+            rowType: "020lead",
+            budget: createTextBudget(),
+          });
+          expect(parsed.status).toBe("parsed");
+          if (parsed.status === "parsed") {
+            const blocks = parsed.text.units.flatMap((unit) => unit.blocks);
+            const last = blocks.at(-1);
+            expect(last?.type === "paragraph" && last.note?.label).toBe(mark);
+            expect(blocks.at(-1)?.anchorId).toBe("o1-fn1");
+            expect(parsed.text.counts.noteCalls.linked).toBe(1);
+          }
+        }
+      }
+    }
+  }
+});
