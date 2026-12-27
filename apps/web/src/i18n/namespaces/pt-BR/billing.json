@@ -251,8 +251,11 @@
         "full": "Integralmente",
         "none": "Não creditar"
       },
+      "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",
       "creditNotes": "Notas de crédito",
+      "creditPreview": "Fatura original agora · {current}. Após a emissão da nota de crédito · {projected}.",
+      "creditPreviewUnavailable": "Não é possível calcular o efeito deste rascunho na fatura original.",
       "creditedInFull": "Creditado integralmente",
       "deduction": {
         "advanceDeducted": "Uma fatura abate este adiantamento. Cancele primeiro essa fatura ou remova o abatimento do rascunho dela.",

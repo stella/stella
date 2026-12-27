@@ -1,9 +1,11 @@
 import { Result } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
+import { invoiceCreditPreview } from "@stll/invoicing/payment-amounts";
 import { withBillingRead } from "@stll/permissions";
 
 import { invoiceLines, invoices } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import {
   advanceDeductionViews,
@@ -27,8 +29,10 @@ import { readInvoiceRemoval } from "@/api/lib/billing/invoice-removal";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { invoiceDetailMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { outerColumnReference } from "@/api/lib/db/outer-column-reference";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { cents } from "@/api/lib/money";
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
@@ -36,6 +40,52 @@ const invoiceParamsSchema = workspaceParams({
 
 /** Credit notes a detail read lists for its original; past this it reports `overflow`. */
 const CREDIT_NOTES_LISTED = 50;
+
+const readOriginal = async (
+  tx: Transaction,
+  {
+    originalInvoiceId,
+    organizationId,
+  }: Pick<typeof invoices.$inferSelect, "originalInvoiceId" | "organizationId">,
+) => {
+  if (originalInvoiceId === null) {
+    return undefined;
+  }
+  const [original] = await tx
+    .select({
+      id: invoices.id,
+      invoiceNumber: invoices.invoiceNumber,
+      status: invoices.status,
+      documentType: invoices.documentType,
+      currency: invoices.currency,
+      totalAmount: invoices.totalAmount,
+      refundedAmount: invoiceRefundedAmount({
+        id: outerColumnReference(invoices.id),
+        organizationId: outerColumnReference(invoices.organizationId),
+      }),
+      paidAmount: invoicePaidAmountSql(invoices),
+      creditedAmount: invoiceCreditedAmountSql(invoices),
+    })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.id, originalInvoiceId),
+        eq(invoices.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  return original;
+};
+
+// Only disclose the two positions, not the original's receipts or credits.
+const previewBalance = ({
+  settlement,
+  outstandingAmount,
+}: NonNullable<ReturnType<typeof invoiceCreditPreview>>["current"]) => ({
+  outstandingAmount,
+  excessAmount:
+    settlement.kind === "overpaid" ? settlement.refundAmount : cents(0),
+});
 
 const readInvoiceById = createSafeHandler(
   {
@@ -122,28 +172,7 @@ const readInvoiceById = createSafeHandler(
                     inArray(invoiceLines.creditedLineId, lineIds),
                   ),
                 );
-        const original =
-          invoice.originalInvoiceId === null
-            ? undefined
-            : (
-                await tx
-                  .select({
-                    id: invoices.id,
-                    invoiceNumber: invoices.invoiceNumber,
-                    status: invoices.status,
-                    totalAmount: invoices.totalAmount,
-                    paidAmount: invoicePaidAmountSql(invoices),
-                    creditedAmount: invoiceCreditedAmountSql(invoices),
-                  })
-                  .from(invoices)
-                  .where(
-                    and(
-                      eq(invoices.id, invoice.originalInvoiceId),
-                      eq(invoices.organizationId, invoice.organizationId),
-                    ),
-                  )
-                  .limit(1)
-              ).at(0);
+        const original = await readOriginal(tx, invoice);
         const corrected =
           invoice.correctsInvoiceId === null
             ? undefined
@@ -229,6 +258,17 @@ const readInvoiceById = createSafeHandler(
       creditedAmount,
       status: invoice.status,
     });
+    const preview =
+      invoice.documentType === "credit_note" &&
+      invoice.status === "draft" &&
+      links.original?.documentType === "invoice" &&
+      links.original.currency === invoice.currency &&
+      invoice.totalAmount === totals.grossAmountMinor
+        ? invoiceCreditPreview({
+            original: links.original,
+            creditAmount: invoice.totalAmount,
+          })
+        : null;
     const refundLimit =
       links.original &&
       (invoice.status === "finalized" || invoice.status === "sent")
@@ -253,6 +293,12 @@ const readInvoiceById = createSafeHandler(
             id: links.original.id,
             invoiceNumber: links.original.invoiceNumber,
             status: links.original.status,
+            creditPreview: preview
+              ? {
+                  current: previewBalance(preview.current),
+                  projected: previewBalance(preview.projected),
+                }
+              : null,
           }
         : null,
       refundLimit: invoice.documentType === "credit_note" ? refundLimit : null,

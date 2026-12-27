@@ -251,8 +251,11 @@
         "full": "Pilnā apmērā",
         "none": "Nekreditēt"
       },
+      "creditExcess": "Pārmaksa {amount}",
       "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",
       "creditNotes": "Kredītrēķini",
+      "creditPreview": "Sākotnējais rēķins pašlaik · {current}. Pēc kredītrēķina izrakstīšanas · {projected}.",
+      "creditPreviewUnavailable": "Nevar aprēķināt šī melnraksta ietekmi uz sākotnējo rēķinu.",
       "creditedInFull": "Kreditēts pilnā apmērā",
       "deduction": {
         "advanceDeducted": "Šo avansu ieskaita kāds rēķins. Vispirms anulējiet šo rēķinu vai noņemiet ieskaitu no tā melnraksta.",

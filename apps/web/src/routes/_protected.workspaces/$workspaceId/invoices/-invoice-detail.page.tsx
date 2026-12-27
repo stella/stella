@@ -409,7 +409,15 @@ const InvoiceDetail = ({
   return (
     <GatedDetailBody transition={transition}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <InvoiceLead invoice={invoice} workspaceId={workspaceId} />
+        <InvoiceLead
+          invoice={invoice}
+          workspaceId={workspaceId}
+          showPreview={
+            detail.fetchStatus === "idle" &&
+            transition.state.type === "idle" &&
+            !hasUnsavedLineEdits
+          }
+        />
         <InvoiceActions
           canSend={canSend}
           detail={detail}
@@ -558,8 +566,10 @@ type InvoiceData = Awaited<
 const InvoiceLead = ({
   invoice,
   workspaceId,
+  showPreview,
 }: {
   invoice: InvoiceData;
+  showPreview: boolean;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -595,6 +605,15 @@ const InvoiceLead = ({
         <LeadingAmountText lead={lead} money={money} />
       </BillingLead>
       <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
+      {showPreview &&
+        invoice.documentType === "credit_note" &&
+        invoice.status === "draft" &&
+        invoice.originalInvoice && (
+          <CreditPreview
+            preview={invoice.originalInvoice.creditPreview}
+            money={money}
+          />
+        )}
       <CorrectedInvoiceLink
         corrected={invoice.correctedInvoice}
         workspaceId={workspaceId}
@@ -784,6 +803,33 @@ const InvoiceMatterLines = ({
         );
       })}
     </div>
+  );
+};
+
+const CreditPreview = ({
+  preview,
+  money,
+}: {
+  preview: NonNullable<InvoiceData["originalInvoice"]>["creditPreview"];
+  money: (amount: number) => string;
+}) => {
+  const t = useTranslations("billing.invoices");
+  const balance = ({
+    excessAmount,
+    outstandingAmount,
+  }: NonNullable<typeof preview>["current"]) =>
+    excessAmount > 0
+      ? t("creditExcess", { amount: money(excessAmount) })
+      : t("payments.outstandingAmount", { amount: money(outstandingAmount) });
+  return (
+    <p className="text-muted-foreground text-sm">
+      {preview
+        ? t("creditPreview", {
+            current: balance(preview.current),
+            projected: balance(preview.projected),
+          })
+        : t("creditPreviewUnavailable")}
+    </p>
   );
 };
 

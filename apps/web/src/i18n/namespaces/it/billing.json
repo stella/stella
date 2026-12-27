@@ -251,8 +251,11 @@
         "full": "Per intero",
         "none": "Non stornata"
       },
+      "creditExcess": "Pagamento in eccesso di {amount}",
       "creditFor": "Nota di credito per {invoiceNumber}",
       "creditNotes": "Note di credito",
+      "creditPreview": "Fattura originale ora · {current}. Dopo l’emissione della nota di credito · {projected}.",
+      "creditPreviewUnavailable": "Non è possibile calcolare l’effetto di questa bozza sulla fattura originale.",
       "creditedInFull": "Stornata per intero",
       "deduction": {
         "advanceDeducted": "Una fattura detrae questo acconto. Prima annulla quella fattura o rimuovi la detrazione dalla sua bozza.",

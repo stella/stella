@@ -251,8 +251,11 @@
         "full": "W całości",
         "none": "Bez korekty"
       },
+      "creditExcess": "Nadpłata {amount}",
       "creditFor": "Faktura korygująca do {invoiceNumber}",
       "creditNotes": "Faktury korygujące",
+      "creditPreview": "Faktura pierwotna teraz · {current}. Po wystawieniu faktury korygującej · {projected}.",
+      "creditPreviewUnavailable": "Nie można obliczyć wpływu tego projektu na fakturę pierwotną.",
       "creditedInFull": "Skorygowano w całości",
       "deduction": {
         "advanceDeducted": "Tę zaliczkę rozlicza faktura. Najpierw unieważnij tę fakturę albo usuń rozliczenie z jej wersji roboczej.",

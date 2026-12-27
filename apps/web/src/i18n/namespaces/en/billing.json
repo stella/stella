@@ -251,8 +251,11 @@
         "full": "In full",
         "none": "Not credited"
       },
+      "creditExcess": "Excess payment {amount}",
       "creditFor": "Credit note for {invoiceNumber}",
       "creditNotes": "Credit notes",
+      "creditPreview": "Original invoice now · {current}. If this credit note is issued · {projected}.",
+      "creditPreviewUnavailable": "The effect on the original invoice cannot be calculated for this draft.",
       "creditedInFull": "Credited in full",
       "deduction": {
         "advanceDeducted": "An invoice deducts this advance. Void that invoice or remove the deduction from its draft first.",

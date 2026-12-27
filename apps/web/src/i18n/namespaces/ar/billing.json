@@ -251,8 +251,11 @@
         "full": "بالكامل",
         "none": "دون إشعار دائن"
       },
+      "creditExcess": "المبلغ الزائد {amount}",
       "creditFor": "إشعار دائن للفاتورة {invoiceNumber}",
       "creditNotes": "الإشعارات الدائنة",
+      "creditPreview": "الفاتورة الأصلية الآن · {current}. بعد إصدار الإشعار الدائن · {projected}.",
+      "creditPreviewUnavailable": "لا يمكن حساب أثر هذه المسودة على الفاتورة الأصلية.",
       "creditedInFull": "أُضيف بالكامل إلى إشعار دائن",
       "deduction": {
         "advanceDeducted": "تخصم فاتورةٌ هذه الدفعة المقدمة. ألغِ تلك الفاتورة أولاً أو أزل الخصم من مسودتها.",

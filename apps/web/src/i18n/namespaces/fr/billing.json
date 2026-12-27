@@ -251,8 +251,11 @@
         "full": "En totalité",
         "none": "Non crédité"
       },
+      "creditExcess": "Trop-perçu de {amount}",
       "creditFor": "Avoir sur {invoiceNumber}",
       "creditNotes": "Avoirs",
+      "creditPreview": "Facture d’origine actuellement · {current}. Après émission de l’avoir · {projected}.",
+      "creditPreviewUnavailable": "Impossible de calculer l’effet de ce brouillon sur la facture d’origine.",
       "creditedInFull": "Entièrement crédité",
       "deduction": {
         "advanceDeducted": "Une facture déduit cet acompte. Annulez d’abord cette facture ou retirez la déduction de son brouillon.",

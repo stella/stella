@@ -251,8 +251,11 @@
         "full": "Teljes összegben",
         "none": "Nincs jóváírás"
       },
+      "creditExcess": "Túlfizetés {amount}",
       "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",
       "creditNotes": "Jóváírások",
+      "creditPreview": "Eredeti számla most · {current}. A jóváíró számla kiállítása után · {projected}.",
+      "creditPreviewUnavailable": "Nem számítható ki, hogyan érintené ez a tervezet az eredeti számlát.",
       "creditedInFull": "Teljes összegben jóváírva",
       "deduction": {
         "advanceDeducted": "Egy számla levonja ezt az előleget. Előbb érvénytelenítse azt a számlát, vagy törölje a levonást a piszkozatából.",
