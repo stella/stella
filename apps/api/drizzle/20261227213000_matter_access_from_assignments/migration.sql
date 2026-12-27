@@ -5,10 +5,10 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- The matter access rule is unchanged; only the order of its assignment
 -- branch is fixed. It reads the member's own assignments first and then
 -- their matters, whichever plan the server picks, so its work follows the
--- member's assignments. The stored plan is kept: repeated calls in a session
--- do not plan again. Replacing the function keeps its owner and privileges
--- and locks only the function's own catalogue row: no table is locked and no
--- view or policy is rebuilt.
+-- member's assignments. The plan mode stays pinned to the stored plan because
+-- that saves planning the statement on each call. Replacing the function
+-- keeps its owner and privileges and locks only the function's own catalogue
+-- row: no table is locked and no view or policy is rebuilt.
 -- stella-migration-safety: reviewed security-definer - same signature, owner, privileges and trusted search path; read-only; returns the same matters for every member
 CREATE OR REPLACE FUNCTION public.stella_authorized_workspace_ids(
   p_organization_id text,
