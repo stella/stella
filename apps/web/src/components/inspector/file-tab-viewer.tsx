@@ -18,6 +18,7 @@ import { cn } from "@stll/ui/utils";
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
 import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
@@ -275,7 +276,7 @@ type FileTabViewerProps = {
   desktopEditTarget: Pick<DesktopOpenTarget, "fileType" | "propertyId"> | null;
   display: FileTabDisplayState;
   docxEditor: DocxEditorBindings;
-  docxInitialScrollTop: number | undefined;
+  docxInitialPosition: DocxReadingPosition | undefined;
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
@@ -333,7 +334,7 @@ type DocxFilePreviewProps = Pick<
   FileTabViewerProps,
   | "canUpdateEntity"
   | "docxEditor"
-  | "docxInitialScrollTop"
+  | "docxInitialPosition"
   | "entity"
   | "isEditingNativeDocx"
   | "tab"
@@ -346,7 +347,7 @@ type DocxFilePreviewProps = Pick<
 const DocxFilePreview = ({
   canUpdateEntity,
   docxEditor,
-  docxInitialScrollTop,
+  docxInitialPosition,
   entity,
   isEditingNativeDocx,
   scaleOffset,
@@ -388,7 +389,7 @@ const DocxFilePreview = ({
         canUnlock={canUpdateEntity}
         document={docxDocument}
         fallback={docxFallback}
-        initialScrollTop={docxInitialScrollTop}
+        initialPosition={docxInitialPosition}
         isEditing={isEditingNativeDocx}
         scaleOffset={scaleOffset}
         slot={DOCX_EDITOR_SLOT.inspector}
@@ -409,7 +410,7 @@ const FileTabViewerComponent = ({
     scaleOffset,
   },
   docxEditor,
-  docxInitialScrollTop,
+  docxInitialPosition,
   emailAttachments: { emailPreviewOverlayActivation, openEmailAttachment },
   entity,
   handleResetZoom,
@@ -589,7 +590,7 @@ const FileTabViewerComponent = ({
           <DocxFilePreview
             canUpdateEntity={canUpdateEntity}
             docxEditor={docxEditor}
-            docxInitialScrollTop={docxInitialScrollTop}
+            docxInitialPosition={docxInitialPosition}
             entity={entity}
             isEditingNativeDocx={isEditingNativeDocx}
             scaleOffset={scaleOffset}
