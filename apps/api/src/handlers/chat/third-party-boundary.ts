@@ -136,14 +136,17 @@ export const storedRestorationsOf = (
  * original under the placeholder earlier requests gave it and gives a new
  * original an index none of them used, so one placeholder spelling never
  * names two values across that history (or in a message a continuation
- * finishes). Where stored turns already disagree, the earliest meaning wins.
+ * finishes). Where stored turns already disagree, the earliest value keeps the
+ * placeholder and each other one gets the next number nothing has.
  */
 const threadPlaceholderMaps = (
   restorations: readonly ChatAnonRestoration[],
 ) => {
   const historicalRedactionMap = new Map<string, string>();
   const placeholderOffsets = new Map<string, number>();
-  for (const { original, placeholder } of restorations) {
+  const displaced: ChatAnonRestoration[] = [];
+  for (const restoration of restorations) {
+    const { original, placeholder } = restoration;
     const parsed = parseIndexedPlaceholder(placeholder);
     if (parsed !== null) {
       placeholderOffsets.set(
@@ -151,9 +154,23 @@ const threadPlaceholderMaps = (
         Math.max(placeholderOffsets.get(parsed.label) ?? 0, parsed.index),
       );
     }
-    if (!historicalRedactionMap.has(placeholder)) {
+    const named = historicalRedactionMap.get(placeholder);
+    if (named === undefined) {
       historicalRedactionMap.set(placeholder, original);
+    } else if (named !== original) {
+      displaced.push(restoration);
     }
+  }
+  const originals = new Set(historicalRedactionMap.values());
+  for (const { original, placeholder } of displaced) {
+    if (originals.has(original)) {
+      continue;
+    }
+    originals.add(original);
+    const label = parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL;
+    const index = (placeholderOffsets.get(label) ?? 0) + 1;
+    placeholderOffsets.set(label, index);
+    historicalRedactionMap.set(`[${label}_${String(index)}]`, original);
   }
   return { historicalRedactionMap, placeholderOffsets };
 };
