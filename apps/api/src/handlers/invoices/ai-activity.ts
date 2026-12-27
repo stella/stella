@@ -19,6 +19,11 @@ const invoiceAiActivity = createSafeHandler(
     featureAccess: { featureId: "time-billing", type: "required" },
     mcp: { type: "internal", reason: "billing_ui" },
     access: "read",
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the drafter's own activity for selected months without changing the invoice or usage records.",
+    },
     body: v.object({
       months: v.pipe(
         v.array(v.pipe(v.string(), v.maxLength(7), v.regex(month))),

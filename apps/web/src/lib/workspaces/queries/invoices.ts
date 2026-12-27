@@ -4,6 +4,7 @@ import { type InvoiceStatus, RESOURCE_TYPE } from "@stll/api-contract";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type {
   BillingReadGrant,
@@ -320,10 +321,12 @@ export const invoiceActivityOptions = (
           return [];
         }
         const invoices = api.invoices({ workspaceId });
-        return unwrapApiResponse(
-          await invoices["ai-activity"].post(
-            { months: months.split(",") },
-            { fetch: { signal } },
+        return await invokeAppOnlyWrite("invoices.ai-activity.read", async () =>
+          unwrapApiResponse(
+            await invoices["ai-activity"].post(
+              { months: months.split(",") },
+              { fetch: { signal } },
+            ),
           ),
         );
       },
