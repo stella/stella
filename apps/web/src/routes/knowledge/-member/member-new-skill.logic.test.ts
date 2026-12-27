@@ -12,7 +12,11 @@ import {
   SKILL_BUILDER_SKILL_NAME,
 } from "@/features/chat/thread-active-skill-store";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
-import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
+import {
+  createChatThreadId,
+  getChatThreadKey,
+  toChatThreadId,
+} from "@/lib/chat-thread-ref";
 import {
   previousBuildChat,
   rememberBuildChat,
@@ -44,7 +48,7 @@ const resolve = (requestedThread: string | undefined, tabs: InspectorTab[]) =>
 
 describe("the chat a visit builds in", () => {
   test("only the author returns to a draft, including edits made just before leaving", () => {
-    const threadId = toChatThreadId("writing");
+    const threadId = createChatThreadId();
     const key = getChatThreadKey({ scope: "global", threadId });
     const owner = { organizationId: "one", userId: "author" };
     const visit = { ...owner, threadId, started: false };
