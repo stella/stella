@@ -110,10 +110,10 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { clearOrganizationCorrespondenceAssignments } from "@/api/lib/email/correspondence/offboarding";
+import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/email/outbound-action-delivery";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { MAX_FLOW_STEPS } from "@/api/lib/flows/flow-types";
 import { LIMITS } from "@/api/lib/limits";
-import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/outbound-action-delivery";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";

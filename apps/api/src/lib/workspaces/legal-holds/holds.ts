@@ -47,8 +47,8 @@ import {
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
 } from "@/api/lib/db/aggregate-lock";
+import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/email/outbound-action-delivery";
 import { objectKeyOwner } from "@/api/lib/files/object-key-owner";
-import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/outbound-action-delivery";
 import { typedPgArray } from "@/api/lib/search/sql";
 
 import { LegalHoldActiveError, LegalHoldRecord } from "./errors";
