@@ -359,11 +359,8 @@ const takeUpOwnSession = async (
     return { type: "none" };
   }
   const versions = await readSessionVersions(tx, session);
-  if (
-    session.checkpointUpdatedAt !== null ||
-    versions === undefined ||
-    versions.newerVersionNumber === null
-  ) {
+  const newerVersionNumber = versions?.newerVersionNumber ?? null;
+  if (session.checkpointUpdatedAt !== null || newerVersionNumber === null) {
     return { type: "open", session, versions };
   }
   await endSupersededSession({ tx, session, now, recordAuditEvent });
