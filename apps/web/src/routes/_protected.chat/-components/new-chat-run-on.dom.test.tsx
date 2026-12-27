@@ -76,6 +76,8 @@ const { workspacesNavigationOptions } =
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { Route: ChatIndexRoute } = await import("../index");
+const { newChatSearch } = await import("@/features/chat/lib/chat-skill-link");
+const { loadLinkedChat } = await import("@/features/chat/lib/load-linked-chat");
 const { Route: NewChatRoute } = await import("../../_protected.chat_.new");
 const { ChatThreadPage } = await import("./chat-thread.page");
 const desktopBridge = await import("@/lib/desktop-bridge");
@@ -440,6 +442,23 @@ const serve = ({
           workspaces: [],
         } satisfies WebApiRoutes["chat"]["threads"]["get"]["response"][200]);
       }
+      if (
+        pathname.endsWith("/ai/email-skills") &&
+        searchParams.get("purpose") === "chat"
+      ) {
+        return Response.json({
+          skills: [
+            {
+              chat: { id: "a".repeat(64), workspaceId: null },
+              installedId: "00000000-0000-7000-8000-00000000eeee",
+              name: "Lease review",
+              slug: "lease-review",
+              description: "Review a lease",
+              needs: null,
+            },
+          ],
+        });
+      }
       if (pathname.endsWith("/skills")) {
         return Response.json({
           builtIn: [],
@@ -642,7 +661,10 @@ const openNewChat = async (
  * the composer's (+) menu, `/new`): it redirects to a fresh id that the
  * thread page shows as a chat the server holds no row for.
  */
-const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
+const openNewChatUrl = async (
+  client: InstanceType<typeof QueryClient>,
+  startUrl = "/chat/new",
+) => {
   const Redirect = NewChatRoute.options.component;
   if (Redirect === undefined) {
     throw new Error("The /chat/new route renders no component");
@@ -657,6 +679,8 @@ const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
   const newChat = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/chat/new",
+    validateSearch: newChatSearch,
+    beforeLoad: loadLinkedChat,
     component: Redirect,
   });
   const thread = router.createRoute({
@@ -677,7 +701,7 @@ const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
     routeTree: root.addChildren([
       protectedRoute.addChildren([newChat, thread]),
     ]),
-    history: router.createMemoryHistory({ initialEntries: ["/chat/new"] }),
+    history: router.createMemoryHistory({ initialEntries: [startUrl] }),
     isServer: false,
   });
   await appRouter.load();
@@ -1106,6 +1130,26 @@ const READY_WITH_EFFORTS: ChatLocalRunReadiness = {
   ],
   maxApprovals: "full_auto",
 };
+
+test("a skill link opens a fresh draft and waits for a manual send", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChatUrl(
+    createClient(),
+    `/chat/new?skill=${"a".repeat(64)}`,
+  );
+  expect(appRouter.state.location.searchStr).toBe("");
+  expect(server.sends).toHaveLength(0);
+  expect(await sendFirstTurn(server, ui)).toMatchObject({
+    forwardedProps: {
+      activeSkill: {
+        skillId: "00000000-0000-7000-8000-00000000eeee",
+        skillName: "lease-review",
+      },
+    },
+  });
+  expect(server.sends).toHaveLength(1);
+  expect(server.unexpected).toEqual([]);
+});
 
 // Guards the path every New chat control on a thread takes: `/chat/new`
 // lands on the thread page at a fresh id, which once ignored the member's

@@ -5,18 +5,13 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import {
-  newChatSearch,
-  resolveChatLink,
-} from "@/features/chat/lib/chat-skill-link";
+import { newChatSearch } from "@/features/chat/lib/chat-skill-link";
+import { loadLinkedChat } from "@/features/chat/lib/load-linked-chat";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
-import { api } from "@/lib/api";
 import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
-import { toSafeId } from "@/lib/safe-id";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 
@@ -26,36 +21,7 @@ import { routePresentation } from "@/routes/-route-presentation";
 export const Route = createFileRoute("/_protected/chat_/new")({
   staticData: { presentation: routePresentation({ type: "inherit" }) },
   validateSearch: newChatSearch,
-  // Check access on each navigation, even after a link was preloaded.
-  beforeLoad: async ({ context, search, abortController, preload }) => {
-    if (
-      preload ||
-      (search.skill === undefined && search.matter === undefined)
-    ) {
-      return { chatLink: null };
-    }
-    const { user } = context;
-    const selection = await resolveChatLink(search, async (workspaceId) => {
-      const matter =
-        workspaceId === null
-          ? {}
-          : { workspaceId: toSafeId<"workspace">(workspaceId) };
-      const { skills } = unwrapApiResponse(
-        await api.ai["email-skills"].get({
-          query: { ...matter, purpose: "chat" },
-          fetch: { signal: abortController.signal },
-        }),
-      );
-      return { skills };
-    });
-    return {
-      chatLink: {
-        selection,
-        organizationId: user.activeOrganizationId,
-        userId: user.id,
-      },
-    };
-  },
+  beforeLoad: loadLinkedChat,
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
   }),
