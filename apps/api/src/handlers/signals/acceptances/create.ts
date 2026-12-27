@@ -55,6 +55,7 @@ import {
 } from "@/api/lib/signals/transition";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
+import { workTask } from "@/api/lib/tasks/work-task";
 
 const config = {
   effect: "write",
@@ -196,7 +197,7 @@ const importedHearing = async ({
       and(
         eq(entities.id, brandPersistedEntityId(subject.entityId)),
         eq(entities.workspaceId, workspaceId),
-        eq(entities.kind, "task"),
+        workTask(entities),
         eq(entities.agendaKind, AGENDA_ITEM_KIND.HEARING),
         eq(entities.externalSource, AGENDA_ITEM_SOURCE.INFOSOUD),
         isNotNull(entities.externalId),
