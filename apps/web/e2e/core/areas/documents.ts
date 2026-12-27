@@ -22,6 +22,9 @@ const tags = {
   checkpoints: "@core-docx-checkpoints",
   lostAutosave: "@core-docx-autosave-replay",
   lostFinish: "@core-docx-finish-replay",
+  recoverCopy: "@core-docx-recover-copy",
+  retryWithoutCopy: "@core-docx-retry-without-copy",
+  saveAfterCopy: "@core-docx-save-after-copy",
   unchanged: "@core-docx-unchanged",
   restore: "@core-docx-restore",
   compareVersion: "@core-docx-compare",
@@ -124,6 +127,26 @@ export const documentsArea = {
     ],
     [tags.lostAutosave]: ["checkpoint", "versions", ...published, "versions"],
     [tags.lostFinish]: [...published, "versions"],
+    [tags.recoverCopy]: [
+      "keep-copy",
+      "entity",
+      "download",
+      "navigation",
+      "document-copies",
+      "delete-copy",
+      "entity",
+      "download",
+    ],
+    // An aborted request has no successful response. Only the later save counts.
+    [tags.retryWithoutCopy]: ["finalize", "entity", "download"],
+    [tags.saveAfterCopy]: [
+      "keep-copy",
+      "finalize",
+      "entity",
+      "download",
+      "navigation",
+      "document-copies",
+    ],
     [tags.unchanged]: ["finalize", "versions", "entity", "download"],
     [tags.aiAccept]: acceptedDecision,
     [tags.aiAcceptReplay]: acceptedDecision,
@@ -420,6 +443,16 @@ export const documentsArea = {
         /^PATCH \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/suggestion\/[^/]+\/resolve$/u,
       domain: "docx-suggestions",
     },
+    "keep-copy": {
+      pattern:
+        /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/unsaved-copies\/(?<copyId>[^/]+)$/u,
+      domain: "entities",
+    },
+    "delete-copy": {
+      pattern:
+        /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/unsaved-copies\/(?<copyId>[^/]+)$/u,
+      domain: "entities",
+    },
     checkpoint: {
       pattern:
         /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/checkpoint$/u,
@@ -521,6 +554,10 @@ export const documentsArea = {
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
+    },
+    "document-copies": {
+      pattern:
+        /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/unsaved-copies$/u,
     },
     versions: {
       pattern:
