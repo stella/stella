@@ -14,8 +14,7 @@ import {
 import getSkillCitationCheck from "@/api/handlers/skill-builds/citation-check";
 import createSkillBuild from "@/api/handlers/skill-builds/create";
 import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
-import {
-  decideCitation,
+import decideCitation, {
   readCitationReview,
 } from "@/api/handlers/skill-builds/review";
 import updateSkillBuild from "@/api/handlers/skill-builds/update";

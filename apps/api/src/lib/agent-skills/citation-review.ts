@@ -6,7 +6,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 /** Only offsets and hashes leave the private build. Readers reconstruct a
  * sentence from their own view of the skill, never from a saved quotation. */
-export type CitationAnchor = {
+type CitationAnchor = {
   file: string;
   citationHash: string;
   sentence: string;

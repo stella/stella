@@ -55,22 +55,23 @@ export const readCitationReview = createSafeRootHandler(
     );
     const { contents } = yield* result;
     const view = contents?.view;
-    const pins =
-      view?.items.flatMap(({ source }) => (source ? [source] : [])) ?? [];
+    if (!view) {
+      return Result.ok({ review: null });
+    }
+    const pins = view.items.flatMap(({ source }) => (source ? [source] : []));
     const readings = pins.length
       ? await readReviewWordings(pins, legislationPublicReadDb)
       : null;
-    const items =
-      view?.items.map((item) => {
-        const { source } = item;
-        const reading =
-          source && readings?.get(source.documentId)?.get(source.anchor);
-        return {
-          ...item,
-          wording: reading?.type === "found" ? reading.text : null,
-        };
-      }) ?? [];
-    return Result.ok({ review: view ? { ...view, items } : null });
+    const items = view.items.map((item) => {
+      const { source } = item;
+      const reading =
+        source && readings?.get(source.documentId)?.get(source.anchor);
+      return {
+        ...item,
+        wording: reading?.type === "found" ? reading.text : null,
+      };
+    });
+    return Result.ok({ review: { ...view, items } });
   },
 );
 
@@ -91,7 +92,7 @@ const writeConfig = {
   }),
 } satisfies HandlerConfig;
 
-export const decideCitation = createSafeRootHandler(
+export default createSafeRootHandler(
   writeConfig,
   async function* ({
     params: { skillId },
