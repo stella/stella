@@ -6,7 +6,7 @@ import { AppState } from "react-native";
 
 import { applyLearnedFixes } from "@stll/transcript/corrections";
 import { respell } from "@stll/transcript/spelling";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { transcribePiece } from "@/components/dictation-transcription";
 import { epochMilliseconds } from "@/connection/clock";
@@ -14,6 +14,7 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
 import { watchNetwork } from "@/native/dictation-device";
+import { clearLeftoverRecordings } from "@/native/dictation-recordings";
 import {
   forgetKeptDictation,
   keepDictation,
@@ -52,6 +53,9 @@ export const KeptDictationsProvider = ({
   children,
 }: React.PropsWithChildren) => {
   const { state } = useSession();
+  useMountEffect(() => {
+    clearLeftoverRecordings();
+  });
   const session =
     state.status === "signed-in" ? state.source.session() : undefined;
   if (state.status !== "signed-in" || session === undefined) {
