@@ -15,8 +15,6 @@ extension KeyboardDictationSession {
     } else {
       store?.selectedCloudModelId
     }
-    let folder = FileManager.default.temporaryDirectory
-      .appendingPathComponent("KeyboardDictation", isDirectory: true)
     guard
       (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) !=
       nil,

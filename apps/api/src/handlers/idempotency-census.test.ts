@@ -269,10 +269,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "DELETE /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
   "DELETE /v1/mcp/connections/:connectionId": {
     type: "non-replay",
     reason: "credential",
@@ -949,9 +945,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/flows": {
-    type: "replay",
-  },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
     reason: "read",
@@ -1613,10 +1606,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "PUT /v1/firm-billing-codes": {
     type: "replay",
-  },
-  "PUT /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
   },
   "PUT /v1/me/push-devices": {
     type: "non-replay",

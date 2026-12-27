@@ -60,6 +60,7 @@ export type TaskTab = {
 };
 
 export type ChatTab = {
+  ownerRouteId?: InspectorOwnerRouteId | undefined;
   type: "chat";
   id: ChatThreadId;
   label: string;
@@ -472,6 +473,7 @@ type InspectorTabsActions = {
     replacement?: { skillId: string },
   ) => void;
   openChat: (args: {
+    ownerRouteId?: InspectorOwnerRouteId;
     id?: ChatThreadId;
     label?: string;
     workspaceId?: string | undefined;

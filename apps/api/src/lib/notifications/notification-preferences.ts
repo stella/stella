@@ -8,6 +8,7 @@ import type {
   NotificationChannel,
   NotificationChannelSet,
   NotificationPreferenceMatrix,
+  NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
 import {
   NOTIFICATION_KIND,
@@ -53,10 +54,7 @@ export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: channels(true, false, false),
   [NOTIFICATION_KIND.REQUEST_DECLINED]: channels(true, false, false),
   [NOTIFICATION_KIND.REQUEST_REOPENED]: channels(true, false, false),
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channels(true, true, true),
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channels(true, true, false),
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channels(true, true, false),
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channels(true, false, false),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channels(true, false, true),
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channels(true, false, true),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channels(true, false, false),
@@ -127,21 +125,22 @@ export const resolveNotificationPreferences = (
     [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: entry(
       NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
     ),
-    [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-    ),
-    [NOTIFICATION_KIND.FLOW_RUN_FAILED]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_FAILED,
-    ),
-    [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
-    ),
     [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: entry(
       NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
     ),
     [NOTIFICATION_KIND.ANNOUNCEMENT]: entry(NOTIFICATION_KIND.ANNOUNCEMENT),
   };
 };
+
+/** The preferences as the API answers them, retired kinds included. */
+export const answerNotificationPreferences = (
+  overrides: NotificationOverrides,
+): NotificationPreferencesResponse["preferences"] => ({
+  ...resolveNotificationPreferences(overrides),
+  flow_run_completed: channels(false, false, false),
+  flow_run_failed: channels(false, false, false),
+  flow_run_awaiting_approval: channels(false, false, false),
+});
 
 /** The overrides with `kind` on `channel` set to `enabled`. */
 export const withNotificationChannel = (

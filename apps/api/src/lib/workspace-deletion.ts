@@ -8,7 +8,7 @@ import {
 
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
-import { documentProcessingRuns, flowRuns, workspaces } from "@/api/db/schema";
+import { documentProcessingRuns, workspaces } from "@/api/db/schema";
 import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -264,8 +264,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
             return Result.ok({ status: "workspace-unavailable" } as const);
           }
 
-          // A running OCR run or AI flow may still write into the matter; one
-          // statement finds either.
+          // A running OCR run may still write into the matter.
           const runningWork = await tx
             .select({ running: sql<number>`1`.as("running") })
             .from(documentProcessingRuns)
@@ -274,17 +273,6 @@ export const executeAuthorizedWorkspaceDeletion = async (
                 eq(documentProcessingRuns.workspaceId, workspaceId),
                 eq(documentProcessingRuns.status, "running"),
               ),
-            )
-            .unionAll(
-              tx
-                .select({ running: sql<number>`1`.as("running") })
-                .from(flowRuns)
-                .where(
-                  and(
-                    eq(flowRuns.workspaceId, workspaceId),
-                    eq(flowRuns.status, "running"),
-                  ),
-                ),
             )
             .limit(1);
           if (runningWork.length > 0) {

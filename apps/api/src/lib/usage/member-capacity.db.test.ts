@@ -42,6 +42,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readOrganizationMemberCapacity } from "@/api/lib/db/member-admission/member-limits";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { decideChatUsageLane } from "@/api/lib/usage/lane-routing";
 import {
@@ -52,7 +53,6 @@ import {
   memberCapacityOf,
   memberMayUseAI,
   ORGANIZATION_ACCESS_STATE_REQUIRED_ERROR_CODE,
-  readOrganizationMemberCapacity,
 } from "@/api/lib/usage/member-capacity";
 import {
   mintAuthProviderId,

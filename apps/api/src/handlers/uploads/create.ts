@@ -51,6 +51,7 @@ const entityCreatePresignBodySchema = v.object({
 
 const entityVersionPresignBodySchema = v.object({
   purpose: v.literal("entity_version"),
+  expectedPropertyId: v.optional(resourceIdSchema("property")),
   entityId: resourceIdSchema("entity"),
   ...documentUploadFileFields,
 });
@@ -89,6 +90,7 @@ const toPurposeData = (purposeBody: PresignBody): PresignPurposeData => {
   if (purposeBody.purpose === "entity_version") {
     return {
       type: "entity_version",
+      expectedPropertyId: purposeBody.expectedPropertyId,
       entityId: purposeBody.entityId,
     };
   }

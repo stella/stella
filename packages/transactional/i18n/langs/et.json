@@ -56,8 +56,7 @@
     "mentionedBy": "Mainija",
     "report": "Aruanne",
     "sharedBy": "Jagaja",
-    "task": "Ülesanne",
-    "workflow": "Töövoog"
+    "task": "Ülesanne"
   },
   "notificationEmail": {
     "action": "Ava rakenduses stella",
@@ -65,9 +64,6 @@
     "line": {
       "announcement": "Ava stella, et seda lugeda.",
       "chatShared": "Ava stella, et vestlust lugeda.",
-      "flowRunAwaitingApproval": "Ava stella, et samm üle vaadata ja kinnitada.",
-      "flowRunCompleted": "Ava stella, et tulemust näha.",
-      "flowRunFailed": "Ava stella, et näha, mis valesti läks.",
       "inboxItem": "Ava stella, et üksikasju näha.",
       "localRunLimitReset": "Ava stella, et vestlust jätkata.",
       "mention": "Ava stella, et kommentaari lugeda.",
@@ -99,9 +95,6 @@
     "chatComment": "Vestlusesse lisati uus kommentaar",
     "chatShared": "Teiega jagati vestlust",
     "comment": "Ülesandele lisati uus kommentaar",
-    "flowRunAwaitingApproval": "Töövoog ootab teie kinnitust",
-    "flowRunCompleted": "Töövoog on lõpetatud",
-    "flowRunFailed": "Töövoog ebaõnnestus",
     "inboxItemPassedOn": "Teile anti üksus edasi",
     "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
     "mention": "Teid mainiti kommentaaris",

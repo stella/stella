@@ -685,35 +685,6 @@
           }
         },
         "title": "Review in a table"
-      },
-      "workflows": {
-        "description": "Chain steps into a repeatable workflow",
-        "steps": {
-          "create": {
-            "body": "Create opens an unsaved workflow draft. The next steps define when it starts, what it does, and where a person must decide whether it continues.",
-            "title": "Start a workflow draft"
-          },
-          "overview": {
-            "body": "A workflow connects a trigger to a sequence of actions, so a routine process runs the same way each time. It can prepare work automatically while keeping judgment with a reviewer where needed.",
-            "title": "Automate a repeatable process",
-            "when": "Automate work that has a stable trigger, repeatable steps, and a clear owner for exceptions. Keep changing or judgment-heavy work manual until the process itself is settled."
-          },
-          "reviewGate": {
-            "body": "A review gate pauses the run until a person approves or rejects it. Put the gate before the first action that should not happen solely on an automated result.",
-            "title": "Keep judgment with a reviewer",
-            "when": "Use a gate before sending, filing, escalating, or otherwise committing a consequential result. Skip it only when the next step is safely reversible and needs no human judgment."
-          },
-          "steps": {
-            "body": "Steps run in this order and pass their work forward. Keep each step responsible for one clear action so failures are understandable and the sequence is easy to change.",
-            "title": "Build the sequence"
-          },
-          "trigger": {
-            "body": "The trigger decides when a run begins: manually, on a schedule, or when matching files are uploaded. Narrow its matter and file conditions so unrelated work never starts the workflow.",
-            "title": "Choose what starts the workflow",
-            "when": "Use manual while the process is new, a schedule for time-based routines, and file upload only when an arriving document is the reliable signal to begin."
-          }
-        },
-        "title": "Automate a workflow"
       }
     },
     "unavailable": "This guide is not available right now",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Skills, integrations, and always-available tools the AI can use in chat",
         "title": "Tools"
-      },
-      "workflows": {
-        "description": "Automate document work with reusable, multi-step workflows."
       }
     },
     "skills": {

@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "Sukurti darbo eigą",
-    "created": "Darbo eiga sukurta",
-    "deleteFailed": "Nepavyko ištrinti darbo eigos.",
-    "deleteFlow": "Ištrinti darbo eigą",
-    "deleted": "Darbo eiga ištrinta",
-    "descriptionPlaceholder": "Ką atlieka ši darbo eiga",
-    "disableFlow": "Išjungti darbo eigą",
-    "editor": {
-      "newFlowIntro": "Vieną kartą nustatykite veiksmus, tada vykdykite šią darbo eigą iš bet kurios bylos. Vykdymas sustabdomas peržiūros kontroliniuose taškuose, kad būtų patvirtintas."
-    },
-    "empty": "Darbo eigų dar nėra",
-    "emptyDescription": "Aprašykite dažnai atliekamą patikrą, pavyzdžiui, gautos NDA peržiūrą, ir stella ją kaskart jums parengs.",
-    "emptyState": {
-      "blankAction": "Pradėti nuo tuščio lapo",
-      "description": "Paleiskite jį iš bylos skirtuko „Darbo eigos“, pagal tvarkaraštį arba automatiškai įkėlus failus. Niekas nėra galutinai baigta, kol kas nors nepatvirtina, o rezultatą galite išsaugoti byloje kaip dokumentą.",
-      "examplesTitle": "Pradėti nuo pavyzdžio",
-      "title": "Išsaugokite veiksmus kartą ir vykdykite juos su bet kurios bylos dokumentais. Darbą atlieka DI, komanda jį patikrina, o kiekvienas vykdymas duoda tą patį rezultatą."
-    },
-    "enableFlow": "Įjungti darbo eigą",
-    "enabledDescription": "Išjungtų darbo eigų negalima paleisti ar suaktyvinti.",
-    "enabledLabel": "Įjungta",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Sukurti santrauką",
-        "description": "Apibendrinkite bylos dokumentus kolegai, kuris jų dar neskaitė.",
-        "documentTitle": "Dokumentų santrauka",
-        "name": "Bylos dokumentų santrauka",
-        "summaryStepName": "Apibendrinti dokumentus",
-        "summaryStepPrompt": "Apibendrinkite kiekvieną įvesties dokumentą: šalis, dalyką, svarbias datas, įsipareigojimus ir neišspręstus klausimus. Rašykite kolegai, kuris dokumento dar neskaitė."
-      },
-      "dueDiligence": {
-        "createStepName": "Sukurti ataskaitą",
-        "description": "Duomenų kambaryje nustatykite riziką, susijusią su kontrolės pasikeitimu, teisių perleidimu ir atsakomybe.",
-        "documentTitle": "Rizikos signalų ataskaita",
-        "name": "Išsamaus teisinio patikrinimo rizikos signalai",
-        "reviewGateInstructions": "Prieš kurdami ataskaitą patikrinkite rizikos signalus.",
-        "reviewGateStepName": "Patikrinti rizikos signalus",
-        "reviewStepName": "Rasti rizikos signalus",
-        "reviewStepPrompt": "Perskaitykite įvesties dokumentus ir parenkite rizikos signalų ataskaitą apie kontrolės pasikeitimą, teisių perleidimo apribojimus, nutraukimo teises, išimtinumą ir atsakomybės ribas. Pacituokite atitinkamą formuluotę."
-      },
-      "ndaIntake": {
-        "createStepName": "Sukurti pažymą",
-        "description": "Pažymėkite neįprastas konfidencialumo susitarimo sąlygas prieš jūsų komandai pradedant juo remtis.",
-        "documentTitle": "Konfidencialumo susitarimo peržiūros pažyma",
-        "name": "Pirminė konfidencialumo susitarimo peržiūra",
-        "reviewGateInstructions": "Prieš kurdami pažymą patikrinkite pažymėtas sąlygas.",
-        "reviewGateStepName": "Patikrinti pažymėtas sąlygas",
-        "reviewStepName": "Peržiūrėti konfidencialumo susitarimą",
-        "reviewStepPrompt": "Peržiūrėkite pridėtą konfidencialumo susitarimą pagal įprastus rinkos standartus: trukmę, konfidencialumo apimtį, išimtis ir taikytiną teisę. Pažymėkite neįprastas sąlygas, nurodykite jų reikšmingumo lygį ir pacituokite sąlygą."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "Visos bylos",
-      "anyExtension": "Bet koks failo tipas",
-      "extensions": "Failų tipai",
-      "extensionsPlaceholder": "Pridėkite failo tipą (pvz., pdf) ir paspauskite Enter"
-    },
     "loadFailed": "Nepavyko įkelti darbo eigų.",
     "loading": "Įkeliama darbo eiga…",
-    "namePlaceholder": "pvz., NDA priėmimo peržiūra",
-    "nameRequired": "Įveskite darbo eigos pavadinimą.",
-    "reloadToSave": "Norėdami išsaugoti pakeitimus, iš naujo įkelkite darbo eigą.",
     "runs": {
-      "activeSublabel": "aktyvi",
-      "cancel": "Atšaukti vykdymą",
-      "cancelFailed": "Nepavyko atšaukti vykdymo.",
-      "cancelled": "Vykdymas atšauktas",
-      "confirmCancel": "Atšaukti šį vykdymą? Užbaigti žingsniai išsaugomi.",
-      "createdDocument": "Sukurtas dokumentas",
-      "empty": "Vykdymų dar nėra",
-      "emptyDescription": "Jūsų pradėti vykdymai bus rodomi čia.",
-      "history": "Vykdymų istorija",
-      "inputDocuments": "Įvesties dokumentai",
-      "launch": "Paleisti darbo eigą",
-      "loadFailed": "Nepavyko įkelti šio vykdymo.",
-      "noEnabledFlows": "Nėra įjungtų darbo eigų. Sukurkite ją skiltyje {sectionName} › Darbo eigos.",
-      "openDocument": "Atidaryti dokumentą",
-      "review": {
-        "approve": "Patvirtinti",
-        "approved": "Patvirtinta",
-        "failed": "Nepavyko pateikti peržiūros.",
-        "note": "Pastaba (nebūtina)",
-        "notePlaceholder": "Pridėkite pastabą įrašui",
-        "priorOutput": "Ankstesnis rezultatas",
-        "reject": "Atmesti",
-        "rejected": "Atmesta",
-        "title": "Reikalinga peržiūra"
-      },
-      "selectFlow": "Pasirinkite darbo eigą",
-      "sizeConfirmTitle": "Didelės apimties eigos vykdymas",
-      "startFailed": "Nepavyko paleisti darbo eigos.",
-      "started": "Darbo eiga paleista",
-      "starting": "Paleidžiama darbo eiga…",
-      "tooManyInputDocuments": "Pasirinkite ne daugiau kaip {max} dokumentų šiai darbo eigai paleisti."
-    },
-    "saveFailed": "Nepavyko išsaugoti darbo eigos.",
-    "schedule": {
-      "daily": "Kasdien",
-      "dayOfMonth": "Mėnesio diena",
-      "dayOfWeek": "Savaitės diena",
-      "frequency": "Dažnumas",
-      "hour": "Valanda (UTC)",
-      "monthly": "Kas mėnesį",
-      "utcHint": "Suplanuoti laikai nurodyti UTC.",
-      "weekly": "Kas savaitę",
-      "workspaceRequired": "Pasirinkite bylą tvarkaraščiui."
+      "openDocument": "Atidaryti dokumentą"
     },
     "status": {
       "awaitingReview": "Laukiama peržiūros",
       "cancelled": "Atšaukta",
       "completed": "Užbaigta",
       "failed": "Nepavyko",
-      "pending": "Laukiama",
-      "running": "Vykdoma",
-      "skipped": "Praleista"
+      "running": "Vykdoma"
     },
     "steps": {
-      "add": "Pridėti žingsnį:",
-      "ai": "DI žingsnis",
-      "aiHelp": "Rašo tekstą pagal jūsų nurodymus ir gali skaityti pasirinktus įvesties dokumentus.",
-      "createDocument": "Sukurti dokumentą",
-      "createDocumentHelp": "Išsaugo naujausią DI išvestį kaip dokumentą byloje, kurioje pradėtas vykdymas.",
-      "documentTitlePlaceholder": "pvz., Santraukos memorandumas",
-      "documentTitleRequired": "Įveskite dokumento pavadinimą.",
-      "empty": "Pridėkite bent vieną žingsnį.",
-      "includeDocuments": "Įtraukti įvesties dokumentus",
-      "instructions": "Nurodymai",
-      "instructionsPlaceholder": "Ką turėtų patikrinti peržiūrėtojas",
-      "namePlaceholder": "pvz., Peržiūrėti konfidencialumo sutartį",
-      "nameRequired": "Įveskite kiekvieno žingsnio pavadinimą.",
-      "prompt": "Užklausa",
-      "promptPlaceholder": "pvz., Peržiūrėkite pridėtą konfidencialumo sutartį pagal įprastas rinkos sąlygas ir pažymėkite neįprastas sąlygas",
-      "promptRequired": "Įveskite DI žingsnio užklausą.",
-      "required": "Pridėkite bent vieną žingsnį.",
-      "reviewGate": "Peržiūros kontrolė",
-      "reviewGateHelp": "Sustabdo vykdymą, kol žmogus jį patvirtina arba atmeta.",
-      "title": "Žingsniai"
+      "instructions": "Nurodymai"
     },
     "trigger": {
-      "fileUpload": "Failo įkėlimas",
-      "manual": "Rankinis",
-      "manualHint": "Paleiskite šią darbo eigą pagal poreikį iš bylos.",
-      "schedule": "Tvarkaraštis",
-      "title": "Aktyviklis",
-      "typeLabel": "Aktyviklio tipas"
-    },
-    "updated": "Darbo eiga atnaujinta",
-    "validation": {
-      "tooManySteps": "Ši darbo eiga gali turėti ne daugiau kaip {max} žingsnių."
+      "manual": "Rankinis"
     }
   },
   "folio": {
@@ -473,8 +341,6 @@
     "saveCheckpointFailedTitle": "Nepavyko įkelti išsaugojimo",
     "saveEditorUnavailableDescription": "Redaktorius dar nepasiruošęs. Palaukite, kol dokumentas bus įkeltas, ir bandykite išsaugoti dar kartą.",
     "saveEditorUnavailableTitle": "Redaktorius nepasiruošęs",
-    "saveSerializeFailedDescription": "Folio nepavyko sukurti saugaus DOCX failo iš dabartinio keitimo. Jūsų sesija vis dar atidaryta.",
-    "saveSerializeFailedTitle": "Nepavyko sukurti DOCX",
     "savingDocument": "Įrašoma…",
     "showDetails": "Rodyti detales",
     "somethingWentWrong": "Kažkas nepavyko. Bandykite dar kartą arba, jei tai kartojasi, iš naujo įkelkite puslapį.",
@@ -495,6 +361,25 @@
     "undoShortcut": "Atšaukti (Ctrl+Z)",
     "unlockFile": "Atrakinti failą",
     "unlockForEditing": "Atrakinti redagavimui",
+    "unsavedCopyActionFailedDescription": "Ji vis dar čia. Bandykite dar kartą.",
+    "unsavedCopyActionFailedTitle": "Kopijos nepavyko panaudoti",
+    "unsavedCopyCheckFailed": "Nepavyko patikrinti, ar yra atkūrimo kopijų.",
+    "unsavedCopyDelete": "Ištrinti kopiją",
+    "unsavedCopyDeleteDescription": "Joje esančių pakeitimų nebus galima atkurti. Dokumentas liks toks, koks yra.",
+    "unsavedCopyDeleteTitle": "Ištrinti šią kopiją?",
+    "unsavedCopyDetails": "Nepavyko įrašyti pakeitimų ({time}) į {target, select, main {šį dokumentą} other {failą {file}}}. Programa stella išsaugojo tik jums matomą kopiją. Gali trūkti dalies formatavimo.",
+    "unsavedCopyDownloadText": "Pavyko atsisiųsti tik tekstą be formatavimo.",
+    "unsavedCopyEarlier": "Ankstesnė kopija, {time}",
+    "unsavedCopyKeptDescription": "Jų nepavyko įrašyti į dokumentą. Atidarykite jį dar kartą ir nuspręskite, ką su jais daryti.",
+    "unsavedCopyKeptTitle": "Jūsų pakeitimai išsaugoti kaip kopija",
+    "unsavedCopyNotDeleted": "Kopijos nepavyko ištrinti",
+    "unsavedCopyNotKeptDescription": "Jūsų paskutiniai pakeitimai yra tik šiame lange. Palikite jį atidarytą ir bandykite dar kartą.",
+    "unsavedCopyNotKeptTitle": "Dar neišsaugota",
+    "unsavedCopySafe": "Jūsų pakeitimai saugūs",
+    "unsavedCopySaveSeparately": "Išsaugoti kaip atskirą dokumentą",
+    "unsavedCopyShowEarlier": "Rodyti ankstesnes kopijas",
+    "unsavedCopyStatus": "Išsaugota kaip kopija",
+    "unsavedCopyWordsOnly": "Pavyko atkurti tik tekstą be formatavimo",
     "unsentKeepCopy": "Prieš tęsdami atsisiųskite kopiją, kitaip galite juos prarasti.",
     "unsentNewerVersion": "Šis dokumentas jau turi naujesnę versiją, kurioje nėra jūsų paskutinių pakeitimų.",
     "unsentStopped": "Bendras redagavimas sustojo, o jūsų paskutiniai pakeitimai galėjo būti neišsiųsti.",
@@ -994,7 +879,6 @@
     "validationOptionNotInSource": "Turi būti viena iš lauke {field} įvestų reikšmių",
     "validationPattern": "Netinkamas formatas",
     "validationRequired": "Šis laukas yra privalomas",
-    "viewVersion": "Peržiūrėti",
     "whenNotToUse": "Kada nenaudoti",
     "whenNotToUsePlaceholder": "Kada šio šablono vengti?",
     "whenToUsePlaceholder": "Kada turėtų būti naudojamas šis šablonas? (padeda DI pasirinkti šabloną)"

@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
       "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
-      "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
-      "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
-      "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
@@ -1155,18 +1152,6 @@
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
           "title": "التعليقات على المهام"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "عندما ينتظر سير عمل موافقتك.",
-          "title": "الموافقات"
-        },
-        "flowRunCompleted": {
-          "description": "عندما يكتمل سير عمل بدأته.",
-          "title": "سير العمل المكتمل"
-        },
-        "flowRunFailed": {
-          "description": "عندما يفشل سير عمل بدأته.",
-          "title": "سير العمل الفاشل"
         },
         "inboxItemPassedOn": {
           "description": "عندما يحيل إليك أحد عنصرًا.",

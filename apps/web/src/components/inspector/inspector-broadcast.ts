@@ -25,7 +25,7 @@ import {
   type TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import {
-  isGenericInspectorTab,
+  isWindowLocalTab,
   reconcileSharedInspectorTabs,
   unsavedTabsMissingFrom,
 } from "@/components/inspector/inspector-tabs-slice";
@@ -588,8 +588,8 @@ const toPersistedInspectorTab = (tab: InspectorTab): InspectorTab | null => {
   // document finds its conversation on the server when it opens.
   if (
     tab.type === "chat" &&
-    tab.activeLegalKey !== undefined &&
-    tab.started !== true
+    (tab.ownerRouteId !== undefined ||
+      (tab.activeLegalKey !== undefined && tab.started !== true))
   ) {
     return null;
   }
@@ -782,7 +782,7 @@ export const createInspectorBroadcastSession = (
       return;
     }
     const state = store.getState();
-    const tabs = state.tabs.filter((tab) => !isGenericInspectorTab(tab));
+    const tabs = state.tabs.filter((tab) => !isWindowLocalTab(tab));
     if (
       recipientId !== undefined &&
       tabs.length === 0 &&

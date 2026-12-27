@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
-      "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
-      "flowRunCompleted": "Le flux de travail <bdi>{flowName}</bdi> est terminé",
-      "flowRunFailed": "Le flux de travail <bdi>{flowName}</bdi> a échoué",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -1155,18 +1152,6 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Quand un workflow attend votre approbation.",
-          "title": "Approbations"
-        },
-        "flowRunCompleted": {
-          "description": "Quand un workflow que vous avez lancé se termine.",
-          "title": "Workflows terminés"
-        },
-        "flowRunFailed": {
-          "description": "Quand un workflow que vous avez lancé échoue.",
-          "title": "Workflows échoués"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",

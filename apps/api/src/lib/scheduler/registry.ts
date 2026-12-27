@@ -3,10 +3,6 @@ import { Temporal } from "@stll/time";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { createBullMqDispatchTask } from "@/api/lib/scheduler/bullmq";
 import {
-  FLOW_RUN_TASK,
-  RECONCILE_FLOW_SCHEDULES_TASK,
-} from "@/api/lib/scheduler/flow-schedule-identity";
-import {
   SWEEP_ACTION_COSTS_TASK,
   sweepActionCostRecords,
 } from "@/api/lib/scheduler/tasks/action-cost-retention";
@@ -206,12 +202,6 @@ import {
   REPAIR_FILE_DERIVATIVES_TASK,
   repairFileDerivatives,
 } from "@/api/lib/scheduler/tasks/file-derivative-repair";
-import { runScheduledFlow } from "@/api/lib/scheduler/tasks/flow-run";
-import {
-  RECONCILE_FLOW_RUN_ORPHANS_TASK,
-  reconcileFlowRunOrphans,
-} from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
-import { reconcileFlowSchedules } from "@/api/lib/scheduler/tasks/flow-schedule-reconcile";
 import {
   BACKFILL_HELD_UPLOADS_TASK,
   createHeldUploadBackfill,
@@ -410,7 +400,6 @@ const SCHEDULER_TASKS = {
   [EXPIRE_DESKTOP_EDIT_SESSIONS_TASK]: expireDesktopEditSessionsTask,
   [DISPATCH_DOCUMENT_OCR_TASK]: dispatchDocumentOcr,
   [DISPATCH_NATIVE_EXTRACTION_TASK]: dispatchNativeExtraction,
-  [FLOW_RUN_TASK]: runScheduledFlow,
   [BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK]:
     backfillCaseLawRedactionTombstones,
   [BACKFILL_CASE_LAW_PROVISION_STATE_TASK]: backfillCaseLawProvisionState,
@@ -485,8 +474,6 @@ const SCHEDULER_TASKS = {
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
   [RUN_OWED_WORK_TASK]: runOwedWorkTask,
-  [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
-  [RECONCILE_FLOW_SCHEDULES_TASK]: reconcileFlowSchedules,
   [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,
   [SWEEP_SKILL_BLIND_TESTS_TASK]: sweepSkillBlindTests,
   [RECONCILE_DOCUMENT_REVIEW_RUNS_TASK]: reconcileDocumentReviewRuns,

@@ -56,8 +56,7 @@
     "mentionedBy": "Wspomniane przez",
     "report": "Raport",
     "sharedBy": "Udostępnione przez",
-    "task": "Zadanie",
-    "workflow": "Przepływ pracy"
+    "task": "Zadanie"
   },
   "notificationEmail": {
     "action": "Otwórz w stella",
@@ -65,9 +64,6 @@
     "line": {
       "announcement": "Otwórz stella, aby je przeczytać.",
       "chatShared": "Otwórz stella, aby przeczytać czat.",
-      "flowRunAwaitingApproval": "Otwórz stella, aby sprawdzić krok i go zatwierdzić.",
-      "flowRunCompleted": "Otwórz stella, aby zobaczyć wynik.",
-      "flowRunFailed": "Otwórz stella, aby zobaczyć, co poszło nie tak.",
       "inboxItem": "Otwórz stella, aby zobaczyć szczegóły.",
       "localRunLimitReset": "Otwórz stella, aby kontynuować czat.",
       "mention": "Otwórz stella, aby przeczytać komentarz.",
@@ -99,9 +95,6 @@
     "chatComment": "W czacie dodano nowy komentarz",
     "chatShared": "Udostępniono Ci czat",
     "comment": "Do zadania dodano nowy komentarz",
-    "flowRunAwaitingApproval": "Przepływ pracy czeka na Twoje zatwierdzenie",
-    "flowRunCompleted": "Przepływ pracy został zakończony",
-    "flowRunFailed": "Przepływ pracy nie powiódł się",
     "inboxItemPassedOn": "Przekazano Ci element",
     "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
     "mention": "Wspomniano o Tobie w komentarzu",

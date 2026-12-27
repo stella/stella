@@ -1538,76 +1538,6 @@
   },
   {
     "access": "write",
-    "command": ["capability", "flows", "create"],
-    "description": "Create an automation flow definition in the organization: name, description, ordered steps, a trigger, and whether it is enabled. The definition is validated before it is stored, and a schedule trigger is registered with the scheduler afterwards. Refused once the organization holds its maximum number of flows.",
-    "name": "capability:flows.create",
-    "title": "flows.create"
-  },
-  {
-    "access": "destructive",
-    "command": ["capability", "flows", "delete"],
-    "description": "Permanently delete one automation flow definition from the organization and remove its schedule trigger. Past runs survive on their own definition snapshot; an enabled flow with runs in flight is deleted without warning.",
-    "name": "capability:flows.delete",
-    "title": "flows.delete"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "get"],
-    "description": "Read one flow definition: its name, description, steps, trigger, and enabled flag, plus updatedAt. Send that updatedAt value as expectedUpdatedAt when replacing the definition with flows.update. Use flows.list to browse the organization's flows and flows.runs.get to read a run of one.",
-    "name": "capability:flows.get",
-    "title": "flows.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "list"],
-    "description": "List flow definitions available to the organization, with optional status filtering and pagination.",
-    "name": "capability:flows.list",
-    "title": "flows.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-cancel"],
-    "description": "Cancel a flow run that is still in progress in a matter, returning the run id and the status it settled on. Work already committed by steps that finished is not undone.",
-    "name": "capability:flows.runs.cancel",
-    "title": "flows.runs.cancel"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-get"],
-    "description": "Read one flow run, including its current status, inputs, outputs, steps, and review state.",
-    "name": "capability:flows.runs.get",
-    "title": "flows.runs.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-list"],
-    "description": "List flow runs in a matter, including lifecycle state and pagination metadata.",
-    "name": "capability:flows.runs.list",
-    "title": "flows.runs.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-review"],
-    "description": "Resolve a flow run waiting at a review gate: pass decision approved or rejected, with an optional note. The run continues or stops accordingly, and its id and new status come back. Send as stepIndex the index that flows.runs.get lists for the step under review; a decision on a step the run no longer waits on is refused.",
-    "name": "capability:flows.runs.review",
-    "title": "flows.runs.review"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-start"],
-    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
-    "name": "capability:flows.runs.start",
-    "title": "flows.runs.start"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "update"],
-    "description": "Replace one flow definition's name, description, steps, trigger, and enabled flag. The whole definition is revalidated and written, so this is not a partial update. Read flows.get and send its updatedAt as expectedUpdatedAt; stale snapshots return HTTP 409 (version_conflict) without writing. After a conflict, read the current definition and reconcile the intended changes before retrying. The scheduler row is reconciled afterwards, so changing or removing a schedule trigger, or disabling the flow, also stops it from firing.",
-    "name": "capability:flows.update",
-    "title": "flows.update"
-  },
-  {
-    "access": "write",
     "command": ["capability", "inbox", "later-update"],
     "description": "Put an item of the caller's Inbox off until a later day, or take that back with null. It returns on the item's own day at the latest.",
     "name": "capability:inbox.later.update",
@@ -1651,7 +1581,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "corrections-create"],
-    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
+    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. workOnRemoval from invoices.get says where the work goes if the replacement is deleted or voided. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
     "name": "capability:invoices.corrections.create",
     "title": "invoices.corrections.create"
   },
@@ -1665,7 +1595,7 @@
   {
     "access": "destructive",
     "command": ["capability", "invoices", "delete"],
-    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, gap that later numbers exist. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
+    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. For an invoice that replaces a corrected one, workOnRemoval (invoices.get) says what happens to the work billed on the original. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, gap that later numbers exist. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
     "name": "capability:invoices.delete",
     "title": "invoices.delete"
   },
@@ -1693,7 +1623,7 @@
   {
     "access": "read",
     "command": ["capability", "invoices", "get"],
-    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. removal says how the invoice can be taken back: deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or blocked with reason and nextStep. correctsInvoiceId and correctedInvoice name the invoice a replacement draft corrects. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
+    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. removal says how the invoice can be taken back: deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or blocked with reason and nextStep. workOnRemoval says what deleting or voiding it does to its time entries and expenses: freed (unbilled again), or for a replacement freed_when_credited (once the draft creditNoteId is issued), freed_when_reissued (if the reverted credit note is issued again first), partly_freed (what is credited in full) or stays_billed (on invoiceId). correctsInvoiceId and correctedInvoice name the invoice a replacement draft corrects. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
     "name": "capability:invoices.get",
     "title": "invoices.get"
   },
@@ -1784,7 +1714,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "transition"],
-    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
+    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled), or, while an invoice replaces the original, once that one is deleted or voided; such a credit note can be neither voided nor reverted (credit_note_released_work), nor can an invoice that a live one replaces (invoice_replacement_live). Voiding releases attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
     "name": "capability:invoices.transition",
     "title": "invoices.transition"
   },
@@ -2689,7 +2619,7 @@
   {
     "access": "read",
     "command": ["capability", "notifications", "list"],
-    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
+    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, announcements) and carry no work state; they are read or unread and nothing else.",
     "name": "capability:notifications.list",
     "title": "notifications.list"
   },
@@ -4838,7 +4768,7 @@
   {
     "access": "write",
     "command": ["capability", "work-obligations", "transition"],
-    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history. Completing or cancelling the task a workflow review gate raised approves or rejects that gate.",
+    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history.",
     "name": "capability:work-obligations.transition",
     "title": "work-obligations.transition"
   },

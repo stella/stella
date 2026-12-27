@@ -40,7 +40,6 @@ export const ROUTE_LATENCY_CLASSES = {
     "crud",
   "DELETE /v1/entity-views/:viewId": "crud",
   "DELETE /v1/expenses/:workspaceId": "crud",
-  "DELETE /v1/flows/:flowId": "crud",
   "DELETE /v1/invoices/:workspaceId/:invoiceId": "crud",
   "DELETE /v1/invoices/:workspaceId/:invoiceId/entries": "crud",
   "DELETE /v1/invoices/:workspaceId/:invoiceId/lines/:lineId": "crud",
@@ -287,6 +286,13 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":
     "download",
+  "DELETE /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
+    "crud",
+  "PUT /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
+    "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/unsaved-copies": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
+    "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/diff":
@@ -326,8 +332,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/files/:workspaceId/thumbnail/:fieldId": "crud",
   "GET /v1/files/:workspaceId/url/:fieldId": "crud",
   "GET /v1/files/:workspaceId/zip/:fieldId": "crud",
-  "GET /v1/flows": "crud",
-  "GET /v1/flows/:flowId": "crud",
   "GET /v1/inbox": "crud",
   "GET /v1/inbox/count": "crud",
   "GET /v1/invoice-reports/monthly": "crud",
@@ -591,8 +595,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/workspaces/:workspaceId/recording-transcriptions/runs/:runId":
     "crud",
   "GET /v1/workspaces/:workspaceId/events": "stream",
-  "GET /v1/workspaces/:workspaceId/flows/runs": "crud",
-  "GET /v1/workspaces/:workspaceId/flows/runs/:runId": "crud",
   "GET /v1/workspaces/:workspaceId/infosoud/courts": "crud",
   "GET /v1/workspaces/:workspaceId/members": "crud",
   "GET /v1/workspaces/:workspaceId/overview": "crud",
@@ -730,6 +732,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /usage/hosted/webhook": "crud",
   "POST /v1/ai-autocomplete/stream": "stream",
   "POST /v1/ai-config/validate-provider": "crud",
+  "GET /v1/ai/email-skills": "crud",
   "POST /v1/ai/ask-email": "ai",
   "POST /v1/ai/draft-email": "ai",
   "POST /v1/ai/summarize": "ai",
@@ -883,7 +886,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/feedback": "crud",
   "POST /v1/fields/:workspaceId": "crud",
   "POST /v1/files/:workspaceId/part/:fieldId/save": "crud",
-  "POST /v1/flows": "crud",
   "POST /v1/folio-collab-rooms/authorize": "crud",
   "POST /v1/folio-collab-rooms/heartbeat": "crud",
   "POST /v1/folio-collab-rooms/records/append": "crud",
@@ -1129,9 +1131,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/workspaces/:workspaceId/document-translations/runs": "crud",
   "POST /v1/workspaces/:workspaceId/recording-transcriptions/runs": "crud",
   "POST /v1/workspaces/:workspaceId/duplicate": "crud",
-  "POST /v1/workspaces/:workspaceId/flows/runs": "crud",
-  "POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel": "crud",
-  "POST /v1/workspaces/:workspaceId/flows/runs/:runId/review": "crud",
   "POST /v1/workspaces/:workspaceId/infosoud/import-agenda": "crud",
   "POST /v1/workspaces/:workspaceId/infosoud/lookup": "crud",
   "POST /v1/workspaces/:workspaceId/justifications/query": "crud",
@@ -1164,7 +1163,6 @@ export const ROUTE_LATENCY_CLASSES = {
   "PUT /v1/entities/:workspaceId/blank-document-from-style-set": "crud",
   "PUT /v1/entity-views": "crud",
   "PUT /v1/expenses/:workspaceId": "crud",
-  "PUT /v1/flows/:flowId": "crud",
   "PUT /v1/invoices/:workspaceId": "crud",
   "PUT /v1/lists/:workspaceId": "crud",
   "PUT /v1/lists/:workspaceId/item-fact-details": "crud",

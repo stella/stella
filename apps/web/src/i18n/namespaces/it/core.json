@@ -271,13 +271,6 @@
           "hourly": "Il cliente paga <amount></amount> per ogni ora di lavoro.",
           "parties": "Il presente contratto è stipulato con <client></client>.",
           "title": "Contratto di servizi"
-        },
-        "workflows": {
-          "approve": "Approva",
-          "compare": "3 clausole si discostano dal tuo standard",
-          "read": "NDA letto",
-          "saved": "Salvato nella pratica",
-          "yourTurn": "La tua approvazione"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Sito web",
     "whenToUse": "Quando usarlo",
     "workflow": "Flusso di lavoro",
-    "workflows": "Flussi di lavoro",
     "you": "Tu",
     "zoomIn": "Ingrandisci",
     "zoomOut": "Riduci"
@@ -685,7 +677,6 @@
       "encryptedContent": "Non è possibile estrarre il contenuto di un documento cifrato. Rimuovi la password dal file e riprova.",
       "filePropertyTypeImmutable": "Il tipo di una proprietà dei file non può essere modificato. Mantieni il tipo esistente; crea una proprietà personalizzata per altri valori.",
       "fileSecurityRejected": "Il file è stato rifiutato da un controllo di sicurezza. Rimuovi il contenuto segnalato e carica una copia ripulita.",
-      "flowReviewStepChanged": "Questa fase di revisione non è più aperta. Controlla la fase attuale del flusso di lavoro prima di decidere.",
       "forbidden": "Non hai i permessi per eseguire questa operazione.",
       "hostedCheckoutOpen": "Per questa organizzazione è già aperto un checkout. Completalo oppure avviane uno nuovo dopo la scadenza.",
       "hostedSubscriptionLive": "Questa organizzazione ha già un abbonamento. Modificalo in «Gestisci l’utilizzo ospitato».",
@@ -797,6 +788,7 @@
       "ssoInvalidConfig": "Le impostazioni di connessione non sono valide. Controlla i valori forniti dal tuo provider di identità.",
       "ssoInvalidUrl": "Inserisci un indirizzo https valido.",
       "ssoLastProviderWhileRequired": "Questo è l’ultimo provider di identità e l’SSO è obbligatorio. Prima rendi l’SSO facoltativo.",
+      "ssoMemberLimitReached": "La tua organizzazione ha già il numero massimo di membri. Rimuovi qualcuno per approvare un’altra persona.",
       "ssoMembersNotSignedIn": "Alcuni membri non hanno ancora effettuato l’accesso tramite SSO. Prima che l’SSO possa diventare obbligatorio, tutti devono accedere tramite SSO almeno una volta.",
       "ssoOidcInvalidDocument": "L’indirizzo non ha restituito una configurazione OpenID Connect valida.",
       "ssoOidcIssuerMismatch": "L’issuer indicato nella configurazione del provider non corrisponde all’indirizzo inserito.",
@@ -805,6 +797,7 @@
       "ssoProviderLimitReached": "È stato raggiunto il limite di provider di identità. Rimuovi prima un provider che non usi più.",
       "ssoProviderRequired": "Connetti un provider di identità prima di rendere obbligatorio l’SSO.",
       "ssoProviderUnreachable": "Non è stato possibile raggiungere il provider di identità. Riprova tra un momento.",
+      "ssoRequestProviderRemoved": "Il provider di identità con cui questa persona ha effettuato l’accesso è stato rimosso. Rifiuta la richiesta e inviale un invito.",
       "ssoSamlMetadataInvalidDocument": "Il file o l’indirizzo non contiene metadati SAML validi.",
       "ssoSeatLimitReached": "È stato raggiunto il limite di postazioni. Aumentalo per approvare altre persone.",
       "ssoSignInMethodRequired": "La tua organizzazione richiede l’SSO e questo è il tuo unico modo per accedervi. Chiedi prima a un amministratore di rendere l’SSO facoltativo.",

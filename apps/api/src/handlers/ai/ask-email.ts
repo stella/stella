@@ -6,7 +6,7 @@ import type {
   OutlookAIAskSource,
 } from "@stll/api-contract/outlook-ai";
 
-import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { loadMatterSearchContexts } from "@/api/handlers/search/ai";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
@@ -143,14 +143,10 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
-      // A matter is read, never written, so an archived one still answers.
-      const scope = yield* resolveChatScope({
-        admitted: "active-or-archived",
+      const workspaceId = yield* resolveEmailWorkspace(
+        body,
         getWorkspaceAccess,
-        workspaceId: body.workspaceId,
-      });
-      const workspaceId =
-        scope.scope === "workspace" ? scope.workspaceId : null;
+      );
       let passages: AskPassage[] = [];
       if (workspaceId !== null) {
         // The search applies the caller's token scopes: a token without matter

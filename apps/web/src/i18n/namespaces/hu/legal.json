@@ -685,35 +685,6 @@
           }
         },
         "title": "Áttekintés táblázatban"
-      },
-      "workflows": {
-        "description": "Fűzzön össze lépéseket ismételhető munkafolyamattá",
-        "steps": {
-          "create": {
-            "body": "A Létrehozás megnyit egy mentetlen munkafolyamat-vázlatot. A következő lépések meghatározzák, mikor indul el, mit végez, és hol kell egy személynek eldöntenie, hogy folytatódhat-e.",
-            "title": "Munkafolyamat-vázlat indítása"
-          },
-          "overview": {
-            "body": "A munkafolyamat egy eseményindítót műveletek sorozatához kapcsol, így egy rutinfolyamat minden alkalommal ugyanúgy fut le. Automatikusan előkészítheti a munkát, miközben szükség esetén a felülvizsgálónál hagyja a döntést.",
-            "title": "Egy ismételhető folyamat automatizálása",
-            "when": "Olyan munkát automatizáljon, amelynek állandó eseményindítója, ismételhető lépései és a kivételek kezeléséért egyértelműen kijelölt felelőse van. A változó vagy sok mérlegelést igénylő munkát addig végezze manuálisan, amíg maga a folyamat ki nem alakul."
-          },
-          "reviewGate": {
-            "body": "A felülvizsgálati ellenőrzőpont szünetelteti a futást, amíg valaki jóvá nem hagyja vagy el nem utasítja. Helyezze az ellenőrzőpontot az első olyan művelet elé, amelyet nem szabad kizárólag automatizált eredmény alapján végrehajtani.",
-            "title": "A döntés a felülvizsgálónál marad",
-            "when": "Használjon ellenőrzőpontot elküldés, iktatás, eszkalálás vagy egyéb jelentős következményekkel járó eredmény véglegesítése előtt. Csak akkor hagyja ki, ha a következő lépés biztonságosan visszafordítható, és nem igényel emberi mérlegelést."
-          },
-          "steps": {
-            "body": "A lépések ebben a sorrendben futnak, és továbbadják egymásnak a munkát. Minden lépés egyetlen, egyértelmű műveletért feleljen, hogy a hibák érthetők legyenek, a sorrend pedig könnyen módosítható maradjon.",
-            "title": "A lépéssor összeállítása"
-          },
-          "trigger": {
-            "body": "Az eseményindító határozza meg, mikor kezdődik egy futás: manuálisan, ütemezés szerint vagy egyező fájlok feltöltésekor. Szűkítse az ügyre és a fájlokra vonatkozó feltételeit, hogy a nem kapcsolódó munka soha ne indítsa el a munkafolyamatot.",
-            "title": "A munkafolyamat indítási feltételének kiválasztása",
-            "when": "Amíg új a folyamat, használjon manuális indítást; időalapú rutinfeladatokhoz ütemezést, fájlfeltöltést pedig csak akkor, ha egy beérkező dokumentum megbízhatóan jelzi a kezdést."
-          }
-        },
-        "title": "Munkafolyamat automatizálása"
       }
     },
     "unavailable": "Ez az útmutató jelenleg nem érhető el",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Készségek, integrációk és mindig elérhető eszközök, amelyeket az AI a csevegésben használhat",
         "title": "Eszközök"
-      },
-      "workflows": {
-        "description": "Automatizálja a dokumentumokkal végzett munkát újrafelhasználható, többlépéses munkafolyamatokkal."
       }
     },
     "skills": {

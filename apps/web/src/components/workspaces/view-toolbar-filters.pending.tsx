@@ -1,9 +1,9 @@
 import type { ConditionNode } from "@stll/conditions";
 import { FaceLabelPending } from "@stll/ui/control-face";
-import { SlidersHorizontalIcon } from "@stll/ui/icons";
+import { SlidersHorizontalIcon, XIcon } from "@stll/ui/icons";
 import {
   ViewFilterButtonFace,
-  ViewFilterChipFace,
+  ViewToolbarChipFace,
 } from "@stll/ui/view-toolbar-shell";
 
 import { PendingText } from "@/components/pending-text";
@@ -23,14 +23,20 @@ export const ADVANCED_FILTER_ICON_CLASS = "size-3.5";
  * and the summary go (they name properties), then the "add a filter" button.
  */
 export const FilterChipsFace = ({
+  addFilter,
   filters,
 }: {
+  /** Where a filter is added: a glyph after the chips, or the host's button. */
+  addFilter?: "button" | "elsewhere" | undefined;
   filters: readonly ConditionNode[];
 }) => (
   <>
     {filters.map((node, index) => (
-      // oxlint-disable-next-line react/no-array-index-key -- ConditionNode has no stable id, and the face keeps no state per chip; the loaded chips key by index the same way.
-      <ViewFilterChipFace key={index}>
+      <ViewToolbarChipFace
+        // oxlint-disable-next-line react/no-array-index-key -- ConditionNode has no stable id, and the face keeps no state per chip; the loaded chips key by index the same way.
+        key={index}
+        {...(addFilter === "elsewhere" && { endIcon: <XIcon /> })}
+      >
         {node.type === "group" ? (
           <>
             <SlidersHorizontalIcon className={ADVANCED_FILTER_ICON_CLASS} />
@@ -52,8 +58,8 @@ export const FilterChipsFace = ({
             </span>
           </>
         )}
-      </ViewFilterChipFace>
+      </ViewToolbarChipFace>
     ))}
-    <ViewFilterButtonFace />
+    {addFilter !== "elsewhere" && <ViewFilterButtonFace />}
   </>
 );

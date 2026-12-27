@@ -7,36 +7,71 @@ export const SHORTEST_DICTATION_MS = 300;
 const ranLongEnough = (ranMs: number): boolean =>
   ranMs >= SHORTEST_DICTATION_MS;
 
-export type PieceClock = ReturnType<typeof createPieceClock>;
+export type RecordedPiece = ReturnType<typeof createRecordedPiece>;
 
 /**
- * How long the current piece has run, by `now`, a clock that only moves
- * forward: from the call that records it to the first that asks it to stop.
- * The recorder's own reading comes late, or not at all.
+ * The piece a dictation records now, one after the other: how long it ran,
+ * by `now`, a clock that only moves forward, and the stop asked of it. It
+ * runs from the call that records it to the first that asks it to stop; the
+ * recorder's own reading comes late, or not at all.
  */
-export const createPieceClock = (now: () => number) => {
-  let piece: { startedAt: number; stoppedAt: number | null } | null = null;
+export const createRecordedPiece = (now: () => number) => {
+  let open: { readonly startedAt: number; stoppedAt: number | null } | null =
+    null;
   const ranMs = () =>
-    piece === null ? 0 : (piece.stoppedAt ?? now()) - piece.startedAt;
+    open === null ? 0 : (open.stoppedAt ?? now()) - open.startedAt;
+  const isStopping = () => open !== null && open.stoppedAt !== null;
   return {
     begin: () => {
-      piece = { startedAt: now(), stoppedAt: null };
-    },
-    stop: () => {
-      if (piece !== null) {
-        piece.stoppedAt ??= now();
-      }
+      open = { startedAt: now(), stoppedAt: null };
     },
     /** 0 between pieces. */
     ranMs,
+    isStopping,
+    /**
+     * Asks the recorder to stop (`stop`), once per piece. `none`: its
+     * finished status follows or already came, or no piece is open. When the
+     * recorder refuses, `again`: a cut waits for the next pause; else the
+     * piece ends here, as the person meant. An answer for an earlier piece
+     * leaves the one open now alone.
+     */
+    stop: async ({
+      stop,
+      meaning,
+    }: {
+      stop: () => Promise<void>;
+      meaning: () => StopMeaning;
+    }): Promise<"none" | "again" | "finish" | "cancel"> => {
+      const asked = open;
+      if (asked === null || isStopping()) {
+        return "none";
+      }
+      asked.stoppedAt = now();
+      const stopped = await Result.tryPromise(stop);
+      if (stopped.isOk() || open !== asked) {
+        return "none";
+      }
+      const refused = meaning();
+      if (refused !== "cut") {
+        return refused;
+      }
+      asked.stoppedAt = null;
+      return "again";
+    },
     /** Closes the piece; how long it ran. */
     end: () => {
       const ran = ranMs();
-      piece = null;
+      open = null;
       return ran;
     },
   };
 };
+
+/** How a piece ends whose recorder refused to stop: with no audio. */
+export const REFUSED_STOP = {
+  url: null,
+  hasError: true,
+} as const satisfies RecordingEnd;
 
 /**
  * What it means that the system ends a dictation (a call, Siri, the
@@ -55,7 +90,7 @@ export const systemStop = ({
 export type StopMeaning = "cut" | "finish" | "cancel";
 
 /** How the recorder says a recording ended. */
-type RecordingEnd = {
+export type RecordingEnd = {
   readonly url: string | null;
   readonly hasError: boolean;
   readonly mediaServicesDidReset?: boolean | undefined;
@@ -64,11 +99,12 @@ type RecordingEnd = {
 /**
  * What an ended recording gives its dictation: the audio to transcribe,
  * whether something may have been said that no audio holds, which the person
- * hears of, and whether the dictation goes on with another recording. After
- * a restart of the system's audio without an error the recorder is ready
- * again, so the dictation goes on past the gap. One the person ended holds
- * words once it `ranMs` long enough; Android ends a shorter tap with an
- * error of its own.
+ * hears of, and whether the dictation goes on with another recording
+ * (`next`). After a restart of the system's audio without an error the
+ * recorder is ready again, so the dictation goes on past the gap, once the
+ * microphone is opened anew (`reopen`): the restart undid that. One the
+ * person ended holds words once it `ranMs` long enough; Android ends a
+ * shorter tap with an error of its own.
  */
 export const recordingLeaves = (
   { url, hasError, mediaServicesDidReset = false }: RecordingEnd,
@@ -76,17 +112,42 @@ export const recordingLeaves = (
 ): {
   readonly audio: string | null;
   readonly gap: boolean;
-  readonly goesOn: boolean;
+  readonly next: "none" | "record" | "reopen";
 } =>
   meaning === "cancel"
-    ? { audio: null, gap: false, goesOn: false }
+    ? { audio: null, gap: false, next: "none" }
     : {
         audio: url,
         gap:
           mediaServicesDidReset ||
           (hasError && (meaning === "cut" || ranLongEnough(ranMs))),
-        goesOn: meaning === "cut" && !hasError,
+        next: nextAfter(meaning === "cut" && !hasError, mediaServicesDidReset),
       };
+
+const nextAfter = (goesOn: boolean, restarted: boolean) => {
+  if (!goesOn) {
+    return "none";
+  }
+  return restarted ? "reopen" : "record";
+};
+
+/**
+ * Starts a dictation's first piece. A recorder that refuses leaves nothing
+ * behind: `undo` forgets the dictation and gives the microphone back.
+ */
+export const recordFirst = async ({
+  record,
+  undo,
+}: {
+  record: () => void;
+  undo: () => Promise<void>;
+}): Promise<"recording" | "failed"> => {
+  if (Result.try(record).isOk()) {
+    return "recording";
+  }
+  await undo();
+  return "failed";
+};
 
 /**
  * Records the next piece after a cut. `ended`: the person stopped or left

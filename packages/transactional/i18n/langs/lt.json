@@ -56,8 +56,7 @@
     "mentionedBy": "Paminėjo",
     "report": "Ataskaita",
     "sharedBy": "Bendrino",
-    "task": "Užduotis",
-    "workflow": "Darbo eiga"
+    "task": "Užduotis"
   },
   "notificationEmail": {
     "action": "Atidaryti stella",
@@ -65,9 +64,6 @@
     "line": {
       "announcement": "Atidarykite stella, kad jį perskaitytumėte.",
       "chatShared": "Atidarykite stella, kad perskaitytumėte pokalbį.",
-      "flowRunAwaitingApproval": "Atidarykite stella, kad peržiūrėtumėte veiksmą ir jį patvirtintumėte.",
-      "flowRunCompleted": "Atidarykite stella, kad pamatytumėte rezultatą.",
-      "flowRunFailed": "Atidarykite stella, kad pamatytumėte, kas nepavyko.",
       "inboxItem": "Atidarykite stella, kad pamatytumėte išsamią informaciją.",
       "localRunLimitReset": "Atidarykite stella, kad tęstumėte pokalbį.",
       "mention": "Atidarykite stella, kad perskaitytumėte komentarą.",
@@ -99,9 +95,6 @@
     "chatComment": "Pokalbyje yra naujas komentaras",
     "chatShared": "Su jumis pasidalyta pokalbiu",
     "comment": "Prie užduoties pridėtas naujas komentaras",
-    "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
-    "flowRunCompleted": "Darbo eiga baigta",
-    "flowRunFailed": "Darbo eiga nepavyko",
     "inboxItemPassedOn": "Jums perduotas elementas",
     "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
     "mention": "Jus paminėjo komentare",

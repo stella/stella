@@ -103,7 +103,7 @@ test("shows rounded billed time with raw engaged time", async () => {
   });
 
   expect(view.getByText("15 min")).toBeTruthy();
-  expect(view.getByText("· 7 min engaged")).toBeTruthy();
+  expect(view.getByText("· 7 min engaged, rounded up to 15 min")).toBeTruthy();
   expect(view.getByText("1 hr 35 min active · 1 hr logged")).toBeTruthy();
 
   // What the suggestions are waits behind the words of their name.

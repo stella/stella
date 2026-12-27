@@ -31,6 +31,43 @@ const outlookAIAskResponseSchema = ownedResult({
   sources: v.array(outlookAIAskSourceSchema),
 });
 
+/**
+ * Why a skill cannot answer in the add-in, where one request gets one answer:
+ * it works with tools of the chat, or reads files of its own along the way.
+ */
+export const OUTLOOK_AI_SKILL_NEED = {
+  files: "files",
+  tools: "tools",
+} as const;
+
+const outlookAISkillsResponseSchema = v.object({
+  /** In the order the chat's own menu offers them. */
+  skills: v.array(
+    v.object({
+      /** A selection for a new chat. It grants no access. */
+      chat: v.object({
+        id: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
+        workspaceId: v.nullable(v.pipe(v.string(), v.uuid())),
+      }),
+      installedId: v.nullable(v.pipe(v.string(), v.uuid())),
+      description: v.string(),
+      name: v.string(),
+      /** What has to be opened in stella for it; null when it runs here. */
+      needs: v.nullable(v.enum(OUTLOOK_AI_SKILL_NEED)),
+      slug: v.string(),
+    }),
+  ),
+});
+
+/** `GET /v1/ai/email-skills`: the skills the person may use on an email. */
+export type OutlookAISkillsResponse = v.InferOutput<
+  typeof outlookAISkillsResponseSchema
+>;
+export type OutlookAISkill = OutlookAISkillsResponse["skills"][number];
+
+export const parseOutlookAISkillsResponse = (input: unknown) =>
+  v.safeParse(outlookAISkillsResponseSchema, input);
+
 /** `POST /v1/ai/summarize`: a plain-text summary of one email. */
 export type OutlookAISummaryResponse = v.InferOutput<
   typeof outlookAISummaryResponseSchema

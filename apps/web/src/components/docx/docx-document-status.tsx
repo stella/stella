@@ -19,6 +19,7 @@ import type {
 } from "./docx-editor-host.logic";
 
 const LABELS = {
+  copyKept: "folio.unsavedCopyStatus",
   loading: "folio.loadingDocument",
   reconnecting: "common.reconnecting",
   saved: "folio.synced",

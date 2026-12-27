@@ -36,7 +36,11 @@ import {
 import { FieldValueSelect } from "@/components/workspaces/field-value-select";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { commitIntFieldDraft } from "@/components/workspaces/int-field-draft.logic";
-import { HighlightedText } from "@/components/workspaces/table/find-highlight";
+import {
+  HighlightedText,
+  useTableFindHighlight,
+} from "@/components/workspaces/table/find-highlight";
+import { tableFileStem } from "@/components/workspaces/table/table-file-name";
 import {
   isCurrentStorageOwner,
   storageOwner,
@@ -995,6 +999,7 @@ const TableFileField = ({
       content={content.fileName}
       render={
         <Button
+          aria-label={content.fileName}
           className="max-w-full min-w-0"
           onClick={() =>
             openFile(
@@ -1012,7 +1017,7 @@ const TableFileField = ({
         />
       }
     >
-      <span className="bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1 rounded-sm px-1 py-0.5">
+      <span className="hover:bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1.5 rounded-sm px-1 py-0.5">
         <DocumentIcon
           className="size-3.5 shrink-0"
           fileName={content.fileName}
@@ -1021,14 +1026,55 @@ const TableFileField = ({
         />
         {/* The name, not the icon, sets the chip's baseline, so a wrapped
           row lines the name up with its neighbours' first lines. */}
-        <TruncatedText
-          className="self-baseline text-start"
-          hint={false}
-          render={<BidiText as="span" />}
-        >
-          <HighlightedText columnId={propertyId} text={content.fileName} />
-        </TruncatedText>
+        <TableFileName fileName={content.fileName} propertyId={propertyId} />
       </span>
     </Tooltip>
+  );
+};
+
+/** The end of a name that always shows: "…_2018", "…le_4". */
+const FILE_NAME_END_LENGTH = 5;
+const fileNameGraphemes = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+type TableFileNameProps = { fileName: string; propertyId: string };
+
+/**
+ * A name cut in the middle. Files of one matter tend to start alike and differ
+ * at the end, so an ellipsis at the end hides what tells them apart. The type
+ * is left to the icon. Copying still yields the whole name.
+ */
+const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
+  const highlight = useTableFindHighlight();
+  if (highlight?.columnIds.has(propertyId)) {
+    return (
+      <BidiText as="span" className="min-w-0 self-baseline text-start">
+        <TruncatedText hint={false}>
+          <HighlightedText columnId={propertyId} text={fileName} />
+        </TruncatedText>
+      </BidiText>
+    );
+  }
+  const name = tableFileStem(fileName);
+  const extension = fileName.slice(name.length);
+  const cut =
+    Array.from(fileNameGraphemes.segment(name)).at(-FILE_NAME_END_LENGTH)
+      ?.index ?? 0;
+  return (
+    <BidiText
+      as="span"
+      className="flex min-w-0 self-baseline text-start"
+      // A cell that wraps its content joins the two parts again.
+      data-file-name=""
+    >
+      <TruncatedText hint={false}>
+        <HighlightedText columnId={propertyId} text={name.slice(0, cut)} />
+      </TruncatedText>
+      <span className="shrink-0 whitespace-pre">
+        <HighlightedText columnId={propertyId} text={name.slice(cut)} />
+        <span className="sr-only">{extension}</span>
+      </span>
+    </BidiText>
   );
 };

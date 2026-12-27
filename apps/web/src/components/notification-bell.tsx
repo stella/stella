@@ -23,7 +23,6 @@ import {
   AtSignIcon,
   BellIcon,
   BellOffIcon,
-  CircleAlertIcon,
   CircleCheckIcon,
   CircleOffIcon,
   FileCheckIcon,
@@ -35,7 +34,6 @@ import {
   SquareCheckIcon,
   TriangleAlertIcon,
   UsersIcon,
-  WorkflowIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
 import { notificationSnapshot } from "@stll/ui/notification-history";
@@ -78,8 +76,7 @@ import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view
 
 /**
  * Unread awareness for the signed-in person: mentions, task assignments,
- * finished exports, flow-run outcomes and announcements, read or unread and
- * nothing else.
+ * finished exports and announcements, read or unread and nothing else.
  * Deliberately not a work surface — anything with a deadline or an owner
  * belongs to My Work, not here.
  */
@@ -457,15 +454,6 @@ const NOTIFICATION_MARK = {
     icon: TriangleAlertIcon,
     tone: "text-destructive",
   },
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: { icon: WorkflowIcon, tone: null },
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: {
-    icon: TriangleAlertIcon,
-    tone: "text-destructive",
-  },
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: {
-    icon: CircleAlertIcon,
-    tone: "text-warning-foreground",
-  },
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: { icon: LaptopIcon, tone: null },
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { icon: MegaphoneIcon, tone: null },
 } as const satisfies Record<
@@ -751,22 +739,6 @@ const NotificationLink = ({
           <span className={className}>{children}</span>
         </PopoverClose>
       );
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return (
-        <PopoverClose
-          render={
-            <Link
-              className={className}
-              onClick={onRead}
-              params={{ workspaceId }}
-              search={{ run: entityId }}
-              to="/workspaces/$workspaceId/workflows"
-            />
-          }
-        >
-          {children}
-        </PopoverClose>
-      );
     default:
       entityType satisfies never;
       return panic(`Unhandled entity type: ${String(entityType)}`);
@@ -797,10 +769,6 @@ const NOTIFICATION_MESSAGE_KEY = {
     "notifications.kind.reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]:
     "notifications.kind.reportExportFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: "notifications.kind.flowRunCompleted",
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: "notifications.kind.flowRunFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]:
-    "notifications.kind.flowRunAwaitingApproval",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notifications.kind.localRunLimitReset",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notifications.kind.announcement",
@@ -839,11 +807,11 @@ const NotificationMessage = ({
   notification: Notification;
 }): ReactNode => {
   const t = useTranslations();
-  // Every dynamic fragment below is somebody's name, a flow's name, or an
-  // operator's title: user-authored text of unknown direction dropped into a
-  // sentence whose direction comes from the UI locale. Without the isolate,
-  // a Latin name inside an Arabic sentence drags neighbouring punctuation
-  // across it. `bdi` is the tag the message declares; `BidiText` renders it.
+  // Every dynamic fragment below is somebody's name or an operator's title:
+  // user-authored text of unknown direction dropped into a sentence whose
+  // direction comes from the UI locale. Without the isolate, a Latin name
+  // inside an Arabic sentence drags neighbouring punctuation across it. `bdi`
+  // is the tag the message declares; `BidiText` renders it.
   // Names carry the row's weight; the verbs around them stay regular.
   const bdi = (chunks: ReactNode) => (
     <BidiText className="font-medium">{chunks}</BidiText>
@@ -902,21 +870,6 @@ const NotificationMessage = ({
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.REPORT_EXPORT_FAILED],
       );
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-      return t.rich("notifications.kind.flowRunCompleted", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-      return t.rich("notifications.kind.flowRunFailed", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return t.rich("notifications.kind.flowRunAwaitingApproval", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET],

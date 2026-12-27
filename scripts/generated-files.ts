@@ -404,7 +404,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/*",
     "apps/api/src/lib/files/pdf-signing/session-predicates.ts",
     "apps/api/src/lib/files/pdf-signing/timestamp-authority-urls.ts",
-    "apps/api/src/lib/flows/*",
+    "apps/api/src/lib/flows/flow-types.ts",
     "apps/api/src/lib/hosted-usage-provider/replay-audit.ts",
     "apps/api/src/lib/legal-search/*",
     "apps/api/src/lib/library/last-editor.ts",
