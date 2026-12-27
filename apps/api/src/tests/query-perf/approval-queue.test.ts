@@ -94,8 +94,18 @@ const ownerId = mintAuthProviderId<"user">();
 const people = Array.from({ length: PEOPLE }, () =>
   mintAuthProviderId<"user">(),
 );
-const matters = Array.from({ length: MATTERS }, () =>
+const OTHER_MATTERS = OTHER_FIRMS * PEOPLE;
+/**
+ * Every firm's matters in the order of their ids. The measured firm's lie
+ * among the others', as matters that firms open over the same time do.
+ */
+const allMatters = Array.from({ length: MATTERS + OTHER_MATTERS }, () =>
   createSafeId<"workspace">(),
+);
+const OWN_MATTER_EVERY = (MATTERS + OTHER_MATTERS) / MATTERS;
+const matters = allMatters.filter((_, index) => index % OWN_MATTER_EVERY === 0);
+const otherMatters = allMatters.filter(
+  (_, index) => index % OWN_MATTER_EVERY !== 0,
 );
 const personAt = (index: number) =>
   people[index % PEOPLE] ?? panic("No fixture person");
@@ -196,8 +206,9 @@ const seedOtherFirms = async (db: GatedTestDb) => {
     );
     // db-await-in-loop: seeds the matters in bounded chunks before the measured reads.
     await db.insert(workspaces).values(
-      chunk.map(({ organizationId }) => {
-        const id = createSafeId<"workspace">();
+      chunk.map(({ organizationId }, offset) => {
+        const id =
+          otherMatters[start + offset] ?? panic("No matter for another firm");
         return {
           id,
           organizationId,
