@@ -47,7 +47,7 @@ CREATE FUNCTION "enforce_organization_member_removal"()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
   -- The insert has waited for a removal of the same member. Only a read
