@@ -263,8 +263,11 @@
         "full": "En su totalidad",
         "none": "Sin abonar"
       },
+      "creditExcess": "Pago en exceso de {amount}",
       "creditFor": "Nota de crédito de {invoiceNumber}",
       "creditNotes": "Notas de crédito",
+      "creditPreview": "Factura original ahora · {current}. Tras emitir la nota de crédito · {projected}.",
+      "creditPreviewUnavailable": "No se puede calcular el efecto de este borrador sobre la factura original.",
       "creditedInFull": "Abonada en su totalidad",
       "deduction": {
         "advanceDeducted": "Una factura descuenta este anticipo. Anule primero esa factura o quite el descuento de su borrador.",

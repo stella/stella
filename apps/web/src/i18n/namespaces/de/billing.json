@@ -263,8 +263,11 @@
         "full": "Vollständig",
         "none": "Nicht gutschreiben"
       },
+      "creditExcess": "Überzahlung {amount}",
       "creditFor": "Gutschrift zu {invoiceNumber}",
       "creditNotes": "Gutschriften",
+      "creditPreview": "Ursprüngliche Rechnung jetzt · {current}. Nach Ausstellung der Gutschrift · {projected}.",
+      "creditPreviewUnavailable": "Für diesen Entwurf lässt sich die Auswirkung auf die ursprüngliche Rechnung nicht berechnen.",
       "creditedInFull": "Vollständig gutgeschrieben",
       "deduction": {
         "advanceDeducted": "Eine Rechnung zieht diese Anzahlung ab. Stornieren Sie zuerst diese Rechnung oder entfernen Sie den Abzug aus ihrem Entwurf.",

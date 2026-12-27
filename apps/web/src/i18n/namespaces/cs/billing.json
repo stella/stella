@@ -263,8 +263,11 @@
         "full": "V plné výši",
         "none": "Nedobropisovat"
       },
+      "creditExcess": "Přeplatek {amount}",
       "creditFor": "Dobropis k faktuře {invoiceNumber}",
       "creditNotes": "Dobropisy",
+      "creditPreview": "Původní faktura nyní · {current}. Po vystavení dobropisu · {projected}.",
+      "creditPreviewUnavailable": "U tohoto návrhu nelze vypočítat dopad na původní fakturu.",
       "creditedInFull": "Dobropisováno v plné výši",
       "deduction": {
         "advanceDeducted": "Tuto zálohu odečítá faktura. Nejprve tu fakturu stornujte, nebo odpočet odeberte z jejího konceptu.",

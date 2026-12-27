@@ -263,8 +263,11 @@
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },
+      "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
       "creditNotes": "Kreeditarved",
+      "creditPreview": "Algne arve praegu · {current}. Pärast kreeditarve väljastamist · {projected}.",
+      "creditPreviewUnavailable": "Selle mustandi mõju algsele arvele ei saa arvutada.",
       "creditedInFull": "Täies ulatuses krediteeritud",
       "deduction": {
         "advanceDeducted": "Selle ettemaksu arvab maha üks arve. Tühista esmalt see arve või eemalda mahaarvamine selle mustandist.",

@@ -223,3 +223,48 @@ export const invoiceReceivableTotals = (
     overdueCount,
   };
 };
+
+/**
+ * The original's position if this signed draft were its next issued credit.
+ * After refunds an effective credit can include a historical adjustment. It
+ * is no longer safe to add a draft to that figure. A legacy paid mark alone
+ * also supplies no payment amount to project from.
+ */
+export const invoiceCreditPreview = ({
+  original,
+  creditAmount,
+}: {
+  original: InvoiceSettlementInput & { refundedAmount: number };
+  creditAmount: number;
+}) => {
+  const { status, totalAmount, creditedAmount, paidAmount, refundedAmount } =
+    original;
+  if (
+    (status !== INVOICE_STATUS.FINALIZED &&
+      status !== INVOICE_STATUS.SENT &&
+      status !== INVOICE_STATUS.PAID) ||
+    ![totalAmount, paidAmount, creditedAmount, creditAmount].every(
+      Number.isSafeInteger,
+    ) ||
+    totalAmount <= 0 ||
+    paidAmount < 0 ||
+    creditedAmount < 0 ||
+    refundedAmount !== 0 ||
+    creditAmount >= 0 ||
+    -creditAmount > totalAmount - creditedAmount ||
+    (status === INVOICE_STATUS.PAID &&
+      (paidAmount === 0 || paidAmount < totalAmount - creditedAmount))
+  ) {
+    return null;
+  }
+
+  return {
+    current: invoicePaymentAmounts(original),
+    projected: invoicePaymentAmounts({
+      totalAmount,
+      paidAmount,
+      status,
+      creditedAmount: creditedAmount - creditAmount,
+    }),
+  };
+};

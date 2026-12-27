@@ -263,8 +263,11 @@
         "full": "Visa suma",
         "none": "Nekredituoti"
       },
+      "creditExcess": "Permoka {amount}",
       "creditFor": "Kreditinė sąskaita sąskaitai {invoiceNumber}",
       "creditNotes": "Kreditinės sąskaitos",
+      "creditPreview": "Pradinė sąskaita dabar · {current}. Išrašius kreditinę sąskaitą · {projected}.",
+      "creditPreviewUnavailable": "Negalima apskaičiuoti šio juodraščio poveikio pradinei sąskaitai.",
       "creditedInFull": "Kredituota visa suma",
       "deduction": {
         "advanceDeducted": "Šį avansą įskaito sąskaita. Pirmiausia anuliuokite tą sąskaitą arba pašalinkite įskaitymą iš jos juodraščio.",
