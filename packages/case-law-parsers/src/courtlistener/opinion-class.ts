@@ -93,7 +93,7 @@ const domClass = (domType: string | null): ClassDeclaration | null =>
 
 type UnitClass = {
   readonly body: BodyClass;
-  /** Row and element state different classes; the body stays unknown. */
+  /** Row and element state different classes. */
   readonly conflict: boolean;
   /** The unit may be read as the principal text, not a separate opinion. */
   readonly principal: boolean;
@@ -105,7 +105,7 @@ export type UnitPosition = "row" | "nested" | "sibling";
 /**
  * The class of one structural unit of a row. The element refines a row that
  * proves nothing (a combined row's `majority`); where both state a class and
- * they differ, neither is trusted and the unit is not principal text. An
+ * they differ, keep the declared body outside the principal text. An
  * opinion nested inside another is its own container: its class is the
  * element's alone, and it is never the principal text.
  */
@@ -145,16 +145,11 @@ export const unitClass = (
       principal: false,
     };
   }
-  if (row.body === "unknown") {
-    return {
-      body: dom.body,
-      conflict: false,
-      principal: !dom.separate,
-    };
-  }
-  const conflict = row.body !== dom.body || row.separate !== dom.separate;
+  const conflict =
+    row.body !== "unknown" &&
+    (row.body !== dom.body || row.separate !== dom.separate);
   return {
-    body: conflict ? "unknown" : dom.body,
+    body: dom.body,
     conflict,
     principal: !conflict && !dom.separate,
   };

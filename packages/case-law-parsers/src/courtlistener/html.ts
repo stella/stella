@@ -327,9 +327,8 @@ const prepareNotes = (
   }
   for (const note of notes) {
     const ids = targetIds.get(note) ?? [];
-    const callout = ids
-      .map((id) => callouts.get(id))
-      .find((entry) => entry !== undefined);
+    const sourceId = ids.find((id) => callouts.has(id)) ?? "";
+    const callout = callouts.get(sourceId);
     const label = attribute(note, "label") ?? callout?.label ?? "";
     labels.set(note, label);
     if (
@@ -339,6 +338,7 @@ const prepareNotes = (
     ) {
       continue;
     }
+    const returns = new Set<Element>();
     for (const anchor of descendants($(note), "a[href]")) {
       const href = anchor.attribs["href"] ?? "";
       const printed = courtListenerNodeText(anchor).trim();
@@ -350,13 +350,17 @@ const prepareNotes = (
       ) {
         continue;
       }
-      ranges?.remove({
-        note,
-        anchor,
-        sourceId: ids.find((id) => callouts.get(id) === callout) ?? "",
-      });
+      ranges?.remove({ note, anchor, sourceId });
       removed += printed.length;
-      $(anchor).remove();
+      returns.add(anchor);
+    }
+    for (const parent of new Set(Array.from(returns, (a) => a.parent))) {
+      if (parent) {
+        const kept = parent.children.filter(
+          (c) => !isTag(c) || !returns.has(c),
+        );
+        $(parent).html($(kept));
+      }
     }
   }
   return { labels, removed, targetIds };

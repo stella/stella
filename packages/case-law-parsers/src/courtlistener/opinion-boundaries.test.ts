@@ -120,3 +120,7 @@ test("encoded entities do not authorize an extra decoding pass", () => {
   }
   expect(prose("<p>A &amp; B.</p>")).toBe("A & B.");
 });
+
+test("a declared dissent in a lead row remains separate", () => {
+  expect(unitClass("020lead", "dissent", "row").body).toBe("dissent");
+});

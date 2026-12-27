@@ -249,8 +249,16 @@ export const parseHarvardXml = ({
     boundaries: "markup",
   });
   const calls = new Map<string, Element | null>();
+  const cache = new WeakMap<Element, { label: string }>();
   const vocabulary: BodyVocabulary = {
     ...HARVARD_VOCABULARY,
+    footnote: (element) => {
+      const note = cache.get(element) ?? HARVARD_VOCABULARY.footnote(element);
+      if (note) {
+        cache.set(element, note);
+      }
+      return note;
+    },
     recordCall: (call, note) => {
       const id = attribute(call, "id");
       if (id) {
@@ -267,7 +275,7 @@ export const parseHarvardXml = ({
         !!href?.startsWith("#") &&
         calls.get(href.slice(1)) === note &&
         courtListenerNodeText(element).trim() ===
-          HARVARD_VOCABULARY.footnote(note)?.label
+          vocabulary.footnote(note)?.label
       );
     },
   };

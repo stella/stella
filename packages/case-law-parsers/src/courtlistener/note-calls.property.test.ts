@@ -404,3 +404,13 @@ test("duplicated destinations cannot supply reciprocal returns", () => {
     .join("");
   expect(text.replace(/\s/gu, "")).toBe("Held11Costs.1Costs.");
 });
+
+for (const parse of [harvard, html]) {
+  test(`${parse.name} handles repeated reciprocal returns`, () => {
+    const back = '<a class="footnote" href="#r">1</a>';
+    const body = '<p>Held<a class="footnote" id="r" href="#n">1</a></p>';
+    const note = `<div class="footnote" id="n">${"<span></span>".repeat(40_000)}${back.repeat(40_000)}<p>Costs.</p></div>`;
+    const parsed = parse(`<opinion>${body}${note}</opinion>`);
+    expect(readCalls(parsed).counts.linked).toBe(1);
+  });
+}

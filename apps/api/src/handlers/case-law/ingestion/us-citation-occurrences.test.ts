@@ -1385,3 +1385,17 @@ test("reprinting the primary does not exhaust its occurrence allowance", () => {
   );
   expect(result.occurrences).toHaveLength(US_CITATION_OCCURRENCE_LIMIT / 2 + 1);
 });
+
+test("parallel authorities are independent of printing order", () => {
+  const primary = [paragraph("p", "347 U.S. 483")];
+  const bundle = paragraph("a", "347 U.S. 483, 74 S. Ct. 686");
+  const editions = [
+    { sourceRowId: "124", blocks: [bundle] },
+    { sourceRowId: "125", blocks: [paragraph("b", "74 S. Ct. 686")] },
+  ];
+  for (const order of [editions, editions.toReversed()]) {
+    const result = extract(primary, undefined, order);
+    expect(result.citations).toHaveLength(1);
+    expect(result.occurrences).toHaveLength(1);
+  }
+});

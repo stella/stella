@@ -29,6 +29,7 @@ import type {
   UsCitationToken,
   UsCitationWorkBudgetError,
 } from "@stll/case-law-parsers/us-citation-scanner";
+import { pushEach } from "@stll/collections";
 import type {
   DecisionIdentifiers,
   ReporterCitationIdentifier,
@@ -375,7 +376,8 @@ export const extractUsCitations = ({
   const diagnostics = emptyDiagnostics();
   const occurrences: UsCitationOccurrence[] = [];
   const citedDecisions: UsCitedDecision[] = [];
-  const seen = new Set<string>();
+  const walks: Walk[] = [];
+  const bundles = new Set<EntityTarget>();
   const locateSection = sectionLocator(sections);
   const { primary, editions } = ast.parts();
   for (const blocks of [
@@ -416,7 +418,28 @@ export const extractUsCitations = ({
         return Result.err(read.error);
       }
     }
-    settle(walk, { occurrences, citedDecisions, seen });
+    walks.push(walk);
+    for (const { resolution } of walk.pending) {
+      if (resolution.type === "bundle") {
+        bundles.add(walk.context.graph.target(resolution.bundle));
+      }
+    }
+  }
+  // Later printings can connect earlier citations. Claim connected identifiers together.
+  const parallels = new Map<string, string[]>();
+  for (const target of bundles) {
+    if (target.status === "identified" && target.bases.length > 1) {
+      const keys = target.bases.map(({ key }) => key);
+      for (const key of keys) {
+        const group = parallels.get(key) ?? [];
+        pushEach(group, keys);
+        parallels.set(key, group);
+      }
+    }
+  }
+  const seen = new Map<string, EntityTarget>();
+  for (const [i, walk] of walks.entries()) {
+    settle(walk, { occurrences, citedDecisions, seen, parallels }, i === 0);
     if (occurrences.length > US_CITATION_OCCURRENCE_LIMIT) {
       return Result.err(occurrenceOverflow());
     }
@@ -467,12 +490,14 @@ const pinReporterOf = (
 };
 
 type Settled = Pick<UsCitationExtraction, "occurrences" | "citedDecisions"> & {
-  seen: Set<string>;
+  seen: Map<string, EntityTarget>;
+  parallels: Map<string, string[]>;
 };
 
 const settle = (
   { context: { graph }, pending }: Walk,
-  { occurrences, citedDecisions, seen }: Settled,
+  { occurrences, citedDecisions, seen, parallels }: Settled,
+  isPrimary: boolean,
 ): void => {
   const latestFull = new Map<number, UsCitedDecision>();
   for (const occurrence of pending) {
@@ -489,16 +514,22 @@ const settle = (
     if (resolution.type === "unresolved") {
       target = { status: "unresolved", reason: resolution.reason };
     } else if (entity?.status === "identified") {
-      if (entity.bases.some(({ key }) => seen.has(key))) {
+      const [primary, ...rest] = entity.bases;
+      const owner = seen.get(primary.key);
+      if (!owner) {
+        const keys = new Set([primary.key]);
+        for (const key of keys) {
+          seen.set(key, entity);
+          for (const alias of parallels.get(key) ?? []) {
+            keys.add(alias);
+          }
+        }
+      } else if (!isPrimary && owner !== entity) {
         continue;
       }
-      const [primary, ...parallels] = entity.bases;
       target = {
         status: "identified",
-        identifiers: [
-          primary.identifier,
-          ...parallels.map(({ identifier }) => identifier),
-        ],
+        identifiers: [primary.identifier, ...rest.map((b) => b.identifier)],
       };
       if (occurrence.form === "full") {
         latestFull.set(graph.root(resolution.bundle), {
@@ -526,15 +557,7 @@ const settle = (
         : {}),
     });
   }
-  for (const [bundle, citation] of latestFull) {
-    citedDecisions.push(citation);
-    const target = graph.target(bundle);
-    if (target.status === "identified") {
-      for (const base of target.bases) {
-        seen.add(base.key);
-      }
-    }
-  }
+  pushEach(citedDecisions, latestFull.values());
 };
 
 /** How many annotations abstained, by reason: the recall these rules trade. */
