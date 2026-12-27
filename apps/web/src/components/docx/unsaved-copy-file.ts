@@ -4,7 +4,12 @@ import {
   DOCX_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { getDocumentText } from "@stll/folio-core/docx/storyPlainText";
+import {
+  getDocumentText,
+  getEndnoteText,
+  getFootnoteText,
+  getHeaderFooterText,
+} from "@stll/folio-core/docx/storyPlainText";
 import { createDocx, createEmptyDocument } from "@stll/folio-react";
 import type { Document, DocxEditorRef } from "@stll/folio-react";
 
@@ -173,14 +178,44 @@ const buildDocx = async (document: Document, fileName: string) =>
   });
 
 /** The live text may be unavailable even while the document holds paragraphs. */
-const readableWords = (lines: string[], document: Document | null) => {
-  const words = lines.join("\n");
-  if (words.trim() || !document) {
-    return words;
+const readableWords = (lines: string[] | null, document: Document | null) => {
+  const live = lines?.join("\n") ?? "";
+  if (!document) {
+    return { body: live, words: live };
   }
-  return Result.try(() => getDocumentText(document.package.document)).unwrapOr(
-    "",
-  );
+  const pkg = document.package;
+  const body = live.trim()
+    ? live
+    : Result.try(() => getDocumentText(pkg.document)).unwrapOr("");
+  const parts: string[] = [];
+  const append = (read: () => string) => {
+    const text = Result.try(read).unwrapOr("");
+    if (text.trim()) {
+      parts.push(text);
+    }
+  };
+  if (pkg.headers instanceof Map) {
+    for (const header of pkg.headers.values()) {
+      append(() => getHeaderFooterText(header));
+    }
+  }
+  append(() => body);
+  if (Array.isArray(pkg.footnotes)) {
+    for (const note of pkg.footnotes) {
+      append(() => getFootnoteText(note));
+    }
+  }
+  if (Array.isArray(pkg.endnotes)) {
+    for (const note of pkg.endnotes) {
+      append(() => getEndnoteText(note));
+    }
+  }
+  if (pkg.footers instanceof Map) {
+    for (const footer of pkg.footers.values()) {
+      append(() => getHeaderFooterText(footer));
+    }
+  }
+  return { body, words: parts.join("\n\n") };
 };
 
 const textDownload = (words: string, fileName: string) =>
@@ -194,12 +229,14 @@ const buildStateCopy = (
   fileName: string,
 ): Result<UnsavedCopyFile, UnsavedCopyError> => {
   const read = Result.try(() => plainLines(editor)).unwrapOr(null);
-  const words = readableWords(read ?? [], document);
-  const state = { version: STATE_VERSION, lines: words.split("\n") };
+  const { body, words } = readableWords(read, document);
+  const state = { version: STATE_VERSION, lines: body.split("\n") };
   const whole = Result.try(() =>
     JSON.stringify({ ...state, document: encodeState(document) }),
   );
-  const encoded = whole.unwrapOr(JSON.stringify({ ...state, document: null }));
+  const encoded = whole.unwrapOr(
+    JSON.stringify({ ...state, lines: words.split("\n"), document: null }),
+  );
   if (
     words.trim().length === 0 &&
     (document === null || Result.isError(whole))
@@ -285,7 +322,10 @@ export const docxFromEditorState = async (
     state["lines"].every((line) => typeof line === "string")
       ? state["lines"].map(String)
       : [];
-  const text = readableWords(lines, isDocument(document) ? document : null);
+  const { words: text } = readableWords(
+    lines,
+    isDocument(document) ? document : null,
+  );
   const download = textDownload(text, fileName);
   if (!download) {
     return Result.err(

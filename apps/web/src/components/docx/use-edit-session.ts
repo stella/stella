@@ -428,6 +428,8 @@ export const useEditSession = ({
             if (
               !stillOpen() ||
               !(await confirmDraftDiscard(download)) ||
+              // A text download cannot prove every edit was recovered.
+              kept.copy.format === "editor-state" ||
               !stillOpen()
             ) {
               return false;

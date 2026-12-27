@@ -132,6 +132,34 @@ describe("the copies of a document that cannot be written", () => {
     expect(download.name).toBe("Lease.docx.txt");
   });
 
+  test("a text download includes the edited header and body once before and after storage", async () => {
+    refuseEveryBuild();
+    const document = createEmptyDocument({ initialText: "Main body" });
+    document.package.headers = new Map([
+      [
+        "rId5",
+        {
+          type: "header",
+          hdrFtrType: "default",
+          content: createEmptyDocument({ initialText: "Edited header" }).package
+            .document.content,
+        },
+      ],
+    ]);
+    const [state] = await copiesOf({
+      getDocument: () => document,
+      getEditorRef: () => null,
+    });
+    const copy = state ?? panic("Missing state");
+    const text = "Edited header\n\nMain body";
+    expect(await copy.download?.text()).toBe(text);
+    const restored = (
+      await docxFromEditorState(await copy.file.text(), "Lease.docx")
+    ).unwrap();
+    expect(restored.holds).toBe("text");
+    expect(await restored.file.text()).toBe(text);
+  });
+
   test("paragraph breaks alone never stand in for the stored text", async () => {
     refuseEveryBuild();
     const [state] = await copiesOf(
@@ -216,9 +244,10 @@ describe("the copies of a document that cannot be written", () => {
     });
     const copy = state ?? panic("No copy");
     expect(await copy.download?.text()).toBe("Recovered paragraph");
-    expect(JSON.parse(await copy.file.text()).lines).toEqual([
-      "Recovered paragraph",
-    ]);
+    expect(JSON.parse(await copy.file.text())).toMatchObject({
+      lines: ["Recovered paragraph"],
+      document: null,
+    });
   });
 
   test("words that cannot be read are never called kept", async () => {

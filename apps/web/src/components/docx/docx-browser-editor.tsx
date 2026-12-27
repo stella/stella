@@ -828,6 +828,7 @@ const DraftConflictDialog = ({
 }: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
+  const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
   return (
     <AlertDialog
       open
@@ -841,8 +842,10 @@ const DraftConflictDialog = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("folio.editSaveFailedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("workspaces.files.desktopEdit.draftConflict")}
-            {downloadRequested && file.type === PLAIN_TEXT_MIME_TYPE && (
+            {textOnly
+              ? t("folio.unsavedCopyNotKeptDescription")
+              : t("workspaces.files.desktopEdit.draftConflict")}
+            {downloadRequested && textOnly && (
               <span className="block">
                 {t("folio.unsavedCopyDownloadText")}
               </span>
@@ -851,7 +854,7 @@ const DraftConflictDialog = ({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
+            {textOnly ? t("onboarding.continue") : t("common.cancel")}
           </AlertDialogClose>
           <Button
             variant="outline"
@@ -862,14 +865,16 @@ const DraftConflictDialog = ({
           >
             {t("common.download")}
           </Button>
-          <Button
-            variant="destructive"
-            disabled={!downloadRequested}
-            disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
-            onClick={() => resolve(true)}
-          >
-            {t("folio.discardChanges")}
-          </Button>
+          {!textOnly && (
+            <Button
+              variant="destructive"
+              disabled={!downloadRequested}
+              disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
+              onClick={() => resolve(true)}
+            >
+              {t("folio.discardChanges")}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

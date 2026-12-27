@@ -2012,3 +2012,27 @@ test("text the server may not take after a lost right is offered to the person",
   });
   expect(session().state.status).toBe("editing");
 });
+
+test("a refused copy with only a text download never closes the editor", async () => {
+  const editor = { ...unwritableEditor().editor, getDocument: () => null };
+  const server = mount(FINALIZED, undefined, editor);
+  const session = await server.opened();
+  server.copyAnswers.push(
+    Response.json({ message: "Document not found." }, { status: 404 }),
+  );
+  let leaving = Promise.resolve(true);
+  act(() => {
+    leaving = session().handleFinalize();
+  });
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  expect(session().conflict?.file.name).toEndWith(".txt");
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(server.finalizedRequests).toHaveLength(0);
+  await act(async () => {
+    session().conflict?.resolve(true);
+    expect(await leaving).toBe(false);
+  });
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(session().state.status).toBe("editing");
+});
