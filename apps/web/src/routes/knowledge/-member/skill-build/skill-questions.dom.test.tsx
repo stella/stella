@@ -11,8 +11,10 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/knowledge/tools/skills/new",
 });
 const { act } = await import("react");
-const { cleanup, fireEvent, render, screen } =
+const { cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
+// Each registration gets a new document, even in a repeated test run.
+const screen = within(document.body);
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -47,7 +49,9 @@ const mount = (
           step={0}
           questions={questions}
           back={() => {}}
-          keep={(words) => kept.push(words)}
+          keep={(words) => {
+            kept.push(words);
+          }}
           submit={async (output) => {
             answers.push(output);
             return outcome;
@@ -75,7 +79,11 @@ test("a suggestion is not selected and the original answer reaches the chat", as
     pressContinue();
   });
   expect(answers).toEqual([
-    { answers: [{ question: side.question, answer: side.options[0] }] },
+    {
+      answers: [
+        { question: side.question, answer: "Tenant\nCheck the notice dates." },
+      ],
+    },
   ]);
 });
 test("Back keeps personal wording and Continue sends one complete set in order", async () => {

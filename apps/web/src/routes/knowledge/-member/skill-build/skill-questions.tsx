@@ -173,7 +173,7 @@ export const SkillQuestions = ({
   const send = async (output: AskUserOutput) => {
     const notTaken = markSent();
     setBusy(true);
-    const delivery = await Result.tryPromise(() => submit(output));
+    const delivery = await Result.tryPromise(async () => await submit(output));
     if (delivery.isErr() || delivery.value !== "sent") {
       notTaken();
       setBusy(false);

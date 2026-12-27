@@ -114,7 +114,7 @@ export const BuildQuestions = ({
       questions={question.questions}
       step={step}
       back={returnToChat}
-      submit={(output) => submit(question.toolCallId, output)}
+      submit={async (output) => await submit(question.toolCallId, output)}
       keep={(words) =>
         appendParagraphToThread({ scope: "global", threadId }, words)
       }

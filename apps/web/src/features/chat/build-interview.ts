@@ -93,7 +93,7 @@ export const useBuildInterview = (
   const [dismissed, setDismissed] = useKeyedState<string | null>(scope, null);
   useExternalSyncEffect(() => {
     if (!enabled || interview !== null) {
-      return;
+      return undefined;
     }
     const receiverSlot: Receiver = {
       threadId,

@@ -18,8 +18,10 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
 const { act, useSyncExternalStore } = await import("react");
-const { cleanup, fireEvent, render, screen, within } =
+const { cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
+// Each registration gets a new document, even in a repeated test run.
+const screen = within(document.body);
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
