@@ -88,8 +88,8 @@ extension KeyboardKeys {
     let gap: CGFloat
     let scale: CGFloat
 
-    func snap(_ v: CGFloat) -> CGFloat {
-      (v * scale).rounded() / scale
+    func snap(_ value: CGFloat) -> CGFloat {
+      (value * scale).rounded() / scale
     }
   }
 
@@ -106,9 +106,9 @@ extension KeyboardKeys {
     var globeFrame: CGRect = .zero
 
     for (rowIndex, row) in keyRows.enumerated() {
-      let y = (CGFloat(rowIndex) * (keyH + rowGap) * scale).rounded() / scale
+      let top = (CGFloat(rowIndex) * (keyH + rowGap) * scale).rounded() / scale
       let space = RowSpace(
-        start: inset, top: y, width: totalW, height: keyH, gap: colGap, scale: scale
+        start: inset, top: top, width: totalW, height: keyH, gap: colGap, scale: scale
       )
       for (cap, frame) in zip(row, frames(for: row, at: rowIndex, in: space)) {
         cap.frame = frame
@@ -182,11 +182,11 @@ extension KeyboardKeys {
     guard count > 0 else { return [] }
     let gap = space.gap
     let keyW = (space.width - CGFloat(count - 1) * gap) / CGFloat(count)
-    return (0 ..< count).map { i in
-      let x = space.snap(space.start + CGFloat(i) * (keyW + gap))
-      let nextX = i == count - 1 ? space.snap(space.start + space.width) :
-        space.snap(space.start + CGFloat(i + 1) * (keyW + gap) - gap)
-      return CGRect(x: x, y: space.top, width: max(nextX - x, 1), height: space.height)
+    return (0 ..< count).map { index in
+      let left = space.snap(space.start + CGFloat(index) * (keyW + gap))
+      let right = index == count - 1 ? space.snap(space.start + space.width) :
+        space.snap(space.start + CGFloat(index + 1) * (keyW + gap) - gap)
+      return CGRect(x: left, y: space.top, width: max(right - left, 1), height: space.height)
     }
   }
 
@@ -199,8 +199,8 @@ extension KeyboardKeys {
     var middle = space
     middle.start = space.start + flankW + sideGap
     middle.width = space.width - 2 * flankW - 2 * sideGap
-    let flank = { (x: CGFloat) in
-      CGRect(x: space.snap(x), y: space.top, width: flankW, height: space.height)
+    let flank = { (left: CGFloat) in
+      CGRect(x: space.snap(left), y: space.top, width: flankW, height: space.height)
     }
     return [flank(space.start)] + uniformFrames(count: count - 2, in: middle)
       + [flank(space.start + space.width - flankW)]
@@ -214,19 +214,19 @@ extension KeyboardKeys {
     let smallCount = row.filter { $0.kind != .space && $0.kind != .returnKey }.count
     let spaceW = max(usable - CGFloat(smallCount) * smallW - returnW, 60)
 
-    var x = space.start
+    var left = space.start
     var result: [CGRect] = []
     for (idx, cap) in row.enumerated() {
-      let w: CGFloat = switch cap.kind {
+      let width: CGFloat = switch cap.kind {
       case .space: spaceW
       case .returnKey:
-        idx == row.count - 1 ? space.snap(space.start + space.width - x) : returnW
+        idx == row.count - 1 ? space.snap(space.start + space.width - left) : returnW
       default: smallW
       }
       result.append(CGRect(
-        x: space.snap(x), y: space.top, width: max(space.snap(w), 1), height: space.height
+        x: space.snap(left), y: space.top, width: max(space.snap(width), 1), height: space.height
       ))
-      x += w + space.gap
+      left += width + space.gap
     }
     return result
   }

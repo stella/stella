@@ -90,8 +90,8 @@ extension KeyboardDictationSession {
     guard let current = writer else {
       return Heard()
     }
-    if let db = KeyboardCaptureWriter.level(of: buffer) {
-      let clamped = min(max((db + 55) / 47, 0), 1)
+    if let decibels = KeyboardCaptureWriter.level(of: buffer) {
+      let clamped = min(max((decibels + 55) / 47, 0), 1)
       latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
     }
     let pieces = current.append(buffer)

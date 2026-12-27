@@ -82,14 +82,14 @@ extension KeyboardKeys {
   private func styleReturn(_ cap: KeyCapView, isPressed: Bool) {
     let accented = isAccentedReturnKey
     fill(cap, accented ? tintColor : KeyboardPalette.functionKey, isPressed: isPressed)
-    let fg: UIColor = accented && !isPressed ? .white : .label
+    let foreground: UIColor = accented && !isPressed ? .white : .label
     if let title = returnKeyTitle {
       cap.label.font = .systemFont(ofSize: 16, weight: .medium)
-      cap.label.textColor = fg
+      cap.label.textColor = foreground
       cap.label.text = title
     } else {
       cap.iconView.image = Self.symbol("return")
-      cap.iconView.tintColor = fg
+      cap.iconView.tintColor = foreground
     }
   }
 

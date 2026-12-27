@@ -14,9 +14,9 @@ enum KeyboardMetrics {
   static let cornerRadius: CGFloat = 8
 
   static func planeHeight(compact: Bool) -> CGFloat {
-    let kh = compact ? landscapeKeyHeight : keyHeight
-    let rg = compact ? landscapeRowGap : rowGap
-    return 4 * kh + 3 * rg
+    let keys = compact ? landscapeKeyHeight : keyHeight
+    let gaps = compact ? landscapeRowGap : rowGap
+    return 4 * keys + 3 * gaps
   }
 
   static func contentHeight(compact: Bool) -> CGFloat {

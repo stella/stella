@@ -188,9 +188,9 @@ final class KeyboardKeys: UIView {
     // Nearest key fallback so taps near the border never drop input.
     return allKeys
       .filter { $0.kind != .globe && $0.kind != .blank }
-      .min { a, b in
-        hypot(a.center.x - point.x, a.center.y - point.y)
-          < hypot(b.center.x - point.x, b.center.y - point.y)
+      .min { one, other in
+        hypot(one.center.x - point.x, one.center.y - point.y)
+          < hypot(other.center.x - point.x, other.center.y - point.y)
       }
   }
 

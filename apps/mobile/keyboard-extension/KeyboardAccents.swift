@@ -65,8 +65,8 @@ extension KeyboardKeys {
     let view = AccentCallout(options: options)
     let width = min(bounds.width - 8, CGFloat(options.count) * 40 + 12)
     let height: CGFloat = 50
-    let x = min(max(cap.frame.midX - width / 2, 4), max(bounds.width - width - 4, 4))
-    view.frame = CGRect(x: x, y: cap.frame.minY - height - 6, width: width, height: height)
+    let left = min(max(cap.frame.midX - width / 2, 4), max(bounds.width - width - 4, 4))
+    view.frame = CGRect(x: left, y: cap.frame.minY - height - 6, width: width, height: height)
     addSubview(view)
     callout = view
     calloutTouchId = touchId
