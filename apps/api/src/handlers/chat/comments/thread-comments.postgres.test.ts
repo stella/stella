@@ -170,16 +170,17 @@ const seedFixture = async (db: GatedTestDb) => {
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
 type FixtureOptions = {
-  /** How long a comment's change waits for the chat, instead of the default. */
-  waitMs?: number;
+  /** How long the first change waits for the chat, instead of the default. */
+  firstWaitMs?: number;
 };
 
 const runOnFixture = async (
   db: GatedTestDb,
   run: (fixture: Fixture) => Promise<void>,
-  waiting: FixtureOptions = {},
+  { firstWaitMs }: FixtureOptions = {},
 ) => {
   const fixture = await seedFixture(db);
+  const waits = firstWaitMs === undefined ? [] : [{ waitMs: firstWaitMs }];
   // The reads a member's connection cannot make run on this database.
   const root = await import("@/api/db/root");
   const peopleRead = spyOn(root, "readChatThreadPeople").mockImplementation(
@@ -201,7 +202,7 @@ const runOnFixture = async (
         async (tx) =>
           await runReaderWriteOnLockedThreadOnTx({
             ...write,
-            ...waiting,
+            ...waits.shift(),
             tx: testTransaction(tx),
           }),
       ),
@@ -1609,7 +1610,7 @@ describe.skipIf(!runPostgresTests)("comments written at once", () => {
           });
           expect(await read(fixture, "owner", place.thread)).toEqual(["Jinak"]);
         },
-        { waitMs: 200 },
+        { firstWaitMs: 200 },
       );
     },
   );
