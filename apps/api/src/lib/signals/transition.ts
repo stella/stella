@@ -1,6 +1,6 @@
 import type { Named } from "@gdp-ts/core";
 import { Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { SignalStatus } from "@stll/api-contract/signals";
 
@@ -16,6 +16,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
+import { oweSignalEvent } from "@/api/lib/signals/event-notifications";
 import type { SignalVisibleTo } from "@/api/lib/signals/proofs/signal-visible-to";
 
 export type SignalTransitionArgs<U, S, T, O> = {
@@ -44,8 +45,9 @@ export type SignalTransitionArgs<U, S, T, O> = {
 };
 
 /**
- * Conditional state transition plus its audit event, in one transaction.
- * Returns a 409 when the row was no longer in an allowed `from` state.
+ * Conditional state transition plus its audit event, in one transaction, with
+ * the news it owes: whoever passes an item on or decides it tells the person
+ * concerned by going through here. Returns a 409 when the row was no longer in an allowed `from` state.
  */
 export const transitionSignal = async <U, S, T, O>({
   tx: transaction,
@@ -71,8 +73,9 @@ export const transitionSignal = async <U, S, T, O>({
         inArray(signals.status, [...from]),
       ),
     )
-    .returning({ id: signals.id });
-  if (updated.length === 0) {
+    .returning({ workspaceId: signals.workspaceId });
+  const moved = updated.at(0);
+  if (moved === undefined) {
     return Result.err(
       new HandlerError({
         status: 409,
@@ -81,13 +84,23 @@ export const transitionSignal = async <U, S, T, O>({
       }),
     );
   }
+  const signalEventId = createSafeId<"signalEvent">();
   await tx.insert(signalEvents).values({
-    id: createSafeId<"signalEvent">(),
+    id: signalEventId,
     organizationId,
     signalId,
     type: event.type,
     actorUserId,
     payload: event.payload ?? null,
+    // The change above holds the item, so events carry the order they happened
+    // in; the start of the transaction would not.
+    createdAt: sql`clock_timestamp()`,
+  });
+  await oweSignalEvent(tx, {
+    organizationId,
+    signalEventId,
+    type: event.type,
+    workspaceId: moved.workspaceId,
   });
   await audit.recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,

@@ -1114,10 +1114,13 @@
       "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
       "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
       "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
       "reportExportFailed": "A jelentés exportálása sikertelen",
       "reportExportSucceeded": "A jelentése elkészült",
+      "requestAccepted": "<bdi>{actorName}</bdi> elfogadta a kérését",
+      "requestDeclined": "<bdi>{actorName}</bdi> elutasította a kérését",
       "taskAssigned": "<bdi>{actorName}</bdi> feladatot osztott ki Önnek"
     },
     "loadFailed": "Az értesítéseit nem sikerült betölteni.",
@@ -1164,6 +1167,10 @@
           "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
           "title": "Sikertelen munkafolyamatok"
         },
+        "inboxItemPassedOn": {
+          "description": "Amikor valaki továbbad Önnek egy elemet.",
+          "title": "Önnek továbbadott elemek"
+        },
         "localRunLimitReset": {
           "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
           "title": "Az ügynök folytathatja"
@@ -1179,6 +1186,14 @@
         "reportExportSucceeded": {
           "description": "Amikor egy Ön által indított jelentésexport elkészül.",
           "title": "Elkészült jelentésexportok"
+        },
+        "requestAccepted": {
+          "description": "Amikor valaki elfogadja egy kérését.",
+          "title": "Elfogadott kérések"
+        },
+        "requestDeclined": {
+          "description": "Amikor valaki elutasítja egy kérését.",
+          "title": "Elutasított kérések"
         },
         "taskAssigned": {
           "description": "Amikor valaki feladatot oszt ki Önnek.",
