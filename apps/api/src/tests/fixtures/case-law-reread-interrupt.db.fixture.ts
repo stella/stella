@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { test } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -33,21 +34,29 @@ const controls = {
   admitted: async () => await Promise.resolve(true),
   wait: async () => await Promise.resolve(),
 };
-const exitPoint = process.env["REREAD_TEST_CUT"];
+const { cut, raw, run, source, store } = v.parse(
+  v.pipe(
+    v.string(),
+    v.parseJson(),
+    v.strictObject({
+      cut: v.string(),
+      raw: v.string(),
+      run: v.pipe(v.string(), v.uuid()),
+      source: v.pipe(v.string(), v.uuid()),
+      store: v.string(),
+    }),
+  ),
+  process.env["REREAD_TEST_CASE"],
+);
 const lost = 86;
 
+// timeout: the parent ends this process; a busy machine starts it slowly.
 test("interrupt a committed reread", async () => {
-  const endpoint =
-    process.env["REREAD_TEST_STORE"] ?? panic("Missing store");
-  configureS3ForTesting({ endpoint });
-  const sourceId = toSafeId<"caseLawSource">(
-    process.env["REREAD_TEST_SOURCE"] ?? "",
-  );
-  const runId = toSafeId<"caseLawRereadRun">(
-    process.env["REREAD_TEST_RUN"] ?? "",
-  );
+  configureS3ForTesting({ endpoint: store });
+  const sourceId = toSafeId<"caseLawSource">(source);
+  const runId = toSafeId<"caseLawRereadRun">(run);
   const stop = (step: string) => {
-    if (step === exitPoint) {
+    if (step === cut) {
       process.exit(lost);
     }
   };
@@ -109,7 +118,7 @@ test("interrupt a committed reread", async () => {
     raw: async () =>
       await Promise.resolve(
         Result.ok(
-          new TextEncoder().encode(process.env["REREAD_TEST_RAW"]),
+          new TextEncoder().encode(raw),
         ),
       ),
     corpus: {
@@ -128,7 +137,7 @@ test("interrupt a committed reread", async () => {
     } satisfies CaseLawCorpusDependencies,
   };
   await runList(ctx, runId, { ...controls, maintenance: worker });
-  if (exitPoint === "restore") {
+  if (cut === "restore") {
     await restoreList(ctx, runId, {
       ...controls,
       apply: true,
@@ -145,4 +154,4 @@ test("interrupt a committed reread", async () => {
     });
   }
   panic("Boundary not reached");
-});
+}, 20_000);

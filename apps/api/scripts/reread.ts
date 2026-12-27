@@ -1,6 +1,7 @@
 /**
  * create --source cz-ns --file ids.txt --stop-after N [--apply]
  * restore --run UUID [--file ids.txt] [--apply]
+ * stop --run UUID [--apply]: ends a paused or active run for good
  * run | report [--ids] | restore-check --run UUID
  */
 import { panic } from "better-result";
@@ -22,6 +23,7 @@ import {
   restoreList,
   runList,
   sourceForList,
+  stopList,
 } from "../src/handlers/case-law/ingestion/reread-list";
 import { toSafeId } from "../src/lib/branded-types";
 import {
@@ -62,7 +64,7 @@ async function main() {
   });
   if (
     extra.length ||
-    (values.apply && mode !== "create" && mode !== "restore")
+    (values.apply && !["create", "restore", "stop"].includes(mode ?? ""))
   ) {
     return 1;
   }
@@ -121,6 +123,15 @@ async function main() {
         output(report);
         return 0;
       }
+      case "stop":
+        output(
+          await stopList(
+            { scopedDb, maintenance: rootDb.transaction },
+            runId,
+            !!values.apply,
+          ),
+        );
+        return 0;
       case "restore-check":
         for await (const row of restoreCheck(ctx, runId, stop.signal)) {
           stop.signal.throwIfAborted();

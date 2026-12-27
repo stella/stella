@@ -231,6 +231,18 @@ export async function runList(
   return summary.openMirrors && code === 0 ? 75 : code;
 }
 
+/** Ends a run so that its source can take a new list; without `apply`, reports. */
+export async function stopList(
+  { scopedDb, maintenance }: { scopedDb: ScopedDb; maintenance: ScopedDb },
+  runId: RunId,
+  apply: boolean,
+) {
+  if (apply) {
+    await maintenance(async (tx) => await stopReread(tx, runId, "operator"));
+  }
+  return await reportList(scopedDb, runId, false);
+}
+
 export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
   const report = await db(async (tx) => {
     const [run] = await tx.select().from(runs).where(eq(runs.id, runId));

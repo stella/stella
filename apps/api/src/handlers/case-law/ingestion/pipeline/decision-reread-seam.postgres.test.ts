@@ -81,6 +81,7 @@ import {
   restoreCheck,
   restoreList,
   runList,
+  stopList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
 import { hasPreparedUsableAst } from "./decision-projection";
@@ -394,17 +395,17 @@ if (!databaseUrl || !runPostgresTests) {
             {
               env: {
                 ...process.env,
-                REREAD_TEST_CUT: step,
-                REREAD_TEST_RUN: runId,
-                REREAD_TEST_SOURCE: sourceId,
-                REREAD_TEST_STORE: storage.endpoint,
-                REREAD_TEST_RAW: new TextDecoder().decode(
-                  (await ctx.raw()).unwrap(),
-                ),
+                REREAD_TEST_CASE: JSON.stringify({
+                  cut: step,
+                  raw: new TextDecoder().decode((await ctx.raw()).unwrap()),
+                  run: runId,
+                  source: sourceId,
+                  store: storage.endpoint,
+                }),
               },
               stdout: "ignore",
               stderr: "pipe",
-              timeout: 20_000,
+              timeout: 45_000,
             },
           );
           const [code, errors] = await Promise.all([
@@ -475,7 +476,7 @@ if (!databaseUrl || !runPostgresTests) {
         } finally {
           storage.stop();
         }
-      }, 30_000);
+      }, 60_000);
     }
     // timeout: repeat a complete database write for every interrupted operation.
     test(
@@ -1011,6 +1012,7 @@ if (!databaseUrl || !runPostgresTests) {
         v.unknown(),
       ),
     });
+    // timeout: rereads two decisions and restores them in separate runs.
     test("restore selects only named decisions and a paused list keeps its source", async () => {
       const { ctx, corpus, decisionIds, fixtures } = await storedBatch(3);
       const worker = { ...ctx, corpus };
@@ -1067,7 +1069,44 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(caseLawDecisions.id, second.row.id));
       expect(live).toBeDefined();
       expect(live?.hash).not.toBe(second.row.contentHash);
-    });
+
+      const handles = { scopedDb, maintenance: scopedDb };
+      expect(await stopList(handles, runId, false)).toMatchObject({
+        status: "paused",
+      });
+      expect(await stopList(handles, runId, true)).toMatchObject({
+        status: "stopped",
+        stopReason: "operator",
+      });
+      const open = await db
+        .select({ id: caseLawRereadRuns.id })
+        .from(caseLawRereadRuns)
+        .where(
+          and(
+            eq(caseLawRereadRuns.sourceId, sourceId),
+            inArray(caseLawRereadRuns.status, ["active", "paused"]),
+          ),
+        );
+      for (const run of open) {
+        await stopList(handles, run.id, true);
+      }
+      expect((await listHistory(ctx)).blocked).toBeNull();
+      // The way back outlives the run, and the source takes a new list.
+      expect(
+        await restoreList(worker, runId, {
+          ...selected,
+          selection: [second.row.id],
+        }),
+      ).toBe(0);
+      expect(results).toContainEqual({ id: second.row.id, reason: "restored" });
+      expect(
+        await createList(worker, {
+          apply: true,
+          decisionIds: [third.row.id],
+          stopAfter: 1,
+        }),
+      ).toMatchObject({ eligible: 1 });
+    }, 30_000);
     test("reversing two consecutive reader revisions returns the first state", async () => {
       const { ctx, row } = await storedFixture();
       const {
