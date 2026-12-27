@@ -698,6 +698,7 @@
       "moveOption": "Verschieben (Original löschen)",
       "moved": "In Akte verschoben",
       "noOtherMatters": "Keine anderen Akten verfügbar",
+      "notMovedCount": "{count, plural, one {# Element wurde nicht verschoben} other {# Elemente wurden nicht verschoben}}",
       "operation": "Vorgang",
       "rootFolder": "(Stammordner)",
       "sourceChanged": "Das Element wurde während des Verschiebens geändert. Versuchen Sie es erneut.",
@@ -705,10 +706,16 @@
       "sourceInUse": "Das Element wird gerade verwendet. Schließen Sie die Verarbeitung, Bearbeitung, Zusammenarbeit oder Unterzeichnung ab und versuchen Sie es erneut.",
       "sourceListItem": "Dieses Element gehört zu einer Liste und kann weder kopiert noch verschoben werden. Legen Sie es in der Liste an, in der Sie es benötigen.",
       "sourceReferenced": "Dieses Element ist mit Zeiteinträgen oder Ausgaben verknüpft und kann nicht verschoben werden.",
+      "sourceUnavailable": "Dieses Element kann derzeit nicht verschoben werden. Sie können es stattdessen kopieren.",
       "sourceVersionLimit": "Dieses Element hat zu viele Versionen oder Feldwerte und kann nicht verschoben werden.",
       "targetFolder": "Zielordner (optional)",
       "targetMatter": "Zielakte",
-      "title": "In Akte kopieren"
+      "title": "In Akte kopieren",
+      "unsavedColleagueDraft": "{editorName} hat Änderungen in \"{documentName}\", die nicht als Version gespeichert sind. Bitten Sie darum, sie zu speichern oder zu verwerfen, und verschieben Sie das Dokument dann erneut.",
+      "unsavedOwnDesktopEdit": "Ihre Änderungen an \"{documentName}\" aus der stella-Desktop-App sind nicht als Version gespeichert. Schließen Sie die Bearbeitung in der App ab. Falls das nicht möglich ist, laden Sie die Kopie von Ihrem Computer als neue Version hoch und verschieben Sie das Dokument später.",
+      "unsavedOwnDraft": "Sie haben Änderungen in \"{documentName}\", die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern oder verwerfen Sie die Änderungen und verschieben Sie es dann erneut.",
+      "unsavedRecoveryDraft": "Zu \"{documentName}\" gibt es einen gespeicherten Entwurf in der Spalte \"{columnName}\", die in der anderen Akte fehlt. Fügen Sie dort diese Dateispalte hinzu und verschieben Sie das Dokument dann erneut.",
+      "unsavedSharedEdit": "\"{documentName}\" enthält gemeinsame Änderungen, die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern Sie sie als Version und verschieben Sie es dann erneut."
     },
     "create": {
       "matterName": "Name der Akte",

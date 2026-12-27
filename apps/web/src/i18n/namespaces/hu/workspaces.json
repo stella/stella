@@ -698,6 +698,7 @@
       "moveOption": "Áthelyezés (eredeti törlése)",
       "moved": "Áthelyezve az ügyiratba",
       "noOtherMatters": "Nincs más elérhető ügyirat",
+      "notMovedCount": "{count, plural, one {# elem nem lett áthelyezve} other {# elem nem lett áthelyezve}}",
       "operation": "Művelet",
       "rootFolder": "(Gyökérmappa)",
       "sourceChanged": "Az elem áthelyezés közben megváltozott. Próbálja újra.",
@@ -705,10 +706,16 @@
       "sourceInUse": "Az elem jelenleg használatban van. Fejezze be a feldolgozást, szerkesztést, együttműködést vagy aláírást, majd próbálja újra.",
       "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
+      "sourceUnavailable": "Ez az elem most nem helyezhető át. Helyette lemásolhatja.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
       "targetMatter": "Célügyirat",
-      "title": "Másolás ügyiratba"
+      "title": "Másolás ügyiratba",
+      "unsavedColleagueDraft": "{editorName} módosításai a(z) \"{documentName}\" dokumentumban nincsenek verzióként mentve. Kérje meg, hogy mentse vagy vesse el őket, majd helyezze át újra a dokumentumot.",
+      "unsavedOwnDesktopEdit": "A(z) \"{documentName}\" dokumentumnak a stella asztali alkalmazásban végzett módosításai nincsenek verzióként mentve. Fejezze be a szerkesztést az alkalmazásban. Ha ez nem lehetséges, töltse fel a számítógépén lévő másolatot új verzióként, és helyezze át később a dokumentumot.",
+      "unsavedOwnDraft": "Önnek a(z) \"{documentName}\" dokumentumban verzióként nem mentett módosításai vannak. Nyissa meg a dokumentumot, mentse vagy vesse el őket, majd helyezze át újra.",
+      "unsavedRecoveryDraft": "A(z) \"{documentName}\" dokumentumhoz mentett piszkozat tartozik a(z) \"{columnName}\" oszlopban, amely a másik ügyiratban nem létezik. Adja hozzá ott ezt a fájloszlopot, majd helyezze át újra a dokumentumot.",
+      "unsavedSharedEdit": "A(z) \"{documentName}\" dokumentumban verzióként nem mentett közös módosítások vannak. Nyissa meg a dokumentumot, mentse őket verzióként, majd helyezze át újra."
     },
     "create": {
       "matterName": "Ügy neve",

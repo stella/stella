@@ -29,6 +29,10 @@ describe("move refusal messages", () => {
         "entity_transfer_folder_holds_list_items",
         "workspaces.copyToMatter.sourceFolderHoldsListItems",
       ],
+      [
+        "entity_transfer_unavailable",
+        "workspaces.copyToMatter.sourceUnavailable",
+      ],
     ] as const) {
       expect(getCopyToMatterErrorKey({ code, message: "Server details" })).toBe(
         key,

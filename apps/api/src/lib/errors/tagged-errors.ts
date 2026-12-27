@@ -29,6 +29,7 @@
 // parser-output-unchanged: AdapterFetchError is declared before its first use; the class and its stop kinds are identical.
 // parser-output-unchanged: declared failure grades and refusal stop kinds affect failed operations only, preserving parsed records.
 // parser-output-unchanged: a validation issue may name its refusal reason; parsed records are identical.
+// parser-output-unchanged: a refusal may name unsaved document text; parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
@@ -122,6 +123,8 @@ type HandlerErrorBaseProps<
   matters?: HandlerErrorMatter[] | undefined;
   /** The files a request must choose between (`HandlerErrorAttachment`). */
   attachments?: HandlerErrorAttachment[] | undefined;
+  /** The text a request would have removed (`HandlerErrorUnsavedText`). */
+  unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -160,6 +163,7 @@ export class HandlerError<
   declare workspaceId?: string | undefined;
   declare matters?: HandlerErrorMatter[] | undefined;
   declare attachments?: HandlerErrorAttachment[] | undefined;
+  declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -180,6 +184,7 @@ export class HandlerError<
     this.workspaceId = props.workspaceId;
     this.matters = props.matters;
     this.attachments = props.attachments;
+    this.unsavedText = props.unsavedText;
   }
 }
 

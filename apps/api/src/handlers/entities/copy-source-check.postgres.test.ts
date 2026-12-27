@@ -227,7 +227,12 @@ if (!databaseUrl || !runPostgresTests) {
                 recordAuditEvent: noAudit,
                 sourceEntityId: documentId,
                 sourceEntities: writable,
-                transfer: { type: "move", sourceWorkspaceId, sourceSnapshot },
+                transfer: {
+                  type: "move",
+                  sourceWorkspaceId,
+                  sourceSnapshot,
+                  savedText: { savedRooms: [], recoveryDrafts: [], files: [] },
+                },
                 fieldMapping: { type: "omit" },
                 dependencies: {
                   requestNativeExtractionRuns: async () => [],
