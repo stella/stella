@@ -218,7 +218,7 @@ describe("machine credential stream revalidation", () => {
 
   const storePermissions = async (
     credential: Awaited<ReturnType<typeof createCredential>>,
-    permissions: Record<string, string[]>,
+    permissions: Readonly<Record<string, readonly string[] | undefined>>,
   ) =>
     await credential.context.adapter.update({
       model: API_KEY_TABLE_NAME,
