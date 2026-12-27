@@ -153,13 +153,6 @@ const scheduledGroups = Object.groupBy(DECLARED_SCHEDULER_JOBS, (job) =>
   job.id === REDACTION_TOMBSTONE_BACKFILL_JOB_ID ? "redaction" : "remaining",
 );
 
-/** The jobs in the order they are measured: those that ask for it last. */
-const inMeasuringOrder = (jobs: ScheduledJobs): ScheduledJobs => {
-  const isLast = ({ id }: ScheduledJobs[number]) =>
-    SCHEDULED_JOB_MEASUREMENTS[id]?.position === "last";
-  return [...jobs.filter((job) => !isLast(job)), ...jobs.filter(isLast)];
-};
-
 /** The budgets the scheduled-job measurements own: each budgeted job's own. */
 const scheduledJobBudgets = (jobs: ScheduledJobs) =>
   [
@@ -991,7 +984,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
           };
           // Every job that declares a budget, judged against the budget its own
           // registration names; the census makes each one have a measurement.
-          for (const job of inMeasuringOrder(jobs)) {
+          for (const job of jobs) {
             if (typeof job.reads !== "object") {
               continue;
             }
@@ -1026,6 +1019,14 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   run,
                 )) {
                   note(problem);
+                }
+                if (
+                  measurement.wholeTableReads === "refused" &&
+                  run.wholeTableReads.length > 0
+                ) {
+                  note(
+                    `${jobId} reads whole tables: ${run.wholeTableReads.join(", ")}`,
+                  );
                 }
               }
               if (runs.length === 0) {

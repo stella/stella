@@ -1,19 +1,35 @@
+import { panic } from "better-result";
 import { inArray, sql } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/node";
 
 import { organization, user } from "@/api/db/auth-schema";
-import { accountDeletionRemainders, aiMemories } from "@/api/db/schema";
-import { toSafeId } from "@/api/lib/branded-types";
+import {
+  accountDeletionRemainders,
+  aiMemories,
+  entities,
+  entityVersions,
+  fields,
+  legalHolds,
+  properties,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
+import {
+  ACCOUNT_CONTENT_ROWS,
+  personsWriter,
+  writeAccountThread,
+} from "@/api/tests/helpers/account-content-rows";
+import type { AccountContentRow } from "@/api/tests/helpers/account-content-rows";
 
+import { withQueryPerfFixture } from "./fixture";
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
-import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
 const ORGANIZATION_ID = toSafeId<"organization">(
   "01990000-00d4-7000-8000-000000000001",
@@ -23,6 +39,9 @@ const NOW = new Date("2026-12-27T00:00:00Z");
 /** Accounts the run looks at: its whole batch, least recently checked. */
 const DUE_ACCOUNTS = 20;
 const INSERT_CHUNK = 1000;
+/** People who are not deleted, each with one row in every table the sweep reads. */
+const COLLEAGUES = 500;
+const RELEASED_AT = new Date("2026-06-01T00:00:00Z");
 
 const accountId = (index: number): SafeId<"user"> =>
   toSafeId<"user">(`${ACCOUNT_PREFIX}${String(index).padStart(6, "0")}`);
@@ -75,6 +94,125 @@ const insertRemainders = async (
   }
 };
 
+const CONTENT_ROWS: readonly AccountContentRow[] =
+  Object.values(ACCOUNT_CONTENT_ROWS);
+
+/**
+ * The content of the colleagues: the sweep's lookups search the indexes of
+ * tables other people fill, as they do in an organization at work.
+ */
+const seedColleagues = async (db: GatedTestDb) => {
+  const places = Array.from({ length: COLLEAGUES }, (_, index) => ({
+    userId: toSafeId<"user">(`colleague-${String(index).padStart(6, "0")}`),
+    organizationId: ORGANIZATION_ID,
+    workspaceId: createSafeId<"workspace">(),
+    entityId: createSafeId<"entity">(),
+    propertyId: createSafeId<"property">(),
+    versionId: createSafeId<"entityVersion">(),
+    fieldId: createSafeId<"field">(),
+  }));
+  await db.insert(user).values(
+    places.map(({ userId }) => ({
+      id: userId,
+      name: "Colleague",
+      email: `${userId}@example.test`,
+    })),
+  );
+  await db.insert(workspaces).values(
+    places.map(({ workspaceId }) => ({
+      id: workspaceId,
+      organizationId: ORGANIZATION_ID,
+      name: "Lease",
+      reference: workspaceId,
+    })),
+  );
+  await db.insert(entities).values(
+    places.map(({ entityId, workspaceId }) => ({
+      id: entityId,
+      workspaceId,
+      kind: "document" as const,
+      name: "Lease",
+    })),
+  );
+  await db.insert(entityVersions).values(
+    places.map(({ entityId, versionId, workspaceId }) => ({
+      id: versionId,
+      workspaceId,
+      entityId,
+    })),
+  );
+  await db.insert(properties).values(
+    places.map(({ propertyId, workspaceId }) => ({
+      id: propertyId,
+      workspaceId,
+      name: "File",
+      content: { version: 1 as const, type: "text" as const },
+      tool: { version: 1 as const, type: "manual-input" as const },
+      status: "fresh" as const,
+    })),
+  );
+  await db.insert(fields).values(
+    places.map(({ fieldId, propertyId, versionId, workspaceId }) => ({
+      id: fieldId,
+      workspaceId,
+      propertyId,
+      entityVersionId: versionId,
+      content: { version: 1 as const, type: "text" as const, value: "Lease" },
+    })),
+  );
+  await db.insert(legalHolds).values(
+    places.map(({ userId, workspaceId }) => ({
+      organizationId: ORGANIZATION_ID,
+      scopeType: "matter" as const,
+      workspaceId,
+      placedBy: userId,
+      placedAt: RELEASED_AT,
+      reason: "Preserve the lease",
+      releasedAt: RELEASED_AT,
+      releasedBy: userId,
+      releaseReason: "Settled",
+    })),
+  );
+  // Beside the personal ones below: memories of a matter, which name both.
+  await db.insert(aiMemories).values(
+    places.map(({ userId, workspaceId }) => ({
+      organizationId: ORGANIZATION_ID,
+      scope: "workspace" as const,
+      workspaceId,
+      kind: "fact" as const,
+      content: "The lease ends in June",
+      source: "user" as const,
+      dedupKey: sha256Hex(workspaceId),
+      createdBy: userId,
+    })),
+  );
+  for (const place of places) {
+    // db-await-in-loop: fixture rows, one of each kind for one person.
+    const runThreadId = await db.transaction(async (tx) => {
+      const threadId = await writeAccountThread(tx, place);
+      for (const { write, writtenBy } of CONTENT_ROWS) {
+        if (writtenBy === "owner") {
+          // db-await-in-loop: fixture rows, one of each kind for one person.
+          await write(tx, { ...place, runThreadId: threadId });
+        }
+      }
+      return threadId;
+    });
+    // db-await-in-loop: each person writes in their own scope.
+    await personsWriter(
+      db,
+      place,
+    )(async (tx) => {
+      for (const { write, writtenBy } of CONTENT_ROWS) {
+        if (writtenBy === "person") {
+          // db-await-in-loop: fixture rows of one person.
+          await write(tx, { ...place, runThreadId });
+        }
+      }
+    });
+  }
+};
+
 /** Work lists of accounts `from` to `to` that a run a minute ago checked. */
 const seedCheckedRemainders = async (
   db: GatedTestDb,
@@ -85,21 +223,15 @@ const seedCheckedRemainders = async (
     from: DUE_ACCOUNTS + from,
     to: DUE_ACCOUNTS + to,
   });
-  await db.execute(sql`ANALYZE account_deletion_remainders`);
-  // The bulk insert leaves its entries in the source index's pending list,
-  // which every lookup would walk; vacuum moves them into the index.
-  await db.execute(sql`VACUUM ANALYZE ai_memories`);
+  // The bulk inserts leave their entries in the pending lists of the source
+  // indexes, which every lookup would walk; vacuum moves them into the index.
+  await db.execute(sql`VACUUM ANALYZE`);
 };
 
-/**
- * The sweep's full batch (20 deleted accounts, each with one record no hold
- * retains), measured with 1,000 and 10,000 accounts checked more recently.
- * Its accounts stay in the database, so it is measured after every other job.
- */
-export const measureAccountDeletionFinishHistory = async (
+const measureHistory = async (
+  db: GatedTestDb,
   openClient: GatedTestClientScope["openClient"],
 ) => {
-  const { db } = openClient({ connection: QUERY_PERF_CONNECTION_SETTINGS });
   await db
     .insert(organization)
     .values({
@@ -109,6 +241,7 @@ export const measureAccountDeletionFinishHistory = async (
       slug: "account-deletion-measurement",
     })
     .onConflictDoNothing();
+  await seedColleagues(db);
   await insertRemainders(db, {
     checkedAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000),
     from: 0,
@@ -133,3 +266,21 @@ export const measureAccountDeletionFinishHistory = async (
   }
   return measurements;
 };
+
+/**
+ * The sweep's full batch (20 deleted accounts, each with one record no hold
+ * retains), measured with 1,000 and 10,000 accounts checked more recently.
+ *
+ * It runs in a database of its own, whose tables it fills itself: the sweep
+ * reads every table that can hold an account's content, so rows other jobs
+ * seeded would count here, and its accounts in the user lookups of theirs.
+ */
+export const measureAccountDeletionFinishHistory = async () =>
+  await withQueryPerfFixture({
+    databaseUrl:
+      process.env["DATABASE_URL"] ??
+      panic("DATABASE_URL required for query perf"),
+    profileId: "account_deletion",
+    run: async (db, _deadline, openClient) =>
+      await measureHistory(db, openClient),
+  });

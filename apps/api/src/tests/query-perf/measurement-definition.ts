@@ -49,13 +49,13 @@ export type ScheduledJobMeasurement = {
    */
   measure?: typeof measureHostedErasureHistory;
   /**
-   * "last": the seed leaves users behind, which the lookups of the jobs
-   * measured after it would walk past.
-   */
-  position?: "last";
-  /**
    * Deployment flags a `measure` job needs on to do its work, on for its own
    * runs only.
    */
   flags?: readonly DeploymentFeatureFlag[];
+  /**
+   * "refused": a `measure` job whose fixture fills every table it reads, so a
+   * statement that reads one of them whole lacks an index.
+   */
+  wholeTableReads?: "refused";
 };
