@@ -44,7 +44,7 @@ export const readInvoiceAiActivity = async (
   const month = sql<string>`to_char(${events.createdAt} at time zone ${zone}, 'YYYY-MM')`;
   const actions = tx
     .select({
-      month: month.as("work_month"),
+      month: sql<string>`min(${month})`.as("work_month"),
       purpose:
         sql<UsageActionType>`(array_agg(${events.actionType} order by ${events.createdAt}, ${events.id}))[1]`.as(
           "purpose",
@@ -68,7 +68,6 @@ export const readInvoiceAiActivity = async (
       ),
     )
     .groupBy(
-      sql`1`,
       events.actionKind,
       events.logicalPhaseId,
       sql`case when ${events.logicalPhaseId} is null then ${events.id} end`,

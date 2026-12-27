@@ -994,6 +994,7 @@ test("a draft suggests only the drafter's own work on this matter in billed mont
       event,
       phase,
       phase,
+      { ...phase, createdAt: new Date("2026-10-01T10:00:00Z") },
       { ...event, workspaceId: null },
       { ...event, workspaceId: ids.wsA1 },
       { ...event, userId: ids.userA2 },
@@ -1007,6 +1008,18 @@ test("a draft suggests only the drafter's own work on this matter in billed mont
     expect(rows).toEqual([
       { month: "2026-09", purpose: "chat", uses: 2 },
       { month: "2026-09", purpose: "doc_review", uses: 1 },
+    ]);
+    const spanning = await invoiceAiActivity.handler(
+      context(
+        invoiceAiActivity.handler,
+        {},
+        { query: { months: "2026-09,2026-10" } },
+      ),
+    );
+    expect(spanning).toEqual([
+      { month: "2026-09", purpose: "chat", uses: 2 },
+      { month: "2026-09", purpose: "doc_review", uses: 1 },
+      { month: "2026-10", purpose: "chat", uses: 1 },
     ]);
   } finally {
     await db.delete(usageEvents).where(

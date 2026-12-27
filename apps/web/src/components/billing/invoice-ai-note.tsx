@@ -28,6 +28,7 @@ type Options = {
   language: InvoiceLanguage;
   grant: InvoicePrefillGrant | undefined;
   dates: string[];
+  flatFee: boolean;
   invoiceDate: string;
 };
 
@@ -36,10 +37,12 @@ export const useInvoiceNote = ({
   language,
   grant,
   dates,
+  flatFee,
   invoiceDate,
 }: Options) => {
   const user = useAuthenticatedUser();
-  const months = [...new Set(dates.map((date) => date.slice(0, 7)))]
+  const workDates = flatFee && dates.length === 0 ? [invoiceDate] : dates;
+  const months = [...new Set(workDates.map((date) => date.slice(0, 7)))]
     .toSorted()
     .join(",");
   const view = queryView(

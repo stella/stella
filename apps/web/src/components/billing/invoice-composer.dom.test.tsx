@@ -1184,3 +1184,26 @@ test("the selected note cannot change while the draft is being saved", async () 
     await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
   }
 });
+
+test("an invoice field cannot take an open note editor away from the review step", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(
+    prefill([
+      {
+        code: "invoice_exemption_reason_missing",
+        ...INVOICE_ISSUE_BLOCKERS.invoice_exemption_reason_missing,
+        rule: "cz_vat_act_s29",
+      },
+    ]),
+  );
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.common.edit);
+  expect(
+    screen.queryByRole("button", { name: messages.common.details }),
+  ).toBeNull();
+  await click(messages.common.cancel);
+  expect(button(messages.billing.invoiceComposer.saveDraft)).toBeDefined();
+});

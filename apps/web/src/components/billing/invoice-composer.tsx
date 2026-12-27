@@ -505,7 +505,8 @@ export const InvoiceComposer = ({
     language,
     invoiceDate,
     grant: client === undefined ? activityGrant : undefined,
-    dates: flatFee && dates.length === 0 ? [invoiceDate] : dates,
+    dates,
+    flatFee,
   });
   const invoiceWorkspaceId =
     client?.matters.find(
@@ -687,7 +688,11 @@ export const InvoiceComposer = ({
         <IssueStep
           blockers={prefill.issueBlockers}
           clientId={prefill.clientId}
-          onDetails={() => setStep("details")}
+          onDetails={
+            note.editing || submit.isPending
+              ? undefined
+              : () => setStep("details")
+          }
           buyerName={prefill.buyer.buyerName}
           dueDate={dueDate}
           lineCount={includedEntryIds.length + includedExpenses.length}
@@ -1793,7 +1798,7 @@ type IssueStepProps = {
   /** Why issuing would be refused; empty when it can succeed. */
   blockers: readonly InvoiceIssueBlocker[];
   clientId: string | null;
-  onDetails: () => void;
+  onDetails: (() => void) | undefined;
   buyerName: string | null;
   dueDate: string | null;
   lineCount: number;
@@ -1824,7 +1829,7 @@ const IssueStep = ({
           <IssueBlockerNotes
             blockers={blockers}
             clientId={clientId}
-            onDetails={onDetails}
+            {...(onDetails === undefined ? {} : { onDetails })}
           />
         </>
       }
