@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { OUTLOOK_AI_INTENT_MAX_CHARS } from "@stll/api-contract/outlook-ai";
 import { Button } from "@stll/ui/components/button";
@@ -161,6 +161,13 @@ export const AssistSection = ({
   };
 
   const starters = starterActions(canSummarize, draftLabel, t);
+  const rowButton = (
+    <Button
+      disabled={isCatchingUp}
+      disabledReason={t("loading")}
+      variant="plain"
+    />
+  );
   const missingRequest =
     skillList !== null ? t("useSkill") : t("enterQuestion");
 
@@ -176,6 +183,7 @@ export const AssistSection = ({
         </p>
         {skillList !== null ? (
           <SkillPicker
+            rowButton={rowButton}
             key={workspaceId}
             workspaceId={workspaceId}
             t={t}
@@ -203,7 +211,7 @@ export const AssistSection = ({
             starters={starters}
             submit={submit}
             openSkills={openSkills}
-            isCatchingUp={isCatchingUp}
+            rowButton={rowButton}
             t={t}
           />
         ) : null}
@@ -420,9 +428,10 @@ const StarterCard = ({
   starters,
   submit,
   openSkills,
-  isCatchingUp,
+  rowButton,
   t,
-}: Pick<AssistSectionProps, "isCatchingUp" | "t"> & {
+}: Pick<AssistSectionProps, "t"> & {
+  rowButton: ReactElement;
   starters: ReturnType<typeof starterActions>;
   submit: (kind: AssistKind) => Promise<void>;
   openSkills: () => void;
@@ -432,16 +441,10 @@ const StarterCard = ({
       <ListItem
         className="px-3"
         key={kind}
-        render={
-          <Button
-            disabled={isCatchingUp}
-            disabledReason={t("loading")}
-            onClick={() => {
-              void submit(kind);
-            }}
-            variant="plain"
-          />
-        }
+        render={rowButton}
+        onClick={() => {
+          void submit(kind);
+        }}
       >
         <RowMark>
           <Icon className="size-4" />
@@ -449,17 +452,7 @@ const StarterCard = ({
         <ListItemTitle>{label}</ListItemTitle>
       </ListItem>
     ))}
-    <ListItem
-      className="px-3"
-      render={
-        <Button
-          disabled={isCatchingUp}
-          disabledReason={t("loading")}
-          onClick={openSkills}
-          variant="plain"
-        />
-      }
-    >
+    <ListItem className="px-3" render={rowButton} onClick={openSkills}>
       <RowMark>
         <SkillMark icon="cap" size={20} />
       </RowMark>

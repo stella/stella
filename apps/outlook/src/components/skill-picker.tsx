@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/components/button";
@@ -18,6 +18,7 @@ import { buildSkillsUrl } from "@/lib/saved-email-url";
 const SEARCH_FROM = 8;
 
 type SkillPickerProps = {
+  rowButton: ReactElement;
   onClose: () => void;
   onPick: (skill: AssistSkill) => void;
   onSlashErased: (() => void) | null;
@@ -27,6 +28,7 @@ type SkillPickerProps = {
 
 /** Replaces the starter actions while choosing a skill. */
 export const SkillPicker = ({
+  rowButton,
   onClose,
   onPick,
   onSlashErased,
@@ -161,15 +163,11 @@ export const SkillPicker = ({
           <ListItem
             className="group min-h-10 gap-2 px-3 py-1.5"
             key={skill.chat.id}
-            render={
-              <Button
-                onKeyDown={handleKey}
-                data-skill=""
-                autoFocus={index === 0 && !searchable}
-                variant="plain"
-                onClick={() => onPick(skill)}
-              />
-            }
+            render={rowButton}
+            onKeyDown={handleKey}
+            data-skill=""
+            autoFocus={index === 0 && !searchable}
+            onClick={() => onPick(skill)}
           >
             <SkillMark icon={skill.icon} size={24} />
             <div className="flex min-w-0 flex-1 flex-col items-start">

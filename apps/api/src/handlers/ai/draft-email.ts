@@ -140,12 +140,17 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
         }),
       );
 
-      await recordEmailSkillUse({
-        organizationId,
-        safeDb,
-        skill,
-        userId: user.id,
-      });
+      yield* Result.await(
+        budget.finish(
+          async () =>
+            await recordEmailSkillUse({
+              organizationId,
+              safeDb,
+              skill,
+              userId: user.id,
+            }),
+        ),
+      );
 
       return Result.ok({
         draft,

@@ -128,9 +128,11 @@ export const loadEmailSkill = async ({
 export const recordEmailSkillUse = async ({
   skill,
   ...caller
-}: EmailSkillCaller & { skill: LoadedChatSkill | null }): Promise<void> => {
+}: EmailSkillCaller & { skill: LoadedChatSkill | null }): Promise<
+  Result<void, never>
+> => {
   if (skill?.source !== CHAT_SKILL_SOURCE.installed) {
-    return;
+    return Result.ok(undefined);
   }
   await recordLibraryUsesAfterCommit({
     ...caller,
@@ -141,4 +143,5 @@ export const recordEmailSkillUse = async ({
       },
     ],
   });
+  return Result.ok(undefined);
 };
