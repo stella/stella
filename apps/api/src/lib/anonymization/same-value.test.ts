@@ -1,0 +1,228 @@
+import { panic } from "better-result";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
+import { createReviewerBridge, executeFolioToolCall } from "@stll/folio-agents";
+import {
+  FolioDocxReviewer,
+  isFolioAIContentBlock,
+} from "@stll/folio-core/server";
+import { assertProperty } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
+
+import {
+  readTextOf,
+  sharedSpellingOf,
+  spelledRangesIn,
+  SPELLING_DIFFERENCES,
+  valueKey,
+  valueSpellingsOf,
+} from "@/api/lib/anonymization/same-value";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+
+const foundIn = (text: string, ...values: string[]): string[] => {
+  const spellings = valueSpellingsOf(values);
+  return spellings === undefined
+    ? []
+    : spelledRangesIn(text, spellings).map(({ end, start }) =>
+        text.slice(start, end),
+      );
+};
+
+const COMPANY = "Harbourline s.r.o.";
+
+/** Pieces of a text in which every difference may stand at any place. */
+const piece = fc.constantFrom(
+  ...["a", "Á", "č", "Ł", "ß", "İ", "Σ", "ς", "'", "-", ".", "1", " "],
+  "a\u0301",
+  "\u2019",
+  "\u2011",
+  "\u00A0",
+  "\u2009",
+  "\t",
+  "\n",
+  "\r\n",
+  "\u00AD",
+  "\u200B",
+  "\uFEFF",
+  "\u1112\u1161\u11AB",
+  "Harbourline",
+  "HARBOURLINE",
+  "s.r.o.",
+);
+const passage = fc
+  .array(piece, { maxLength: 24 })
+  .map((pieces) => pieces.join(""));
+
+describe("a value", () => {
+  for (const { example, name, placeholder } of SPELLING_DIFFERENCES) {
+    test(`is the same in both spellings: ${name}`, () => {
+      const [plain, other] = example;
+
+      expect(other).not.toBe(plain);
+      expect(valueKey(other)).toBe(valueKey(plain));
+      expect(foundIn(`x ${other} y`, plain)).toEqual([other]);
+      expect(foundIn(`x ${plain} y`, other)).toEqual([plain]);
+      expect(sharedSpellingOf(other) === sharedSpellingOf(plain)).toBe(
+        placeholder === "shared",
+      );
+    });
+  }
+
+  test("is another one with other digits, letters, dashes or a blank line", () => {
+    for (const [value, other] of [
+      ["1000 Kč", "1 000 Kč"],
+      ["Vrbický", "Vrbicky"],
+      ["Vrbický-Ryšánek", "Vrbický–Ryšánek"],
+      ["Harbourline s.r.o.", "Harbourline\n\ns.r.o."],
+      ["Harbourline s.r.o.", "Harbourline \r\n \r\ns.r.o."],
+      ["m²", "m2"],
+      ["Harbourline", "H a r b o u r l i n e"],
+    ] as const) {
+      expect(valueKey(value)).not.toBe(valueKey(other));
+      expect(foundIn(other, value)).toEqual([]);
+    }
+  });
+
+  test("is found in capitals and over a line, not inside a word", () => {
+    expect(foundIn("HARBOURLINE S.R.O. dodá", COMPANY)).toEqual([
+      "HARBOURLINE S.R.O.",
+    ]);
+    expect(foundIn("Dodá Harbourline\r\ns.r.o. dnes", COMPANY)).toEqual([
+      "Harbourline\r\ns.r.o.",
+    ]);
+    expect(foundIn("HARBOURLINES", "Harbourline")).toEqual([]);
+    expect(foundIn("Harbour\u00ADlines", "Harbourline")).toEqual([]);
+  });
+
+  test("that starts with a capital is not found starting small", () => {
+    expect(foundIn("nejvyšší soud", "Nejvyšší")).toEqual([]);
+    expect(foundIn("NEJVYŠŠÍ SOUD", "Nejvyšší")).toEqual(["NEJVYŠŠÍ"]);
+    expect(foundIn("Nejvyšší soud", "nejvyšší")).toEqual(["Nejvyšší"]);
+    expect(
+      foundIn("info@harbourline.example", "Info@Harbourline.example"),
+    ).toEqual(["info@harbourline.example"]);
+  });
+
+  test("is found whole where a shorter one is written in it", () => {
+    expect(foundIn("Dodá Harbourline\ns.r.o.", "Harbourline", COMPANY)).toEqual(
+      ["Harbourline\ns.r.o."],
+    );
+  });
+});
+
+describe("a text", () => {
+  test("is read as a value is", () => {
+    assertProperty(
+      "is read as a value is",
+      fc.property(passage, (text) => {
+        expect(readTextOf(text).text).toBe(valueKey(text));
+        expect(valueKey(valueKey(text))).toBe(valueKey(text));
+        expect(valueKey(normalizeUnicode(text, "NFD"))).toBe(valueKey(text));
+      }),
+    );
+  });
+
+  test("holds a value where it writes its key", () => {
+    assertProperty(
+      "holds a value where it writes its key",
+      fc.property(
+        passage,
+        fc.uniqueArray(passage, { maxLength: 4, minLength: 1 }),
+        (text, values) => {
+          const keys = new Set(values.map(valueKey));
+          for (const found of foundIn(text, ...values)) {
+            expect(keys).toContain(valueKey(found));
+          }
+        },
+      ),
+    );
+  });
+
+  test("holds every value written as it is", () => {
+    assertProperty(
+      "holds every value written as it is",
+      fc.property(passage, passage, passage, (before, value, after) => {
+        fc.pre(/^[\p{L}\p{N}].*[\p{L}\p{N}]$/su.test(value));
+        const text = `${before} ${value} ${after}`;
+        const spellings = valueSpellingsOf([value]);
+        const start = before.length + 1;
+
+        expect(
+          spellings !== undefined &&
+            spelledRangesIn(text, spellings).some(
+              (range) =>
+                range.start <= start && start + value.length <= range.end,
+            ),
+        ).toBe(true);
+      }),
+    );
+  });
+});
+
+/** Whether an edit that names `find` changes a document that writes
+ *  `written`. */
+const editFinds = async (written: string, find: string): Promise<boolean> => {
+  const runs = `Strana ${written} platí.`
+    .replaceAll("\t", '</w:t><w:tab/><w:t xml:space="preserve">')
+    .replaceAll("\n", '</w:t><w:br/><w:t xml:space="preserve">');
+  const docx = await minimalDocx(
+    `<w:p><w:r><w:t xml:space="preserve">${runs}</w:t></w:r></w:p>`,
+  );
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    new Uint8Array(docx).buffer,
+  );
+  const block =
+    reviewer.snapshot().blocks.find(isFolioAIContentBlock) ??
+    panic("The document has no block");
+  expect(block.text).toContain(written);
+  const documentVersion = "fixture-version";
+  const executed = executeFolioToolCall(
+    "suggest_changes",
+    {
+      documentVersion,
+      operations: [
+        {
+          blockId: block.id,
+          find,
+          id: "edit-1",
+          replace: "Kupující",
+          type: "replaceInBlock",
+        },
+      ],
+    },
+    createReviewerBridge(reviewer, {
+      getDocumentVersion: () => documentVersion,
+      mode: "direct",
+    }),
+    {
+      suggestChanges: {
+        ...DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
+        documentVersion: { current: documentVersion },
+      },
+    },
+  );
+  return executed.ok
+    ? executed.result.applied.length === 1
+    : panic(`The edit was not read: ${executed.error}`);
+};
+
+// When an update of the editor finds one more, make its difference `shared`.
+test("the spellings an edit finds by one another share a placeholder", async () => {
+  const found: string[] = [];
+  for (const { example, name } of SPELLING_DIFFERENCES) {
+    const [plain, other] = example;
+    // await-in-loop: one small document each.
+    expect(await editFinds(plain, plain)).toBe(true);
+    if (await editFinds(other, plain)) {
+      found.push(name);
+    }
+  }
+
+  expect(found).toEqual(
+    SPELLING_DIFFERENCES.flatMap(({ name, placeholder }) =>
+      placeholder === "shared" ? [name] : [],
+    ),
+  );
+});

@@ -4,7 +4,17 @@ import {
 } from "@stll/legal-morphology/function-words";
 import { stemLegalTerm } from "@stll/legal-morphology/stem";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
-import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode } from "@stll/text-normalize";
+
+import {
+  inOrder,
+  outside,
+  spelledRangesIn,
+  type TextRange,
+  type ValueSpellings,
+  valueSpellingsOf,
+  withOverlaps,
+} from "@/api/lib/anonymization/same-value";
 
 /** The languages whose written forms of a name are found. A text names no
  *  language and may mix several, so each one is tried on every word. */
@@ -148,8 +158,6 @@ const INITIALS_BEHIND =
 
 /** What stands between a title and the name it belongs to. */
 const TITLE_GAP = /^\.?\s+$/u;
-
-export type TextRange = { start: number; end: number };
 
 /** One word of one known name. */
 type NameWord = { name: number; word: number };
@@ -491,40 +499,6 @@ export const knownNamesOf = (values: Iterable<string>): KnownNames => {
   return names;
 };
 
-/** Each of `ranges` with those of `others` it overlaps. Both lists are in
- *  order and free of overlaps of their own. */
-const withOverlaps = <T extends TextRange>(
-  ranges: readonly T[],
-  others: readonly TextRange[],
-): { overlaps: TextRange[]; range: T }[] => {
-  let first = 0;
-  return ranges.map((range) => {
-    while ((others[first]?.end ?? Infinity) <= range.start) {
-      first += 1;
-    }
-    const overlaps: TextRange[] = [];
-    for (let next = first; ; next += 1) {
-      const other = others[next];
-      if (other === undefined || other.start >= range.end) {
-        break;
-      }
-      overlaps.push(other);
-    }
-    return { overlaps, range };
-  });
-};
-
-const outside = <T extends TextRange>(
-  ranges: readonly T[],
-  others: readonly TextRange[],
-): T[] =>
-  withOverlaps(ranges, others).flatMap(({ overlaps, range }) =>
-    overlaps.length === 0 ? [range] : [],
-  );
-
-const inOrder = (ranges: readonly TextRange[]): TextRange[] =>
-  ranges.toSorted((left, right) => left.start - right.start);
-
 /** A value a thread knows. `order` grows as people become known. */
 export type KnownValue = {
   order: number;
@@ -532,7 +506,10 @@ export type KnownValue = {
   value: string;
 };
 
-export type KnownValues = { names: KnownNames; written: RegExp | undefined };
+export type KnownValues = {
+  names: KnownNames;
+  spellings: ValueSpellings | undefined;
+};
 
 /** The values a thread knows, ready to be found in a text. */
 export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
@@ -542,35 +519,20 @@ export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
       .toSorted((left, right) => left.order - right.order)
       .map(({ value }) => value),
   ),
-  written:
-    values.length === 0
-      ? undefined
-      : new RegExp(
-          `(?<![\\p{L}\\p{N}_])(?:${values
-            .map(({ value }) => value)
-            .toSorted((left, right) => right.length - left.length)
-            .map(escapeRegExp)
-            .join("|")})(?![\\p{L}\\p{N}_])`,
-          "gu",
-        ),
+  spellings: valueSpellingsOf(values.map(({ value }) => value)),
 });
 
 /**
- * Where `text` writes a known value, in order: every value as it was written
- * before, and a person's name in any of its forms. A name is one place even
- * where a part of it is a known value too, unless a value reaches beyond it.
+ * Where `text` writes a known value, in order: every value in any spelling, and
+ * a person's name in any of its forms. A name is one place even where a part of
+ * it is a known value too, unless a value reaches beyond it.
  */
 export const knownValueRangesIn = (
   text: string,
-  { names, written }: KnownValues,
+  { names, spellings }: KnownValues,
 ): TextRange[] => {
   const values =
-    written === undefined
-      ? []
-      : [...text.matchAll(written)].map((match) => ({
-          end: match.index + match[0].length,
-          start: match.index,
-        }));
+    spellings === undefined ? [] : spelledRangesIn(text, spellings);
   const places = namePlacesIn(text, names);
   if (places.length === 0) {
     return values;

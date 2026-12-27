@@ -1,0 +1,183 @@
+import { panic, Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  createChatThirdPartyBoundary,
+  deanonymizeFromBoundary,
+  prepareTextForThirdParty,
+} from "@/api/handlers/chat/third-party-boundary";
+import type { ChatAnonRestoration } from "@/api/handlers/chat/types";
+import {
+  sharedSpellingOf,
+  SPELLING_DIFFERENCES,
+} from "@/api/lib/anonymization/same-value";
+import { toSafeId } from "@/api/lib/branded-types";
+import { anonymizeTextFields } from "@/api/mcp/anonymization";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+type Detector = typeof anonymizeTextFields;
+
+/** Recognises nothing, so only what the thread knows is replaced. */
+const recogniseNothing: Detector = async ({ fields }) =>
+  await Promise.resolve(
+    Result.ok({
+      entityCount: 0,
+      fields: [...fields],
+      redactionMap: new Map<string, string>(),
+    }),
+  );
+
+const requestOf = (
+  threadRestorations: readonly ChatAnonRestoration[],
+  anonymizeFields: Detector = recogniseNothing,
+) => {
+  const boundary = createChatThirdPartyBoundary({
+    anonymizationScopeId: "workspace-A",
+    anonymizeFields,
+    organizationId: toSafeId<"organization">(
+      "11111111-1111-4111-8111-111111111111",
+    ),
+    scopedDb: createScopedDbMock({}).scopedDb,
+    sendMode: CHAT_SEND_MODE.anonymized,
+    threadRestorations,
+  });
+  return boundary.type === "anonymized"
+    ? boundary
+    : panic("The boundary is not anonymized");
+};
+
+type Request = ReturnType<typeof requestOf>;
+
+const send = async (boundary: Request, text: string): Promise<string> =>
+  Result.unwrap(await prepareTextForThirdParty({ boundary, text }));
+
+const restored = (boundary: Request, text: string): string =>
+  deanonymizeFromBoundary({ boundary, text });
+
+const COMPANY = {
+  original: "Harbourline s.r.o.",
+  placeholder: "[ORGANIZATION_1]",
+};
+const EMAIL = {
+  original: "info@harbourline.example",
+  placeholder: "[EMAIL_ADDRESS_1]",
+};
+
+describe("a value a thread knows", () => {
+  test("has a placeholder of its label for each spelling", async () => {
+    const request = requestOf([COMPANY, EMAIL]);
+    const text =
+      "Dodá HARBOURLINE S.R.O. nebo Harbourline\ns.r.o., INFO@harbourline.example. Harbourline s.r.o. a HARBOURLINE S.R.O.";
+    const sent = await send(request, text);
+
+    expect(sent).toBe(
+      "Dodá [ORGANIZATION_2] nebo [ORGANIZATION_3], [EMAIL_ADDRESS_2]. [ORGANIZATION_1] a [ORGANIZATION_2]",
+    );
+    expect(restored(request, sent)).toBe(text);
+  });
+
+  test("shares its placeholder with the spelling an edit finds by it", async () => {
+    const request = requestOf([COMPANY]);
+    const sent = await send(request, "Dodá Harbourline\u00A0s.r.o. dnes.");
+
+    expect(sent).toBe("Dodá [ORGANIZATION_1] dnes.");
+    expect(restored(request, sent)).toBe("Dodá Harbourline s.r.o. dnes.");
+  });
+
+  test("keeps the placeholder of a spelling that is written again", async () => {
+    const first = requestOf([COMPANY]);
+    await send(first, "HARBOURLINE S.R.O.");
+    const thread = [...first.redactionMap].map(([placeholder, original]) => ({
+      original,
+      placeholder,
+    }));
+
+    expect(
+      await send(requestOf([COMPANY, ...thread]), "a HARBOURLINE S.R.O."),
+    ).toBe("a [ORGANIZATION_2]");
+  });
+
+  test("keeps its first spelling when the detector finds another", async () => {
+    const thread = [{ original: "Tomáš Vrbický", placeholder: "[PERSON_1]" }];
+    const request = requestOf(thread, anonymizeTextFields);
+    const sent = await send(
+      request,
+      "Smlouvu podepsal Tomáš\u00A0Vrbický a TOMÁŠ VRBICKÝ.",
+    );
+
+    expect(sent).toMatch(/^Smlouvu podepsal \[PERSON_1\] a \[PERSON_\d+\]\.$/u);
+    expect(restored(request, sent)).toBe(
+      "Smlouvu podepsal Tomáš Vrbický a TOMÁŠ VRBICKÝ.",
+    );
+  });
+
+  test("comes back as it was written, or as an edit finds it", async () => {
+    const spelling = fc.constantFrom(
+      "Harbourline s.r.o.",
+      "HARBOURLINE S.R.O.",
+      "Harbourline\u00A0s.r.o.",
+      "HARBOURLINE\u202FS.R.O.",
+      "Harbourline  s.r.o.",
+      "Harbourline\ts.r.o.",
+      "Harbourline\r\ns.r.o.",
+      "Harbour\u00ADline s.r.o.",
+      "Vrbický",
+      "Vrbicky\u0301",
+      "VRBICKÝ",
+      "harbourline",
+    );
+    await assertProperty(
+      "comes back as it was written, or as an edit finds it",
+      fc.asyncProperty(
+        fc.array(
+          fc.tuple(spelling, fc.constantFrom(" ", ", ", "\n\n", " a ")),
+          {
+            maxLength: 10,
+            minLength: 1,
+          },
+        ),
+        fc.array(spelling, { maxLength: 3 }),
+        async (parts, before) => {
+          const request = requestOf([
+            COMPANY,
+            { original: "Vrbický", placeholder: "[PERSON_1]" },
+          ]);
+          await send(request, before.join("; "));
+          const text = parts.flat().join("");
+          const sent = await send(request, text);
+          const back = restored(request, sent);
+
+          expect(sharedSpellingOf(back)).toBe(sharedSpellingOf(text));
+          if (
+            sharedSpellingOf(text) === text &&
+            before.every((value) => sharedSpellingOf(value) === value)
+          ) {
+            expect(back).toBe(text);
+          }
+          expect(sent).not.toMatch(
+            /Harbourline\s+s|HARBOURLINE|Vrbick|VRBICK/u,
+          );
+          expect(await send(request, text)).toBe(sent);
+        },
+      ),
+    );
+  });
+});
+
+test("a spelling shares a placeholder exactly where the table says so", async () => {
+  for (const { example, name, placeholder } of SPELLING_DIFFERENCES) {
+    const [plain, other] = example;
+    // await-in-loop: each pair is a thread of its own.
+    const sent = await send(
+      requestOf([{ original: plain, placeholder: "[ORGANIZATION_1]" }]),
+      `x ${other} y`,
+    );
+    expect(`${name}: ${sent}`).toBe(
+      `${name}: x [ORGANIZATION_${placeholder === "shared" ? 1 : 2}] y`,
+    );
+  }
+});
