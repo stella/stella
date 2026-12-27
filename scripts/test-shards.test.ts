@@ -17,6 +17,7 @@ import {
   parseApiTestShard,
   partitionTestFiles,
 } from "../apps/api/scripts/test-file-shards";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { allApiTests } from "./api-test-impact";
 import {
   API_TEST_SHARD_IDS,
@@ -313,6 +314,14 @@ const modelLog = (models: readonly string[]) =>
         `@stll/api:test:tear: PASS test some-model (${file}) — 100/100 passed, 0 failed (1600 steps)`,
     )
     .join("\n");
+
+test("the first API shard expects every tracked Tear model", () => {
+  const tracked = trackedPaths(path.join(import.meta.dirname, "../apps/api"), {
+    pathspecs: ["*.tear.ts", "*.tear.tsx", "*.system.ts"],
+  });
+  expect(tracked.length).toBeGreaterThan(1);
+  expect(apiTearModels().toSorted()).toEqual(tracked.toSorted());
+});
 
 test("the first API shard shows that every Tear model ran", () => {
   const taskIds = ["@stll/api#test"];
