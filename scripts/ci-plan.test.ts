@@ -4283,27 +4283,38 @@ test("marketing screenshots are planned only for ready same-repository releases 
   const listing = [
     {
       number: 7,
+      headRefName: "release/v1.2.3",
       title: "chore: release v1.2.3",
       isDraft: false,
       isCrossRepository: false,
     },
     {
       number: 8,
+      headRefName: "fix/ordinary",
       title: "fix: ordinary",
       isDraft: false,
       isCrossRepository: false,
     },
     {
       number: 9,
+      headRefName: "release/v1.2.4",
       title: "chore: release v1.2.3",
       isDraft: true,
       isCrossRepository: false,
     },
     {
       number: 10,
+      headRefName: "release/v1.2.5",
       title: "chore: release v1.2.3",
       isDraft: false,
       isCrossRepository: true,
+    },
+    {
+      number: 11,
+      headRefName: "changeset-release/main",
+      title: "chore: version packages",
+      isDraft: false,
+      isCrossRepository: false,
     },
   ];
   writeFileSync(
@@ -4315,7 +4326,7 @@ test("marketing screenshots are planned only for ready same-repository releases 
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      '[[ "$*" == "pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository" ]] || exit 3',
+      '[[ "$*" == "pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository,headRefName" ]] || exit 3',
       'cat "$(dirname "$0")/listing.json"',
     ].join("\n"),
     { mode: 0o755 },
@@ -4384,9 +4395,25 @@ test("marketing screenshots are planned only for ready same-repository releases 
       head: "",
       required: false,
     },
+    // A version batch waits for the open release, even earlier in a group.
+    {
+      event: "pull_request",
+      number: "11",
+      ref: "refs/pull/11/merge",
+      head: "",
+      required: null,
+    },
+    {
+      event: "merge_group",
+      number: "",
+      ref: "refs/heads/gh-readonly-queue/main/pr-8-abcdef",
+      head: "refs/heads/gh-readonly-queue/main/pr-8-abcdef",
+      chain: JSON.stringify([{ pr: 11 }, { pr: 8 }]),
+      required: null,
+    },
   ];
   try {
-    for (const { event, number, ref, head, required } of cases) {
+    for (const { event, number, ref, head, chain, required } of cases) {
       writeFileSync(output, "");
       const result = Bun.spawnSync(["bash", "-eu", "-c", command], {
         cwd: nodePath.resolve(import.meta.dir, ".."),
@@ -4394,6 +4421,7 @@ test("marketing screenshots are planned only for ready same-repository releases 
           PATH: `${directory}:${Bun.env["PATH"] ?? ""}`,
           EVENT_NAME: event,
           PR_NUMBER: number,
+          VERSION_QUEUE_CHAIN: chain ?? "",
           GITHUB_REF: ref,
           MERGE_GROUP_HEAD_REF: head,
           REPOSITORY: "stella/stella",
@@ -4402,7 +4430,16 @@ test("marketing screenshots are planned only for ready same-repository releases 
         stdout: "pipe",
         stderr: "pipe",
       });
-      expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
+      const stderr = new TextDecoder().decode(result.stderr);
+      if (required === null) {
+        expect(result.exitCode, stderr).toBe(1);
+        expect(stderr).toContain(
+          "Version publication waits until the open release is complete.",
+        );
+        expect(readFileSync(output, "utf-8")).toBe("");
+        continue;
+      }
+      expect(result.exitCode, stderr).toBe(0);
       expect(readFileSync(output, "utf-8"), `${event} ${ref}`).toBe(
         `required=${String(required)}\n`,
       );

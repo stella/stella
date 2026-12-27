@@ -2018,6 +2018,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "MCP_CANARY_THIRD_PARTY_FETCHES",
   "MCP_CANARY_TOKEN",
   "MERGE_GROUP_HEAD_REF",
+  // ci-plan passes the queue entries to the version publication check.
+  "VERSION_QUEUE_CHAIN",
   "MODE",
   "NETWORK_BASELINE_PURPOSE",
   "NETWORK_CANARY_URL",
