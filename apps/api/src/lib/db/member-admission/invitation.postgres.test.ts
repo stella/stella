@@ -5,10 +5,17 @@ import { and, eq, sql } from "drizzle-orm";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
-import { invitation, member, user } from "@/api/db/auth-schema";
+import {
+  invitation,
+  member,
+  organizationSsoPolicy,
+  session,
+  user,
+} from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { searchHistoryEntries, searchHistoryOwners } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
 import {
   assertUserIsNotSoleOrgOwner,
   deleteSearchHistory,
@@ -127,6 +134,85 @@ const addColleague = async (
   return colleague;
 };
 
+/** Members who never sign in, to reach a member limit. */
+const addColleagues = async ({ organizationId }: Firm, total: number) => {
+  const colleagues = Array.from({ length: total }, () =>
+    mintAuthProviderId<"user">(),
+  );
+  for (const id of colleagues) {
+    colleagueIds.add(id);
+  }
+  await rootDb.insert(user).values(
+    colleagues.map((id) => ({
+      id,
+      name: "Colleague",
+      email: `colleague-${id.toLowerCase()}-${Bun.randomUUIDv7()}@example.test`,
+    })),
+  );
+  await rootDb.insert(member).values(
+    colleagues.map((userId) => ({
+      id: mintAuthProviderIdValue(),
+      organizationId,
+      userId,
+      role: "member" as const,
+      createdAt: new Date(clock.now()),
+    })),
+  );
+};
+
+const membershipIdOf = async (
+  { organizationId }: Firm,
+  userId: SafeId<"user">,
+) =>
+  (
+    await rootDb
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, userId),
+        ),
+      )
+  ).at(0)?.id ?? panic("The person is not a member");
+
+const accepting = ({ person, invitationId }: Invited) => ({
+  browser: person,
+  path: "organization/accept-invitation",
+  body: { invitationId },
+});
+
+/** The browser once its short-lived copy of the session has expired. */
+const withoutSessionCopy = (browser: HumanBrowser): HumanBrowser => ({
+  ...browser,
+  cookieHeader: () =>
+    browser
+      .cookieHeader()
+      .split("; ")
+      .filter((cookie) => !cookie.includes("session_data"))
+      .join("; "),
+});
+
+/** Leaves the person's session an hour, so that the next request renews it. */
+const makeSessionDue = async ({ userId }: HumanBrowser) => {
+  await rootDb
+    .update(session)
+    .set({
+      expiresAt: sql`now() + interval '1 hour'`,
+      updatedAt: sql`now() - interval '3 days'`,
+      lastSeenAt: null,
+    })
+    .where(eq(session.userId, userId));
+};
+
+const tokenOf = async ({ userId }: HumanBrowser) =>
+  (
+    await rootDb
+      .select({ token: session.token })
+      .from(session)
+      .where(eq(session.userId, userId))
+  ).at(0)?.token ?? panic("The person has no session");
+
 const tracked = (request: () => Promise<number>) => {
   const settled = { done: false };
   const run = async () => {
@@ -139,13 +225,10 @@ const tracked = (request: () => Promise<number>) => {
   return { status: run(), settled };
 };
 
-const accept = ({ person, invitationId }: Invited) =>
-  tracked(async () => {
-    const response = await post(person, "organization/accept-invitation", {
-      invitationId,
-    });
-    return response.status;
-  });
+const accept = (invited: Invited) => {
+  const { browser, path, body } = accepting(invited);
+  return tracked(async () => (await post(browser, path, body)).status);
+};
 
 /**
  * Holds the lock `enforce_organization_member_capacity` takes before a member
@@ -337,7 +420,9 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
                 const response = await post(
                   firm.owner,
                   "organization/cancel-invitation",
-                  { invitationId: invited.invitationId },
+                  {
+                    invitationId: invited.invitationId,
+                  },
                 );
                 return response.status;
               });
@@ -426,15 +511,7 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
     test("an owner's role change waits for the deletion of their account", async () => {
       const firm = await createFirm();
       const leaving = await addColleague(firm, "owner");
-      const [membership] = await rootDb
-        .select({ id: member.id })
-        .from(member)
-        .where(
-          and(
-            eq(member.organizationId, firm.organizationId),
-            eq(member.userId, leaving.userId),
-          ),
-        );
+      const memberId = await membershipIdOf(firm, leaving.userId);
 
       await withGatedTestClients(url, async ({ openClient }) => {
         const observer = openClient().db;
@@ -443,7 +520,7 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
         // Keeps the deletion between the membership and its organization.
         const holder = openClient().db.transaction(async (tx) => {
           const [row] = await tx.execute<{ pid: number }>(
-            sql`SELECT pg_backend_pid() AS pid FROM member WHERE id = ${membership?.id} FOR UPDATE`,
+            sql`SELECT pg_backend_pid() AS pid FROM member WHERE id = ${memberId} FOR UPDATE`,
           );
           held.resolve(row?.pid ?? panic("Postgres names no backend"));
           await proceed.promise;
@@ -466,7 +543,7 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
             "organization/update-member-role",
             {
               organizationId: firm.organizationId,
-              memberId: membership?.id,
+              memberId,
               role: "admin",
             },
           );
@@ -487,33 +564,154 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
       });
     });
 
+    describe.each([
+      {
+        state: "stored",
+        age: async () => await Promise.resolve(),
+        renewed: false,
+      },
+      { state: "due for renewal", age: makeSessionDue, renewed: true },
+    ])("with a session that is $state", ({ age, renewed }) =>
+      test.each([
+        {
+          action: "joining",
+          status: 200,
+          prepare: async (firm: Firm) => accepting(await invitePerson(firm)),
+        },
+        {
+          action: "accepting as a member",
+          status: 200,
+          prepare: async (firm: Firm) => {
+            const invited = await invitePerson(firm);
+            await rootDb.insert(member).values({
+              id: mintAuthProviderIdValue(),
+              organizationId: firm.organizationId,
+              userId: invited.person.userId,
+              role: "member",
+              createdAt: new Date(clock.now()),
+            });
+            return accepting(invited);
+          },
+        },
+        {
+          action: "accepting beyond the seat limit",
+          status: 403,
+          prepare: async (firm: Firm) => {
+            const invited = await invitePerson(firm);
+            await rootDb.insert(organizationSsoPolicy).values({
+              organizationId: firm.organizationId,
+              requirement: "optional",
+              seatLimit: 1,
+            });
+            return accepting(invited);
+          },
+        },
+        {
+          action: "accepting beyond the most members there can be",
+          status: 403,
+          prepare: async (firm: Firm) => {
+            const invited = await invitePerson(firm);
+            await addColleagues(firm, LIMITS.organizationMembersCount - 1);
+            return accepting(invited);
+          },
+        },
+        {
+          action: "declining",
+          status: 200,
+          prepare: async (firm: Firm) => {
+            const { person, invitationId } = await invitePerson(firm);
+            return {
+              browser: person,
+              path: "organization/reject-invitation",
+              body: { invitationId },
+            };
+          },
+        },
+        {
+          action: "cancelling",
+          status: 200,
+          prepare: async (firm: Firm) => {
+            const { invitationId } = await invitePerson(firm);
+            return {
+              browser: firm.owner,
+              path: "organization/cancel-invitation",
+              body: { invitationId },
+            };
+          },
+        },
+        {
+          action: "inviting",
+          status: 200,
+          prepare: async (firm: Firm) =>
+            await Promise.resolve({
+              browser: firm.owner,
+              path: "organization/invite-member",
+              body: {
+                organizationId: firm.organizationId,
+                email: `invited-${Bun.randomUUIDv7()}@stella.dev`,
+                role: "member",
+              },
+            }),
+        },
+        {
+          action: "changing a role",
+          status: 200,
+          prepare: async (firm: Firm) => {
+            const colleague = await addColleague(firm, "admin");
+            const memberId = await membershipIdOf(firm, colleague.userId);
+            return {
+              browser: firm.owner,
+              path: "organization/update-member-role",
+              body: {
+                organizationId: firm.organizationId,
+                memberId,
+                role: "member",
+              },
+            };
+          },
+        },
+      ])(
+        "$action finishes when the pool has one connection left",
+        async ({ status, prepare }) => {
+          const { browser, path, body } = await prepare(await createFirm());
+          await age(browser);
+          const asking = withoutSessionCopy(browser);
+          const token = await tokenOf(browser);
+          // A request that waits for a second connection while it holds one
+          // would wait for itself.
+          const taken = await Promise.all(
+            Array.from(
+              { length: envBase.DATABASE_ROOT_POOL_MAX - 1 },
+              async () => await rootDb.$client.reserve(),
+            ),
+          );
+          const run = tracked(
+            async () => (await post(asking, path, body)).status,
+          );
+          const finished = await waitForExternalState({
+            description: "the request finishes on one connection",
+            timeoutMs: 15_000,
+            read: async () => await Promise.resolve(run.settled.done),
+            onTimeout: () => false,
+          });
+          for (const connection of taken) {
+            await connection.release();
+          }
+
+          expect({ finished, status: await run.status }).toEqual({
+            finished: true,
+            status,
+          });
+          expect((await tokenOf(browser)) !== token).toBe(renewed);
+        },
+      ),
+    );
+
     test("two people accepting the last place leave the organization at its limit", async () => {
       const firm = await createFirm();
-      const colleagues = Array.from(
-        { length: LIMITS.organizationMembersCount - 2 },
-        () => mintAuthProviderId<"user">(),
-      );
-      for (const id of colleagues) {
-        colleagueIds.add(id);
-      }
-      await rootDb.insert(user).values(
-        colleagues.map((id) => ({
-          id,
-          name: "Colleague",
-          email: `colleague-${id.toLowerCase()}-${Bun.randomUUIDv7()}@example.test`,
-        })),
-      );
       const first = await invitePerson(firm);
       const second = await invitePerson(firm);
-      await rootDb.insert(member).values(
-        colleagues.map((userId) => ({
-          id: mintAuthProviderIdValue(),
-          organizationId: firm.organizationId,
-          userId,
-          role: "member" as const,
-          createdAt: new Date(clock.now()),
-        })),
-      );
+      await addColleagues(firm, LIMITS.organizationMembersCount - 2);
 
       await withGatedTestClients(url, async ({ openClient }) => {
         const observer = openClient().db;
