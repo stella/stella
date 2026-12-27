@@ -1420,6 +1420,7 @@ test("thin groups require queued code checks regardless of normal PR completion"
             WORKFLOW_VERSION: pr.head.sha,
             PLAN_CONFIG: planConfig,
             PR_DEPTH_JOBS: JSON.stringify(prDepth),
+            GITHUB_OUTPUT: "/dev/null",
             GITHUB_STEP_SUMMARY: "/dev/null",
             PR_DEPTH_REUSED: evidence.outputs.get("pr_depth_reused") ?? "false",
             PR_DEPTH_SOURCE_RUN_ID:
