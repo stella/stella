@@ -98,7 +98,7 @@ export const MarkdownPagePending = () => (
     }
     header={
       <>
-        <Heading className="min-w-0" level={2} variant="label">
+        <Heading className="min-w-0" level={1} variant="label">
           <FaceLabelPending className="w-40" />
         </Heading>
         <ButtonFace className="ms-auto shrink-0" size="icon-xs" variant="ghost">

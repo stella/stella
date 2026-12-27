@@ -187,6 +187,8 @@ runs:
         API_FEATURE_ACCESS_GRANTS="$(bun -p 'JSON.stringify(await Bun.file("../../.playwright/feature-access.json").json().then(fixture => fixture.grants))')"
         export API_FEATURE_ACCESS_GRANTS
         export FEATURE_LEGAL_LISTS=true
+        # The browser builds serve Knowledge without an account.
+        export FEATURE_PUBLIC_KNOWLEDGE=true
         preloads=(--preload ./src/dev/register-mock-ai.ts)
         if [[ " $JOURNEY_SERVICES " == *" features "* ]]; then
           preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)

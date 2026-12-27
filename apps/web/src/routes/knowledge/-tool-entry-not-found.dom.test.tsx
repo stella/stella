@@ -3,7 +3,9 @@ import { afterAll, afterEach, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-GlobalRegistrator.register({ url: "http://localhost:3000/tools" });
+GlobalRegistrator.register({
+  url: "http://localhost:3000/knowledge/tools/catalogue",
+});
 const {
   createMemoryHistory,
   createRootRoute,
@@ -13,8 +15,10 @@ const {
 } = await import("@tanstack/react-router");
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { KNOWLEDGE_CATALOGUE_PATHS } =
+  await import("@/lib/knowledge/knowledge-catalogues");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { Route: toolRoute } = await import("@/routes/tools/$slug");
+const { Route: toolRoute } = await import("@/routes/knowledge/tools_.$entry");
 
 /** Narrows a route's loader to a callable taking the router's own object. */
 const isLoader = (
@@ -37,7 +41,9 @@ test("an unknown tool says it was not found and leads back to the list", async (
   }
   const root = createRootRoute();
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/tools/no-such-tool"] }),
+    history: createMemoryHistory({
+      initialEntries: ["/knowledge/tools/no-such-tool"],
+    }),
     isServer: false,
     routeTree: root.addChildren([
       createRoute({
@@ -46,12 +52,12 @@ test("an unknown tool says it was not found and leads back to the list", async (
           await loader({ params });
         },
         notFoundComponent,
-        path: "/tools/$slug",
+        path: "/knowledge/tools/$entry",
       }),
       createRoute({
         component: () => <p>{TOOL_LIST}</p>,
         getParentRoute: () => root,
-        path: "/tools",
+        path: KNOWLEDGE_CATALOGUE_PATHS.tools,
       }),
     ]),
   });
