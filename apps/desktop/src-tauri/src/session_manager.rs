@@ -1103,18 +1103,19 @@ impl SessionManager {
     self.retired_sessions.retain(|record| {
       !(record.finished() && matches!(record.copy, CopyRetirement::Removed { .. }))
     });
-    if changed {
-      self.persist_sessions_result().await?;
-    }
-    if recovery_changed {
-      self.emit_state_change();
-    }
+    // The copy is in its new place already, whether or not the store takes it.
     if set_aside {
       self.show_notification(
         NotifType::SyncIssues,
         crate::i18n::t("notification.editsSetAsideTitle"),
         Some(crate::i18n::t("notification.editsSetAsideBody")),
       );
+    }
+    if changed {
+      self.persist_sessions_result().await?;
+    }
+    if recovery_changed {
+      self.emit_state_change();
     }
     Ok(())
   }
@@ -1478,10 +1479,12 @@ impl SessionManager {
     if can_reuse {
       let eid = existing_id.unwrap();
       self.settle_unconfirmed(&key, None, &owner)?;
-      let file_path = {
+      let (stored_path, stored_name) = {
         let existing = self.sessions.get(&eid).unwrap();
-        align_managed_copy_file_name(&existing.file_path, &managed_file_name).await?
+        (existing.file_path.clone(), existing.file_name.clone())
       };
+      let file_path =
+        align_managed_copy_file_name(&stored_path, &managed_file_name).await?;
 
       // Update keychain with the (potentially refreshed) token
       if let Err(e) = crate::keychain::store_token(&eid, &remote.session_token) {
@@ -1502,9 +1505,24 @@ impl SessionManager {
         )
       };
 
-      let recorded = self.persist_sessions_result().await;
+      if let Err(error) = self.persist_sessions_result().await {
+        // The stored record still names the copy as it was called before.
+        if file_path != stored_path
+          && let Err(error) = crate::local_store::rename_private(
+            Path::new(&file_path),
+            Path::new(&stored_path),
+          )
+        {
+          tracing::warn!(%error, "failed to undo the new name of a document copy");
+        } else {
+          let session = self.sessions.get_mut(&eid).unwrap();
+          session.file_path = stored_path;
+          session.file_name = stored_name;
+        }
+        self.emit_state_change();
+        return Err(error);
+      }
       self.emit_state_change();
-      recorded?;
 
       open_path_native(&file_path)?;
 
@@ -3544,12 +3562,25 @@ pub async fn download_file_standalone(
 
 // --- Platform helpers ---
 
+#[cfg(not(test))]
 fn open_path_native(path: &str) -> Result<(), String> {
-  // A test never starts an editor.
-  if cfg!(test) {
-    return Ok(());
-  }
   opener::open(path).map_err(|e| format!("stella desktop could not open the file: {e}"))
+}
+
+#[cfg(test)]
+thread_local! {
+  /// What an editor would have been started with.
+  static OPENED_PATHS: std::cell::RefCell<Vec<String>> = const {
+    std::cell::RefCell::new(Vec::new())
+  };
+}
+
+/// A test never starts an editor.
+#[cfg(test)]
+#[allow(clippy::unnecessary_wraps, reason = "mirrors the native opener")]
+fn open_path_native(path: &str) -> Result<(), String> {
+  OPENED_PATHS.with_borrow_mut(|opened| opened.push(path.into()));
+  Ok(())
 }
 
 fn reveal_in_folder(path: &str) {

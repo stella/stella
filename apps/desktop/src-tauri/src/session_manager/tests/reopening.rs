@@ -232,10 +232,17 @@ async fn a_document_opens_only_when_a_restart_would_know_its_copy() {
     } = earlier(LOCAL_EDIT, EditorState::Closed).await;
     go_on_with(&mut manager, stored);
     manager.costs.refused_from.set(allowed).unwrap();
-    match open(&mut manager, reopened_request()).await {
-      Err(_) => refusals += 1,
+    OPENED_PATHS.take();
+    let result = open(&mut manager, reopened_request()).await;
+    let editors = OPENED_PATHS.take();
+    match result {
+      Err(_) => {
+        refusals += 1;
+        assert!(editors.is_empty(), "{allowed} writes: {editors:?}");
+      }
       Ok(opened) => {
         openings += 1;
+        assert_eq!(editors, [opened.file_path.as_str()]);
         let known = session_store::load_session_store(&manager.store_path)
           .await
           .sessions;
@@ -252,6 +259,44 @@ async fn a_document_opens_only_when_a_restart_would_know_its_copy() {
     }
   }
   assert!(refusals > 1 && openings > 1, "{refusals} {openings}");
+}
+
+#[tokio::test]
+async fn a_renamed_document_never_leaves_its_copy_under_an_unknown_name() {
+  let mut refusals = 0;
+  let mut openings = 0;
+  for allowed in 0..8 {
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    go_on_with(&mut manager, stored);
+    manager.persist_sessions_result().await.unwrap();
+    manager.costs = Arc::default();
+    manager.costs.refused_from.set(allowed).unwrap();
+    let mut request = reopened_request();
+    request.remote_session.session_id = EARLIER_ID.into();
+    request.remote_session.file_name = "Agreement.docx".into();
+    match open(&mut manager, request).await {
+      Ok(opened) => {
+        openings += 1;
+        assert!(opened.already_open && opened.file_path.ends_with("Agreement.docx"));
+      }
+      Err(_) => refusals += 1,
+    }
+    let known = session_store::load_session_store(&manager.store_path)
+      .await
+      .sessions;
+    let [session] = known.as_slice() else {
+      panic!("{allowed} writes: {known:?}");
+    };
+    assert_eq!(session.file_path, manager.sessions[EARLIER_ID].file_path);
+    assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+  assert!(refusals > 0 && openings > 0, "{refusals} {openings}");
 }
 
 /// An editor that saves by renaming hides the document for a moment.
@@ -317,6 +362,10 @@ async fn an_ended_edit_tells_once_where_its_copy_is() {
     manager
       .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
       .await;
+    // The app may be started again before the editor closes.
+    manager.retired_sessions = session_store::load_session_store(&manager.store_path)
+      .await
+      .retired_sessions;
     manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
     for _ in 0..2 {
       manager
@@ -341,28 +390,37 @@ async fn an_ended_edit_tells_once_where_its_copy_is() {
 /// answer. That text is kept, so the person hears of it.
 #[tokio::test]
 async fn an_unanswered_save_that_was_undone_is_kept_and_announced() {
-  let Earlier {
-    mut manager,
-    sandbox,
-    path,
-    stored,
-  } = earlier(DOWNLOAD, EditorState::Closed).await;
-  UnansweredUpload::beside(&path, "earlier-token")
-    .keep(LOCAL_EDIT.to_vec())
-    .await
-    .unwrap();
-  go_on_with(&mut manager, stored);
-  manager
-    .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
-    .await;
-  let CopyRetirement::Quarantined { path: kept, .. } =
-    &manager.retired_sessions[0].copy
-  else {
-    panic!("the sent text is kept");
-  };
-  assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
-  assert_eq!(kept_notices(&manager), ["Edits set aside"]);
-  std::fs::remove_dir_all(sandbox).unwrap();
+  // The store may stop taking writes at any point, and take them again later.
+  for allowed in 0..5 {
+    let Earlier {
+      mut manager,
+      sandbox,
+      path,
+      stored,
+    } = earlier(DOWNLOAD, EditorState::Closed).await;
+    UnansweredUpload::beside(&path, "earlier-token")
+      .keep(LOCAL_EDIT.to_vec())
+      .await
+      .unwrap();
+    go_on_with(&mut manager, stored);
+    manager.costs.refused_from.set(allowed).unwrap();
+    manager
+      .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
+      .await;
+    manager.costs = Arc::default();
+    manager
+      .retry_retired_sessions(RetirementPass::ObserveEditors)
+      .await
+      .unwrap();
+    let CopyRetirement::Quarantined { path: kept, .. } =
+      &manager.retired_sessions[0].copy
+    else {
+      panic!("the sent text is kept");
+    };
+    assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
+    assert_eq!(kept_notices(&manager), ["Edits set aside"], "{allowed}");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
 }
 
 #[tokio::test]
