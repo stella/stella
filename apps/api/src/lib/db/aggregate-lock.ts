@@ -19,7 +19,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
-import type { Subquery } from "drizzle-orm";
+import type { SQLWrapper, Subquery } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type {
@@ -80,6 +80,7 @@ import {
   caseLawRereadRuns,
   caseLawSources,
   chatRunLogs,
+  chatSubagentRuns,
   chatThreads,
   clauses,
   clauseVariants,
@@ -5626,6 +5627,57 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+type LockChatThreadsNoWaitOptions = {
+  /** The chats, by id or as a select of ids. */
+  threadIds: readonly SafeId<"chatThread">[] | SQLWrapper;
+  tx: Transaction;
+};
+
+/**
+ * {@link lockChatThreadsBeforeMatterOnTx} for a transaction that refuses
+ * rather than waits, with the subagent runs in the chats: a run records what
+ * it read on its own row, without the chat's. Rejects with lock-not-available
+ * when another transaction holds one. Nothing here waits, so neither the order
+ * of the rows nor a matter the transaction already holds can close a cycle.
+ */
+export const lockChatThreadsNoWaitOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsNoWaitOptions): Promise<void> => {
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, threadIds))
+    .for("update", { noWait: true });
+  await tx
+    .select({ id: chatSubagentRuns.id })
+    .from(chatSubagentRuns)
+    .where(inArray(chatSubagentRuns.threadId, threadIds))
+    .for("update", { noWait: true });
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
+};
+
+/** Whether this transaction locked the row of each of the chats. */
+export const holdsChatThreadRows = (
+  tx: object,
+  threadIds: readonly SafeId<"chatThread">[],
+): boolean => {
+  const held = new Set<SafeId<"chatThread">>();
+  for (
+    let level = histories.get(tx);
+    level !== undefined;
+    level = level.parent
+  ) {
+    for (const id of level.chatRows) {
+      held.add(id);
+    }
+  }
+  return threadIds.every((id) => held.has(id));
 };
 
 /**
