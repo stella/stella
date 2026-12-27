@@ -67,10 +67,13 @@ import {
 } from "@/api/tests/read-scaling/organization-members";
 import { seedOrganizationTrustedIssuers } from "@/api/tests/read-scaling/organization-trusted-issuers";
 
+import { monthlyActivityScenarios } from "./monthly-activity";
+
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
 /** The same endpoint definitions are mounted by the API and exercised by the harness. */
 export const readScalingScenarios = [
+  ...monthlyActivityScenarios,
   {
     name: "entity list",
     expectedRows: 10,
