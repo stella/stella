@@ -59,7 +59,8 @@ const pressContinue = () =>
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 test("a suggestion is not selected and the original answer reaches the chat", async () => {
   const { answers } = mount([side]);
-  expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(0);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
+  expect(screen.queryAllByRole("radio", { checked: true })).toHaveLength(0);
   pressContinue();
   expect(screen.getByRole("alert").textContent).toBe(
     "Choose an answer or write your own.",
