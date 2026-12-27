@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-organization-member-removal",
-  introducedBy: "20261227131000_organization_member_removal",
+  introducedBy: "20261227160214_organization_member_removal",
   lifecycle: "pending",
   type: "constraints",
   values: [

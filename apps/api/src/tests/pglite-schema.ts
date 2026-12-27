@@ -2300,7 +2300,7 @@ export const installPgliteOrganizationMemberCapacity = async (
     ...readMigrationStatements(
       nodePath.join(
         DRIZZLE_DIR,
-        "20261227131000_organization_member_removal",
+        "20261227160214_organization_member_removal",
         "migration.sql",
       ),
     ),
