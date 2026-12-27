@@ -778,6 +778,8 @@
       "sharepointSyncUnavailable": "إبقاء الملفات محدّثة من SharePoint وOneDrive غير متاح.",
       "sharepointThrottled": "تحدّ Microsoft من عدد الطلبات. حاول مرة أخرى بعد قليل.",
       "sharepointWriteNotGranted": "الحفظ في SharePoint وOneDrive غير مسموح به لحساب Microsoft الخاص بك أو لمؤسستك.",
+      "signalDeadlineDateFixed": "استخدم التاريخ المقترح للموعد النهائي. يمكنك تغييره في المهمة بعد القبول.",
+      "signalDueDateNotApplicable": "احذف تاريخ الاستحقاق. هذا الإجراء لا ينشئ مهمة أو موعدًا نهائيًا.",
       "skillFromChatAnonymizedThread": "لا يمكن بعد إنشاء مهارة من محادثة مجهّلة الهوية.",
       "skillFromChatEmptyThread": "لا تحتوي هذه المحادثة بعد على ما يكفي لإنشاء مهارة.",
       "skillFromChatLocalRunThread": "تعمل هذه المحادثة على جهاز الكمبيوتر الخاص بك، لذا لا تُعَدّ منها مهارة في السحابة.",

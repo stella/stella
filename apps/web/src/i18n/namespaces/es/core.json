@@ -778,6 +778,8 @@
       "sharepointSyncUnavailable": "Mantener los archivos actualizados desde SharePoint y OneDrive no está disponible.",
       "sharepointThrottled": "Microsoft está limitando las solicitudes. Inténtalo de nuevo en breve.",
       "sharepointWriteNotGranted": "Guardar en SharePoint y OneDrive no está permitido para tu cuenta de Microsoft o tu organización.",
+      "signalDeadlineDateFixed": "Usa la fecha límite propuesta. Después de aceptar, puedes cambiarla en la tarea.",
+      "signalDueDateNotApplicable": "Quita la fecha de vencimiento. Esta acción no crea ninguna tarea ni fija ningún plazo.",
       "skillFromChatAnonymizedThread": "Todavía no se puede crear una habilidad a partir de una conversación anonimizada.",
       "skillFromChatEmptyThread": "Esta conversación todavía no contiene nada a partir de lo cual crear una habilidad.",
       "skillFromChatLocalRunThread": "Esta conversación se ejecuta en tu ordenador, así que no se crea una habilidad a partir de ella en la nube.",

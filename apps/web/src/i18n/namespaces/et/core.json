@@ -778,6 +778,8 @@
       "sharepointSyncUnavailable": "Failide ajakohasena hoidmine SharePointi ja OneDrive'i järgi ei ole saadaval.",
       "sharepointThrottled": "Microsoft piirab päringuid. Proovige varsti uuesti.",
       "sharepointWriteNotGranted": "SharePointi ja OneDrive'i salvestamine pole teie Microsofti kontol ega organisatsioonis lubatud.",
+      "signalDeadlineDateFixed": "Kasuta pakutud tähtpäeva. Pärast nõustumist saad seda ülesandes muuta.",
+      "signalDueDateNotApplicable": "Eemalda tähtaeg. Selle toiminguga ei looda ülesannet ega määrata tähtaega.",
       "skillFromChatAnonymizedThread": "Anonüümitud vestlusest ei saa veel oskust luua.",
       "skillFromChatEmptyThread": "Selles vestluses pole veel midagi, millest oskust luua.",
       "skillFromChatLocalRunThread": "See vestlus töötab teie arvutis, seega ei looda sellest pilves oskust.",

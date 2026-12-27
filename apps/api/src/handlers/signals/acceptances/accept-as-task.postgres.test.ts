@@ -6,6 +6,7 @@ import { INBOX_LIST } from "@stll/api-contract/inbox";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { SIGNAL_STATUS, SUGGESTION_KIND } from "@stll/api-contract/signals";
 import type { SignalSuggestion } from "@stll/api-contract/signals";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import {
   entities,
@@ -13,9 +14,14 @@ import {
   signals,
   taskAssignees,
   workObligations,
+  workspaces,
 } from "@/api/db/schema";
 import { createAcceptSignal } from "@/api/handlers/signals/acceptances/create";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  AGENDA_ITEM_KIND,
+  AGENDA_ITEM_SOURCE,
+} from "@/api/lib/entity-constants";
 import { emitInfoSoudHearingSignals } from "@/api/lib/scouts/infosoud-hearings";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
@@ -237,6 +243,76 @@ if (!databaseUrl || !runPostgres) {
       });
     });
 
+    test("a matter archived after access was granted takes no new task", async () => {
+      await withRequest(null, async ({ firm, matter, signalId }) => {
+        await firm.db
+          .update(workspaces)
+          .set({ status: WORKSPACE_STATUS.archived })
+          .where(eq(workspaces.id, matter));
+        expect(
+          await accept(firm, {
+            by: "alice",
+            signalId,
+            suggestionKind: SUGGESTION_KIND.CREATE_TASK,
+            dueDate: TODAY,
+          }),
+        ).toMatchObject({ code: 404 });
+        expect(await tasksOf(firm, matter)).toEqual([]);
+        expect((await stateOf(firm, signalId)).status).toBe(SIGNAL_STATUS.NEW);
+      });
+    });
+
+    test("a date cannot be lost to a suggestion that makes no task", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice"],
+        });
+        const signalId = await firm.signal({
+          matter,
+          evidence: requestEvidence("Check the lease."),
+          suggestions: [{ kind: SUGGESTION_KIND.ASSIGN }],
+        });
+        expect(
+          await accept(firm, {
+            by: "alice",
+            signalId,
+            suggestionKind: SUGGESTION_KIND.ASSIGN,
+            dueDate: TODAY,
+          }),
+        ).toMatchObject({
+          code: 400,
+          response: { code: "signal_due_date_not_applicable" },
+        });
+        expect((await stateOf(firm, signalId)).status).toBe(SIGNAL_STATUS.NEW);
+      });
+    });
+
+    test("a read-only task cannot stand in for an imported hearing", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice"],
+        });
+        const task = await firm.task({ matter, readOnly: true });
+        const signalId = await firm.signal({
+          matter,
+          about: task,
+          evidence: hearingEvidence("2027-01-04T08:30:00.000Z"),
+          suggestions: [deadlineSuggestion(matter, NEXT_WEEK)],
+        });
+        expect(
+          await accept(firm, {
+            by: "alice",
+            signalId,
+            suggestionKind: SUGGESTION_KIND.CREATE_DEADLINE,
+          }),
+        ).toMatchObject({ code: 404 });
+        expect(await tasksOf(firm, matter)).toEqual([{ id: task, due: null }]);
+        expect((await stateOf(firm, signalId)).status).toBe(SIGNAL_STATUS.NEW);
+      });
+    });
+
     test("a hearing the import put into the matter is never added again", async () => {
       await withInboxFirm(databaseUrl, async (firm) => {
         const matter = await firm.matter({
@@ -244,6 +320,15 @@ if (!databaseUrl || !runPostgres) {
           assigned: ["alice"],
         });
         const hearing = await firm.task({ matter, readOnly: true });
+        await firm.db
+          .update(entities)
+          .set({
+            agendaKind: AGENDA_ITEM_KIND.HEARING,
+            agendaSource: AGENDA_ITEM_SOURCE.INFOSOUD,
+            externalSource: AGENDA_ITEM_SOURCE.INFOSOUD,
+            externalId: "24-C-117-2026",
+          })
+          .where(eq(entities.id, hearing));
         // What the import offers now.
         await firm.db.transaction(
           async (tx) =>
