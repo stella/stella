@@ -228,7 +228,7 @@ export const ListItemContent = ({
 };
 
 /**
- * In the middle of the gap between the tile and the words. The blank text is
+ * In the gap between the tile and the words, clear of both. The blank text is
  * one line of the name at the reader's text size, so the dot stands at the
  * middle of the first line however large that is.
  */
@@ -238,7 +238,7 @@ const UnreadDot = () => (
     className="absolute -start-2.5 top-0 flex-row items-center"
     importantForAccessibility="no-hide-descendants"
   >
-    <View className="bg-info size-2 rounded-full" />
+    <View className="bg-info size-1.5 rounded-full" />
     <Text variant="rowTitle"> </Text>
   </View>
 );
