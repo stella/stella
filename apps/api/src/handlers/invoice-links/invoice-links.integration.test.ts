@@ -2990,7 +2990,7 @@ describe("opening an invoice link", () => {
             tx,
             spec: DATABASE_TRANSITIONS.invoices,
             id: invoiceId,
-            options: { ...edge, set: { updatedAt: now } },
+            options: edge,
             effectContext: {
               organizationId: ids.orgA,
               actorUserId: ids.userA1,

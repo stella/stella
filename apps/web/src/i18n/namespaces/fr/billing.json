@@ -229,6 +229,7 @@
       },
       "allDocuments": "Tous les types de document",
       "amountInclVat": "Montant TTC",
+      "changedMeanwhile": "Cette facture a changé. Vérifiez-la et réessayez.",
       "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture et dissociera toutes les entrées. Elle est irréversible.",
       "confirmVoid": "L'annulation de cette facture dissociera toutes les entrées de temps et dépenses, qui retrouveront leur statut antérieur.",
       "createInvoice": "Créer une facture",

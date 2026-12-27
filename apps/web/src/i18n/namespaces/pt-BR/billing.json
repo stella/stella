@@ -229,6 +229,7 @@
       },
       "allDocuments": "Todos os tipos de documento",
       "amountInclVat": "Valor com IVA",
+      "changedMeanwhile": "Esta fatura mudou. Confira e tente novamente.",
       "confirmDelete": "Esta ação excluirá permanentemente este rascunho de fatura e desvinculará todas as entradas. Esta ação não pode ser desfeita.",
       "confirmVoid": "A anulação desta fatura desvinculará todos os lançamentos de tempo e despesas, revertendo-os ao status anterior.",
       "createInvoice": "Criar fatura",

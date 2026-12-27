@@ -229,6 +229,7 @@
       },
       "allDocuments": "All document types",
       "amountInclVat": "Amount incl. VAT",
+      "changedMeanwhile": "This invoice changed. Check it and try again.",
       "confirmDelete": "This will permanently delete this draft invoice and unlink all entries. This action cannot be undone.",
       "confirmVoid": "Voiding this invoice will unlink all time entries and expenses, reverting them to their previous status.",
       "createInvoice": "Create invoice",

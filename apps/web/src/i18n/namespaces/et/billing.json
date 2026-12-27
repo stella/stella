@@ -229,6 +229,7 @@
       },
       "allDocuments": "Kõik dokumendiliigid",
       "amountInclVat": "Summa koos käibemaksuga",
+      "changedMeanwhile": "Arve on muutunud. Vaadake see üle ja proovige uuesti.",
       "confirmDelete": "See kustutab selle arvemustandiga jäädavalt ja tühistab kõigi kirjete sidumise. Toimingut ei saa tagasi võtta.",
       "confirmVoid": "Arve tühistamine eemaldab kõik seotud ajakirjed ja kulud ning taastab nende eelmise oleku.",
       "createInvoice": "Loo arve",

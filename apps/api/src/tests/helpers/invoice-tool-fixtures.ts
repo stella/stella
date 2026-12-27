@@ -4,13 +4,19 @@ import type * as v from "valibot";
 import { cents } from "@stll/money";
 
 import type { databaseRelations } from "@/api/db/database-relations";
+import type { invoices } from "@/api/db/schema";
 import type { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import type { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { LIST_INVOICES_PROJECTION } from "@/api/lib/chat/projections";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // Derive the loaded row from the production relation selection, so a new
 // required relation cannot disappear behind a permissive database double.
+/** The version a stored invoice already has: only the column itself sets one. */
+export const storedInvoiceVersion = (instant: string) =>
+  asTestRaw<typeof invoices.$inferSelect.updatedAt>(new Date(instant));
+
 type InvoiceDetailRow = BuildQueryResult<
   typeof databaseRelations,
   (typeof databaseRelations)["invoices"],
@@ -68,7 +74,7 @@ export const invoiceDetailRowFixture = (options: InvoiceDetailFixtureOptions) =>
     buyerCountry: null,
     paidAt: null,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
-    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: storedInvoiceVersion("2026-01-01T00:00:00.000Z"),
     lines: [],
     advanceDeductions: [],
     payments: [],
