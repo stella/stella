@@ -95,6 +95,11 @@
     },
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
+    "mute": {
+      "mute": "Diese Aufgabe stummschalten. Erwähnungen werden Ihnen weiterhin gemeldet.",
+      "muted": "Stumm",
+      "unmute": "Stumm. Stummschaltung dieser Aufgabe aufheben"
+    },
     "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {

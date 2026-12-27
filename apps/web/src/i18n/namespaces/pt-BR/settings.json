@@ -95,6 +95,11 @@
     },
     "loadOlder": "Carregar mais antigas",
     "markAllRead": "Marcar todas como lidas",
+    "mute": {
+      "mute": "Silenciar esta tarefa. As menções a você ainda serão notificadas.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reativar as notificações desta tarefa"
+    },
     "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {

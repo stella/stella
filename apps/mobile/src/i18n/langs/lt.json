@@ -1094,6 +1094,12 @@
     },
     "loadFailed": "Nepavyko įkelti jūsų pranešimų.",
     "markAllRead": "Žymėti visus kaip skaitytus",
+    "mute": {
+      "failed": "Pakeitimas neišsaugotas. Bandykite dar kartą.",
+      "mute": "Nutildyti šią užduotį. Apie jūsų paminėjimus vis tiek pranešime.",
+      "muted": "Nutildyta",
+      "unmute": "Nutildyta. Įjungti šios užduoties pranešimus"
+    },
     "newCount": "{count, plural, one {# naujas} few {# nauji} many {# naujo} other {# naujų}}",
     "preferences": {
       "channel": {

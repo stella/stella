@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Názov kategórie",
     "changeColor": "Zmeniť farbu",
+    "changeNotSaved": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
     "changedTo": "zmenené na",
     "chooseAction": "Vyberte akciu, ktorú chcete potvrdiť.",
     "chooseFile": "Vybrať súbor",

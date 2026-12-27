@@ -1094,6 +1094,12 @@
     },
     "loadFailed": "Vaše oznámenia sa nepodarilo načítať.",
     "markAllRead": "Označiť všetko ako prečítané",
+    "mute": {
+      "failed": "Zmena sa neuložila. Skúste to znova.",
+      "mute": "Stlmiť túto úlohu. Zmienky o vás vám budeme naďalej oznamovať.",
+      "muted": "Stlmené",
+      "unmute": "Stlmené. Zrušiť stlmenie tejto úlohy"
+    },
     "newCount": "{count, plural, one {# nové} few {# nové} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {

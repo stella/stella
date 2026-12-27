@@ -139,6 +139,14 @@ export const notificationItemKey = ({
 }): string =>
   entityType === null || entityId === null ? id : `${entityType}:${entityId}`;
 
+/** Whether a person silenced an item: then only a mention of them reaches them. */
+export const NOTIFICATION_MUTE_STATE = {
+  muted: "muted",
+  unmuted: "unmuted",
+} as const;
+export type NotificationMuteState =
+  (typeof NOTIFICATION_MUTE_STATE)[keyof typeof NOTIFICATION_MUTE_STATE];
+
 /**
  * How long an email waits for its notification to be read in the app. The
  * wait is the job's own, kept in the queue, so a restart neither loses nor

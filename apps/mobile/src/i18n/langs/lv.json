@@ -1094,6 +1094,12 @@
     },
     "loadFailed": "Jūsu paziņojumus neizdevās ielādēt.",
     "markAllRead": "Atzīmēt visus kā izlasītus",
+    "mute": {
+      "failed": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
+      "mute": "Izslēgt šī uzdevuma paziņojumus. Par pieminējumiem joprojām saņemsiet ziņu.",
+      "muted": "Izslēgts",
+      "unmute": "Izslēgts. Ieslēgt šī uzdevuma paziņojumus"
+    },
     "newCount": "{count, plural, zero {# jaunu} one {# jauns} other {# jauni}}",
     "preferences": {
       "channel": {

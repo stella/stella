@@ -95,6 +95,11 @@
     },
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
+    "mute": {
+      "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
+      "muted": "Vaigistatud",
+      "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"
+    },
     "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {

@@ -78,6 +78,7 @@
     "category": "الفئة",
     "categoryName": "اسم الفئة",
     "changeColor": "تغيير اللون",
+    "changeNotSaved": "لم يُحفظ التغيير. حاول مرة أخرى.",
     "changedTo": "تغيّر إلى",
     "chooseAction": "يرجى اختيار الإجراء المراد تأكيده.",
     "chooseFile": "اختيار ملف",

@@ -128,7 +128,11 @@ type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
   Partial<
     Pick<
       Notification,
-      "commentId" | "documentComment" | "item" | "unreadEventCount"
+      | "commentId"
+      | "documentComment"
+      | "item"
+      | "muteState"
+      | "unreadEventCount"
     >
   > & {
     metadata?: Notification["metadata"];
@@ -143,6 +147,7 @@ const showMention = async ({
   entityType,
   item = { status: "available", name: null },
   metadata = { actorName: "Radek Hovorka" },
+  muteState = null,
   unreadEventCount = 1,
   viewPage,
   workspaceId,
@@ -159,8 +164,10 @@ const showMention = async ({
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
     item,
+    muteState,
     unreadEventCount,
   } satisfies Notification;
+  const onMute = mock((_task: object) => undefined);
   const onRead = mock((_notification: Notification) => undefined);
   const OpenPanel = () => (
     <AuthenticatedUserProvider
@@ -184,6 +191,7 @@ const showMention = async ({
           listError={null}
           onLoadOlder={() => undefined}
           onMarkAllRead={() => undefined}
+          onMute={onMute}
           onRead={onRead}
           onRetry={() => undefined}
           placement="toolbar"
@@ -206,7 +214,7 @@ const showMention = async ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { mention, onRead, router };
+  return { mention, onMute, onRead, router };
 };
 
 describe("following a mention", () => {
@@ -425,4 +433,35 @@ describe("an item's row", () => {
       expect(useInspectorTabsStore.getState().tabs).toEqual([]);
     },
   );
+
+  test("silences its task, or takes that back, without opening or reading it", async () => {
+    const { mute, unmute } = messages.notifications.mute;
+    for (const [muteState, name, asked] of [
+      ["unmuted", mute, "muted"],
+      ["muted", unmute, "unmuted"],
+    ] as const) {
+      const { onMute, onRead } = await showMention({ ...TASK, muteState });
+      fireEvent.click(await screen.findByRole("button", { name }));
+      expect(onMute.mock.calls).toEqual([
+        [
+          {
+            muteState: asked,
+            taskId: TASK.entityId,
+            workspaceId: TASK.workspaceId,
+          },
+        ],
+      ]);
+      expect(onRead).not.toHaveBeenCalled();
+      expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+      cleanup();
+    }
+  });
+
+  test("offers no mute where the item cannot be muted", async () => {
+    await showMention(TASK);
+    await screen.findByRole("button", { name: /Radek Hovorka/u });
+    expect(
+      screen.queryByRole("button", { name: messages.notifications.mute.mute }),
+    ).toBeNull();
+  });
 });

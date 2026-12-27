@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { commentMentions, comments, entities } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import listTaskComments from "@/api/handlers/tasks/comments/list";
+import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
 import listTaskPeople from "@/api/handlers/tasks/people/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -122,6 +123,34 @@ export const taskCommentsScalingScenario = {
         transactionRoundTrips: counter.transactions,
         responseBytes: Buffer.byteLength(JSON.stringify(response)),
         rows: response.items.length,
+      };
+    }),
+};
+
+export const taskMuteStateScalingScenario = {
+  name: "whether a task is muted",
+  definition: readTaskMuteState,
+  measure: async (fixture: TaskCommentFixture) =>
+    await runWithMeasuredQueryCounter(async (counter) => {
+      const response = await readTaskMuteState.handler(
+        createTestHandlerContext<
+          Parameters<typeof readTaskMuteState.handler>[0]
+        >({
+          ...readerContext(fixture),
+          params: {
+            workspaceId: fixture.workspaceId,
+            taskId: fixture.taskId,
+          },
+        }),
+      );
+      if (!("muteState" in response)) {
+        return panic("Task mute scaling requires a state");
+      }
+      return {
+        statements: counter.count,
+        transactionRoundTrips: counter.transactions,
+        responseBytes: Buffer.byteLength(JSON.stringify(response)),
+        rows: 1,
       };
     }),
 };

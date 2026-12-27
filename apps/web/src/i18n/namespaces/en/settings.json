@@ -95,6 +95,11 @@
     },
     "loadOlder": "Load older",
     "markAllRead": "Mark all as read",
+    "mute": {
+      "mute": "Mute this task. You will still be told when someone mentions you.",
+      "muted": "Muted",
+      "unmute": "Muted. Unmute this task"
+    },
     "newCount": "{count, plural, one {# new} other {# new}}",
     "preferences": {
       "channel": {

@@ -95,6 +95,11 @@
     },
     "loadOlder": "Wczytaj starsze",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
+    "mute": {
+      "mute": "Wycisz to zadanie. Wzmianki nadal będą zgłaszane.",
+      "muted": "Wyciszone",
+      "unmute": "Wyciszone. Wyłącz wyciszenie tego zadania"
+    },
     "newCount": "{count, plural, one {# nowe} few {# nowe} many {# nowych} other {# nowego}}",
     "preferences": {
       "channel": {
