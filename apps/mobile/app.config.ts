@@ -417,6 +417,7 @@ export const KEYBOARD_SOURCES = [
   "KeyboardViewLayout.swift",
   "KeyboardTimerControl.swift",
   "KeyboardKeys.swift",
+  "KeyboardLetters.swift",
   "CzechTyping.swift",
   "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",

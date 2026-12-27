@@ -428,7 +428,7 @@ describe("the app's builds", () => {
         SOURCE_ROOT,
         "..",
         KEYBOARD_EXTENSION_FOLDER,
-        "KeyboardKeys.swift",
+        "KeyboardLetters.swift",
       ),
       "utf-8",
     );
