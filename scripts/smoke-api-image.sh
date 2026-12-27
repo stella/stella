@@ -312,6 +312,8 @@ for entrypoint in /app/better-auth-migration-audit.js /app/better-auth-microsoft
   fi
   printf 'PASS: %s reached command validation\n' "$entrypoint"
 done
+run_probe "$image_id" timeout 20 bun /app/reread.js --help
+echo 'PASS: reread help'
 run_probe "$image_id" timeout 20 bun /app/legal-atlas.js list
 echo 'PASS: legal-atlas list'
 run_probe "$image_id" test -f /tmp/image-smoke-ok

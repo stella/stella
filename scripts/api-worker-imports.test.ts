@@ -783,6 +783,7 @@ review(
   smoke,
   gated,
   "apps/api/scripts/backfill-document-citations.ts",
+  "apps/api/scripts/reread.ts",
   ...[
     "backfill-case-law-slugs",
     "replay-case-law-source",

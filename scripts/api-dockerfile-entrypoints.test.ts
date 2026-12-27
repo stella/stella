@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { REPLAY_WRITER_REGISTRY } from "../.oxlint-plugins/case-law-replay-writer-registry.ts";
 import runnerPackage from "../apps/legal-atlas-runner/package.json" with { type: "json" };
+import { commandsReachingOwners } from "./publisher-gate-scripts.ts";
 
 // Bind builder entrypoints and their sidecars to the runner filesystem so
 // documented command overrides keep loading after dependency changes.
@@ -336,6 +338,86 @@ test("every backfill ships in the image or is named as left out", () => {
     leftOut.toSorted(),
     "add a backfill that a deployment has to run to the split build in apps/api/Dockerfile, or name it in BACKFILLS_LEFT_OUT",
   ).toEqual(BACKFILLS_LEFT_OUT.toSorted());
+});
+
+const CHECKOUT_COMMANDS = [
+  // These commands generate or inspect the application's contracts in a checkout.
+  "apps/api/scripts/benchmark-mcp-call.ts",
+  "apps/api/scripts/capability-description-guard.ts",
+  "apps/api/scripts/capability-file-transport-guard.ts",
+  "apps/api/scripts/deployment-feature-guard.ts",
+  "apps/api/scripts/export-capability-catalog.ts",
+  "apps/api/scripts/export-mcp-surface.ts",
+  "apps/api/scripts/export-mcp-tool-registry.ts",
+  "apps/api/scripts/generate-capability-runtime.ts",
+  "apps/api/scripts/granted-read-routes.ts",
+  "apps/api/scripts/idempotent-create-routes.ts",
+  "apps/api/scripts/mcp-coverage-guard.ts",
+  "apps/api/scripts/mcp-surface-baseline.ts",
+  "apps/api/scripts/mcp-surface-token-calibration.ts",
+  "apps/api/scripts/update-role-privilege-census.ts",
+  // Local templates, parser fixtures and development data depend on checkout assets.
+  "apps/api/scripts/migrate-shared-test-template.ts",
+  "apps/api/scripts/reclassify-form-citations.ts",
+  "apps/api/scripts/reparse-case-law-fixtures.ts",
+  "apps/api/scripts/restore-e2e-route-smoke-owner.ts",
+  "apps/api/scripts/seed-case-law.ts",
+  "apps/api/scripts/seed-dev.ts",
+  "apps/api/scripts/seed-e2e-feature-access.ts",
+  "apps/api/scripts/seed-marketing-locales.ts",
+  "apps/api/scripts/seed-templates.ts",
+  "apps/api/scripts/seed-test-user.ts",
+  "apps/api/src/scripts/assert-online-migration-rehearsal.ts",
+  // Publisher-specific collection, reprocessing and recovery use the source checkout.
+  "apps/api/src/scripts/case-law-isir-attachment-raw.ts",
+  "apps/api/src/scripts/case-law-source-total.ts",
+  "apps/api/src/scripts/cz-regional-repair.ts",
+  "apps/api/src/scripts/eu-ecj-maintenance.ts",
+  "apps/api/src/scripts/eu-ecj-refetch.ts",
+  "apps/api/src/scripts/fold-pl-courts-reasons.ts",
+  "apps/api/src/scripts/link-republished-decisions.ts",
+  "apps/api/src/scripts/normalize-case-numbers.ts",
+  "apps/api/src/scripts/readjudicate-ambiguous-citations.ts",
+  "apps/api/src/scripts/refresh-case-law-note-call-projections.ts",
+  "apps/api/src/scripts/repair-case-law-jsonb.ts",
+  "apps/api/src/scripts/repair-decision-dates.ts",
+  "apps/api/src/scripts/requeue-sk-emptied-documents.ts",
+  "apps/api/src/scripts/sync-soft-law.ts",
+  // Account, access and client administration run from the operator's checkout.
+  "apps/api/src/scripts/end-organization-evaluation.ts",
+  "apps/api/src/scripts/move-keyless-organizations-to-free.ts",
+  "apps/api/src/scripts/service-oauth-client.ts",
+  "apps/api/src/scripts/synthetic-session.ts",
+];
+
+test("audited and replay operator commands ship in the API image or have a reason", () => {
+  const root = nodePath.resolve(import.meta.dirname, "..");
+  const scripts = ["apps/api/scripts", "apps/api/src/scripts"].flatMap(
+    (directory) =>
+      readdirSync(nodePath.join(root, directory))
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+        .map((name) => nodePath.posix.join(directory, name)),
+  );
+  const commands = commandsReachingOwners(root, scripts, [
+    ...REPLAY_WRITER_REGISTRY,
+    {
+      file: "apps/api/src/lib/system-audit/record.ts",
+      owner: "recordSystemAudit",
+    },
+    {
+      file: "apps/api/src/lib/system-audit/record.ts",
+      owner: "systemAuditRow",
+    },
+  ]);
+  expect(commands).toContain("apps/api/scripts/reread.ts");
+  const omitted = commands.filter((file) => {
+    const output = `/app/${nodePath.basename(file, ".ts")}.js`;
+    return !buildForOutput(output)?.split(/\s+/u).includes(file);
+  });
+  // The existing checkout-only backfill inventory already covers those commands.
+  expect(
+    omitted.filter((file) => !BACKFILLS_LEFT_OUT.includes(file)).toSorted(),
+  ).toEqual(CHECKOUT_COMMANDS.toSorted());
 });
 
 test("operator scripts build once, sharing their code through chunks", () => {

@@ -518,6 +518,7 @@ const createModuleReader = (root: string) => {
 };
 
 type ReadImportGraphOptions = {
+  targets?: readonly string[];
   files: readonly string[];
   passOver: ReadonlySet<string>;
   reader: ReturnType<typeof createModuleReader>;
@@ -529,6 +530,7 @@ type ReadImportGraphOptions = {
  * that can matter to an answer is parsed.
  */
 const readImportGraph = ({
+  targets: ownerFiles = [PUBLISHER_GATE_HOOK],
   files,
   passOver,
   reader: { computesImport, moduleOf, scan, targetOf },
@@ -616,16 +618,14 @@ const readImportGraph = ({
    * Every module from which the walk can arrive at the gate, or at an import
    * it has to report: from any other it finds nothing.
    */
-  const worthWalking = withImporters(
-    [PUBLISHER_GATE_HOOK, ...openEnded],
-    passOver,
-  );
+  const worthWalking = withImporters([...ownerFiles, ...openEnded], passOver);
   return { importersOf, registrars, worthWalking };
 };
 
 type Step = { file: string; name: string; from: Step | undefined };
 
 type CreateGateWalkOptions = {
+  matches?: (file: string, name: string) => boolean;
   passOver: ReadonlySet<string>;
   reader: ReturnType<typeof createModuleReader>;
   /** Told each module that computes an import the walk meets. */
@@ -635,6 +635,8 @@ type CreateGateWalkOptions = {
 
 /** Finds the first path from some nodes of a module to the gate reader. */
 const createGateWalk = ({
+  matches = (file, name) =>
+    file === PUBLISHER_GATE_HOOK && name === `export ${GATE_READER}`,
   passOver,
   reader: { moduleOf, resolve },
   unfollowed,
@@ -690,7 +692,7 @@ const createGateWalk = ({
     // The walk appends to the queue it iterates.
     for (const step of queue) {
       const { file, name } = step;
-      if (file === PUBLISHER_GATE_HOOK && name === `export ${GATE_READER}`) {
+      if (matches(file, name)) {
         const steps: string[] = [];
         for (let at: Step | undefined = step; at !== undefined; at = at.from) {
           steps.unshift(`${at.file}: ${at.name}`);
@@ -737,6 +739,39 @@ const createGateWalk = ({
     }
     return undefined;
   };
+};
+
+/** Follow only names a command uses. Shared modules also export unrelated writers. */
+export const commandsReachingOwners = (
+  root: string,
+  files: string[],
+  owners: readonly { file: string; owner: string }[],
+) => {
+  const reader = createModuleReader(realpathSync(root));
+  const passOver = new Set<string>();
+  const targets = owners.map(({ file }) => file);
+  const names = new Set(
+    owners.map(({ file, owner }) => `${file}#${owner.split(".").at(0)}`),
+  );
+  const { worthWalking } = readImportGraph({
+    files,
+    reader,
+    passOver,
+    targets,
+  });
+  const pathToOwner = createGateWalk({
+    reader,
+    passOver,
+    worthWalking,
+    unfollowed: new Map(),
+    matches: (file, name) =>
+      names.has(`${file}#${name.replace(/^export /u, "")}`),
+  });
+  return files.filter(
+    (file) =>
+      worthWalking.has(file) &&
+      pathToOwner(file, reader.moduleOf(file).effects) !== undefined,
+  );
 };
 
 export const findPublisherGateScripts = ({
