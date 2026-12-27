@@ -6,6 +6,7 @@ import listEmailSkills from "@/api/handlers/ai/email-skills";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import {
   insertTestSkill,
   skillHandlerContext,
@@ -191,6 +192,12 @@ test("the list costs the same reads however many skills there are", async () => 
   const large = await measureWith(60);
 
   expect(large.rows).toBe(small.rows + 60);
+  // A member rejoining can regain starter skills after filling their quota.
+  // Their existing chat and the picker still get the same bounded catalog.
+  const atCap = await measureWith(LIMITS.agentSkillsChatMetadataMax - 70);
+  const overCap = await measureWith(1);
+  expect(atCap.rows).toBe(large.rows + LIMITS.agentSkillsChatMetadataMax - 70);
+  expect(overCap.rows).toBe(atCap.rows);
   expect(
     readScalingViolations({
       small,

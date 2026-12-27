@@ -41,7 +41,7 @@ import {
   skillNotPublished,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -422,6 +422,8 @@ const instructionsTooLong = sql<boolean>`case
   else char_length(${agentSkills.body}) + regexp_count(${agentSkills.body} collate "C", ${supplementary}) > ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS}
 end`;
 
+// Keep the same ordered window for the model and the picker, even
+// when a returning member has more rows than the current creation caps.
 const readChatSkillCatalog = async ({
   forMenu,
   bindingScope,
@@ -429,43 +431,37 @@ const readChatSkillCatalog = async ({
   safeDb,
   userId,
 }: ChatSkillContext & { forMenu: boolean }) =>
-  await safeDb(async (tx) => {
-    const read = await readBounded(
-      tx
-        .select({
-          id: agentSkills.id,
-          long: forMenu ? instructionsTooLong : sql<boolean>`false`,
-          scope: agentSkills.scope,
-          name: agentSkills.name,
-          slug: agentSkills.slug,
-          command: agentSkills.command,
-          description: agentSkills.description,
-          invocation: agentSkills.invocation,
-          version: agentSkills.version,
-          license: agentSkills.license,
-          compatibility: agentSkills.compatibility,
-          metadata: agentSkills.metadata,
-        })
-        .from(agentSkills)
-        .where(
-          and(
-            eq(agentSkills.organizationId, organizationId),
-            eq(agentSkills.enabled, true),
-            or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
-            skillBindingCondition(bindingScope),
-          ),
-        )
-        .orderBy(agentSkills.scope, agentSkills.slug, agentSkills.id),
-      LIMITS.agentSkillsChatMetadataMax,
-    );
-    // The team and personal creation limits together fit the catalog.
-    if (read.type === "overflow") {
-      return panic("Chat skill catalog exceeded its bounded read", {
-        cap: read.cap,
-      });
-    }
-    return read.rows;
-  });
+  await safeDb(
+    async (tx) =>
+      await readLeading(
+        tx
+          .select({
+            id: agentSkills.id,
+            long: forMenu ? instructionsTooLong : sql<boolean>`false`,
+            scope: agentSkills.scope,
+            name: agentSkills.name,
+            slug: agentSkills.slug,
+            command: agentSkills.command,
+            description: agentSkills.description,
+            invocation: agentSkills.invocation,
+            version: agentSkills.version,
+            license: agentSkills.license,
+            compatibility: agentSkills.compatibility,
+            metadata: agentSkills.metadata,
+          })
+          .from(agentSkills)
+          .where(
+            and(
+              eq(agentSkills.organizationId, organizationId),
+              eq(agentSkills.enabled, true),
+              or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
+              skillBindingCondition(bindingScope),
+            ),
+          )
+          .orderBy(agentSkills.scope, agentSkills.slug, agentSkills.id),
+        LIMITS.agentSkillsChatMetadataMax,
+      ),
+  );
 
 export const listAvailableChatSkillMetadata = async (
   context: ChatSkillContext,
