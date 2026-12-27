@@ -386,6 +386,7 @@ export const TAGGED_FAILURE_REASON = {
   InvalidNumericTokenError: "request_invalid",
   InvalidParentError: "tagged_failure",
   InvalidScopeInputError: "tagged_failure",
+  InvalidStatuteMove: "tagged_failure",
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
