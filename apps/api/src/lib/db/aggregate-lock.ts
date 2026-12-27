@@ -1058,6 +1058,16 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
   );
 };
 
+/** The `chatThread` aggregate is the chat's row, whichever call locks it. */
+const retainAggregateChatRow = (
+  history: LockHistory,
+  options: RowLockOptions,
+): void => {
+  if (options.aggregate === "chatThread" && options.mode === "update") {
+    history.chatRows.add(options.id.id);
+  }
+};
+
 /**
  * A chat's stored-content fence comes before its row. The provider call that
  * holds the fence locks the row on a session of its own, so Postgres sees no
@@ -2987,6 +2997,7 @@ const acquireAggregateLock = async (
           );
           if (rows.length > 0) {
             retainLock(childHistory, lock);
+            retainAggregateChatRow(childHistory, options);
           }
           completeAcquisition(childHistory);
           return rows.length === 0
@@ -3008,6 +3019,7 @@ const acquireAggregateLock = async (
   );
   if (rows.length > 0) {
     retainLock(history, lock);
+    retainAggregateChatRow(history, options);
   }
   completeAcquisition(history);
   return rows.length > 0 ? { status: "locked" } : { status: "missing" };
@@ -5629,6 +5641,9 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   tx,
 }: LockChatThreadsOptions): Promise<void> => {
   const ids = [...new Set(threadIds)];
+  if (ids.length === 0) {
+    return;
+  }
   for (const threadId of ids) {
     assertChatRowBeforeMatterRows(tx, threadId);
   }
@@ -5667,6 +5682,9 @@ export const lockChatThreadsNoWaitOnTx = async ({
     .from(chatThreads)
     .where(inArray(chatThreads.id, threadIds))
     .for("update", { noWait: true });
+  if (locked.length === 0) {
+    return;
+  }
   await tx
     .select({ id: chatSubagentRuns.id })
     .from(chatSubagentRuns)
@@ -5676,6 +5694,33 @@ export const lockChatThreadsNoWaitOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+/**
+ * Lock those of the chats no other transaction holds, and answer with them.
+ * For a sweep: a chat in use is left for its next run, so the sweep neither
+ * waits nor fails.
+ */
+export const lockIdleChatThreadsOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsOptions): Promise<SafeId<"chatThread">[]> => {
+  const ids = [...new Set(threadIds)];
+  for (const threadId of ids) {
+    assertChatRowBeforeMatterRows(tx, threadId);
+  }
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, ids))
+    .orderBy(asc(chatThreads.id))
+    .limit(ids.length)
+    .for("update", { skipLocked: true });
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
+  return locked.map(({ id }) => id);
 };
 
 /** Whether this transaction locked the row of each of the chats. */
@@ -5697,13 +5742,27 @@ export const holdsChatThreadRows = (
 };
 
 /**
- * Keep a chat while its search documents are written. A deletion holds the
- * chat's row before its cascade reaches those documents, and an edit that
- * removes messages holds it too, so a writer that starts here meets them at
- * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
- * chat through. False when the chat is gone.
+ * For a step of a caller's transaction that reads what a hold keeps of the
+ * chat and then deletes: the caller holds the chat's row by then.
  */
-export const lockChatThreadForSearchOnTx = async ({
+export const requireChatThreadRow = (
+  tx: object,
+  threadId: SafeId<"chatThread">,
+): void => {
+  if (!holdsChatThreadRows(tx, [threadId])) {
+    panic("Lock the chat's row before reading what a hold keeps of it");
+  }
+};
+
+/**
+ * Keep a chat while something in it is written: its search documents, or a
+ * subagent run. A deletion holds the chat's row before it reads the legal
+ * holds and before its cascade, and an edit that removes messages holds it
+ * too, so a writer that starts here meets them at the row. `FOR KEY SHARE`
+ * lets a plain update of the chat through. False when the chat is gone, or
+ * the caller may no longer write it.
+ */
+export const lockChatThreadAgainstDeletionOnTx = async ({
   threadId,
   tx,
 }: {

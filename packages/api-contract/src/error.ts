@@ -70,6 +70,9 @@ export const parseApiValidationIssues = (
 /** A member removal met concurrent work on the same rows; retry shortly. */
 export const MEMBER_REMOVAL_BUSY_CODE = "member_removal_busy" as const;
 
+/** A matter's deletion met a chat of it that is being written; retry shortly. */
+export const MATTER_DELETION_BUSY_CODE = "matter_deletion_busy" as const;
+
 /** Why a member cannot leave the organization yet. */
 export const ORGANIZATION_LEAVE_REFUSAL_CODE = {
   /** The auth server's own code for the same refusal of a removal. */

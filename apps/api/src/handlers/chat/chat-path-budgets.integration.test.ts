@@ -116,9 +116,10 @@ const CHAT_PATH_BUDGETS = {
       statementsPerAppend: 6,
     },
   },
-  /** The turn's settlement after its last append: the assistant message,
-   *  the turn row, the closed log. */
-  settleTurn: { measured: { statements: 11 } },
+  /** The turn's settlement after its last append: the thread's row, locked
+   *  before anything is stored under it, the assistant message, the turn
+   *  row, the closed log. */
+  settleTurn: { measured: { statements: 12 } },
   /** The rejoin probe of a running turn. */
   rejoinProbe: { measured: { bytes: 117, statements: 2 } },
   /** Joining a running turn from its start, up to its current tail. */
