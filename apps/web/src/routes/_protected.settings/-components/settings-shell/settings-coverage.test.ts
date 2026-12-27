@@ -168,6 +168,9 @@ const namesInTheMap = (): ReadonlySet<string> => {
   for (const entry of SETTINGS_MENU.flatMap(({ entries }) => [...entries])) {
     if (entry.type === "page") {
       addPage(entry);
+      if ("detail" in entry) {
+        addPage(entry.detail);
+      }
       continue;
     }
     names.add(entry.labelKey);

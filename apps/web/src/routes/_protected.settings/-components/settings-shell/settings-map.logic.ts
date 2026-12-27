@@ -430,7 +430,7 @@ export const SETTINGS_MENU = [
           to: "/settings/organization/activity",
           labelKey: "settings.organization.activity.firm",
           gate: "usage",
-          finds: [],
+          finds: [{ labelKey: "settings.organization.activity.protect" }],
         },
         labelKey: "admin.planAndUsage",
         words: [
@@ -615,7 +615,7 @@ const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
     .flatMap((entry): { finds: readonly SettingsFind[]; to: string }[] =>
       entry.type === "group"
         ? entry.sections.flatMap(({ pages }) => [...pages])
-        : [entry],
+        : [entry, ...("detail" in entry ? [entry.detail] : [])],
     )
     .map(({ finds, to }) => [to, finds]),
 );

@@ -370,6 +370,7 @@ describe("the settings search", () => {
   });
 
   test.each([
+    ["Protect individuals", "settings.organization.activity.protect"],
     ["CLI", "settings.connections.cliTitle"],
     ["check citations", "settings.account.checkCitationsWhileWriting"],
     ...MEMORY_TABS.map(
