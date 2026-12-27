@@ -437,16 +437,14 @@ describe("what a build outlives", () => {
 describe("what a skill's readers learn", () => {
   test("a check stays with the copy it covered, even after a later build edit", async () => {
     const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
+    const basis = "a".repeat(64);
     const skillId = await insertTestSkill(testDb, {
       ...editor,
       scope: "team",
+      contentHash: basis,
     });
-    const [skill] = await testDb
-      .select({ hash: agentSkills.contentHash })
-      .from(agentSkills)
-      .where(eq(agentSkills.id, skillId));
     const build = await start(createSafeId<"chatThread">(), editor);
-    await storeChecks(build.id, { skillId, checkBasis: skill?.hash ?? null });
+    await storeChecks(build.id, { skillId, checkBasis: basis });
     const updated = (
       await scopedQuery(
         [],
@@ -464,11 +462,9 @@ describe("what a skill's readers learn", () => {
       )
     ).unwrap();
     const readCheck = async () => succeeded(await citationState(skillId)).check;
-    const before = await readCheck();
-    if (!before) {
-      return panic("Expected a dated citation check");
-    }
-    expect(before.currentContentHash).toBe(skill?.hash);
+    const before =
+      (await readCheck()) ?? panic("Expected a dated citation check");
+    expect(before.currentContentHash).toBe(basis);
     expect(before.checkedAt).toEqual(expect.any(String));
     succeeded(
       await patch(
