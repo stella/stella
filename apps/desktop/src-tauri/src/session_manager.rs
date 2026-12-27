@@ -185,16 +185,6 @@ struct SessionCosts {
   emits: std::sync::atomic::AtomicUsize,
   /// The store refuses this write and every later one, as on a full disk.
   refused_from: std::sync::OnceLock<usize>,
-  /// What else happens at a refused write.
-  refusal: std::sync::OnceLock<RefusedWrite>,
-}
-
-#[cfg(test)]
-enum RefusedWrite {
-  /// The editor saves its document at this path while the write waits.
-  EditorSaves(PathBuf),
-  /// The new contents are in place, but not known to be on the disk.
-  AfterReplacing,
 }
 
 struct SyncCheckpointInput {
@@ -557,53 +547,6 @@ fn validate_office_download_bytes(
   }
 
   Err(non_office_download_body_error(file_type))
-}
-
-/// Renames a copy, never over another file. A rename may take effect and still
-/// report a failure, so the folder decides.
-fn move_managed_copy(from: &Path, to: &Path) -> std::io::Result<()> {
-  match crate::local_store::move_private(from, to) {
-    Err(error) if from.exists() || !to.exists() => Err(error),
-    Err(error) => {
-      tracing::warn!(%error, "a renamed document copy may not survive a power loss");
-      Ok(())
-    }
-    Ok(()) => Ok(()),
-  }
-}
-
-/// Gives the copy the document's name. A copy beside a file of that name keeps
-/// its own: neither replaces the other.
-async fn align_managed_copy_file_name(
-  file_path: &str,
-  file_name: &str,
-) -> Result<String, String> {
-  let path = Path::new(file_path);
-  let current_name = path
-    .file_name()
-    .and_then(|name| name.to_str())
-    .unwrap_or_default();
-
-  if current_name == file_name {
-    return Ok(file_path.to_string());
-  }
-
-  let parent = path.parent().ok_or_else(|| {
-    "stella desktop could not resolve the managed Office file folder.".to_string()
-  })?;
-  let aligned_path = parent.join(file_name);
-
-  if tokio::fs::try_exists(&aligned_path).await.map_err(|e| {
-    format!("stella desktop could not inspect the managed Office file: {e}")
-  })? {
-    return Ok(file_path.to_string());
-  }
-
-  move_managed_copy(path, &aligned_path).map_err(|e| {
-    format!("stella desktop could not rename the managed Office file: {e}")
-  })?;
-
-  Ok(aligned_path.to_string_lossy().to_string())
 }
 
 fn hash_bytes(data: &[u8]) -> String {
@@ -1506,29 +1449,18 @@ impl SessionManager {
     if can_reuse {
       let eid = existing_id.unwrap();
       self.settle_unconfirmed(&key, None, &owner)?;
-      let (stored_path, stored_name) = {
-        let existing = self.sessions.get(&eid).unwrap();
-        (existing.file_path.clone(), existing.file_name.clone())
-      };
-      let file_path =
-        align_managed_copy_file_name(&stored_path, &managed_file_name).await?;
-      let file_name = if Path::new(&file_path).ends_with(&managed_file_name) {
-        managed_file_name
-      } else {
-        stored_name.clone()
-      };
 
       // Update keychain with the (potentially refreshed) token
       if let Err(e) = crate::keychain::store_token(&eid, &remote.session_token) {
         tracing::error!(error = %e, "failed to update session token in keychain");
       }
 
-      // Update session fields, then extract what we need before dropping the borrow
+      // Update session fields, then extract what we need before dropping the
+      // borrow. The copy keeps its name even when the document has a new one:
+      // an editor may have it open and save to that path at any time.
       let (file_path, session_id, file_name) = {
         let session = self.sessions.get_mut(&eid).unwrap();
         session.api_base_url = normalize_api_base_url(&request.api_base_url);
-        session.file_name = file_name;
-        session.file_path = file_path;
         session.reopen(remote);
         (
           session.file_path.clone(),
@@ -1538,21 +1470,6 @@ impl SessionManager {
       };
 
       if let Err(error) = self.persist_sessions_result().await {
-        if file_path != stored_path && !self.store_names_copy(&eid, &file_path).await {
-          // The stored record still names the copy as it was called before.
-          if let Err(error) =
-            move_managed_copy(Path::new(&file_path), Path::new(&stored_path))
-          {
-            tracing::warn!(%error, "failed to undo the new name of a document copy");
-          }
-          // With a file under both names, the editor has saved under the
-          // earlier one: that one goes on, and the other stays beside it.
-          if Path::new(&stored_path).exists() {
-            let session = self.sessions.get_mut(&eid).unwrap();
-            session.file_path = stored_path;
-            session.file_name = stored_name;
-          }
-        }
         self.emit_state_change();
         return Err(error);
       }
@@ -2851,18 +2768,22 @@ impl SessionManager {
     let mut notice = KeptNotice::Due;
     if let Some(file_path) = self.sessions.get(session_id).map(|s| s.file_path.clone())
     {
-      let observed_local_sha = tokio::fs::read(&file_path)
-        .await
-        .ok()
-        .map(|bytes| hash_bytes(&bytes));
+      let read = tokio::fs::read(&file_path).await;
+      let missing = matches!(&read, Err(error) if error.kind() == ErrorKind::NotFound);
+      let observed_local_sha = read.ok().map(|bytes| hash_bytes(&bytes));
       if let Some(session) = self.sessions.get(session_id) {
         let local_sha = observed_local_sha.as_deref();
-        // An unedited copy can still leave one behind: a save whose answer
-        // never came. That one is announced when it is set aside.
-        if !is_unedited(session, local_sha) {
+        // An unedited or missing copy can still leave one behind: a save whose
+        // answer never came, or a file its editor writes again. That one is
+        // announced when it is set aside.
+        if !missing && !is_unedited(session, local_sha) {
           notice = KeptNotice::Given;
         }
-        let body = closed_session_body(session, local_sha, end);
+        let body = if missing {
+          session.file_name.clone()
+        } else {
+          closed_session_body(session, local_sha, end)
+        };
         self.show_notification(NotifType::SyncIssues, end.title(), Some(&body));
       }
     }
@@ -3034,26 +2955,20 @@ impl SessionManager {
       return Err(crate::i18n::t("settings.errorReadState").into());
     }
     #[cfg(test)]
-    let refused_after_replacing = {
+    {
       let earlier = self
         .costs
         .writes
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-      let refused = self
+      if self
         .costs
         .refused_from
         .get()
-        .is_some_and(|from| earlier >= *from);
-      let refusal = self.costs.refusal.get();
-      if refused && let Some(RefusedWrite::EditorSaves(path)) = refusal {
-        crate::local_store::write_private_atomic(path, b"saved in the editor")?;
-      }
-      let after_replacing = matches!(refusal, Some(RefusedWrite::AfterReplacing));
-      if refused && !after_replacing {
+        .is_some_and(|from| earlier >= *from)
+      {
         return Err("the store is full".into());
       }
-      refused
-    };
+    }
     let mut persisted: Vec<PersistedDesktopSession> = self
       .unconfirmed_sessions
       .values()
@@ -3082,22 +2997,7 @@ impl SessionManager {
         trusted_self_host_connections: self.trusted_self_host_connections.clone(),
       },
     )
-    .await?;
-    #[cfg(test)]
-    if refused_after_replacing {
-      return Err("replace failed: directory sync".into());
-    }
-    Ok(())
-  }
-
-  /// Whether a restart would look for the edit's copy at `file_path`. A write
-  /// can take effect and still report a failure.
-  async fn store_names_copy(&self, session_id: &str, file_path: &str) -> bool {
-    session_store::load_session_store(&self.store_path)
-      .await
-      .sessions
-      .iter()
-      .any(|session| session.id == session_id && session.file_path == file_path)
+    .await
   }
 
   async fn persist_sessions(&self) {
@@ -5886,28 +5786,6 @@ mod tests {
       validate_office_download_bytes(DesktopEditFileType::Docx, b"#!/bin/sh\n")
         .is_err()
     );
-  }
-
-  #[tokio::test]
-  async fn reused_managed_copy_is_renamed_to_sanitized_office_name() {
-    let dir = std::env::temp_dir()
-      .join(format!("stella-desktop-test-{}", uuid::Uuid::new_v4()));
-    let source = dir.join("Agreement");
-    let target = dir.join("Agreement.docx");
-
-    tokio::fs::create_dir_all(&dir).await.unwrap();
-    tokio::fs::write(&source, b"test").await.unwrap();
-
-    let aligned_path =
-      align_managed_copy_file_name(&source.to_string_lossy(), "Agreement.docx")
-        .await
-        .unwrap();
-
-    assert_eq!(aligned_path, target.to_string_lossy());
-    assert!(!source.exists());
-    assert!(target.exists());
-
-    tokio::fs::remove_dir_all(dir).await.unwrap();
   }
 
   #[tokio::test]

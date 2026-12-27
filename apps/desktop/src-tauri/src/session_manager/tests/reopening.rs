@@ -261,17 +261,19 @@ async fn a_document_opens_only_when_a_restart_would_know_its_copy() {
   assert!(refusals > 1 && openings > 1, "{refusals} {openings}");
 }
 
+/// The editor may have the copy open, so nothing moves it: whatever the editor
+/// saves next lands where the app and a restart look for it.
 #[tokio::test]
-async fn a_renamed_document_never_leaves_its_copy_under_an_unknown_name() {
+async fn a_renamed_document_goes_on_under_the_name_its_editor_knows() {
   let mut refusals = 0;
   let mut openings = 0;
   for allowed in 0..8 {
     let Earlier {
       mut manager,
       sandbox,
+      path,
       stored,
-      ..
-    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    } = earlier(LOCAL_EDIT, EditorState::Attached).await;
     go_on_with(&mut manager, stored);
     manager.persist_sessions_result().await.unwrap();
     manager.costs = Arc::default();
@@ -282,7 +284,8 @@ async fn a_renamed_document_never_leaves_its_copy_under_an_unknown_name() {
     match open(&mut manager, request).await {
       Ok(opened) => {
         openings += 1;
-        assert!(opened.already_open && opened.file_path.ends_with("Agreement.docx"));
+        assert!(opened.already_open);
+        assert_eq!(Path::new(&opened.file_path), path);
       }
       Err(_) => refusals += 1,
     }
@@ -292,85 +295,14 @@ async fn a_renamed_document_never_leaves_its_copy_under_an_unknown_name() {
     let [session] = known.as_slice() else {
       panic!("{allowed} writes: {known:?}");
     };
-    assert_eq!(session.file_path, manager.sessions[EARLIER_ID].file_path);
-    assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+    assert_eq!(Path::new(&session.file_path), path);
+    let running = &manager.sessions[EARLIER_ID];
+    assert_eq!(Path::new(&running.file_path), path);
+    assert_eq!(running.file_name, "Contract.docx");
+    assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT);
     std::fs::remove_dir_all(sandbox).unwrap();
   }
   assert!(refusals > 0 && openings > 0, "{refusals} {openings}");
-}
-
-/// The app is about to give the reopened copy the document's new name, and the
-/// write that records it is refused.
-async fn renaming(refusal: impl FnOnce(PathBuf) -> RefusedWrite) -> Earlier {
-  let mut before = earlier(LOCAL_EDIT, EditorState::Closed).await;
-  go_on_with(&mut before.manager, before.stored.clone());
-  before.manager.persist_sessions_result().await.unwrap();
-  let costs = SessionCosts::default();
-  // The write before the renaming one still succeeds.
-  costs.refused_from.set(1).unwrap();
-  assert!(costs.refusal.set(refusal(before.path.clone())).is_ok());
-  before.manager.costs = Arc::new(costs);
-  before
-}
-
-fn renamed_request() -> OpenFileRequest {
-  let mut request = reopened_request();
-  request.remote_session.session_id = EARLIER_ID.into();
-  request.remote_session.file_name = "Agreement.docx".into();
-  request
-}
-
-async fn stored_paths(manager: &SessionManager) -> Vec<String> {
-  session_store::load_session_store(&manager.store_path)
-    .await
-    .sessions
-    .into_iter()
-    .map(|session| session.file_path)
-    .collect()
-}
-
-#[tokio::test]
-async fn an_undone_rename_keeps_what_the_editor_saved_meanwhile() {
-  let Earlier {
-    mut manager,
-    sandbox,
-    path,
-    ..
-  } = renaming(RefusedWrite::EditorSaves).await;
-
-  open(&mut manager, renamed_request()).await.unwrap_err();
-
-  let renamed = path.with_file_name("Agreement.docx");
-  assert_eq!(std::fs::read(&path).unwrap(), b"saved in the editor");
-  assert_eq!(std::fs::read(&renamed).unwrap(), LOCAL_EDIT);
-  let tracked = manager.sessions[EARLIER_ID].file_path.clone();
-  assert_eq!(tracked, path.to_string_lossy());
-  assert_eq!(stored_paths(&manager).await, [tracked.clone()]);
-
-  // Two copies are no reason to refuse the document from then on.
-  manager.costs = Arc::default();
-  let opened = open(&mut manager, renamed_request()).await.unwrap();
-  assert_eq!(opened.file_path, tracked);
-  assert_eq!(manager.sessions[EARLIER_ID].file_name, "Contract.docx");
-  assert_eq!(std::fs::read(&path).unwrap(), b"saved in the editor");
-  assert_eq!(std::fs::read(&renamed).unwrap(), LOCAL_EDIT);
-  std::fs::remove_dir_all(sandbox).unwrap();
-}
-
-#[tokio::test]
-async fn a_rename_the_store_already_holds_is_not_undone() {
-  let Earlier {
-    mut manager,
-    sandbox,
-    ..
-  } = renaming(|_| RefusedWrite::AfterReplacing).await;
-
-  open(&mut manager, renamed_request()).await.unwrap_err();
-
-  let tracked = manager.sessions[EARLIER_ID].file_path.clone();
-  assert_eq!(stored_paths(&manager).await, [tracked.clone()]);
-  assert_eq!(std::fs::read(&tracked).unwrap(), LOCAL_EDIT);
-  std::fs::remove_dir_all(sandbox).unwrap();
 }
 
 #[tokio::test]
@@ -429,6 +361,92 @@ async fn only_a_document_the_person_still_has_takes_a_new_version() {
       "{end:?}: {body}"
     );
     assert_eq!(body.contains("new version"), uploadable, "{end:?}: {body}");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+#[tokio::test]
+async fn a_copy_shares_its_place_with_no_other_document_or_edit_of_its_name() {
+  for entity_id in ["entity", "another document"] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      path,
+      stored,
+    } = earlier(LOCAL_EDIT, EditorState::Attached).await;
+    go_on_with(&mut manager, stored);
+    let mut request = reopened_request();
+    request.entity_id = entity_id.into();
+    let opened = open(&mut manager, request).await.unwrap();
+
+    assert!(!opened.already_open);
+    let next = Path::new(&opened.file_path);
+    assert_eq!(next.file_name(), path.file_name());
+    assert_ne!(next.parent(), path.parent(), "{entity_id}");
+    assert_eq!(std::fs::read(next).unwrap(), CURRENT);
+    assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT, "{entity_id}");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+/// Releases before this one gave a reopened copy the document's new name.
+#[tokio::test]
+async fn a_copy_an_earlier_release_renamed_still_opens() {
+  for document_name in ["Agreement.docx", "Renamed again.docx"] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      path,
+      mut stored,
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    let renamed = path.with_file_name("Agreement.docx");
+    std::fs::rename(&path, &renamed).unwrap();
+    stored.file_name = "Agreement.docx".into();
+    stored.file_path = renamed.to_string_lossy().into_owned();
+    go_on_with(&mut manager, stored);
+    let mut request = reopened_request();
+    request.remote_session.session_id = EARLIER_ID.into();
+    request.remote_session.file_name = document_name.into();
+    let opened = open(&mut manager, request).await.unwrap();
+
+    assert!(opened.already_open);
+    assert_eq!(Path::new(&opened.file_path), renamed);
+    assert_eq!(std::fs::read(&renamed).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+/// Nothing is left to keep unless the editor writes the document again.
+#[tokio::test]
+async fn a_missing_copy_is_promised_only_once_it_is_kept() {
+  for returns in [false, true] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      path,
+      stored,
+    } = earlier(LOCAL_EDIT, EditorState::Attached).await;
+    go_on_with(&mut manager, stored);
+    std::fs::remove_file(&path).unwrap();
+    manager
+      .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
+      .await;
+    assert!(kept_notices(&manager).is_empty());
+    assert_eq!(manager.notices.lock().unwrap().len(), 1);
+
+    if returns {
+      crate::local_store::write_private_atomic(&path, LOCAL_EDIT).unwrap();
+    }
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+    // Only a file missing twice in a row is given up.
+    for _ in 0..2 {
+      manager
+        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .await
+        .unwrap();
+    }
+    assert_eq!(listed(&manager).len(), usize::from(returns));
+    assert_eq!(kept_notices(&manager).len(), usize::from(returns));
     std::fs::remove_dir_all(sandbox).unwrap();
   }
 }

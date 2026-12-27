@@ -36,6 +36,7 @@ import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
 import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject-pending";
 import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
+import renameEntity from "@/api/handlers/entities/rename";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -806,6 +807,54 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     }
     expect(await fixture.read()).toEqual(before);
     expect(before.versions).toHaveLength(2);
+  });
+
+  test("a document renamed during an edit keeps its new name when the edit is saved under the old one", async () => {
+    const { document, f } = fixture;
+    const named = async () => {
+      const { currentVersionId, name } =
+        (await rootDb.query.entities.findFirst({
+          where: { id: { eq: document.entityId } },
+        })) ?? panic("The document is missing");
+      const cells = await rootDb.query.fields.findMany({
+        where: {
+          entityVersionId: {
+            eq: currentVersionId ?? panic("The document has no version"),
+          },
+        },
+      });
+      return {
+        document: name,
+        files: cells.flatMap(({ content }) =>
+          content.type === "file" ? [content.fileName] : [],
+        ),
+      };
+    };
+    const word = { as: f.userId, onExpiry: "expire" } as const;
+    await fixture.open(word);
+    await renameEntity.handler(
+      createTestHandlerContext<Parameters<typeof renameEntity.handler>[0]>({
+        safeDb: f.safeDb,
+        scopedDb: f.scopedDb,
+        audit: f.recordAuditEvent,
+        workspaceId: f.workspaceId,
+        session: { activeOrganizationId: f.organizationId },
+        user: { id: fixture.colleagueId },
+        body: { entityId: document.entityId, name: "Agreement.docx" },
+      }),
+    );
+    const renamed = await named();
+    expect(renamed.files).toEqual(["Agreement.docx"]);
+
+    // The computer goes on with its copy, and sends it as "Retainer.docx".
+    const reopened = await fixture.open(word);
+    const { rotatedSessionToken } = await fixture.save(reopened, first);
+    expect(await fixture.finish(reopened, rotatedSessionToken)).toMatchObject({
+      outcome: "finalized",
+    });
+
+    expect((await fixture.read()).versions).toHaveLength(2);
+    expect(await named()).toEqual(renamed);
   });
 
   test("concurrent finishes publish one version and both name it", async () => {
