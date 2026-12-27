@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readFailureBrand } from "@stll/errors";
@@ -447,6 +448,102 @@ describe("chat history compaction", () => {
     expect(transcript).toBe(renderModelMessagesForCompaction(small));
     expect(transcript).toContain("contract.pdf");
     expect(transcript).not.toContain("JVBE");
+  });
+
+  test("a step's ledger changes neither what a compaction keeps nor its transcript", () => {
+    // The page alone reads a ledger; no request to a model carries it.
+    const history = (extra: Record<string, unknown>): ChatMessage[] => {
+      const output = { success: true, result: "Two leases found", ...extra };
+      const call = {
+        type: "tool-call",
+        id: "call_1",
+        name: "execute_typescript",
+        arguments: "{}",
+        state: "complete",
+        output,
+      };
+      return [
+        textMessage({ id: "msg_1", role: "user", text: "Find the leases" }),
+        asTestRaw<ChatMessage>({
+          id: "msg_2",
+          role: "assistant",
+          parts: [
+            call,
+            {
+              type: "tool-result",
+              toolCallId: "call_1",
+              content: JSON.stringify(output),
+              state: "complete",
+            },
+            {
+              type: "subagent",
+              messages: [{ role: "assistant", parts: [call] }],
+            },
+          ],
+        }),
+        textMessage({ id: "msg_3", role: "user", text: "And the deposits?" }),
+      ];
+    };
+    const steps = (extra: Record<string, unknown>): ModelMessage[] => [
+      { role: "user", content: "Find the leases" },
+      {
+        role: "assistant",
+        content: null,
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "execute_typescript", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "call_1",
+        content: JSON.stringify({ result: "Two leases found", ...extra }),
+      },
+    ];
+    const keptOf = (messages: ChatMessage[]) => {
+      const plan = planChatCompaction({
+        messages,
+        preserveTokens: 1,
+        triggerTokens: 1,
+      });
+      return plan.type === "none"
+        ? plan
+        : { ...plan, messagesToSummarize: plan.messagesToSummarize.length };
+    };
+    const plain = history({});
+
+    assertProperty(
+      "a step's ledger changes neither what a compaction keeps nor its transcript",
+      fc.property(fc.jsonValue(), (ledger) => {
+        const extra = { [CHAT_STEP_LEDGER_KEY]: ledger };
+        const recorded = history(extra);
+        expect(renderChatMessagesForCompaction(recorded)).toBe(
+          renderChatMessagesForCompaction(plain),
+        );
+        expect(keptOf(recorded)).toEqual(keptOf(plain));
+        expect(
+          computeThreadContextUsage({ messages: recorded, summary: null }),
+        ).toEqual(
+          computeThreadContextUsage({ messages: plain, summary: null }),
+        );
+
+        expect(renderModelMessagesForCompaction(steps(extra))).toBe(
+          renderModelMessagesForCompaction(steps({})),
+        );
+        expect(
+          planModelCompaction({ messages: steps(extra) }).totalTokens,
+        ).toBe(planModelCompaction({ messages: steps({}) }).totalTokens);
+      }),
+    );
+    expect(renderChatMessagesForCompaction(plain)).toContain(
+      "Two leases found",
+    );
+    expect(renderModelMessagesForCompaction(steps({}))).toContain(
+      "Two leases found",
+    );
   });
 
   test("omits anonymization restoration metadata from the transcript", () => {

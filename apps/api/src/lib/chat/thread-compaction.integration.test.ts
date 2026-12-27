@@ -11,6 +11,11 @@ import type { Logger } from "drizzle-orm";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import {
+  CHAT_TOOL_EXECUTOR,
+  CHAT_TOOL_EXECUTOR_METADATA_KEY,
+} from "@stll/api-contract/chat";
+import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -375,6 +380,71 @@ describe("chat thread compaction", () => {
     expect(run.prompts.at(0)?.newMessages).toContain("ORDINARY CONVERSATION");
     expect(run.prompts.at(0)?.newMessages).toContain("ORDINARY OUTCOME");
     expect(await readTail()).toEqual(tailBefore);
+  });
+
+  test("a checkpoint summarizes a step without its ledger", async () => {
+    const threadId = await seedThread({ messageCount: 4 });
+    const [, answer] = await testDb
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    if (answer === undefined) {
+      throw new TypeError("Expected the seeded answer");
+    }
+    const output = {
+      success: true,
+      result: "STEP OUTCOME",
+      [CHAT_STEP_LEDGER_KEY]: {
+        calls: [
+          {
+            tool: "list_documents",
+            queries: ["LEDGER ONLY"],
+            filters: [],
+            outcome: "nothingFound",
+            found: [],
+            foundOmitted: 0,
+          },
+        ],
+        callsOmitted: 0,
+      },
+    };
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: toPersistedChatMessageContentV3({
+          data: [
+            {
+              type: "tool-call",
+              id: "call_step",
+              name: "execute_typescript",
+              arguments: "{}",
+              state: "complete",
+              metadata: {
+                [CHAT_TOOL_EXECUTOR_METADATA_KEY]: CHAT_TOOL_EXECUTOR.server,
+              },
+              output,
+            },
+            {
+              type: "tool-result",
+              toolCallId: "call_step",
+              // Unlike the call's output, so it is stored beside it.
+              content: JSON.stringify({ ...output, logs: ["STEP LOG"] }),
+              state: "complete",
+            },
+          ],
+        }),
+      })
+      .where(eq(chatMessages.id, answer.id));
+
+    const run = await runCompaction({ threadId });
+
+    expect(run.outcome.type).toBe("advanced");
+    const prompt = run.prompts.at(0)?.newMessages;
+    expect(prompt).toContain("STEP OUTCOME");
+    expect(prompt).toContain("STEP LOG");
+    expect(prompt).not.toContain("LEDGER ONLY");
+    expect(prompt).not.toContain(CHAT_STEP_LEDGER_KEY);
   });
 
   test("a standalone orphan result reaches neither the background summarizer nor a checkpoint", async () => {
