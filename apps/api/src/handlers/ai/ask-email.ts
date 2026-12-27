@@ -160,7 +160,8 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
         }),
       );
       let passages: AskPassage[] = [];
-      if (workspaceId !== null) {
+      // A skill alone uses the email, with the matter only for access.
+      if (workspaceId !== null && body.question !== "") {
         // The search applies the caller's token scopes: a token without matter
         // read access finds no documents, and the answer reads the email alone.
         const contexts = yield* Result.await(

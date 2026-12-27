@@ -334,6 +334,50 @@ test("a new draft is not filed to the matter of another", async ({ page }) => {
   expect(writes).toEqual([]);
 });
 
+test("returning to a suggested matter after a draft edit leaves the skill cleared", async ({
+  page,
+}) => {
+  const edited = { ...DRAFT, id: "edited", subject: "Our reply" };
+  const writes = await openMailPane(page, {
+    messages: [DRAFT, edited],
+    answer: async (route, pathname) => {
+      if (pathname.endsWith("/ai/email-skills")) {
+        await answerJson(route, {
+          skills: [
+            {
+              chat: { id: "a".repeat(64), workspaceId: matterId(0) },
+              description: "Review this email",
+              icon: "contract",
+              installedId: null,
+              name: "Review",
+              needs: null,
+              slug: "review",
+            },
+          ],
+        });
+        return;
+      }
+      await answerJson(route, MATTERS);
+    },
+  });
+  const file = page.getByRole("button", { exact: true, name: "File" });
+  await expect(file).toBeVisible();
+  await page.getByRole("button", { name: "Use a skill" }).click();
+  await page.getByRole("button", { name: /^Review/u }).click();
+  const picked = page.getByRole("button", { name: "Remove skill Review" });
+  await expect(picked).toBeVisible();
+  for (const message of [edited, DRAFT]) {
+    await selectMessage(page, message.id, "unheard");
+    await page
+      .getByRole("button", { name: "Draft reply", exact: true })
+      .click();
+    await expect(emailInView(page, message)).toBeVisible();
+    await expect(picked).toHaveCount(0);
+  }
+  await expect(file).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
 test("an author who edited the draft presses once more", async ({ page }) => {
   const writes = await openMailPane(page, {
     answer: answerWithDraft,

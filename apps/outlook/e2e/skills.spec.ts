@@ -164,7 +164,7 @@ test("a skill is picked with the mouse and goes without a word typed", async ({
     page.getByRole("article", { name: "Liability review" }),
   ).toContainText("The cap is usual.");
   expect(asked).toHaveLength(1);
-  expect(asked[0]?.body).toMatchObject({ skill: "a".repeat(64) });
+  expect(asked[0]?.body).toMatchObject({ question: "", skill: "a".repeat(64) });
 
   // From the first answer on, "+" offers a summary and a draft as well.
   await page

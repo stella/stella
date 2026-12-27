@@ -185,8 +185,12 @@ export const buildEmailAskMessage = ({
   skill?: EmailSkill | null;
 }): string =>
   [
-    "Answer the question about the email below.",
-    `Question: ${JSON.stringify(question)}`,
+    ...(question === ""
+      ? ["Apply the selected skill to this email."]
+      : [
+          "Answer the question about the email below.",
+          `Question: ${JSON.stringify(question)}`,
+        ]),
     ...skillLines(skill),
     targetLanguageLine(language),
     passages.length === 0

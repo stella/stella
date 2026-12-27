@@ -21,10 +21,7 @@ import type { MatterView } from "@/components/filing-section";
 import { PaneRow, RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import { SignInPanel } from "@/components/sign-in-panel";
-import {
-  assistRequestName,
-  type AssistSkill,
-} from "@/hooks/assist-turns.logic";
+import { assistRequestName } from "@/hooks/assist-turns.logic";
 import { createMessageActions } from "@/hooks/message-actions.logic";
 import type {
   RunOnMessage,
@@ -369,7 +366,6 @@ const MessageApp = ({
     tooLarge: t("emailTooLarge"),
   });
 
-  const [pickedSkill, setSkill] = useState<AssistSkill | null>(null);
   const [matterView, setMatterView] = useState<MatterView>("card");
   const [placedDrafts, setPlacedDrafts] = useState<ReadonlySet<string>>(
     new Set(),
@@ -386,8 +382,6 @@ const MessageApp = ({
 
   return (
     <AssistSection
-      pickedSkill={pickedSkill}
-      setSkill={setSkill}
       isBusy={assist.isBusy}
       isCatchingUp={isCatchingUp}
       onAsk={async ({ onAsked, ...request }) => {
@@ -448,9 +442,6 @@ const MessageApp = ({
         matches={filteredWorkspaces}
         matters={matters}
         onChoose={(id) => {
-          if (id !== workspaceId) {
-            setSkill(null);
-          }
           setSelectedWorkspaceId(id);
           setQuery("");
           setMatterView(assist.turns.length === 0 ? "card" : "line");

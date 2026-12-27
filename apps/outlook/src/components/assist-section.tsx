@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { ReactNode } from "react";
 
 import { OUTLOOK_AI_INTENT_MAX_CHARS } from "@stll/api-contract/outlook-ai";
 import { Button } from "@stll/ui/components/button";
 import { Textarea } from "@stll/ui/components/textarea";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { DottedDetail } from "@stll/ui/dotted-detail";
+import { useKeyedState } from "@stll/ui/effects";
 import {
   AiActionIcon,
   ArrowUpIcon,
@@ -34,8 +35,6 @@ import type { MailSnapshot } from "@/types";
 type AssistSectionProps = {
   /** What stands above the conversation: the matter. */
   children: ReactNode;
-  pickedSkill: AssistSkill | null;
-  setSkill: Dispatch<SetStateAction<AssistSkill | null>>;
   isBusy: boolean;
   /** The pane still shows the former email: nothing here can be pressed. */
   isCatchingUp: boolean;
@@ -64,9 +63,6 @@ type AssistSectionProps = {
 const REPLY_INSTRUCTION =
   "Write a reply that answers everything the email asks.";
 
-/** What the model is asked for when a skill is sent with no words of its own. */
-const SKILL_INSTRUCTION = "Apply the skill to this email.";
-
 /** The open list of skills; `slashAt` is where a typed "/" opened it. */
 type SkillList = { slashAt: number | null };
 
@@ -85,8 +81,6 @@ const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
  */
 export const AssistSection = ({
   children,
-  pickedSkill,
-  setSkill,
   isBusy,
   isCatchingUp,
   onAsk,
@@ -102,6 +96,11 @@ export const AssistSection = ({
   const [skillList, setSkillList] = useState<SkillList | null>(null);
 
   const box = useRef<HTMLTextAreaElement>(null);
+  // Rereading a draft can change the suggested matter without a click.
+  const [pickedSkill, setSkill] = useKeyedState<AssistSkill | null>(
+    workspaceId,
+    null,
+  );
   const skill =
     pickedSkill?.chat.workspaceId === workspaceId ? pickedSkill : null;
   const typed = text.trim();
@@ -138,8 +137,7 @@ export const AssistSection = ({
     }
     const draftIntent = isReply ? REPLY_INSTRUCTION : t("draftEmailIntent");
     await onAsk({
-      instruction:
-        typed || (kind === "draft" ? draftIntent : SKILL_INSTRUCTION),
+      instruction: typed || (kind === "draft" ? draftIntent : ""),
       kind,
       // What was not asked stays in the box, and so does what was typed since.
       onAsked: () => {
