@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * The icons a skill can carry, in the groups a person picks them from. A closed
  * set, stored by name and drawn from one total map per app, so a skill looks
@@ -107,3 +109,15 @@ export const isFixedSkillIcon = (value: unknown): value is FixedSkillIconName =>
 
 export const isSkillIcon = (value: unknown): value is SkillIconName =>
   SKILL_ICONS.some((icon) => icon === value);
+
+/** The sign a catalogue skill names for itself, checked against the set. */
+export const catalogueSkillIcon = ({
+  skillIcon,
+  slug,
+}: {
+  skillIcon: string;
+  slug: string;
+}): FixedSkillIconName =>
+  isFixedSkillIcon(skillIcon)
+    ? skillIcon
+    : panic(`Catalogue skill ${slug} has no icon of its own`);

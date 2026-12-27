@@ -1,8 +1,6 @@
-import { panic } from "better-result";
-
 import {
+  catalogueSkillIcon,
   DEFAULT_SKILL_ICON,
-  isFixedSkillIcon,
 } from "@stll/api-contract/skill-icon";
 import type {
   FixedSkillIconName,
@@ -15,18 +13,6 @@ import type { agentSkills } from "@/api/db/schema";
 
 // A starter skill without a sign of its own does not compile.
 STARTER_SKILLS satisfies readonly { icon: FixedSkillIconName }[];
-
-/** The sign a catalogue skill names for itself, checked against the set. */
-export const catalogueSkillIcon = ({
-  skillIcon,
-  slug,
-}: {
-  skillIcon: string;
-  slug: string;
-}): FixedSkillIconName =>
-  isFixedSkillIcon(skillIcon)
-    ? skillIcon
-    : panic(`Catalogue skill ${slug} has no icon of its own`);
 
 type SkillIconRow = Pick<
   typeof agentSkills.$inferSelect,

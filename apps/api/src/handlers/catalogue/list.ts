@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 
+import { catalogueSkillIcon } from "@stll/api-contract/skill-icon";
 import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import {
   type CatalogueCost,
@@ -29,10 +30,7 @@ import {
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
-import {
-  catalogueSkillIcon,
-  skillIconOf,
-} from "@/api/lib/agent-skills/fixed-skill-icon";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
