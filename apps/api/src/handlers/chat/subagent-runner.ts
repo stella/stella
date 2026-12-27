@@ -439,7 +439,8 @@ export const runSubagent = async (
 
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: options.thirdPartyBoundary,
-    value: [options.systemSafe, options.systemUntrusted, options.messages],
+    messages: options.messages,
+    texts: [options.systemSafe, options.systemUntrusted],
   });
 
   // Same split as `streamChat`: only the parent model's brief is anonymized.
