@@ -1402,7 +1402,7 @@ type ValidateCopyTargetOptions = {
  * copy's parent must be a folder there. A same-workspace duplicate already
  * validated the parent via the source entity fetch.
  */
-const validateCopyTarget = async ({
+export const validateCopyTarget = async ({
   tx,
   copyCount,
   sourceWorkspaceId,

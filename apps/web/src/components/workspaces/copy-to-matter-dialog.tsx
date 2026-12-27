@@ -40,7 +40,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { toSafeId } from "@/lib/safe-id";
+import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
@@ -230,6 +230,40 @@ const useSubmittedTransfers = (
   };
 };
 
+type RequestTransferOptions = {
+  workspaceId: string;
+  item: TransferIntent["items"][number];
+  action: MoveMode;
+  target: { workspaceId: string; parentId: string | null };
+  targetEntityId: SafeId<"entity"> | undefined;
+};
+
+const requestTransfer = async ({
+  workspaceId,
+  item,
+  action,
+  target,
+  targetEntityId,
+}: RequestTransferOptions) =>
+  await Result.tryPromise(async () => {
+    const entitiesApi = api.entities({
+      workspaceId: toSafeId<"workspace">(workspaceId),
+    });
+    const { data, error } = await entitiesApi["copy-to-workspace"].post({
+      entityId: toSafeId<"entity">(item.entityId),
+      targetWorkspaceId: toSafeId<"workspace">(target.workspaceId),
+      targetParentId: target.parentId
+        ? toSafeId<"entity">(target.parentId)
+        : null,
+      deleteSource: action === "move",
+      targetEntityId,
+      ...("confirmedTaskLinks" in item && {
+        confirmedTaskLinks: item.confirmedTaskLinks,
+      }),
+    });
+    return { data, error };
+  });
+
 const CopyToMatterForm = ({
   onOpenChange,
   sourceWorkspaceId,
@@ -296,28 +330,19 @@ const CopyToMatterForm = ({
 
     const failures: CopyToMatterFailure[] = [];
     const linkedItems: LinkedItem[] = [];
+    const unanswered: CopyToMatterFailure[] = [];
     let firstError: unknown;
+    let firstLinkedError: unknown;
     for (const item of items) {
       const { entityId, entityName } = item;
-      const result = await Result.tryPromise(async () => {
-        const entitiesApi = api.entities({
-          workspaceId: toSafeId<"workspace">(workspaceId),
-        });
-
-        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- sequential bulk copy/move: a partial failure leaves a deterministic prefix transferred, and the run continues to report every item that stayed
-        const { data, error } = await entitiesApi["copy-to-workspace"].post({
-          entityId: toSafeId<"entity">(entityId),
-          targetWorkspaceId: toSafeId<"workspace">(targetWorkspaceId),
-          targetParentId: targetParentId
-            ? toSafeId<"entity">(targetParentId)
-            : null,
-          deleteSource: action === "move",
-          targetEntityId: targetIdFor({ ...resolved.value, entityId, action }),
-          ...("confirmedTaskLinks" in item && {
-            confirmedTaskLinks: item.confirmedTaskLinks,
-          }),
-        });
-        return { data, error };
+      // One at a time: a partial failure leaves a deterministic prefix
+      // transferred, and the run goes on to report every item that stayed.
+      const result = await requestTransfer({
+        workspaceId,
+        item,
+        action,
+        target: resolved.value,
+        targetEntityId: targetIdFor({ ...resolved.value, entityId, action }),
       });
 
       if (Result.isError(result)) {
@@ -334,16 +359,20 @@ const CopyToMatterForm = ({
         error?.value && error.value.code !== API_VALIDATION_ERROR_CODE
           ? error.value.taskLinks
           : undefined;
-      if (taskLinks && isMounted()) {
-        linkedItems.push({ ...item, confirmedTaskLinks: taskLinks.count });
-      } else if (error) {
-        // With the dialog gone nobody can be asked, so the item is reported.
-        firstError ??= toAPIError(error);
-        failures.push({
+      if (error) {
+        const failure = {
           entityId,
           entityName,
           reason: refusalReason(error.value),
-        });
+        };
+        if (taskLinks) {
+          firstLinkedError ??= toAPIError(error);
+          linkedItems.push({ ...item, confirmedTaskLinks: taskLinks.count });
+          unanswered.push(failure);
+        } else {
+          firstError ??= toAPIError(error);
+          failures.push(failure);
+        }
       } else if (action === "move") {
         moved.push(entityId);
       }
@@ -368,7 +397,17 @@ const CopyToMatterForm = ({
     });
     const linked =
       linkedItems.length > 0
-        ? { items: linkedItems, destination: resolvedDestination }
+        ? {
+            question: { items: linkedItems, destination: resolvedDestination },
+            unanswered: {
+              action,
+              targetWorkspaceId,
+              settledCount: linkedItems.length,
+              failures: unanswered,
+              firstError: firstLinkedError,
+              named: singleEntity !== undefined,
+            },
+          }
         : null;
     return { outcome, moved, linked };
   };
@@ -397,11 +436,15 @@ const CopyToMatterForm = ({
     await flight.run(async () => {
       const { outcome, linked } = await transfer.mutateAsync(intent);
       if (!isMounted()) {
+        if (linked !== null) {
+          // With the dialog gone nobody can be asked.
+          report(linked.unanswered);
+        }
         return;
       }
       const anyMoved = othersMoved || outcome === "transferred";
       if (linked !== null) {
-        setQuestion({ ...linked, othersMoved: anyMoved });
+        setQuestion({ ...linked.question, othersMoved: anyMoved });
       } else if (anyMoved) {
         onOpenChange(false);
       }

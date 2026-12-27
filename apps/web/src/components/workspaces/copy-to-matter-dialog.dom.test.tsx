@@ -830,6 +830,42 @@ test("a move whose dialog is gone reports the task links instead of asking", asy
   }
 });
 
+test("a dialog that goes after an item was refused still reports its task links", async () => {
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+    "second-item",
+  ]);
+  const labels = messages.workspaces.copyToMatter;
+  const second = Promise.withResolvers<Response>();
+  transferResponse = async () =>
+    transfers.length === 1 ? linksRefusal(2) : await second.promise;
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    );
+    click(labels.moveOption);
+    click(labels.moveButton);
+    await waitFor(() => expect(transfers).toHaveLength(2));
+    fireEvent.click(view.getByTestId("replace-dialog"));
+    await act(async () => {
+      second.resolve(Response.json({ entityId: "moved-item" }));
+    });
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "success" }),
+    );
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error" }),
+    );
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
 test("a transfer that started before the subscription renders blocks a still-enabled submit", async () => {
   const { view, queryClient, submit } = await renderTransfer(["first-item"]);
   const pending = Promise.withResolvers<string[]>();

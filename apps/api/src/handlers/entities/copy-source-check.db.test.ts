@@ -260,7 +260,10 @@ const seed = async (folder: boolean, older: OlderMatter = "source") => {
     chosen: Partial<
       Pick<
         Parameters<typeof handler.handler>[0]["body"],
-        "confirmedTaskLinks" | "sourceFieldId" | "targetEntityId"
+        | "confirmedTaskLinks"
+        | "sourceFieldId"
+        | "targetEntityId"
+        | "targetParentId"
       >
     > = {},
     role: "owner" | "member" = "owner",
@@ -1006,6 +1009,30 @@ test.each([false, true])(
     }
   },
 );
+
+test("a move into something that is not a folder is refused before it asks about task links", async () => {
+  const f = await seed(false);
+  try {
+    await link(f, await addTask(f), f.documentId);
+    const targetParentId = createSafeId<"entity">();
+    await db.insert(entities).values({
+      id: targetParentId,
+      workspaceId: f.targetWorkspaceId,
+      kind: "document",
+      name: "Not a folder",
+    });
+
+    expect(await f.run(true, { targetParentId })).toMatchObject({
+      code: 400,
+      response: { message: "Target parent must be a folder" },
+    });
+    expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
+      [],
+    );
+  } finally {
+    f.fake.stop();
+  }
+});
 
 test("a task linked while the files are copied asks again with the new number", async () => {
   const f = await seed(false);

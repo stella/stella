@@ -26,6 +26,7 @@ import {
   rollbackS3Copies,
   selectTransferableEntries,
   snapshotOfCurrentVersion,
+  validateCopyTarget,
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
 import { canRecoverDrafts } from "@/api/handlers/entities/recovery-drafts/eligible";
@@ -576,7 +577,11 @@ const refuseColumnlessDraft = ({
 };
 
 type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
-  Pick<CopyToWorkspaceHandlerProps, "safeDb" | "sourceWorkspaceId"> & {
+  Pick<
+    CopyToWorkspaceHandlerProps,
+    "safeDb" | "sourceWorkspaceId" | "targetWorkspaceId"
+  > & {
+    targetParentId: SafeId<"entity"> | null;
     transfer: EntityTransfer;
     confirmedTaskLinks: number | undefined;
   };
@@ -585,6 +590,8 @@ type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
 const refuseBeforeCopying = async ({
   safeDb,
   sourceWorkspaceId,
+  targetWorkspaceId,
+  targetParentId,
   transfer,
   confirmedTaskLinks,
   ...drafts
@@ -598,16 +605,25 @@ const refuseBeforeCopying = async ({
   if (columnless !== null) {
     return Result.ok(columnless);
   }
-  // Asked last, so nobody confirms a move that is refused anyway.
-  return await safeDb(
-    async (tx) =>
-      await refuseDroppedTaskLinks({
-        tx,
-        workspaceId: sourceWorkspaceId,
-        entityIds: drafts.sourceEntities.map(({ id }) => id),
-        confirmedTaskLinks,
-      }),
-  );
+  return await safeDb(async (tx) => {
+    const target = await validateCopyTarget({
+      tx,
+      copyCount: drafts.sourceEntities.length,
+      sourceWorkspaceId,
+      targetParentId,
+      targetWorkspaceId,
+    });
+    if (Result.isError(target)) {
+      return target.error;
+    }
+    // Asked last, so nobody confirms a move that is refused anyway.
+    return await refuseDroppedTaskLinks({
+      tx,
+      workspaceId: sourceWorkspaceId,
+      entityIds: drafts.sourceEntities.map(({ id }) => id),
+      confirmedTaskLinks,
+    });
+  });
 };
 
 const copyToWorkspaceHandler = async function* ({
@@ -799,6 +815,8 @@ const copyToWorkspaceHandler = async function* ({
     refuseBeforeCopying({
       safeDb,
       sourceWorkspaceId,
+      targetWorkspaceId,
+      targetParentId,
       transfer,
       confirmedTaskLinks,
       recoveryDrafts,
