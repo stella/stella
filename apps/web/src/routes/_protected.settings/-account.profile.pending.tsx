@@ -51,6 +51,7 @@ type ProfilePageShellProps = {
   localePreferences: ReactNode;
   /** The chat preference rows: technical details. */
   chatPreferences: ReactNode;
+  activity?: ReactNode;
   /** The beta features, where this deployment offers them. */
   betaFeatures: ReactNode;
   /** The account deletion action. */
@@ -61,6 +62,7 @@ type ProfilePageShellProps = {
 
 /** The profile page's layout, in both phases. */
 export const ProfilePageShell = ({
+  activity,
   betaFeatures,
   chatPreferences,
   children,
@@ -86,6 +88,7 @@ export const ProfilePageShell = ({
           {timeZone}
         </RowsPanel>
       </RowsSection>
+      {activity}
       <RowsSection title={label("common.documents")}>
         {documentPreferences}
       </RowsSection>

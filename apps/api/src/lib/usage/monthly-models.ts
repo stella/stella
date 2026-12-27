@@ -7,6 +7,7 @@ import type { Transaction } from "@/api/db/types";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import {
   isOpenFirmMonth,
+  isProtected,
   MIN_CONTRIBUTORS,
   visibleActivity,
 } from "@/api/lib/usage/visible-activity";
@@ -71,7 +72,7 @@ export const monthlyModelQuery = (
       ),
     })
     .from(events)
-    .innerJoin(workspaces, scope.matter)
+    .leftJoin(workspaces, scope.matter)
     .where(scope.where)
     .groupBy(events.modelProvider, model, events.isByok, events.workspaceId)
     .as("per_matter");
@@ -108,18 +109,18 @@ export const readMonthlyModels = async (
     MAX_MODEL_ROWS,
   );
   if (result.type === "overflow") {
-    return reader.audience.type === "organization"
+    return isProtected(reader)
       ? ({ type: "withheld" } as const)
       : ({ type: "too_many_models" } as const);
   }
   const { rows } = result;
   if (rows.length === 0) {
-    return reader.audience.type === "organization"
+    return isProtected(reader)
       ? ({ type: "withheld" } as const)
       : ({ type: "empty" } as const);
   }
   if (
-    reader.audience.type === "organization" &&
+    isProtected(reader) &&
     rows.some((row) => row.contributors < MIN_CONTRIBUTORS)
   ) {
     return { type: "withheld" } as const;

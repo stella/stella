@@ -7,6 +7,7 @@ import { readLeading } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isOpenFirmMonth,
+  isProtected,
   MIN_CONTRIBUTORS,
   visibleActivity,
 } from "@/api/lib/usage/visible-activity";
@@ -22,16 +23,15 @@ export const monthlyActivityQuery = (
   limit = SUMMARY_LIMIT,
 ) => {
   const events = usageEvents;
-  const { audience } = reader;
   const scope = visibleActivity(reader);
-  const oneMatter = sql`count(${workspaces.id}) = count(*)
-        and min(${workspaces.id}::text) = max(${workspaces.id}::text)`;
+  const oneMatter = sql`count(${events.workspaceId}) = count(*)
+        and min(${events.workspaceId}::text) = max(${events.workspaceId}::text)`;
   const actions = tx
     .select({
       contributor: events.userId,
       // Never pick a matter for a phase spanning multiple work contexts.
       matter: sql<string | null>`case when ${oneMatter}
-        then min(${workspaces.id}::text) end`.as("matter_id"),
+        then min(${events.workspaceId}::text) end`.as("matter_id"),
       name: sql<string | null>`case when ${oneMatter}
         then min(${workspaces.name}) end`.as("matter_name"),
       purpose:
@@ -40,7 +40,7 @@ export const monthlyActivityQuery = (
         ),
     })
     .from(events)
-    .innerJoin(workspaces, scope.matter)
+    .leftJoin(workspaces, scope.matter)
     .where(scope.where)
     .groupBy(
       events.userId,
@@ -57,6 +57,11 @@ export const monthlyActivityQuery = (
       name: actions.name,
       purpose: actions.purpose,
       uses: count(),
+      // Roll up all unnamed matters before the page limit. Keep the
+      // threshold per underlying matter even for this one combined row.
+      otherUses: sql<number>`coalesce(sum(count(*)) filter (
+         where grouping(${actions.matter}) = 0 and grouping(${actions.name}) = 0 and ${actions.name} is null
+       ) over (), 0)`.mapWith(Number),
       singleMatterUses: count(actions.matter),
       contributors: countDistinct(actions.contributor),
       // Include matter/purpose intersections in the minimum before limiting
@@ -73,10 +78,10 @@ export const monthlyActivityQuery = (
     .orderBy(
       byMatter,
       sql`${actions.purpose} asc nulls first`,
-      audience.type === "organization"
+      isProtected(reader)
         ? sql`${countDistinct(actions.contributor)} >= ${MIN_CONTRIBUTORS}`
         : sql`false::boolean`,
-      actions.name,
+      sql`${actions.name} asc nulls last`,
       actions.matter,
     )
     .limit(limit);
@@ -97,7 +102,7 @@ export const readMonthlyActivity = async (
   const total = rows.find((row) => !row.byMatter && row.purpose === null);
   if (
     !total ||
-    (audience.type === "organization" &&
+    (isProtected(reader) &&
       (total.contributors < MIN_CONTRIBUTORS ||
         total.singleMatterUses !== total.uses))
   ) {
@@ -107,13 +112,12 @@ export const readMonthlyActivity = async (
     byMatter || purpose === null ? [] : [{ purpose, uses }],
   );
   // A single omitted category could be reconstructed by subtracting the rest.
-  const combine =
-    audience.type === "organization" && total.smallest < MIN_CONTRIBUTORS;
+  const combine = isProtected(reader) && total.smallest < MIN_CONTRIBUTORS;
   const matters = rows.filter((row) => row.byMatter && row.purpose === null);
   // Inspect the smallest cohort first before
   // releasing any count that could be subtracted from the monthly total.
   if (
-    audience.type === "organization" &&
+    isProtected(reader) &&
     matters.some((row) => row.contributors < MIN_CONTRIBUTORS)
   ) {
     return { type: "withheld" } as const;
@@ -142,5 +146,6 @@ export const readMonthlyActivity = async (
     audience: "organization",
     contributors: total.contributors,
     matters: page,
+    ...(total.otherUses > 0 ? { otherUses: total.otherUses } : {}),
   } as const;
 };

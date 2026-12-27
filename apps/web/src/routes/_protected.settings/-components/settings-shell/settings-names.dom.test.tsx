@@ -50,7 +50,7 @@ const PAGES = SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap(
           entry.to,
           ...entry.sections.flatMap(({ pages }) => pages.map(({ to }) => to)),
         ]
-      : [entry.to],
+      : [entry.to, ...("detail" in entry ? [entry.detail.to] : [])],
 );
 
 const routeModule = v.object({

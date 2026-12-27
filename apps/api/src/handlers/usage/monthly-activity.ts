@@ -1,14 +1,19 @@
 import { Result } from "better-result";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { PermissionInput } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
+import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
+import {
+  effectiveOrganizationTimeZone,
+  organizationTimeZoneColumns,
+} from "@/api/lib/organization-time-zone";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import { readMonthlyActivity } from "@/api/lib/usage/monthly-activity";
 import { readMonthlyModels } from "@/api/lib/usage/monthly-models";
@@ -18,6 +23,7 @@ const management = {
   organizationSettings: ["update"],
 } satisfies PermissionInput;
 const querySchema = v.strictObject({
+  summary: v.optional(v.literal("true")),
   month: v.pipe(
     v.string(),
     v.maxLength(7),
@@ -51,10 +57,23 @@ const readActivity = (audience: "organization" | "self") =>
     );
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const zone = await readOrganizationTimeZone(
-          tx,
-          session.activeOrganizationId,
+        const [settings] = await tx
+          .select({
+            ...organizationTimeZoneColumns,
+            protectIndividuals: organizationSettings.protectAiActivity,
+          })
+          .from(organizationSettings)
+          .where(
+            eq(
+              organizationSettings.organizationId,
+              session.activeOrganizationId,
+            ),
+          )
+          .limit(1);
+        const zone = effectiveOrganizationTimeZone(
+          settings ?? { timeZone: null, practiceJurisdictions: [] },
         );
+        const protectIndividuals = settings?.protectIndividuals ?? false;
         const reader = {
           organizationId: session.activeOrganizationId,
           activeWorkspaceIds,
@@ -64,7 +83,7 @@ const readActivity = (audience: "organization" | "self") =>
           audience:
             audience === "self"
               ? { type: "self", userId: user.id }
-              : { type: "organization" },
+              : { type: "organization", protectIndividuals },
         } satisfies ActivityReader;
         const report = await readMonthlyActivity(tx, reader);
         if (audience === "self") {
@@ -78,7 +97,22 @@ const readActivity = (audience: "organization" | "self") =>
         if (report.type === "withheld") {
           return report;
         }
-        return { ...report, models: await readMonthlyModels(tx, reader) };
+        if (query.summary === "true") {
+          return { type: "summary", uses: report.uses } as const;
+        }
+        const models = await readMonthlyModels(tx, reader);
+        if (report.audience === "self") {
+          return {
+            type: report.type,
+            audience: report.audience,
+            scope: report.scope,
+            uses: report.uses,
+            purposes: report.purposes,
+            models,
+            protectIndividuals,
+          };
+        }
+        return { ...report, models, protectIndividuals };
       }),
     );
     return Result.ok(result);
@@ -89,7 +123,7 @@ export const getOrganizationActivity = createSafeRootHandler(
     effect: "unverified",
     contract: "patch",
     description:
-      "Read aggregate monthly AI activity on shared matters as an organization administrator.",
+      "Read aggregate monthly AI activity on matters as an organization administrator.",
     permissions: management,
     accountAccess: ACCOUNT_ACCESS.standard,
     access: "read",

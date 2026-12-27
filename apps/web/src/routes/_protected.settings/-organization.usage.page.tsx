@@ -25,6 +25,7 @@ import { usageEntitlementOptions } from "@/lib/usage-queries";
 import type { UsageEntitlement } from "@/lib/usage-queries";
 import { UsagePlansCard } from "@/routes/_protected.settings/organization/-components/organization/usage-plans-card";
 
+import { ActivityLink } from "./-components/monthly-activity-link";
 import {
   ActiveEntitlementCardFace,
   EntitlementPending,
@@ -95,6 +96,7 @@ export function UsageSettingsPage() {
         />
       }
     >
+      <ActivityLink audience="organization" />
       {content}
     </UsageShell>
   );
