@@ -662,6 +662,8 @@ export type StructuralApiRefusalCode =
   | "seller_profile_not_found"
   | "service_unavailable"
   | "signal_already_decided"
+  | "signal_deadline_date_fixed"
+  | "signal_due_date_not_applicable"
   | "skill_install_failed"
   | "skill_name_conflict"
   | "skill_proposal_comments_required"

@@ -779,6 +779,8 @@
       "sharepointSyncUnavailable": "Keeping files up to date from SharePoint and OneDrive is not available.",
       "sharepointThrottled": "Microsoft is limiting requests. Try again shortly.",
       "sharepointWriteNotGranted": "Saving to SharePoint and OneDrive is not allowed for your Microsoft account or organization.",
+      "signalDeadlineDateFixed": "Use the suggested deadline date.",
+      "signalDueDateNotApplicable": "Remove the due date. This action does not create a task or deadline.",
       "skillFromChatAnonymizedThread": "A skill cannot be made from an anonymized conversation yet.",
       "skillFromChatEmptyThread": "This conversation has nothing to make a skill from yet.",
       "skillFromChatLocalRunThread": "This conversation runs on your computer, so a skill is not drafted from it in the cloud.",

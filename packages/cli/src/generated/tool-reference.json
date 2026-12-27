@@ -3637,7 +3637,7 @@
   {
     "access": "write",
     "command": ["capability", "signals", "acceptances-create"],
-    "description": "Accept an inbox signal by taking one of its suggestions. Task and deadline suggestions are created here; for the others the client performs the action and reports what it produced.",
+    "description": "Accept an inbox signal by taking one of its suggestions. Task and deadline suggestions are created here and assigned to the caller, a task with the dueDate given; for the others the client performs the action and reports what it produced.",
     "name": "capability:signals.acceptances.create",
     "title": "signals.acceptances.create"
   },

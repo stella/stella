@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { TaskStatus } from "@stll/api-contract/entity-options";
 import type { InboxList } from "@stll/api-contract/inbox";
@@ -11,14 +11,20 @@ import {
   SIGNAL_STATUS,
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
-import type { SignalEvidence } from "@stll/api-contract/signals";
+import type {
+  SignalEvidence,
+  SignalSubject,
+  SignalSuggestion,
+} from "@stll/api-contract/signals";
 import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   entities,
   inboxItemMarks,
+  owedWork,
   SIGNAL_EVENT_TYPE,
   signalEvents,
   signals,
@@ -89,6 +95,9 @@ type NewSignal = {
   title?: string;
   assignee?: FirmPerson | null;
   createdBy?: FirmPerson | null;
+  suggestions?: SignalSuggestion[];
+  /** The entry of the matter it reports on; otherwise the matter itself. */
+  about?: SafeId<"entity"> | null;
 };
 
 type NewMark = {
@@ -99,6 +108,18 @@ type NewMark = {
   laterUntil?: string | undefined;
   seen?: boolean;
   passedOnTo?: FirmPerson | undefined;
+};
+
+const signalSubject = (
+  workspaceId: SafeId<"workspace"> | null,
+  about: SafeId<"entity"> | null,
+): SignalSubject => {
+  if (workspaceId === null) {
+    return { type: "none" };
+  }
+  return about === null
+    ? { type: "workspace", workspaceId }
+    : { type: "entity", workspaceId, entityId: about };
 };
 
 /** A small firm on a real database, whose people read their own Inbox. */
@@ -232,6 +253,8 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
     title = "Check the rent review clause",
     assignee = null,
     createdBy = null,
+    suggestions = [],
+    about = null,
   }: NewSignal) => {
     const id = createSafeId<"signal">();
     const { kind } = evidence;
@@ -246,12 +269,9 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
       severity: SIGNAL_SEVERITY.NOTICE,
       title,
       summary: title,
-      subject:
-        workspaceId === null
-          ? { type: "none" }
-          : { type: "workspace", workspaceId },
+      subject: signalSubject(workspaceId, about),
       evidence,
-      suggestions: [],
+      suggestions,
       dedupeKey: id,
       assigneeUserId: assignee === null ? null : people[assignee],
       createdByUserId: createdBy === null ? null : people[createdBy],
@@ -434,8 +454,23 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
     await db.delete(workspaceMembers).where(eq(workspaceMembers.id, row.id));
   };
 
+  /** Waits until the news of signals is sent, which another pool does. */
+  const newsSent = async () =>
+    await waitForExternalState({
+      description: "the news of signals is sent",
+      read: async () =>
+        (await db.$count(
+          owedWork,
+          and(
+            eq(owedWork.organizationId, organizationId),
+            eq(owedWork.kind, "signal_event"),
+          ),
+        )) === 0,
+    });
+
   return {
     db,
+    newsSent,
     organizationId,
     people,
     names: NAMES,
@@ -498,6 +533,7 @@ export const withInboxFirm = async (
     const firm = await seedInboxFirm(db);
     try {
       await run(firm);
+      await firm.newsSent();
     } finally {
       await deleteOrganizationsForTest(db, [firm.organizationId]);
       await db.delete(user).where(inArray(user.id, Object.values(firm.people)));

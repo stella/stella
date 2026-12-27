@@ -4015,6 +4015,8 @@
   "errors.apiCodes.sharepointSyncUnavailable": "Keeping files up to date from SharePoint and OneDrive is not available.",
   "errors.apiCodes.sharepointThrottled": "Microsoft is limiting requests. Try again shortly.",
   "errors.apiCodes.sharepointWriteNotGranted": "Saving to SharePoint and OneDrive is not allowed for your Microsoft account or organization.",
+  "errors.apiCodes.signalDeadlineDateFixed": "Use the suggested deadline date.",
+  "errors.apiCodes.signalDueDateNotApplicable": "Remove the due date. This action does not create a task or deadline.",
   "errors.apiCodes.skillFromChatAnonymizedThread": "A skill cannot be made from an anonymized conversation yet.",
   "errors.apiCodes.skillFromChatEmptyThread": "This conversation has nothing to make a skill from yet.",
   "errors.apiCodes.skillFromChatLocalRunThread": "This conversation runs on your computer, so a skill is not drafted from it in the cloud.",
