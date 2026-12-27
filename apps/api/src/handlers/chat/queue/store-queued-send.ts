@@ -16,7 +16,7 @@ import {
   refuseChatTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
-import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
+import { reserveChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   type ChatQueueHold,
   type ChatQueueItem,
@@ -208,7 +208,8 @@ export const storeQueuedSendOnTx = async ({
   // As before a turn starts: one whose lease lapsed ends here.
   if (
     heldSend !== undefined &&
-    !(await canAcceptChatTurnOnTx({ pings: heldSend.pings, threadId, tx }))
+    (await reserveChatTurnOnTx({ pings: heldSend.pings, threadId, tx })) !==
+      "reserved"
   ) {
     return { type: "turn-running" };
   }

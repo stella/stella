@@ -42,12 +42,12 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import type { AnsweredInterrupts } from "@/api/handlers/chat/chat-schema";
 import {
-  canAcceptChatTurnOnTx,
   ChatTurnNotOwnedError,
   ChatTurnStopRequestedError,
   claimChatTurnForExecutionOnTx,
   insertChatTurnAcceptanceOnTx,
   releaseChatTurnOnTx,
+  reserveChatTurnOnTx,
   reservePlannedChatTurnOnTx,
   settleChatTurnOnTx,
   stoppedAssistantMessage,
@@ -120,6 +120,7 @@ import {
   recordChatThreadNamesOnTx,
 } from "@/api/lib/chat/thread-names";
 import { lockThreadStoredContentTransitionOnTx } from "@/api/lib/chat/thread-stored-content-egress";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { takeChatLimitResumeOnTx } from "@/api/lib/db/chat-limit-resume";
 import {
   admitMemberMessageOnTx,
@@ -306,22 +307,6 @@ const applyChatTurnWritesOnTx = async ({
   }
 };
 
-const reserveChatTurnAcceptanceOnTx = async ({
-  acceptance,
-  pings,
-  tx,
-}: {
-  acceptance: ChatTurnAcceptance | undefined;
-  pings: ChatRunPings;
-  tx: Transaction;
-}): Promise<boolean> =>
-  acceptance === undefined ||
-  (await canAcceptChatTurnOnTx({
-    pings,
-    threadId: acceptance.threadId,
-    tx,
-  }));
-
 const applyChatDataScopeExpansionOnTx = async ({
   expansion,
   recordAuditEvent,
@@ -497,6 +482,55 @@ const fenceMarkedContentOnTx = async ({
   }
 };
 
+type OpenMessageWriteOptions = FenceMarkedContentOptions &
+  Pick<PersistMessageProps, "turnAcceptance" | "turnSettlement"> & {
+    pings: ChatRunPings;
+  };
+
+/**
+ * Opens a write of the thread's messages, before anything it stores: the
+ * content fence, then the thread's row for a turn that starts or ends with
+ * the write. A thread deleted meanwhile refuses a new turn as not found, and
+ * took a running one with it, so that one's settlement is not its owner's.
+ */
+const openMessageWriteOnTx = async ({
+  pings,
+  threadId,
+  turnAcceptance,
+  turnSettlement,
+  tx,
+  ...write
+}: OpenMessageWriteOptions): Promise<
+  Result<void, HandlerError<404 | 409> | ChatTurnNotOwnedError>
+> => {
+  await fenceMarkedContentOnTx({ ...write, threadId, tx });
+  if (
+    turnSettlement !== undefined &&
+    !(await lockChatThreadForTurnOnTx({ threadId, tx }))
+  ) {
+    return Result.err(
+      new ChatTurnNotOwnedError({
+        message: "The chat is gone, or no longer the sender's to write",
+      }),
+    );
+  }
+  if (turnAcceptance === undefined) {
+    return Result.ok();
+  }
+  const reservation = await reserveChatTurnOnTx({ pings, threadId, tx });
+  switch (reservation) {
+    case "reserved":
+      return Result.ok();
+    case "thread-gone":
+      return Result.err(chatThreadNotFound());
+    case "turn-running":
+      return Result.err(refuseChatTurn("turn-running"));
+    default:
+      reservation satisfies never;
+      return panic("Unhandled chat turn reservation");
+  }
+};
+
 const insertMessages = async ({
   acceptedSendMode,
   dataScopeExpansion,
@@ -515,20 +549,16 @@ const insertMessages = async ({
   const write = { acceptedSendMode, persistencePlan };
 
   return await withScopedResultTx(database, async (tx) => {
-    await fenceMarkedContentOnTx({ ...write, threadId, tx });
-    if (
-      !(await reserveChatTurnAcceptanceOnTx({
-        acceptance: turnAcceptance,
-        pings,
-        tx,
-      }))
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "A chat turn is already running",
-        }),
-      );
+    const opened = await openMessageWriteOnTx({
+      ...write,
+      pings,
+      threadId,
+      turnAcceptance,
+      turnSettlement,
+      tx,
+    });
+    if (Result.isError(opened)) {
+      return opened;
     }
     await applyShownOnTx({
       dataScopeExpansion,
@@ -1348,20 +1378,16 @@ const runPersistMessage = async ({
 
   if (persistencePlan.type === "update") {
     return await withScopedResultTx(database, async (tx) => {
-      await fenceMarkedContentOnTx({ ...write, threadId, tx });
-      if (
-        !(await reserveChatTurnAcceptanceOnTx({
-          acceptance: turnAcceptance,
-          pings,
-          tx,
-        }))
-      ) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            message: "A chat turn is already running",
-          }),
-        );
+      const opened = await openMessageWriteOnTx({
+        ...write,
+        pings,
+        threadId,
+        turnAcceptance,
+        turnSettlement,
+        tx,
+      });
+      if (Result.isError(opened)) {
+        return opened;
       }
       await applyShownOnTx({
         dataScopeExpansion,
@@ -1437,20 +1463,16 @@ const runPersistMessage = async ({
     return Result.ok(NO_TURN_WRITES);
   }
   return await withScopedResultTx(database, async (tx) => {
-    await fenceMarkedContentOnTx({ ...write, threadId, tx });
-    if (
-      !(await reserveChatTurnAcceptanceOnTx({
-        acceptance: turnAcceptance,
-        pings,
-        tx,
-      }))
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "A chat turn is already running",
-        }),
-      );
+    const opened = await openMessageWriteOnTx({
+      ...write,
+      pings,
+      threadId,
+      turnAcceptance,
+      turnSettlement,
+      tx,
+    });
+    if (Result.isError(opened)) {
+      return opened;
     }
     await applyShownOnTx({
       dataScopeExpansion,

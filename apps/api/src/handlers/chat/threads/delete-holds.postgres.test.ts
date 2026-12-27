@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_TARGET,
@@ -13,6 +14,7 @@ import { createTestClock } from "@stll/test-kit";
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  chatMessages,
   chatSubagentRuns,
   chatThreads,
   chatThreadShares,
@@ -23,14 +25,21 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
+import { finalizeAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
+import { ChatTurnNotOwnedError } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   settleSubagentRun,
   startSubagentRun,
 } from "@/api/handlers/chat/subagent-runs";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import { createSafeId } from "@/api/lib/branded-types";
-import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
+import {
+  expandThreadDataScope,
+  expandThreadDataScopeOnTx,
+} from "@/api/lib/chat/data-scope";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { EMPTY_CHAT_THREAD_NAMES_READ } from "@/api/lib/chat/thread-names";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
@@ -328,6 +337,39 @@ const openRun = async (db: GatedTestDb, data: Fixture) => {
   );
 };
 
+/** A deletion of the chat that has not committed. */
+const openDeletion = async (db: GatedTestDb, data: Fixture) => {
+  const deletion = openWork(db, async (tx) => {
+    await tx.delete(userFiles).where(eq(userFiles.threadId, data.chatId));
+    await tx.delete(chatThreads).where(eq(chatThreads.id, data.chatId));
+  });
+  await deletion.worked;
+  return deletion;
+};
+
+/** Lets `open` commit once `waiting` waits for it. */
+const endWhileWaiting = async (
+  db: GatedTestDb,
+  open: Awaited<ReturnType<typeof openDeletion>>,
+  waiting: Promise<unknown>,
+) => {
+  await waitUntilWaitingOrSettled(db, {
+    waits: someoneWaitsFor(await open.pid),
+    settles: waiting,
+  });
+  expect(Bun.peek.status(waiting)).toBe("pending");
+  await open.finish();
+  await open.done;
+};
+
+const NOTHING_SHOWN = {
+  matters: { newWorkspaceIds: [] },
+  names: {
+    added: { refBindings: [], toolCallIds: [] },
+    read: EMPTY_CHAT_THREAD_NAMES_READ,
+  },
+};
+
 const withFixture = async (
   run: (scope: {
     data: Fixture;
@@ -396,6 +438,80 @@ describe.skipIf(!runPostgresTests)(
               eq(chatSubagentRuns.threadId, data.chatId),
             ),
           ).toBe(0);
+        });
+      });
+    });
+
+    describe.each([
+      { member: "its owner", memberOf: (data: Fixture) => data.ownerId },
+      { member: "a colleague", memberOf: (data: Fixture) => data.colleagueId },
+    ])("a turn of $member that waits for the deletion", ({ memberOf }) => {
+      test.each([
+        { answer: "an answer that shows a matter", shows: true },
+        { answer: "an answer that shows none", shows: false },
+      ])("is refused with $answer, and stores nothing", async ({ shows }) => {
+        await withFixture(async ({ data, db, openDb }) => {
+          const deletion = await openDeletion(openDb(), data);
+          try {
+            const answerId = createSafeId<"chatMessage">();
+            const settlement = finalizeAssistantTurn({
+              acceptedSendMode: null,
+              existingIds: new Set(),
+              execution: {
+                executionId: Bun.randomUUIDv7(),
+                id: createSafeId<"chatTurn">(),
+              },
+              flushSearchRepairs: async () => {},
+              outcome: { type: "completed" },
+              recordAuditEvent: async () => {},
+              responseMessage: toPersistableChatMessage({
+                id: answerId,
+                parts: [{ content: "The lease ends in May.", type: "text" }],
+                role: "assistant",
+              }),
+              safeDb: requestDb(openDb(), data, memberOf(data)),
+              shown: {
+                ...NOTHING_SHOWN,
+                matters: { newWorkspaceIds: shows ? [data.matterId] : [] },
+              },
+              threadId: data.chatId,
+              userId: memberOf(data),
+              workspaceId: null,
+            });
+            await endWhileWaiting(db, deletion, settlement);
+            const settled = await settlement;
+            expect(Result.isError(settled) && settled.error).toBeInstanceOf(
+              ChatTurnNotOwnedError,
+            );
+            expect(
+              await db.$count(chatMessages, eq(chatMessages.id, answerId)),
+            ).toBe(0);
+          } finally {
+            await deletion.finish();
+          }
+        });
+      });
+
+      test("hears that the chat is gone when a tool read a matter", async () => {
+        await withFixture(async ({ data, db, openDb }) => {
+          const deletion = await openDeletion(openDb(), data);
+          try {
+            const recorded = expandThreadDataScope({
+              newWorkspaceIds: [data.heldMatterId],
+              recordAuditEvent: async () => {},
+              safeDb: requestDb(openDb(), data, memberOf(data)),
+              threadId: data.chatId,
+              threadWorkspaceId: null,
+            });
+            await endWhileWaiting(db, deletion, recorded);
+            const scope = await recorded;
+            expect(Result.isError(scope) && scope.error).toMatchObject({
+              status: 404,
+              code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+            });
+          } finally {
+            await deletion.finish();
+          }
         });
       });
     });
