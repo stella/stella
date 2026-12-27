@@ -823,7 +823,10 @@ test("the named files alone get the verdict of the whole tree", () => {
 
 test("every budgeted file scanned by name matches its budgets", () => {
   const baseline = parseTransferBaseline(
-    readFileSync("scripts/transfer-read-guard-baseline.json", "utf-8"),
+    readFileSync(
+      path.join(import.meta.dir, "transfer-read-guard-baseline.json"),
+      "utf-8",
+    ),
     "baseline",
   );
   const files = [...new Set(baseline.map((entry) => entry.file))];

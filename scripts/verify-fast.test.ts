@@ -231,11 +231,16 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
       "scripts/transfer-read-guard-baseline.json",
     ]),
   ).toEqual(["bun", "scripts/transfer-read-guard.ts"]);
+  // The ledger counts every workspace that uses the design system, the API too.
   expect(ids(plan("apps/api/src/server.ts"))).toEqual([
     "bun-lint-type-aware",
     "transfer-read-guard",
+    "ui-usage-ledger",
     "ratchet-changed-files",
   ]);
+  expect(ids(plan("packages/errors/src/index.ts"))).not.toContain(
+    "ui-usage-ledger",
+  );
   expect(
     plan("apps/web/src/view.tsx").find(({ id }) => id === "ui-usage-ledger")
       ?.command,
