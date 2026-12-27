@@ -49,6 +49,7 @@ import {
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { revokeOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -63,6 +64,7 @@ import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -151,6 +153,128 @@ const patchActive = async (
     schemas: [SCIM_PATCH_SCHEMA],
     Operations: [{ op: "replace", path: "active", value: active }],
   });
+
+const patchUser = async (
+  directory: Directory,
+  scimId: string,
+  operations: readonly Record<string, unknown>[],
+) =>
+  await scimRequest(directory.token, "PATCH", `Users/${scimId}`, {
+    schemas: [SCIM_PATCH_SCHEMA],
+    Operations: operations,
+  });
+
+const replaceEmails = (email: string) => ({
+  op: "replace",
+  path: "emails",
+  value: [{ value: email, primary: true, type: "work" }],
+});
+
+type AddressRequest = {
+  form: string;
+  /** Sends `address` for the person, with a value for `active`. */
+  send: (
+    directory: Directory,
+    scimId: string,
+    address: string,
+  ) => Promise<Response>;
+};
+
+const patchForm = (
+  form: string,
+  operations: (address: string) => readonly Record<string, unknown>[],
+): AddressRequest => ({
+  form,
+  send: async (directory, scimId, address) =>
+    await patchUser(directory, scimId, operations(address)),
+});
+
+const CORE_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+
+const DEACTIVATIONS: readonly AddressRequest[] = [
+  patchForm("a PATCH naming active last", (address) => [
+    replaceEmails(address),
+    { op: "replace", path: "userName", value: address },
+    { op: "replace", path: "active", value: false },
+  ]),
+  patchForm("a PATCH naming active first, as text", (address) => [
+    { op: "Replace", path: "active", value: "False" },
+    { op: "Replace", path: "emails[primary eq true].value", value: address },
+  ]),
+  patchForm("a PATCH selecting the work address", (address) => [
+    { op: "add", path: "Active", value: [false] },
+    { op: "replace", path: 'emails[type eq "work"].value', value: address },
+  ]),
+  patchForm("a PATCH without paths", (address) => [
+    {
+      op: "replace",
+      value: {
+        ACTIVE: "false",
+        UserName: address,
+        emails: [{ value: address, primary: true, type: "work" }],
+      },
+    },
+  ]),
+  patchForm("a PATCH with qualified names", (address) => [
+    { op: "replace", path: `${CORE_USER}:active`, value: false },
+    {
+      op: "replace",
+      path: `${CORE_USER}:emails`,
+      value: [{ value: address, primary: true, type: "work" }],
+    },
+  ]),
+  patchForm("a PATCH that activates, then deactivates", (address) => [
+    { op: "replace", path: "active", value: true },
+    replaceEmails(address),
+    { op: "replace", value: { active: false } },
+  ]),
+  {
+    form: "a PUT with emails",
+    send: async (directory, scimId, address) =>
+      await scimRequest(
+        directory.token,
+        "PUT",
+        `Users/${scimId}`,
+        userResource(address, { active: false }),
+      ),
+  },
+  {
+    form: "a PUT with a user name alone",
+    send: async (directory, scimId, address) =>
+      await scimRequest(directory.token, "PUT", `Users/${scimId}`, {
+        schemas: [CORE_USER],
+        userName: address,
+        active: "False",
+      }),
+  },
+];
+
+const STAYS_ACTIVE: readonly AddressRequest[] = [
+  patchForm("a PATCH that names no active", (address) => [
+    { op: "replace", path: "displayName", value: "Renamed" },
+    replaceEmails(address),
+  ]),
+  patchForm("a PATCH that deactivates, then activates", (address) => [
+    { op: "replace", path: "active", value: false },
+    replaceEmails(address),
+    { op: "replace", value: { active: "True" } },
+  ]),
+  patchForm("a PATCH that deactivates, then removes active", (address) => [
+    { op: "replace", path: "active", value: false },
+    replaceEmails(address),
+    { op: "remove", path: "active" },
+  ]),
+  {
+    form: "a PUT",
+    send: async (directory, scimId, address) =>
+      await scimRequest(
+        directory.token,
+        "PUT",
+        `Users/${scimId}`,
+        userResource(address),
+      ),
+  },
+];
 
 const expectScimRefusal = async (
   response: Response,
@@ -707,6 +831,49 @@ describe("SCIM provisioning boundaries", () => {
     ]);
   });
 
+  test("deactivating by PUT answers another organization's token, and no token, as for an unknown person", async () => {
+    const holder = await createDirectory("scim-tenant-holder");
+    const caller = await createDirectory("scim-tenant-caller");
+    const email = `held-${unique()}@${holder.domain}`;
+    const { scimId, userId } = await createScimUser(holder, email);
+    const stored = async () => ({
+      account: await db.select().from(user).where(eq(user.id, userId)),
+      resource: await db.select().from(scimUser).where(eq(scimUser.id, scimId)),
+      memberships: await membershipsOf(userId),
+    });
+    const before = await stored();
+    expect(before.memberships).toEqual([
+      { organizationId: holder.organizationId, role: "member" },
+    ]);
+    const unauthenticated = scimClient(async (request) => {
+      request.headers.delete("authorization");
+      return await sendAuthRequest(getAuth(), request);
+    });
+    const unknownId = `unknown-${unique()}`;
+    const body = userResource(`caller-${unique()}@${caller.domain}`, {
+      active: false,
+    });
+
+    for (const [send, status] of [
+      [scimRequest, 404],
+      [unauthenticated, 401],
+    ] as const) {
+      const answer = async (id: string) => {
+        const response = await send(caller.token, "PUT", `Users/${id}`, body);
+        return {
+          status: response.status,
+          text: (await response.text()).replaceAll(id, "<id>"),
+        };
+      };
+      const answered = await answer(scimId);
+      expect(answered.status).toBe(status);
+      expect(answered).toEqual(await answer(unknownId));
+      expect(answered.text).not.toContain(email);
+      expect(answered.text).not.toContain(userId);
+    }
+    expect(await stored()).toEqual(before);
+  });
+
   test("revoked and expired tokens are refused", async () => {
     const revoked = await createDirectory("scim-revoked");
     const [credential] = await db
@@ -758,6 +925,154 @@ describe("SCIM deprovisioning", () => {
     await expectOffboarded(directory.organizationId, userId, seeded);
     expect(await membershipsOf(userId)).toEqual([
       { organizationId: retained.organizationId, role: "member" },
+    ]);
+    expect(await emailOf(userId)).toBe(email);
+  });
+
+  test("deactivation removes the member when the request also names an address it may not set", async () => {
+    const directory = await createDirectory("scim-leaver-shared");
+    const email = `leaver-${unique()}@${directory.domain}`;
+    const { scimId, userId: rawUserId } = await createScimUser(
+      directory,
+      email,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "open-session",
+    );
+    const retained = await seedOtherMembership(userId);
+
+    const response = await patchUser(directory, scimId, [
+      replaceEmails(`moved-${unique()}@${directory.domain}`),
+      { op: "replace", path: "active", value: false },
+    ]);
+
+    expect(response.status).toBe(200);
+    await expectOffboarded(directory.organizationId, userId, seeded);
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: retained.organizationId, role: "member" },
+    ]);
+    expect(await emailOf(userId)).toBe(email);
+  });
+
+  test.each(DEACTIVATIONS)(
+    "$form removes the member and keeps the stored address",
+    async ({ send }) => {
+      const directory = await createDirectory("scim-leaver-form");
+      const colleague = await createScimUser(
+        directory,
+        `colleague-${unique()}@${directory.domain}`,
+      );
+      const taken =
+        (await emailOf(colleague.userId)) ?? panic("the colleague is missing");
+      for (const next of [`left-${unique()}@elsewhere.test`, taken]) {
+        const email = `leaver-${unique()}@${directory.domain}`;
+        const { scimId, userId } = await createScimUser(directory, email);
+        const kept = {
+          userName: `employee-${unique()}`,
+          emails: [
+            { value: email, type: "work", primary: true },
+            { value: `alias-${email}`, type: "other", primary: false },
+          ],
+          active: false,
+        };
+        const described = await scimRequest(
+          directory.token,
+          "PUT",
+          `Users/${scimId}`,
+          { schemas: [CORE_USER], ...kept, active: true },
+        );
+        expect(described.status).toBe(200);
+
+        const response = await send(directory, scimId, next);
+
+        expect(response.status).toBe(200);
+        expect(await membershipsOf(userId)).toEqual([]);
+        expect(await emailOf(userId)).toBe(email);
+        expect(await response.json()).toMatchObject(kept);
+        const read = await scimRequest(
+          directory.token,
+          "GET",
+          `Users/${scimId}`,
+        );
+        expect(await read.json()).toMatchObject(kept);
+      }
+    },
+  );
+
+  test.each(STAYS_ACTIVE)(
+    "$form leaves the member active: an address it may not set refuses everything, another is set",
+    async ({ send }) => {
+      const directory = await createDirectory("scim-stays");
+      const colleague = await createScimUser(
+        directory,
+        `colleague-${unique()}@${directory.domain}`,
+      );
+      const taken =
+        (await emailOf(colleague.userId)) ?? panic("the colleague is missing");
+      const { scimId, userId } = await createScimUser(
+        directory,
+        `stays-${unique()}@${directory.domain}`,
+      );
+      const stored = async () => ({
+        account: await db
+          .select({
+            email: user.email,
+            emailVerified: user.emailVerified,
+            name: user.name,
+          })
+          .from(user)
+          .where(eq(user.id, userId)),
+        resource: await db
+          .select()
+          .from(scimUser)
+          .where(eq(scimUser.id, scimId)),
+        memberships: await membershipsOf(userId),
+      });
+      const before = await stored();
+      expect(before.memberships).toEqual([
+        { organizationId: directory.organizationId, role: "member" },
+      ]);
+
+      await expectScimRefusal(
+        await send(directory, scimId, `left-${unique()}@elsewhere.test`),
+        "invalidValue",
+      );
+      expect((await send(directory, scimId, taken)).status).toBe(409);
+      expect(await stored()).toEqual(before);
+
+      const allowed = `allowed-${unique()}@${directory.domain}`;
+      expect((await send(directory, scimId, allowed)).status).toBe(200);
+      expect(await emailOf(userId)).toBe(allowed);
+      expect(await membershipsOf(userId)).toEqual(before.memberships);
+    },
+  );
+
+  test("deactivating an owner stays refused when the request also names an address", async () => {
+    const directory = await createDirectory("scim-owner-address");
+    const email = `owner-${unique()}@${directory.domain}`;
+    const { scimId, userId } = await createScimUser(directory, email);
+    await db
+      .update(member)
+      .set({ role: "owner" })
+      .where(
+        and(
+          eq(member.organizationId, directory.organizationId),
+          eq(member.userId, userId),
+        ),
+      );
+
+    for (const { send } of DEACTIVATIONS) {
+      await expectScimRefusal(
+        await send(directory, scimId, `left-${unique()}@elsewhere.test`),
+        "mutability",
+      );
+    }
+
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: directory.organizationId, role: "owner" },
     ]);
     expect(await emailOf(userId)).toBe(email);
   });

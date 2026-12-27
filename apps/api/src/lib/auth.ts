@@ -316,6 +316,7 @@ import {
   refuseScimEmailChangeOutsideOrganization,
   refuseScimUserOutsideVerifiedDomains,
 } from "@/api/lib/auth/scim-provisioning";
+import { scimRemovalAddressPlugin } from "@/api/lib/auth/scim-removal-address";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -3416,6 +3417,7 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
+      scimRemovalAddressPlugin,
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(
