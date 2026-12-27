@@ -1691,6 +1691,54 @@ test("a question asked before a failed read removes nothing", async () => {
   }
 });
 
+test("an unsaved line edit stays when a colleague's line arrives", async () => {
+  const shown = {
+    finalizedAt: null,
+    sentAt: null,
+    lines: [BILLED_LINE],
+  };
+  const page = await mountStatusActions("draft", { shown });
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  const lineField = (name: string) => page.view.getByRole("textbox", { name });
+  try {
+    await page.view.findByRole("textbox", {
+      name: messages.billing.invoiceComposer.rate,
+    });
+    fireEvent.change(lineField(messages.common.description), {
+      target: { value: "Lease review, my words" },
+    });
+    await act(async () => {
+      page.client.setQueryData(queryKey, {
+        ...invoice,
+        ...shown,
+        status: "draft",
+        lines: [
+          {
+            ...BILLED_LINE,
+            description: "Lease review, a colleague's words",
+            quantity: "2",
+          },
+        ],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        lineField(messages.billing.invoices.lineOverrides.quantity),
+      ).toHaveProperty("value", "2"),
+    );
+    expect(lineField(messages.common.description)).toHaveProperty(
+      "value",
+      "Lease review, my words",
+    );
+  } finally {
+    page.close();
+  }
+});
+
 test("an invoice that cannot be read says so in its page and reads it again", async () => {
   const page = await mountStatusActions("sent");
   const { queryKey } = invoiceByIdOptions(GRANT, {

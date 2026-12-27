@@ -499,6 +499,7 @@ const InvoiceDetail = ({
           invoice={invoice}
           invoiceId={invoiceId}
           onLineDirtyChange={handleLineDirtyChange}
+          readAt={detail.dataUpdatedAt}
         />
       )}
 
@@ -676,11 +677,13 @@ const InvoiceMatterLines = ({
   invoice,
   invoiceId,
   onLineDirtyChange,
+  readAt,
 }: {
   canUpdateInvoice: boolean;
   invoice: InvoiceData;
   invoiceId: string;
   onLineDirtyChange: (lineId: string, dirty: boolean) => void;
+  readAt: number;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -735,11 +738,10 @@ const InvoiceMatterLines = ({
               {t(hasVat ? "billing.invoices.amountInclVat" : "billing.amount")}
             </InvoiceLineHead>
             {lines.map((line) => (
-              <div
-                key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}`}
-              >
+              <div key={line.id}>
                 <InvoiceLineEditor
                   line={line}
+                  readAt={readAt}
                   workspaceId={line.workspaceId}
                   invoiceId={invoiceId}
                   currency={invoice.currency}
