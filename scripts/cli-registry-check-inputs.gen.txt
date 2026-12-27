@@ -157,6 +157,7 @@ apps/api/src/lib/uploads/near-duplicates/record-signature.ts
 apps/api/src/lib/uploads/promote-tmp-object.ts
 apps/api/src/lib/uploads/reserve-presigned-upload.ts
 apps/api/src/lib/uploads/runtime.ts
+apps/api/src/lib/uploads/staged-object-deletion.ts
 apps/api/src/lib/usage/model-run-caps/caps.ts
 apps/api/src/lib/usage/model-run-caps/config.ts
 apps/api/src/lib/user-files/types.ts
