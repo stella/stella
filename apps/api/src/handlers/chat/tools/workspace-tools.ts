@@ -14,6 +14,7 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { CHAT_ENTITY_REF_PREFIX } from "@/api/lib/chat/ref-registry";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { formatIsoDateForDisplay } from "@/api/lib/date-format";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
@@ -358,6 +359,12 @@ export const createWorkspaceTools = ({
           entityRef: refSchema(
             "The entity ref (ent_N) of the entity to update, from read tools",
           ),
+          expectedFieldId: v.pipe(
+            v.nullable(resourceIdSchema("field")),
+            v.description(
+              "Field id from read_document, or null if this cell is blank.",
+            ),
+          ),
           propertyRef: refSchema(
             "The property ref (prop_N), from external_list_properties",
           ),
@@ -467,6 +474,7 @@ export const createWorkspaceTools = ({
             recordAuditEvent,
             entityId,
             propertyId,
+            expectedFieldId: input.expectedFieldId ?? "empty",
             content,
           }),
         );

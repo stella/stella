@@ -664,6 +664,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
   two_factor: { type: "exempt", reason: ACCOUNT_EXPORT_EXEMPT_REASON.security },
+  unsaved_document_copies: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   usage_allocations: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.derived,

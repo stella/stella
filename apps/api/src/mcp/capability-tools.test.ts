@@ -1340,6 +1340,7 @@ describe("capability handler refusal metadata", () => {
               {
                 id: toSafeId<"property">(propertyId),
                 name: "Documents",
+                updatedAt: new Date("2026-01-01T00:00:00.000Z"),
                 content: { version: 1, type: "file" },
                 tool: { version: 1, type: "manual-input" },
                 system: false,
@@ -1364,6 +1365,7 @@ describe("capability handler refusal metadata", () => {
           params: { matterId, propertyId },
           body: {
             name: "Notes",
+            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
             content: { version: 1, type: "text" },
             tool: { version: 1, type: "manual-input" },
           },

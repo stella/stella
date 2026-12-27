@@ -149,6 +149,18 @@ const replayTerminalUpload = (
   if (row.status === "finalized" && row.finalizedResult) {
     return Result.ok({ finalizedResult: row.finalizedResult });
   }
+  if (
+    row.status === "rejected" &&
+    row.rejectReason === "current-version-changed"
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "version_conflict",
+        message: "Reload the latest document and start the upload again.",
+      }),
+    );
+  }
   if (row.status === "rejected") {
     return Result.err(
       new HandlerError({

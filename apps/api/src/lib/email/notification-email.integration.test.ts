@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+import { createHmac } from "node:crypto";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
@@ -8,6 +9,7 @@ import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
   NOTIFICATION_KINDS,
+  RETIRED_NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -1180,6 +1182,45 @@ describe("unsubscribe links", () => {
     });
     expect((await preferencesOf(ids.userA2)).task_assigned.email).toBe(false);
     expect((await preferencesOf(ids.userA2)).mention.email).toBe(true);
+    await resetPreferences();
+  });
+
+  test("a link of a retired kind changes nothing, and still turns every email off", async () => {
+    await resetPreferences();
+    const payload = Buffer.from(
+      JSON.stringify({
+        expiresAt: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
+        kind: RETIRED_NOTIFICATION_KINDS[0],
+        userId: ids.userA2,
+      }),
+    ).toString("base64url");
+    const signature = createHmac("sha256", key)
+      .update(`eu1.${payload}`)
+      .digest("base64url");
+    const post = async (scope: "kind" | "all") => {
+      const response = await postUnsubscribe(`eu1.${payload}.${signature}`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope }),
+      });
+      return await response.json();
+    };
+
+    expect(await post("kind")).toEqual({
+      status: "unsubscribed",
+      kind: null,
+      scope: "kind",
+    });
+    expect(await preferencesOf(ids.userA2)).toEqual(
+      resolveNotificationPreferences({}),
+    );
+
+    expect(await post("all")).toEqual({
+      status: "unsubscribed",
+      kind: null,
+      scope: "all",
+    });
+    const after = await preferencesOf(ids.userA2);
+    expect(NOTIFICATION_KINDS.filter((kind) => after[kind].email)).toEqual([]);
     await resetPreferences();
   });
 

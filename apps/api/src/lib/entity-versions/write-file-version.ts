@@ -59,6 +59,7 @@ import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
 export type FileVersionWritePolicy =
   | {
       type: "replace-current-file";
+      expectedPropertyId?: SafeId<"property"> | undefined;
       /**
        * `keep-current`: a file with the current version's bytes makes no
        * version, and the answer names the current one. For a write that may
@@ -77,6 +78,9 @@ export type FileVersionWritePolicy =
     }
   | {
       type: "replace-current-file-from-version";
+      /** A staged upload supplies its own name, unlike an in-place edit. */
+      uploaded?: true;
+      expectedPropertyId?: SafeId<"property"> | undefined;
       expectedCurrentVersionId: SafeId<"entityVersion">;
     }
   | {
@@ -537,6 +541,16 @@ const isTargetedFileField = (
   (writePolicy.type !== "append-derived-file-from-version" ||
     candidate.content.mimeType === DOCX_MIME_TYPE);
 
+/** A recovery upload may replace the main file only in its original column. */
+const mainFileMoved = (
+  writePolicy: FileVersionWritePolicy,
+  fileField: RevisionFileField | undefined,
+): boolean =>
+  (writePolicy.type === "replace-current-file" ||
+    writePolicy.type === "replace-current-file-from-version") &&
+  writePolicy.expectedPropertyId !== undefined &&
+  writePolicy.expectedPropertyId !== fileField?.propertyId;
+
 type FindDocumentFileFieldOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
@@ -717,9 +731,12 @@ const settleFileName = async ({
   }
   const documentFile = await keepDocumentName(tx, {
     ...version,
-    uploaded: BRINGS_FILE_NAME[writePolicy.type]
-      ? { fieldId, fileName }
-      : undefined,
+    uploaded:
+      BRINGS_FILE_NAME[writePolicy.type] ||
+      (writePolicy.type === "replace-current-file-from-version" &&
+        writePolicy.uploaded)
+        ? { fieldId, fileName }
+        : undefined,
   });
   return documentFile?.fieldId === fieldId ? documentFile.fileName : fileName;
 };
@@ -886,8 +903,9 @@ export const writeFileVersion = async ({
   };
   const fileField = await findReplacedFile();
   if (
-    (targetsFileProperty || writePolicy.type === "replace-opened-file") &&
-    !fileField
+    ((targetsFileProperty || writePolicy.type === "replace-opened-file") &&
+      !fileField) ||
+    mainFileMoved(writePolicy, fileField)
   ) {
     return { status: "target-file-not-found" };
   }

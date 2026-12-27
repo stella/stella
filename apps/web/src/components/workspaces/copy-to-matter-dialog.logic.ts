@@ -6,6 +6,7 @@ const copyToMatterErrorKeys = {
   limit: "workspaces.copyToMatter.sourceVersionLimit",
   inUse: "workspaces.copyToMatter.sourceInUse",
   referenced: "workspaces.copyToMatter.sourceReferenced",
+  unsavedCopy: "workspaces.copyToMatter.sourceUnsavedCopy",
   listItem: "workspaces.copyToMatter.sourceListItem",
   folderHoldsListItems: "workspaces.copyToMatter.sourceFolderHoldsListItems",
   unavailable: "workspaces.copyToMatter.sourceUnavailable",
@@ -26,6 +27,8 @@ export const getCopyToMatterErrorKey = (value: unknown) => {
       return copyToMatterErrorKeys.inUse;
     case "entity_transfer_source_referenced":
       return copyToMatterErrorKeys.referenced;
+    case "entity_transfer_source_unsaved_copy":
+      return copyToMatterErrorKeys.unsavedCopy;
     case "entity_transfer_list_item":
       return copyToMatterErrorKeys.listItem;
     case "entity_transfer_folder_holds_list_items":
@@ -55,6 +58,11 @@ export type CopyToMatterEntity = {
    *  selection) so it stays unbroken across unselected intermediate folders. */
   ancestorIds: string[];
 };
+
+export type MoveMode = "copy" | "move";
+
+/** An item with the number of task links the person agrees to lose. */
+export type LinkedItem = CopyToMatterEntity & { confirmedTaskLinks: number };
 
 // Walk the immediate-parent links up to the root. The lookup must span every
 // entity so the chain is unbroken even when an intermediate folder is not part

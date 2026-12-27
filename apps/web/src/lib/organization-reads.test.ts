@@ -27,7 +27,6 @@ import { pendingDeletionTasksOptions } from "@/lib/account/queries";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import {
-  flowDetailOptions,
   playbooksOptions,
   playbookVersionsOptions,
   recentPlaybooksOptions,
@@ -114,11 +113,6 @@ const READS = [
     "a playbook's versions",
     playbookVersionsOptions(organizationId, ITEM),
     [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.PLAYBOOK_VERSION],
-  ],
-  [
-    "a workflow",
-    flowDetailOptions(organizationId, ITEM),
-    [RESOURCE_TYPE.FLOW_DEFINITION],
   ],
   [
     "the marks on a decision",

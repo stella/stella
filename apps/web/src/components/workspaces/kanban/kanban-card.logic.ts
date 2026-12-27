@@ -43,6 +43,12 @@ export const toKanbanCardDragItem = (
   subgroupValue: string | null | undefined,
 ): KanbanCardDragItem => ({
   entityId: entity.entityId,
+  openedAt: entity.updatedAt ?? entity.createdAt,
+  fieldIds: Object.fromEntries(
+    Object.values(entity.fields).flatMap((field) =>
+      field ? [[field.propertyId, field.id]] : [],
+    ),
+  ),
   name: getEntityName(entity),
   kind: entity.kind,
   mimeType: getFirstFile(entity)?.mimeType ?? null,

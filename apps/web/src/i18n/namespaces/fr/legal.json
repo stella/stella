@@ -685,35 +685,6 @@
           }
         },
         "title": "Réviser dans un tableau"
-      },
-      "workflows": {
-        "description": "Enchaînez des étapes dans un flux de travail reproductible",
-        "steps": {
-          "create": {
-            "body": "« Créer » ouvre un brouillon de flux de travail non enregistré. Les étapes suivantes définissent quand il démarre, ce qu’il accomplit et à quel moment une personne doit décider s’il peut continuer.",
-            "title": "Commencer un brouillon de flux de travail"
-          },
-          "overview": {
-            "body": "Un flux de travail relie un déclencheur à une suite d’actions afin qu’un processus courant s’exécute toujours de la même manière. Il peut préparer le travail automatiquement tout en laissant les décisions à un réviseur lorsque cela s’impose.",
-            "title": "Automatiser un processus reproductible",
-            "when": "Automatisez les tâches qui disposent d’un déclencheur stable, d’étapes reproductibles et d’un responsable clairement désigné pour les exceptions. Gardez les tâches changeantes ou fortement tributaires du jugement manuelles tant que le processus lui-même n’est pas stabilisé."
-          },
-          "reviewGate": {
-            "body": "Un point de contrôle suspend l’exécution jusqu’à ce qu’une personne l’approuve ou la rejette. Placez-le avant la première action qui ne doit pas être effectuée sur la seule base d’un résultat automatisé.",
-            "title": "Laisser la décision à un réviseur",
-            "when": "Utilisez un point de contrôle avant l’envoi, le classement, la remontée ou toute autre validation d’un résultat lourd de conséquences. Ne l’omettez que si l’étape suivante peut être annulée sans risque et ne nécessite aucun jugement humain."
-          },
-          "steps": {
-            "body": "Les étapes s’exécutent dans cet ordre et transmettent leur travail aux suivantes. Confiez une seule action claire à chaque étape afin de comprendre facilement les échecs et de pouvoir modifier la séquence.",
-            "title": "Construire la séquence"
-          },
-          "trigger": {
-            "body": "Le déclencheur détermine quand une exécution commence : manuellement, selon un calendrier ou lorsque des fichiers correspondants sont importés. Délimitez précisément les conditions relatives au dossier et aux fichiers afin qu’aucune tâche sans rapport ne lance le flux de travail.",
-            "title": "Choisir ce qui déclenche le flux de travail",
-            "when": "Utilisez le déclenchement manuel tant que le processus est nouveau, un calendrier pour les routines liées au temps et l’importation de fichiers uniquement lorsque l’arrivée d’un document constitue un signal de départ fiable."
-          }
-        },
-        "title": "Automatiser un flux de travail"
       }
     },
     "unavailable": "Ce guide est indisponible pour le moment",
@@ -1107,6 +1078,16 @@
         "fromTemplate": "Partir d’un modèle",
         "fromYourLibrary": "De votre bibliothèque",
         "haveFiles": "J’ai déjà les fichiers",
+        "interview": {
+          "check": "3. Vérification",
+          "choose": "Choisissez une réponse ou rédigez la vôtre.",
+          "colleagues": "4. Équipe",
+          "own": "Ma propre réponse",
+          "ownHint": "Décrivez un autre rôle ou une autre approche.",
+          "sources": "2. Les sources",
+          "task": "1. La tâche",
+          "write": "Écrivez d’abord votre réponse."
+        },
         "keptAsTheyAre": "Conservés tels quels",
         "lawAsOf": "Droit à jour au {date}",
         "letStellaBuild": "Laisser plutôt stella la créer",
@@ -1777,9 +1758,6 @@
       "tools": {
         "description": "Compétences, intégrations et outils toujours disponibles que l’IA peut utiliser dans les conversations",
         "title": "Outils"
-      },
-      "workflows": {
-        "description": "Automatisez le travail documentaire avec des flux de travail réutilisables en plusieurs étapes."
       }
     },
     "skills": {

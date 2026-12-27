@@ -28,6 +28,7 @@ import type {
 } from "drizzle-orm/pg-core/query-builders/select.types";
 import * as v from "valibot";
 
+import { READER_ANNOTATION_MAX_SPANS } from "@stll/api-contract/legal-reader-annotations";
 import {
   WORKSPACE_STATUS,
   WORKSPACE_STATUSES,
@@ -89,9 +90,11 @@ import {
   correspondenceAllowedSenders,
   desktopEditSessions,
   documentReviewRuns,
+  documentTypes,
   docxSuggestions,
   entities,
   entityVersions,
+  entityViews,
   fields,
   fileChatThreads,
   folioCollabRooms,
@@ -102,6 +105,7 @@ import {
   legalListFactDetails,
   legalListItems,
   legalLists,
+  legalReaderAnnotations,
   legislationDocuments,
   libraryEditions,
   libraryRevisions,
@@ -2409,11 +2413,6 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         second: sql`hashtext(${options.id.userId})`,
         order: [options.aggregate, options.id.userId],
       };
-    case "automatedFlowRunCap":
-      return {
-        first: sql`${0x0f_10_cc_a9}::integer`,
-        ...hashedId(options),
-      };
     case "chatThreadSearchRebuild":
       return { first: sql`${CHAT_SEARCH_NS}::integer`, ...hashedId(options) };
     case "invoiceSendCapacity":
@@ -3768,39 +3767,6 @@ export async function withAggregateRowQuery<Row>(
   return await acquire(options.tx);
 }
 
-type AutomatedFlowRunCapLockOptions = {
-  definitionId: SafeId<"flowDefinition">;
-  /** The definition's organization. */
-  organizationId: SafeId<"organization">;
-  database: Pick<Transaction, "transaction">;
-};
-
-/**
- * Own the cap transaction so the decision and insert share its advisory fence.
- * The organization's row is held first, shared: a change of its sign-in
- * requirements holds it for no-key update, so a run's actor is decided in this
- * transaction against the requirement as committed, never one a concurrent
- * change is replacing.
- */
-export const withAutomatedFlowRunCapLock = async <T>(
-  { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
-  run: (tx: Transaction) => Promise<T>,
-): Promise<T> =>
-  await withAggregateTransaction(database, async (tx) => {
-    await withAggregateLock({
-      aggregate: "organization",
-      id: organizationId,
-      mode: "share",
-      tx,
-    });
-    await withAggregateLock({
-      aggregate: "automatedFlowRunCap",
-      id: definitionId,
-      tx,
-    });
-    return await run(tx);
-  });
-
 type DecisionCitationStatsLockOptions = {
   tx: ExecuteTransaction;
   decisionId: SafeId<"caseLawDecision">;
@@ -5137,6 +5103,7 @@ export const lockInvoiceInStatus = async (
       buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
+      correctsInvoiceId: invoices.correctsInvoiceId,
       finalizedAt: invoices.finalizedAt,
       currency: invoices.currency,
       language: invoices.language,
@@ -5271,6 +5238,43 @@ export const lockOriginalInvoice = async (
     )
     .limit(1)
     .for("update");
+
+type LockInvoiceCreditNotesOptions = {
+  originalInvoiceId: SafeId<"invoice">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks and returns every credit note of an original, in id order. Issuing or
+ * voiding a credit note locks the note and then its original, so a caller
+ * that needs both calls this before `lockOriginalInvoice`.
+ */
+export const lockInvoiceCreditNotes = async (
+  tx: Transaction,
+  { originalInvoiceId, workspaceId }: LockInvoiceCreditNotesOptions,
+) => {
+  const read = await readBounded(
+    {
+      limit: (cap) =>
+        tx
+          .select({ id: invoices.id, status: invoices.status })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.originalInvoiceId, originalInvoiceId),
+              invoiceInMatter(invoices, workspaceId),
+            ),
+          )
+          .orderBy(asc(invoices.id))
+          .limit(cap)
+          .for("update"),
+    },
+    LIMITS.invoicesPerWorkspace,
+  );
+  return read.type === "overflow"
+    ? panic("An invoice has more credit notes than a matter holds invoices")
+    : read.rows;
+};
 
 type LockDeductedAdvancesOptions = {
   advanceInvoiceIds: readonly SafeId<"invoice">[];
@@ -5954,6 +5958,7 @@ export const lockClauseVariantForEdit = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -5998,6 +6003,7 @@ export const lockClauseVariantsForMove = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -8077,6 +8083,44 @@ export const lockWorkspaceView = async (
   return view;
 };
 
+/** Lock in stable ID order, including a sentinel past the creation cap. */
+export const lockEntityViewsForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: entityViews,
+    query: tx
+      .select({ id: entityViews.id, position: entityViews.position })
+      .from(entityViews)
+      .where(
+        and(
+          eq(entityViews.organizationId, organizationId),
+          eq(entityViews.userId, userId),
+        ),
+      )
+      .orderBy(entityViews.id)
+      .limit(limit),
+  });
+
+/** The immutable key also breaks ties in the document-type list. */
+export const lockDocumentTypesForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: documentTypes,
+    query: tx
+      .select({ id: documentTypes.id, position: documentTypes.sortOrder })
+      .from(documentTypes)
+      .where(eq(documentTypes.organizationId, organizationId))
+      .orderBy(documentTypes.key)
+      .limit(limit),
+  });
+
 /**
  * Locks every view in a workspace in ascending primary-key order and pins the
  * subsequent reorder update to the exact rows locked.
@@ -8464,6 +8508,8 @@ export const lockTemplateForMetadataEdit = async (
     query: tx
       .select({
         id: templates.id,
+        s3Key: templates.s3Key,
+        currentVersion: templates.currentVersion,
         fieldCount: templates.fieldCount,
         updatedAt: templates.updatedAt,
         name: templates.name,
@@ -8674,3 +8720,58 @@ export const lockExpiredRereadItemsForClearTx = async (
     )
     .limit(limit)
     .for("update", { skipLocked: true });
+
+/** A column definition is edited under the workspace lifecycle lock. */
+export const lockPropertyForUpdate = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+  propertyId: SafeId<"property">,
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      updatedAt: properties.updatedAt,
+      name: properties.name,
+      content: properties.content,
+      tool: properties.tool,
+      kinds: properties.kinds,
+      role: properties.role,
+      status: properties.status,
+      playbookSourceId: properties.playbookSourceId,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.id, propertyId),
+        eq(properties.workspaceId, workspaceId),
+      ),
+    )
+    .for("update");
+
+/** Any span can identify the mark. Lock the whole group in stable order. */
+export const lockAnnotationForUpdate = async (
+  tx: Transaction,
+  target: SQL | undefined,
+) => {
+  const result = await readBounded(
+    tx
+      .select({
+        id: legalReaderAnnotations.id,
+        updatedAt: legalReaderAnnotations.updatedAt,
+      })
+      .from(legalReaderAnnotations)
+      .where(target ?? panic("Annotation identity is required"))
+      .orderBy(legalReaderAnnotations.id)
+      .for("update"),
+    READER_ANNOTATION_MAX_SPANS,
+  );
+  if (result.type === "overflow") {
+    return panic("Annotation exceeds the maximum number of spans");
+  }
+  const ids = result.rows.map(({ id }) => id);
+  return {
+    rows: result.rows,
+    where: (narrow?: SQL) =>
+      and(inArray(legalReaderAnnotations.id, ids), narrow),
+  };
+};

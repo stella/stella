@@ -73,6 +73,7 @@ import {
 } from "./document-annotations";
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
+import { emailSkillsScalingScenario } from "./email-skills";
 import { fileContentScalingScenario } from "./file-content";
 import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
@@ -170,6 +171,12 @@ import {
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
+  unsavedCopyDeleteScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyListScalingScenario,
+} from "./unsaved-copies";
+import {
   verificationChronologyScalingScenarios,
   verificationGraphScalingScenarios,
 } from "./verification-graph";
@@ -255,6 +262,10 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  unsavedCopyListScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyDeleteScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
@@ -294,6 +305,7 @@ const measuredApiScenarios = [
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
   myLawSuggestionsScalingScenario,
+  emailSkillsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

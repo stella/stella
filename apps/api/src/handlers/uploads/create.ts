@@ -51,6 +51,7 @@ const entityCreatePresignBodySchema = v.object({
 
 const entityVersionPresignBodySchema = v.object({
   purpose: v.literal("entity_version"),
+  expectedPropertyId: v.optional(resourceIdSchema("property")),
   entityId: resourceIdSchema("entity"),
   ...documentUploadFileFields,
 });
@@ -69,7 +70,9 @@ const presignBodySchema = v.union([
 
 type PresignBody = v.InferOutput<typeof presignBodySchema>;
 
-const toPurposeData = (purposeBody: PresignBody): PresignPurposeData => {
+const toPurposeData = (
+  purposeBody: Exclude<PresignBody, { purpose: "entity_version" }>,
+): PresignPurposeData => {
   if (purposeBody.purpose === "entity_create") {
     const purposeData: PresignPurposeData = {
       type: "entity_create",
@@ -85,12 +88,6 @@ const toPurposeData = (purposeBody: PresignBody): PresignPurposeData => {
           }),
     };
     return purposeData;
-  }
-  if (purposeBody.purpose === "entity_version") {
-    return {
-      type: "entity_version",
-      entityId: purposeBody.entityId,
-    };
   }
   return { type: "agent_skill", scope: purposeBody.scope };
 };
@@ -164,6 +161,7 @@ const presignUpload = createSafeHandler(
       }
     }
 
+    let purposeData: PresignPurposeData;
     if (purposeBody.purpose === "entity_version") {
       const validation = yield* validateEntityVersion({
         safeDb,
@@ -173,6 +171,14 @@ const presignUpload = createSafeHandler(
       if (validation.status === "error") {
         return validation;
       }
+      purposeData = {
+        type: "entity_version",
+        entityId: purposeBody.entityId,
+        expectedPropertyId: purposeBody.expectedPropertyId,
+        expectedCurrentVersionId: validation.value,
+      };
+    } else {
+      purposeData = toPurposeData(purposeBody);
     }
 
     if (purposeBody.purpose === "agent_skill") {
@@ -190,7 +196,7 @@ const presignUpload = createSafeHandler(
       organizationId: session.activeOrganizationId,
       workspaceId,
       userId: user.id,
-      purposeData: toPurposeData(purposeBody),
+      purposeData,
       file: purposeBody,
     });
   },

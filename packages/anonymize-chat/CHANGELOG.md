@@ -1,5 +1,15 @@
 # @stll/anonymize-chat
 
+## 0.9.0
+
+### Minor Changes
+
+- [#12823](https://github.com/stella/stella/pull/12823) [`044ad3e`](https://github.com/stella/stella/commit/044ad3ef0cfc945ea43266ab076523ef9941c91d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/anonymize-wasm 5.0.1 and redact numbers under its new "reference number" label: Czech and Slovak contract, order, invoice, project and payment numbers, and codes with a year in them, such as `INV-2024-0042`, in any language.
+
+### Patch Changes
+
+- [#12851](https://github.com/stella/stella/pull/12851) [`552e4f9`](https://github.com/stella/stella/commit/552e4f9f1c14bfe327a1b49b23383ab6862c2914) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Derive the shared fields of chat redaction results from the anonymization SDK. Keep per-occurrence pairs specific to chat.
+
 ## 0.8.0
 
 ### Minor Changes

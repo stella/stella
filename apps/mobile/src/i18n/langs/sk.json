@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
-      "flowRunAwaitingApproval": "Pracovný postup <bdi>{flowName}</bdi> čaká na vaše schválenie",
-      "flowRunCompleted": "Pracovný postup <bdi>{flowName}</bdi> bol dokončený",
-      "flowRunFailed": "Pracovný postup <bdi>{flowName}</bdi> zlyhal",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Keď workflow čaká na vaše schválenie.",
-          "title": "Schvaľovanie"
-        },
-        "flowRunCompleted": {
-          "description": "Keď workflow, ktoré ste spustili, skončí.",
-          "title": "Dokončené workflow"
-        },
-        "flowRunFailed": {
-          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
-          "title": "Neúspešné workflow"
         },
         "inboxItemPassedOn": {
           "description": "Keď vám niekto odovzdá položku.",

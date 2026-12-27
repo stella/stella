@@ -3,7 +3,7 @@
 // and reads the work done, once.
 
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -47,7 +47,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import * as flowQueue from "@/api/lib/flows/flow-run-queue";
 import {
   defineOwedWork,
   drainOwedWork,
@@ -70,7 +69,6 @@ import {
   RUN_OWED_WORK_TASK,
 } from "@/api/lib/scheduler/tasks/owed-work";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
@@ -244,7 +242,7 @@ const newDocument = async (words: string) =>
     words,
   );
 
-test("a flow an upload triggers starts later, once", async () => {
+test("an upload starts no stored flow, and work left by an earlier build drains", async () => {
   const definitionId = createSafeId<"flowDefinition">();
   await testDb.insert(flowDefinitions).values({
     id: definitionId,
@@ -262,42 +260,23 @@ test("a flow an upload triggers starts later, once", async () => {
     enabled: true,
     createdByUserId: ids.userA1,
   });
-  const queue = spyOn(flowQueue, "enqueueFlowStep").mockImplementation(
-    committedEnqueue("enqueueFlowStep", async () => {}),
-  );
-  const runs = async () =>
-    await testDb
-      .select({ id: flowRuns.id })
-      .from(flowRuns)
-      .where(eq(flowRuns.definitionId, definitionId));
-  try {
-    const entityId = await newDocument("Smlouva o nájmu");
-    expect(await runs()).toEqual([]);
-    expect(await owed(entityId)).toEqual([
-      { kind: "upload_flows", attempts: 0 },
-    ]);
+  const entityId = await newDocument("Smlouva o nájmu");
+  expect(await owed(entityId)).toEqual([]);
 
-    await runDue();
-
-    const started = await runs();
-    expect(started).toHaveLength(1);
-    expect(queue).toHaveBeenCalledTimes(1);
-    expect(await owed(entityId)).toEqual([]);
-
-    // The process ended after the start and before the row was removed.
-    await testDb.transaction(async (tx) => {
-      await oweWork(testTransaction(tx), {
-        kind: "upload_flows",
-        sourceId: entityId,
-        organizationId: ids.orgA,
-        payload: { entityId, workspaceId: ids.wsA1, fileName: "Nájem.docx" },
-      });
+  await testDb.transaction(async (tx) => {
+    await oweWork(testTransaction(tx), {
+      kind: "upload_flows",
+      sourceId: entityId,
+      organizationId: ids.orgA,
+      payload: { entityId, workspaceId: ids.wsA1, fileName: "Nájem.docx" },
     });
-    await runDue();
-    expect(await runs()).toEqual(started);
-  } finally {
-    queue.mockRestore();
-  }
+  });
+  await runDue();
+
+  expect(await owed(entityId)).toEqual([]);
+  expect(
+    await testDb.$count(flowRuns, eq(flowRuns.definitionId, definitionId)),
+  ).toBe(0);
 });
 
 test("a version gets its word counts later", async () => {

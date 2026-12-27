@@ -58,7 +58,6 @@ import {
   contactsQueryRoot,
   correspondenceQueryRoot,
   expensesQueryRoot,
-  flowRunsQueryRoot,
   invoicesQueryRoot,
   legalListsQueryRoot,
   mcpQueryRoot,
@@ -1495,7 +1494,6 @@ const RESOURCE_QUERY_SCOPE = {
   ENTITIES: "entities",
   EXPENSES: "expenses",
   FILES: "files",
-  FLOW_RUNS: "flow_runs",
   FLOW_STATE: "flow_state",
   INVOICES: "invoices",
   JUSTIFICATIONS: "justifications",
@@ -1552,7 +1550,6 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.FIELD]: [RESOURCE_QUERY_SCOPE.ENTITIES],
   [RESOURCE_TYPE.FLOW_DEFINITION]: [],
   [RESOURCE_TYPE.FLOW_RUN]: [
-    RESOURCE_QUERY_SCOPE.FLOW_RUNS,
     RESOURCE_QUERY_SCOPE.FLOW_STATE,
     RESOURCE_QUERY_SCOPE.ENTITIES,
   ],
@@ -1638,8 +1635,6 @@ const getResourceQueryScopeKeys = (
       return [expensesQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FILES:
       return [filesQueryRoot()];
-    case RESOURCE_QUERY_SCOPE.FLOW_RUNS:
-      return [flowRunsQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FLOW_STATE:
       return [
         workspaceWorkflowQueryRoot(workspaceId),
@@ -2166,7 +2161,6 @@ const getResourceEventQueryActions = (
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       return getResourceSetUpdatedQueryActions(event.resourceType, workspaceId);
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       return [];
     default:
       event satisfies never;
@@ -2195,7 +2189,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:
       event satisfies never;

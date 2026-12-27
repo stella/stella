@@ -681,7 +681,9 @@
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "packages/scripts/src/generated-files.ts",
+      "scripts/design-lint-baseline.json",
       "scripts/generated-files.ts",
+      "scripts/product-frontend-files.ts",
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
     ],

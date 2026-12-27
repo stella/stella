@@ -95,6 +95,7 @@ const handedOf = async (
 ) => {
   const { forProvider, forRun } = (
     await prepareTurnHistory({
+      tools: {},
       boundary: createChatThirdPartyBoundary({
         anonymizationScopeId: "continued-answer",
         anonymizeFields: async ({ fields }) =>

@@ -553,6 +553,8 @@ const TABLE_CLASSIFICATIONS = {
   timeTimerConfirmations: FORMAT_SCOPE_EXCLUSION,
   timeTimers: FORMAT_SCOPE_EXCLUSION,
   timerActivityDevices: FORMAT_SCOPE_EXCLUSION,
+  unsavedDocumentCopies:
+    "Private recovery drafts are visible only to their author, outside the organization archive.",
   usageAllocations: FORMAT_SCOPE_EXCLUSION,
   usageEntitlements: FORMAT_SCOPE_EXCLUSION,
   usageEvents: FORMAT_SCOPE_EXCLUSION,

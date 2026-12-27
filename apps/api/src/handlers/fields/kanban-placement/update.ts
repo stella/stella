@@ -5,19 +5,16 @@ import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { kanbanPlacementRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { resourceIdSchema, uuidSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   upsertFieldContentSchema,
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
-import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
-import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
-import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
@@ -25,6 +22,7 @@ import {
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 
 const fieldAssignmentSchema = v.object({
+  expectedFieldId: v.union([uuidSchema, v.literal("empty")]),
   propertyId: resourceIdSchema("property"),
   content: upsertFieldContentSchema,
 });
@@ -56,6 +54,7 @@ export const createUpdateKanbanPlacement = ({
       },
       body: v.object({
         entityId: resourceIdSchema("entity"),
+        expectedUpdatedAt: expectedUpdatedAtSchema,
         status: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
         fields: v.pipe(v.array(fieldAssignmentSchema), v.maxLength(2)),
       }),
@@ -86,7 +85,6 @@ export const createUpdateKanbanPlacement = ({
         );
       }
       const status = body.status;
-      const completionNotices: FlowRunCompletionNotice[] = [];
 
       yield* Result.await(
         resultTx(safeDb, async (tx) => {
@@ -99,13 +97,11 @@ export const createUpdateKanbanPlacement = ({
                 workspaceId,
                 userId: user.id,
                 recordAuditEvent,
-                body: { taskId: body.entityId, status },
-                decideGate: async (options) =>
-                  await decideGateForTask(options, {
-                    notifyRunCompleted: (notice) => {
-                      completionNotices.push(notice);
-                    },
-                  }),
+                body: {
+                  taskId: body.entityId,
+                  status,
+                  expectedUpdatedAt: body.expectedUpdatedAt,
+                },
               }),
             );
             if (Result.isError(taskResult)) {
@@ -127,6 +123,7 @@ export const createUpdateKanbanPlacement = ({
                     entityId: body.entityId,
                     propertyId: field.propertyId,
                     content: field.content,
+                    expectedFieldId: field.expectedFieldId,
                     flushSearchRepairs: false,
                   }),
                 ),
@@ -138,21 +135,6 @@ export const createUpdateKanbanPlacement = ({
           }
           return Result.ok();
         }),
-      );
-
-      // A completion pointer uses the owner connection. File it only after the
-      // outer transaction releases its workspace/run locks and commits the move.
-      await Promise.all(
-        completionNotices.map(
-          async (notice) =>
-            await notifyFlowRunActorOfCompletion(notice).catch(
-              createErrorCapture(
-                handlerErrorContext(
-                  "createUpdateKanbanPlacement.notifyFlowRunActorOfCompletion",
-                ),
-              ),
-            ),
-        ),
       );
 
       if (body.fields.length > 0) {

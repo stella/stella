@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import fc from "fast-check";
@@ -82,6 +82,10 @@ const runUpdate = async ({
   database?: TestDatabase;
 }) => {
   const safeDb = createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1);
+  const property = await db.query.properties.findFirst({
+    columns: { updatedAt: true },
+    where: { id: { eq: file ? ids.filePropertyA1 : ids.propertyA1 } },
+  });
   return await updateProperty.handler(
     asTestRaw<Context>({
       safeDb,
@@ -95,6 +99,9 @@ const runUpdate = async ({
       workspaceId: ids.wsA1,
       params: { propertyId: file ? ids.filePropertyA1 : ids.propertyA1 },
       body: {
+        expectedUpdatedAt:
+          property?.updatedAt.toISOString() ??
+          panic("Missing fixture property"),
         name,
         content,
         tool: ai
@@ -217,12 +224,19 @@ test("the stored type is read under the column's lock, as it stands then", async
     act: async (connection) =>
       await connection
         .update(properties)
-        .set({ content: contents.file })
+        .set({
+          content: contents.file,
+          updatedAt: new Date("2026-01-01T10:00:01.000Z"),
+        })
         .where(eq(properties.id, ids.propertyA1)),
   });
   await db
     .update(properties)
-    .set({ content: contents.text, name: "Notes" })
+    .set({
+      content: contents.text,
+      name: "Notes",
+      updatedAt: new Date("2026-01-01T10:00:00.000Z"),
+    })
     .where(eq(properties.id, ids.propertyA1));
 
   const { changes, result } = await changedRows(db, {
@@ -243,8 +257,8 @@ test("the stored type is read under the column's lock, as it stands then", async
 
   expect(raced.acted()).toBe(true);
   expect(result).toMatchObject({
-    code: 422,
-    response: { code: "file_property_type_immutable", retryable: false },
+    code: 409,
+    response: { code: "version_conflict" },
   });
   // The matter's lock comes first, as in every write that takes both.
   expect(
@@ -252,7 +266,7 @@ test("the stored type is read under the column's lock, as it stands then", async
   ).toBeLessThan(journal.lockOf("properties"));
   // Only the other writer's change is there. It is written on the handler's
   // own transaction, which a refusal commits.
-  expect(changes).toEqual({
+  expect(changes).toMatchObject({
     properties: [
       {
         type: "updated",

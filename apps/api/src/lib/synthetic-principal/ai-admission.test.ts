@@ -22,6 +22,7 @@ import {
   streamTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
 import { SYNTHETIC_PRINCIPAL } from "./constants";
@@ -29,6 +30,7 @@ import { SYNTHETIC_PRINCIPAL } from "./constants";
 const state = createTestState({ file: import.meta.path, config: env });
 const organizationId = brandPersistedOrganizationId(SYNTHETIC_PRINCIPAL.org.id);
 const options = {
+  analytics: testModelAnalytics(),
   userId: null,
   organizationId,
   admission: testModelAdmission(organizationId),

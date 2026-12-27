@@ -16,11 +16,13 @@ import {
   desktopEditSessions,
   documentProcessingRuns,
   entities,
+  entityLinks,
   entityVersions,
   expenses,
   fields,
   folioCollabRoomRecords,
   folioCollabRooms,
+  legalHolds,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
   pdfSigningSessions,
@@ -259,7 +261,10 @@ const seed = async (folder: boolean, older: OlderMatter = "source") => {
     chosen: Partial<
       Pick<
         Parameters<typeof handler.handler>[0]["body"],
-        "sourceFieldId" | "targetEntityId"
+        | "confirmedTaskLinks"
+        | "sourceFieldId"
+        | "targetEntityId"
+        | "targetParentId"
       >
     > = {},
     role: "owner" | "member" = "owner",
@@ -899,6 +904,189 @@ test("text saved while the files are copied keeps the document where it is", asy
         eq(desktopEditSessions.id, draft.id),
       ),
     ).toBe(1);
+    expect(
+      [...f.fake.objects.keys()].filter((key) =>
+        key.includes(f.targetWorkspaceId),
+      ),
+    ).toEqual([]);
+  } finally {
+    hold.release();
+    await moving;
+    f.fake.stop();
+  }
+});
+
+const addTask = async (
+  f: Fixture,
+  parentId: SafeId<"entity"> | null = null,
+) => {
+  const taskId = createSafeId<"entity">();
+  const versionId = createSafeId<"entityVersion">();
+  await db.insert(entities).values({
+    id: taskId,
+    workspaceId: f.sourceWorkspaceId,
+    kind: "task",
+    name: "Review",
+    parentId,
+  });
+  await db.insert(entityVersions).values({
+    id: versionId,
+    entityId: taskId,
+    workspaceId: f.sourceWorkspaceId,
+    versionNumber: 1,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, taskId));
+  return taskId;
+};
+
+const link = async (
+  f: Fixture,
+  sourceEntityId: SafeId<"entity">,
+  targetEntityId: SafeId<"entity">,
+) => {
+  await db.insert(entityLinks).values({
+    workspaceId: f.sourceWorkspaceId,
+    sourceEntityId,
+    targetEntityId,
+  });
+};
+
+const taskLinksOf = async (f: Fixture) =>
+  await db.query.entityLinks.findMany({
+    where: { workspaceId: { eq: f.sourceWorkspaceId } },
+    orderBy: { id: "asc" },
+    limit: 100,
+  });
+
+const dropsTaskLinks = (count: number) => ({
+  code: 409,
+  response: {
+    code: "entity_transfer_drops_task_links",
+    retryable: false,
+    taskLinks: { count },
+    // Agents and the command line read the number from the text.
+    message: expect.stringContaining(String(count)),
+    hint: expect.stringContaining(`confirmedTaskLinks: ${count}`),
+  },
+});
+
+test.each([false, true])(
+  "a move names the task links it would drop and waits for that number (folder: %p)",
+  async (folder) => {
+    const f = await seed(folder);
+    try {
+      const outside = await addTask(f);
+      // In a folder this task moves too: one link with both ends in the move.
+      const beside = await addTask(f, folder ? f.folderId : null);
+      await link(f, outside, f.documentId);
+      await link(f, f.documentId, beside);
+      // Neither end of this one moves.
+      await link(f, outside, await addTask(f));
+      const before = await sourceState(f);
+      const linksBefore = await taskLinksOf(f);
+
+      for (const confirmed of [{}, { confirmedTaskLinks: 1 }]) {
+        expect(await f.run(true, confirmed)).toMatchObject(dropsTaskLinks(2));
+      }
+      expect(await sourceState(f)).toEqual(before);
+      expect(await taskLinksOf(f)).toEqual(linksBefore);
+      expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
+        [],
+      );
+
+      // A copy leaves the original and its links alone.
+      expect(await f.run(false)).toHaveProperty("entityId");
+      expect(await taskLinksOf(f)).toEqual(linksBefore);
+
+      expect(await f.run(true, { confirmedTaskLinks: 2 })).toHaveProperty(
+        "entityId",
+      );
+      expect(await taskLinksOf(f)).toHaveLength(1);
+    } finally {
+      f.fake.stop();
+    }
+  },
+);
+
+test.each([
+  {
+    obstacle: "into something that is not a folder",
+    arrange: async (f: Fixture) => {
+      const targetParentId = createSafeId<"entity">();
+      await db.insert(entities).values({
+        id: targetParentId,
+        workspaceId: f.targetWorkspaceId,
+        kind: "document",
+        name: "Not a folder",
+      });
+      return { targetParentId };
+    },
+    refusal: {
+      code: 400,
+      response: { message: "Target parent must be a folder" },
+    },
+  },
+  {
+    obstacle: "of a document on legal hold",
+    arrange: async (f: Fixture) => {
+      await db.insert(legalHolds).values({
+        id: createSafeId<"legalHold">(),
+        organizationId: f.organizationId,
+        scopeType: "entity",
+        entityId: f.documentId,
+        reason: "Litigation",
+        placedBy: "counsel",
+      });
+      return {};
+    },
+    refusal: { code: 409, response: { code: "legal_hold_active" } },
+  },
+])(
+  "a move $obstacle is refused before it asks about task links",
+  async ({ arrange, refusal }) => {
+    const f = await seed(false);
+    try {
+      await link(f, await addTask(f), f.documentId);
+      const chosen = await arrange(f);
+
+      expect(await f.run(true, chosen)).toMatchObject(refusal);
+      expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
+        [],
+      );
+    } finally {
+      await db
+        .delete(legalHolds)
+        .where(eq(legalHolds.organizationId, f.organizationId));
+      f.fake.stop();
+    }
+  },
+);
+
+test("a task linked while the files are copied asks again with the new number", async () => {
+  const f = await seed(false);
+  await link(f, await addTask(f), f.documentId);
+  const later = await addTask(f);
+  const hold = f.fake.holdNext({
+    method: "COPY",
+    keyIncludes: f.targetWorkspaceId,
+  });
+  const moving = f.run(true, { confirmedTaskLinks: 1 });
+  try {
+    await Promise.race([
+      hold.reached,
+      moving.then(() => {
+        throw new TypeError("Transfer settled before storage barrier");
+      }),
+    ]);
+    await link(f, later, f.documentId);
+    const before = await sourceState(f);
+    hold.release();
+    expect(await moving).toMatchObject(dropsTaskLinks(2));
+    expect(await sourceState(f)).toEqual(before);
+    expect(await taskLinksOf(f)).toHaveLength(2);
     expect(
       [...f.fake.objects.keys()].filter((key) =>
         key.includes(f.targetWorkspaceId),

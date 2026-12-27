@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
-      "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
-      "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
-      "flowRunFailed": "Darbplūsma <bdi>{flowName}</bdi> neizdevās",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
-          "title": "Apstiprinājumi"
-        },
-        "flowRunCompleted": {
-          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
-          "title": "Pabeigtās darbplūsmas"
-        },
-        "flowRunFailed": {
-          "description": "Kad jūsu palaista darbplūsma neizdodas.",
-          "title": "Neizdevušās darbplūsmas"
         },
         "inboxItemPassedOn": {
           "description": "Kad kāds jums nodod vienumu.",

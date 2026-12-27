@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
 import { classifyFailure } from "@stll/errors";
 
 import type { SamlMetadataError } from "@/api/lib/auth/saml-metadata";
@@ -122,12 +123,21 @@ export const mapSsoProvisioningError = (
         message: error.message,
       });
     case "seat_limit_reached":
+    case "member_limit_reached":
     case "already_reviewed":
       return new HandlerError({
         status: 409,
         code: error.reason,
         message: error.message,
       });
+    case "provider_removed":
+      return new HandlerError({
+        status: 409,
+        code: SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved,
+        message: error.message,
+      });
+    case "reviewer_not_allowed":
+      return new HandlerError({ status: 403, message: error.message });
     default:
       error.reason satisfies never;
       return panic("Unhandled SSO provisioning error reason");

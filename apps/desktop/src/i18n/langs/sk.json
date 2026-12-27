@@ -143,7 +143,7 @@
     "deletionOnly": "Uloženú aktivitu nemožno otvoriť, pretože kľúč, ktorý ju odomyká, už v tomto počítači nie je. Ak chcete začať znova, môžete vymazať uloženú aktivitu a nedokončené koncepty.",
     "detailsManaged": "Vaša organizácia v tomto počítači vypla záznam názvov okien a dokumentov. Názvy aplikácií sa zaznamenávajú ďalej.",
     "detailsUnavailable": "Podrobnosti na tomto zariadení nie sú dostupné. Názvy aplikácií sa naďalej zaznamenávajú.",
-    "detectCalls": "Zaznamenávať hovory",
+    "detectCalls": "Merať čas strávený hovormi",
     "detectCallsDescription": "Čas, keď podporovaná aplikácia na hovory alebo prehliadač používa mikrofón, sa počíta ako hovor. Zvuk sa nikdy nenahráva.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Zvuk sa na prepis odošle do služby stella AI a poskytovateľovi modelu vybraného v nastaveniach Diktovania. stella ho neukladá.",
       "cloudDescriptionModel": "Zvuk sa na prepis odošle do služby stella AI a poskytovateľovi modelu {model}. stella ho neukladá.",
+      "cloudDescriptionProvider": "Pri prepise pomocou stella AI odošle aplikácia stella zvuk prepisovacej službe, ktorá používa model {model} od spoločnosti {provider}. Aplikácia stella zvuk neukladá.",
       "loadingModel": "Kontroluje sa model stella AI na prepis…",
       "localDescription": "Nahrávka zostane v tomto počítači.",
       "localMissing": "Ak chcete prepisovať v tomto počítači, stiahnite si v Nastaveniach v časti Diktovanie rečový model.",

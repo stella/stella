@@ -6,6 +6,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import {
   entityViewParams,
@@ -18,10 +19,7 @@ import {
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/entity-views/update.ts",
-  },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   description:
     "Change the name or layout of one personal cross-matter view. Other users' views cannot be changed.",
   permissions: { view: ["update"] },
@@ -65,6 +63,16 @@ export default createSafeRootHandler(
         if (!before) {
           return null;
         }
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          resource: "View",
+          storedUpdatedAt: before.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+        });
+        if (conflict) {
+          return conflict;
+        }
         const updated = (
           await tx
             .update(entityViews)
@@ -91,6 +99,9 @@ export default createSafeRootHandler(
         return updated;
       }),
     );
+    if (row instanceof HandlerError) {
+      return Result.err(row);
+    }
     if (!row) {
       return Result.err(
         new HandlerError({ status: 404, message: "View not found" }),

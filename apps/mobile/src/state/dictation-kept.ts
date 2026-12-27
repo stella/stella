@@ -71,7 +71,21 @@ type KeptState =
       /** Whether something said is missing from it. */
       readonly partly: boolean;
       readonly recoveredAt: number;
+    }
+  /** No words came of it, which no field has told the person yet. */
+  | {
+      readonly type: "nothing";
+      readonly notice: NothingNotice;
+      readonly endedAt: number;
     };
+
+/**
+ * `silent`: nothing was said; `failed`: something was, and is gone. A field
+ * shows one notice, so they are told in this order: the graver one stays.
+ */
+export const NOTHING_NOTICES = ["silent", "failed"] as const;
+
+export type NothingNotice = (typeof NOTHING_NOTICES)[number];
 
 /**
  * A kept dictation with what it is transcribed with, as when it was
@@ -142,6 +156,11 @@ export const keptDictationSchema = v.object({
       // Kept before this was: nothing known to be missing.
       partly: v.optional(v.boolean(), false),
       recoveredAt: v.number(),
+    }),
+    v.object({
+      type: v.literal("nothing"),
+      notice: v.picklist(NOTHING_NOTICES),
+      endedAt: v.number(),
     }),
   ]),
 });
@@ -217,10 +236,26 @@ const LONGEST_RETRY_MS = 10 * 60 * 1000;
 export const retryDelayMs = (failures: number): number =>
   Math.min(FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1), LONGEST_RETRY_MS);
 
-/** Whether a recovered text is still offered at `now`. */
-export const stillOffered = (kept: KeptDictation, now: number): boolean =>
-  kept.state.type === "recovered" &&
-  now - kept.state.recoveredAt < RECOVERED_OFFER_MS;
+/**
+ * When a kept dictation goes by itself: a recovered text no one pasted, or
+ * word that nothing was said. Null for one that stays until the person has
+ * its text, discards it, or has heard that words are gone.
+ */
+export const expiryOf = ({ state }: KeptDictation): number | null => {
+  switch (state.type) {
+    case "waiting":
+      return null;
+    case "recovered":
+      return state.recoveredAt + RECOVERED_OFFER_MS;
+    case "nothing":
+      return state.notice === "silent"
+        ? state.endedAt + RECOVERED_OFFER_MS
+        : null;
+    default:
+      state satisfies never;
+      return panic("A kept dictation is in no known state");
+  }
+};
 
 /** The recordings of a waiting dictation still to transcribe, in spoken order. */
 export const recordingsToTranscribe = (

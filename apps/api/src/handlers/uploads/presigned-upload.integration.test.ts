@@ -1008,6 +1008,38 @@ describe("presigned upload finalize lifecycle", () => {
     expect(pages.map((page) => page.text.trim())).toEqual([text]);
   });
 
+  test("a recovery upload cannot replace the file in another column", async () => {
+    const before = await versionCount(ids.entityA1);
+    const { uploadId } = await stageDocxVersion(
+      "recovery.docx",
+      createSafeId<"property">(),
+    );
+    expect(await finalizeAsOwner(uploadId)).toMatchObject({
+      code: 400,
+      response: { message: "Entity has no file field" },
+    });
+    expect(await uploadStatus(uploadId)).toBe("rejected");
+    expect(await versionCount(ids.entityA1)).toBe(before);
+  });
+
+  test("a later finalize cannot replace a version saved during the upload", async () => {
+    const earlier = await stageDocxVersion("earlier.docx");
+    const newer = await stageDocxVersion("newer.docx");
+    expect(await finalizeAsOwner(newer.uploadId)).toHaveProperty(
+      "finalizedResult.type",
+      "entity_version",
+    );
+    const acceptedCount = await versionCount(ids.entityA1);
+    for (const uploadId of [earlier.uploadId, earlier.uploadId]) {
+      expect(await finalizeAsOwner(uploadId)).toMatchObject({
+        code: 409,
+        response: { code: "version_conflict" },
+      });
+    }
+    expect(await versionCount(ids.entityA1)).toBe(acceptedCount);
+    expect(await uploadStatus(earlier.uploadId)).toBe("rejected");
+  });
+
   test("replays a finalized upload's result without creating another version", async () => {
     const { uploadId } = await stageDocxVersion("replayed.docx");
     const first = await finalizeAsOwner(uploadId);
@@ -1121,6 +1153,7 @@ describe("presigned upload finalize lifecycle", () => {
 const presignDocxVersion = async (
   name: string,
   bytes: Uint8Array,
+  expectedPropertyId?: SafeId<"property">,
 ): Promise<unknown> => {
   const presignResult = await presignUpload.handler(
     asTestRaw<PresignCtx>(
@@ -1128,6 +1161,7 @@ const presignDocxVersion = async (
         body: {
           purpose: "entity_version",
           entityId: ids.entityA1,
+          expectedPropertyId,
           name,
           mimeType: DOCX_MIME_TYPE,
           size: bytes.byteLength,
@@ -1184,9 +1218,14 @@ const stageBytes = async (
 /** Reserve a DOCX version upload for user A1 and PUT its bytes to the store. */
 const stageDocxVersion = async (
   name: string,
+  expectedPropertyId?: SafeId<"property">,
 ): Promise<{ uploadId: SafeId<"pendingUpload">; stagedKey: string }> => {
   const bytes = await docxWithMarkers([`Staged for ${name}`]);
-  const presignResult = await presignDocxVersion(name, bytes);
+  const presignResult = await presignDocxVersion(
+    name,
+    bytes,
+    expectedPropertyId,
+  );
   const grant = readPresignedUpload(presignResult);
   const staged = await fetch(grant.url, {
     method: "PUT",

@@ -23,7 +23,12 @@ import { UnsubscribeQuestion } from "./-unsubscribe.pending";
 type UnsubscribeScope = "kind" | "all";
 
 type UnsubscribeOutcome =
-  | { status: "unsubscribed"; kind: NotificationKind; scope: UnsubscribeScope }
+  | {
+      status: "unsubscribed";
+      /** Null for a retired kind, which has no name to show. */
+      kind: NotificationKind | null;
+      scope: UnsubscribeScope;
+    }
   | { status: "expired" }
   | { status: "invalid" };
 
@@ -141,8 +146,11 @@ const UnsubscribeOutcomeScreen = ({
     if (outcome.status !== "unsubscribed") {
       return t("emailUnsubscribe.changeInSettings");
     }
-    return outcome.scope === "all"
-      ? t("emailUnsubscribe.doneAllBody")
+    if (outcome.scope === "all") {
+      return t("emailUnsubscribe.doneAllBody");
+    }
+    return outcome.kind === null
+      ? t("emailUnsubscribe.changeInSettings")
       : t("emailUnsubscribe.doneKindBody", {
           kind: t(NOTIFICATION_KIND_LABELS[outcome.kind].title),
         });

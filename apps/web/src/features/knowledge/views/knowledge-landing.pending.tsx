@@ -72,7 +72,6 @@ const SECTION_DESCRIPTION_KEYS = {
   styles: "styleSets.compose.description",
   templates: "knowledge.sections.templates.description",
   tools: "knowledge.sections.tools.description",
-  workflows: "knowledge.sections.workflows.description",
 } as const satisfies Record<KnowledgeSection["key"], PendingTextKey>;
 
 /** The message that describes a section on its card. */

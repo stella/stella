@@ -143,7 +143,7 @@
     "deletionOnly": "Non è possibile aprire l’attività salvata perché la chiave che la sblocca non è più su questo computer. Puoi cancellare l’attività salvata e le bozze non completate per ricominciare.",
     "detailsManaged": "Il tuo studio ha disattivato i titoli delle finestre e i documenti su questo computer. I nomi delle app vengono comunque registrati.",
     "detailsUnavailable": "I dettagli non sono disponibili su questo dispositivo. I nomi delle app vengono comunque registrati.",
-    "detectCalls": "Registra le chiamate",
+    "detectCalls": "Misura il tempo delle chiamate",
     "detectCallsDescription": "Il tempo in cui un’app di chiamata supportata o un browser usa il microfono conta come chiamata. L’audio non viene mai registrato.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "L’audio viene inviato a stella e al provider del modello scelto nelle impostazioni della dettatura per la trascrizione. stella non lo conserva.",
       "cloudDescriptionModel": "L’audio viene inviato a stella e al provider di {model} per la trascrizione. stella non lo conserva.",
+      "cloudDescriptionProvider": "Con stella AI, stella invia l’audio a un servizio di trascrizione che usa {model} di {provider}. stella non conserva l’audio.",
       "loadingModel": "Verifica del modello di trascrizione di stella AI…",
       "localDescription": "La registrazione resta su questo computer.",
       "localMissing": "Scarica il modello vocale in Impostazioni, sotto Dettatura, per trascrivere su questo computer.",

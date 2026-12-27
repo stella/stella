@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
-      "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
-      "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
-      "flowRunFailed": "Przepływ pracy <bdi>{flowName}</bdi> nie powiódł się",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
-          "title": "Zatwierdzenia"
-        },
-        "flowRunCompleted": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
-          "title": "Zakończone przepływy pracy"
-        },
-        "flowRunFailed": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
-          "title": "Nieudane przepływy pracy"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",

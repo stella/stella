@@ -13,8 +13,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/playbooks/update.ts",
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
   },
   description:
     "Replace a playbook definition's name, description, scope, and " +

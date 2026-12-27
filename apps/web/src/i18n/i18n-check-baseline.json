@@ -10,7 +10,6 @@
     "contacts.fields.registrationNumber",
     "contacts.type.organization",
     "contacts.type.person",
-    "flows.runs.review.approve",
     "flows.status.failed",
     "flows.status.running",
     "folio.comments.cancel",
@@ -65,7 +64,6 @@
     "avt.mode.review",
     "avt.review.status.reviewed",
     "avt.verification.documentView.original",
-    "billing.approval.title",
     "billing.codes.activity",
     "billing.codes.codeLabelField",
     "billing.codes.task",
@@ -136,27 +134,18 @@
     "filters.contains",
     "filters.eq",
     "filters.neq",
-    "flows.fileUpload.allWorkspaces",
-    "flows.runs.review.approved",
-    "flows.runs.review.reject",
-    "flows.runs.review.rejected",
     "flows.status.cancelled",
     "flows.status.completed",
-    "flows.status.pending",
-    "flows.status.skipped",
-    "flows.steps.createDocument",
     "flows.trigger.manual",
     "folio.comments.unknownAuthor",
     "folio.comments.visibility",
     "folio.deleted",
     "folio.loadingEditor",
     "folio.markupView.original",
-    "guides.status.skipped",
     "inbox.view.new",
     "inspector.anonymization.deleteAction",
     "inspector.anonymization.labelPickerPlaceholder",
     "inspector.facet.anonymization",
-    "inspector.matterPicker.allMatters",
     "inspector.metadata.documentProperties.keys.createdAt",
     "inspector.metadata.documentProperties.keys.description",
     "inspector.metadata.documentProperties.keys.template",
@@ -213,7 +202,6 @@
     "navigation.chat",
     "navigation.search",
     "navigation.templates",
-    "notifications.preferences.kinds.flowRunAwaitingApproval.title",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
     "onboarding.catalogueDetailLicense",
@@ -226,7 +214,6 @@
     "organization.aiConfig.roles.chat",
     "organization.aiConfig.roles.reasoning",
     "organization.invitations.statuses.accepted",
-    "organization.invitations.statuses.pending",
     "organization.invitations.statuses.rejected",
     "organization.members.noMembersFound",
     "publicTools.contribute.form.costLabel",
@@ -586,9 +573,6 @@
       "de",
       "fr"
     ],
-    "common.workflows": [
-      "de"
-    ],
     "contacts.communication.emailPlaceholder": [
       "ar",
       "de"
@@ -653,13 +637,6 @@
       "hu",
       "pl",
       "pt-BR"
-    ],
-    "flows.steps.prompt": [
-      "cs",
-      "de",
-      "it",
-      "pl",
-      "sk"
     ],
     "flows.trigger.manual": [
       "es",

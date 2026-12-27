@@ -73,8 +73,6 @@ export const notificationAppPath = ({
       return `${matter}/reports/${segment(entityId)}`;
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return matter;
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return `${matter}/workflows?run=${segment(entityId)}`;
     default:
       entityType satisfies never;
       return panic("Unknown notification entity type", { entityType });

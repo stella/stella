@@ -151,7 +151,6 @@ import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -270,7 +269,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     }),
   );
   const publicLawEnabled = isPublicLawEnabled();
-  const workflowsPreviewEnabled = useWorkflowsPreviewEnabled();
   const inboxPreviewEnabled = useInboxPreviewEnabled();
   const timeBillingPreviewEnabled = useTimeBillingChromeEnabled();
   const timeChromeVisible = useTimeChromeVisible();
@@ -545,9 +543,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const knowledgeRecents: ContextAction[] = [];
   for (const s of knowledgeSections) {
     if (s.key === "styles" && !canUseStyleSets) {
-      continue;
-    }
-    if (s.key === "workflows" && !workflowsPreviewEnabled) {
       continue;
     }
     const Icon = s.icon;
@@ -1879,6 +1874,7 @@ export const MatterActivityList = ({
           if (item.type === "entity") {
             return (
               <SidebarEntityRow
+                updatedAt={item.activityAt}
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {

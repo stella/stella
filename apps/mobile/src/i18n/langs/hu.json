@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
-      "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
-      "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
-      "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
-          "title": "Jóváhagyások"
-        },
-        "flowRunCompleted": {
-          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
-          "title": "Befejezett munkafolyamatok"
-        },
-        "flowRunFailed": {
-          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
-          "title": "Sikertelen munkafolyamatok"
         },
         "inboxItemPassedOn": {
           "description": "Amikor valaki továbbad Önnek egy elemet.",

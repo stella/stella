@@ -2805,6 +2805,14 @@ const servedWriteRoutes = async (): Promise<WriteRoute[]> => {
   const endpointByDefinition = new Map<object, string>(
     discovery.endpoints.map((endpoint) => [endpoint.definition, endpoint.id]),
   );
+  // Raw endpoints do not go through safe-handler discovery. Bind their
+  // proofs by mounted definition identity, just as for safe handlers.
+  const { default: checkpoint } =
+    await import("../apps/api/src/handlers/entities/checkpoint-session");
+  endpointByDefinition.set(
+    checkpoint,
+    "apps/api/src/handlers/entities/checkpoint-session.ts",
+  );
   const { apiRoutes } = await import("../apps/api/src/api-routes");
   const { getWriteContract } =
     await import("../apps/api/src/lib/write-contract/write-contract");

@@ -70,7 +70,15 @@ final class KeyboardDictationSession {
   var lastLevelPublishAt: Int64 = 0
   static let levelPublishIntervalMs: Int64 = 80
 
-  private init() {}
+  /// Where recordings go. Emptied as the process's one session is made, before
+  /// anything records, so all it removes is what an earlier process left.
+  let folder: URL
+
+  private init() {
+    folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("KeyboardDictation", isDirectory: true)
+    try? FileManager.default.removeItem(at: folder)
+  }
 
   func configure(group: String) -> Bool {
     queue.sync {

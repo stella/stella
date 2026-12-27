@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
-      "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
-      "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
-      "flowRunFailed": "Przepływ pracy <bdi>{flowName}</bdi> nie powiódł się",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
-          "title": "Zatwierdzenia"
-        },
-        "flowRunCompleted": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
-          "title": "Zakończone przepływy pracy"
-        },
-        "flowRunFailed": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
-          "title": "Nieudane przepływy pracy"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",
@@ -487,7 +472,7 @@
       "confirmDelete": "Potwierdź usunięcie konta",
       "dangerZone": "Strefa zagrożenia",
       "deleteAccount": "Usuń konto",
-      "deleteAccountConfirmDescription": "Czy na pewno chcesz usunąć swoje konto? Utracisz dostęp na stałe.",
+      "deleteAccountConfirmDescription": "Utracisz dostęp na stałe. Niezapisane zmiany w dokumentach też zostaną usunięte, chyba że obejmuje je obowiązek zachowania danych. Najpierw pobierz to, co chcesz zachować.",
       "deleteAccountConfirmationLabel": "Wpisz tę frazę, aby kontynuować",
       "deleteAccountConfirmationPhrase": "Usunięcie jest nieodwracalne.",
       "deleteAccountOtpDescription": "Wysłaliśmy 6-cyfrowy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić usunięcie.",
@@ -731,8 +716,11 @@
     "organization": {
       "aiClientsAllMembers": "Wszyscy członkowie",
       "aiClientsAllMembersHint": "Członkowie, którym zezwolisz w kolumnie Asystenci AI w tabeli powyżej, zachowają połączenia po ograniczeniu dostępu.",
+      "aiClientsAllMembersMenuHint": "W menu … danej osoby na liście powyżej wybierz „Może łączyć się z asystentami AI”. Po ograniczeniu dostępu wybrane osoby zachowają połączenia.",
       "aiClientsAllowedMembers": "Tylko członkowie, którym na to pozwolisz",
       "aiClientsAllowedMembersHint": "Zezwól członkom w kolumnie Asystenci AI w tabeli powyżej. Członkowie bez zgody tracą połączonych przez siebie asystentów AI.",
+      "aiClientsAllowedMembersMenuHint": "W menu … danej osoby na liście powyżej wybierz „Może łączyć się z asystentami AI”. Usunięcie zaznaczenia rozłączy asystentów tej osoby.",
+      "aiClientsCanConnect": "Może łączyć się z asystentami AI",
       "aiClientsDisconnected": "{count, plural, one {Odłączono # połączenie asystenta AI.} few {Odłączono # połączenia asystentów AI.} many {Odłączono # połączeń asystentów AI.} other {Odłączono # połączenia asystentów AI.}}",
       "aiClientsLimitConfirm": "Ogranicz dostęp",
       "aiClientsLimitDescription": "{count, plural, =0 {Żaden członek nie straci połączenia asystenta AI.} one {# członek bez zgody straci połączonych przez siebie asystentów AI.} few {# członków bez zgody straci połączonych przez siebie asystentów AI.} many {# członków bez zgody straci połączonych przez siebie asystentów AI.} other {# członka bez zgody straci połączonych przez siebie asystentów AI.}} Nowi członkowie nie mają zgody, dopóki jej nie udzielisz.",

@@ -31,7 +31,7 @@ type TemplateGuidanceDialogProps = {
   onOpenChange: (open: boolean) => void;
   template: Pick<
     KnowledgeTemplate,
-    "id" | "whenToUse" | "whenNotToUse" | "languages"
+    "id" | "whenToUse" | "whenNotToUse" | "languages" | "updatedAt"
   >;
 };
 
@@ -58,6 +58,7 @@ const TemplateGuidanceDialogBody = ({
 }: Omit<TemplateGuidanceDialogProps, "open">) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
+  const [version] = useState(() => ({ current: template.updatedAt }));
   // What the dialog opened with: a refresh meanwhile is not the person's edit.
   const [opened] = useState(() => ({
     whenToUse: template.whenToUse ?? "",
@@ -89,7 +90,8 @@ const TemplateGuidanceDialogBody = ({
     }
     setSaving(true);
     const saved = await Result.tryPromise(
-      async () => await updateTemplate({ templateId: template.id, patch }),
+      async () =>
+        await updateTemplate({ templateId: template.id, version, patch }),
     );
     setSaving(false);
 
