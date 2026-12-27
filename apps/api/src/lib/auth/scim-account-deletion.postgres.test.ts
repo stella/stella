@@ -9,6 +9,7 @@ import {
   member,
   scimSubject,
   scimUser,
+  session,
   user,
   verification,
 } from "@/api/db/auth-schema";
@@ -20,9 +21,12 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { assertUserIsNotSoleOrgOwner } from "@/api/lib/account-deletion-steps";
+import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import {
   lockAccountHoldFences,
@@ -32,6 +36,7 @@ import { placeLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import type { Directory } from "@/api/tests/helpers/scim-directory";
@@ -548,6 +553,81 @@ if (!databaseUrl || !runPostgresTests) {
         } finally {
           commit.resolve(undefined);
           await Promise.allSettled([decision]);
+          await deleteOrganizationsForTest(db, [directory.organizationId]);
+          await db.delete(user).where(eq(user.id, userId));
+          await db.delete(user).where(eq(user.id, directory.owner.userId));
+        }
+      });
+    });
+
+    test("a sign-in code confirms only the address it went to", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: resourceDb } = openClient();
+        const directory = await createDirectory("scim-code");
+        const { email, scimId, userId } = await provisionMember(db, directory);
+        const corrected = await managedMember(directory);
+        const auth = getAuth();
+        await auth.api.sendVerificationOTP({
+          body: { email, type: "sign-in" },
+        });
+        const otp = readDevOtp(email) ?? panic("The code was not kept");
+        const held = Promise.withResolvers<number>();
+        const release = Promise.withResolvers<undefined>();
+        const holder = resourceDb.transaction(async (tx) => {
+          const [row] = await tx
+            .select({ pid: sql<number>`pg_backend_pid()` })
+            .from(scimUser)
+            .where(eq(scimUser.id, scimId))
+            .for("update");
+          held.resolve(row?.pid ?? panic("The person has no resource"));
+          await release.promise;
+        });
+        try {
+          const holderPid = await held.promise;
+          const correction = scimRequest(
+            directory.token,
+            "PUT",
+            `Users/${scimId}`,
+            userResource(corrected),
+          );
+          const correctionPid = await backendWaitingFor(db, holderPid);
+          const confirmation = sendAuthRequest(
+            auth,
+            new Request(getAuthEndpointUrl("sign-in/email-otp"), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ email, otp }),
+            }),
+          );
+          await backendWaitingFor(db, correctionPid);
+          release.resolve(undefined);
+
+          const [written, refused] = await Promise.all([
+            correction,
+            confirmation,
+            holder,
+          ]);
+          expect(written.status).toBe(200);
+          expect(
+            await db
+              .select({
+                email: user.email,
+                emailVerified: user.emailVerified,
+              })
+              .from(user)
+              .where(eq(user.id, userId)),
+          ).toEqual([{ email: corrected, emailVerified: false }]);
+          expect(refused.status).toBe(400);
+          expect(
+            await db
+              .select({ id: session.id })
+              .from(session)
+              .where(eq(session.userId, userId)),
+          ).toEqual([]);
+        } finally {
+          release.resolve(undefined);
+          await Promise.allSettled([holder]);
           await deleteOrganizationsForTest(db, [directory.organizationId]);
           await db.delete(user).where(eq(user.id, userId));
           await db.delete(user).where(eq(user.id, directory.owner.userId));
