@@ -10034,7 +10034,7 @@ test(
             });
           }
           let at = NOW;
-          let until = 0;
+          let until: number | undefined;
           let requests = 0;
           const attempted = new Set<string>();
           const items = slices.flatMap((states, i) =>
@@ -10047,7 +10047,7 @@ test(
             ),
           );
           const request = () => {
-            expect(at.getTime()).toBeGreaterThanOrEqual(until);
+            expect(at.getTime()).toBeGreaterThanOrEqual(until ?? 0);
             requests += 1;
           };
           const attemptedThisTurn = new Set<string>();
@@ -10063,6 +10063,7 @@ test(
                 until = at.getTime() + hold;
                 throw refusal;
               }
+              until = undefined;
               return {
                 totalPages: 1,
                 items: items
@@ -10086,18 +10087,22 @@ test(
                 throw refusal;
               }
               if (item.state === "slow") {
+                // PGlite dates the hold at refusal, even mid-turn.
                 at = new Date(at.getTime() + 5000);
+                setSystemTime(at);
               }
-              return item.state === "missing"
-                ? { type: "detail-unavailable" }
-                : {
-                    type: "built",
-                    decision: plainDecision(item.id, { revision: item.id }),
-                  };
+              if (item.state === "missing") {
+                return { type: "detail-unavailable" };
+              }
+              until = undefined;
+              return {
+                type: "built",
+                decision: plainDecision(item.id, { revision: item.id }),
+              };
             },
           };
           let sliceRetries: SliceRetrySchedule = new Map();
-          const run = async () =>
+          const run = async (sliceIngestBudget = budget) =>
             await atSystemTime(
               at,
               async () =>
@@ -10106,9 +10111,13 @@ test(
                   reconciliation,
                   sliceRetries,
                   now: () => at,
-                  sliceIngestBudget: budget,
+                  sliceIngestBudget,
                 }),
             );
+          expect(await rejectionOf(run(0))).toMatchObject({
+            message: expect.stringContaining("slice ingest budget"),
+          });
+          expect(requests).toBe(0);
           // The model behind the bound. Candidates take turns by last attempt,
           // so between two due-retry turns every other candidate takes at
           // most one: each tip (listed again once per hold window when the
@@ -10253,7 +10262,13 @@ test(
                   : { slice: day(0) },
               });
             }
-            if (until > at.getTime()) {
+            // db-await-in-loop: check both refusal and clearance on the persisted source
+            const [source] = await db
+              .select({ config: caseLawSources.config })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId));
+            expect(storedPublisherRefusalDeadline(source?.config)).toBe(until);
+            if (until !== undefined && until > at.getTime()) {
               const before = requests;
               at = new Date(until - 1);
               // db-await-in-loop: exercise the durable hold on a separate lease
@@ -10290,7 +10305,11 @@ test(
               .toSorted(),
           );
           for (const { id, state } of items) {
-            if (state === "always" || state === "missing") {
+            if (state !== "always" && state !== "missing") {
+              expect(parked.map(({ key }) => key)).not.toContain(
+                `document:${id}`,
+              );
+            } else {
               expect(parked).toContainEqual({
                 key: `document:${id}`,
                 status: RECONCILIATION_ITEM_STATUS.PARKED,
