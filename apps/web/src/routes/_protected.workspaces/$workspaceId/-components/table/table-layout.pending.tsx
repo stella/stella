@@ -5,7 +5,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
-import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
 import {
   WORKSPACE_TABLE_FRAME_CLASS,
   WORKSPACE_TABLE_GRID_CLASS,
@@ -39,15 +38,13 @@ const PENDING_TABLE_ROWS = 12;
  * Without the properties there are no columns to lay out; a grouped table
  * draws its sections from the same properties. On a phone held upright it
  * draws what the loaded view will show there from the first paint: rows of the
- * list, or for a grouped table the prompt to turn the phone.
+ * list, or the table itself for a grouped view.
  */
 export const TableViewPending = (props: TableViewPendingProps) => {
   const viewRef = { workspaceId: props.workspaceId, viewId: props.view.id };
   const body = <TableViewPendingBody {...props} />;
   return isGroupedTableView(props.view) ? (
-    <MobileTableOrientationGateFace fit="container" view={viewRef}>
-      {body}
-    </MobileTableOrientationGateFace>
+    body
   ) : (
     <TablePhoneListFace view={viewRef}>{body}</TablePhoneListFace>
   );

@@ -1,11 +1,13 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { useElementSize, useIntersecting } from "@stll/ui/effects-dom";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
@@ -18,6 +20,10 @@ import {
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
 import { FieldValue } from "@/components/workspaces/field-value";
+import {
+  HighlightedText,
+  useTableFindHighlight,
+} from "@/components/workspaces/table/find-highlight";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import type { WorkspaceProperty } from "@/lib/types";
 import { usePortraitRevealed } from "@/lib/workspaces/portrait-reveal-store";
@@ -30,6 +36,8 @@ import {
 
 /** What a row says under its name: the view's first columns with a value. */
 const MAX_FACTS = 4;
+const PHONE_ROW_ESTIMATE_PX = 88;
+const ROWS_PER_SECTION = 12;
 
 const NAMED_FACTS: ReadonlySet<WorkspaceProperty["content"]["type"]> = new Set([
   "date",
@@ -65,24 +73,32 @@ export const TablePhoneList = ({
   const t = useTranslations();
   const isMobile = useIsMobile();
   const revealed = usePortraitRevealed(view);
-
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   return (
     <>
       {isMobile && !revealed && (
         <ScrollArea
           axis="vertical"
+          viewportRef={setViewport}
           className="hidden max-md:portrait:pointer-coarse:flex"
         >
-          <ul className="divide-y">
-            {entities.map((entity) => (
-              <PhoneRow
-                entity={entity}
-                key={entity.entityId}
-                properties={properties}
-                workspaceId={view.workspaceId}
-              />
-            ))}
-          </ul>
+          {Array.from(
+            { length: Math.ceil(entities.length / ROWS_PER_SECTION) },
+            (_, index) => {
+              const start = index * ROWS_PER_SECTION;
+              const section = entities.slice(start, start + ROWS_PER_SECTION);
+              return (
+                <PhoneSection
+                  key={section.at(0)?.entityId}
+                  entities={section}
+                  first={start === 0}
+                  properties={properties}
+                  viewport={viewport}
+                  workspaceId={view.workspaceId}
+                />
+              );
+            },
+          )}
           {hasNextPage && (
             <div className="flex justify-center p-3">
               <Button
@@ -102,6 +118,54 @@ export const TablePhoneList = ({
   );
 };
 
+/** Keep a section's measured space when its rows leave the scroll window. */
+const PhoneSection = ({
+  entities,
+  first,
+  properties,
+  viewport,
+  workspaceId,
+}: Pick<TablePhoneListProps, "entities" | "properties"> & {
+  first: boolean;
+  viewport: HTMLDivElement | null;
+  workspaceId: string;
+}) => {
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+  const [focused, setFocused] = useState(false);
+  const near = useIntersecting(list, { root: viewport, rootMargin: "600px" });
+  const size = useElementSize(list);
+  const visible = first || near || focused;
+  return (
+    <ul
+      className="divide-y border-b"
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={() => setFocused(false)}
+      ref={setList}
+      style={
+        visible
+          ? undefined
+          : {
+              height:
+                size !== null && size.height > 0
+                  ? size.height
+                  : entities.length * PHONE_ROW_ESTIMATE_PX,
+            }
+      }
+    >
+      {visible &&
+        entities.map((entity) => (
+          <li key={entity.entityId}>
+            <PhoneRow
+              entity={entity}
+              properties={properties}
+              workspaceId={workspaceId}
+            />
+          </li>
+        ))}
+    </ul>
+  );
+};
+
 type PhoneRowProps = {
   entity: TableTreeNode;
   properties: readonly WorkspaceProperty[];
@@ -111,17 +175,28 @@ type PhoneRowProps = {
 const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
   const displayName = usePropertyDisplayName();
   const file = getFirstFile(entity);
-  const name = getEntityName(entity);
-  const facts = properties
-    .flatMap((property) => {
-      const field = entity.fields[property.id];
-      return field === undefined ||
-        field.content.type === "file" ||
-        propertyAiCellState(field).type !== "done"
-        ? []
-        : [{ field, property }];
-    })
-    .slice(0, MAX_FACTS);
+  const taskName = useTaskDisplayName(entity.name);
+  const name = entity.kind === "task" ? taskName.label : getEntityName(entity);
+  const highlight = useTableFindHighlight();
+  // During Find a later column can explain why this row matched.
+  const facts = [];
+  for (const property of properties) {
+    const field = entity.fields[property.id];
+    if (
+      !field ||
+      field.content.type === "file" ||
+      propertyAiCellState(field).type !== "done"
+    ) {
+      continue;
+    }
+    if (highlight && !highlight.columnIds.has(property.id)) {
+      continue;
+    }
+    facts.push({ field, property });
+    if (!highlight && facts.length === MAX_FACTS) {
+      break;
+    }
+  }
   const open = () => {
     const inspector = useInspectorTabsStore.getState();
     if (entity.kind === "task") {
@@ -146,68 +221,82 @@ const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
     }
   };
 
-  return (
-    <li className="[contain-intrinsic-size:auto_5.5rem] [content-visibility:auto]">
-      <Button
-        className="block w-full"
-        focusRing="inside"
-        onClick={open}
-        variant="plain"
-      >
-        <span className={cn("active:bg-muted", PHONE_LIST_ROW_CLASS)}>
-          <EntityKindIcon
-            className="mt-0.5 size-4 shrink-0"
-            fileName={file?.fileName}
-            kind={entity.kind}
-            mimeType={file?.mimeType}
-          />
-          <span className="min-w-0 flex-1">
-            <TruncatedText
-              className="wrap-anywhere"
-              hint={false}
-              lines={2}
-              render={<BidiText as="span" />}
-            >
-              {/* The icon says the type; a long name breaks between its words. */}
-              {Array.from(
-                (file ? name.replace(/\.[a-z0-9]{2,5}$/iu, "") : name).matchAll(
-                  /[^_-]+[_-]*|[_-]+/gu,
-                ),
-                ({ 0: part, index }) => (
-                  <Fragment key={index}>
-                    {part}
-                    <wbr />
-                  </Fragment>
-                ),
-              )}
-            </TruncatedText>
-            <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {facts.map(({ field, property }) => {
-                const value = (
-                  <FieldValue
-                    content={field.content}
-                    key={property.id}
-                    property={property}
-                    variant="kanban"
-                  />
-                );
-                // A date or a figure says nothing without the name of its column.
-                return NAMED_FACTS.has(property.content.type) ? (
-                  <span
-                    className="text-muted-foreground flex items-center gap-1 text-xs"
-                    key={property.id}
-                  >
-                    {displayName(property)}
-                    {value}
-                  </span>
-                ) : (
-                  value
-                );
-              })}
-            </span>
-          </span>
+  const content = (
+    <span className={cn("active:bg-muted", PHONE_LIST_ROW_CLASS)}>
+      <EntityKindIcon
+        className="mt-0.5 size-4 shrink-0"
+        fileName={file?.fileName}
+        kind={entity.kind}
+        mimeType={file?.mimeType}
+      />
+      <span className="min-w-0 flex-1">
+        <TruncatedText
+          className="wrap-anywhere"
+          hint={false}
+          lines={2}
+          render={<BidiText as="span" />}
+        >
+          {/* The icon says the type; a long name breaks between its words. */}
+          {highlight ? (
+            <HighlightedText
+              columnId={
+                file && highlight.columnIds.has(file.propertyId)
+                  ? file.propertyId
+                  : undefined
+              }
+              text={name}
+            />
+          ) : (
+            Array.from(
+              (file ? name.replace(/\.[a-z0-9]{2,5}$/iu, "") : name).matchAll(
+                /[^_-]+[_-]*|[_-]+/gu,
+              ),
+              ({ 0: part, index }) => (
+                <Fragment key={index}>
+                  {part}
+                  <wbr />
+                </Fragment>
+              ),
+            )
+          )}
+        </TruncatedText>
+        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {facts.map(({ field, property }) => {
+            const value = (
+              <FieldValue
+                content={field.content}
+                key={property.id}
+                property={property}
+                variant="kanban"
+              />
+            );
+            // A date or a figure says nothing without the name of its column.
+            return NAMED_FACTS.has(property.content.type) ? (
+              <span
+                className="text-muted-foreground flex items-center gap-1 text-xs"
+                key={property.id}
+              >
+                {displayName(property)}
+                {value}
+              </span>
+            ) : (
+              value
+            );
+          })}
         </span>
-      </Button>
-    </li>
+      </span>
+    </span>
+  );
+  return entity.kind === "task" || file ? (
+    <Button
+      className="block w-full"
+      focusRing="inside"
+      onClick={open}
+      variant="plain"
+    >
+      {content}
+    </Button>
+  ) : (
+    content
   );
 };

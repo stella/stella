@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -358,12 +358,16 @@ const FilterChipTrigger = ({
   removable: boolean;
 }) => {
   const t = useTranslations();
+  const labelId = useId();
+  const removeId = useId();
   return removable ? (
     <ViewToolbarChip>
-      <PopoverTrigger render={<ViewToolbarChipButton />}>
+      <PopoverTrigger id={labelId} render={<ViewToolbarChipButton />}>
         {children}
       </PopoverTrigger>
       <Button
+        id={removeId}
+        aria-labelledby={`${removeId} ${labelId}`}
         aria-label={t("common.remove")}
         onClick={onRemove}
         size="icon-xs"

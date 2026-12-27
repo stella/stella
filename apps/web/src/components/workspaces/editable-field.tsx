@@ -36,7 +36,10 @@ import {
 import { FieldValueSelect } from "@/components/workspaces/field-value-select";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { commitIntFieldDraft } from "@/components/workspaces/int-field-draft.logic";
-import { HighlightedText } from "@/components/workspaces/table/find-highlight";
+import {
+  HighlightedText,
+  useTableFindHighlight,
+} from "@/components/workspaces/table/find-highlight";
 import {
   isCurrentStorageOwner,
   storageOwner,
@@ -1038,6 +1041,16 @@ type TableFileNameProps = { fileName: string; propertyId: string };
  * is left to the icon. Copying still yields the whole name.
  */
 const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
+  const highlight = useTableFindHighlight();
+  if (highlight?.columnIds.has(propertyId)) {
+    return (
+      <BidiText as="span" className="min-w-0 self-baseline text-start">
+        <TruncatedText hint={false}>
+          <HighlightedText columnId={propertyId} text={fileName} />
+        </TruncatedText>
+      </BidiText>
+    );
+  }
   const extension = /\.[a-z0-9]{2,5}$/iu.exec(fileName)?.at(0) ?? "";
   const name = fileName.slice(0, fileName.length - extension.length);
   const cut = Math.max(0, name.length - FILE_NAME_END_LENGTH);

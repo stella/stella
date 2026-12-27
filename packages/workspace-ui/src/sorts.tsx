@@ -136,7 +136,7 @@ const SortChip = ({
       </span>
     </ViewToolbarChipButton>
     <Button
-      aria-label={labels.remove}
+      aria-label={`${labels.remove} ${propertyName} ${labels.directions[sortKind][sortDirectionOf(desc)]}`}
       onClick={onRemove}
       size="icon-xs"
       variant="ghost"

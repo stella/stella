@@ -244,7 +244,7 @@ export const ViewToolbar = ({
                 {groupLabel}
               </span>
               <Button
-                aria-label={t("common.remove")}
+                aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
                 onClick={() =>
                   handleUpdate({ type: "table", groupByPropertyId: null })
                 }

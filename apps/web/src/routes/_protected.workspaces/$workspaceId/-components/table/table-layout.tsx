@@ -22,6 +22,7 @@ import {
   useClearEntityFind,
   useEntityTableFind,
 } from "@/components/workspaces/table/use-entity-table-find";
+import { getOrderedColumns } from "@/components/workspaces/table/workspace-grid-order";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
 import { detached } from "@/lib/detached";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
@@ -210,22 +211,26 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   }
 
   return (
-    <TablePhoneList
-      entities={treeData}
-      hasNextPage={hasNextPage}
-      isFetchingNextPage={isFetchingNextPage}
-      onLoadMore={() => {
-        detached(fetchNextPage(), "table-layout.phone-list-next-page");
-      }}
-      properties={table
-        .getVisibleLeafColumns()
-        .map((column) =>
-          properties.find((property) => property.id === column.id),
-        )
-        .filter((property) => property !== undefined)}
-      view={{ workspaceId, viewId: view.id }}
-    >
-      <FindHighlightScope highlight={find.highlight}>
+    <FindHighlightScope highlight={find.highlight}>
+      <TablePhoneList
+        entities={treeData}
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        onLoadMore={() => {
+          detached(fetchNextPage(), "table-layout.phone-list-next-page");
+        }}
+        properties={getOrderedColumns({
+          startColumns: table.getStartLeafColumns(),
+          centerColumns: table.getCenterLeafColumns(),
+          endColumns: table.getEndLeafColumns(),
+        })
+          .filter((column) => column.getIsVisible())
+          .map((column) =>
+            properties.find((property) => property.id === column.id),
+          )
+          .filter((property) => property !== undefined)}
+        view={{ workspaceId, viewId: view.id }}
+      >
         <TableWithUploadFooter
           onFolderCreated={startEditing}
           workspaceId={workspaceId}
@@ -241,12 +246,13 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
             contentMode={tableState.contentMode}
           />
         </TableWithUploadFooter>
-      </FindHighlightScope>
-      {TableDevtoolsGate ? (
-        <Suspense fallback={null}>
-          <TableDevtoolsGate table={table} />
-        </Suspense>
-      ) : null}
-    </TablePhoneList>
+
+        {TableDevtoolsGate ? (
+          <Suspense fallback={null}>
+            <TableDevtoolsGate table={table} />
+          </Suspense>
+        ) : null}
+      </TablePhoneList>
+    </FindHighlightScope>
   );
 };

@@ -543,7 +543,12 @@ const TABLE_CHANGES: readonly {
   {
     title: "a table's group removed on its chip",
     grouped: true,
-    presses: [{ role: "button", name: messages.common.remove }],
+    presses: [
+      {
+        role: "button",
+        name: `${messages.common.remove} ${messages.workspaces.views.groupBy} Court`,
+      },
+    ],
     sent: { type: "table", groupByPropertyId: null },
   },
   {

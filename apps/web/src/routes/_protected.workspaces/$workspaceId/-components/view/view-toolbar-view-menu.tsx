@@ -26,6 +26,7 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 import { sortDirectionOf } from "@stll/workspace-ui/column-sort";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
@@ -81,6 +82,7 @@ export const ViewMenu = ({
 }: ViewMenuProps) => {
   const t = useTranslations();
   const viewRef = { workspaceId, viewId: view.id };
+  const revealed = usePortraitRevealed(viewRef);
   const { type, hiddenProperties } = view.layout;
 
   return (
@@ -101,7 +103,7 @@ export const ViewMenu = ({
       </MenuTrigger>
       <MenuPopup align="start" className="min-w-60">
         {isTableView(view) && !isGroupedTableView(view) && (
-          <PhoneLayoutItems viewRef={viewRef} />
+          <PhoneLayoutItems revealed={revealed} viewRef={viewRef} />
         )}
         <SortSubmenu
           onUpdate={(sorts) => onUpdate({ type, sorts })}
@@ -111,6 +113,7 @@ export const ViewMenu = ({
         {isTableView(view) && (
           <GroupSubmenu
             groupByPropertyId={view.layout.groupByPropertyId}
+            hideOnPhone={!isGroupedTableView(view) && !revealed}
             onChange={(groupByPropertyId) =>
               onUpdate({ type: "table", groupByPropertyId })
             }
@@ -228,10 +231,12 @@ export const useTableGroupLabel = (
 
 const GroupSubmenu = ({
   groupByPropertyId,
+  hideOnPhone,
   onChange,
   properties,
 }: {
   groupByPropertyId: string | undefined;
+  hideOnPhone: boolean;
   onChange: (propertyId: string | null) => void;
   properties: WorkspaceProperty[];
 }) => {
@@ -256,7 +261,9 @@ const GroupSubmenu = ({
 
   return (
     <MenuSub>
-      <MenuSubTrigger>
+      <MenuSubTrigger
+        className={cn(hideOnPhone && "max-md:portrait:pointer-coarse:hidden")}
+      >
         <ListTreeIcon />
         <span className="flex-1">{t("workspaces.views.group")}</span>
         {label !== null && <SubmenuValue>{label}</SubmenuValue>}
@@ -326,9 +333,14 @@ const TableRowItems = ({ viewRef }: { viewRef: TableViewRef }) => {
 };
 
 /** List or table, on a phone held upright; the same choice either way back. */
-const PhoneLayoutItems = ({ viewRef }: { viewRef: TableViewRef }) => {
+const PhoneLayoutItems = ({
+  revealed,
+  viewRef,
+}: {
+  revealed: boolean;
+  viewRef: TableViewRef;
+}) => {
   const t = useTranslations();
-  const revealed = usePortraitRevealed(viewRef);
   const reveal = usePortraitRevealStore((s) => s.reveal);
   const conceal = usePortraitRevealStore((s) => s.conceal);
 

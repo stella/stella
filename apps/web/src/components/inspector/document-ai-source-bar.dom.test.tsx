@@ -92,7 +92,10 @@ const openPdf = async () => {
 };
 
 /** The server: it stores an answer's marks once `finishMarks` lets it. */
-const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
+const startServer = ({
+  fails,
+  marks = MARKS,
+}: { fails?: "refused" | "malformed"; marks?: typeof MARKS } = {}) => {
   const finished = Promise.withResolvers<undefined>();
   let stored = false;
   let answersRead = 0;
@@ -111,7 +114,7 @@ const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
             return Response.json({ message: "Unavailable" }, { status: 502 });
           }
           stored = true;
-          return Response.json({ boxes: MARKS.boxes });
+          return Response.json({ boxes: marks.boxes });
         }
         if (url.endsWith("/justifications/query")) {
           answersRead += 1;
@@ -137,7 +140,7 @@ const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
                   },
                 ],
               },
-              boundingBoxes: stored ? MARKS : null,
+              boundingBoxes: stored ? marks : null,
               fileFieldIds: [FILE_FIELD_ID],
             },
           ]);
@@ -247,6 +250,26 @@ test("a first opening lands on the cited page while its mark is worked out", asy
   await waitFor(() =>
     expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID }),
   );
+});
+
+test("a mark on a later page keeps the reader on the first cited page", async () => {
+  const marks = {
+    ...MARKS,
+    boxes: MARKS.boxes.map((box) => ({ ...box, pageNumber: CITED_PAGE + 1 })),
+  };
+  const server = startServer({ marks });
+  const reader = await openAnswer(createClient());
+  await waitFor(() => expect(server.marksRequested()).toBe(1));
+  await waitFor(() =>
+    expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID }),
+  );
+  await server.finishMarks();
+  await waitFor(() =>
+    expect(
+      useWorkspaceStore.getState().justifications.at(0)?.boundingBoxes,
+    ).toEqual(marks),
+  );
+  expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID });
 });
 
 test("the mark follows its page, asked for once", async () => {

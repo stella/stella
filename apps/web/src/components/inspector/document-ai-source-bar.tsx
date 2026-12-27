@@ -22,7 +22,7 @@ import { UnverifiedCitationMark } from "@/components/unverified-citation-mark";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { Citation } from "@/lib/citations";
-import { iterateJustificationCitations } from "@/lib/citations";
+import { answerSourceIn, iterateJustificationCitations } from "@/lib/citations";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 import { getPDFPageIdByNumber } from "@/lib/pdf/utils";
@@ -188,18 +188,18 @@ export const DocumentAiSourceBar = ({
   // The page is known with the answer; the mark on it may still have to be
   // worked out, or never come. The page opens at once, and the mark is moved
   // to when it is there, unless the reader has gone to another page.
-  const citedPageNumber = citations
-    .flatMap((citation) =>
-      citation.kind === "pdf-bates" ? [citation.pageNumber] : [],
-    )
-    .toSorted((a, b) => a - b)
-    .at(0);
-  const markPageNumber = boundingBoxes?.boxes
-    .map((box) => box.pageNumber)
-    .toSorted((a, b) => a - b)
-    .at(0);
-  const hasMark = markPageNumber !== undefined;
-  const firstPageNumber = markPageNumber ?? citedPageNumber;
+  const source =
+    justification &&
+    answerSourceIn({
+      content: justification.content,
+      fileFieldId: activeTab.id,
+    });
+  const firstPageNumber =
+    source?.kind === "page" ? source.pageNumber : undefined;
+  // A later citation may be the only one with a resolved mark.
+  const hasMark =
+    boundingBoxes?.boxes.some((box) => box.pageNumber === firstPageNumber) ??
+    false;
   const firstPageId =
     firstPageNumber === undefined || pageCount === undefined
       ? undefined
