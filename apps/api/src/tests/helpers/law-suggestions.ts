@@ -79,7 +79,8 @@ export const takeLawSuggestions = async (
     });
 };
 
-const CITED = "Odvolání do 15 dnů podle § 204/1 o. s. ř.";
+/** The one line of the fixture skill that cites the law. */
+export const CITED = "Odvolání do 15 dnů podle § 204/1 o. s. ř.";
 
 /** What a model answers for the one line of the fixture skill that cites the law. */
 export const LAW_REVISION = {

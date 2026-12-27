@@ -330,9 +330,19 @@ const RUN_END_FAILED = failureSink({
 });
 
 /**
+ * Ends a member's run whose outcome is known. A failure to end it is reported
+ * and never replaces that outcome: the run is over once its time is.
+ */
+const endReported = async (end: () => Promise<void>) => {
+  const ended = await Result.tryPromise({ try: end, catch: (cause) => cause });
+  if (ended.isErr()) {
+    observeFailure(ended.error, { sink: RUN_END_FAILED });
+  }
+};
+
+/**
  * Work on a member's run, which ends when the work fails. The caller gets that
- * first failure even if ending the run fails too: the second one is reported,
- * and the run is over once its time is.
+ * failure as it is.
  */
 const endRunOnFailure = async <T>(
   work: () => Promise<T>,
@@ -344,13 +354,7 @@ const endRunOnFailure = async <T>(
     catch: (cause) => cause,
   });
   if (worked.isErr()) {
-    const ended = await Result.tryPromise({
-      try: end,
-      catch: (cause) => cause,
-    });
-    if (ended.isErr()) {
-      observeFailure(ended.error, { sink: RUN_END_FAILED });
-    }
+    await endReported(end);
   }
   return await working;
 };
@@ -657,7 +661,7 @@ const askMemberComputer = async (
     // was written keeps its run until then.
     return { type: "drafted", revision: result.value, member: owner };
   }
-  await end();
+  await endReported(end);
   const { reason } = result.error;
   switch (reason) {
     case "held":
@@ -1011,7 +1015,7 @@ const draft = async (job: LeasedJob, options: DraftOptions) => {
           await saveDraft(job, { db, now, revision, member: writer, source }),
         end,
       );
-      await end();
+      await endReported(end);
       return outcome;
     }
     case "refused":

@@ -39,6 +39,7 @@ import {
   lawMembersOf,
 } from "@/api/tests/helpers/law-member-computers";
 import {
+  CITED,
   LAW_REVISION,
   takeLawSuggestions,
 } from "@/api/tests/helpers/law-suggestions";
@@ -950,6 +951,41 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(record).toHaveBeenCalledTimes(step === "saving" ? 1 : 0);
           expect(woken).toHaveBeenCalledTimes(1);
           expect(reported.mock.calls.map(([error]) => error)).toEqual([ending]);
+          expect(await members.read(fixture.userId, START)).toMatchObject({
+            running: "idle",
+          });
+        });
+      },
+    );
+
+    test.each([
+      { outcome: "unchanged", replacements: [CITED], saved: 0 },
+      {
+        outcome: "drafted",
+        replacements: LAW_REVISION.replacements,
+        saved: 1,
+      },
+    ])(
+      "$outcome stays the outcome when what ends its run fails, which is reported",
+      async ({ outcome, replacements, saved }) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          const [signalId = panic("Missing signal")] = signalIds;
+          await members.connect(fixture.userId, START);
+          const ending = new FixtureFailure({ message: "Nothing was woken" });
+          using reported = spyOn(failureReports, "observeFailure");
+          using woken = spyOn(
+            lawComputers,
+            "wakeWaitingLawDrafts",
+          ).mockRejectedValue(ending);
+          expect(
+            await run({
+              answer: { object: { ...LAW_REVISION, replacements } },
+            }),
+          ).toBe(outcome);
+          expect(woken).toHaveBeenCalledTimes(1);
+          expect(reported.mock.calls.map(([error]) => error)).toEqual([ending]);
+          expect(await proposalsOf(db, signalId)).toHaveLength(saved);
           expect(await members.read(fixture.userId, START)).toMatchObject({
             running: "idle",
           });
