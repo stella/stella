@@ -12,6 +12,8 @@ import {
 import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { assertProperty } from "@stll/property-testing";
+import { RUNTIME_MODE } from "@stll/runtime-mode";
+import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import { user } from "@/api/db/auth-schema";
@@ -23,6 +25,7 @@ import {
   workObligations,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import reopenSignal from "@/api/handlers/signals/reopenings/create";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
@@ -37,6 +40,7 @@ import {
 } from "@/api/lib/tasks/update-task";
 import { settleWorkObligation } from "@/api/lib/work-obligations/settle-work-obligation";
 import { resolveWorkObligationTransition } from "@/api/lib/work-obligations/transitions";
+import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
@@ -51,6 +55,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 
 // timeout: the property seeds a firm for each run and reads every person's list on several days
 setDefaultTimeout(180_000);
+const testState = createTestState({ file: import.meta.path, config: env });
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -251,6 +256,16 @@ if (!databaseUrl || !runPostgres) {
       expect(await firm.inbox("alice", DONE, TODAY)).toMatchObject([
         { id: taskId, restoreStatus: null },
       ]);
+      testState.setConfig("FEATURE_GOVERNED_WORKFLOW", false);
+      const restore = setRuntimeModeForTesting({ mode: RUNTIME_MODE.strict });
+      try {
+        expect(deployedTaskFeatures().governedWorkflow).toBe(false);
+        expect(await firm.inbox("alice", DONE, TODAY)).toMatchObject([
+          { id: taskId, restoreStatus: null },
+        ]);
+      } finally {
+        restore();
+      }
     });
 
     test("Done offers the recorded previous status only for completed tasks", async () => {

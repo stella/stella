@@ -10,7 +10,7 @@ import {
 } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
-import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { useKeyedState, useLayoutSyncEffect } from "@stll/ui/effects";
 import { ListDayHeading } from "@stll/ui/list-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -52,11 +52,6 @@ function PersonalInbox({
   const t = useTranslations();
   const format = useFormatter();
   const [view, setView] = useState<InboxList>(INBOX_LIST.NEEDS_YOU);
-  const [selected, select] = useState<string | null>(null);
-  const choose = (next: InboxList) => {
-    select(null);
-    setView(next);
-  };
   const counts = queryView(useQuery(inboxCountOptions(organizationId, userId)));
   useQueryViewError(counts, "InboxPage:counts");
   const list = useInfiniteQuery(inboxPageOptions(organizationId, userId, view));
@@ -68,6 +63,16 @@ function PersonalInbox({
     result.type === "items"
       ? result.items.pages.flatMap((page) => page.items)
       : [];
+  // Keep the panel through updates to the same rows. Once a row leaves
+  // the result set, a later refresh must not reopen it and steal focus.
+  const [selected, select] = useKeyedState<string | null>(
+    JSON.stringify(rows.map(itemKey)),
+    null,
+  );
+  const choose = (next: InboxList) => {
+    select(null);
+    setView(next);
+  };
   const current = rows.find((item) => itemKey(item) === selected);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const listFocus = useRef<HTMLElement | null>(null);

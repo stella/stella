@@ -549,7 +549,11 @@ const finishedItems = (reader: InboxReader): SQL => {
   const changedStatus = sql`${auditLogs.organizationId} = ${organizationId}
     AND ${inArray(auditLogs.resourceType, [AUDIT_RESOURCE_TYPE.ENTITY, AUDIT_RESOURCE_TYPE.WORK_OBLIGATION])}
     AND ${inArray(auditLogs.action, [AUDIT_ACTION.UPDATE, AUDIT_ACTION.CANCEL])}
-    AND ${nextStatus} IS NOT NULL`;
+    AND (${nextStatus} IS NOT NULL
+      -- A later obligation update with hidden details makes an earlier
+      -- completion uncertain. Keep its place without inferring a status.
+      OR (${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.WORK_OBLIGATION}
+        AND (${changes}) IS NULL))`;
   // `theirs` is false for an item they only marked, for example put off.
   return sql`
     WITH ${readerTaskCte(reader)}, ${markCte(reader)},
