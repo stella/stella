@@ -105,6 +105,7 @@ export const createWorkAdmission = ({
     "file-scan": createPoolState("file-scan"),
     "pdf-render": createPoolState("pdf-render"),
     "document-mask": createPoolState("document-mask"),
+    "chat-script": createPoolState("chat-script"),
   } as const satisfies Record<WorkPool, PoolState>;
 
   type AcquireOptions = {
@@ -225,6 +226,7 @@ export const createWorkAdmission = ({
         "file-scan": poolMetrics("file-scan"),
         "pdf-render": poolMetrics("pdf-render"),
         "document-mask": poolMetrics("document-mask"),
+        "chat-script": poolMetrics("chat-script"),
       }) as const satisfies Record<WorkPool, ReturnType<typeof poolMetrics>>,
   };
 };

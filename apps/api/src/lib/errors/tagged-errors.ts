@@ -519,7 +519,13 @@ export class SandboxError extends TaggedError("SandboxError")<{
     // The script called something that is not a script function: a direct
     // tool, an unavailable tool, or a misspelled function. The message names
     // the call to make instead.
-    | "not-a-script-function";
+    | "not-a-script-function"
+    // Too many scripts run already; the same script may be sent again later.
+    | "busy"
+    // The caller stopped the run.
+    | "cancelled"
+    // The script process could not be started.
+    | "unavailable";
   message: string;
   /**
    * Console output captured before the failure, so callers can surface the

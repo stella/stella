@@ -215,6 +215,7 @@ type SpawnedWorker = InferOk<ReturnType<typeof spawn>>;
 type SpawnWorkerProcessOptions = {
   args: string[];
   env: WorkerEnv;
+  runtimeFlags?: readonly WorkerRuntimeFlag[];
   /** The worker's input: whole, or streamed in as it is read. */
   stdin: Blob | ReadableStream<Uint8Array>;
   workerPath: string;
@@ -462,13 +463,21 @@ const failureAfterStop = async ({
 export const DARKLINE_EXECUTABLE = "/usr/local/bin/darkline";
 const DOCUMENT_WORKER = "/usr/local/bin/document-worker";
 
-export const documentWorkerCommand = (workerPath: string, args: string[]) => {
+/** `--smol` keeps a worker small; `--no-orphans` ends it with its parent. */
+type WorkerRuntimeFlag = "--smol" | "--no-orphans";
+
+export const documentWorkerCommand = (
+  workerPath: string,
+  args: string[],
+  runtimeFlags: readonly WorkerRuntimeFlag[] = [],
+) => {
   if (workerPath === DARKLINE_EXECUTABLE) {
     return [DOCUMENT_WORKER, DARKLINE_EXECUTABLE, ...args];
   }
   return [
     workerPath.startsWith("/app/runtime/workers/") ? DOCUMENT_WORKER : "bun",
     "run",
+    ...runtimeFlags,
     "--no-env-file",
     workerPath,
     ...args,
@@ -479,10 +488,16 @@ export const documentWorkerCommand = (workerPath: string, args: string[]) => {
  * Starts a worker. A launch can throw (out of descriptors or processes, an
  * argument the OS refuses), and that is a worker failure like any other.
  */
-const spawn = ({ args, env, stdin, workerPath }: SpawnWorkerProcessOptions) =>
+const spawn = ({
+  args,
+  env,
+  runtimeFlags,
+  stdin,
+  workerPath,
+}: SpawnWorkerProcessOptions) =>
   Result.try({
     try: () =>
-      Bun.spawn(documentWorkerCommand(workerPath, args), {
+      Bun.spawn(documentWorkerCommand(workerPath, args, runtimeFlags), {
         stdin,
         stdout: "pipe",
         stderr: "pipe",
@@ -496,6 +511,177 @@ const spawn = ({ args, env, stdin, workerPath }: SpawnWorkerProcessOptions) =>
         cause,
       }),
   });
+
+const LINE_FEED = 0x0a;
+
+type ReadBoundedLinesOptions = {
+  stream: ReadableStream<Uint8Array>;
+  maxLineBytes: number;
+  onLine: (line: string) => void;
+};
+
+/** Hands over each complete line; `overflow` ends it at a line past the bound. */
+const readBoundedLines = async ({
+  stream,
+  maxLineBytes,
+  onLine,
+}: ReadBoundedLinesOptions): Promise<"ended" | "overflow"> => {
+  const decoder = new TextDecoder();
+  let parts: Uint8Array[] = [];
+  let pendingBytes = 0;
+  for await (const chunk of stream) {
+    let start = 0;
+    while (start < chunk.byteLength) {
+      const lineFeed = chunk.indexOf(LINE_FEED, start);
+      const end = lineFeed === -1 ? chunk.byteLength : lineFeed;
+      pendingBytes += end - start;
+      if (pendingBytes > maxLineBytes) {
+        return "overflow";
+      }
+      parts.push(chunk.subarray(start, end));
+      if (lineFeed === -1) {
+        break;
+      }
+      onLine(decoder.decode(Buffer.concat(parts)));
+      parts = [];
+      pendingBytes = 0;
+      start = lineFeed + 1;
+    }
+  }
+  return "ended";
+};
+
+type OpenMessageWorkerOptions = {
+  workerPath: string;
+  maxRssBytes: number;
+  /** Bytes one line of the worker's output may have. */
+  maxLineBytes: number;
+  /** One line the worker wrote; none follows a `kill`. */
+  onLine: (line: string) => void;
+};
+
+export type MessageWorker = {
+  pid: number;
+  send: (line: string) => void;
+  /** Ends the worker at once, whatever it is doing. */
+  kill: () => void;
+  /**
+   * Resolves once the worker is gone and its output is read: ok after a clean
+   * exit. It never rejects.
+   */
+  exited: Promise<Result<void, SubprocessError>>;
+};
+
+/**
+ * Starts a worker that exchanges lines with its caller for as long as it
+ * runs. The caller owns its lifetime and must `kill` it on every path; the
+ * worker also ends when this process does.
+ */
+export const openMessageWorker = ({
+  workerPath,
+  maxRssBytes,
+  maxLineBytes,
+  onLine,
+}: OpenMessageWorkerOptions): Result<MessageWorker, SubprocessError> => {
+  const encoder = new TextEncoder();
+  // Null once the worker reads no more: its exit is then the answer.
+  let input: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const spawned = spawn({
+    args: [],
+    env: {},
+    runtimeFlags: ["--smol", "--no-orphans"],
+    stdin: new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        input = controller;
+      },
+      cancel: () => {
+        input = null;
+      },
+    }),
+    workerPath,
+  });
+  if (Result.isError(spawned)) {
+    return Result.err(spawned.error);
+  }
+  const subprocess = spawned.value;
+  let killed = false;
+  let memoryAbort = false;
+  const kill = () => {
+    killed = true;
+    subprocess.kill("SIGKILL");
+  };
+  const stopMemoryWatch = watchWorkerMemory({
+    maxRssBytes,
+    pid: subprocess.pid,
+    onExceeded: () => {
+      memoryAbort = true;
+      subprocess.kill("SIGKILL");
+    },
+  });
+
+  const finish = async (): Promise<Result<void, SubprocessError>> => {
+    const output = await Result.tryPromise(async () => {
+      const [read] = await Promise.all([
+        readBoundedLines({
+          stream: subprocess.stdout,
+          maxLineBytes,
+          onLine: (line) => {
+            if (!killed) {
+              onLine(line);
+            }
+          },
+        }).finally(() => {
+          // Nobody reads the worker any more, so it must not go on.
+          subprocess.kill("SIGKILL");
+        }),
+        // Read so that a full pipe never holds the worker; its text may quote
+        // the worker's input, so it is not kept.
+        drainStreamTail(subprocess.stderr, 0),
+      ]);
+      return read;
+    });
+    const exitCode = await subprocess.exited;
+    input = null;
+    stopMemoryWatch();
+    if (Result.isError(output) || output.value === "overflow") {
+      return Result.err(
+        new SubprocessError({
+          message: "Worker output could not be read",
+          exitCode: null,
+          termination: null,
+          ...(Result.isError(output) ? { cause: output.error } : {}),
+        }),
+      );
+    }
+    return exitCode === 0
+      ? Result.ok(undefined)
+      : Result.err(
+          exitFailure({
+            callerAbort: killed,
+            exitCode,
+            memoryAbort,
+            signalCode: subprocess.signalCode,
+            stderr: "",
+            timeoutAbort: false,
+          }),
+        );
+  };
+
+  return Result.ok({
+    pid: subprocess.pid,
+    send: (line) => {
+      const queued = Result.try(() => {
+        input?.enqueue(encoder.encode(`${line}\n`));
+      });
+      if (Result.isError(queued)) {
+        // The pipe closed first; the worker's exit says how it ended.
+        input = null;
+      }
+    },
+    kill,
+    exited: finish(),
+  });
+};
 
 export const spawnWorker = async ({
   workerPath,

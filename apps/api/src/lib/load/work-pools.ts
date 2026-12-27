@@ -5,6 +5,7 @@ export const WORK_POOLS = [
   "file-scan",
   "pdf-render",
   "document-mask",
+  "chat-script",
 ] as const;
 export type WorkPool = (typeof WORK_POOLS)[number];
 
@@ -58,5 +59,16 @@ export const WORK_POOL_LIMITS = {
     // The worker's own timeout stops it first.
     deadlineMs: LIMITS.documentMaskSearchTimeoutMs + 5000,
     memoryCloseAt: 0.6,
+  },
+  "chat-script": {
+    slots: LIMITS.workPoolChatScriptSlots,
+    // Scripts declare no bytes; the slot is the bound.
+    bytes: 0,
+    maxWaiters: LIMITS.workPoolChatScriptMaxWaiters,
+    maxWaitMs: LIMITS.workPoolChatScriptMaxWaitMs,
+    // The run's own start and total limits end it first.
+    deadlineMs: 150_000,
+    // The memory is the script process's, bounded by its own ceiling.
+    memoryCloseAt: Number.POSITIVE_INFINITY,
   },
 } as const satisfies Record<WorkPool, WorkPoolLimits>;

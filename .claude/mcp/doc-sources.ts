@@ -446,7 +446,7 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@jitl/quickjs-wasmfile-release-asyncify",
+    dependency: "@jitl/quickjs-wasmfile-release-sync",
     explanation:
       "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
