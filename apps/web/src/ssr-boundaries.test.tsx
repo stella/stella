@@ -18,6 +18,7 @@ import { plugin } from "bun";
 import { expect, test } from "bun:test";
 
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { createAnalyticsValue } from "@/lib/analytics/provider";
@@ -429,6 +430,7 @@ for (const failure of FAILURES) {
       pendingView: "fails",
     });
     expect(errors).toEqual([expect.any(FailedPageViewsError)]);
+    expect(errors).toMatchObject([{ cause: undefined }]);
     expect(status).toBe(failure.status);
     expect(html).toContain(failure.text);
     expect(lateLoadingViews(html)).toEqual([]);
@@ -450,6 +452,7 @@ for (const failure of FAILURES) {
     });
     expect(waits).toEqual([FAILED_PAGE_VIEWS_WAIT_MS]);
     expect(errors).toEqual([expect.any(FailedPageViewsError)]);
+    expect(errors).toMatchObject([{ cause: expect.any(TimeoutError) }]);
     expect(status).toBe(failure.status);
     expect(html).toContain(failure.text);
     expect(lateLoadingViews(html)).toEqual([]);

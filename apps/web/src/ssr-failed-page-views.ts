@@ -18,6 +18,8 @@ export const FAILED_PAGE_VIEWS_WAIT_MS = 500;
 export class FailedPageViewsError extends TaggedError("FailedPageViewsError")<{
   message: string;
   routeIds: string[];
+  /** What ended the wait early; absent when the views failed to load. */
+  cause: unknown;
 }> {}
 
 const hasFailed = ({ status, _notFound }: AnyRouteMatch): boolean =>
@@ -54,7 +56,7 @@ export const loadFailedPageViews = async (
   if (views.length === 0) {
     return Result.ok();
   }
-  const routeIds = await missingAfterWait(views, scheduleTimeout);
+  const { cause, routeIds } = await missingAfterWait(views, scheduleTimeout);
   if (routeIds.length === 0) {
     return Result.ok();
   }
@@ -65,6 +67,7 @@ export const loadFailedPageViews = async (
     new FailedPageViewsError({
       message: `The loading views of ${routeIds.join(", ")} did not load`,
       routeIds,
+      cause,
     }),
   );
 };
@@ -76,7 +79,7 @@ export const loadFailedPageViews = async (
 const missingAfterWait = async (
   views: ReturnType<typeof splitPendingViews>,
   scheduleTimeout: ScheduleTimeout | undefined,
-): Promise<string[]> => {
+): Promise<{ cause: unknown; routeIds: string[] }> => {
   const missing = new Set(views.map(({ routeId }) => routeId));
   const loadAll = async () => {
     await Promise.all(
@@ -91,8 +94,7 @@ const missingAfterWait = async (
       }),
     );
   };
-  // Whatever ended the wait, the caller learns what is missing.
-  await Result.tryPromise({
+  const waited = await Result.tryPromise({
     try: async () => {
       await withTimeout(loadAll, {
         label: "Loading a failed page's loading views",
@@ -102,5 +104,8 @@ const missingAfterWait = async (
     },
     catch: (error) => error,
   });
-  return [...missing];
+  return {
+    cause: waited.isErr() ? waited.error : undefined,
+    routeIds: [...missing],
+  };
 };
