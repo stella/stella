@@ -16,6 +16,7 @@ struct KeyboardCaptureWriterTests {
     try everyPieceHoldsItsAudio()
     try aStopEndsWithoutAMark()
     try silenceIsNoMark()
+    try speechIsHeardUpToEachLimit()
     try aPieceHandedOverIsNoLongerTheWriters()
     try aDictationWithoutANextFileEndsMarked()
     try aDictationWhoseFileTakesNoMoreEndsMarked()
@@ -112,6 +113,32 @@ struct KeyboardCaptureWriterTests {
       let pieces = try record(writer, count: 5, amplitude: 0) + [writer.finish()]
       checkOrder(pieces)
       precondition(pieces.allSatisfy { $0.uri == nil && !$0.lost })
+    }
+  }
+
+  /// Clicks too short for speech, with no pause between them to cut at, then
+  /// speech whose third buffer reaches a limit: `count` buffers in all.
+  static func speakAtTheEnd(
+    _ writer: KeyboardCaptureWriter, count: Int
+  ) throws -> [KeyboardCapturePiece] {
+    try (0 ..< count).flatMap { index in
+      let loud = index % 3 == 2 && index < count - 4 || index >= count - 3
+      return try record(writer, count: 1, amplitude: loud ? 0.3 : 0)
+    }
+  }
+
+  static func speechIsHeardUpToEachLimit() throws {
+    // The piece's limit, while the person still speaks.
+    try withWriter { writer, _ in
+      let pieces = try speakAtTheEnd(writer, count: 20) + [writer.finish()]
+      checkOrder(pieces)
+      precondition(pieces.map(readableFrames) == [96000, nil])
+    }
+    // The dictation's limit.
+    try withWriter { writer, _ in
+      let pieces = try record(writer, count: 40) + speakAtTheEnd(writer, count: 10)
+      checkOrder(pieces)
+      precondition(pieces.map(readableFrames) == [96000, 96000, 48000])
     }
   }
 

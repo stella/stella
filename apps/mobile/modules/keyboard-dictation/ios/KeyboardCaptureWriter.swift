@@ -125,27 +125,33 @@ final class KeyboardCaptureWriter {
     }
     pieceFrames += Int64(buffer.frameLength)
     totalFrames += Int64(buffer.frameLength)
+    let quiet = isQuiet(level: Self.level(of: buffer))
+    // Counted before any limit is checked, so a limit never leaves out the
+    // buffer that makes it speech.
+    consecutiveSpeechBuffers = quiet ? 0 : consecutiveSpeechBuffers + 1
+    if consecutiveSpeechBuffers >= Self.requiredSpeechBuffers {
+      heardSpeechInPiece = true
+    }
     if milliseconds(totalFrames) >= rules.totalMaxMs {
       return [finish()]
     }
-    return shouldCut(level: Self.level(of: buffer)) ? cut() : []
+    return shouldCut(quiet: quiet) ? cut() : []
+  }
+
+  private func isQuiet(level: Float?) -> Bool {
+    level.map { $0 < rules.silenceDb } ?? false
   }
 
   /// The same rule as the composer's (`watchChunk`), read per buffer.
-  private func shouldCut(level: Float?) -> Bool {
+  private func shouldCut(quiet: Bool) -> Bool {
     let pieceMs = milliseconds(pieceFrames)
     if pieceMs >= rules.maximumMs {
       return true
     }
-    guard let level, level < rules.silenceDb else {
+    guard quiet else {
       quietSinceMs = nil
-      consecutiveSpeechBuffers += 1
-      if consecutiveSpeechBuffers >= Self.requiredSpeechBuffers {
-        heardSpeechInPiece = true
-      }
       return false
     }
-    consecutiveSpeechBuffers = 0
     let since = quietSinceMs ?? pieceMs
     quietSinceMs = since
     return pieceMs - since >= rules.pauseMs && pieceMs >= rules.minimumMs
