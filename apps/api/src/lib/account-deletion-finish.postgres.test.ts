@@ -716,6 +716,44 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("a claimed document moved to another matter while the run waits is released by the next run", async () => {
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        const row = ACCOUNT_CONTENT_ROWS.folio_collab_rooms;
+        const from = await writeInOwnMatter(sweep, fixture, row);
+        const to = await writeInOwnMatter(sweep, fixture, row);
+        const inMatter = (workspaceId: SafeId<"workspace">) =>
+          eq(folioCollabRooms.workspaceId, workspaceId);
+        // Only its document is wanted: the room moves onto it.
+        const [target] = await sweep
+          .delete(folioCollabRooms)
+          .where(inMatter(to.workspaceId))
+          .returning({
+            workspaceId: folioCollabRooms.workspaceId,
+            entityId: folioCollabRooms.entityId,
+            propertyId: folioCollabRooms.propertyId,
+            baseVersionId: folioCollabRooms.baseVersionId,
+            sourceVersionId: folioCollabRooms.sourceVersionId,
+          });
+        await whileHeld({
+          hold: async (raw) => {
+            await raw
+              .update(folioCollabRooms)
+              .set(target ?? panic("The other document has a room"))
+              .where(inMatter(from.workspaceId));
+          },
+          work: async () => await run(sweep),
+        });
+        expect(await from.kept()).toBe(true);
+        expect((await left(sweep, fixture)).entries).toEqual([
+          { failureReason: expect.stringContaining("member_removal_busy") },
+        ]);
+        await listFirst(sweep, fixture);
+        await run(sweep);
+        expect(await from.kept()).toBe(false);
+        expect((await left(sweep, fixture)).entries).toEqual([]);
+      });
+    });
+
     test("a document someone else claims while the run waits stays theirs", async () => {
       await onFixture(async ({ fixture, sweep, whileHeld }) => {
         const { workspaceId } = await writeInOwnMatter(

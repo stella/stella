@@ -1253,18 +1253,25 @@ export const releaseFolioCollabSeedClaims = async ({
     compareCodeUnit(left.id, right.id),
   )) {
     // db-await-in-loop: registered room locks acquire in global primary-key order.
-    await withAggregateLock({
+    const room = await withAggregateLock({
       aggregate: "folioCollabRoom",
       id: { id: claim.id, workspaceId: claim.workspaceId },
       mode: "update",
       tx,
     });
+    if (room.status === "missing") {
+      abortTransaction(memberCleanupBusy());
+    }
   }
   const claims =
     candidates.length === 0
       ? []
       : await readClaims(candidates.map(({ id }) => id));
   requireFencedRows(tx, claims);
+  requireSweptMatters(
+    swept,
+    claims.map((claim) => claim.workspaceId),
+  );
   if (claims.length === 0) {
     return 0;
   }
@@ -1505,7 +1512,10 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
       }),
     { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
   );
-  await expireDesktopEditHandoffs(tx, ownHandoffs);
+  // The deletion expired what a hold retains; the sweep leaves it as it is.
+  if (swept === undefined) {
+    await expireDesktopEditHandoffs(tx, ownHandoffs);
+  }
   const sessions = await queueDeletedObjects(
     holdGovernedRows(
       tx

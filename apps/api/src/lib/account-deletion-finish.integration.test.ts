@@ -17,6 +17,7 @@ import {
   auditLogs,
   chatMessages,
   chatThreads,
+  desktopEditHandoffs,
   entities,
   entityVersions,
   fileChatThreads,
@@ -385,6 +386,27 @@ test("a hold placed between two runs keeps what it covers", async () => {
   await run();
   expect(await kept(written, "a")).toEqual([]);
   expect(await remainders()).toEqual([String(ids.orgB)]);
+});
+
+test("a run leaves a handoff a hold keeps as it is", async () => {
+  const written = await eraseWithContent();
+  const handoffId =
+    written.a.get("desktop_edit_handoffs") ?? panic("Every kind was written");
+  const read = async () =>
+    await database
+      .select()
+      .from(desktopEditHandoffs)
+      .where(sql`${desktopEditHandoffs.id} = ${handoffId}`);
+  await database
+    .update(desktopEditHandoffs)
+    .set({ expiresAt: DUE_AT })
+    .where(sql`${desktopEditHandoffs.id} = ${handoffId}`);
+  const before = await read();
+  expect(before).toHaveLength(1);
+
+  await run();
+
+  expect(await read()).toEqual(before);
 });
 
 test("what a released hold kept stays for a day, for a hold placed again", async () => {
