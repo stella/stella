@@ -708,6 +708,7 @@
       "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
+      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [
