@@ -108,7 +108,7 @@ test(
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(UPDATED_TEXT);
 
-    await apiWrite(colleague.api, {
+    const published = await apiWrite(colleague.api, {
       method: "post",
       path: "v1/clauses/:clauseId",
       params: { clauseId: clause.id },
@@ -124,12 +124,44 @@ test(
         .getByRole("alert")
         .filter({ hasText: "This clause changed elsewhere" }),
     ).toBeVisible(ready);
-    await page
-      .getByRole("button", { name: "Keep my text", exact: true })
-      .click(ready);
+    const waitForClauseSave = () =>
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new URL(res.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/clauses/${clause.id}`,
+        ready,
+      );
+    const [kept] = await Promise.all([
+      waitForClauseSave(),
+      page
+        .getByRole("button", { name: "Keep my text", exact: true })
+        .click(ready),
+    ]);
+    expect(kept.ok()).toBe(true);
     await expect(page.getByText("This clause changed elsewhere")).toHaveCount(
       0,
       ready,
+    );
+
+    const afterKeep = await apiGet<ApiOk<"v1/clauses/:clauseId", "get">>(
+      request,
+      `/clauses/${clause.id}`,
+    );
+    expect(afterKeep.body.map(({ text }) => text).join(" ")).toContain(
+      UPDATED_TEXT,
+    );
+    const previous = afterKeep.versions.find(
+      ({ version }) => version === published.currentVersion,
+    );
+    if (!previous) {
+      throw new Error("The published clause version is missing");
+    }
+    const saved = await apiGet<
+      ApiOk<"v1/clauses/:clauseId/versions/:versionId", "get">
+    >(request, `/clauses/${clause.id}/versions/${previous.id}`);
+    expect(saved.body.map(({ text }) => text).join(" ")).toContain(
+      COLLEAGUE_TEXT,
     );
 
     const saveVersion = page.getByRole("button", {
@@ -138,13 +170,7 @@ test(
     });
     await expect(saveVersion).toBeEnabled(ready);
     const [savedClause] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.request().method() === "POST" &&
-          new URL(res.url()).pathname.replace(/\/$/u, "") ===
-            `/v1/clauses/${clause.id}`,
-        ready,
-      ),
+      waitForClauseSave(),
       saveVersion.click(ready),
     ]);
     expect(savedClause.ok()).toBe(true);

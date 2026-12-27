@@ -24,6 +24,9 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { useClauseBodySave } = await import("./use-clause-body-save");
+const { createClauseVersion } = await import("./use-clause-mutations");
+const updatedAt = "2026-01-01T00:00:00Z";
+const revision = (body: ClauseParagraph[]) => ({ body, updatedAt });
 const A = [{ text: "Initial clause" }];
 const B = [{ text: "Edited clause" }];
 const C = [{ text: "Later edit" }];
@@ -59,11 +62,13 @@ const mountSave = ({
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
+  const version = createClauseVersion(revision(A));
   const hook = renderHook(
     ({ initialBody }) =>
       useClauseBodySave({
-        initialBody,
-        readHead,
+        initialHead: revision(initialBody),
+        version,
+        readHead: readHead ? async () => revision(await readHead()) : undefined,
         onPersisted,
         persist: async (write) => {
           const deferred = Promise.withResolvers<unknown>();
@@ -75,6 +80,7 @@ const mountSave = ({
           if (write.snapshotVersion) {
             versions.push(write.body);
           }
+          return revision(head);
         },
         onError: (error) => {
           errors.push(error);
@@ -160,6 +166,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(0)).write).toEqual({
       body: B,
       expectedBody: A,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(0);
   });
@@ -172,6 +179,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(0)).write).toEqual({
       body: B,
       expectedBody: A,
+      expectedUpdatedAt: updatedAt,
       snapshotVersion: true,
     });
     expect(save.head()).toEqual(A);
@@ -222,6 +230,7 @@ describe("clause body publication", () => {
       expect((await save.whenStarted(1)).write).toEqual({
         body: B,
         expectedBody: B,
+        expectedUpdatedAt: updatedAt,
         snapshotVersion: true,
       });
       await save.settle(1, outcome);
@@ -255,6 +264,7 @@ describe("clause body publication", () => {
             expect((await save.whenStarted(0)).write).toEqual({
               body: captured,
               expectedBody: A,
+              expectedUpdatedAt: updatedAt,
               snapshotVersion: true,
             });
             for (const next of following) {
@@ -275,6 +285,7 @@ describe("clause body publication", () => {
             expect((await save.whenStarted(1)).write).toEqual({
               body: latest,
               expectedBody: captured,
+              expectedUpdatedAt: updatedAt,
             });
             await save.settle(1);
             expect(save.head()).toEqual(latest);
@@ -302,6 +313,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(1)).write).toEqual({
       body: C,
       expectedBody: B,
+      expectedUpdatedAt: updatedAt,
       snapshotVersion: true,
     });
     await save.settle(1, second.outcome);
@@ -317,6 +329,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(0)).write).toEqual({
       body: B,
       expectedBody: A,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(0, outcome);
     expect(await outcome).toBe(true);
@@ -328,14 +341,15 @@ describe("clause body publication", () => {
     const called = Promise.withResolvers<ClauseParagraph[]>();
     await save.change(B);
     const { outcome } = await save.start(async () =>
-      save.result.current.sequenceHead(async (expectedBody) => {
+      save.result.current.sequenceHead(async ({ body: expectedBody }) => {
         called.resolve(expectedBody);
-        return restored.promise;
+        return revision(await restored.promise);
       }),
     );
     expect((await save.whenStarted(0)).write).toEqual({
       body: B,
       expectedBody: A,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(0);
     expect(await called.promise).toEqual(B);
@@ -351,6 +365,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(1)).write).toEqual({
       body: C,
       expectedBody: HISTORY,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(1);
     expect(save.head()).toEqual(C);
@@ -358,7 +373,7 @@ describe("clause body publication", () => {
   test("echoing an adopted body creates neither an unsaved revision nor another write", async () => {
     const save = mountSave();
     const { outcome } = await save.start(async () =>
-      save.result.current.sequenceHead(async () => HISTORY),
+      save.result.current.sequenceHead(async () => revision(HISTORY)),
     );
     await act(async () => {
       await outcome;
@@ -384,6 +399,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(0)).write).toEqual({
       body: B,
       expectedBody: REMOTE,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(0, outcome);
   });
@@ -398,7 +414,7 @@ describe("clause body publication", () => {
       expect(save.result.current.body).toEqual(B);
       expect(save.result.current.conflict).toEqual({
         status: "choice",
-        head: REMOTE,
+        head: revision(REMOTE),
       });
       if (choice === "take theirs") {
         act(() => {
@@ -416,6 +432,7 @@ describe("clause body publication", () => {
       expect((await save.whenStarted(0)).write).toEqual({
         body: B,
         expectedBody: REMOTE,
+        expectedUpdatedAt: updatedAt,
       });
       await save.settle(0, outcome);
       expect(await outcome).toBe(true);
@@ -446,12 +463,13 @@ describe("clause body publication", () => {
     expect(save.result.current.body).toEqual(B);
     expect(save.result.current.conflict).toEqual({
       status: "choice",
-      head: REMOTE,
+      head: revision(REMOTE),
     });
     const retry = await save.start(async () => save.result.current.keepMine());
     expect((await save.whenStarted(1)).write).toEqual({
       body: B,
       expectedBody: REMOTE,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(1, retry.outcome);
   });
@@ -468,6 +486,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(1)).write).toEqual({
       body: B,
       expectedBody: B,
+      expectedUpdatedAt: updatedAt,
       snapshotVersion: true,
     });
     await save.settle(1, retry.outcome);
@@ -596,6 +615,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(1)).write).toEqual({
       body: C,
       expectedBody: B,
+      expectedUpdatedAt: updatedAt,
       snapshotVersion: true,
     });
     await save.settle(1, published.outcome);
@@ -606,6 +626,7 @@ describe("clause body publication", () => {
     expect((await save.whenStarted(2)).write).toEqual({
       body: [{ text: "Newest edit" }],
       expectedBody: C,
+      expectedUpdatedAt: updatedAt,
     });
     await save.settle(2);
     expect(save.result.current.body).toEqual([{ text: "Newest edit" }]);

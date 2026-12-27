@@ -175,7 +175,7 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   };
   const transport = {
     save: async (write) => request({ type: "save", write }),
-    read: async () => head.body,
+    read: async () => head,
     restore: async (versionId, expectedBody) =>
       request({ type: "restore", versionId, expectedBody }),
     promote: async (body, expectedBody) =>
@@ -296,10 +296,12 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   };
   const saveButton = () =>
     view.getByRole("button", { name: messages.clauses.saveAsVersion });
-  const rerenderBody = async (body: ClauseParagraph[]) =>
-    act(() => view.rerender(content({ ...DETAIL, body })));
-  const setRemote = (body: ClauseParagraph[]) => {
-    head = { ...head, body };
+  const rerenderBody = async (
+    body: ClauseParagraph[],
+    updatedAt = DETAIL.updatedAt,
+  ) => act(() => view.rerender(content({ ...DETAIL, body, updatedAt })));
+  const setRemote = (body: ClauseParagraph[], updatedAt = DETAIL.updatedAt) => {
+    head = { ...head, body, updatedAt };
   };
   const reopen = () => {
     const cached = queryClient.getQueryData(
@@ -759,6 +761,51 @@ describe("clause detail with the real editor", () => {
       }),
     );
     expect(save.departures()).toBe(1);
+  });
+
+  test("Keep my text uses the revision that raised the alert and asks again after a third edit", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    const third = "2026-01-01T00:02:00Z";
+    await save.edit(B);
+    save.setRemote(REMOTE, second);
+    await save.rerenderBody(REMOTE, second);
+    const keep = () =>
+      save.click(
+        save.view.getByRole("button", {
+          name: englishMessages.clauses.keepMyText,
+        }),
+      );
+    save.setRemote(C, third);
+    await save.rerenderBody(C, third);
+    await keep();
+    expect(await save.started(0)).toMatchObject({
+      type: "save",
+      write: { body: B, expectedBody: REMOTE, expectedUpdatedAt: second },
+    });
+    await save.settle(
+      0,
+      C,
+      toAPIError({
+        status: 409,
+        value: { code: "version_conflict", message: "Another edit" },
+      }),
+    );
+    expect(save.editor().getText()).toBe("Edited clause");
+    expect(
+      save.view.getByText(englishMessages.clauses.saveConflictTitle),
+    ).toBeDefined();
+    await save.tick();
+    expect(save.requests).toHaveLength(1);
+    await keep();
+    expect(await save.started(1)).toMatchObject({
+      type: "save",
+      write: { body: B, expectedBody: C, expectedUpdatedAt: third },
+    });
+    await save.settle(1, B);
+    expect(
+      save.view.queryByText(englishMessages.clauses.saveConflictTitle),
+    ).toBeNull();
   });
 
   test.each(["keepMyText", "takeTheirText"])(
