@@ -5332,8 +5332,11 @@ jobs:
         timeout-minutes: 10
         run: bash apps/mobile/scripts/configure-android.sh
 
+      # A pinned run may select a commit that predates this script.
       - name: Test the Android keyboard
-        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        if: >-
+          needs.ci-plan.outputs.android_configure_required == 'true'
+          && (github.event_name != 'workflow_dispatch' || hashFiles('apps/mobile/scripts/test-android-keyboard.sh') != '')
         timeout-minutes: 10
         run: bash apps/mobile/scripts/test-android-keyboard.sh
 
