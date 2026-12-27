@@ -38,7 +38,7 @@ const highlightSentence =
           const className = textMarkClass({
             variant: "fill",
             tone: "option-yellow",
-          });
+          }).split(" ");
           const child = node.children.at(0);
           if (
             node.tagName !== "span" ||
@@ -46,7 +46,7 @@ const highlightSentence =
             child.value !== leaf.text
           ) {
             node.properties.className = className;
-            node.properties.dataSkillSentence = true;
+            node.properties["dataSkillSentence"] = true;
             return;
           }
           node.children = [

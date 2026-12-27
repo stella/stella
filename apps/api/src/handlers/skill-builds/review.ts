@@ -54,24 +54,23 @@ export const readCitationReview = createSafeRootHandler(
       ),
     );
     const { contents } = yield* result;
-    if (!contents) {
-      return Result.ok({ review: null });
-    }
-    const { view } = contents;
-    const pins = view.items.flatMap(({ source }) => (source ? [source] : []));
+    const view = contents?.view;
+    const pins =
+      view?.items.flatMap(({ source }) => (source ? [source] : [])) ?? [];
     const readings = pins.length
       ? await readReviewWordings(pins, legislationPublicReadDb)
       : null;
-    const items = view.items.map((item) => {
-      const { source } = item;
-      const reading =
-        source && readings?.get(source.documentId)?.get(source.anchor);
-      return {
-        ...item,
-        wording: reading?.type === "found" ? reading.text : null,
-      };
-    });
-    return Result.ok({ review: { ...view, items } });
+    const items =
+      view?.items.map((item) => {
+        const { source } = item;
+        const reading =
+          source && readings?.get(source.documentId)?.get(source.anchor);
+        return {
+          ...item,
+          wording: reading?.type === "found" ? reading.text : null,
+        };
+      }) ?? [];
+    return Result.ok({ review: view ? { ...view, items } : null });
   },
 );
 
