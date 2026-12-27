@@ -1228,7 +1228,7 @@ describe("a memory a hold retains", () => {
           organizationIds: [organizationId],
           userId,
         });
-        await deletePersonalAiMemories(tx, userId);
+        await deletePersonalAiMemories({ tx, currentUserId: userId });
       });
     };
     await eraseMemories();

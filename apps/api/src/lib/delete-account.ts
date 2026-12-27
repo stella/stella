@@ -17,25 +17,22 @@ import {
   assertUserIsNotSoleOrgOwner,
   clearWorkspaceLeadRole,
   collectUserOrganizationAndWorkspaceIds,
-  deleteChatThreadsAndFileLinks,
+  deleteAccountExports,
   deleteConnectedCredentialsAndOAuthState,
-  deleteDesktopEditSessionsAndHandoffs,
   deleteDesktopRunners,
   deleteFileComparisonUploads,
+  deleteHoldGovernedContent,
   deleteLibraryUsage,
-  deletePdfSigningSessions,
-  deletePendingUploads,
-  deletePersonalAiMemories,
   deletePersonalBillingRates,
   deletePersonalRecords,
   deletePersonalWorkspaceViewTemplatesAndAgentSkills,
   deletePrivateLegalReaderAnswers,
   deletePushDevices,
   deleteSearchHistory,
-  deleteUserFiles,
   endOrganizationPresence,
   readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
+  recordAccountDeletionRemainders,
   recordAccountDeletionRequest,
   resetFolioCollabUserState,
   revokeAuthCredentialsAndInvitations,
@@ -290,30 +287,22 @@ export const verifyAndDeleteUser = async (
               reassignments,
             });
 
-          await deleteDesktopEditSessionsAndHandoffs({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
-          await deletePdfSigningSessions({ tx, currentUserId });
-          await deletePendingUploads({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
           await deleteFileComparisonUploads({
             tx,
             currentUserId,
             s3KeysToDelete,
           });
-          const storageCleanupNotBefore = await deleteUserFiles({
+          const storageCleanupNotBefore = await deleteAccountExports({
             tx,
             currentUserId,
             s3KeysToDelete,
           });
-          await deleteChatThreadsAndFileLinks({ tx, currentUserId });
+          await deleteHoldGovernedContent({
+            tx,
+            currentUserId,
+            s3KeysToDelete,
+          });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
-          await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
             tx,
             currentUserId,
@@ -334,6 +323,7 @@ export const verifyAndDeleteUser = async (
           if (retained.type === "unfenced") {
             abortTransaction(memberCleanupBusy());
           }
+          await recordAccountDeletionRemainders(tx, currentUserId);
           await recordAccountDeletionRequest({
             tx,
             deletionRequestId,

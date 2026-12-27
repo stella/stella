@@ -4,29 +4,41 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## legal_holds · `legalHolds` · legal-holds.ts:21 · rls
+## legal_holds · `legalHolds` · legal-holds.ts:22 · rls
 
 ```text
-legal_holds.id               pUuid               pk,not null       legal-holds.ts:24
-legal_holds.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:25
-legal_holds.scope_type       text                not null          legal-holds.ts:28
-legal_holds.workspace_id     safeWorkspaceId     fk,null           legal-holds.ts:29
-legal_holds.entity_id        safeUuid            fk,null           legal-holds.ts:30
-legal_holds.reason           text                not null          legal-holds.ts:33
-legal_holds.placed_by        text                not null          legal-holds.ts:35  Actor identities are durable audit evidence; account erasure must not cascade them.
-legal_holds.placed_at        timestamptz         default,not null  legal-holds.ts:36
-legal_holds.released_by      text                null              legal-holds.ts:37
-legal_holds.released_at      timestamptz         null              legal-holds.ts:38
-legal_holds.release_reason   text                null              legal-holds.ts:39
+legal_holds.id               pUuid               pk,not null       legal-holds.ts:25
+legal_holds.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:26
+legal_holds.scope_type       text                not null          legal-holds.ts:29
+legal_holds.workspace_id     safeWorkspaceId     fk,null           legal-holds.ts:30
+legal_holds.entity_id        safeUuid            fk,null           legal-holds.ts:31
+legal_holds.reason           text                not null          legal-holds.ts:34
+legal_holds.placed_by        text                not null          legal-holds.ts:36  Actor identities are durable audit evidence; account erasure must not cascade them.
+legal_holds.placed_at        timestamptz         default,not null  legal-holds.ts:37
+legal_holds.released_by      text                null              legal-holds.ts:38
+legal_holds.released_at      timestamptz         null              legal-holds.ts:39
+legal_holds.release_reason   text                null              legal-holds.ts:40
 ```
 
-## matter_deletion_remainders · `matterDeletionRemainders` · legal-holds.ts:102 · rls
+## matter_deletion_remainders · `matterDeletionRemainders` · legal-holds.ts:103 · rls
 
 A deleted matter with derived records (`MATTER_DERIVED_RECORDS`) a legal hold on another matter still retains.
 
 ```text
-matter_deletion_remainders.workspace_id     safeWorkspaceId     pk,not null       legal-holds.ts:105
-matter_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:106
-matter_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:109
-matter_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:111  When the sweep last looked; it takes the least recent first.
+matter_deletion_remainders.workspace_id     safeWorkspaceId     pk,not null       legal-holds.ts:106
+matter_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:107
+matter_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:110
+matter_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:112  When the sweep last looked; it takes the least recent first.
+```
+
+## account_deletion_remainders · `accountDeletionRemainders` · legal-holds.ts:131 · rls
+
+A deleted account with content (`organizationsWithAccountContent`) a legal hold in the organization still retains.
+
+```text
+account_deletion_remainders.user_id          text                fk,not null       legal-holds.ts:134
+account_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:138
+account_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:141
+account_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:143  When the sweep last looked; it takes the least recent first.
+account_deletion_remainders.failure_reason   text                null              legal-holds.ts:145  Why the last look failed, reported once; null when it did not.
 ```

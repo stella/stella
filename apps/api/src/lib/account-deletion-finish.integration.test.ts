@@ -1,0 +1,512 @@
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  accountDeletionRemainders,
+  accountDeletionRequests,
+  auditLogs,
+  chatMessages,
+  chatThreads,
+  entities,
+  entityVersions,
+  fileChatThreads,
+  folioCollabRooms,
+  legalHolds,
+} from "@/api/db/schema";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  deleteHoldGovernedContent,
+  recordAccountDeletionRemainders,
+  resetFolioCollabUserState,
+} from "@/api/lib/account-deletion-steps";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { ACCOUNT_CONTENT_ROWS } from "@/api/tests/helpers/account-content-rows";
+import type {
+  AccountContentPlace,
+  AccountContentRow,
+} from "@/api/tests/helpers/account-content-rows";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// A deleted account's content a legal hold kept, from the deletion to the
+// run after the release.
+
+// timeout: the first case boots the migrated schema.
+setDefaultTimeout(60_000);
+
+/** After every row the tests write: each is due. */
+const DUE_AT = new Date("2099-01-01T00:00:00.000Z");
+
+const CONTENT_ROWS: readonly [string, AccountContentRow][] =
+  Object.entries(ACCOUNT_CONTENT_ROWS);
+
+type Side = "a" | "b";
+type Written = Record<Side, Map<string, string>>;
+
+let database: TestDatabase;
+/** Every test owns its organizations, people and matters. */
+let ids: TestIds;
+let holds: Record<Side, SafeId<"legalHold">>;
+
+const placeOf = (side: Side): AccountContentPlace =>
+  side === "a"
+    ? {
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        entityId: ids.entityA1,
+        propertyId: ids.filePropertyA1,
+        versionId: ids.entityVersionA1,
+        fieldId: ids.fieldA1,
+        runThreadId: ids.chatThreadWorkspaceA1UserA2,
+      }
+    : {
+        userId: ids.userA1,
+        organizationId: ids.orgB,
+        workspaceId: ids.wsB1,
+        entityId: ids.entityB1,
+        propertyId: ids.filePropertyB1,
+        versionId: ids.entityVersionB1,
+        fieldId: ids.fieldB1,
+        runThreadId: ids.chatThreadWorkspaceB1,
+      };
+
+const placeHold = async (side: Side) => {
+  const { organizationId, workspaceId } = placeOf(side);
+  const id = createSafeId<"legalHold">();
+  await database.insert(legalHolds).values({
+    id,
+    organizationId,
+    scopeType: "matter",
+    workspaceId,
+    placedBy: ids.userAdmin,
+    reason: "Preserve matter evidence",
+  });
+  return id;
+};
+
+/** Releases the hold, by default beyond the day the content still stays. */
+const release = async (id: SafeId<"legalHold">, hoursAgo = 25) => {
+  await database
+    .update(legalHolds)
+    .set({
+      placedAt: sql`now() - interval '30 days'`,
+      releasedAt: sql`now() - make_interval(mins => ${Math.round(hoursAgo * 60)}::int)`,
+      releasedBy: ids.userAdmin,
+      releaseReason: "Dispute settled",
+    })
+    .where(eq(legalHolds.id, id));
+};
+
+/** One row of every kind in both organizations, then the account's deletion. */
+const eraseWithContent = async (): Promise<Written> => {
+  const written: Written = { a: new Map(), b: new Map() };
+  await database.transaction(async (tx) => {
+    for (const side of ["a", "b"] as const) {
+      for (const [kind, { write }] of CONTENT_ROWS) {
+        // db-await-in-loop: one fixture row per kind and organization
+        written[side].set(kind, await write(tx, placeOf(side)));
+      }
+    }
+  });
+  await database.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    const step = { tx, currentUserId: ids.userA1 };
+    await openAccountDeletion({
+      tx,
+      organizationIds: [ids.orgA, ids.orgB],
+      userId: ids.userA1,
+    });
+    await resetFolioCollabUserState(step);
+    await deleteHoldGovernedContent({ ...step, s3KeysToDelete: [] });
+    await recordAccountDeletionRemainders(tx, ids.userA1);
+  });
+  return written;
+};
+
+/** The kinds whose row is as the person left it. */
+const kept = async (written: Written, side: Side) => {
+  const kinds: string[] = [];
+  for (const [kind, { table, id: column }] of CONTENT_ROWS) {
+    const id = written[side].get(kind) ?? panic("Every kind was written");
+    // The room is the matter's: what goes is the person's claim on it.
+    const claimed =
+      kind === "folio_collab_rooms"
+        ? eq(folioCollabRooms.seedClaimedBy, ids.userA1)
+        : undefined;
+    // db-await-in-loop: one count per kind of the fixture
+    if ((await database.$count(table, and(eq(column, id), claimed))) === 1) {
+      kinds.push(kind);
+    }
+  }
+  return kinds.toSorted();
+};
+const EVERY_KIND = CONTENT_ROWS.map(([kind]) => kind).toSorted();
+
+const remainders = async () =>
+  (
+    await database
+      .select({ organizationId: accountDeletionRemainders.organizationId })
+      .from(accountDeletionRemainders)
+      .where(eq(accountDeletionRemainders.userId, ids.userA1))
+  )
+    .map(({ organizationId }) => String(organizationId))
+    .toSorted();
+
+const run = async () => {
+  const runs: unknown[] = [];
+  await finishAccountDeletions(
+    asTestRaw<SchedulerTaskContext>({
+      db: database,
+      dueAt: DueSlot.of({ nextRunAt: DUE_AT }),
+      logger: {
+        ...logger,
+        info: (_message: string, fields: unknown) => {
+          runs.push(fields);
+        },
+      },
+      runId: createSafeId<"schedulerJobRun">(),
+      scheduleContinuation: () => undefined,
+      signal: new AbortController().signal,
+    }),
+  );
+  return runs.at(0) ?? panic("The run reports its counts");
+};
+
+const deletionsIn = async (organizationId: SafeId<"organization">) =>
+  (
+    await database
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, organizationId),
+          eq(auditLogs.resourceId, organizationId),
+        ),
+      )
+  )
+    .map(({ metadata }) => metadata)
+    .filter(
+      (metadata) => metadata?.["change"] === "account-retained-content-deleted",
+    );
+
+beforeAll(async () => {
+  database = await getTestDb();
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  // One file has one chat of a person's; the tests write that one themselves.
+  await database
+    .delete(fileChatThreads)
+    .where(eq(fileChatThreads.id, ids.fileChatThreadA1));
+  holds = { a: await placeHold("a"), b: await placeHold("b") };
+});
+
+afterEach(async () => {
+  await database
+    .delete(accountDeletionRemainders)
+    .where(eq(accountDeletionRemainders.userId, ids.userA1));
+});
+
+test("content of every kind stays while a hold retains it, and goes after the release, in that organization only", async () => {
+  const written = await eraseWithContent();
+  const both = [ids.orgA, ids.orgB].map(String).toSorted();
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(await kept(written, "b")).toEqual(EVERY_KIND);
+  expect(await remainders()).toEqual(both);
+
+  expect(await run()).toMatchObject({
+    "accountDeletions.finished": 0,
+    "accountDeletions.failed": 0,
+  });
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(await remainders()).toEqual(both);
+  expect(await deletionsIn(ids.orgA)).toEqual([]);
+
+  await release(holds.a);
+  expect(await run()).toMatchObject({
+    "accountDeletions.finished": 1,
+    "accountDeletions.failed": 0,
+  });
+  expect(await kept(written, "a")).toEqual([]);
+  expect(await kept(written, "b")).toEqual(EVERY_KIND);
+  expect(await remainders()).toEqual([String(ids.orgB)]);
+  expect(await deletionsIn(ids.orgA)).toEqual([
+    expect.objectContaining({
+      accountId: ids.userA1,
+      reason: "legal_hold_released",
+    }),
+  ]);
+  expect(await deletionsIn(ids.orgB)).toEqual([]);
+
+  const requests = await database
+    .select({
+      organizationIds: accountDeletionRequests.organizationIds,
+      status: accountDeletionRequests.status,
+      storage: accountDeletionRequests.storageCleanup,
+    })
+    .from(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.userId, ids.userA1));
+  expect(requests).toMatchObject([
+    { organizationIds: [ids.orgA], status: "pending" },
+  ]);
+  const keys = requests.at(0)?.storage.s3Keys.join("\n") ?? "";
+  expect(keys).toContain(written.a.get("user_files") ?? "no file");
+  expect(keys).not.toContain(String(ids.orgB));
+});
+
+test("a hold placed between two runs keeps what it covers", async () => {
+  const written = await eraseWithContent();
+  await run();
+  const next = await placeHold("a");
+  await release(holds.a);
+  await run();
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(await remainders()).toContain(String(ids.orgA));
+
+  await release(next);
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+  expect(await remainders()).toEqual([String(ids.orgB)]);
+});
+
+test("what a released hold kept stays for a day, for a hold placed again", async () => {
+  const written = await eraseWithContent();
+  await release(holds.a, 23.9);
+  await release(holds.b, 24.1);
+  expect(await run()).toMatchObject({
+    "accountDeletions.finished": 1,
+    "accountDeletions.failed": 0,
+  });
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(await kept(written, "b")).toEqual([]);
+
+  const again = await placeHold("a");
+  await release(holds.a, 48);
+  await run();
+  expect(await kept(written, "a")).toEqual(EVERY_KIND);
+  expect(await remainders()).toEqual([String(ids.orgA)]);
+
+  await release(again);
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+  expect(await remainders()).toEqual([]);
+});
+
+test("a colleague's content beside it stays, in chats the person took part in too", async () => {
+  // Their document of the matter: a document has one room.
+  const colleague = {
+    ...placeOf("a"),
+    userId: ids.userA2,
+    entityId: createSafeId<"entity">(),
+    versionId: createSafeId<"entityVersion">(),
+  };
+  const theirs = new Map<string, string>();
+  const theirThread = createSafeId<"chatThread">();
+  const messageId = createSafeId<"chatMessage">();
+  const personsMessageId = createSafeId<"chatMessage">();
+  await database.transaction(async (tx) => {
+    await tx.insert(entities).values({
+      id: colleague.entityId,
+      workspaceId: colleague.workspaceId,
+      kind: "document",
+      name: "Lease of a colleague",
+    });
+    await tx.insert(entityVersions).values({
+      id: colleague.versionId,
+      workspaceId: colleague.workspaceId,
+      entityId: colleague.entityId,
+    });
+    for (const [kind, { write }] of CONTENT_ROWS) {
+      // db-await-in-loop: one fixture row per kind
+      theirs.set(kind, await write(tx, colleague));
+    }
+    await tx.insert(chatThreads).values({
+      id: theirThread,
+      organizationId: ids.orgA,
+      userId: ids.userA2,
+      title: "Lease, together",
+      dataWorkspaceIds: [ids.wsA1],
+    });
+    await tx.insert(chatMessages).values(
+      [
+        { id: messageId, userId: ids.userA2 },
+        { id: personsMessageId, userId: ids.userA1 },
+      ].map((message) => ({
+        ...message,
+        threadId: theirThread,
+        role: "user" as const,
+        content: toPersistedChatMessageContentV3({
+          data: [{ type: "text", content: "Is the notice in time?" }],
+        }),
+      })),
+    );
+  });
+  const roomId = theirs.get("folio_collab_rooms") ?? panic("Every kind");
+  const written = await eraseWithContent();
+  await release(holds.a);
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+
+  const left: string[] = [];
+  for (const [kind, { table, id: column }] of CONTENT_ROWS) {
+    const id = theirs.get(kind) ?? panic("Every kind was written");
+    // db-await-in-loop: one count per kind of the fixture
+    if ((await database.$count(table, eq(column, id))) === 1) {
+      left.push(kind);
+    }
+  }
+  expect(left.toSorted()).toEqual(EVERY_KIND);
+  expect(
+    await database
+      .select({ claimedBy: folioCollabRooms.seedClaimedBy })
+      .from(folioCollabRooms)
+      .where(sql`${folioCollabRooms.id} = ${roomId}`),
+  ).toEqual([{ claimedBy: ids.userA2 }]);
+  expect(
+    await database.$count(chatMessages, eq(chatMessages.threadId, theirThread)),
+  ).toBe(2);
+
+  // The person's own claim goes; the room and its document stay.
+  const ownRoom = written.a.get("folio_collab_rooms") ?? panic("Every kind");
+  const rooms = await database
+    .select({
+      claimedBy: folioCollabRooms.seedClaimedBy,
+      entityId: folioCollabRooms.entityId,
+    })
+    .from(folioCollabRooms)
+    .where(sql`${folioCollabRooms.id} = ${ownRoom}`);
+  expect(rooms).toEqual([{ claimedBy: null, entityId: ids.entityA1 }]);
+  expect(await database.$count(entities, eq(entities.id, ids.entityA1))).toBe(
+    1,
+  );
+});
+
+test("a chat the person owned goes with the messages others wrote in it, as without a hold", async () => {
+  const written = await eraseWithContent();
+  const threadId = createSafeId<"chatThread">();
+  await database.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: "Lease, together",
+    dataWorkspaceIds: [ids.wsA1],
+  });
+  await database.insert(chatMessages).values({
+    id: createSafeId<"chatMessage">(),
+    threadId,
+    userId: ids.userA2,
+    role: "user",
+    content: toPersistedChatMessageContentV3({
+      data: [{ type: "text", content: "Is the notice in time?" }],
+    }),
+  });
+  const messages = async () =>
+    await database.$count(chatMessages, eq(chatMessages.threadId, threadId));
+
+  await run();
+  expect(await messages()).toBe(1);
+
+  await release(holds.a);
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+  expect(await messages()).toBe(0);
+});
+
+test("every rule by which a hold keeps an erasure's rows has a kind the sweep is tested with", async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a rule a step uses that no test row covers shows only in the step's text
+  const source = await Bun.file(
+    new URL("account-deletion-steps.ts", import.meta.url),
+  ).text();
+  const used = new Set(
+    source.matchAll(/\b[a-z]\w*Held\b/gu).map(([rule]) => rule),
+  );
+  const known = CONTENT_ROWS.map(([, { held }]) => held);
+  expect([...used].toSorted()).toEqual(known.toSorted());
+});
+
+test("an account whose content cannot be deleted is reported once per reason, and leaves the others to run", async () => {
+  const written = await eraseWithContent();
+  await release(holds.a);
+  await release(holds.b);
+  await database.execute(sql`
+    CREATE FUNCTION refuse_memory_delete() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'memory cannot be deleted'; END $$
+  `);
+  await database.execute(sql`
+    CREATE TRIGGER refuse_memory_delete BEFORE DELETE ON ai_memories
+    FOR EACH ROW WHEN (OLD.organization_id = ${sql.raw(`'${ids.orgA}'`)})
+    EXECUTE FUNCTION refuse_memory_delete()
+  `);
+  const failures = installRecordingAnalytics();
+  try {
+    expect(await run()).toMatchObject({
+      "accountDeletions.finished": 1,
+      "accountDeletions.failed": 1,
+      "accountDeletions.failing": 1,
+    });
+    const first = failures.exceptions().length;
+    expect(first).toBe(1);
+    expect(await run()).toMatchObject({
+      "accountDeletions.failed": 1,
+      "accountDeletions.failing": 1,
+    });
+    expect(failures.exceptions()).toHaveLength(first);
+
+    await database.execute(sql`
+      CREATE OR REPLACE FUNCTION refuse_memory_delete() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'memory is locked' USING ERRCODE = 'lock_not_available'; END $$
+    `);
+    await run();
+    expect(failures.exceptions()).toHaveLength(first + 1);
+    await run();
+    expect(failures.exceptions()).toHaveLength(first + 1);
+    expect(await kept(written, "a")).toEqual(EVERY_KIND);
+    expect(await kept(written, "b")).toEqual([]);
+    expect(await remainders()).toEqual([String(ids.orgA)]);
+  } finally {
+    failures.restore();
+    await database.execute(
+      sql`DROP TRIGGER refuse_memory_delete ON ai_memories`,
+    );
+    await database.execute(sql`DROP FUNCTION refuse_memory_delete()`);
+  }
+  await run();
+  expect(await kept(written, "a")).toEqual([]);
+  expect(await remainders()).toEqual([]);
+});
+
+test("a deletion that leaves nothing behind lists nothing", async () => {
+  await release(holds.a);
+  await release(holds.b);
+  await eraseWithContent();
+  expect(await remainders()).toEqual([]);
+});

@@ -474,6 +474,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "usage_allocations.seat_scope_user_id":
     "Accounting scope; active seat assignment is membership-bound.",
 
+  "account_deletion_remainders.user_id":
+    "Work list of accounts already deleted; organization removal does not erase the user account.",
   "account_deletion_requests.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
   "action_cost_records.user_id":

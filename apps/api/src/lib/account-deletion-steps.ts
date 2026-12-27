@@ -47,6 +47,7 @@ import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   accountDeletionEffectChunks,
+  accountDeletionRemainders,
   accountDeletionRequests,
   accountExports,
   agentSkillLawMemberSettings,
@@ -199,6 +200,7 @@ import {
   fileChatThreadHeld,
   folioCollabRoomHeld,
   holdsLegalHoldFences,
+  organizationsWithAccountContent,
   outboundActionHeld,
   pdfSigningSessionHeld,
   pendingUploadHeld,
@@ -206,6 +208,7 @@ import {
   unsavedCopyHeld,
   userFileHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
+import type { AccountContentTable } from "@/api/lib/workspaces/legal-holds/holds";
 
 // ── Extracted steps for verifyAndDeleteUser ─────────────────────────────
 //
@@ -1084,6 +1087,11 @@ type HoldGovernedRowsOptions<
     : null;
 };
 
+/** A table whose rows the sweep after a release finds again. */
+type AccountContentPgTable = PgTable & {
+  readonly _: { readonly name: AccountContentTable };
+};
+
 /**
  * Runs a delete a legal hold governs, and refuses it for a retry unless the
  * erasure held what makes its `...Held` condition final: the hold fence of
@@ -1092,7 +1100,7 @@ type HoldGovernedRowsOptions<
  * `deletion-paths.census.test.ts`).
  */
 const holdGovernedRows = async <
-  TTable extends PgTable,
+  TTable extends AccountContentPgTable,
   TRow extends { organizationId: SafeId<"organization"> },
 >(
   deleted: DeletedRows<TTable, TRow>,
@@ -1115,6 +1123,36 @@ const matterOrganizationId = (workspaceId: AnyPgColumn) =>
 type AccountStepOptions = {
   tx: Transaction;
   currentUserId: string;
+  /**
+   * Only this organization's rows: the sweep that finishes an earlier
+   * deletion holds one organization's fence. Left out, every organization's.
+   */
+  organizationId?: SafeId<"organization"> | undefined;
+};
+
+const inOrganization = (
+  column: AnyPgColumn,
+  organizationId: SafeId<"organization"> | undefined,
+) => (organizationId === undefined ? undefined : eq(column, organizationId));
+
+/** `inOrganization` for a row that names its matter only. */
+const matterInOrganization = (
+  tx: Transaction,
+  workspaceId: AnyPgColumn,
+  organizationId: SafeId<"organization"> | undefined,
+) =>
+  organizationId === undefined
+    ? undefined
+    : inArray(
+        workspaceId,
+        tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.organizationId, organizationId)),
+      );
+
+type AccountObjectStepOptions = AccountStepOptions & {
+  s3KeysToDelete: string[];
 };
 
 const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
@@ -1130,6 +1168,7 @@ const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
 export const resetFolioCollabUserState = async ({
   tx,
   currentUserId,
+  organizationId: onlyOrganizationId,
 }: AccountStepOptions): Promise<void> => {
   const readClaims = async (candidateIds?: SafeId<"folioCollabRoom">[]) =>
     (
@@ -1149,6 +1188,9 @@ export const resetFolioCollabUserState = async ({
             eq(folioCollabRooms.seedClaimedBy, currentUserId),
             eq(folioCollabRooms.seedState, "claimed"),
             not(folioCollabRoomHeld),
+            ...(onlyOrganizationId === undefined
+              ? []
+              : [eq(workspaces.organizationId, onlyOrganizationId)]),
             ...(candidateIds === undefined
               ? []
               : [inArray(folioCollabRooms.id, candidateIds)]),
@@ -1342,17 +1384,12 @@ const queueDeletedObjects = async <TRow extends Record<string, unknown>>(
   return rows;
 };
 
-export type DeleteDesktopEditSessionsParams = {
-  tx: Transaction;
-  currentUserId: string;
-  s3KeysToDelete: string[];
-};
-
 const deletePrivateDocumentCopies = async ({
   tx,
   currentUserId,
+  organizationId,
   s3KeysToDelete,
-}: DeleteDesktopEditSessionsParams): Promise<void> => {
+}: AccountObjectStepOptions): Promise<void> => {
   await queueDeletedObjects(
     holdGovernedRows(
       // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
@@ -1361,6 +1398,11 @@ const deletePrivateDocumentCopies = async ({
         .where(
           and(
             eq(unsavedDocumentCopies.createdBy, currentUserId),
+            matterInOrganization(
+              tx,
+              unsavedDocumentCopies.workspaceId,
+              organizationId,
+            ),
             not(unsavedCopyHeld),
           ),
         )
@@ -1390,10 +1432,19 @@ const DELETE_DESKTOP_EDIT_SESSIONS_TABLES = [
 export const deleteDesktopEditSessionsAndHandoffs = async ({
   tx,
   currentUserId,
+  organizationId,
   s3KeysToDelete,
-}: DeleteDesktopEditSessionsParams): Promise<void> => {
-  await deletePrivateDocumentCopies({ tx, currentUserId, s3KeysToDelete });
-  const ownHandoffs = eq(desktopEditHandoffs.createdBy, currentUserId);
+}: AccountObjectStepOptions): Promise<void> => {
+  await deletePrivateDocumentCopies({
+    tx,
+    currentUserId,
+    organizationId,
+    s3KeysToDelete,
+  });
+  const ownHandoffs = allOf([
+    eq(desktopEditHandoffs.createdBy, currentUserId),
+    matterInOrganization(tx, desktopEditHandoffs.workspaceId, organizationId),
+  ]);
   await holdGovernedRows(
     tx
       .delete(desktopEditHandoffs)
@@ -1411,6 +1462,11 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
         .where(
           and(
             eq(desktopEditSessions.createdBy, currentUserId),
+            matterInOrganization(
+              tx,
+              desktopEditSessions.workspaceId,
+              organizationId,
+            ),
             not(desktopEditSessionHeld),
           ),
         )
@@ -1463,6 +1519,7 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
+  organizationId,
 }: AccountStepOptions): Promise<void> => {
   await holdGovernedRows(
     tx
@@ -1470,6 +1527,11 @@ export const deletePdfSigningSessions = async ({
       .where(
         and(
           eq(pdfSigningSessions.createdBy, currentUserId),
+          matterInOrganization(
+            tx,
+            pdfSigningSessions.workspaceId,
+            organizationId,
+          ),
           not(pdfSigningSessionHeld),
         ),
       )
@@ -1478,12 +1540,6 @@ export const deletePdfSigningSessions = async ({
       }),
     { tx, chatOf: null },
   );
-};
-
-export type DeletePendingUploadsParams = {
-  tx: Transaction;
-  currentUserId: string;
-  s3KeysToDelete: string[];
 };
 
 const DELETE_PENDING_UPLOADS_TABLES = [
@@ -1496,8 +1552,9 @@ const DELETE_PENDING_UPLOADS_TABLES = [
 export const deletePendingUploads = async ({
   tx,
   currentUserId,
+  organizationId,
   s3KeysToDelete,
-}: DeletePendingUploadsParams): Promise<void> => {
+}: AccountObjectStepOptions): Promise<void> => {
   // A live writer's later finalize finds no row and routes through its own
   // exact-key cleanup.
   const uploads = await queueDeletedObjects(
@@ -1505,7 +1562,11 @@ export const deletePendingUploads = async ({
       tx
         .delete(pendingUploads)
         .where(
-          and(eq(pendingUploads.userId, currentUserId), not(pendingUploadHeld)),
+          and(
+            eq(pendingUploads.userId, currentUserId),
+            inOrganization(pendingUploads.organizationId, organizationId),
+            not(pendingUploadHeld),
+          ),
         )
         .returning({
           declaredMime: pendingUploads.declaredMime,
@@ -1573,44 +1634,52 @@ export const deleteFileComparisonUploads = async ({
   );
 };
 
-export type DeleteUserFilesParams = {
-  tx: Transaction;
-  currentUserId: SafeId<"user">;
-  s3KeysToDelete: string[];
-};
+const DELETE_ACCOUNT_EXPORTS_TABLES = [
+  accountExports,
+] as const satisfies readonly PgTable[];
 
 const DELETE_USER_FILES_TABLES = [
   userFiles,
-  accountExports,
 ] as const satisfies readonly PgTable[];
 
 /**
  * The files of the member's own threads, whoever uploaded them, and those the
  * member uploaded to other threads: a union, so each side reads its index.
  */
-const accountUserFileIds = ({ tx, currentUserId }: AccountStepOptions) => {
+const accountUserFileIds = ({
+  tx,
+  currentUserId,
+  organizationId,
+}: AccountStepOptions) => {
   const filesOf = (ownership: SQL) =>
     tx
       .select({ id: userFiles.id })
       .from(userFiles)
       .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
-      .where(ownership);
+      .where(
+        and(
+          ownership,
+          inOrganization(chatThreads.organizationId, organizationId),
+        ),
+      );
   return filesOf(eq(chatThreads.userId, currentUserId)).union(
     filesOf(eq(userFiles.userId, currentUserId)),
   );
 };
 
 /**
- * 9. User files (S3 uploads) — must delete userFiles before chatThreads
- * because userFiles.threadId has onDelete: "restrict" reference to
- * chatThreads.id. A file uploaded to one of those threads after this step
- * refuses the thread's deletion, which rolls the whole erasure back.
+ * The account's data exports. Answers when the storage they name may be
+ * reclaimed, or `null` when none is left.
  */
-export const deleteUserFiles = async ({
+export const deleteAccountExports = async ({
   tx,
   currentUserId,
   s3KeysToDelete,
-}: DeleteUserFilesParams): Promise<Date | null> => {
+}: {
+  tx: Transaction;
+  currentUserId: SafeId<"user">;
+  s3KeysToDelete: string[];
+}): Promise<Date | null> => {
   // audit: skip - The enclosing account-deletion request records file and export erasure in this transaction.
   // The account lock held by erasure fences claims and completion. Reclaimed
   // ledger rows hold no object keys and leave without a result set.
@@ -1642,13 +1711,32 @@ export const deleteUserFiles = async ({
       keysOf: ({ keys }) => keys,
     },
   );
+  return exportObjects.at(0)?.notBefore ?? null;
+};
+
+/**
+ * 9. User files (S3 uploads) — must delete userFiles before chatThreads
+ * because userFiles.threadId has onDelete: "restrict" reference to
+ * chatThreads.id. A file uploaded to one of those threads after this step
+ * refuses the thread's deletion, which rolls the whole erasure back.
+ */
+export const deleteUserFiles = async ({
+  tx,
+  currentUserId,
+  organizationId,
+  s3KeysToDelete,
+}: AccountObjectStepOptions): Promise<void> => {
+  // audit: skip - the account deletion request records this erasure
   await queueDeletedObjects(
     holdGovernedRows(
       tx
         .delete(userFiles)
         .where(
           and(
-            inArray(userFiles.id, accountUserFileIds({ tx, currentUserId })),
+            inArray(
+              userFiles.id,
+              accountUserFileIds({ tx, currentUserId, organizationId }),
+            ),
             not(userFileHeld),
           ),
         )
@@ -1682,7 +1770,6 @@ export const deleteUserFiles = async ({
           : [file.s3Key],
     },
   );
-  return exportObjects.at(0)?.notBefore ?? null;
 };
 
 const DELETE_CHAT_THREADS_TABLES = [
@@ -1702,12 +1789,17 @@ const DELETE_CHAT_THREADS_TABLES = [
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
   currentUserId,
+  organizationId: onlyOrganizationId,
 }: AccountStepOptions): Promise<void> => {
   await holdGovernedRows(
     tx
       .delete(fileChatThreads)
       .where(
-        and(eq(fileChatThreads.userId, currentUserId), not(fileChatThreadHeld)),
+        and(
+          eq(fileChatThreads.userId, currentUserId),
+          inOrganization(fileChatThreads.organizationId, onlyOrganizationId),
+          not(fileChatThreadHeld),
+        ),
       )
       .returning({
         organizationId: fileChatThreads.organizationId,
@@ -1719,7 +1811,11 @@ export const deleteChatThreadsAndFileLinks = async ({
     tx
       .delete(outboundActions)
       .where(
-        and(eq(outboundActions.userId, currentUserId), not(outboundActionHeld)),
+        and(
+          eq(outboundActions.userId, currentUserId),
+          inOrganization(outboundActions.organizationId, onlyOrganizationId),
+          not(outboundActionHeld),
+        ),
       )
       .returning({
         organizationId: outboundActions.organizationId,
@@ -1761,6 +1857,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       .where(
         and(
           eq(chatSubagentRuns.userId, currentUserId),
+          inOrganization(chatSubagentRuns.organizationId, onlyOrganizationId),
           not(chatSubagentRunHeld),
         ),
       )
@@ -1775,7 +1872,13 @@ export const deleteChatThreadsAndFileLinks = async ({
   await holdGovernedRows(
     tx
       .delete(chatThreads)
-      .where(and(eq(chatThreads.userId, currentUserId), not(chatThreadHeld)))
+      .where(
+        and(
+          eq(chatThreads.userId, currentUserId),
+          inOrganization(chatThreads.organizationId, onlyOrganizationId),
+          not(chatThreadHeld),
+        ),
+      )
       .returning({
         id: chatThreads.id,
         organizationId: chatThreads.organizationId,
@@ -1825,11 +1928,13 @@ const DELETE_PERSONAL_AI_MEMORIES_TABLES = [
  * attribution on memories others already rely on. A memory a legal hold
  * retains stays as it is (`aiMemoryHeld`).
  */
-export const deletePersonalAiMemories = async (
-  tx: Transaction,
-  currentUserId: string,
-): Promise<void> => {
+export const deletePersonalAiMemories = async ({
+  tx,
+  currentUserId,
+  organizationId,
+}: AccountStepOptions): Promise<void> => {
   const userId = brandPersistedUserId(currentUserId);
+  const inScope = inOrganization(aiMemories.organizationId, organizationId);
 
   await holdGovernedRows(
     tx
@@ -1843,6 +1948,7 @@ export const deletePersonalAiMemories = async (
               eq(aiMemories.status, "suggested"),
             ),
           ),
+          inScope,
           not(aiMemoryHeld),
         ),
       )
@@ -1852,7 +1958,7 @@ export const deletePersonalAiMemories = async (
   await tx
     .update(aiMemories)
     .set({ createdBy: null })
-    .where(and(eq(aiMemories.createdBy, userId), not(aiMemoryHeld)));
+    .where(and(eq(aiMemories.createdBy, userId), inScope, not(aiMemoryHeld)));
 };
 
 const DELETE_WORKSPACE_VIEW_TEMPLATES_TABLES = [
@@ -2044,6 +2150,51 @@ export const deleteDesktopRunners = async (
   });
 };
 
+const DELETE_SKILL_BLIND_TESTS_TABLES = [
+  skillBlindTests,
+] as const satisfies readonly PgTable[];
+
+/** The person's blind tests of skills. One a legal hold retains stays. */
+export const deleteSkillBlindTests = async ({
+  tx,
+  currentUserId,
+  organizationId,
+}: AccountStepOptions): Promise<void> => {
+  // audit: skip - the account deletion request records this erasure
+  await holdGovernedRows(
+    tx
+      .delete(skillBlindTests)
+      .where(
+        and(
+          eq(skillBlindTests.userId, currentUserId),
+          inOrganization(skillBlindTests.organizationId, organizationId),
+          not(skillBlindTestHeld),
+        ),
+      )
+      .returning({ organizationId: skillBlindTests.organizationId }),
+    { tx, chatOf: null },
+  );
+};
+
+/**
+ * Every deletion a legal hold can keep rows from. The account's deletion runs
+ * it once for all its organizations, and the sweep that finishes what a hold
+ * kept runs it again for one (`account-deletion-finish.ts`): a step a hold
+ * governs belongs here, and nowhere else. `resetFolioCollabUserState` is the
+ * one apart, since it locks matters before the account's tasks are handed over.
+ */
+export const deleteHoldGovernedContent = async (
+  options: AccountObjectStepOptions,
+): Promise<void> => {
+  await deleteDesktopEditSessionsAndHandoffs(options);
+  await deletePdfSigningSessions(options);
+  await deletePendingUploads(options);
+  await deleteUserFiles(options);
+  await deleteChatThreadsAndFileLinks(options);
+  await deletePersonalAiMemories(options);
+  await deleteSkillBlindTests(options);
+};
+
 const DELETE_PERSONAL_RECORDS_TABLES = [
   legalReaderAnnotations,
   savedTimeNarratives,
@@ -2053,7 +2204,6 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   citationStyleUserChoices,
   inboxItemMarks,
   savedSearches,
-  skillBlindTests,
   skillBuilds,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
@@ -2126,16 +2276,6 @@ export const deletePersonalRecords = async (
   );
   // audit: skip - the account deletion request records this erasure
   await tx.delete(savedSearches).where(eq(savedSearches.userId, currentUserId));
-  // audit: skip - the account deletion request records this erasure
-  await holdGovernedRows(
-    tx
-      .delete(skillBlindTests)
-      .where(
-        and(eq(skillBlindTests.userId, currentUserId), not(skillBlindTestHeld)),
-      )
-      .returning({ organizationId: skillBlindTests.organizationId }),
-    { tx, chatOf: null },
-  );
   // audit: skip - the account deletion request records this erasure
   await tx.delete(skillBuilds).where(eq(skillBuilds.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
@@ -2315,6 +2455,30 @@ export const recordAccountDeletionRequest = async ({
 };
 
 /**
+ * Hands what a hold kept to `legalHolds.finishAccountDeletions`, one row per
+ * organization that still has content of the account.
+ */
+export const recordAccountDeletionRemainders = async (
+  tx: Transaction,
+  currentUserId: SafeId<"user">,
+): Promise<void> => {
+  const organizationIds = await organizationsWithAccountContent(
+    tx,
+    currentUserId,
+  );
+  if (organizationIds.length === 0) {
+    return;
+  }
+  // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
+  await tx.insert(accountDeletionRemainders).values(
+    organizationIds.map((id) => ({
+      userId: currentUserId,
+      organizationId: id,
+    })),
+  );
+};
+
+/**
  * Every table explicitly deleted, cleared, or reassigned by a step in
  * `verifyAndDeleteUser`. Derived from the `*_TABLES` constants declared
  * next to each step above, rather than maintained as a free-floating list,
@@ -2335,6 +2499,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...DELETE_PDF_SIGNING_SESSIONS_TABLES,
   ...DELETE_PENDING_UPLOADS_TABLES,
   ...DELETE_FILE_COMPARISON_UPLOADS_TABLES,
+  ...DELETE_ACCOUNT_EXPORTS_TABLES,
   ...DELETE_USER_FILES_TABLES,
   ...DELETE_CHAT_THREADS_TABLES,
   ...DELETE_PRIVATE_READER_ANSWERS_TABLES,
@@ -2344,6 +2509,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...DELETE_SEARCH_HISTORY_TABLES,
   ...DELETE_PUSH_DEVICES_TABLES,
   ...DELETE_DESKTOP_RUNNERS_TABLES,
+  ...DELETE_SKILL_BLIND_TESTS_TABLES,
   ...DELETE_PERSONAL_RECORDS_TABLES,
   ...DELETE_LIBRARY_USAGE_TABLES,
 ] as const satisfies readonly PgTable[];

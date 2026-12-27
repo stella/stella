@@ -73,6 +73,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Append-only account lifecycle events retain the soft-deleted account identifier for historical attribution; no exported content is recorded.",
   },
   {
+    table: "account_deletion_remainders",
+    column: "user_id",
+    onDelete: "restrict",
+    note: "Written by the account's own deletion for content a legal hold retains; legalHolds.finishAccountDeletions deletes it with the last of that content.",
+  },
+  {
     table: "account_deletion_requests",
     column: "user_id",
     onDelete: "restrict",
@@ -660,8 +666,19 @@ describe("account deletion FK coverage", () => {
       callerStart,
       callerEnd === -1 ? undefined : callerEnd,
     );
+    // One step runs those a legal hold governs, for the later sweep as well.
+    const governedStart = stepsSource.indexOf(
+      "export const deleteHoldGovernedContent",
+    );
+    expect(governedStart).toBeGreaterThanOrEqual(0);
+    const governedBody = stepsSource.slice(
+      governedStart,
+      stepsSource.indexOf("\n};", governedStart),
+    );
     const awaitedNames = new Set(
-      [...callerBody.matchAll(/\bawait (\w+)\(/gu)].map((match) => match[1]),
+      [...`${callerBody}${governedBody}`.matchAll(/\bawait (\w+)\(/gu)].map(
+        (match) => match[1],
+      ),
     );
 
     const stepNames = [

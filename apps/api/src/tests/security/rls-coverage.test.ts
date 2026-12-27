@@ -665,6 +665,8 @@ describe("policy coverage", () => {
     // Work list of deleted matters, written and read by the owner connection
     // only: no policy admits the request role, which holds no grant on it.
     "matter_deletion_remainders",
+    // The same for deleted accounts.
+    "account_deletion_remainders",
     "invitation", // auth table, no RLS
     "member", // auth table, no RLS
     // The anonymization catalog tables carry a nullable workspace_id

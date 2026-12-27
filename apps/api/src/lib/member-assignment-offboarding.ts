@@ -105,6 +105,7 @@ import {
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
   tryLockDepartingTimerOwner,
+  withAggregateLock,
 } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -1316,6 +1317,73 @@ const accountContentChatIds = (tx: Transaction, userId: SafeId<"user">) =>
         .where(eq(chatSubagentRuns.userId, userId)),
     );
 
+type AccountContentLockOptions = {
+  userId: SafeId<"user">;
+  /** Only this organization's chats and matters. */
+  organizationId?: SafeId<"organization">;
+};
+
+/** The chats the erasure takes content from, then the matters it changes. */
+const tryLockAccountContent = async (
+  tx: Transaction,
+  options: AccountContentLockOptions,
+) => {
+  const { organizationId, userId } = options;
+  const contentChatIds = accountContentChatIds(tx, userId);
+  const chats = await Result.tryPromise({
+    try: async () =>
+      await lockChatThreadsNoWaitOnTx({
+        threadIds:
+          organizationId === undefined
+            ? contentChatIds
+            : tx
+                .select({ id: chatThreads.id })
+                .from(chatThreads)
+                .where(
+                  and(
+                    eq(chatThreads.organizationId, organizationId),
+                    inArray(chatThreads.id, contentChatIds),
+                  ),
+                ),
+        tx,
+      }),
+    catch: (error) => error,
+  });
+  if (Result.isError(chats)) {
+    abortTransaction(
+      isPgError(chats.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? memberCleanupBusy()
+        : chats.error,
+    );
+  }
+  for (const id of await selectMemberCleanupWorkspaceIds({ tx, ...options })) {
+    // db-await-in-loop: try each affected matter in ascending id order.
+    await tryLockMemberCleanupWorkspace(tx, id);
+  }
+};
+
+/**
+ * The locks under which a deleted account's kept content in one organization
+ * is deleted. There is no membership or timer left to hold; the rest is taken
+ * as the erasure took it, without waiting: the chat egress fence, the chats,
+ * the matters.
+ */
+export const tryLockDeletedAccountContent = async (
+  tx: Transaction,
+  account: Required<AccountContentLockOptions>,
+) => {
+  const egress = await withAggregateLock({
+    aggregate: "chatOwnerStoredContentEgress",
+    id: account,
+    tx,
+    wait: "nowait",
+  });
+  if (egress.status === "busy") {
+    abortTransaction(memberCleanupBusy());
+  }
+  await tryLockAccountContent(tx, account);
+};
+
 /**
  * Account erasure tries the account's chat egress fences, then holds the
  * user's organization memberships, then every matter it changes without
@@ -1358,25 +1426,7 @@ export const tryLockAccountMemberCleanup = async (
     .for("update");
   // After the memberships, which a chat's writer locks before the chat, and
   // before the matters.
-  const chats = await Result.tryPromise({
-    try: async () =>
-      await lockChatThreadsNoWaitOnTx({
-        threadIds: accountContentChatIds(tx, userId),
-        tx,
-      }),
-    catch: (error) => error,
-  });
-  if (Result.isError(chats)) {
-    abortTransaction(
-      isPgError(chats.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? memberCleanupBusy()
-        : chats.error,
-    );
-  }
-  for (const id of await selectMemberCleanupWorkspaceIds({ tx, userId })) {
-    // db-await-in-loop: try each affected matter in ascending id order.
-    await tryLockMemberCleanupWorkspace(tx, id);
-  }
+  await tryLockAccountContent(tx, { userId });
   // Delegation locks a requested matter membership before its obligation.
   // Holding the departing memberships first makes a concurrent delegation
   // either land before cleanup or observe the deletion.
