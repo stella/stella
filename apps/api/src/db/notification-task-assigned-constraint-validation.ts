@@ -11,7 +11,7 @@ import type { OnlineRepair } from "./online-migration-connection";
  * `chat_thread` pointer, then document mentions widen only the pointer check.
  * 20261226070144_comment_notification and 20261226203546_thread_comments widen
  * only the kind check. 20261227101259_signal_event_notification widens both,
- * 20261227075000_signal_reopened only the kind check.
+ * 20261227134014_signal_reopened only the kind check.
  * One repair per check validates it after the newest
  * widening, so `introducedBy` names that migration.
  */
@@ -19,7 +19,7 @@ export const NOTIFICATION_TASK_ASSIGNED_CONSTRAINTS = [
   {
     tableName: "notifications",
     constraintName: "notifications_kind_check",
-    introducedBy: "20261227075000_signal_reopened",
+    introducedBy: "20261227134014_signal_reopened",
   },
   {
     tableName: "notifications",
