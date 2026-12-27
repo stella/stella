@@ -1,3 +1,5 @@
+import { createStore } from "zustand/vanilla";
+
 import { isChatDraftEmpty, useChatDraftStore } from "@/lib/chat-draft-store";
 import { type ChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
 
@@ -6,7 +8,9 @@ type Visit = Builder & { threadId: ChatThreadId; started: boolean };
 
 // Keep only references in this window. Read the composer on return, after
 // its final edit has flushed, even when navigation followed the last key.
-const visits = new Map<ChatThreadId, Visit>();
+const buildChats = createStore<{ visits: readonly Visit[] }>(() => ({
+  visits: [],
+}));
 
 const hasDraft = (threadId: ChatThreadId) =>
   !isChatDraftEmpty(
@@ -16,30 +20,31 @@ const hasDraft = (threadId: ChatThreadId) =>
   );
 
 export const rememberBuildChat = (visit: Visit) => {
-  const prior = visits.get(visit.threadId);
-  for (const id of visits.keys()) {
-    if (id === visit.threadId || !hasDraft(id)) {
-      visits.delete(id);
-    }
-  }
+  const { visits } = buildChats.getState();
+  const prior = visits.find(({ threadId }) => threadId === visit.threadId);
+  const drafts = visits.filter(
+    ({ threadId }) => threadId !== visit.threadId && hasDraft(threadId),
+  );
   // A tab can close before the build read catches up with its first send.
   const started =
     visit.started ||
     (prior?.started === true &&
       prior.organizationId === visit.organizationId &&
       prior.userId === visit.userId);
-  visits.set(visit.threadId, { ...visit, started });
+  buildChats.setState({ visits: [...drafts, { ...visit, started }] });
 };
 
 export const previousBuildChat = (
   owner: Builder,
   requestedThread: string | undefined,
 ) =>
-  Array.from(visits.values()).findLast(
-    (visit) =>
-      visit.organizationId === owner.organizationId &&
-      visit.userId === owner.userId &&
-      (requestedThread === undefined
-        ? hasDraft(visit.threadId)
-        : visit.threadId === requestedThread),
-  );
+  buildChats
+    .getState()
+    .visits.findLast(
+      (visit) =>
+        visit.organizationId === owner.organizationId &&
+        visit.userId === owner.userId &&
+        (requestedThread === undefined
+          ? hasDraft(visit.threadId)
+          : visit.threadId === requestedThread),
+    );
