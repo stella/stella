@@ -5,9 +5,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { BILLING_STATUS } from "@stll/api-contract";
-import { BidiText } from "@stll/ui/bidi-text";
 import { UndoIcon } from "@stll/ui/icons";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntryRow } from "@/components/billing/entry-row";
 import { EntryRows } from "@/components/billing/entry-row.pending";
@@ -386,13 +384,9 @@ const ExpenseApprovals = ({
         figure={formatCurrencyAmount(expense.amount, expense.currency)}
         frame="plain"
         key={expense.id}
-        name={title}
+        lines={3}
         note={<ItemError message={itemErrors.errors[expense.id]} />}
-        title={
-          <TruncatedText lines={3} render={<BidiText as="p" />}>
-            {title}
-          </TruncatedText>
-        }
+        title={title}
       />
     );
   };

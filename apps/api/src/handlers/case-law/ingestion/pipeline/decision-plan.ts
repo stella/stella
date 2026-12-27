@@ -117,7 +117,7 @@ type StoredScopeStateOptions = {
  * that failed on it could never reach the row. The same holds for a withdrawn
  * row, whose document is not read here at all.
  */
-const storedScopeState = async ({
+export const storedScopeState = async ({
   decisionId,
   scopedDb,
   corpus,

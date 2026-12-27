@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
 import { BrandOpening } from "@stll/ui/brand-opening";
@@ -46,6 +46,7 @@ type PaneOpening = "leaving" | "none" | "shown";
 
 export const App = ({ start }: { start: PaneStart }) => {
   const t = useTranslations("outlook");
+  const locale = useLocale();
   const { signIn, signInState, signInUnsupported, signOut, status } =
     useOutlookAuth();
 
@@ -82,7 +83,7 @@ export const App = ({ start }: { start: PaneStart }) => {
         // What the person sees, not the page, which can be taller.
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <BrandOpening
-            claim={BRAND_CLAIM.en}
+            claim={BRAND_CLAIM[locale]}
             leaving={opening === "leaving"}
             onOpened={() => setOpening("leaving")}
           />

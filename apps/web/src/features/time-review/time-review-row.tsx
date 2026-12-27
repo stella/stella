@@ -4,8 +4,8 @@ import { useTranslations } from "use-intl";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Checkbox } from "@stll/ui/checkbox";
+import { CheckboxFace } from "@stll/ui/control-face";
 import { UndoIcon } from "@stll/ui/icons";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntryRow } from "@/components/billing/entry-row";
 import type { EntryRowFrame } from "@/components/billing/entry-row.pending";
@@ -119,16 +119,21 @@ export const TimeReviewRow = ({
 
   return (
     <EntryRow
-      actions={[
-        {
-          label: t("billing.revertToDraft"),
-          icon: <UndoIcon />,
-          onClick: () => review.returns.begin(row),
-        },
-      ]}
+      // While a return is written, it is the row's one question.
+      actions={
+        returning === undefined
+          ? [
+              {
+                label: t("billing.approval.return"),
+                icon: <UndoIcon />,
+                onClick: () => review.returns.begin(row),
+              },
+            ]
+          : []
+      }
       busyReason={busy ? t("common.saving") : undefined}
       decision={
-        stage === "submitted" ? (
+        stage === "submitted" && returning === undefined ? (
           <DecisionButton
             loading={busy}
             onDecide={() => review.approve([row])}
@@ -143,7 +148,8 @@ export const TimeReviewRow = ({
       figureDetail={pricing}
       frame={frame}
       leading={
-        stage === "submitted" && (
+        stage === "submitted" &&
+        (returning === undefined ? (
           <Checkbox
             aria-label={timeEntryActionLabel(
               t("billing.approval.selectEntry"),
@@ -158,18 +164,18 @@ export const TimeReviewRow = ({
             checked={review.isChecked(row)}
             onCheckedChange={(value) => review.setChecked(row, value)}
           />
-        )
+        ) : (
+          // The words stay where they are.
+          <CheckboxFace className="invisible" />
+        ))
       }
-      name={row.narrative}
+      lines={3}
       note={
         <>
           {row.returnComment !== null && (
             <BidiText as="p" className="text-sm">
               {t("timesheets.week.returned", { comment: row.returnComment })}
             </BidiText>
-          )}
-          {returning !== undefined && (
-            <ReturnForm draft={returning} review={review} row={row} />
           )}
           {note !== undefined && (
             <p className="text-destructive text-sm" role="alert">
@@ -178,11 +184,12 @@ export const TimeReviewRow = ({
           )}
         </>
       }
-      title={
-        <TruncatedText lines={3} render={<BidiText as="p" />}>
-          {row.narrative}
-        </TruncatedText>
+      panel={
+        returning === undefined ? undefined : (
+          <ReturnForm draft={returning} review={review} row={row} />
+        )
       }
+      title={row.narrative}
     />
   );
 };

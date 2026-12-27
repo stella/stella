@@ -144,7 +144,7 @@
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
     "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
-    "emptyTitle": "Sarunu vēl nav",
+    "emptyDescription": "Jautājiet par savām lietām un dokumentiem un vēlāk atgriezieties pie katras atbildes.",
     "failure": {
       "aiDeadlineExceeded": "AI neatbildēja laikā. Mēģiniet vēlreiz pēc brīža.",
       "aiOutputInvalid": "AI atbilde bija neparedzētā formātā. Mēģiniet vēlreiz.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Datne bez nosaukuma"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Ko maina jaunais spriedums?",
+      "notice": "Cik ilgs ir uzteikuma termiņš nomas līgumā?",
+      "reply": "Sagatavo atbildi otras puses advokātam"
+    },
+    "example": "Piemērs"
+  },
   "header": {
     "search": "Meklēt"
   },
@@ -1069,8 +1077,7 @@
     "create": "Izveidot",
     "createFailed": "Lietu neizdevās izveidot. Mēģiniet vēlreiz.",
     "duplicatesFailed": "Lietas ar līdzīgu nosaukumu neizdevās pārbaudīt.",
-    "emptyDescription": "Šeit tiks parādītas jūsu nesenās lietas.",
-    "emptyTitle": "Lietu vēl nav",
+    "emptyDescription": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
     "findClient": "Atrast vai pievienot kontaktu",
     "groupBy": "Grupēt pēc",
     "loadFailed": "Jūsu lietas neizdevās ielādēt.",
@@ -1478,7 +1485,6 @@
     },
     "dueOn": "termiņš {day}",
     "dueTitle": "Termiņš",
-    "emptyDescription": "Šeit parādīsies jums piešķirtie atvērtie uzdevumi.",
     "emptyFilteredDescription": "Šim filtram atbilstošie uzdevumi tiks parādīti šeit.",
     "emptyFilteredTitle": "Nav uzdevumu",
     "emptyTitle": "Nav atvērtu uzdevumu",

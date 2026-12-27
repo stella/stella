@@ -144,7 +144,7 @@
     "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
     "elsewhereUnreadable": "Aplikaci se nepodařilo načíst další krok. Obnovte chat nebo ho otevřete na webu.",
-    "emptyTitle": "Zatím žádné konverzace",
+    "emptyDescription": "Ptejte se na své spisy a dokumenty a ke každé odpovědi se později vraťte.",
     "failure": {
       "aiDeadlineExceeded": "AI neodpověděla včas. Zkuste to za chvíli znovu.",
       "aiOutputInvalid": "Odpověď AI měla neočekávaný formát. Zkuste to znovu.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Soubor bez názvu"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Co mění nový rozsudek?",
+      "notice": "Jak dlouhá je výpovědní doba v nájemní smlouvě?",
+      "reply": "Připrav odpověď advokátovi protistrany"
+    },
+    "example": "Ukázka"
+  },
   "header": {
     "search": "Hledat"
   },
@@ -1069,8 +1077,7 @@
     "create": "Vytvořit",
     "createFailed": "Spis se nepodařilo vytvořit. Zkuste to znovu.",
     "duplicatesFailed": "Spisy s podobným názvem se nepodařilo zkontrolovat.",
-    "emptyDescription": "Zde se zobrazí vaše nedávné spisy.",
-    "emptyTitle": "Zatím žádné spisy",
+    "emptyDescription": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
     "findClient": "Najít nebo přidat kontakt",
     "groupBy": "Seskupit podle",
     "loadFailed": "Vaše spisy se nepodařilo načíst.",
@@ -1478,7 +1485,6 @@
     },
     "dueOn": "termín {day}",
     "dueTitle": "Termín",
-    "emptyDescription": "Zde se zobrazí otevřené úkoly, které vám byly přiděleny.",
     "emptyFilteredDescription": "Úkoly odpovídající tomuto filtru se zobrazí zde.",
     "emptyFilteredTitle": "Žádné úkoly",
     "emptyTitle": "Žádné otevřené úkoly",

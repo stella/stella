@@ -9,6 +9,7 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import { leadingRows } from "@/api/lib/db/leading-rows";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import {
   approveOrganizationSsoPendingMember,
@@ -16,11 +17,13 @@ import {
   listOrganizationPendingSsoMembers,
   provisionSsoMemberOnSignIn,
   rejectOrganizationSsoPendingMember,
+  toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -70,6 +73,13 @@ const insertOrg = async (name: string) => {
   return orgId;
 };
 
+const pendingMembersOf = async (
+  organizationId: Parameters<typeof listOrganizationPendingSsoMembers>[1],
+) =>
+  leadingRows(
+    await listOrganizationPendingSsoMembers(testDb, organizationId),
+  ).map(toPendingMemberSummary);
+
 describe("sso-provisioning", () => {
   test("enforces seat limits on JIT provisioning and gates approval until a seat opens", async () => {
     const adminId = await insertUser(`${unique("adm")}@bank.example.com`);
@@ -91,6 +101,7 @@ describe("sso-provisioning", () => {
       requirement: "optional",
       provisioningMode: "jit_active",
       seatLimit: 2,
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(policy.isOk()).toBe(true);
 
@@ -120,9 +131,7 @@ describe("sso-provisioning", () => {
       return;
     }
     expect(second.reason).toBe("seat_limit_reached");
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      1,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(1);
 
     // Admin approval is blocked while at 2/2 seats.
     const blocked = await approveOrganizationSsoPendingMember(testDb, {
@@ -130,6 +139,7 @@ describe("sso-provisioning", () => {
       pendingId: second.pendingId,
       reviewedBy: adminId,
       now: new Date(clock.now()),
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(blocked.isErr()).toBe(true);
     if (blocked.isErr()) {
@@ -146,12 +156,11 @@ describe("sso-provisioning", () => {
       pendingId: second.pendingId,
       reviewedBy: adminId,
       now: new Date(clock.now()),
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(approved.isOk()).toBe(true);
     expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(2);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      0,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(0);
   });
 
   test("admin_approval queues users and reject leaves no membership", async () => {
@@ -164,6 +173,7 @@ describe("sso-provisioning", () => {
       requirement: "optional",
       provisioningMode: "admin_approval",
       seatLimit: null,
+      recordAuditEvent: auditRecorderDouble(),
     });
 
     const outcome = await provisionSsoMemberOnSignIn(testDb, {
@@ -185,12 +195,11 @@ describe("sso-provisioning", () => {
       pendingId: outcome.pendingId,
       reviewedBy: adminId,
       now: new Date(clock.now()),
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(rejected.isOk()).toBe(true);
     expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      0,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(0);
   });
 
   test.each([
@@ -226,6 +235,7 @@ describe("sso-provisioning", () => {
             organizationId: orgId,
             requirement: "optional",
             ...next,
+            recordAuditEvent: auditRecorderDouble(),
           })
         ).unwrap();
       const signIn = async (email: string, name: string, now: Date) =>
@@ -242,6 +252,7 @@ describe("sso-provisioning", () => {
         pendingId,
         reviewedBy: adminId,
         now: new Date(clock.now()),
+        recordAuditEvent: auditRecorderDouble(),
       });
       const membership = and(
         eq(member.organizationId, orgId),
@@ -285,9 +296,7 @@ describe("sso-provisioning", () => {
           createdAt: later.toISOString(),
         },
       ];
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        waiting,
-      );
+      expect(await pendingMembersOf(orgId)).toEqual(waiting);
 
       // Only a review of the new request counts, even with a seat to spare.
       await setPolicy({ provisioningMode: "admin_approval", seatLimit: null });
@@ -299,9 +308,7 @@ describe("sso-provisioning", () => {
         expect(late.isErr() && late.error.reason).toBe("pending_not_found");
       }
       expect(await testDb.$count(member, membership)).toBe(0);
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        waiting,
-      );
+      expect(await pendingMembersOf(orgId)).toEqual(waiting);
 
       (
         await approveOrganizationSsoPendingMember(
@@ -333,6 +340,7 @@ describe("sso-provisioning", () => {
             requirement: "optional",
             provisioningMode: mode,
             seatLimit: null,
+            recordAuditEvent: auditRecorderDouble(),
           })
         ).unwrap();
         return await provisionSsoMemberOnSignIn(testDb, {
@@ -348,9 +356,7 @@ describe("sso-provisioning", () => {
       const uninvited = await signIn(present, "invite_only");
       expect(uninvited).toEqual({ status: "invite_only" });
       expect(await signIn(deleted, provisioningMode)).toEqual(uninvited);
-      expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual(
-        [],
-      );
+      expect(await pendingMembersOf(orgId)).toEqual([]);
       expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
     },
   );
@@ -364,6 +370,7 @@ describe("sso-provisioning", () => {
       requirement: "optional",
       provisioningMode: "admin_approval",
       seatLimit: null,
+      recordAuditEvent: auditRecorderDouble(),
     });
     const requestedAt = new Date("2026-01-01T00:00:00.000Z");
     const signIn = async (now: Date) =>
@@ -385,11 +392,12 @@ describe("sso-provisioning", () => {
         pendingId: first.pendingId,
         reviewedBy: adminId,
         now: new Date(clock.now()),
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
 
     expect(await signIn(new Date("2026-02-01T00:00:00.000Z"))).toEqual(first);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toEqual([
+    expect(await pendingMembersOf(orgId)).toEqual([
       expect.objectContaining({
         id: first.pendingId,
         createdAt: requestedAt.toISOString(),

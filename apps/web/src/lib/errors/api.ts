@@ -43,6 +43,7 @@ import {
   FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -642,6 +643,12 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
   [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
     "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerInUseWhileRequired]:
+    "errors.apiCodes.ssoProviderInUseWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerLimitReached]:
+    "errors.apiCodes.ssoProviderLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.domainLimitReached]:
+    "errors.apiCodes.ssoDomainLimitReached",
   [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
     "errors.apiCodes.ssoProviderRequired",
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
@@ -678,6 +685,7 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
     "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotActive]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
@@ -750,6 +758,7 @@ const CODE_ERROR_KEYS = {
     "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
+  [MATTER_DELETION_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
   vat_rate_missing: "errors.apiCodes.vatRateMissing",
@@ -829,6 +838,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
+  signal_deadline_date_fixed: "errors.apiCodes.signalDeadlineDateFixed",
+  signal_due_date_not_applicable: "errors.apiCodes.signalDueDateNotApplicable",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
     "errors.apiCodes.skillFromChatAnonymizedThread",
   [SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread]:

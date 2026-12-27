@@ -307,6 +307,8 @@ const open = () => {
       case "detach":
         detach?.();
         detach = null;
+        // The page ends its connection in the commit that takes the editor.
+        connection.current = connect();
         break;
       case "attach":
         detach = attach();

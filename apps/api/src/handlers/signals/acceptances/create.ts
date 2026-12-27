@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import type { UnhandledException } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import type * as v from "valibot";
 
 import {
@@ -13,6 +13,7 @@ import type {
   SignalSubject,
   SignalSuggestion,
 } from "@stll/api-contract/signals";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -30,8 +31,11 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
-import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
+import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
+import {
+  AGENDA_ITEM_KIND,
+  AGENDA_ITEM_SOURCE,
+} from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -129,7 +133,7 @@ const checkTargetMatter = async ({
   if (access.isErr()) {
     return Result.err(access.error);
   }
-  return access.value !== null
+  return workspaceAcceptsWrites(access.value?.status)
     ? Result.ok(undefined)
     : Result.err(
         new HandlerError({
@@ -192,6 +196,10 @@ const importedHearing = async ({
       and(
         eq(entities.id, brandPersistedEntityId(subject.entityId)),
         eq(entities.workspaceId, workspaceId),
+        eq(entities.kind, "task"),
+        eq(entities.agendaKind, AGENDA_ITEM_KIND.HEARING),
+        eq(entities.externalSource, AGENDA_ITEM_SOURCE.INFOSOUD),
+        isNotNull(entities.externalId),
       ),
     )
     .limit(1);
@@ -255,10 +263,26 @@ export const createAcceptSignal = (
         );
       }
 
+      if (
+        body.dueDate !== undefined &&
+        suggestion.kind !== SUGGESTION_KIND.CREATE_TASK &&
+        suggestion.kind !== SUGGESTION_KIND.CREATE_DEADLINE
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: "signal_due_date_not_applicable",
+            message:
+              "Remove the due date. This action does not create a task or deadline.",
+          }),
+        );
+      }
+
       yield* Result.await(
         checkTargetMatter({ getWorkspaceAccess, suggestion, body }),
       );
 
+      const targetMatter = targetMatterOf(suggestion, body);
       let acceptedResult: SignalAcceptedResult;
 
       switch (suggestion.kind) {
@@ -273,7 +297,19 @@ export const createAcceptSignal = (
           const created = yield* Result.await(
             resultTx(safeDb, async (transaction) => {
               // Task creation reuses this strongest matter fence after the signal.
-              await lockWorkspacesForEntityCap(transaction, [workspaceId]);
+              const status = await lockWorkspaceForEntityCreate(
+                transaction,
+                workspaceId,
+              );
+              if (!workspaceAcceptsWrites(status)) {
+                return Result.err(
+                  new HandlerError({
+                    status: 404,
+                    code: "not_found",
+                    message: "Matter not found",
+                  }),
+                );
+              }
               return await withVisibleSignal(
                 {
                   tx: transaction,
@@ -295,6 +331,18 @@ export const createAcceptSignal = (
                     signal: checkedSignal,
                     workspaceId,
                   });
+                  if (
+                    checkedSignal.kind === SIGNAL_KIND.HEARING_CHANGED &&
+                    hearingId === null
+                  ) {
+                    return Result.err(
+                      new HandlerError({
+                        status: 404,
+                        code: "not_found",
+                        message: "Hearing not found",
+                      }),
+                    );
+                  }
                   const entityId = hearingId ?? createSafeId<"entity">();
                   const taken: SignalAcceptedResult = {
                     suggestionKind: suggestion.kind,
@@ -419,8 +467,25 @@ export const createAcceptSignal = (
       }
 
       yield* Result.await(
-        resultTx(safeDb, async (transaction) =>
-          withVisibleSignal(
+        resultTx(safeDb, async (transaction) => {
+          // A promoted request has no matter of its own. Lock the reported
+          // matter under the caller's current scope before locking the signal.
+          if (targetMatter !== null) {
+            const status = await lockWorkspaceForEntityCreate(
+              transaction,
+              targetMatter,
+            );
+            if (!workspaceAcceptsWrites(status)) {
+              return Result.err(
+                new HandlerError({
+                  status: 404,
+                  code: "not_found",
+                  message: "Matter not found",
+                }),
+              );
+            }
+          }
+          return await withVisibleSignal(
             {
               tx: transaction,
               organizationId,
@@ -459,8 +524,8 @@ export const createAcceptSignal = (
               });
               return result;
             },
-          ),
-        ),
+          );
+        }),
       );
 
       const row = yield* yield* loadVisibleSignal({

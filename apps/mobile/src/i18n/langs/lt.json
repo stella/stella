@@ -144,7 +144,7 @@
     "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
     "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
-    "emptyTitle": "Pokalbių dar nėra",
+    "emptyDescription": "Klauskite apie savo bylas ir dokumentus, o prie kiekvieno atsakymo grįžkite vėliau.",
     "failure": {
       "aiDeadlineExceeded": "DI neatsakė laiku. Pabandykite po akimirkos dar kartą.",
       "aiOutputInvalid": "DI atsakymas buvo netikėto formato. Bandykite dar kartą.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Failas be pavadinimo"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Ką keičia naujasis sprendimas?",
+      "notice": "Koks įspėjimo terminas numatytas nuomos sutartyje?",
+      "reply": "Parenk atsakymą kitos šalies advokatui"
+    },
+    "example": "Pavyzdys"
+  },
   "header": {
     "search": "Ieškoti"
   },
@@ -1069,8 +1077,7 @@
     "create": "Sukurti",
     "createFailed": "Nepavyko sukurti bylos. Bandykite dar kartą.",
     "duplicatesFailed": "Nepavyko patikrinti bylų panašiu pavadinimu.",
-    "emptyDescription": "Čia bus rodomos jūsų naujausios bylos.",
-    "emptyTitle": "Bylų dar nėra",
+    "emptyDescription": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
     "findClient": "Rasti arba pridėti kontaktą",
     "groupBy": "Grupuoti pagal",
     "loadFailed": "Nepavyko įkelti jūsų bylų.",
@@ -1478,7 +1485,6 @@
     },
     "dueOn": "terminas {day}",
     "dueTitle": "Terminas",
-    "emptyDescription": "Čia bus rodomos jums priskirtos atviros užduotys.",
     "emptyFilteredDescription": "Šį filtrą atitinkančios užduotys bus rodomos čia.",
     "emptyFilteredTitle": "Užduočių nėra",
     "emptyTitle": "Atvirų užduočių nėra",

@@ -53,6 +53,7 @@ import {
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
 import { apiApp } from "@/api/server";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -275,6 +276,7 @@ const seedToken = async (firm: Firm) => {
   const created = await createOrganizationScimToken({
     organizationId: firm.organizationId,
     actorId: firm.owner.userId,
+    recordAuditEvent: auditRecorderDouble(),
   });
   return created.unwrap();
 };
@@ -983,8 +985,8 @@ const REFUSALS: Refusal[] = [
   },
   {
     name: "connecting SAML beyond fifty identity providers",
-    status: 400,
-    code: "invalid_config",
+    status: 409,
+    code: "sso_provider_limit_reached",
     prepare: async ({ organizationId, owner, domain }) => {
       for (let connected = 0; connected < 49; connected += 1) {
         await registerProvider(db, organizationId, [domain]);

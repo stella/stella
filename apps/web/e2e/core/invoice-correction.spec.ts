@@ -114,7 +114,10 @@ test(
     });
 
     await page.goto(invoicePath(originalId), { waitUntil: "commit" });
-    const actions = page.getByRole("button", { name: "Actions", exact: true });
+    // The sidebar lists the matter with actions of its own.
+    const actions = page
+      .getByRole("main")
+      .getByRole("button", { name: "Actions", exact: true });
     const correct = page.getByRole("menuitem", {
       name: "Correct invoice",
       exact: true,
@@ -190,7 +193,7 @@ test(
       ready,
     );
     await expect(
-      page.getByRole("heading", { name: /^\D*6,534\.00\D*$/u }),
+      page.getByRole("heading", { name: /^CZK\s6,534\.00$/u }),
       "nothing is left to pay, so the total leads",
     ).toBeVisible(ready);
 

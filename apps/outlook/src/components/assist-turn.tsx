@@ -420,6 +420,14 @@ const CheckRow = ({ check, t }: { check: DraftCheck; t: Translate }) => {
   }
 };
 
+/** The date with no line break between its day and its month: "8 January",
+ *  "January 8", "8th of January". */
+const withDayBesideMonth = (date: string): string =>
+  date.replace(
+    /(?<=\p{Nd}\S{0,4}(?:\s+(?:of|de))?)\s+(?=\p{L})|(?<=\p{L}\.?)\s+(?=\p{Nd}{1,2}(?!\p{Nd}))/gu,
+    "\u00a0",
+  );
+
 const DraftDates = ({ checks, t }: { checks: DraftCheck[]; t: Translate }) => {
   const check = checks.find(({ type }) => type === "dates");
   return check?.type === "dates" ? (
@@ -427,7 +435,7 @@ const DraftDates = ({ checks, t }: { checks: DraftCheck[]; t: Translate }) => {
       {t.rich("draftDates", {
         count: check.dates.length,
         dates: (chunks) => <bdi>{chunks}</bdi>,
-        list: check.dates.join(", "),
+        list: check.dates.map(withDayBesideMonth).join(", "),
       })}
     </span>
   ) : null;

@@ -643,6 +643,12 @@ const configuredTests = [
     configuration: "inherited",
   },
   {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:387",
+    configuration: "preload",
+  },
+  {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
     site: "scripts/case-law-fleet-activation.test.ts:147",

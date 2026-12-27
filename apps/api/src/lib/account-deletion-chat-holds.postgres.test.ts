@@ -1,8 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
@@ -28,6 +27,13 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  type GatedTestTransaction,
+  isWaiting,
+  openWork,
+  someoneWaitsFor,
+  waitUntilWaitingOrSettled,
+} from "@/api/tests/helpers/open-work";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
@@ -38,10 +44,6 @@ const clock = createTestClock();
 
 // timeout: each test runs a whole account deletion, some of them twice.
 setDefaultTimeout(120_000);
-
-type GatedTestTransaction = Parameters<
-  Parameters<GatedTestDb["transaction"]>[0]
->[0];
 
 /** A person with a chat, its file, and an action prepared in another chat. */
 const fixture = async (db: GatedTestDb) => {
@@ -176,58 +178,6 @@ const fixture = async (db: GatedTestDb) => {
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const KEPT = { chat: 1, file: 1, objectQueued: false };
-
-/** Does `work` in a transaction that stays open until it is released. */
-const openWork = (
-  db: GatedTestDb,
-  work: (tx: GatedTestTransaction) => Promise<unknown>,
-) => {
-  const pid = Promise.withResolvers<number>();
-  const worked = Promise.withResolvers<undefined>();
-  const release = Promise.withResolvers<undefined>();
-  const done = db.transaction(async (tx) => {
-    const [row] = await tx.execute<{ pid: number }>(
-      sql`SELECT pg_backend_pid() AS pid`,
-    );
-    pid.resolve(row?.pid ?? panic("No backend pid"));
-    await work(tx);
-    worked.resolve(undefined);
-    await release.promise;
-  });
-  return {
-    done,
-    pid: pid.promise,
-    /** Rejects with the work, so a failed one never leaves a test waiting. */
-    worked: Promise.race([worked.promise, done.then(() => undefined)]),
-    finish: async () => {
-      release.resolve(undefined);
-      await Promise.allSettled([done]);
-    },
-  };
-};
-
-/** Lock state or a settled promise decides, never elapsed time. */
-const waitUntilWaitingOrSettled = async (
-  db: GatedTestDb,
-  { waits, settles }: { waits: SQL; settles: Promise<unknown> },
-) => {
-  await waitForExternalState({
-    description: "a transaction waits for the other, or is over",
-    intervalMs: 10,
-    timeoutMs: 10_000,
-    read: async () => {
-      const [row] = await db.execute<{ waiting: boolean }>(
-        sql`SELECT ${waits} AS waiting`,
-      );
-      return Bun.peek.status(settles) !== "pending" || row?.waiting === true;
-    },
-  });
-};
-
-const someoneWaitsFor = (pid: number): SQL =>
-  sql`EXISTS (SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid)))`;
-const isWaiting = (pid: number): SQL =>
-  sql`cardinality(pg_blocking_pids(${pid})) > 0`;
 
 const drawOnHeldMatter = async (tx: GatedTestTransaction, data: Fixture) =>
   await expandThreadDataScopeOnTx({

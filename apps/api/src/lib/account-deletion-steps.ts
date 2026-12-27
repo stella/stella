@@ -197,6 +197,7 @@ import {
   fileChatThreadHeld,
   folioCollabRoomHeld,
   holdsLegalHoldFences,
+  outboundActionHeld,
   pdfSigningSessionHeld,
   pendingUploadHeld,
   skillBlindTestHeld,
@@ -1048,16 +1049,36 @@ const requireFencedRows = (
 };
 
 /** The rows a delete returns. A select does not fit: it has no `returning`. */
-type DeletedRows<TRow extends Record<string, unknown>> = PromiseLike<TRow[]> & {
-  readonly _: { readonly returning: TRow };
+type DeletedRows<
+  TTable extends PgTable,
+  TRow extends Record<string, unknown>,
+> = PromiseLike<TRow[]> & {
+  readonly _: { readonly returning: TRow; readonly table: TTable };
 };
 
+/** Whether every row of the table is a chat or belongs to one. */
+export type IsOfChat<TTable extends PgTable> = true extends {
+  [K in keyof TTable["_"]["columns"]]: [
+    TTable["_"]["columns"][K]["_"]["data"],
+  ] extends [SafeId<"chatThread">]
+    ? TTable["_"]["columns"][K]["_"]["notNull"]
+    : false;
+}[keyof TTable["_"]["columns"]]
+  ? true
+  : false;
+
 type HoldGovernedRowsOptions<
+  TTable extends PgTable,
   TRow extends { organizationId: SafeId<"organization"> },
 > = {
   tx: Transaction;
-  /** The chat whose hold retains the row; null when a chat has no part. */
-  chatOf: ((row: TRow) => SafeId<"chatThread">) | null;
+  /**
+   * The chat whose hold retains the row. The table decides: one whose rows
+   * are chats, or each belong to one, has to name it, and no other can.
+   */
+  chatOf: IsOfChat<TTable> extends true
+    ? (row: TRow) => SafeId<"chatThread">
+    : null;
 };
 
 /**
@@ -1068,10 +1089,11 @@ type HoldGovernedRowsOptions<
  * `deletion-paths.census.test.ts`).
  */
 const holdGovernedRows = async <
+  TTable extends PgTable,
   TRow extends { organizationId: SafeId<"organization"> },
 >(
-  deleted: DeletedRows<TRow>,
-  { tx, chatOf }: HoldGovernedRowsOptions<TRow>,
+  deleted: DeletedRows<TTable, TRow>,
+  { tx, chatOf }: HoldGovernedRowsOptions<TTable, TRow>,
 ): Promise<TRow[]> => {
   const rows = await deleted;
   requireFencedRows(tx, rows);
@@ -1306,7 +1328,7 @@ type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
  * them through this.
  */
 const queueDeletedObjects = async <TRow extends Record<string, unknown>>(
-  deleted: DeletedRows<TRow> | Promise<TRow[]>,
+  deleted: DeletedRows<PgTable, TRow> | Promise<TRow[]>,
   { keysOf, s3KeysToDelete }: QueueDeletedObjectsOptions<TRow>,
 ): Promise<TRow[]> => {
   const rows = await deleted;
@@ -1640,6 +1662,7 @@ const DELETE_CHAT_THREADS_TABLES = [
  * deletion. Subagent runs go by their member first: a run in a thread
  * shared with the account outlives that thread's owner. A run a legal hold
  * retains stays (`chatSubagentRunHeld`), as it does through its retention.
+ * An email the account sent, or may have, stays with a chat a hold retains.
  */
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
@@ -1657,28 +1680,26 @@ export const deleteChatThreadsAndFileLinks = async ({
       }),
     { tx, chatOf: (link) => link.chatThreadId },
   );
-  const deletedActions = tx
-    .$with("deleted_account_outbound_actions")
-    .as(
-      tx
-        .delete(outboundActions)
-        .where(eq(outboundActions.userId, currentUserId))
-        .returning({ organizationId: outboundActions.organizationId }),
-    );
-  const groups = await tx
-    .with(deletedActions)
-    .select({
-      organizationId: deletedActions.organizationId,
-      actionCount: count(),
-    })
-    .from(deletedActions)
-    .groupBy(deletedActions.organizationId);
+  const deletedActions = await holdGovernedRows(
+    tx
+      .delete(outboundActions)
+      .where(
+        and(eq(outboundActions.userId, currentUserId), not(outboundActionHeld)),
+      )
+      .returning({
+        organizationId: outboundActions.organizationId,
+        chatThreadId: outboundActions.chatThreadId,
+      }),
+    { tx, chatOf: (action) => action.chatThreadId },
+  );
   const userId = brandPersistedUserId(currentUserId);
   await recordAuditGroups({
     tx,
-    groups: groups.map((group) => ({
+    groups: [
+      ...Map.groupBy(deletedActions, (action) => action.organizationId),
+    ].map(([organizationId, actions]) => ({
       bindings: {
-        organizationId: group.organizationId,
+        organizationId,
         workspaceId: null,
         userId,
         execution: {
@@ -1690,10 +1711,10 @@ export const deleteChatThreadsAndFileLinks = async ({
         {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: group.organizationId,
+          resourceId: organizationId,
           metadata: {
             change: "account-outbound-actions-deleted",
-            actionCount: group.actionCount,
+            actionCount: actions.length,
           },
         },
       ],
