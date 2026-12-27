@@ -1514,6 +1514,87 @@ test.each([
   },
 );
 
+test.each([
+  {
+    asks: "deleting a draft",
+    from: "draft",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: { type: "deletable-draft" },
+  },
+  {
+    asks: "deleting an issued invoice",
+    from: "finalized",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: {
+      type: "deletable-unsent",
+      invoiceNumber: "2026-002",
+      numberRelease: "next_reuses",
+    },
+  },
+  {
+    asks: "voiding",
+    from: "finalized",
+    action: messages.billing.invoices.voidInvoice,
+    removal: { type: "correct-only" },
+  },
+] satisfies readonly {
+  asks: string;
+  from: InvoiceStatus;
+  action: string;
+  removal: Invoice["removal"];
+}[])(
+  "$asks says where the billed work goes",
+  async ({ from, action, removal }) => {
+    const {
+      workFreed: freed,
+      workFreedWhenCredited,
+      workFreedWhenReissued,
+      workPartlyFreed,
+      workStaysBilled,
+    } = messages.billing.invoices.removal;
+    const original = { invoiceId: FOLLOW_UP_ID, invoiceNumber: "2026-001" };
+    const outcomes = [
+      { work: { type: "freed" }, says: freed },
+      {
+        work: {
+          type: "freed_when_credited",
+          creditNoteId: "019a0000-0000-7000-8000-000000000009",
+          ...original,
+        },
+        says: workFreedWhenCredited.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "freed_when_reissued", ...original },
+        says: workFreedWhenReissued.replaceAll("{number}", "2026-001"),
+      },
+      {
+        work: { type: "partly_freed", ...original },
+        says: workPartlyFreed.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "stays_billed", ...original },
+        says: workStaysBilled.replace("{number}", "2026-001"),
+      },
+    ] satisfies { work: Invoice["workOnRemoval"]; says: string }[];
+    for (const { work, says } of outcomes) {
+      const page = await mountStatusActions(from, {
+        shown: { removal, workOnRemoval: work },
+      });
+      try {
+        await page.choose(action);
+        expect(await page.view.findByText(says)).toBeDefined();
+        for (const other of outcomes) {
+          if (other.says !== says) {
+            expect(page.view.queryByText(other.says)).toBeNull();
+          }
+        }
+      } finally {
+        page.close();
+      }
+    }
+  },
+);
+
 const FOLLOW_UP_ID = toSafeId<"invoice">(
   "019a0000-0000-7000-8000-000000000008",
 );
