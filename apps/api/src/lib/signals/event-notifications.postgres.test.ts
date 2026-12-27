@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import {
   NOTIFICATION_ENTITY_TYPE,
@@ -17,6 +17,7 @@ import {
   signals,
   workspaces,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { toNotificationListItem } from "@/api/handlers/notifications/read-model";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -122,44 +123,56 @@ const SNOOZED: Change = {
   event: { type: SIGNAL_EVENT_TYPE.SNOOZED },
 };
 
-/** The change every route makes; answers whether it was made. */
-const change = async (
+/** The change every route makes, in the caller's transaction. */
+const changeIn = async (
+  transaction: Transaction,
   firm: InboxFirm,
   by: FirmPerson,
   signalId: SafeId<"signal">,
   { set, event }: Change,
 ) => {
   const sent = firm.request(by, { method: "POST", route: "/v1/signals" });
-  const written = await firm.write(by, async (transaction) => {
-    const result = await withVisibleSignal(
-      {
-        tx: transaction,
-        organizationId: firm.organizationId,
-        actorUserId: firm.people[by],
-        memberRole: sent.memberRole,
-        signalId,
-      },
-      async ({ tx, signal, actor, proof, existing }) =>
-        await transitionSignal({
-          tx,
-          visibility: proof,
-          signalId: signal,
-          actorUserId: actor,
-          from: [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED],
-          set,
-          event,
-          audit: {
-            recordAuditEvent: sent.audit,
-            workspaceId: existing.workspaceId,
-            previousStatus: existing.status,
-            metadata: {},
-          },
-        }),
-    );
-    return result.isOk();
-  });
-  return written.unwrap();
+  const result = await withVisibleSignal(
+    {
+      tx: transaction,
+      organizationId: firm.organizationId,
+      actorUserId: firm.people[by],
+      memberRole: sent.memberRole,
+      signalId,
+    },
+    async ({ tx, signal, actor, proof, existing }) =>
+      await transitionSignal({
+        tx,
+        visibility: proof,
+        signalId: signal,
+        actorUserId: actor,
+        from: [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED],
+        set,
+        event,
+        audit: {
+          recordAuditEvent: sent.audit,
+          workspaceId: existing.workspaceId,
+          previousStatus: existing.status,
+          metadata: {},
+        },
+      }),
+  );
+  return result.isOk();
 };
+
+/** The change in a transaction of its own; answers whether it was made. */
+const change = async (
+  firm: InboxFirm,
+  by: FirmPerson,
+  signalId: SafeId<"signal">,
+  wanted: Change,
+) =>
+  (
+    await firm.write(
+      by,
+      async (tx) => await changeIn(tx, firm, by, signalId, wanted),
+    )
+  ).unwrap();
 
 /** Runs the news of an item's events, oldest first, as a late run does. */
 const tell = async (firm: InboxFirm, signalId: SafeId<"signal">) => {
@@ -401,6 +414,58 @@ if (!databaseUrl || !runPostgres) {
         const heard = await bells(firm);
         expect(heard["petra"]).toEqual([]);
         expect(heard["bob"]?.map(({ by }) => by)).toEqual(["Petra Dvořáková"]);
+      });
+    });
+
+    test("of two people passing an item on at once, the later decides who hears of it", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice", "bob", "petra", "iva"],
+        });
+        const item = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please check clause 4."),
+          assignee: "alice",
+        });
+        // Petra's transaction starts first and changes the item last.
+        const passed = await firm.write("petra", async (tx) => {
+          await tx.execute(sql`SELECT now()`);
+          expect(
+            await change(firm, "alice", item, passedTo(firm.people.bob)),
+          ).toBe(true);
+          return await changeIn(
+            tx,
+            firm,
+            "petra",
+            item,
+            passedTo(firm.people.iva),
+          );
+        });
+        expect(passed.unwrap()).toBe(true);
+        await tell(firm, item);
+        expect((await bells(firm))["iva"]?.map(({ by }) => by)).toEqual([
+          "Petra Dvořáková",
+        ]);
+      });
+    });
+
+    test("an item given again to whoever has it is no news", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice", "bob"],
+        });
+        const item = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please check clause 4."),
+          assignee: "alice",
+        });
+        for (const _again of [1, 2]) {
+          await change(firm, "alice", item, passedTo(firm.people.bob));
+          await tell(firm, item);
+        }
+        expect(await bell(firm, "bob")).toHaveLength(1);
       });
     });
 

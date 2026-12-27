@@ -605,6 +605,12 @@ const NotificationLink = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
+  // Its page is switched off here, but the news can still be cleared.
+  const markRead = (
+    <Button className="block w-full" onClick={onRead} variant="plain">
+      <span className={className}>{children}</span>
+    </Button>
+  );
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -626,7 +632,7 @@ const NotificationLink = ({
   }
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
     if (!inboxEnabled) {
-      return <span className={className}>{children}</span>;
+      return markRead;
     }
     return (
       <PopoverClose
@@ -678,7 +684,7 @@ const NotificationLink = ({
     // surface the comment lives on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       if (!legalListsEnabled) {
-        return <span className={className}>{children}</span>;
+        return markRead;
       }
       return (
         <PopoverClose

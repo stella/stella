@@ -64,7 +64,27 @@ export const oweSignalEvent = async (
   startOwedWork(signalEventWork, { sourceId: signalEventId });
 };
 
-const lastPassedOn = alias(signalEvents, "last_passed_on");
+const passedOn = alias(signalEvents, "passed_on");
+
+/**
+ * The event that gave the item to whoever has it now. Passed on and back
+ * again, only the last time is news; given again to the same person, only the
+ * first.
+ */
+const lastChangeOfHolder = sql`(
+  SELECT change.id FROM (
+    SELECT ${passedOn.id} AS id, ${passedOn.createdAt} AS created_at,
+      ${passedOn.payload} ->> 'assigneeUserId' AS holder,
+      lag(${passedOn.payload} ->> 'assigneeUserId')
+        OVER (ORDER BY ${passedOn.createdAt}, ${passedOn.id}) AS holder_before
+    FROM ${signalEvents} ${sql.identifier("passed_on")}
+    WHERE ${passedOn.signalId} = ${signals.id}
+      AND ${passedOn.type} = ${SIGNAL_EVENT_TYPE.ASSIGNED}
+  ) change
+  WHERE change.holder IS DISTINCT FROM change.holder_before
+  ORDER BY change.created_at DESC, change.id DESC
+  LIMIT 1
+)`;
 
 /** Whom an event is news for: the colleague it names, or whoever asked. */
 const recipient = sql`CASE ${signalEvents.type}
@@ -78,14 +98,7 @@ const stillWith = and(
   // Its own list decides whom a law change concerns.
   ne(signals.kind, SIGNAL_KIND.LAW_CHANGE),
   sql`${signalEvents.payload} ->> 'assigneeUserId' = ${signals.assigneeUserId}`,
-  // Passed on and back again, only the last time is news.
-  sql`${signalEvents.id} = (
-    SELECT ${lastPassedOn.id} FROM ${signalEvents} ${sql.identifier("last_passed_on")}
-    WHERE ${lastPassedOn.signalId} = ${signals.id}
-      AND ${lastPassedOn.type} = ${SIGNAL_EVENT_TYPE.ASSIGNED}
-    ORDER BY ${lastPassedOn.createdAt} DESC, ${lastPassedOn.id} DESC
-    LIMIT 1
-  )`,
+  sql`${signalEvents.id} = ${lastChangeOfHolder}`,
 );
 
 const stillDecided = and(
@@ -157,7 +170,6 @@ export const signalEventWork = defineOwedWork(
           eq(signalEvents.organizationId, organizationId),
           isNull(user.deletedAt),
           ne(member.userId, actor.id),
-          // sql-perf-allow: bounded by one event, read by its id
           or(stillWith, stillDecided),
           sql`CASE WHEN ${signals.workspaceId} IS NULL
             THEN ${or(

@@ -2,161 +2,161 @@
 // Do not edit manually.
 
 type Messages = {
-  invitation: {
-    accept: "Accept invitation";
-    body: "You've been invited to join {organizationName} by {invitedByUsername}. Click below to accept.";
-    expires: "This invitation will expire in 48 hours.";
-    heading: "Organization invitation";
-    ignore: "If you didn't expect this invitation, you can safely ignore this email.";
-    subject: "You're invited to join {organizationName}";
+  "invitation": {
+    "accept": "Accept invitation";
+    "body": "You've been invited to join {organizationName} by {invitedByUsername}. Click below to accept.";
+    "expires": "This invitation will expire in 48 hours.";
+    "heading": "Organization invitation";
+    "ignore": "If you didn't expect this invitation, you can safely ignore this email.";
+    "subject": "You're invited to join {organizationName}";
   };
-  invoiceLink: {
-    action: "{documentType, select, credit_note {View credit note} advance {View advance invoice} other {View invoice}}";
-    amountDue: "Amount due: {amount}";
-    body: "{firmName} sent you {documentType, select, credit_note {a credit note} advance {an advance invoice} other {an invoice}}. Open it to see the details and download the PDF.";
-    dueDate: "Due date: {date}";
-    expires: "The link is valid until {date}.";
-    heading: "{documentType, select, credit_note {Credit note} advance {Advance invoice} other {Invoice}} {invoiceNumber}";
-    ignore: "stella delivered this email on behalf of {firmName}. If you did not expect it, you can ignore it.";
-    messageFrom: "Message from {firmName}";
-    preview: "{firmName} sent you {documentType, select, credit_note {credit note} advance {advance invoice} other {invoice}} {invoiceNumber}";
-    reply: "Reply to this email to contact {firmName}.";
-    subject: "{documentType, select, credit_note {Credit note} advance {Advance invoice} other {Invoice}} {invoiceNumber} from {firmName}";
+  "invoiceLink": {
+    "action": "{documentType, select, credit_note {View credit note} advance {View advance invoice} other {View invoice}}";
+    "amountDue": "Amount due: {amount}";
+    "body": "{firmName} sent you {documentType, select, credit_note {a credit note} advance {an advance invoice} other {an invoice}}. Open it to see the details and download the PDF.";
+    "dueDate": "Due date: {date}";
+    "expires": "The link is valid until {date}.";
+    "heading": "{documentType, select, credit_note {Credit note} advance {Advance invoice} other {Invoice}} {invoiceNumber}";
+    "ignore": "stella delivered this email on behalf of {firmName}. If you did not expect it, you can ignore it.";
+    "messageFrom": "Message from {firmName}";
+    "preview": "{firmName} sent you {documentType, select, credit_note {credit note} advance {advance invoice} other {invoice}} {invoiceNumber}";
+    "reply": "Reply to this email to contact {firmName}.";
+    "subject": "{documentType, select, credit_note {Credit note} advance {Advance invoice} other {Invoice}} {invoiceNumber} from {firmName}";
   };
-  newDeviceLogin: {
-    action: "Review signed-in devices";
-    actionNote: "The button opens Settings › Sign-in at this sign-in.";
-    body: "Someone just signed in to your account from a new device or location.";
-    device: "Device";
-    deviceName: {
-      browserOnOs: "{browser} on {os}";
-      unknown: "Unknown device";
+  "newDeviceLogin": {
+    "action": "Review signed-in devices";
+    "actionNote": "The button opens Settings › Sign-in at this sign-in.";
+    "body": "Someone just signed in to your account from a new device or location.";
+    "device": "Device";
+    "deviceName": {
+      "browserOnOs": "{browser} on {os}";
+      "unknown": "Unknown device";
     };
-    heading: "New sign-in to your account";
-    ignore: "If this was you, you don't need to do anything. If you don't recognize this sign-in, sign this device out.";
-    ipAddress: "IP address";
-    ipAddressUnknown: "Unknown";
-    location: "Location";
-    mapAlt: "Map showing the approximate sign-in location: {location}";
-    place: {
-      cityCountry: "{city}, {country}";
-      cityRegionCountry: "{city}, {region}, {country}";
-      regionCountry: "{region}, {country}";
+    "heading": "New sign-in to your account";
+    "ignore": "If this was you, you don't need to do anything. If you don't recognize this sign-in, sign this device out.";
+    "ipAddress": "IP address";
+    "ipAddressUnknown": "Unknown";
+    "location": "Location";
+    "mapAlt": "Map showing the approximate sign-in location: {location}";
+    "place": {
+      "cityCountry": "{city}, {country}";
+      "cityRegionCountry": "{city}, {region}, {country}";
+      "regionCountry": "{region}, {country}";
     };
-    placeApproximate: "{place} (approximate)";
-    preview: "New sign-in from {device}";
-    previewUnknownDevice: "New sign-in from an unknown device";
-    subject: "New sign-in to your stella account";
-    time: "Time";
+    "placeApproximate": "{place} (approximate)";
+    "preview": "New sign-in from {device}";
+    "previewUnknownDevice": "New sign-in from an unknown device";
+    "subject": "New sign-in to your stella account";
+    "time": "Time";
   };
-  notificationDetails: {
-    announcement: "Announcement";
-    assignedBy: "Assigned by";
-    chat: "Chat";
-    commentBy: "Comment by";
-    item: "Item";
-    matter: "Matter";
-    mentionedBy: "Mentioned by";
-    report: "Report";
-    sharedBy: "Shared by";
-    task: "Task";
-    workflow: "Workflow";
+  "notificationDetails": {
+    "announcement": "Announcement";
+    "assignedBy": "Assigned by";
+    "chat": "Chat";
+    "commentBy": "Comment by";
+    "item": "Item";
+    "matter": "Matter";
+    "mentionedBy": "Mentioned by";
+    "report": "Report";
+    "sharedBy": "Shared by";
+    "task": "Task";
+    "workflow": "Workflow";
   };
-  notificationEmail: {
-    action: "Open in stella";
-    detailsNotice: "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
-    line: {
-      announcement: "Open stella to read it.";
-      chatShared: "Open stella to read the chat.";
-      flowRunAwaitingApproval: "Open stella to review the step and approve it.";
-      flowRunCompleted: "Open stella to see the result.";
-      flowRunFailed: "Open stella to see what went wrong.";
-      inboxItem: "Open stella to see the details.";
-      localRunLimitReset: "Open stella to continue the chat.";
-      mention: "Open stella to read the comment.";
-      taskAssigned: "Open stella to see the task.";
+  "notificationEmail": {
+    "action": "Open in stella";
+    "detailsNotice": "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
+    "line": {
+      "announcement": "Open stella to read it.";
+      "chatShared": "Open stella to read the chat.";
+      "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
+      "flowRunCompleted": "Open stella to see the result.";
+      "flowRunFailed": "Open stella to see what went wrong.";
+      "inboxItem": "Open stella to see the details.";
+      "localRunLimitReset": "Open stella to continue the chat.";
+      "mention": "Open stella to read the comment.";
+      "taskAssigned": "Open stella to see the task.";
     };
-    privacy: "For your privacy, this email contains no details. Sign in to stella to see them.";
-    reason: "You receive this email because email is on for this kind of notification in your stella settings.";
-    unsubscribe: "Turn off these emails";
+    "privacy": "For your privacy, this email contains no details. Sign in to stella to see them.";
+    "reason": "You receive this email because email is on for this kind of notification in your stella settings.";
+    "unsubscribe": "Turn off these emails";
   };
-  otp: {
-    changeEmail: "Use this code to verify your new email address.";
-    deleteAccount: "Use this code to verify deleting your account.";
-    emailVerification: "Use this code to verify your email address.";
-    expires: "This code expires in 5 minutes.";
-    forgetPassword: "Use this code to reset your password.";
-    heading: "Your stella one-time code";
-    ignore: "If you didn't request this code, you can ignore this email.";
-    preview: "Use this code to verify your identity";
-    signIn: "Use this code to sign in to your stella account.";
-    subject: "Your stella verification code";
-    twoFactorDisable: "Use this code to disable two-factor authentication on your stella account.";
-    twoFactorEnable: "Use this code to enable two-factor authentication on your stella account.";
-    twoFactorGenerateBackupCodes: "Use this code to generate new two-factor backup codes for your stella account.";
-    twoFactorGetTotpUri: "Use this code to view your two-factor authenticator setup key.";
-    unlinkAccount: "Use this code to remove a sign-in method from your stella account.";
+  "otp": {
+    "changeEmail": "Use this code to verify your new email address.";
+    "deleteAccount": "Use this code to verify deleting your account.";
+    "emailVerification": "Use this code to verify your email address.";
+    "expires": "This code expires in 5 minutes.";
+    "forgetPassword": "Use this code to reset your password.";
+    "heading": "Your stella one-time code";
+    "ignore": "If you didn't request this code, you can ignore this email.";
+    "preview": "Use this code to verify your identity";
+    "signIn": "Use this code to sign in to your stella account.";
+    "subject": "Your stella verification code";
+    "twoFactorDisable": "Use this code to disable two-factor authentication on your stella account.";
+    "twoFactorEnable": "Use this code to enable two-factor authentication on your stella account.";
+    "twoFactorGenerateBackupCodes": "Use this code to generate new two-factor backup codes for your stella account.";
+    "twoFactorGetTotpUri": "Use this code to view your two-factor authenticator setup key.";
+    "unlinkAccount": "Use this code to remove a sign-in method from your stella account.";
   };
-  pushAlert: {
-    announcement: "Your organization posted an announcement";
-    chatComment: "There is a new comment in a chat";
-    chatShared: "A chat was shared with you";
-    comment: "There is a new comment on a task";
-    flowRunAwaitingApproval: "A workflow is waiting for your approval";
-    flowRunCompleted: "A workflow finished";
-    flowRunFailed: "A workflow failed";
-    inboxItemPassedOn: "An item was passed on to you";
-    localRunLimitReset: "The coding agent on your computer can continue your chat";
-    mention: "You were mentioned in a comment";
-    requestAccepted: "Your request was accepted";
-    requestDeclined: "Your request was declined";
-    taskAssigned: "A task was assigned to you";
+  "pushAlert": {
+    "announcement": "Your organization posted an announcement";
+    "chatComment": "There is a new comment in a chat";
+    "chatShared": "A chat was shared with you";
+    "comment": "There is a new comment on a task";
+    "flowRunAwaitingApproval": "A workflow is waiting for your approval";
+    "flowRunCompleted": "A workflow finished";
+    "flowRunFailed": "A workflow failed";
+    "inboxItemPassedOn": "An item was passed on to you";
+    "localRunLimitReset": "The coding agent on your computer can continue your chat";
+    "mention": "You were mentioned in a comment";
+    "requestAccepted": "Your request was accepted";
+    "requestDeclined": "Your request was declined";
+    "taskAssigned": "A task was assigned to you";
   };
-  reportExportStatus: {
-    action: "Open stella";
-    completedBody: "Your report export is ready. Open stella to view or download it.";
-    completedHeading: "Report export ready";
-    completedPreview: "Your report export is ready";
-    completedSubject: "Your report export is ready";
-    failedBody: "Your report export could not be completed. Open stella to try again.";
-    failedHeading: "Report export failed";
-    failedPreview: "Your report export could not be completed";
-    failedSubject: "Your report export could not be completed";
-    privacy: "This email contains no report content or file names.";
+  "reportExportStatus": {
+    "action": "Open stella";
+    "completedBody": "Your report export is ready. Open stella to view or download it.";
+    "completedHeading": "Report export ready";
+    "completedPreview": "Your report export is ready";
+    "completedSubject": "Your report export is ready";
+    "failedBody": "Your report export could not be completed. Open stella to try again.";
+    "failedHeading": "Report export failed";
+    "failedPreview": "Your report export could not be completed";
+    "failedSubject": "Your report export could not be completed";
+    "privacy": "This email contains no report content or file names.";
   };
-  securityAlert: {
-    action: "Review security settings";
-    actionNote: "The button opens Settings › Sign-in.";
-    guidance: "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
-    organizationRoleElevated: {
-      body: "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";
-      heading: "Organization role updated";
-      preview: "Your role in {organizationName} is now {role, select, owner {owner} other {admin}}";
-      subject: "Your role in {organizationName} was updated";
+  "securityAlert": {
+    "action": "Review security settings";
+    "actionNote": "The button opens Settings › Sign-in.";
+    "guidance": "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
+    "organizationRoleElevated": {
+      "body": "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";
+      "heading": "Organization role updated";
+      "preview": "Your role in {organizationName} is now {role, select, owner {owner} other {admin}}";
+      "subject": "Your role in {organizationName} was updated";
     };
-    signInMethodUnlinked: {
-      body: "A sign-in method was removed from your stella account.";
-      heading: "Sign-in method removed";
-      preview: "A sign-in method was removed from your stella account";
-      subject: "Sign-in method removed from your stella account";
+    "signInMethodUnlinked": {
+      "body": "A sign-in method was removed from your stella account.";
+      "heading": "Sign-in method removed";
+      "preview": "A sign-in method was removed from your stella account";
+      "subject": "Sign-in method removed from your stella account";
     };
-    twoFactorBackupCodesRegenerated: {
-      body: "New two-factor backup codes were generated for your stella account. Any previous unused backup codes are no longer valid.";
-      heading: "New backup codes generated";
-      preview: "New two-factor backup codes were generated for your stella account";
-      subject: "New backup codes generated for your stella account";
+    "twoFactorBackupCodesRegenerated": {
+      "body": "New two-factor backup codes were generated for your stella account. Any previous unused backup codes are no longer valid.";
+      "heading": "New backup codes generated";
+      "preview": "New two-factor backup codes were generated for your stella account";
+      "subject": "New backup codes generated for your stella account";
     };
-    twoFactorDisabled: {
-      body: "Two-factor authentication was disabled on your stella account.";
-      heading: "Two-factor authentication disabled";
-      preview: "Two-factor authentication was disabled on your stella account";
-      subject: "Two-factor authentication disabled on your stella account";
+    "twoFactorDisabled": {
+      "body": "Two-factor authentication was disabled on your stella account.";
+      "heading": "Two-factor authentication disabled";
+      "preview": "Two-factor authentication was disabled on your stella account";
+      "subject": "Two-factor authentication disabled on your stella account";
     };
-    twoFactorEnabled: {
-      body: "Two-factor authentication was set up or updated on your stella account.";
-      heading: "Two-factor authentication enabled";
-      preview: "Two-factor authentication was enabled on your stella account";
-      subject: "Two-factor authentication enabled on your stella account";
+    "twoFactorEnabled": {
+      "body": "Two-factor authentication was set up or updated on your stella account.";
+      "heading": "Two-factor authentication enabled";
+      "preview": "Two-factor authentication was enabled on your stella account";
+      "subject": "Two-factor authentication enabled on your stella account";
     };
   };
 };

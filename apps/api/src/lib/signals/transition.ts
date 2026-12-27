@@ -1,6 +1,6 @@
 import type { Named } from "@gdp-ts/core";
 import { Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { SignalStatus } from "@stll/api-contract/signals";
 
@@ -92,6 +92,9 @@ export const transitionSignal = async <U, S, T, O>({
     type: event.type,
     actorUserId,
     payload: event.payload ?? null,
+    // The change above holds the item, so events carry the order they happened
+    // in; the start of the transaction would not.
+    createdAt: sql`clock_timestamp()`,
   });
   await oweSignalEvent(tx, {
     organizationId,
