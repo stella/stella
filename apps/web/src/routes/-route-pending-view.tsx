@@ -134,6 +134,36 @@ const isSplitLazyPendingComponent = (
 ): value is SplitLazyPendingComponent =>
   typeof value === "function" && Object.hasOwn(value, "preload");
 
+/** The matched routes whose pending view is split, and how each one loads. */
+export const splitPendingViews = (
+  routesById: object,
+  matches: readonly { routeId: string }[],
+): { routeId: string; load: () => Promise<void> }[] =>
+  matches.flatMap(({ routeId }) => {
+    const view = routeById(routesById, routeId)?.options.pendingComponent;
+    return isSplitLazyPendingComponent(view) && view.preload !== undefined
+      ? [{ routeId, load: view.preload }]
+      : [];
+  });
+
+/**
+ * One router's route with no pending view of its own, so the default one is
+ * drawn for it. The route itself, which every router shares, keeps its view.
+ */
+export const withoutPendingView = (
+  routesById: object,
+  routeId: string,
+): object => {
+  const route = routeById(routesById, routeId);
+  if (route === undefined) {
+    return routesById;
+  }
+  const bare: unknown = Object.create(route, {
+    options: { value: { ...route.options, pendingComponent: undefined } },
+  });
+  return { ...routesById, [routeId]: bare };
+};
+
 /**
  * The pending view of the page the matched routes lead to: the leaf route's
  * own `pendingComponent`, or, for a route that only redirects, its target's.
