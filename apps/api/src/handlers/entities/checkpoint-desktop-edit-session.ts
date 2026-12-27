@@ -46,6 +46,7 @@ import {
   recordDraftSuggestions,
 } from "@/api/lib/docx/suggestion-draft";
 import type { DraftSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { endUnsavedCopy } from "@/api/lib/entities/unsaved-document-copies";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
@@ -56,6 +57,8 @@ import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+
+import { heldUnsavedCopyFields } from "./unsaved-copies/schema";
 
 const CHECKPOINT_WRITE_FAILED = failureSink({
   event: "desktop_edit.checkpoint_write_failed",
@@ -77,6 +80,9 @@ export const checkpointDesktopEditSessionBodySchema = v.object({
   suggestions: v.optional(
     v.pipe(v.string(), v.maxLength(DRAFT_SUGGESTIONS_MAX_LENGTH)),
   ),
+  // The kept text of this same editor that the file contains, and up to which
+  // state: storing the file ends that copy, and no other.
+  ...heldUnsavedCopyFields,
 });
 
 type CheckpointDesktopEditSessionHandlerProps = {
@@ -598,28 +604,43 @@ export const checkpointDesktopEditSessionHandler = async ({
       return locked;
     }
     const { existingSession, presented } = locked;
-    if (presented.type === "replay") {
-      return {
-        checkpointedAt: (
-          existingSession.checkpointUpdatedAt ??
-          panic("A stored checkpoint has no time")
-        ).toISOString(),
-        noop: true,
-        rotatedSessionToken: presented.rotatedSessionToken,
-        suggestions: await readDraftSuggestionsAnswer(
-          tx,
-          existingSession,
-          checkpoint.draftSuggestions,
-        ),
-      };
+    const stored =
+      presented.type === "replay"
+        ? {
+            checkpointedAt: (
+              existingSession.checkpointUpdatedAt ??
+              panic("A stored checkpoint has no time")
+            ).toISOString(),
+            noop: true,
+            rotatedSessionToken: presented.rotatedSessionToken,
+            suggestions: await readDraftSuggestionsAnswer(
+              tx,
+              existingSession,
+              checkpoint.draftSuggestions,
+            ),
+          }
+        : await storeCheckpoint({
+            tx,
+            checkpoint,
+            existingSession,
+            recordAuditEvent,
+          });
+    // Only once the draft holds the text, and in the same transaction.
+    if (
+      !isHttpStatusResponse(stored) &&
+      body.unsavedCopyId !== undefined &&
+      body.unsavedCopyRevision !== undefined
+    ) {
+      await endUnsavedCopy(tx, {
+        copyId: body.unsavedCopyId,
+        entityId: authorizedSession.value.entityId,
+        organizationId: authorizedSession.value.organizationId,
+        throughRevision: body.unsavedCopyRevision,
+        userId: brandPersistedUserId(authorizedSession.value.userId),
+        workspaceId: authorizedSession.value.workspaceId,
+      });
     }
-
-    return await storeCheckpoint({
-      tx,
-      checkpoint,
-      existingSession,
-      recordAuditEvent,
-    });
+    return stored;
   });
 
   // Only broadcast when a real checkpoint was saved (not on noop/replay/error)

@@ -16,6 +16,7 @@ import {
   styleSets,
   templates,
   templateVersions,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -121,6 +122,11 @@ const durableReferenceExpression = (
           AND ${workspaces.organizationId} = ${organizationId}
           AND ${desktopEditSessions.checkpointFileId} = ${uuidFileId}::uuid
           AND ${desktopEditSessions.checkpointSizeBytes} IS NOT NULL LIMIT 1),
+      (SELECT TRUE FROM ${unsavedDocumentCopies}
+        INNER JOIN ${workspaces} ON ${workspaces.id} = ${unsavedDocumentCopies.workspaceId}
+        WHERE ${unsavedDocumentCopies.workspaceId} = ${workspaceId}::uuid
+          AND ${workspaces.organizationId} = ${organizationId}
+          AND ${unsavedDocumentCopies.fileId} = ${uuidFileId}::uuid LIMIT 1),
       (SELECT TRUE FROM ${folioCollabRooms}
         INNER JOIN ${workspaces} ON ${workspaces.id} = ${folioCollabRooms.workspaceId}
         WHERE ${folioCollabRooms.workspaceId} = ${workspaceId}::uuid

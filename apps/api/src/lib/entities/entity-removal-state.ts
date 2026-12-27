@@ -9,6 +9,7 @@ import {
   folioCollabRooms,
   pdfSigningSessions,
   timeEntries,
+  unsavedDocumentCopies,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -112,6 +113,29 @@ export const validateEntityRemovalState = async ({
     .limit(1);
   if (signing.at(0)) {
     return inUse();
+  }
+  // A move deletes the source, and with it text that only its author may read
+  // and carry over.
+  const unsaved = await tx
+    .select({ id: unsavedDocumentCopies.id })
+    .from(unsavedDocumentCopies)
+    .where(
+      and(
+        eq(unsavedDocumentCopies.workspaceId, workspaceId),
+        inArray(unsavedDocumentCopies.entityId, entityIds),
+      ),
+    )
+    .limit(1);
+  if (unsaved.at(0)) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "entity_transfer_source_unsaved_copy",
+        retryable: false,
+        message: "Entities with an unsaved copy cannot be moved",
+        hint: "Whoever typed the text opens the document and saves or deletes the copy.",
+      }),
+    );
   }
   const time = await tx
     .select({ id: timeEntries.id })

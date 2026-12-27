@@ -705,6 +705,7 @@
       "sourceInUse": "L’élément est en cours d’utilisation. Terminez le traitement, la modification, la collaboration ou la signature, puis réessayez.",
       "sourceListItem": "Cet élément appartient à une liste et ne peut être ni copié ni déplacé. Créez-le dans la liste où vous en avez besoin.",
       "sourceReferenced": "Cet élément est lié à des entrées de temps ou à des dépenses et ne peut pas être déplacé.",
+      "sourceUnsavedCopy": "Un document présent ici a une copie non enregistrée. Son auteur doit décider de cette copie avant que l’élément puisse être déplacé.",
       "sourceVersionLimit": "Cet élément a trop de versions ou de valeurs de champs et ne peut pas être déplacé.",
       "targetFolder": "Dossier cible (optionnel)",
       "targetMatter": "Dossier cible",

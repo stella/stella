@@ -705,6 +705,7 @@
       "sourceInUse": "O item está em uso. Conclua o processamento, a edição, a colaboração ou a assinatura e tente novamente.",
       "sourceListItem": "Este item pertence a uma lista e não pode ser copiado nem movido. Crie-o na lista em que você precisa dele.",
       "sourceReferenced": "Este item está vinculado a registros de tempo ou despesas e não pode ser movido.",
+      "sourceUnsavedCopy": "Um documento aqui tem uma cópia não salva. Quem a criou precisa decidir sobre ela antes que o item possa ser movido.",
       "sourceVersionLimit": "Este item tem versões ou valores de campos demais e não pode ser movido.",
       "targetFolder": "Pasta de destino (opcional)",
       "targetMatter": "Caso de destino",

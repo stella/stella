@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { pushEach } from "@stll/collections";
 
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
+import { requestDocxEditorLeave } from "@/components/docx/docx-editor-host-store";
 import {
   CASE_DECISION_PLACEMENT,
   CASE_DECISION_VIEW,
@@ -416,6 +417,25 @@ type RequestInspectorLeavesOptions = {
   proceed: () => void;
 };
 
+/** Goes on once nothing the tab shows would be lost with it. */
+const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
+  requestMarkdownDraftLeave({
+    tabId: tab.id,
+    proceed:
+      tab.type === "pdf"
+        ? () =>
+            requestDocxEditorLeave({
+              document: {
+                workspaceId: tab.workspaceId,
+                entityId: tab.entityId,
+                fileFieldId: tab.id,
+              },
+              proceed,
+            })
+        : proceed,
+  });
+};
+
 const requestInspectorLeaves = ({
   tabs,
   proceed,
@@ -437,7 +457,7 @@ const requestInspectorLeaves = ({
     });
     return;
   }
-  requestMarkdownDraftLeave({ tabId: tab.id, proceed: next });
+  requestTabLeave(tab, next);
 };
 
 export const createInspectorTabsSlice = (
@@ -1284,7 +1304,11 @@ export const createInspectorTabsSlice = (
       });
       return;
     }
-    requestMarkdownDraftLeave({ tabId: id, proceed });
+    if (existing === undefined) {
+      proceed();
+      return;
+    }
+    requestTabLeave(existing, proceed);
   },
 
   closeOthers: (id) => {

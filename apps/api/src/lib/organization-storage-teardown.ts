@@ -40,6 +40,7 @@ import {
   templates,
   templateVersions,
   timeEntries,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -66,6 +67,7 @@ import {
   createUserFileThumbnailKey,
 } from "@/api/lib/file-key";
 import { extractFieldFileRefs } from "@/api/lib/files/field-file-refs";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { hostedExternalAccountRef } from "@/api/lib/hosted-usage-provider/external-account-ref";
 import { LIMITS } from "@/api/lib/limits";
@@ -562,6 +564,49 @@ const recordDesktopEditCheckpointPage = async (
   await recordDesktopEditCheckpointPage(scope, workspaceId, record, lastRow.id);
 };
 
+const recordUnsavedCopyPage = async (
+  scope: OrganizationTeardownScope,
+  workspaceId: SafeId<"workspace">,
+  record: TeardownPageSink,
+  cursor: PageCursor<"unsavedDocumentCopy"> = null,
+): Promise<void> => {
+  const page = await scope.tx
+    .select({
+      fileId: unsavedDocumentCopies.fileId,
+      format: unsavedDocumentCopies.format,
+      id: unsavedDocumentCopies.id,
+    })
+    .from(unsavedDocumentCopies)
+    .where(
+      and(
+        eq(unsavedDocumentCopies.workspaceId, workspaceId),
+        cursor === null ? undefined : gt(unsavedDocumentCopies.id, cursor),
+      ),
+    )
+    .orderBy(asc(unsavedDocumentCopies.id))
+    .limit(TEARDOWN_PAGE_SIZE);
+  if (page.length === 0) {
+    return;
+  }
+
+  await record(
+    workspaceId,
+    page.map((copy) =>
+      unsavedCopyObjectKey({
+        ...copy,
+        organizationId: scope.organizationId,
+        workspaceId,
+      }),
+    ),
+  );
+
+  const lastRow = page.length < TEARDOWN_PAGE_SIZE ? undefined : page.at(-1);
+  if (!lastRow) {
+    return;
+  }
+  await recordUnsavedCopyPage(scope, workspaceId, record, lastRow.id);
+};
+
 const recordFolioCollabRoomFilePage = async (
   scope: OrganizationTeardownScope,
   workspaceId: SafeId<"workspace">,
@@ -943,6 +988,7 @@ const recordMatterStorage = async (
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
   await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordUnsavedCopyPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);
@@ -1098,6 +1144,7 @@ const recordWorkspaceStorageTeardown = async ({
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
   await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordUnsavedCopyPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);

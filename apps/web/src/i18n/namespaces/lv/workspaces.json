@@ -705,6 +705,7 @@
       "sourceInUse": "Vienums pašlaik tiek izmantots. Pabeidziet apstrādi, rediģēšanu, sadarbību vai parakstīšanu un mēģiniet vēlreiz.",
       "sourceListItem": "Šis vienums pieder sarakstam, un to nevar kopēt vai pārvietot. Izveidojiet to sarakstā, kurā tas ir vajadzīgs.",
       "sourceReferenced": "Šis vienums ir saistīts ar laika ierakstiem vai izdevumiem, un to nevar pārvietot.",
+      "sourceUnsavedCopy": "Kādam dokumentam šeit ir nesaglabāta kopija. Lai vienumu varētu pārvietot, par kopiju jāizlemj tās autoram.",
       "sourceVersionLimit": "Šim vienumam ir pārāk daudz versiju vai lauku vērtību, un to nevar pārvietot.",
       "targetFolder": "Mērķa mape (neobligāti)",
       "targetMatter": "Mērķa lieta",

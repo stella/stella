@@ -29,7 +29,11 @@ import {
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor, SnapshotRecord } from "./editor-snapshot";
+import type {
+  SnapshotEditor,
+  SnapshotRecord,
+  UnwrittenText,
+} from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
@@ -48,6 +52,8 @@ type UseDocxCheckpointAutosaveOptions = {
   hasSessionChangesRef: RefObject<boolean>;
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
+  /** Keeps the text beside a document that cannot be written. */
+  keepUnwritten: () => Promise<UnwrittenText>;
   record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -91,6 +97,7 @@ const useCheckpointWriter = ({
   hasSessionChangesRef,
   isCollaborativeEditing,
   isUnlocked,
+  keepUnwritten,
   record,
   saveCheckpoint,
   setAutosaveStatus,
@@ -130,6 +137,7 @@ const useCheckpointWriter = ({
       record: { ...record, markUnsaved },
       captureContent: () =>
         draft === null ? EMPTY_CAPTURE : captureDraft(draft),
+      keepUnwritten,
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -174,6 +182,10 @@ const useCheckpointWriter = ({
       result.type === "superseded" ||
       result.type === "outdated"
     ) {
+      return;
+    }
+    if (result.type === "unwritten" && result.text.type === "kept") {
+      setAutosaveStatus("kept");
       return;
     }
     setAutosaveStatus(

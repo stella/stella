@@ -417,6 +417,7 @@ const mountReview = async () => {
       record: UNWATCHED,
       wasChanged: () => false,
       captureContent: () => captureDraft(saved),
+      keepUnwritten: () => panic("The editor writes its document"),
       upload: async (buffer, { noteStored, suggestions }) => {
         noteDraftSent(saved, suggestions);
         sent.resolve({ buffer, suggestions });

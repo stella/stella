@@ -10,8 +10,6 @@ import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-se
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
-import { getTranslator } from "@/i18n/translator";
-import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 import {
@@ -27,7 +25,7 @@ import type {
 import { finishDocxDraft } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor } from "./editor-snapshot";
+import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
@@ -38,33 +36,8 @@ const PENDING_DECISIONS_WAIT_MS = 5000;
 
 /** Why the editor could not hand over a document to save. */
 class DocxSaveUnavailableError extends TaggedError("DocxSaveUnavailableError")<{
-  reason: "editorUnmounted" | "serializeFailed";
   message: string;
 }> {}
-
-const SAVE_UNAVAILABLE = {
-  editorUnmounted: {
-    message: "The editor closed before its changes were saved.",
-    title: "folio.saveEditorUnavailableTitle",
-    description: "folio.saveEditorUnavailableDescription",
-  },
-  serializeFailed: {
-    message: "The editor could not serialize the document.",
-    title: "folio.saveSerializeFailedTitle",
-    description: "folio.saveSerializeFailedDescription",
-  },
-} as const satisfies Record<
-  DocxSaveUnavailableError["reason"],
-  { message: string; title: TranslationKey; description: TranslationKey }
->;
-
-const notifySaveUnavailable = (reason: DocxSaveUnavailableError["reason"]) => {
-  const { message, title, description } = SAVE_UNAVAILABLE[reason];
-  const t = getTranslator();
-  notifyUserError(new DocxSaveUnavailableError({ reason, message }), t(title), {
-    description: t(description),
-  });
-};
 
 type UseDocxEditSessionOptions = {
   entityId: string;
@@ -197,7 +170,7 @@ export const useDocxSessionFinish = ({
 
   // The server owns the no-change decision. A resumed checkpoint can
   // contain edits even when this particular editor hasn't received input.
-  const commit = async () => {
+  const commit = async (): Promise<boolean> => {
     const result = await Result.tryPromise({
       try: holdingSharepointSave(entityId, finalizeActiveSession),
       catch: (error) => error,
@@ -207,6 +180,41 @@ export const useDocxSessionFinish = ({
       return false;
     }
     return result.value;
+  };
+
+  /** The document could not be written, so what the person can do now differs. */
+  const leaveUnwritten = async (text: UnwrittenText): Promise<boolean> => {
+    switch (text.type) {
+      case "kept": {
+        setAutosaveStatus("kept");
+        if (text.end === null) {
+          if (!(await commit())) {
+            return false;
+          }
+        } else {
+          text.end();
+        }
+        hasSessionChangesRef.current = false;
+        stellaToast.add({
+          title: t("folio.unsavedCopyKeptTitle"),
+          description: t("folio.unsavedCopyKeptDescription"),
+          type: "warning",
+        });
+        return true;
+      }
+      case "recover":
+        setAutosaveStatus("failed");
+        return await text.recover();
+      case "onScreen":
+        setAutosaveStatus("failed");
+        notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
+          description: t("folio.unsavedCopyNotKeptDescription"),
+        });
+        return false;
+      default:
+        text satisfies never;
+        return panic("Unhandled unwritten text");
+    }
   };
 
   const finalize: FinishAfterDrain = async (prepare) => {
@@ -250,16 +258,21 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
-    const snapshot = await checkpointBeforeLeave(
-      prepare,
-      editorRef,
-      (reason) => {
-        setAutosaveStatus("failed");
-        notifySaveUnavailable(reason);
-      },
-    );
+    const snapshot = await checkpointBeforeLeave(prepare, editorRef, () => {
+      setAutosaveStatus("failed");
+      notifyUserError(
+        new DocxSaveUnavailableError({
+          message: "The editor closed before its changes were saved.",
+        }),
+        t("folio.saveEditorUnavailableTitle"),
+        { description: t("folio.saveEditorUnavailableDescription") },
+      );
+    });
     if (!snapshot) {
       return false;
+    }
+    if (snapshot.type === "unwritten") {
+      return await leaveUnwritten(snapshot.text);
     }
     const { buffer } = snapshot;
     const leave = checkpointLeaveAction(snapshot, {

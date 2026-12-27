@@ -24,6 +24,10 @@ describe("move refusal messages", () => {
         "entity_transfer_source_referenced",
         "workspaces.copyToMatter.sourceReferenced",
       ],
+      [
+        "entity_transfer_source_unsaved_copy",
+        "workspaces.copyToMatter.sourceUnsavedCopy",
+      ],
       ["entity_transfer_list_item", "workspaces.copyToMatter.sourceListItem"],
       [
         "entity_transfer_folder_holds_list_items",

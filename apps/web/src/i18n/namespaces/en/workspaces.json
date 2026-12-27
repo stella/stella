@@ -705,6 +705,7 @@
       "sourceInUse": "The item is currently in use. Finish processing, editing, collaboration, or signing, then try again.",
       "sourceListItem": "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
       "sourceReferenced": "This item is linked to time entries or expenses and cannot be moved.",
+      "sourceUnsavedCopy": "A document here has an unsaved copy. Its author has to decide about the copy before this item can be moved.",
       "sourceVersionLimit": "This item has too many versions or field values to move.",
       "targetFolder": "Target folder (optional)",
       "targetMatter": "Target Matter",

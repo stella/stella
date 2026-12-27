@@ -117,6 +117,7 @@ import {
   timeApprovalQueueOptions,
 } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
+import { unsavedCopiesOptions } from "@/lib/workspaces/queries/unsaved-copies";
 import { viewTemplateKeys } from "@/lib/workspaces/queries/view-templates";
 import { workspaceMemberPreviewsOptions } from "@/lib/workspaces/queries/workspace-member-previews";
 import { featureEnrolmentsOptions } from "@/queries/feature-enrolments";
@@ -624,6 +625,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/workspaces/queries/entity-versions.ts"],
     keys: () => [
       recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: "entity-probe",
+      }).queryKey,
+    ],
+  },
+  "entities/unsaved-copies/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities().entity()["unsaved-copies"].get'],
+    files: ["lib/workspaces/queries/unsaved-copies.ts"],
+    keys: () => [
+      unsavedCopiesOptions({
         organizationId: ORG,
         userId: USER,
         workspaceId: WORKSPACE,

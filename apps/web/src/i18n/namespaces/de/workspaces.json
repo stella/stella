@@ -705,6 +705,7 @@
       "sourceInUse": "Das Element wird gerade verwendet. Schließen Sie die Verarbeitung, Bearbeitung, Zusammenarbeit oder Unterzeichnung ab und versuchen Sie es erneut.",
       "sourceListItem": "Dieses Element gehört zu einer Liste und kann weder kopiert noch verschoben werden. Legen Sie es in der Liste an, in der Sie es benötigen.",
       "sourceReferenced": "Dieses Element ist mit Zeiteinträgen oder Ausgaben verknüpft und kann nicht verschoben werden.",
+      "sourceUnsavedCopy": "Ein Dokument hier hat eine nicht gespeicherte Kopie. Bevor dieses Element verschoben werden kann, muss die Person, die sie verfasst hat, darüber entscheiden.",
       "sourceVersionLimit": "Dieses Element hat zu viele Versionen oder Feldwerte und kann nicht verschoben werden.",
       "targetFolder": "Zielordner (optional)",
       "targetMatter": "Zielakte",

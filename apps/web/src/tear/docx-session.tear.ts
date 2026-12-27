@@ -11,6 +11,7 @@ import {
   createDocumentRecord,
   type DocumentRecord,
   holdsUnwrittenChanges,
+  type UnwrittenText,
 } from "@/components/docx/editor-snapshot";
 import { createTypingEditor } from "@/components/docx/editor-snapshot.test-fixtures";
 import {
@@ -52,6 +53,13 @@ const ANSWERS = {
   { outcome: CheckpointOutcome; isStored: boolean }
 >;
 type Answer = keyof typeof ANSWERS;
+/** No server keeps the text either: it is safe only if the editor stays. */
+const keepUnwritten = async (): Promise<UnwrittenText> =>
+  await Promise.resolve({
+    type: "onScreen",
+    error: new Error("Nothing else keeps the text"),
+  });
+
 const FAILURES = keysOf(ANSWERS).filter((answer) => answer !== "saved");
 
 type Action =
@@ -143,6 +151,14 @@ const show = ({ typing, editorRef, record }: ShowOptions) => {
   };
 };
 
+const answerToLeaving = (
+  snapshot: NonNullable<Awaited<ReturnType<typeof checkpointBeforeLeave>>>,
+  userEdited: boolean,
+) =>
+  snapshot.type === "unwritten"
+    ? "report"
+    : checkpointLeaveAction(snapshot, { userEdited }).type;
+
 const connect = (): CheckpointConnection => ({
   generation: 0,
   retryAfter: null,
@@ -186,6 +202,7 @@ const open = () => {
       connection,
       changeRevision,
       record: { ...record, markUnsaved },
+      keepUnwritten,
       setAutosaveStatus: () => undefined,
       captureContent: () => ({
         suggestions: [],
@@ -251,10 +268,8 @@ const open = () => {
       left ??= end(null);
       return;
     }
-    const { type: says } = checkpointLeaveAction(snapshot, {
-      userEdited: hasSessionChanges,
-    });
-    if (says !== "finalize") {
+    const says = answerToLeaving(snapshot, hasSessionChanges);
+    if (snapshot.type === "unwritten" || says !== "finalize") {
       left = end(says);
       return;
     }

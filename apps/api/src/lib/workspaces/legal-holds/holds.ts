@@ -27,6 +27,7 @@ import {
   PENDING_UPLOAD_RECOVERABLE_STATUSES,
   pendingUploads,
   skillBlindTests,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -621,6 +622,7 @@ const namedByMatterRow = (objectKeys: readonly string[]) => {
   return holdIsOnMatter(sql`ARRAY(
     SELECT r.workspace_id FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND (r.yjs_snapshot_file_id = ANY(${ids}) OR r.docx_checkpoint_file_id = ANY(${ids}))
     UNION SELECT d.workspace_id FROM ${desktopEditSessions} d WHERE d.workspace_id = ANY(${matters}) AND d.checkpoint_file_id = ANY(${ids})
+    UNION SELECT c.workspace_id FROM ${unsavedDocumentCopies} c WHERE c.workspace_id = ANY(${matters}) AND c.file_id = ANY(${ids})
     UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
     UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
     UNION SELECT i.workspace_id FROM ${bufferObjectCleanupIntents} i WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys})

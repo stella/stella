@@ -705,6 +705,7 @@
       "sourceInUse": "Üksus on praegu kasutusel. Lõpetage töötlemine, muutmine, koostöö või allkirjastamine ja proovige uuesti.",
       "sourceListItem": "See üksus kuulub loendisse ning seda ei saa kopeerida ega teisaldada. Looge see loendis, kus seda vajate.",
       "sourceReferenced": "See üksus on seotud ajakirjete või kuludega ning seda ei saa teisaldada.",
+      "sourceUnsavedCopy": "Siin on dokument, millel on salvestamata koopia. Enne üksuse teisaldamist peab koopia autor selle üle otsustama.",
       "sourceVersionLimit": "Sellel üksusel on teisaldamiseks liiga palju versioone või väljaväärtusi.",
       "targetFolder": "Sihtkaust (valikuline)",
       "targetMatter": "Sihttoimik",

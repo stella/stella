@@ -86,6 +86,10 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
         "entity_transfer_source_referenced",
         messages.workspaces.copyToMatter.sourceReferenced,
       ],
+      [
+        "entity_transfer_source_unsaved_copy",
+        messages.workspaces.copyToMatter.sourceUnsavedCopy,
+      ],
     ]) {
       const response = Promise.withResolvers<Response>();
       const started = Promise.withResolvers<undefined>();
@@ -182,7 +186,8 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
                 message: "Raw server details",
                 retryable:
                   code !== "entity_transfer_source_limit" &&
-                  code !== "entity_transfer_source_referenced",
+                  code !== "entity_transfer_source_referenced" &&
+                  code !== "entity_transfer_source_unsaved_copy",
               },
               { status: 409 },
             ),
