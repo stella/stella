@@ -1964,6 +1964,7 @@
       "name": "@stll/spreadsheet",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/agent-input": "workspace:^",
         "@stll/docx-core": "catalog:",
         "@stll/time": "0.5.3",
         "better-result": "catalog:",
