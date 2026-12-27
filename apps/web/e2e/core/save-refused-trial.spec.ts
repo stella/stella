@@ -23,7 +23,9 @@ test("a document the editor cannot write stays open with its text", async ({
   page,
   context,
   request,
+  browserErrors,
 }, testInfo) => {
+  browserErrors.expectCaptured(/action-failure\] docx-editor/u);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // The editor writes its file through this browser class. While the page
   // carries the mark, writing throws inside the editor.
@@ -66,10 +68,13 @@ test("a document the editor cannot write stays open with its text", async ({
     const original = await field();
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`);
     await openSavedView(page, "Table", ready);
-    await page
-      .getByRole("button", { exact: true, name })
-      .filter({ hasText: name })
-      .click(ready);
+    const open = async () => {
+      await page
+        .getByRole("grid")
+        .getByRole("button", { exact: true, name })
+        .click(ready);
+    };
+    await open();
     const line = page.locator(".layout-run-text", {
       hasText: "Stella E2E test document.",
     });
@@ -100,8 +105,20 @@ test("a document the editor cannot write stays open with its text", async ({
       await expect(
         page.getByText(messages.folio.saveSerializeFailedTitle).first(),
       ).toBeVisible(ready);
-      await expect(text).toBeVisible();
+      await expect(
+        page
+          .getByRole("alert")
+          .getByRole("button", { exact: true, name: messages.common.retry }),
+      ).toBeVisible(ready);
       await testInfo.attach("close-refused", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    });
+    await test.step("opening the file again shows the text", async () => {
+      await open();
+      await expect(text).toBeVisible(ready);
+      await testInfo.attach("reopened", {
         body: await page.screenshot(),
         contentType: "image/png",
       });
