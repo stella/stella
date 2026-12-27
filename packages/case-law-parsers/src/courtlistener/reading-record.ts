@@ -172,7 +172,7 @@ const fieldRecord = ({
   let byte = 0;
   const take = (end: number, op: Operation) => {
     if (end <= index || end > raw.length) {
-      return panic("Unrecorded range");
+      panic("Unrecorded range");
     }
     const past = byte + Buffer.byteLength(raw.slice(index, end));
     entries.push({ ...op, start: byte, end: past });
@@ -193,9 +193,9 @@ const fieldRecord = ({
         continue;
       }
       tag.lastIndex = index;
-      const token = structure !== "plain" && tag.exec(raw)?.[0];
+      const token = structure === "plain" ? undefined : tag.exec(raw)?.[0];
       if (!token || index + token.length > limit) {
-        return panic("Unrecorded markup");
+        panic("Unrecorded markup");
       }
       take(index + token.length, { kind: "markup" });
     }
@@ -259,7 +259,7 @@ const fieldRecord = ({
       cursor++;
       gap(span.start - prefix);
       if (index !== span.start - prefix) {
-        return panic("Unrecorded overlap");
+        panic("Unrecorded overlap");
       }
       const end = span.end - prefix;
       switch (span.kind) {
@@ -271,7 +271,7 @@ const fieldRecord = ({
           break;
         case "page":
           if (pages[page++]?.label !== span.label) {
-            return panic("Unrecorded page");
+            panic("Unrecorded page");
           }
           take(end, { kind: "page", label: span.label });
           break;
@@ -286,7 +286,7 @@ const fieldRecord = ({
               span.label,
             )
           ) {
-            return panic("Unrecorded backlink");
+            panic("Unrecorded backlink");
           }
           take(end, {
             kind: "note-return",
@@ -303,7 +303,7 @@ const fieldRecord = ({
       page !== pages.length ||
       visible.replace(/\s/gu, "") !== plainTextOf(inlines).replace(/\s/gu, "")
     ) {
-      return panic("Unrecorded text");
+      panic("Unrecorded text");
     }
     const duplicateOf = duplicates?.get(block.id);
     destinations.push({

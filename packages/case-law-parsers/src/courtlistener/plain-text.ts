@@ -219,7 +219,11 @@ export const parsePlainText = (input: FormatInput): FormatParse => {
 /** The elements a preformatted body is made of: text runs and citation links. */
 const PREFORMATTED_PARTS = new Set(["pre", "span", "a"]);
 
-const textOf = (node: AnyNode, record?: (node: AnyNode) => void): string => {
+const textOf = (
+  node: AnyNode,
+  markup: string,
+  record?: (node: AnyNode) => void,
+): string => {
   if (isText(node)) {
     record?.(node);
     return node.data;
@@ -231,7 +235,20 @@ const textOf = (node: AnyNode, record?: (node: AnyNode) => void): string => {
     record?.(node);
     return "\n";
   }
-  return node.children.map((child) => textOf(child, record)).join("");
+  // HTML consumes the first newline of a pre. In consecutive layout runs
+  // it can be the only separator between a citation and the following word.
+  const start = node.sourceCodeLocation?.startTag?.endOffset;
+  const newline =
+    node.name === "pre" &&
+    start !== undefined &&
+    (markup[start] === "\n" || markup[start] === "\r");
+  if (newline) {
+    record?.(node);
+  }
+  const body = node.children
+    .map((child) => textOf(child, markup, record))
+    .join("");
+  return newline ? `\n${body}` : body;
 };
 
 /**
@@ -254,9 +271,7 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
     budget: input.budget,
     html: escaped.markup,
     isDocument: false,
-    ...(input.budget.recordRanges
-      ? { options: { sourceCodeLocationInfo: true } }
-      : {}),
+    options: { sourceCodeLocationInfo: true },
   });
   if (tree.status === "over-limit") {
     return tree;
@@ -296,7 +311,7 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
     $.root()
       .contents()
       .toArray()
-      .map((node) => textOf(node, record))
+      .map((node) => textOf(node, escaped.markup, record))
       .join(""),
     {
       ranges,

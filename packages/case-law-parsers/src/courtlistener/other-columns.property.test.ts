@@ -3,7 +3,11 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
-import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
+import {
+  allDocumentBlocks,
+  type Block,
+  plainTextOf,
+} from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
@@ -112,6 +116,36 @@ const letterCount = (text: string): number =>
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
+  for (const format of COURTLISTENER_TEXT_FORMATS) {
+    test(`${format} preserves layout gaps around citations`, () => {
+      for (const left of ["12", "5", "8U", "court"]) {
+        for (const right of ["3", "a", "Case", "considers"]) {
+          for (const gap of ["", "\n", "\r\n"]) {
+            const line = `${FACTS} ${left}${gap}${right} ${REASONS}`;
+            let source = line;
+            if (format === "xml_harvard") {
+              source = xml(line);
+            } else if (format !== "plain_text") {
+              source = `<pre>${FACTS} </pre><span>${left}</span><pre class="inline">${gap}${right} ${REASONS}</pre>`;
+            }
+            const { blocks } = composeAll([
+              { columns: { [format]: source }, type: "020lead" },
+            ]);
+            const display = blocks
+              .map((block) =>
+                block.type === "paragraph" ? plainTextOf(block.inlines) : "",
+              )
+              .join(" ");
+            const expected = `${left}${gap ? " " : ""}${right}`;
+            for (const text of [display, textOf(blocks)]) {
+              expect(text.replace(/\s+/gu, " ")).toContain(expected);
+            }
+          }
+        }
+      }
+    });
+  }
+
   test("every text format retains the note body and accounts for its printed mark", () => {
     for (const format of COURTLISTENER_TEXT_FORMATS) {
       const source =
@@ -127,7 +161,7 @@ describe("columns of one opinion", () => {
       const opinions = [{ row, type: "020lead" }] as const;
       const ordinary = composeCourtListenerText(opinions);
       if (ordinary.status !== "parsed") {
-        return panic("Expected a visible note");
+        panic("Expected a visible note");
       }
       expect(textOf(ordinary.blocks)).toContain(NOTE);
       const recorded = composeCourtListenerText(opinions, {}, (fields) => {
@@ -170,7 +204,7 @@ describe("columns of one opinion", () => {
         },
       );
       if (result.status !== "parsed") {
-        return panic("Expected publisher text");
+        panic("Expected publisher text");
       }
       expect(result.textFields[field]).toBe(NOTE);
       expect(

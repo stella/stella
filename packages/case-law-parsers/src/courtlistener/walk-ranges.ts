@@ -20,7 +20,7 @@ type Range = {
 // indices are inclusive and start after the declaration.
 export class WalkRanges {
   readonly spans = new Map<number, Range>();
-  private returns = new WeakMap<
+  private readonly returns = new WeakMap<
     Element,
     { anchor: Element; sourceId: string }[]
   >();
@@ -76,7 +76,7 @@ export class WalkRanges {
     this.shift = (index) => (index === 0 ? offset : (changes.get(index) ?? -1));
   }
   private line = 0;
-  private lines = new Map<number, Range[]>();
+  private readonly lines = new Map<number, Range[]>();
   private layoutPart(raw: string, start: number) {
     let offset = start;
     for (const part of raw.split(/(\r\n?|[\n\f])/u)) {
