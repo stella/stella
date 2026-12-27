@@ -18,7 +18,6 @@ import {
   SkillAccessList,
   SkillAccessPending,
 } from "@/components/skill-access-list";
-import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -196,6 +195,11 @@ const ShareContent = ({
                   view.items.canAdmin
                     ? {
                         staged: true,
+                        organizationManager: organization.items.members.some(
+                          (member) =>
+                            member.userId === userId &&
+                            hasOrganizationManagementAccess(member.role),
+                        ),
                         pending: save.isPending,
                         write: (command) =>
                           setChanges(
@@ -242,7 +246,9 @@ const ShareContent = ({
                         userId === memberId
                           ? t("common.you")
                           : user.name || user.email,
-                      fixed: hasOrganizationManagementAccess(role),
+                      fixed:
+                        (first && userId === memberId) ||
+                        hasOrganizationManagementAccess(role),
                       description: user.email,
                       image: user.image,
                     }),
@@ -308,16 +314,7 @@ const ShareContent = ({
   );
 };
 
-const PrivateSkillAccess = (props: AccessProps) => {
-  const role = queryView(useQuery(roleOptions));
-  if (role.type !== "items" || !hasOrganizationManagementAccess(role.items)) {
-    return null;
-  }
-  return <AccessDialog {...props} />;
-};
-export const SkillAccess = (props: AccessProps) =>
-  props.first ? <PrivateSkillAccess {...props} /> : <AccessDialog {...props} />;
-const AccessDialog = (props: AccessProps) => {
+export const SkillAccess = (props: AccessProps) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   return (

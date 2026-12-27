@@ -2332,8 +2332,18 @@ const agentSkillViewRule = (table: string) => sql`(
   AND ${agentSkillBindingReachCheck(table)}
 )`;
 
+// Both SELECT and UPDATE check the new team row before its AFTER trigger
+// grants the author Admin. The stable predicate sees the old private row
+// only during that statement. Later access depends on the grants alone.
+const sharingOwnPublication = sql`(
+  scope = 'team' AND publication = 'published'
+  AND ${agentSkillAuthorCheck("agent_skills")}
+  AND public.agent_skill_sharing_source(id, bound_workspace_id, bound_client_id)
+  AND ${agentSkillBindingReachCheck("agent_skills")}
+)`;
+
 const agentSkillVisibleCheck = sql`(
-  ${organizationCheck} AND ${agentSkillViewRule("agent_skills")}
+  ${organizationCheck} AND (${agentSkillViewRule("agent_skills")} OR ${sharingOwnPublication})
 )`;
 
 const organizationManagementRoleValues = sql.raw(
@@ -2711,7 +2721,7 @@ export const agentSkillPolicies = () => [
     for: "update",
     to: stella,
     using: agentSkillWriteCheck,
-    withCheck: agentSkillWriteCheck,
+    withCheck: sql`(${agentSkillWriteCheck} OR (${organizationCheck} AND ${sharingOwnPublication}))`,
   }),
   p.pgPolicy("agent_skill_delete", {
     for: "delete",

@@ -463,6 +463,13 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     ),
   );
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE OR REPLACE FUNCTION public.agent_skill_sharing_source(",
+      ),
+    ),
+  );
   for (const name of READER_ANNOTATION_MATTER_ROW_FUNCTIONS) {
     await db.execute(
       sql.raw(
@@ -590,6 +597,13 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   });
   for (const statement of grants) {
     await db.execute(sql.raw(statement));
+  }
+  for (const prefix of [
+    "CREATE OR REPLACE FUNCTION public.seed_agent_skill_grants(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_sharing_source(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_sharing_source(",
+  ]) {
+    await db.execute(sql.raw(latestMigrationStatementContaining(prefix)));
   }
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({

@@ -540,13 +540,17 @@ describe("agent skill write RLS", () => {
     expect(error).toBeNull();
   });
 
-  test("an author may not move a private skill into team scope", async () => {
-    const skillId = await insertSkill({
+  test("an author may not move an unpublished private skill into team scope", async () => {
+    const row = skillRow({
       organizationId: ids.orgA,
       scope: "private",
       slug: `promote-${Bun.randomUUIDv7()}`,
       userId: ids.userA1,
     });
+    const skillId = row.id;
+    await testDb
+      .insert(agentSkills)
+      .values({ ...row, publication: "unpublished", enabled: false });
 
     const error = await tryCatch(async () =>
       scopedQuery(

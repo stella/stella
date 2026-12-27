@@ -54,12 +54,14 @@ const mount = ({
   mode = "skill",
   canAdmin = true,
   staged = false,
+  organizationManager = false,
 }: {
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
   mode?: "group" | "skill";
   canAdmin?: boolean;
   staged?: boolean;
+  organizationManager?: boolean;
 }) => {
   const commands: GrantCommand[] = [];
   render(
@@ -97,6 +99,7 @@ const mount = ({
               ? {
                   pending: false,
                   staged,
+                  organizationManager,
                   write: (command) => {
                     commands.push(command);
                   },
@@ -305,4 +308,16 @@ test("the last administrator sees why the level cannot be lowered", () => {
     screen.getByText(messages.errors.apiCodes.skillAccessLastAdmin),
   ).toBeDefined();
   expect(screen.getByRole("button", { name: groupName })).toBeDefined();
+});
+
+test("an organization manager may change the last direct Admin grant", () => {
+  mount({
+    grants: [{ ...person, tier: "admin" }],
+    staged: true,
+    organizationManager: true,
+  });
+  expect(screen.getByRole("button", { name: "Lucie Vlčková" })).toBeDefined();
+  expect(
+    screen.queryByText(messages.errors.apiCodes.skillAccessLastAdmin),
+  ).toBeNull();
 });

@@ -183,7 +183,7 @@ const remove = async (actor: Actor, target: Target) =>
 
 const list = async (
   actor: Actor,
-  query: { skillId: SkillId } | { groupId: typeof groupId },
+  query: { skillId: SkillId; sharing?: "yes" } | { groupId: typeof groupId },
 ) =>
   await listAccess.handler(
     createTestHandlerContext<Parameters<typeof listAccess.handler>[0]>({
@@ -921,8 +921,8 @@ const share = async (actor: Actor, id: SkillId, body: unknown) =>
       body: v.parse(shareSkill.config.body, body),
     }),
   );
-const review = async (id: SkillId) => {
-  const response = await preview(owner, id);
+const review = async (id: SkillId, actor: Actor = owner) => {
+  const response = await preview(actor, id);
   if (!("reviewId" in response)) {
     throw new TypeError("Expected the current publication");
   }
@@ -963,14 +963,74 @@ test("a manager shares one published skill with the named group, retaining admin
   ).toBe(2);
 });
 
-test("sharing a private skill requires organization management and the author's own publication", async () => {
+test("a member may share their publication with everyone until a manager withdraws access", async () => {
   const id = await insertTestSkill(db, {
     organizationId,
     userId: reviewer.userId,
   });
-  for (const actor of [reviewer, owner]) {
-    expect(handlerFailure(await preview(actor, id))?.code).toBe(404);
-  }
+  expect(handlerFailure(await preview(owner, id))?.code).toBe(404);
+  expect(await list(reviewer, { skillId: id, sharing: "yes" })).toMatchObject({
+    canAdmin: true,
+  });
+  const { reviewId } = await review(id, reviewer);
+  recorded.events.length = 0;
+  expect(
+    handlerFailure(
+      await share(reviewer, id, {
+        reviewId,
+        acknowledged: [],
+        changes: [{ ...organization, tier: "view", previous: null }],
+      }),
+    ),
+  ).toBeNull();
+  expect(recorded.events).toContainEqual(
+    expect.objectContaining({
+      resourceId: id,
+      metadata: organization,
+      changes: { skillAccess: { old: null, new: "view" } },
+    }),
+  );
+  expect(await list(reviewer, { skillId: id })).toMatchObject({
+    canAdmin: true,
+  });
+  expect(
+    handlerFailure(await set(admin, { ...person, skillId: id }, "edit")),
+  ).toBeNull();
+  expect(handlerFailure(await preview(reviewer, id))?.code).toBe(403);
+  expect(
+    handlerFailure(await remove(owner, { ...organization, skillId: id })),
+  ).toBeNull();
+  expect(
+    handlerFailure(await remove(admin, { ...person, skillId: id })),
+  ).toBeNull();
+  expect(handlerFailure(await preview(reviewer, id))?.code).toBe(404);
+});
+test("a member shares with a named group without granting everyone access", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: reviewer.userId,
+  });
+  const { reviewId } = await review(id, reviewer);
+  expect(
+    handlerFailure(
+      await share(reviewer, id, {
+        reviewId,
+        acknowledged: [],
+        changes: [{ ...committee, tier: "edit", previous: null }],
+      }),
+    ),
+  ).toBeNull();
+  expect(await list(owner, { skillId: id })).toMatchObject({
+    grants: expect.arrayContaining([
+      expect.objectContaining({ ...committee, tier: "edit" }),
+      expect.objectContaining({ ...person, tier: "admin" }),
+    ]),
+  });
+  expect(
+    await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
+  ).toBe(2);
+});
+test("a first publication must precede sharing", async () => {
   const unpublished = await insertTestSkill(db, {
     organizationId,
     userId: owner.userId,

@@ -72,6 +72,7 @@ type AccessOption = {
 type Management = {
   pending: boolean;
   staged?: boolean;
+  organizationManager?: boolean;
   write: (command: GrantCommand, onSuccess?: () => void) => void;
 };
 type Mode = "skill" | "group";
@@ -418,7 +419,9 @@ export const SkillAccessList = ({
   const display = skillGrantLabels(grants, groups);
   const admins = grants.filter((grant) => grant.tier === "admin");
   const lastAdmin =
-    management?.staged && admins.length === 1 ? admins.at(0) : undefined;
+    management?.staged && !management.organizationManager && admins.length === 1
+      ? admins.at(0)
+      : undefined;
   const fixed = (grant: ListedGrant, option?: AccessOption) =>
     inherited(grant) || option?.fixed || grant === lastAdmin;
   const grantDetail = (grant: ListedGrant, option?: AccessOption) => {

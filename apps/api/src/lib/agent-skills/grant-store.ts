@@ -132,7 +132,11 @@ const listedScope = async (
 ) => {
   if (skillId !== undefined) {
     const rows = await tx
-      .select({ scope: agentSkills.scope, tier: callerSkillTier })
+      .select({
+        scope: agentSkills.scope,
+        tier: callerSkillTier,
+        userId: agentSkills.userId,
+      })
       .from(agentSkills)
       .where(
         and(
@@ -145,7 +149,12 @@ const listedScope = async (
     if (
       sharing &&
       selected?.scope === "private" &&
-      managesTeamSkills(caller.memberRole, "share")
+      selected.userId === caller.userId &&
+      mayWriteSkill({
+        memberRole: caller.memberRole,
+        skill: selected,
+        write: "share",
+      })
     ) {
       return Result.ok({ canAdmin: true, filter: isNull(grants.skillId) });
     }
@@ -651,7 +660,12 @@ const changeLockedGrant = async (
   {
     tier,
     previous,
-  }: { tier: Grant["tier"] | null; previous?: Grant["tier"] | null },
+    seeded = false,
+  }: {
+    tier: Grant["tier"] | null;
+    previous?: Grant["tier"] | null;
+    seeded?: boolean;
+  },
 ): Promise<Result<void, HandlerError>> => {
   const { organizationId, recordAuditEvent, userId } = caller;
   const loaded = await loadHeldTier(tx, organizationId, target);
@@ -660,6 +674,12 @@ const changeLockedGrant = async (
   }
   const held = loaded.value;
   if (held === tier) {
+    if (seeded && tier !== null) {
+      await recordAuditEvent(
+        tx,
+        changeAudit(organizationId, { target, held: null, next: tier }),
+      );
+    }
     return Result.ok(undefined);
   }
   if (previous !== undefined && held !== previous) {
@@ -695,10 +715,16 @@ const changeLockedGrant = async (
         set: { tier },
       });
   }
-  await recordAuditEvent(
-    tx,
-    changeAudit(organizationId, { target, held, next: tier }),
-  );
+  if (!seeded || tier !== null) {
+    await recordAuditEvent(
+      tx,
+      changeAudit(organizationId, {
+        target,
+        held: seeded ? null : held,
+        next: tier,
+      }),
+    );
+  }
   return Result.ok(undefined);
 };
 
@@ -744,13 +770,21 @@ export const applySkillAccessChanges = async (
     );
   }
   if (first) {
-    edits.push({
-      granteeType: "user",
-      granteeUserId: caller.userId,
-      granteeGroupId: null,
-      previous: null,
-      tier: "admin",
-    });
+    // The scope trigger has just assigned the author Admin and Everyone
+    // view. Record the grants that will survive the transaction as new.
+    await caller.recordAuditEvent(
+      tx,
+      changeAudit(caller.organizationId, {
+        target: {
+          skillId,
+          granteeType: "user",
+          granteeUserId: caller.userId,
+          granteeGroupId: null,
+        },
+        held: null,
+        next: "admin",
+      }),
+    );
     if (!edits.some((change) => change.granteeType === "organization")) {
       edits.push({
         granteeType: "organization",
@@ -775,7 +809,11 @@ export const applySkillAccessChanges = async (
       tx,
       caller,
       { skillId, ...recipient },
-      { tier, previous },
+      {
+        tier,
+        previous,
+        seeded: first && recipient.granteeType === "organization",
+      },
     );
     if (changed.isErr()) {
       return changed;

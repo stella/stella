@@ -19,7 +19,6 @@ import {
   type SkillFolder,
   skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
-import { managesTeamSkills } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -34,9 +33,7 @@ export const maySharePublication = (
 ) => {
   if (
     skill.publication !== "published" ||
-    (skill.scope === "private" &&
-      (skill.userId !== access.userId ||
-        !managesTeamSkills(access.memberRole, "share")))
+    (skill.scope === "private" && skill.userId !== access.userId)
   ) {
     return Result.err(skillNotFound());
   }

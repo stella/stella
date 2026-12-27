@@ -649,3 +649,83 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     await apiDelete(request, skill);
   }
 });
+
+test("a member shares a published skill with everyone and is named in the audit log", async ({
+  browser,
+  browserErrors,
+  member: { api: memberApi, userId },
+  request,
+}) => {
+  const context = await newWatchedContext(browser, {
+    baseURL: WEB_BASE_URL,
+    storageState: await memberApi.storageState(),
+  });
+  const page = await context.newPage();
+  const detach = browserErrors.trackPage(page);
+  const { id } = await apiPost<{ id: string }>(memberApi, "/skills", {
+    scope: "private",
+    name: `Notice dates ${randomUUID().slice(0, 8)}`,
+    description: "Check the end date.",
+    body: "Check the notice period.",
+  });
+  const path = `/skills/${id}`;
+  try {
+    const { copyVersion } = await apiGet<SkillPayload>(
+      memberApi,
+      `${path}?state=draft`,
+    );
+    await apiPost(memberApi, `${path}/publish`, {
+      expectedCopyVersion: copyVersion,
+    });
+    await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+    await openSkillSettings(page);
+    const share = { name: "Share", exact: true };
+    await page.getByRole("button", share).click();
+    const dialog = page.getByRole("dialog");
+    const field = dialog.getByRole("combobox", {
+      name: "Add people or groups",
+    });
+    await field.fill("Everyone");
+    await page.getByRole("option", { name: /Everyone in the team/u }).click();
+    await expect(
+      dialog.getByRole("button", { name: "Everyone in the team" }),
+    ).toContainText("Can see");
+    expect(await apiStatus(request, path)).toBe(404);
+    await dialog.getByRole("button", share).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await apiGet<SkillPayload>(request, path)).toMatchObject({
+      scope: "team",
+      id,
+    });
+    const filter = new URLSearchParams({
+      resourceId: id,
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+      userId,
+    });
+    await expect
+      .poll(
+        async () =>
+          (
+            await apiGet<ApiOk<"v1/audit-logs", "get">>(
+              request,
+              `/audit-logs?${filter}`,
+            )
+          ).items,
+      )
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId,
+            changes: expect.objectContaining({
+              scope: { old: "private", new: "team" },
+            }),
+          }),
+        ]),
+      );
+  } finally {
+    detach();
+    await context.close();
+    await apiDelete(memberApi, path);
+  }
+});

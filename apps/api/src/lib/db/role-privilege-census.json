@@ -2465,6 +2465,8 @@
         "column:public.user.word_edit_shortcut:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.agent_skill_has_tier(p_organization_id text, p_skill_id uuid, min_tier text):EXECUTE:EFFECTIVE",
         "function:public.agent_skill_has_tier(p_organization_id text, p_skill_id uuid, min_tier text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.agent_skill_sharing_source(p_skill_id uuid, p_workspace_id uuid, p_client_id uuid):EXECUTE:EFFECTIVE",
+        "function:public.agent_skill_sharing_source(p_skill_id uuid, p_workspace_id uuid, p_client_id uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.case_law_source_failure_runs(source_ids uuid[]):EXECUTE:EFFECTIVE",
         "function:public.case_law_source_failure_runs(source_ids uuid[]):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.chat_turn_run_id_taken(p_turn_id uuid, p_execution_id uuid, p_run_id text):EXECUTE:EFFECTIVE",
