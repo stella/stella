@@ -7470,6 +7470,7 @@ jobs:
           sparse-checkout: |
             scripts/gh-retry.sh
             scripts/retry.sh
+            scripts/ci/test-recurrence.sh
             scripts/ci/evaluate-outcome.sh
             scripts/ci-failure-digest.ts
             packages/scripts/src/test-batch-output-markers.ts
@@ -7660,6 +7661,14 @@ jobs:
           fi
           bash .workflow-tooling/scripts/fetch-failed-job-logs.sh "$REPO" "$dir/jobs.json" "$dir/logs" || echo "Job log download failed; the digest names each job without a log."
           bun .workflow-tooling/scripts/ci-failure-digest.ts digest --jobs "$dir/jobs.json" --logs "$dir/logs" --json "$dir/ci-failures.json" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Report recurring tests
+        if: failure() && steps.outcome.outcome == 'failure' && github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .workflow-tooling/scripts/ci/test-recurrence.sh
 
       - name: Upload failure digest
         if: failure() && steps.outcome.outcome == 'failure'

@@ -54,6 +54,7 @@ import {
   parseJobs,
   playwrightEntry,
   POOLED_FAILURE_PREFIX,
+  recurringTests,
   renderTail,
   RESULT_GATE,
   runIdOf,
@@ -2536,4 +2537,44 @@ test("watchdog reports never crowd out an independent failure", () => {
     messages.filter((message) => message.includes(WATCHDOG_MARKER)),
   ).toHaveLength(2);
   expect(messages.some((message) => message.includes("d adds up"))).toBe(true);
+});
+
+test("only independent changes report a repeated unchanged test, once and from the earliest run", () => {
+  const tests = failedTests(BUN_FAILURE);
+  const first = {
+    version: 1,
+    run_id: "101",
+    failures: [{ tests }],
+    change: { pr: 1, files: ["left.ts"], commits: ["a"] },
+  };
+  const change = { pr: 2, files: ["right.ts"], commits: ["b"] };
+  const current = { ...first, run_id: "103", change };
+  const middle = {
+    ...first,
+    run_id: "102",
+    change: { ...first.change, pr: 3 },
+  };
+  expect(recurringTests(current, [first, middle])).toEqual([
+    "@stll/api src/math.test.ts — math > adds failed on #1 and #2 in the last 6 hours. Probably unrelated to this change. First observed run: 101.",
+  ]);
+  for (const other of [
+    { ...current, change: { ...change, pr: 1 } },
+    { ...current, change: { ...change, commits: ["a", "b"] } },
+    { ...current, change: { ...change, files: ["left.ts", "right.ts"] } },
+    { ...current, change: { ...change, files: ["apps/api/src/math.test.ts"] } },
+    { ...current, change: undefined },
+    {
+      ...current,
+      failures: [
+        { tests: tests.map((t) => ({ ...t, name: "math > subtracts" })) },
+      ],
+    },
+    {
+      ...current,
+      failures: [{ tests: tests.map((t) => ({ ...t, scope: "@stll/web" })) }],
+    },
+  ]) {
+    expect(recurringTests(other, [first])).toEqual([]);
+    expect(recurringTests(first, [other])).toEqual([]);
+  }
 });
