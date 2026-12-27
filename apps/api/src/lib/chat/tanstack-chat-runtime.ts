@@ -252,6 +252,20 @@ type ChatOptions = Omit<
 };
 
 /**
+ * Words the result of a call the output limit cut off as every failed call's
+ * is worded. The engine never starts such a call: it answers it itself, as
+ * bare text, and names it to this hook by the `max_tokens` code. The text
+ * stays the engine's, so the stream, the store and the model read the same.
+ */
+const cutOffCallMiddleware: ChatMiddleware = {
+  name: "stella-cut-off-calls",
+  onAfterToolCall: (_context, { error }) =>
+    error instanceof Error && "code" in error && error.code === "max_tokens"
+      ? { type: "replaceResult", result: { error: error.message } }
+      : undefined,
+};
+
+/**
  * Refuses a run the engine could send a model call of again: one that
  * still carries `retry` (an object wider than its type), or a middleware
  * with `onModelError`. Every `chat()` call here passes through it.
@@ -369,7 +383,10 @@ export const streamChatChunks = async function* (
       }),
     };
   });
-  const middleware = [...arrayOrEmpty(options.middleware)];
+  const middleware = [
+    ...arrayOrEmpty(options.middleware),
+    cutOffCallMiddleware,
+  ];
   middleware.push({
     name: "stella-tool-executors",
     onConfig: (_context, config) => {

@@ -59,8 +59,8 @@ export type ScriptedTurn =
 /**
  * One provider iteration shaped like a reasoning model's: optional thinking,
  * optional text, then any number of tool calls in one response. With no tool
- * calls it ends the run as a text answer, cut off at the output limit when
- * `finishReason` is `length`.
+ * calls it ends the run as a text answer. A `finishReason` of `length` cuts
+ * the response off at the output limit, its calls included.
  */
 type ScriptedStep = {
   finishReason?: "length" | "stop" | undefined;
@@ -292,7 +292,9 @@ async function* scriptedStepChunks({
     runId,
     threadId,
     finishReason:
-      step.toolCalls.length > 0 ? "tool_calls" : (step.finishReason ?? "stop"),
+      step.toolCalls.length > 0 && step.finishReason !== "length"
+        ? "tool_calls"
+        : (step.finishReason ?? "stop"),
     model,
     timestamp,
     usage: step.usage ?? DEFAULT_TURN_USAGE,
