@@ -22,7 +22,7 @@ import { buildInvoiceTemplateData, qrSvg } from "./data";
 import { CEE_DIACRITICS, DUMMY_ISDOC, invoiceFixture } from "./fixtures";
 import { PDFA_PRODUCER } from "./pdfa";
 import { renderInvoiceWithTypst } from "./render-typst";
-import { openTypstSession } from "./session";
+import { openTypstSession } from "./renderer-host";
 
 test("the templates and images cover exactly the supported formats", () => {
   expectTypeOf<

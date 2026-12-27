@@ -28,7 +28,7 @@ import type {
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { buildInvoiceTemplateData } from "@/api/lib/billing/invoice-pdf/typst/data";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
-import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
+import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/renderer-host";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
 import type { SafeId } from "@/api/lib/branded-types";

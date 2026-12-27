@@ -19,7 +19,7 @@ import { createTestState } from "@stll/test-state";
 
 import { RUNTIME_WORKER_FILES } from "@/api/lib/runtime-worker-path";
 
-import { openTypstSession } from "./session";
+import { openTypstSession } from "./renderer-host";
 
 const MIB = 1024 * 1024;
 const state = createTestState({ file: import.meta.path, config: {} });

@@ -142,7 +142,7 @@ launch(
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:30",
+  "lib/billing/invoice-pdf/typst/renderer-host.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
