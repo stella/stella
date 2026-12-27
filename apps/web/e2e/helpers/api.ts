@@ -244,18 +244,20 @@ export const apiDeleteStatus = async (
 type UploadVersionOptions = {
   workspaceId: string;
   entityId: string;
+  /** The file field the new version is made from. */
+  expectedFieldId: string;
   file: { name: string; mimeType: string; buffer: Buffer };
 };
 
 export const apiUploadDocxVersion = async (
   request: APIRequestContext,
-  { workspaceId, entityId, file }: UploadVersionOptions,
+  { workspaceId, entityId, expectedFieldId, file }: UploadVersionOptions,
 ) => {
   const response = await request.post(
     url(`/entities/${workspaceId}/upload-version`),
     {
       timeout: API_REQUEST_TIMEOUT_MS,
-      multipart: { entityId, file },
+      multipart: { entityId, expectedFieldId, file },
       failOnStatusCode: true,
     },
   );

@@ -8514,6 +8514,11 @@
           "space": "value"
         },
         {
+          "name": "ArrowRightLeftIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "ArrowUpDownIcon",
           "kind": "variable",
           "space": "value"
@@ -8525,6 +8530,16 @@
         },
         {
           "name": "AtSignIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "BabyIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "BackpackIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -8579,6 +8594,11 @@
           "space": "value"
         },
         {
+          "name": "BoxesIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "BracesIcon",
           "kind": "variable",
           "space": "value"
@@ -8609,6 +8629,11 @@
           "space": "value"
         },
         {
+          "name": "CalculatorIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "CalendarClockIcon",
           "kind": "variable",
           "space": "value"
@@ -8619,7 +8644,17 @@
           "space": "value"
         },
         {
+          "name": "CarFrontIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "CaseLawIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ChartCandlestickIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -8660,6 +8695,11 @@
         },
         {
           "name": "CheckIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ChessKnightIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -8729,6 +8769,11 @@
           "space": "value"
         },
         {
+          "name": "ClapperboardIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "ClipboardCheckIcon",
           "kind": "variable",
           "space": "value"
@@ -8769,12 +8814,22 @@
           "space": "value"
         },
         {
+          "name": "CoinsIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "Columns2Icon",
           "kind": "variable",
           "space": "value"
         },
         {
           "name": "Columns3Icon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "CombineIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -8865,6 +8920,11 @@
         },
         {
           "name": "EqualIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "EraserIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -8984,6 +9044,11 @@
           "space": "value"
         },
         {
+          "name": "FlaskConicalIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "FoldHorizontalIcon",
           "kind": "variable",
           "space": "value"
@@ -9020,6 +9085,11 @@
         },
         {
           "name": "FollowUpIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "FootprintsIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9064,6 +9134,21 @@
           "space": "value"
         },
         {
+          "name": "HandCoinsIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "HandshakeIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "HardHatIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "HashIcon",
           "kind": "variable",
           "space": "value"
@@ -9100,6 +9185,21 @@
         },
         {
           "name": "HistoryIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "HourglassIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "HouseIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "IdCardIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9179,12 +9279,22 @@
           "space": "value"
         },
         {
+          "name": "LeafIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "LibraryBigIcon",
           "kind": "variable",
           "space": "value"
         },
         {
           "name": "LibraryIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "LightbulbIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9269,7 +9379,22 @@
           "space": "type"
         },
         {
+          "name": "LuggageIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "MailIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "MailOpenIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "MapIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9280,6 +9405,11 @@
         },
         {
           "name": "MegaphoneIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "MergeIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9305,6 +9435,16 @@
         },
         {
           "name": "MessagesSquareIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "MicroscopeIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "MilestoneIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9344,7 +9484,17 @@
           "space": "value"
         },
         {
+          "name": "NetworkIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "NewChatIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "NotebookPenIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9399,7 +9549,17 @@
           "space": "value"
         },
         {
+          "name": "PercentIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "PhoneIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "PiggyBankIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9410,6 +9570,11 @@
         },
         {
           "name": "PinOffIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "PlaneIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9434,12 +9599,22 @@
           "space": "value"
         },
         {
+          "name": "PresentationIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "PrinterIcon",
           "kind": "variable",
           "space": "value"
         },
         {
           "name": "QuoteIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "RadarIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9559,12 +9734,27 @@
           "space": "value"
         },
         {
+          "name": "ShipIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ShoppingCartIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "SigmaIcon",
           "kind": "variable",
           "space": "value"
         },
         {
           "name": "SignatureIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SirenIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9590,6 +9780,11 @@
         },
         {
           "name": "SparklesIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SpeechIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9624,12 +9819,22 @@
           "space": "value"
         },
         {
+          "name": "StampIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "StarIcon",
           "kind": "variable",
           "space": "value"
         },
         {
           "name": "StarOffIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "StethoscopeIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9645,6 +9850,11 @@
         },
         {
           "name": "SunIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SwordsIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9694,12 +9904,37 @@
           "space": "value"
         },
         {
+          "name": "TreeDeciduousIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "TrendingDownIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "TriangleAlertIcon",
           "kind": "variable",
           "space": "value"
         },
         {
+          "name": "TrophyIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "TruckIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "TypeIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "UmbrellaIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -9765,6 +10000,11 @@
         },
         {
           "name": "WavesIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "WheatIcon",
           "kind": "variable",
           "space": "value"
         },
@@ -13627,6 +13867,68 @@
         }
       ]
     },
+    "./skill-icon": {
+      "type": "module",
+      "file": "./src/skill-icon.d.ts",
+      "exports": [
+        {
+          "name": "DEFAULT_SKILL_ICON",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "FixedSkillIconName",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "SKILL_ICONS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SKILL_ICON_GROUPS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SkillIconGroup",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "SkillIconName",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "catalogueSkillIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "isFixedSkillIcon",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "isSkillIcon",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./skill-mark": {
+      "type": "module",
+      "file": "./src/components/skill-mark.d.ts",
+      "exports": [
+        {
+          "name": "SkillMark",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
     "./sparkline": {
       "type": "module",
       "file": "./src/components/sparkline.d.ts",
@@ -15038,6 +15340,7 @@
     "./src/components/sidebar.logic.d.ts": "export type SidebarState = \"collapsed\" | \"expanded\";\nexport type SidebarLayout = \"full\" | \"rail\";\nexport declare const resolveSidebarLayout: ({ state, isMobile, }: {\n    isMobile: boolean;\n    state: SidebarState;\n}) => SidebarLayout;\nexport declare const resolveSidebarOpen: ({ requestedOpen, forceCollapsed, }: {\n    forceCollapsed: boolean;\n    requestedOpen: boolean;\n}) => boolean;\nexport declare const deriveSidebarState: (open: boolean) => SidebarState;\nexport declare const nextRequestedOpen: (requestedOpen: boolean) => boolean;\nexport declare const nextOpenMobile: (openMobile: boolean) => boolean;\n",
     "./src/components/sidebar.d.ts": "import { useRender } from \"@base-ui/react/use-render\";\nimport type { VariantProps } from \"../lib/variants\";\nimport { Button } from \"./button\";\nimport { Input } from \"./input\";\nimport { Separator } from \"./separator\";\nimport type { SidebarLayout } from \"./sidebar.logic\";\nimport { TooltipPopup } from \"./tooltip\";\nexport { SIDEBAR_WIDTH_ICON_PX, SIDEBAR_WIDTH_PX } from \"./sidebar-sizing\";\ntype SidebarContextProps = {\n    isMobile: boolean;\n    open: boolean;\n    openMobile: boolean;\n    setOpen: (open: boolean) => void;\n    setOpenMobile: (open: boolean) => void;\n    state: \"collapsed\" | \"expanded\";\n    toggleSidebar: () => void;\n};\ndeclare function useSidebar(): SidebarContextProps;\ndeclare function useSidebarLayout(): SidebarLayout;\ndeclare function useSidebarInlineSize(): 0 | 256 | 48;\ndeclare const SidebarProvider: ({ defaultOpen, forceCollapsed, open: openProp, onOpenChange: setOpenProp, className, style, children, ...props }: React.ComponentProps<\"div\"> & {\n    defaultOpen?: boolean;\n    forceCollapsed?: boolean;\n    onOpenChange?: (open: boolean) => void;\n    open?: boolean;\n}) => import(\"react\").JSX.Element;\ndeclare const Sidebar: ({ side, variant, collapsible, mobileTitle, mobileDescription, className, style, children, ...props }: React.ComponentProps<\"div\"> & {\n    collapsible?: \"icon\" | \"none\" | \"offcanvas\";\n    mobileDescription?: string;\n    mobileTitle?: string;\n    side?: \"left\" | \"right\";\n    variant?: \"floating\" | \"inset\" | \"sidebar\";\n}) => import(\"react\").JSX.Element;\ntype PanelTriggerSide = \"left\" | \"right\";\ndeclare const PanelTrigger: ({ side, label, \"aria-label\": ariaLabel, ...props }: Omit<React.ComponentProps<typeof Button>, \"children\"> & {\n    label: string;\n    side: PanelTriggerSide;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarTrigger: ({ onClick, label, ...props }: Omit<React.ComponentProps<typeof PanelTrigger>, \"label\" | \"side\"> & {\n    label?: string;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarRail: ({ className, label, \"aria-label\": ariaLabel, ...props }: React.ComponentProps<\"button\"> & {\n    label?: string;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarInset: ({ className, ...props }: React.ComponentProps<\"main\">) => import(\"react\").JSX.Element;\ndeclare const SidebarInput: ({ className, ...props }: React.ComponentProps<typeof Input>) => import(\"react\").JSX.Element;\ndeclare const SidebarHeader: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarFooter: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarSeparator: ({ className, ...props }: React.ComponentProps<typeof Separator>) => import(\"react\").JSX.Element;\ndeclare const SidebarContent: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarGroup: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarGroupLabel: ({ className, asChild, ...props }: React.ComponentProps<\"div\"> & {\n    asChild?: boolean;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarGroupAction: ({ className, asChild, ...props }: React.ComponentProps<\"button\"> & {\n    asChild?: boolean;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarGroupContent: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarMenu: ({ className, ...props }: React.ComponentProps<\"ul\">) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuItem: ({ className, ...props }: React.ComponentProps<\"li\">) => import(\"react\").JSX.Element;\ndeclare const sidebarMenuButtonVariants: (props?: ({\n    size?: \"default\" | \"lg\" | \"rail\" | \"sm\" | null | undefined;\n    variant?: \"default\" | \"outline\" | null | undefined;\n} & import(\"../lib/variants\").ClassProp) | undefined) => string;\ndeclare const sidebarIdentityTriggerClassName: (layout: SidebarLayout) => string;\ndeclare const SidebarIdentityButton: ({ className, render, ...props }: useRender.ComponentProps<\"button\">) => import(\"react\").ReactElement<unknown, import(\"react\").JSXElementConstructor<any> | string>;\ndeclare const SidebarMenuButton: ({ asChild, isActive, variant, size, tooltip, className, ...props }: React.ComponentProps<\"button\"> & {\n    asChild?: boolean;\n    isActive?: boolean;\n    tooltip?: React.ComponentProps<typeof TooltipPopup> | string;\n} & VariantProps<typeof sidebarMenuButtonVariants>) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuAction: ({ className, asChild, showOnHover, ...props }: React.ComponentProps<\"button\"> & {\n    asChild?: boolean;\n    showOnHover?: boolean;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuBadge: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuSkeleton: ({ className, showIcon, ...props }: React.ComponentProps<\"div\"> & {\n    showIcon?: boolean;\n}) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuSub: ({ className, ...props }: React.ComponentProps<\"ul\">) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuSubItem: ({ className, ...props }: React.ComponentProps<\"li\">) => import(\"react\").JSX.Element;\ndeclare const SidebarMenuSubButton: ({ asChild, size, isActive, className, ...props }: React.ComponentProps<\"a\"> & {\n    asChild?: boolean;\n    isActive?: boolean;\n    size?: \"md\" | \"sm\";\n}) => import(\"react\").JSX.Element;\nexport { PanelTrigger, Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, sidebarIdentityTriggerClassName, SidebarIdentityButton, SidebarMenuItem, SidebarMenuSkeleton, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, SidebarRail, SidebarSeparator, SidebarTrigger, useSidebar, useSidebarInlineSize, useSidebarLayout, };\n",
     "./src/components/skeleton.d.ts": "export declare const SKELETON_ROW_KEYS: readonly [\n    \"a\",\n    \"b\",\n    \"c\",\n    \"d\",\n    \"e\",\n    \"f\",\n    \"g\",\n    \"h\",\n    \"i\",\n    \"j\",\n    \"k\",\n    \"l\"\n];\ndeclare const Skeleton: ({ className, ...props }: React.ComponentProps<\"div\">) => import(\"react\").JSX.Element;\ndeclare const InlineSkeleton: ({ className, ...props }: React.ComponentProps<\"span\">) => import(\"react\").JSX.Element;\nexport { InlineSkeleton, Skeleton };\n",
+    "./src/components/skill-mark.d.ts": "import type { SkillIconName } from \"../skill-icon\";\ntype SkillMarkProps = {\n    className?: string | undefined;\n    icon: SkillIconName;\n    size: number;\n};\nexport declare const SkillMark: ({ className, icon, size }: SkillMarkProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/sparkline.d.ts": "type SparklineProps = {\n    className?: string;\n    label: string;\n    values: readonly number[];\n};\ndeclare const Sparkline: ({ values, label, className }: SparklineProps) => import(\"react\").JSX.Element;\nexport { Sparkline };\nexport type { SparklineProps };\n",
     "./src/components/split-button.d.ts": "import type { ComponentProps, ReactNode } from \"react\";\nimport { Button, BUTTON_CONTENT } from \"./button\";\nimport { type SplitButtonSize } from \"./control-face\";\nimport { Menu } from \"./menu\";\nimport { Popover } from \"./popover\";\ntype SplitButtonSharedProps = {\n    className?: string;\n    menu: ReactNode;\n    menuDescriptionId?: string;\n    menuDisabled?: boolean;\n    menuDisabledReason?: string | undefined;\n    menuLabel: string;\n    onPrimaryClick: NonNullable<ComponentProps<typeof Button>[\"onClick\"]>;\n    primaryDescriptionId?: string;\n    primaryDisabledReason?: string | undefined;\n    primaryLoading?: boolean | undefined;\n    primaryTooltip?: string | undefined;\n} & ({\n    size?: SplitButtonSize;\n    variant?: \"outline\";\n} | {\n    size?: never;\n    variant: \"ghost\";\n});\ntype SplitButtonPrimary = {\n    children: ReactNode;\n    primaryContent: (typeof BUTTON_CONTENT)[keyof typeof BUTTON_CONTENT];\n    primaryLabel: string;\n} | {\n    children: string;\n    primaryContent?: never;\n    primaryLabel?: never;\n};\ntype SplitButtonProps = SplitButtonSharedProps & SplitButtonPrimary & ({\n    onOpenChange: (open: boolean) => void;\n    open: boolean;\n    surface: \"hosted\";\n} | {\n    onOpenChange?: ComponentProps<typeof Menu>[\"onOpenChange\"];\n    open?: ComponentProps<typeof Menu>[\"open\"];\n    surface?: \"menu\";\n} | {\n    onOpenChange?: ComponentProps<typeof Popover>[\"onOpenChange\"];\n    open?: ComponentProps<typeof Popover>[\"open\"];\n    surface: \"popover\";\n});\nexport declare const SplitButton: (props: SplitButtonProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/status-mark.d.ts": "type StatusMarkStatus = \"done\" | \"failed\" | \"pending\" | \"running\";\ntype StatusMarkProps = {\n    className?: string;\n    label?: string | undefined;\n    status: StatusMarkStatus;\n};\ndeclare const StatusMark: ({ className, label, status }: StatusMarkProps) => import(\"react\").JSX.Element;\nexport { StatusMark };\nexport type { StatusMarkStatus };\n",
@@ -15096,7 +15399,7 @@
     "./src/hooks/use-prefers-reduced-motion.d.ts": "export declare const usePrefersReducedMotion: () => boolean;\n",
     "./src/hooks/use-screen-height.d.ts": "export declare const useScreenHeight: () => number;\n",
     "./src/hooks/use-viewport-width.d.ts": "export declare function useViewportWidth(): number;\n",
-    "./src/icons.d.ts": "import type { LucideIcon } from \"lucide-react\";\nexport { GraduationCapIcon as SkillIcon } from \"lucide-react\";\nexport { WandSparklesIcon as AiActionIcon } from \"lucide-react\";\nexport { BookOpenIcon as CaseLawIcon } from \"lucide-react\";\nexport { MessageSquarePlusIcon as NewChatIcon } from \"lucide-react\";\nexport { AppWindowMacIcon as BrowserControlIcon } from \"lucide-react\";\nexport { MessageSquareQuoteIcon as AddCommentIcon } from \"lucide-react\";\nexport { CopyIcon as CopyToClipboardIcon } from \"lucide-react\";\nexport { CopyIcon as CopyFromMenuIcon } from \"lucide-react\";\nexport { CopyIcon as DuplicateIcon } from \"lucide-react\";\nexport { Building2Icon as SsoIcon } from \"lucide-react\";\nexport { Building2Icon as SharedWithOrganizationIcon } from \"lucide-react\";\nexport { Building2Icon as BusinessRegistryIcon } from \"lucide-react\";\nexport { ShieldIcon as SecurityIcon } from \"lucide-react\";\nexport { EyeOffIcon as AnonymizationIcon } from \"lucide-react\";\nexport { EyeOffIcon as HideIcon } from \"lucide-react\";\nexport { MicIcon as DictateIcon } from \"lucide-react\";\nexport { CornerDownRightIcon as FollowUpIcon } from \"lucide-react\";\nexport { TextSearchIcon as FindInTableIcon } from \"lucide-react\";\nexport { FileStackIcon as EditPagesIcon } from \"lucide-react\";\nexport declare const MoveToSideIcon: LucideIcon;\nexport { DollarSignIcon, ScissorsIcon } from \"lucide-react\";\nexport type { LucideIcon } from \"lucide-react\";\nexport { AccessibilityIcon, ActivityIcon, AlarmClockIcon, AlertCircleIcon, AlertTriangleIcon, AlignJustifyIcon, AlignLeftIcon, AppWindowIcon, ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpDownIcon, ArrowUpIcon, AtSignIcon, BanIcon, BanknoteIcon, BatteryFullIcon, BellIcon, BellOffIcon, BlocksIcon, BoldIcon, BookTextIcon, BookmarkIcon, BookmarkPlusIcon, BracesIcon, BrainIcon, BuildingIcon, CableIcon, CalendarClockIcon, CalendarIcon, ChartColumnIcon, ChartLineIcon, ChartNoAxesColumnIcon, ChartPieIcon, ChartScatterIcon, CheckCheckIcon, CheckCircle2Icon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon, CircleHelpIcon, CircleIcon, CircleOffIcon, CircleUserRoundIcon, ClipboardCheckIcon, ClipboardCopyIcon, ClipboardIcon, ClipboardListIcon, Clock3Icon, ClockIcon, CloudIcon, CogIcon, Columns2Icon, Columns3Icon, CommandIcon, CompassIcon, CopyPlusIcon, CornerDownLeftIcon, CpuIcon, CropIcon, DatabaseIcon, DownloadIcon, EditIcon, EllipsisIcon, EllipsisVerticalIcon, EqualIcon, ExternalLinkIcon, EyeIcon, FileAudioIcon, FileBadgeIcon, FileCheckIcon, FileCodeIcon, FileDiffIcon, FileDigitIcon, FileDownIcon, FileIcon, FileImageIcon, FileOutputIcon, FilePlus2Icon, FilePlusIcon, FileQuestionIcon, FileSearchIcon, FileSpreadsheetIcon, FileTextIcon, FileUpIcon, FilterIcon, FilterXIcon, FlagIcon, FoldHorizontalIcon, FolderIcon, FolderInputIcon, FolderOpenIcon, FolderPlusIcon, FolderSyncIcon, FolderTreeIcon, FunctionSquareIcon, GanttChartIcon, GaugeIcon, GitBranchIcon, GitCommitHorizontalIcon, GitPullRequestIcon, GlobeIcon, GripVerticalIcon, HashIcon, Heading1Icon, Heading2Icon, Heading3Icon, HelpCircleIcon, HighlighterIcon, HistoryIcon, ImageIcon, ImageOffIcon, InboxIcon, InfoIcon, ItalicIcon, KanbanIcon, KeyRoundIcon, KeyboardIcon, LandmarkIcon, LanguagesIcon, LaptopIcon, LayersIcon, LayoutDashboardIcon, LayoutGridIcon, LayoutTemplateIcon, LibraryBigIcon, LibraryIcon, Link2Icon, LinkIcon, ListChecksIcon, ListFilterIcon, ListIcon, ListMinusIcon, ListOrderedIcon, ListTodoIcon, ListTreeIcon, ListXIcon, LoaderCircleIcon, LockIcon, LockKeyholeIcon, LockOpenIcon, LogOutIcon, MailIcon, Maximize2Icon, MegaphoneIcon, MessageCircleQuestionIcon, MessageSquareIcon, MessageSquareTextIcon, MessageSquareWarningIcon, MessagesSquareIcon, Minimize2Icon, MinusIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, MoveUpRightIcon, PackageIcon, PaletteIcon, PanelLeftIcon, PanelRightIcon, PaperclipIcon, PauseIcon, PenIcon, PenLineIcon, PencilIcon, PencilLineIcon, PhoneIcon, PinIcon, PinOffIcon, PlayIcon, PlugIcon, PlusIcon, PowerIcon, PrinterIcon, QuoteIcon, Redo2Icon, RefreshCcwIcon, RefreshCwIcon, RepeatIcon, RotateCcwIcon, RotateCwIcon, RouteIcon, Rows2Icon, Rows3Icon, SaveIcon, ScanSearchIcon, ScanTextIcon, ScrollTextIcon, SearchIcon, SendIcon, ServerIcon, Settings2Icon, ShapesIcon, ShieldAlertIcon, ShieldCheckIcon, SigmaIcon, SignatureIcon, SlashIcon, SlidersHorizontalIcon, SmartphoneIcon, SparklesIcon, SplitIcon, SquareCheckIcon, SquareIcon, SquareMinusIcon, SquarePenIcon, StarIcon, StarOffIcon, StickyNoteIcon, StrikethroughIcon, SunIcon, TableIcon, TabletIcon, TagIcon, TagsIcon, TextIcon, TextQuoteIcon, ToggleLeftIcon, Trash2Icon, TrashIcon, TriangleAlertIcon, TypeIcon, UnderlineIcon, Undo2Icon, UndoIcon, UnfoldHorizontalIcon, UngroupIcon, UploadIcon, UserCheckIcon, UserIcon, UserPlusIcon, UserRoundIcon, UsersIcon, VideoIcon, WavesIcon, WifiIcon, WindIcon, WorkflowIcon, WrapTextIcon, WrenchIcon, XCircleIcon, XIcon, XSquareIcon, ZapIcon, ZoomInIcon, } from \"lucide-react\";\n",
+    "./src/icons.d.ts": "import type { LucideIcon } from \"lucide-react\";\nexport { GraduationCapIcon as SkillIcon } from \"lucide-react\";\nexport { WandSparklesIcon as AiActionIcon } from \"lucide-react\";\nexport { BookOpenIcon as CaseLawIcon } from \"lucide-react\";\nexport { MessageSquarePlusIcon as NewChatIcon } from \"lucide-react\";\nexport { AppWindowMacIcon as BrowserControlIcon } from \"lucide-react\";\nexport { MessageSquareQuoteIcon as AddCommentIcon } from \"lucide-react\";\nexport { CopyIcon as CopyToClipboardIcon } from \"lucide-react\";\nexport { CopyIcon as CopyFromMenuIcon } from \"lucide-react\";\nexport { CopyIcon as DuplicateIcon } from \"lucide-react\";\nexport { Building2Icon as SsoIcon } from \"lucide-react\";\nexport { Building2Icon as SharedWithOrganizationIcon } from \"lucide-react\";\nexport { Building2Icon as BusinessRegistryIcon } from \"lucide-react\";\nexport { ShieldIcon as SecurityIcon } from \"lucide-react\";\nexport { EyeOffIcon as AnonymizationIcon } from \"lucide-react\";\nexport { EyeOffIcon as HideIcon } from \"lucide-react\";\nexport { MicIcon as DictateIcon } from \"lucide-react\";\nexport { CornerDownRightIcon as FollowUpIcon } from \"lucide-react\";\nexport { TextSearchIcon as FindInTableIcon } from \"lucide-react\";\nexport { FileStackIcon as EditPagesIcon } from \"lucide-react\";\nexport declare const MoveToSideIcon: LucideIcon;\nexport { DollarSignIcon, ScissorsIcon } from \"lucide-react\";\nexport type { LucideIcon } from \"lucide-react\";\nexport { AccessibilityIcon, ActivityIcon, AlarmClockIcon, AlertCircleIcon, AlertTriangleIcon, AlignJustifyIcon, AlignLeftIcon, AppWindowIcon, ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowRightLeftIcon, ArrowUpDownIcon, ArrowUpIcon, AtSignIcon, BabyIcon, BackpackIcon, BanIcon, BanknoteIcon, BatteryFullIcon, BellIcon, BellOffIcon, BlocksIcon, BoldIcon, BookTextIcon, BookmarkIcon, BookmarkPlusIcon, BoxesIcon, BracesIcon, BrainIcon, BuildingIcon, CableIcon, CalculatorIcon, CalendarClockIcon, CalendarIcon, CarFrontIcon, ChartCandlestickIcon, ChartColumnIcon, ChartLineIcon, ChartNoAxesColumnIcon, ChartPieIcon, ChartScatterIcon, CheckCheckIcon, CheckCircle2Icon, CheckIcon, ChessKnightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon, CircleHelpIcon, CircleIcon, CircleOffIcon, CircleUserRoundIcon, ClapperboardIcon, ClipboardCheckIcon, ClipboardCopyIcon, ClipboardIcon, ClipboardListIcon, Clock3Icon, ClockIcon, CloudIcon, CogIcon, CoinsIcon, Columns2Icon, Columns3Icon, CombineIcon, CommandIcon, CompassIcon, CopyPlusIcon, CornerDownLeftIcon, CpuIcon, CropIcon, DatabaseIcon, DownloadIcon, EditIcon, EllipsisIcon, EllipsisVerticalIcon, EqualIcon, EraserIcon, ExternalLinkIcon, EyeIcon, FileAudioIcon, FileBadgeIcon, FileCheckIcon, FileCodeIcon, FileDiffIcon, FileDigitIcon, FileDownIcon, FileIcon, FileImageIcon, FileOutputIcon, FilePlus2Icon, FilePlusIcon, FileQuestionIcon, FileSearchIcon, FileSpreadsheetIcon, FileTextIcon, FileUpIcon, FilterIcon, FilterXIcon, FlagIcon, FlaskConicalIcon, FoldHorizontalIcon, FolderIcon, FolderInputIcon, FolderOpenIcon, FolderPlusIcon, FolderSyncIcon, FolderTreeIcon, FootprintsIcon, FunctionSquareIcon, GanttChartIcon, GaugeIcon, GitBranchIcon, GitCommitHorizontalIcon, GitPullRequestIcon, GlobeIcon, GripVerticalIcon, HandCoinsIcon, HandshakeIcon, HardHatIcon, HashIcon, Heading1Icon, Heading2Icon, Heading3Icon, HelpCircleIcon, HighlighterIcon, HistoryIcon, HourglassIcon, HouseIcon, IdCardIcon, ImageIcon, ImageOffIcon, InboxIcon, InfoIcon, ItalicIcon, KanbanIcon, KeyRoundIcon, KeyboardIcon, LandmarkIcon, LanguagesIcon, LaptopIcon, LayersIcon, LayoutDashboardIcon, LayoutGridIcon, LayoutTemplateIcon, LeafIcon, LibraryBigIcon, LibraryIcon, LightbulbIcon, Link2Icon, LinkIcon, ListChecksIcon, ListFilterIcon, ListIcon, ListMinusIcon, ListOrderedIcon, ListTodoIcon, ListTreeIcon, ListXIcon, LoaderCircleIcon, LockIcon, LockKeyholeIcon, LockOpenIcon, LogOutIcon, LuggageIcon, MailIcon, MailOpenIcon, MapIcon, Maximize2Icon, MegaphoneIcon, MergeIcon, MessageCircleQuestionIcon, MessageSquareIcon, MessageSquareTextIcon, MessageSquareWarningIcon, MessagesSquareIcon, MicroscopeIcon, MilestoneIcon, Minimize2Icon, MinusIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, MoveUpRightIcon, NetworkIcon, NotebookPenIcon, PackageIcon, PaletteIcon, PanelLeftIcon, PanelRightIcon, PaperclipIcon, PauseIcon, PenIcon, PenLineIcon, PencilIcon, PencilLineIcon, PercentIcon, PhoneIcon, PiggyBankIcon, PinIcon, PinOffIcon, PlaneIcon, PlayIcon, PlugIcon, PlusIcon, PowerIcon, PresentationIcon, PrinterIcon, QuoteIcon, RadarIcon, Redo2Icon, RefreshCcwIcon, RefreshCwIcon, RepeatIcon, RotateCcwIcon, RotateCwIcon, RouteIcon, Rows2Icon, Rows3Icon, SaveIcon, ScanSearchIcon, ScanTextIcon, ScrollTextIcon, SearchIcon, SendIcon, ServerIcon, Settings2Icon, ShapesIcon, ShieldAlertIcon, ShieldCheckIcon, ShipIcon, ShoppingCartIcon, SigmaIcon, SignatureIcon, SirenIcon, SlashIcon, SlidersHorizontalIcon, SmartphoneIcon, SparklesIcon, SpeechIcon, SplitIcon, SquareCheckIcon, SquareIcon, SquareMinusIcon, SquarePenIcon, StampIcon, StarIcon, StarOffIcon, StethoscopeIcon, StickyNoteIcon, StrikethroughIcon, SunIcon, SwordsIcon, TableIcon, TabletIcon, TagIcon, TagsIcon, TextIcon, TextQuoteIcon, ToggleLeftIcon, Trash2Icon, TrashIcon, TreeDeciduousIcon, TrendingDownIcon, TriangleAlertIcon, TrophyIcon, TruckIcon, TypeIcon, UmbrellaIcon, UnderlineIcon, Undo2Icon, UndoIcon, UnfoldHorizontalIcon, UngroupIcon, UploadIcon, UserCheckIcon, UserIcon, UserPlusIcon, UserRoundIcon, UsersIcon, VideoIcon, WavesIcon, WheatIcon, WifiIcon, WindIcon, WorkflowIcon, WrapTextIcon, WrenchIcon, XCircleIcon, XIcon, XSquareIcon, ZapIcon, ZoomInIcon, } from \"lucide-react\";\n",
     "./src/index.d.ts": "export * from \"./components/accordion\";\nexport * from \"./components/application-rail\";\nexport * from \"./components/alert-dialog\";\nexport * from \"./components/workspace-shell\";\nexport * from \"./components/avatar\";\nexport * from \"./components/badge\";\nexport * from \"./components/bidi-text\";\nexport * from \"./components/brand-icons\";\nexport * from \"./components/breadcrumb\";\nexport * from \"./components/button\";\nexport * from \"./components/checkbox\";\nexport * from \"./components/collapsible\";\nexport * from \"./components/color-picker\";\nexport * from \"./components/combobox\";\nexport * from \"./components/command\";\nexport * from \"./components/copy-button\";\nexport * from \"./calendar/primitives\";\nexport * from \"./calendar/resource-calendar\";\nexport * from \"./calendar/resource-calendar.logic\";\nexport * from \"./components/date-picker-popover\";\nexport * from \"./components/details-grid\";\nexport * from \"./components/destructive-action-confirmation\";\nexport * from \"./components/destructive-confirm-dialog\";\nexport * from \"./components/dialog\";\nexport * from \"./components/directional-icon\";\nexport * from \"./components/field\";\nexport * from \"./components/file-input\";\nexport * from \"./components/form\";\nexport * from \"./components/frame\";\nexport * from \"./components/highlighted-textarea\";\nexport * from \"./components/input\";\nexport * from \"./components/inline-rename\";\nexport * from \"./components/input-group\";\nexport * from \"./components/list\";\nexport * from \"./components/search-field\";\nexport * from \"./components/input-otp\";\nexport * from \"./components/kbd\";\nexport * from \"./components/label\";\nexport * from \"./components/menu\";\nexport * from \"./components/menu-section\";\nexport * from \"./components/notification-history\";\nexport * from \"./components/notification-panel\";\nexport * from \"./components/outline-rail\";\nexport * from \"./components/pagination\";\nexport * from \"./components/popover\";\nexport * from \"./components/preview-card\";\nexport * from \"./components/preview-pane\";\nexport * from \"./components/prose\";\nexport * from \"./components/scroll-area\";\nexport * from \"./components/scroll-to-top\";\nexport * from \"./components/secret-input\";\nexport * from \"./components/segmented-icon-toggle\";\nexport * from \"./components/select\";\nexport * from \"./components/separator\";\nexport * from \"./components/sheet\";\nexport * from \"./components/sidebar\";\nexport * from \"./components/skeleton\";\nexport * from \"./components/sparkline\";\nexport * from \"./components/stella-mark\";\nexport * from \"./components/stella-wordmark\";\nexport * from \"./components/table\";\nexport * from \"./components/tabs\";\nexport * from \"./components/textarea\";\nexport * from \"./components/toast\";\nexport * from \"./components/toggle\";\nexport * from \"./components/toggle-group\";\nexport * from \"./components/tooltip\";\nexport * from \"./components/truncated-text\";\nexport * from \"./data-table\";\nexport * from \"./hooks/use-contained-handler\";\nexport * from \"./hooks/use-content-dir\";\nexport { useLatest } from \"./effects/effects\";\nexport * from \"./hooks/use-mobile\";\nexport * from \"./hooks/use-viewport-width\";\nexport * from \"./inspector\";\nexport * from \"./kanban\";\nexport * from \"./lib/control-size\";\nexport * from \"./lib/initials\";\nexport * from \"./lib/option-color\";\nexport * from \"./lib/overlay-layer\";\nexport * from \"./lib/typed-character\";\nexport * from \"./lib/utils\";\nexport * from \"./lib/week\";\nexport * from \"./review/review-author-avatar\";\nexport * from \"./review/review-comment-card\";\nexport * from \"./review/review-decision-actions\";\nexport * from \"./review/review-diff-text\";\nexport * from \"./review/review-out-of-date-notice\";\nexport * from \"./review/review-severity-dot\";\nexport * from \"./review/review-status-badge\";\n",
     "./src/inspector/chrome.d.ts": "import type * as React from \"react\";\nexport declare const Inspector: ({ className, ...props }: React.ComponentProps<\"aside\">) => React.JSX.Element;\nexport declare const InspectorRail: ({ className, ...props }: React.ComponentProps<\"nav\">) => React.JSX.Element;\nexport declare const InspectorRailCell: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorRailContent: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorRailFooter: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorRailIconButton: ({ className, ...props }: React.ComponentProps<\"button\">) => React.JSX.Element;\nexport declare const InspectorRailTab: ({ active, className, ...props }: React.ComponentProps<\"button\"> & {\n    active?: boolean;\n}) => React.JSX.Element;\nexport declare const InspectorHeader: ({ className, ...props }: React.ComponentProps<\"header\">) => React.JSX.Element;\nexport declare const InspectorHeaderText: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorTitle: ({ children, className, ...props }: React.ComponentProps<\"h2\">) => React.JSX.Element;\nexport declare const InspectorDescription: ({ children, className, ...props }: React.ComponentProps<\"p\">) => React.JSX.Element;\nexport declare const InspectorActions: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorContent: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorSection: ({ className, ...props }: React.ComponentProps<\"section\">) => React.JSX.Element;\nexport declare const InspectorSectionTitle: ({ children, className, ...props }: React.ComponentProps<\"h3\">) => React.JSX.Element;\nexport declare const InspectorPropertyList: ({ className, ...props }: React.ComponentProps<\"dl\">) => React.JSX.Element;\nexport declare const InspectorProperty: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\nexport declare const InspectorPropertyLabel: ({ children, className, ...props }: React.ComponentProps<\"dt\">) => React.JSX.Element;\nexport declare const InspectorPropertyValue: ({ children, className, ...props }: React.ComponentProps<\"dd\">) => React.JSX.Element;\nexport declare const InspectorEmptyRow: ({ className, ...props }: React.ComponentProps<\"p\">) => React.JSX.Element;\n",
     "./src/inspector/dock.d.ts": "import type { ReactNode } from \"react\";\ntype InspectorResizeHandleProps = {\n    \"aria-orientation\": \"vertical\";\n    \"aria-valuemax\": number;\n    \"aria-valuemin\": number;\n    \"aria-valuenow\": number;\n    onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;\n    onLostPointerCapture: (event: React.PointerEvent<HTMLElement>) => void;\n    onPointerCancel: (event: React.PointerEvent<HTMLElement>) => void;\n    onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;\n    onPointerMove: (event: React.PointerEvent<HTMLElement>) => void;\n    onPointerUp: (event: React.PointerEvent<HTMLElement>) => void;\n    tabIndex: number;\n};\nexport type InspectorDockMount = \"content\" | \"shell-end\";\ntype InspectorDockProps = {\n    children: ReactNode;\n    className?: string | undefined;\n    mount?: InspectorDockMount | undefined;\n    onResetWidth?: (() => void) | undefined;\n    rail?: ReactNode | undefined;\n    resizeHandleLabel: string;\n    resizeHandleProps: InspectorResizeHandleProps;\n    showPaneContent: boolean;\n    width: number;\n};\nexport declare const InspectorDock: ({ children, className, mount, onResetWidth, rail, resizeHandleLabel, resizeHandleProps, showPaneContent, width, }: InspectorDockProps) => import(\"react\").JSX.Element;\nexport {};\n",
@@ -15153,6 +15456,7 @@
     "./src/review/review-status-badge.d.ts": "import type { ReactNode } from \"react\";\nexport type ReviewStatusTone = \"destructive\" | \"highlight\" | \"neutral\" | \"success\" | \"warning\";\nexport type ReviewStatusVariant = \"outline\" | \"solid\" | \"strong\";\nexport type ReviewStatusSize = \"sm\" | \"xs\";\ntype ReviewStatusBadgeProps = {\n    children: ReactNode;\n    className?: string;\n    icon?: ReactNode;\n    size?: ReviewStatusSize;\n    tone: ReviewStatusTone;\n    variant?: ReviewStatusVariant;\n};\nexport declare const ReviewStatusBadge: ({ tone, variant, size, icon, className, children, }: ReviewStatusBadgeProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/review/review-word-diff.d.ts": "export type WordDiffOp = {\n    token: string;\n    type: \"delete\" | \"equal\" | \"insert\";\n};\nexport declare const diffWords: (before: string, after: string) => WordDiffOp[];\n",
     "./src/review/text-mark.d.ts": "import type { ComponentProps } from \"react\";\nexport declare const TextMark: ({ variant, tone, state, weight, className, ...props }: TextMarkProps) => import(\"react\").JSX.Element;\nexport type TextMarkVariant = \"dotted\" | \"fill\" | \"strike\" | \"tint\" | \"underline\" | \"wavy\";\nexport type TextMarkTone = \"destructive\" | \"muted\" | \"option-fuchsia\" | \"option-purple\" | \"option-sky\" | \"option-teal\" | \"option-violet\" | \"option-yellow\" | \"success\" | \"warning\";\nexport type TextMarkState = \"active\" | \"matched\" | \"rest\";\nexport type TextMarkWeight = \"inherit\" | \"medium\";\nexport type TextMarkOptions = {\n    state?: TextMarkState | undefined;\n    tone: TextMarkTone;\n    variant: TextMarkVariant;\n    weight?: TextMarkWeight | undefined;\n};\ntype TextMarkProps = ComponentProps<\"mark\"> & TextMarkOptions;\nexport declare const TEXT_MARK_TONE_COLOR: {\n    readonly \"option-fuchsia\": \"var(--option-fuchsia)\";\n    readonly \"option-purple\": \"var(--option-purple)\";\n    readonly \"option-sky\": \"var(--option-sky)\";\n    readonly \"option-teal\": \"var(--option-teal)\";\n    readonly \"option-violet\": \"var(--option-violet)\";\n    readonly \"option-yellow\": \"var(--option-yellow)\";\n    readonly destructive: \"var(--destructive)\";\n    readonly muted: \"var(--muted-foreground)\";\n    readonly success: \"var(--success)\";\n    readonly warning: \"var(--warning)\";\n};\nexport declare const COMMENT_MARK: {\n    readonly tone: \"option-sky\";\n    readonly variant: \"dotted\";\n};\nexport declare const SEARCH_HIT_MARK: {\n    readonly tone: \"warning\";\n    readonly variant: \"fill\";\n    readonly weight: \"medium\";\n};\nexport declare const textMarkClass: ({ variant, tone, state, weight, }: TextMarkOptions) => string;\nexport declare const textMarkBoxClass: ({ variant, tone, state, }: Omit<TextMarkOptions, \"weight\">) => string;\nexport declare const SEARCH_HIT_DESCENDANT_MARK_CLASS = \"[&_mark]:box-decoration-clone [&_mark]:text-foreground [&_mark]:[--text-mark:var(--warning)] [&_mark]:bg-(--text-mark)/30 [&_mark]:dark:bg-(--text-mark)/20 [&_mark]:font-medium\";\ntype TextMarkHighlightRuleOptions = {\n    name: string;\n    state: TextMarkState;\n    tone: TextMarkTone;\n    variant?: TextMarkVariant | undefined;\n};\nexport declare const textMarkHighlightRule: ({ name, variant, tone, state, }: TextMarkHighlightRuleOptions) => string;\nexport {};\n",
+    "./src/skill-icon.d.ts": "export declare const SKILL_ICON_GROUPS: {\n    readonly company: readonly [\n        \"company\",\n        \"money\",\n        \"tax\",\n        \"merger\",\n        \"banking\",\n        \"investment\",\n        \"insolvency\",\n        \"trademark\",\n        \"invention\",\n        \"advertising\"\n    ];\n    readonly contracts: readonly [\n        \"contract\",\n        \"lease\",\n        \"property\",\n        \"negotiation\",\n        \"construction\",\n        \"insurance\",\n        \"consumer\",\n        \"procurement\",\n        \"transport\",\n        \"shipping\"\n    ];\n    readonly disputes: readonly [\n        \"court\",\n        \"argument\",\n        \"evidence\",\n        \"hearing\",\n        \"arbitration\",\n        \"enforcement\",\n        \"criminal\",\n        \"accident\",\n        \"strategy\",\n        \"timeline\"\n    ];\n    readonly people: readonly [\n        \"employment\",\n        \"family\",\n        \"inheritance\",\n        \"notary\",\n        \"immigration\",\n        \"health\",\n        \"education\",\n        \"sport\"\n    ];\n    readonly public: readonly [\n        \"privacy\",\n        \"technology\",\n        \"environment\",\n        \"planning\",\n        \"energy\",\n        \"security\",\n        \"media\",\n        \"medicine\",\n        \"agriculture\",\n        \"aviation\"\n    ];\n    readonly work: readonly [\n        \"letter\",\n        \"summary\",\n        \"checklist\",\n        \"compare\",\n        \"risk\",\n        \"research\",\n        \"deadline\",\n        \"translation\",\n        \"calculation\",\n        \"meeting\",\n        \"redaction\",\n        \"presentation\",\n        \"cap\"\n    ];\n};\nexport type SkillIconGroup = keyof typeof SKILL_ICON_GROUPS;\nexport type SkillIconName = (typeof SKILL_ICON_GROUPS)[SkillIconGroup][number];\nexport declare const SKILL_ICONS: readonly [\n    \"contract\",\n    \"lease\",\n    \"property\",\n    \"negotiation\",\n    \"construction\",\n    \"insurance\",\n    \"consumer\",\n    \"procurement\",\n    \"transport\",\n    \"shipping\",\n    \"court\",\n    \"argument\",\n    \"evidence\",\n    \"hearing\",\n    \"arbitration\",\n    \"enforcement\",\n    \"criminal\",\n    \"accident\",\n    \"strategy\",\n    \"timeline\",\n    \"company\",\n    \"money\",\n    \"tax\",\n    \"merger\",\n    \"banking\",\n    \"investment\",\n    \"insolvency\",\n    \"trademark\",\n    \"invention\",\n    \"advertising\",\n    \"employment\",\n    \"family\",\n    \"inheritance\",\n    \"notary\",\n    \"immigration\",\n    \"health\",\n    \"education\",\n    \"sport\",\n    \"privacy\",\n    \"technology\",\n    \"environment\",\n    \"planning\",\n    \"energy\",\n    \"security\",\n    \"media\",\n    \"medicine\",\n    \"agriculture\",\n    \"aviation\",\n    \"letter\",\n    \"summary\",\n    \"checklist\",\n    \"compare\",\n    \"risk\",\n    \"research\",\n    \"deadline\",\n    \"translation\",\n    \"calculation\",\n    \"meeting\",\n    \"redaction\",\n    \"presentation\",\n    \"cap\"\n];\nexport declare const DEFAULT_SKILL_ICON = \"cap\";\nexport type FixedSkillIconName = Exclude<SkillIconName, typeof DEFAULT_SKILL_ICON>;\nexport declare const isFixedSkillIcon: (value: unknown) => value is FixedSkillIconName;\nexport declare const isSkillIcon: (value: unknown) => value is SkillIconName;\nexport declare const catalogueSkillIcon: ({ skillIcon, slug, }: {\n    skillIcon: string;\n    slug: string;\n}) => FixedSkillIconName;\n",
     "./src/testing/browser-clock.d.ts": "import type { Page } from \"@playwright/test\";\nexport declare const setFixedBrowserTime: (page: Page, time: Date | number | string) => Promise<void>;\nexport declare const installBrowserClock: (page: Page, time: Date | number | string) => Promise<void>;\n",
     "./src/testing/setup-screen.d.ts": "import type { Locator } from \"@playwright/test\";\nexport declare const findSetupFaults: (screen: Locator) => Promise<string[]>;\nexport declare const findBrokenClauses: (title: Locator) => Promise<string[]>;\nexport declare const findLooseParts: (screen: Locator) => Promise<string[]>;\nexport declare const findCoveredWords: (screen: Locator) => Promise<string[]>;\nexport declare const findHiddenField: (screen: Locator) => Promise<string[]>;\nexport declare const readMainActionPlace: (screen: Locator) => Promise<string>;\n",
     "./src/testing/tap-targets.d.ts": "import type { Locator } from \"@playwright/test\";\nexport type TapCollision = {\n    at: \"bottom\" | \"centre\" | \"end\" | \"start\" | \"top\";\n    control: string;\n    takenBy: string;\n};\nexport type CrowdedTarget = {\n    control: string;\n    neighbour: string;\n    spacingPx: number;\n};\nexport type TapTargetReport = {\n    collisions: TapCollision[];\n    crowded: CrowdedTarget[];\n};\nexport declare const findTapCollisions: (root: Locator) => Promise<TapTargetReport>;\nexport declare const expectDisjointTapTargets: (root: Locator, label: string) => Promise<void>;\n"

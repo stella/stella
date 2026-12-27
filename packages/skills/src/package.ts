@@ -16,7 +16,7 @@ import {
  * holding SKILL.md, every file of the skill at its own path, and
  * `.stella/manifest.json`. A host that reads standard skill folders uses the
  * folder as it is and ignores `.stella/`; stella reads the manifest back to
- * restore what SKILL.md does not carry (the display name and the command) and
+ * restore what SKILL.md does not carry (display name, icon and command) and
  * to check every file arrived unchanged.
  *
  * Layout, `formatVersion` 1:
@@ -68,6 +68,7 @@ export type SkillPackageManifest = {
     command: string | null;
     /** The name people see, which SKILL.md's `name` cannot spell. */
     displayName: string;
+    icon?: string;
     slug: string;
   };
   /** Every file of the package but the manifest, SKILL.md included. */
@@ -80,13 +81,10 @@ export type SkillArchiveEntry = {
   path: string;
 };
 
-export type SkillPackageSource = {
-  command: string | null;
-  displayName: string;
+export type SkillPackageSource = SkillPackageManifest["skill"] & {
   /** Files beside SKILL.md, at their paths relative to the skill folder. */
   resources: readonly SkillArchiveEntry[];
   skillMd: string;
-  slug: string;
 };
 
 const UTF8_ENCODER = new TextEncoder();
@@ -122,6 +120,7 @@ export const buildSkillPackage = (
       displayName: isDisplayName(source.displayName)
         ? source.displayName
         : source.slug,
+      ...(source.icon === undefined ? {} : { icon: source.icon }),
       slug: source.slug,
     },
     files: files.map(({ bytes, path }) => ({
@@ -240,7 +239,10 @@ export const parseSkillPackageManifest = (
   if (!isRecord(skill)) {
     return invalid("skill is missing");
   }
-  const { command, displayName, slug } = skill;
+  const { command, displayName, icon, slug } = skill;
+  if (icon !== undefined && typeof icon !== "string") {
+    return invalid("skill.icon is invalid");
+  }
   if (typeof slug !== "string" || !SKILL_NAME_PATTERN.test(slug)) {
     return invalid("skill.slug is invalid");
   }
@@ -275,7 +277,12 @@ export const parseSkillPackageManifest = (
   }
   return Result.ok({
     formatVersion,
-    skill: { command: storedCommand, displayName, slug },
+    skill: {
+      command: storedCommand,
+      displayName,
+      ...(icon === undefined ? {} : { icon }),
+      slug,
+    },
     files: entries,
   });
 };

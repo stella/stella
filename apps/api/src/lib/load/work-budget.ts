@@ -19,6 +19,8 @@ type WorkBudgetRequest = {
   slots?: number;
   bytes?: number;
   signal?: AbortSignal;
+  /** Shortens the budget's own `maxWaitMs` for this request; never lengthens it. */
+  maxWaitMs?: number | undefined;
   /**
    * Where the request waits: lower ranks are admitted first, compared key by
    * key, and equal ranks in arrival order. Without a rank a request queues
@@ -144,6 +146,7 @@ export const createWorkBudget = ({
     slots = 1,
     bytes = 0,
     signal,
+    maxWaitMs: requestWaitMs = maxWaitMs,
     rank = UNRANKED,
   }: WorkBudgetRequest): Promise<WorkBudgetResult> => {
     if (signal?.aborted) {
@@ -173,14 +176,17 @@ export const createWorkBudget = ({
         bytes,
         signal,
         finish: resolve,
-        timer: setTimeout(() => {
-          if (!remove(waiter)) {
-            return;
-          }
-          const reason = memoryOpen() ? "busy" : "memory";
-          resolve({ type: "refused", reason, retryAfterMs: maxWaitMs });
-          drain();
-        }, maxWaitMs),
+        timer: setTimeout(
+          () => {
+            if (!remove(waiter)) {
+              return;
+            }
+            const reason = memoryOpen() ? "busy" : "memory";
+            resolve({ type: "refused", reason, retryAfterMs: maxWaitMs });
+            drain();
+          },
+          Math.min(requestWaitMs, maxWaitMs),
+        ),
         onAbort: () => undefined,
       };
       waiter.onAbort = () => {

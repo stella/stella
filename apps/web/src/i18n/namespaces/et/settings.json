@@ -93,10 +93,13 @@
       "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
       "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
       "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
       "reportExportFailed": "Aruande eksportimine ebaõnnestus",
       "reportExportSucceeded": "Teie aruanne on valmis",
+      "requestAccepted": "<bdi>{actorName}</bdi> võttis teie taotluse vastu",
+      "requestDeclined": "<bdi>{actorName}</bdi> lükkas teie taotluse tagasi",
       "taskAssigned": "<bdi>{actorName}</bdi> määras teile ülesande"
     },
     "loadOlder": "Laadi vanemad",
@@ -141,6 +144,10 @@
           "description": "Kui teie käivitatud töövoog ebaõnnestub.",
           "title": "Ebaõnnestunud töövood"
         },
+        "inboxItemPassedOn": {
+          "description": "Kui keegi annab teile üksuse edasi.",
+          "title": "Teile edasi antud üksused"
+        },
         "localRunLimitReset": {
           "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
           "title": "Agent saab jätkata"
@@ -156,6 +163,14 @@
         "reportExportSucceeded": {
           "description": "Kui teie käivitatud aruande eksport on valmis.",
           "title": "Valmis aruandeekspordid"
+        },
+        "requestAccepted": {
+          "description": "Kui keegi võtab teie taotluse vastu.",
+          "title": "Vastu võetud taotlused"
+        },
+        "requestDeclined": {
+          "description": "Kui keegi lükkab teie taotluse tagasi.",
+          "title": "Tagasi lükatud taotlused"
         },
         "taskAssigned": {
           "description": "Kui keegi määrab teile ülesande.",

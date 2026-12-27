@@ -488,6 +488,8 @@ export const NO_NATIVE_UI_REGISTRY = {
   "setup-stage": noNative("the parts a setup picture is drawn from"),
   "sidebar-preview-frame": noNative("a picture of the app's sidebar"),
   "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
+  "skill-icon": notComponent("the closed set of skill icon names"),
+  "skill-mark": noNative("a skill's glyph and tile have no HTML counterpart"),
   skeleton: owned(
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
@@ -966,6 +968,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   sidebar: webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
   ),
+  "skill-mark": webOnly("the web skill tile uses the shared icon names"),
   skeleton: webOnly("the app shows a Loader until content arrives"),
   sparkline: webOnly("the app draws no usage trends"),
   "sidebar-preview-frame": webOnly("a picture of the web app's sidebar"),

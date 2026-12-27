@@ -779,6 +779,8 @@
         "title": "Usunąć łącza do szablonów programu Word?",
         "unknownLocation": "Lokalizacja szablonu: adres, którego stella nie może zweryfikować"
       },
+      "changedElsewhere": "Ktoś inny zmienił ten plik podczas edycji. Twój tekst nie został zapisany, ale nadal tu jest. Skopiuj go przed zamknięciem lub ponownym wczytaniem strony.",
+      "changedMeanwhile": "Ktoś inny zapisał ten plik podczas edycji. Twój tekst został zachowany i jest porównany z nową wersją. Zapisz ponownie, aby ją zastąpić.",
       "checkingFiles": "Sprawdzanie plików…",
       "desktopEdit": {
         "accountRequiredTitle": "Połącz stella desktop ze swoim kontem",
