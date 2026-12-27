@@ -12,6 +12,7 @@ const buildChats = (tabs: readonly InspectorTab[]) =>
   );
 
 type ResolveBuildThreadArgs = {
+  previous?: { threadId: ChatThreadId; started: boolean } | undefined;
   freshThread: ChatThreadId;
   /** The chat the address names. */
   requestedThread: string | undefined;
@@ -20,8 +21,9 @@ type ResolveBuildThreadArgs = {
 
 type BuildThread =
   | {
-      /** An unsent build chat or a new one, for an address that names none. */
+      /** An address without a thread names the draft or a fresh chat. */
       type: "unnamed";
+      verifyOnReturn?: true;
       threadId: string;
     }
   | {
@@ -42,20 +44,35 @@ type BuildThread =
  */
 export const resolveBuildThread = ({
   freshThread,
+  previous,
   requestedThread,
   tabs,
 }: ResolveBuildThreadArgs): BuildThread => {
   const open = buildChats(tabs);
   if (requestedThread !== undefined) {
     return {
-      type: open.some(({ id }) => id === requestedThread) ? "open" : "linked",
+      type:
+        open.some(({ id }) => id === requestedThread) ||
+        (previous?.threadId === requestedThread && !previous.started)
+          ? "open"
+          : "linked",
       threadId: requestedThread,
     };
   }
   const unsent = open.findLast(
     (tab) => tab.type === "chat" && tab.started === undefined,
   );
-  return { type: "unnamed", threadId: unsent?.id ?? freshThread };
+  if (!unsent && previous?.started) {
+    return {
+      type: "unnamed",
+      threadId: previous.threadId,
+      verifyOnReturn: true,
+    };
+  }
+  return {
+    type: "unnamed",
+    threadId: unsent?.id ?? previous?.threadId ?? freshThread,
+  };
 };
 
 type LinkedThreadRead = {

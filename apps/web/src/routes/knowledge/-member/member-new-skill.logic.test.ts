@@ -11,7 +11,12 @@ import {
   PLAYBOOK_BUILDER_SKILL_NAME,
   SKILL_BUILDER_SKILL_NAME,
 } from "@/features/chat/thread-active-skill-store";
-import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
+import {
+  previousBuildChat,
+  rememberBuildChat,
+} from "@/routes/knowledge/-member/build-chat-drafts";
 import {
   followedBuildThread,
   linkedThreadState,
@@ -38,6 +43,41 @@ const resolve = (requestedThread: string | undefined, tabs: InspectorTab[]) =>
   resolveBuildThread({ freshThread: FRESH, requestedThread, tabs });
 
 describe("the chat a visit builds in", () => {
+  test("only the author returns to a draft, including edits made just before leaving", () => {
+    const threadId = toChatThreadId("writing");
+    const key = getChatThreadKey({ scope: "global", threadId });
+    const owner = { organizationId: "one", userId: "author" };
+    const visit = { ...owner, threadId, started: false };
+    rememberBuildChat(visit);
+    const resume = (requestedThread?: string) =>
+      resolveBuildThread({
+        freshThread: FRESH,
+        tabs: [],
+        requestedThread,
+        previous: previousBuildChat(owner, requestedThread),
+      });
+    expect(resume().threadId).toBe(FRESH);
+    useChatDraftStore.getState().appendParagraph(key, "Check the lease dates");
+    expect(resume()).toEqual({ type: "unnamed", threadId });
+    expect(resume(threadId)).toEqual({ type: "open", threadId });
+    expect(resume("other")).toEqual({ type: "linked", threadId: "other" });
+    expect(
+      previousBuildChat({ ...owner, userId: "other" }, threadId),
+    ).toBeUndefined();
+    expect(
+      previousBuildChat({ ...owner, organizationId: "two" }, undefined),
+    ).toBeUndefined();
+    rememberBuildChat({ ...visit, started: true });
+    expect(resume(threadId).type).toBe("linked");
+    expect(resume()).toEqual({
+      type: "unnamed",
+      threadId,
+      verifyOnReturn: true,
+    });
+    useChatDraftStore.getState().clearDraft(key);
+    expect(resume().threadId).toBe(FRESH);
+  });
+
   test("is the open build chat the address names, begun or not", () => {
     const tabs = [
       chat("a", SKILL_BUILDER_SKILL_NAME, true),

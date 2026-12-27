@@ -25,6 +25,10 @@ import {
 import { inspectorStateEntry } from "@/components/inspector/inspector-storage-keys";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import {
+  isWindowLocalTab,
+  reconcileSharedInspectorTabs,
+} from "@/components/inspector/inspector-tabs-slice";
+import {
   buildSkillResourceTabId,
   closeInspectorTabsForEntities,
   getInspectorTabsBroadcastChannelName,
@@ -1146,6 +1150,29 @@ describe("revive suggestion", () => {
     store.closeTabsOutsideRoutes(new Set(["__root__", "/_protected"]));
     expect(tabIds()).toEqual(["thread-1"]);
     expect(useInspectorTabsStore.getState().activeId).toBe("thread-1");
+  });
+
+  test("a page chat stays local during sync and leaves ordinary chats open on departure", () => {
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("builder");
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    const ownerRouteId = "/knowledge/tools_/skills/new";
+    store.openChat({ id: toChatThreadId("ordinary"), focus });
+    const shared = useInspectorTabsStore.getState().tabs;
+    store.openChat({ id, focus, ownerRouteId });
+    store.markChatStarted(id);
+    const current = useInspectorTabsStore.getState();
+    expect(current.tabs.filter(isWindowLocalTab).map((tab) => tab.id)).toEqual([
+      id,
+    ]);
+    const merged = reconcileSharedInspectorTabs(current, shared);
+    expect(merged.tabs).toEqual(current.tabs);
+    expect(merged.activeId).toBe(id);
+    store.closeTabsOutsideRoutes(new Set([ownerRouteId]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(current.tabs);
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(useInspectorTabsStore.getState().activeId).toBe("ordinary");
   });
 
   test("a router resolution that leaves the owner route closes its tab", () => {

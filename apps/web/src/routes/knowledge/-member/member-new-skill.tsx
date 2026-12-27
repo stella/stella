@@ -39,6 +39,10 @@ import { type QueryView, queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { BlueprintGallerySheet } from "@/routes/knowledge/-components/blueprint-gallery-sheet";
 import {
+  previousBuildChat,
+  rememberBuildChat,
+} from "@/routes/knowledge/-member/build-chat-drafts";
+import {
   followedBuildThread,
   linkedThreadState,
   resolveBuildThread,
@@ -90,18 +94,26 @@ type BuildThreadProps = BuildPageProps & Pick<MemberNewSkillProps, "thread">;
 
 /** Settles which chat the page builds in before anything is opened. */
 const BuildThread = ({ thread, ...props }: BuildThreadProps) => {
+  const { id: userId } = useAuthenticatedUser();
   const [freshThread] = useState(createChatThreadId);
   const [buildThread] = useState(() =>
     resolveBuildThread({
       freshThread,
       requestedThread: thread,
+      previous: previousBuildChat(
+        { organizationId: props.organizationId, userId },
+        thread,
+      ),
       tabs: useInspectorTabsStore.getState().tabs,
     }),
   );
   switch (buildThread.type) {
     case "unnamed":
       return (
-        <NameBuildThread threadId={toChatThreadId(buildThread.threadId)} />
+        <NameBuildThread
+          threadId={toChatThreadId(buildThread.threadId)}
+          verifyOnReturn={buildThread.verifyOnReturn}
+        />
       );
     case "open":
       return (
@@ -193,6 +205,7 @@ const openBuildChat = (
 ) => {
   useInspectorTabsStore.getState().openChat({
     id,
+    ownerRouteId: newSkillRoute.id,
     activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
     focus,
   });
@@ -203,10 +216,19 @@ const openBuildChat = (
  * begins over for each chat the address names, so reading the build any
  * earlier would read it twice.
  */
-const NameBuildThread = ({ threadId }: { threadId: ChatThreadId }) => {
+const NameBuildThread = ({
+  threadId,
+  verifyOnReturn,
+}: {
+  threadId: ChatThreadId;
+  verifyOnReturn?: true | undefined;
+}) => {
   const navigate = newSkillRoute.useNavigate();
   useMountEffect(() => {
-    openBuildChat(threadId);
+    // A draft in a saved conversation goes through LinkedBuildThread first.
+    if (!verifyOnReturn) {
+      openBuildChat(threadId);
+    }
     detached(
       navigate({ replace: true, search: { thread: threadId } }),
       "new-skill.name-thread",
@@ -271,6 +293,17 @@ const NewSkill = ({
   const recordedSkill =
     recorded.type === "items" ? recorded.items.build?.skillId : null;
   const skillId = recordedSkill ?? savedInChat;
+
+  const started =
+    useInspectorTabsStore(({ tabs }) =>
+      tabs.some(
+        (tab) => tab.type === "chat" && tab.id === threadId && tab.started,
+      ),
+    ) ||
+    (recorded.type === "items" && recorded.items.chat === "build");
+  useExternalSyncEffect(() => {
+    rememberBuildChat({ organizationId, userId, threadId, started });
+  }, [organizationId, userId, threadId, started]);
 
   // A reload mounts the page too, so mounting it never asks for the caret.
   useMountEffect(() => {

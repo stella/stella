@@ -62,6 +62,10 @@ export const isGenericInspectorTab = (
   tab: InspectorTab,
 ): tab is Extract<InspectorTab, { type: "view" }> => tab.type === "view";
 
+export const isWindowLocalTab = (tab: InspectorTab): boolean =>
+  isGenericInspectorTab(tab) ||
+  (tab.type === "chat" && tab.ownerRouteId !== undefined);
+
 // A view tab with an owner route belongs to that page: it closes when the
 // route leaves the match set and is never persisted.
 const isMainViewBoundTab = (tab: InspectorTab): boolean => {
@@ -914,12 +918,14 @@ export const createInspectorTabsSlice = (
             activeLegalKey: args.activeLegalKey,
             activeSkill: args.activeSkill,
             started: args.started,
+            ownerRouteId: args.ownerRouteId,
           },
         ];
       } else if (existing.type === "chat") {
         const updated = {
           ...existing,
           started: args.started ?? existing.started,
+          ownerRouteId: args.ownerRouteId ?? existing.ownerRouteId,
           label: args.label ?? existing.label,
           workspaceId: args.workspaceId ?? existing.workspaceId,
           contextMatterIds: args.contextMatterIds ?? existing.contextMatterIds,
@@ -1178,7 +1184,7 @@ export const createInspectorTabsSlice = (
       const removed = new Set<string>();
       const tabs = state.tabs.filter((tab) => {
         if (
-          !isGenericInspectorTab(tab) ||
+          (tab.type !== "view" && tab.type !== "chat") ||
           tab.ownerRouteId === undefined ||
           routeIds.has(tab.ownerRouteId)
         ) {
@@ -1724,7 +1730,7 @@ export const reconcileSharedInspectorTabs = (
   groupAssignments: InspectorTabsStore["groupAssignments"] = state.groupAssignments,
 ): SharedInspectorTabsState => {
   const localTabs = [
-    ...state.tabs.filter(isGenericInspectorTab),
+    ...state.tabs.filter(isWindowLocalTab),
     ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
   ];
   // A file tab's lane follows the route of the window it lives in, so the
@@ -1734,16 +1740,18 @@ export const reconcileSharedInspectorTabs = (
       tab.type === "pdf" ? [[tab.id, tab.metadataLane] as const] : [],
     ),
   );
-  const tabs: InspectorTab[] = sharedTabs.map((tab) => {
-    if (tab.type !== "pdf") {
-      return tab;
-    }
-    const { metadataLane: _metadataLane, ...shared } = tab;
-    const metadataLane = localMetadataLanes.get(tab.id);
-    return metadataLane === undefined ? shared : { ...shared, metadataLane };
-  });
-  pushEach(tabs, localTabs);
   const localTabIds = new Set(localTabs.map((tab) => tab.id));
+  const tabs: InspectorTab[] = sharedTabs
+    .filter((tab) => !localTabIds.has(tab.id))
+    .map((tab) => {
+      if (tab.type !== "pdf") {
+        return tab;
+      }
+      const { metadataLane: _metadataLane, ...shared } = tab;
+      const metadataLane = localMetadataLanes.get(tab.id);
+      return metadataLane === undefined ? shared : { ...shared, metadataLane };
+    });
+  pushEach(tabs, localTabs);
   const mergedGroupAssignments = {
     ...groupAssignments,
     ...Object.fromEntries(
