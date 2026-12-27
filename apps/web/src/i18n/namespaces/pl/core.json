@@ -426,8 +426,10 @@
     "noType": "Bez typu",
     "noVersions": "Brak historii wersji",
     "none": "Brak",
+    "notConfirmed": "Niepotwierdzone",
     "notConnected": "Nie połączono",
     "notNow": "Nie teraz",
+    "notSaved": "Nie zapisano",
     "notStated": "Nie podano",
     "note": "Notatka",
     "notes": "Notatki",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Nie udało się zapisać szablonu",
     "failedToStartWorkflow": "Nie udało się uruchomić procesu",
     "matterNotFound": "Sprawa nie została znaleziona",
+    "printFailed": "Nie udało się wydrukować dokumentu",
     "uploadFailed": "Przesyłanie nie powiodło się"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Folder utworzony",
     "invitationCanceled": "Zaproszenie anulowane",
     "invitationResent": "Zaproszenie wysłane ponownie",
-    "invitationSent": "Zaproszenie wysłane",
     "matterNumberingUpdated": "Numeracja spraw zaktualizowana",
     "memberAdded": "Członek dodany",
     "memberRemoved": "Członek usunięty",

@@ -374,7 +374,7 @@ test("a later round that fails keeps the stored file and marks the rest unconfir
   const unconfirmedRow = unconfirmed.closest("li") ?? document.body;
   expect(within(unconfirmedRow).getByText("Reply.pdf")).toBeDefined();
   expect(
-    within(unconfirmedRow).getByText(messages.sharepoint.import.unconfirmed),
+    within(unconfirmedRow).getByText(messages.common.notConfirmed),
   ).toBeDefined();
   const storedRow =
     screen.getByText(messages.sharepoint.import.created).closest("li") ??

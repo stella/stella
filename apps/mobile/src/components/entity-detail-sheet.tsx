@@ -1,4 +1,4 @@
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useRef, useState } from "react";
 
 import { Result } from "better-result";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -17,16 +17,22 @@ import type { EntityDetail } from "@/state/entity-detail";
 import { isKnownEntityKind } from "@/state/matter-entities";
 import { useAppColors } from "@/theme";
 
+/** What stays in view above the comment a task opens at. */
+const LANDING_MARGIN = 96;
+
 /**
  * One item's essentials, read once when the sheet opens. A task opens in
  * full, to be changed or deleted; once deleted, `onDeleted` closes it.
  */
 export const EntityDetailSheet = ({
+  commentId,
   entityId,
   onDeleted,
   source,
   workspaceId,
 }: {
+  /** The comment to open a task at. */
+  commentId?: string | undefined;
   entityId: string;
   onDeleted: () => void;
   source: AccessTokenSource;
@@ -47,8 +53,27 @@ export const EntityDetailSheet = ({
     return result;
   });
 
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const content = useRef<React.ComponentRef<typeof View>>(null);
+  const landed = useRef(false);
+  // Once: a later layout, as when a comment is written, leaves the reader be.
+  const landOnComment = (row: React.ComponentRef<typeof View>) => {
+    if (landed.current || content.current === null) {
+      return;
+    }
+    landed.current = true;
+    row.measureLayout(content.current, (_left, top) => {
+      scroll.current?.scrollTo({
+        animated: false,
+        y: Math.max(0, top - LANDING_MARGIN),
+      });
+    });
+  };
+
   return (
     <ScrollView
+      innerViewRef={content}
+      ref={scroll}
       alwaysBounceVertical={false}
       automaticallyAdjustKeyboardInsets
       contentContainerStyle={styles.content}
@@ -58,7 +83,9 @@ export const EntityDetailSheet = ({
     >
       <Suspense fallback={<Loader style={styles.loading} />}>
         <LoadedEntity
+          commentId={commentId}
           load={load}
+          onCommentShown={landOnComment}
           onDeleted={onDeleted}
           source={source}
           workspaceId={workspaceId}
@@ -69,12 +96,16 @@ export const EntityDetailSheet = ({
 };
 
 const LoadedEntity = ({
+  commentId,
   load,
+  onCommentShown,
   onDeleted,
   source,
   workspaceId,
 }: {
+  commentId: string | undefined;
   load: Promise<Result<EntityDetail, ApiError>>;
+  onCommentShown: (row: React.ComponentRef<typeof View>) => void;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
@@ -98,7 +129,9 @@ const LoadedEntity = ({
   if (kind === "task") {
     return (
       <TaskEditor
+        commentId={commentId}
         matterId={workspaceId}
+        onCommentShown={onCommentShown}
         onDeleted={onDeleted}
         source={source}
         taskId={entity.entityId}

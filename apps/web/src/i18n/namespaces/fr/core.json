@@ -426,8 +426,10 @@
     "noType": "Sans type",
     "noVersions": "Aucun historique de versions",
     "none": "Aucun",
+    "notConfirmed": "Non confirmé",
     "notConnected": "Non connecté",
     "notNow": "Pas maintenant",
+    "notSaved": "Non enregistré",
     "notStated": "Non précisé",
     "note": "Note",
     "notes": "Notes",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Impossible d’enregistrer le modèle",
     "failedToStartWorkflow": "Impossible de démarrer le flux de travail",
     "matterNotFound": "Dossier introuvable",
+    "printFailed": "Le document n’a pas pu être imprimé",
     "uploadFailed": "Échec de l'import"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Dossier créé",
     "invitationCanceled": "Invitation annulée",
     "invitationResent": "Invitation renvoyée",
-    "invitationSent": "Invitation envoyée",
     "matterNumberingUpdated": "Numérotation des dossiers mise à jour",
     "memberAdded": "Membre ajouté",
     "memberRemoved": "Membre retiré",

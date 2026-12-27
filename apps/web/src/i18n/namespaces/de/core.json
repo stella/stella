@@ -426,8 +426,10 @@
     "noType": "Ohne Typ",
     "noVersions": "Kein Versionsverlauf",
     "none": "Keine",
+    "notConfirmed": "Nicht bestätigt",
     "notConnected": "Nicht verbunden",
     "notNow": "Nicht jetzt",
+    "notSaved": "Nicht gespeichert",
     "notStated": "Nicht angegeben",
     "note": "Notiz",
     "notes": "Notizen",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Vorlage konnte nicht gespeichert werden",
     "failedToStartWorkflow": "Arbeitsablauf konnte nicht gestartet werden",
     "matterNotFound": "Akte nicht gefunden",
+    "printFailed": "Das Dokument konnte nicht gedruckt werden",
     "uploadFailed": "Upload fehlgeschlagen"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Ordner erstellt",
     "invitationCanceled": "Einladung storniert",
     "invitationResent": "Einladung erneut gesendet",
-    "invitationSent": "Einladung gesendet",
     "matterNumberingUpdated": "Aktennummerierung aktualisiert",
     "memberAdded": "Mitglied hinzugefügt",
     "memberRemoved": "Mitglied entfernt",

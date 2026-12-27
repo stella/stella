@@ -223,6 +223,7 @@
     "deleteVersion": "Excluir versão",
     "descriptionPlaceholder": "Adicione uma observação sobre esta versão…",
     "displayFailed": "Não foi possível exibir este arquivo.",
+    "documentActions": "Ações do documento",
     "downloadRedline": "Baixar comparativo",
     "dropToUploadVersion": "Solte para fazer upload como nova versão",
     "editLatestVersionDescription": "Esta não é a versão atual. Para editá-la no navegador, primeiro torne-a a versão mais recente e depois desbloqueie-a para edição.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Nenhum arquivo nesta versão",
     "noFullScreenPreview": "Este tipo de arquivo não tem visualização em tela cheia.",
     "noLabel": "Sem rótulo",
+    "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",
     "recoveryDraftExpiry": "Baixe uma cópia até {expiresAt}.",
     "recoveryDrafts": "Rascunhos salvos",
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
@@ -413,7 +415,6 @@
       "partial": "Falha ao importar {failed, number} de {total, plural, one {# arquivo} many {# de arquivos} other {# arquivos}}.",
       "progress": "Importados {done, number} de {total, number}",
       "unchanged": "Já atualizado",
-      "unconfirmed": "Não confirmado",
       "unconfirmedCount": "{count, plural, one {# arquivo não foi confirmado; importe-o novamente.} many {# de arquivos não foram confirmados; importe-os novamente.} other {# arquivos não foram confirmados; importe-os novamente.}}",
       "unconfirmedReason": "A importação parou antes de confirmar este arquivo. Importe-o novamente.",
       "versioned": "Nova versão"

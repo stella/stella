@@ -426,8 +426,10 @@
     "noType": "Sem tipo",
     "noVersions": "Sem histórico de versões",
     "none": "Nenhum",
+    "notConfirmed": "Não confirmado",
     "notConnected": "Não conectado",
     "notNow": "Agora não",
+    "notSaved": "Não salvo",
     "notStated": "Não informado",
     "note": "Nota",
     "notes": "Notas",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Falha ao salvar modelo",
     "failedToStartWorkflow": "Falha ao iniciar o fluxo de trabalho",
     "matterNotFound": "Caso não encontrado",
+    "printFailed": "Não foi possível imprimir o documento",
     "uploadFailed": "Falha no upload"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Pasta criada",
     "invitationCanceled": "Convite cancelado",
     "invitationResent": "Convite reenviado",
-    "invitationSent": "Convite enviado",
     "matterNumberingUpdated": "Numeração de casos atualizada",
     "memberAdded": "Membro adicionado",
     "memberRemoved": "Membro removido",

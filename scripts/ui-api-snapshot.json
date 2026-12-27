@@ -1569,7 +1569,8 @@
       "XCircleIcon",
       "XIcon",
       "XSquareIcon",
-      "ZapIcon"
+      "ZapIcon",
+      "ZoomInIcon"
     ],
     "./identity-text": ["IdentityText"],
     "./initials": ["getInitials"],

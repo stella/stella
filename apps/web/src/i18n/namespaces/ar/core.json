@@ -426,8 +426,10 @@
     "noType": "بلا نوع",
     "noVersions": "لا يوجد سجل إصدارات",
     "none": "لا شيء",
+    "notConfirmed": "غير مؤكد",
     "notConnected": "غير متصل",
     "notNow": "ليس الآن",
+    "notSaved": "لم يُحفظ",
     "notStated": "غير مذكور",
     "note": "ملاحظة",
     "notes": "الملاحظات",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "تعذّر حفظ القالب",
     "failedToStartWorkflow": "تعذّر بدء سير العمل",
     "matterNotFound": "لم يتم العثور على الملف القانوني",
+    "printFailed": "تعذّرت طباعة المستند",
     "uploadFailed": "فشل الرفع"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "تم إنشاء المجلد",
     "invitationCanceled": "تم إلغاء الدعوة",
     "invitationResent": "تمت إعادة إرسال الدعوة",
-    "invitationSent": "تم إرسال الدعوة",
     "matterNumberingUpdated": "تم تحديث ترقيم الملفات القانونية",
     "memberAdded": "تمت إضافة العضو",
     "memberRemoved": "تمت إزالة العضو",

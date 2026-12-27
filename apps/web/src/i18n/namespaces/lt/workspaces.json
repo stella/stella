@@ -223,6 +223,7 @@
     "deleteVersion": "Ištrinti versiją",
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
+    "documentActions": "Veiksmai su dokumentu",
     "downloadRedline": "Atsisiųsti redline",
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
     "editLatestVersionDescription": "Tai ne dabartinė versija. Norėdami redaguoti ją naršyklėje, pirma padarykite ją naujausia versija, tada atrakinkite redagavimui.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Šioje versijoje failo nėra",
     "noFullScreenPreview": "Šio tipo failas neturi viso ekrano peržiūros.",
     "noLabel": "Nėra žymės",
+    "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",
     "recoveryDraftExpiry": "Kopiją galite atsisiųsti iki {expiresAt}.",
     "recoveryDrafts": "Įrašyti juodraščiai",
     "recoveryDraftsFailed": "Nepavyko įkelti įrašytų juodraščių.",
@@ -413,7 +415,6 @@
       "partial": "Nepavyko importuoti {failed, number} iš {total, plural, one {# failo} few {# failų} many {# failo} other {# failų}}.",
       "progress": "Importuota {done, number} iš {total, number}",
       "unchanged": "Jau naujausias",
-      "unconfirmed": "Nepatvirtinta",
       "unconfirmedCount": "{count, plural, one {# failas nepatvirtintas; importuokite jį dar kartą.} few {# failai nepatvirtinti; importuokite juos dar kartą.} many {# failo nepatvirtinta; importuokite juos dar kartą.} other {# failų nepatvirtinta; importuokite juos dar kartą.}}",
       "unconfirmedReason": "Importavimas sustojo prieš patvirtinant šį failą. Importuokite jį dar kartą.",
       "versioned": "Nauja versija"

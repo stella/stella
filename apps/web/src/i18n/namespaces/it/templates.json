@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Accetta modifica",
     "accessDenied": "Accesso negato. Potresti non avere il permesso di accedere a questo file.",
+    "adjustZoom": "Regola zoom",
     "alignCenter": "Centra",
     "alignLeft": "Allinea a sinistra",
     "alignRight": "Allinea a destra",
@@ -407,12 +408,6 @@
     "editSessionReleased": "Questo documento è stato aperto in modifica altrove, quindi questa scheda è in sola lettura.",
     "editSessionReleasedUnsaved": "Le tue modifiche non salvate sono conservate qui.",
     "editSessionReopen": "Riapri in modifica",
-    "editor": {
-      "outlineDepthAll": "Tutti i livelli",
-      "outlineDepthLabel": "Profondità della struttura",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Questo riferimento appartiene a un’altra pratica.",
     "evidenceReferences": "Riferimenti alle prove",
     "evidenceUnavailable": "Questo riferimento a una prova non può essere aperto in questa pratica.",

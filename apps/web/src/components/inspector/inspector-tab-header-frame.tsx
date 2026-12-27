@@ -29,8 +29,8 @@ type InspectorTabHeaderFrameProps = {
   /** Clips the lead. Off while a rename field draws its focus ring outside
    *  the row. */
   clipLead: boolean;
-  /** The row's end (actions and close); `null` while renaming, when the name
-   *  needs the whole row. */
+  /** The row's end (status, actions and close). While renaming, when the name
+   *  needs the whole row, it holds the status at most. */
   trailing: ReactNode;
 };
 
@@ -54,7 +54,9 @@ export const InspectorTabHeaderFrame = ({
       {lead}
     </div>
     {trailing === null ? null : (
-      <div className="flex shrink-0 items-center gap-1 ps-4">{trailing}</div>
+      <div className="flex shrink-0 items-center gap-1 ps-4 empty:hidden">
+        {trailing}
+      </div>
     )}
   </div>
 );

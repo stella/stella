@@ -36,8 +36,8 @@ const BADGE_MAX = 999;
 /**
  * The APNs payload for one notification on one device: the kind's fixed
  * sentence in the device's language, with the item, its matter and who
- * caused it unless the organization keeps details out, the unread count as
- * the badge, and the opaque ids the app opens the notification by.
+ * caused it unless the organization keeps details out, how many items hold
+ * unread news as the badge, and the opaque ids the app opens the notification by.
  */
 export const buildMobilePushPayload = ({
   notification,

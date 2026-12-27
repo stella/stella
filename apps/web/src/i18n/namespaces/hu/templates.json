@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Módosítás elfogadása",
     "accessDenied": "Hozzáférés megtagadva. Lehet, hogy nincs jogosultsága a fájl megnyitásához.",
+    "adjustZoom": "Nagyítás módosítása",
     "alignCenter": "Középre",
     "alignLeft": "Balra igazítás",
     "alignRight": "Jobbra igazítás",
@@ -407,12 +408,6 @@
     "editSessionReleased": "Ezt a dokumentumot máshol nyitották meg szerkesztésre, ezért ez a lap csak olvasható.",
     "editSessionReleasedUnsaved": "A nem mentett módosításai itt megmaradnak.",
     "editSessionReopen": "Újranyitás szerkesztésre",
-    "editor": {
-      "outlineDepthAll": "Minden szint",
-      "outlineDepthLabel": "A vázlat mélysége",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Ez a hivatkozás másik ügyhöz tartozik.",
     "evidenceReferences": "Bizonyíték-hivatkozások",
     "evidenceUnavailable": "Ez a bizonyíték-hivatkozás ebben az ügyben nem nyitható meg.",

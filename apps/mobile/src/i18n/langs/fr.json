@@ -1076,6 +1076,25 @@
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
   },
   "notifications": {
+    "cannotOpen": "Cet élément ne peut plus être ouvert",
+    "empty": "Aucune notification pour l’instant",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
+      "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
+      "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
+      "flowRunCompleted": "Le flux de travail <bdi>{flowName}</bdi> est terminé",
+      "flowRunFailed": "Le flux de travail <bdi>{flowName}</bdi> a échoué",
+      "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
+      "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
+      "reportExportFailed": "Échec de l’export de votre rapport",
+      "reportExportSucceeded": "Votre rapport est prêt",
+      "taskAssigned": "<bdi>{actorName}</bdi> vous a attribué une tâche"
+    },
+    "loadFailed": "Vos notifications n’ont pas pu être chargées.",
+    "markAllRead": "Tout marquer comme lu",
+    "newCount": "{count, plural, one {# nouvelle} many {# nouvelles} other {# nouvelles}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1138,7 +1157,8 @@
       "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
       "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
     },
-    "title": "Vos notifications"
+    "title": "Vos notifications",
+    "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",

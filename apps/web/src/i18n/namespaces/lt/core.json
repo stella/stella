@@ -426,8 +426,10 @@
     "noType": "Be tipo",
     "noVersions": "Nėra versijų istorijos",
     "none": "Nėra",
+    "notConfirmed": "Nepatvirtinta",
     "notConnected": "Neprijungta",
     "notNow": "Ne dabar",
+    "notSaved": "Neišsaugota",
     "notStated": "Nenurodyta",
     "note": "Pastaba",
     "notes": "Pastabos",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Nepavyko išsaugoti šablono",
     "failedToStartWorkflow": "Nepavyko paleisti darbo eigos",
     "matterNotFound": "Byla nerasta",
+    "printFailed": "Nepavyko išspausdinti dokumento",
     "uploadFailed": "Įkėlimas nepavyko"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Aplankas sukurtas",
     "invitationCanceled": "Kvietimas atšauktas",
     "invitationResent": "Kvietimas išsiųstas pakartotinai",
-    "invitationSent": "Kvietimas išsiųstas",
     "matterNumberingUpdated": "Bylų numeracija atnaujinta",
     "memberAdded": "Narys pridėtas",
     "memberRemoved": "Narys pašalintas",
