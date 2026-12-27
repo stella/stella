@@ -3448,6 +3448,10 @@ pub async fn download_file_standalone(
 // --- Platform helpers ---
 
 fn open_path_native(path: &str) -> Result<(), String> {
+  // A test never starts an editor.
+  if cfg!(test) {
+    return Ok(());
+  }
   opener::open(path).map_err(|e| format!("stella desktop could not open the file: {e}"))
 }
 
@@ -3567,6 +3571,7 @@ mod tests {
   use std::io::{Cursor, Write};
   use zip::write::SimpleFileOptions;
 
+  mod reopening;
   mod transitions;
 
   fn test_manager() -> SessionManager {
