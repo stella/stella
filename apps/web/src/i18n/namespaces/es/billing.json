@@ -229,6 +229,7 @@
       },
       "allDocuments": "Todos los tipos de documento",
       "amountInclVat": "Importe con IVA",
+      "changedMeanwhile": "Esta factura ha cambiado. Revísala e inténtalo de nuevo.",
       "confirmDelete": "Esta acción eliminará definitivamente este borrador de factura y desvinculará todos los registros. No se puede deshacer.",
       "confirmVoid": "Anular esta factura desvinculará todos los registros de tiempo y gastos, devolviendo a su estado anterior.",
       "createInvoice": "Crear factura",

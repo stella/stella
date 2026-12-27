@@ -292,7 +292,7 @@ invoices.notes                           text                null              b
 invoices.sent_at                         timestamptz         null              billing.ts:1210  When the invoice was marked sent.
 invoices.paid_at                         timestamptz         null              billing.ts:1211
 invoices.created_at                      timestamptz         default,not null  billing.ts:1212
-invoices.updated_at                      timestamptz         default,not null  billing.ts:1213
+invoices.invoices                        rowVersion          not null          billing.ts:1213
 ```
 
 ## invoice_lines · `invoiceLines` · billing.ts:1352

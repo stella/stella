@@ -229,6 +229,7 @@
       },
       "allDocuments": "Visi dokumentu veidi",
       "amountInclVat": "Summa ar PVN",
+      "changedMeanwhile": "Rēķins ir mainījies. Apskatiet to un mēģiniet vēlreiz.",
       "confirmDelete": "Tas neatgriezeniski dzēsīs šo rēķina melnrakstu un atsaistīs visus ierakstus. Šo darbību nevar atcelt.",
       "confirmVoid": "Anulējot šo rēķinu, tiks atsaistīti visi laika ieraksti un izdevumi, atgriežot tos iepriekšējā statusā.",
       "createInvoice": "Izveidot rēķinu",

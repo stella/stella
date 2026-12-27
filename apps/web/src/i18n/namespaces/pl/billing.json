@@ -229,6 +229,7 @@
       },
       "allDocuments": "Wszystkie rodzaje dokumentów",
       "amountInclVat": "Kwota z VAT",
+      "changedMeanwhile": "Ta faktura się zmieniła. Sprawdź ją i spróbuj ponownie.",
       "confirmDelete": "Spowoduje to trwałe usunięcie wersji roboczej faktury i odłączenie wszystkich wpisów. Tej operacji nie można cofnąć.",
       "confirmVoid": "Unieważnienie faktury spowoduje odłączenie wszystkich wpisów czasu i wydatków oraz przywrócenie ich do poprzedniego statusu.",
       "createInvoice": "Utwórz fakturę",
