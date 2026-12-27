@@ -121,7 +121,7 @@ export const RULE_POSITIONS = ["notice", "liability"] as const;
 export type RulePosition = (typeof RULE_POSITIONS)[number];
 /** The position whose standard is a clause of the other matter's document.
  *  Only a review started from the inspector grades it. */
-export const REFERENCE_POSITION = "payment";
+const REFERENCE_POSITION = "payment";
 export const REVIEW_POSITIONS = [
   ...RULE_POSITIONS,
   REFERENCE_POSITION,
@@ -129,7 +129,7 @@ export const REVIEW_POSITIONS = [
 export type ReviewPosition = (typeof REVIEW_POSITIONS)[number];
 
 /** Which of two wordings of a position's rules the playbook holds. */
-export const RULE_WORDINGS = ["first", "second"] as const;
+const RULE_WORDINGS = ["first", "second"] as const;
 export type RuleWording = (typeof RULE_WORDINGS)[number];
 
 const RULE_TEXTS = {
@@ -197,13 +197,13 @@ const PAYMENT_GUIDANCE = {
 } as const satisfies Record<RuleWording, string>;
 
 /** What extraction reports for one question. */
-export type Answer = "clause" | "otherClause" | "notStated" | "refused";
+type Answer = "clause" | "otherClause" | "notStated" | "refused";
 /** What comparing an answer with the rules ends in. `timesOut`: the comparison
  *  is still running when its time is up. The inspector asks for both rules in
  *  one call, whose answer then leaves the position out. */
-export type RuleGrade =
+type RuleGrade =
   "compliant" | "fallback" | "deviation" | "callFails" | "timesOut";
-export type ReferenceGrade = "aligned" | "different" | "callFails";
+type ReferenceGrade = "aligned" | "different" | "callFails";
 
 export type ReviewScript = {
   extraction: "answers" | "callFails";
@@ -972,13 +972,13 @@ const seedMatter = async ({
 
 type StartWorkflowArgs = Parameters<typeof startWorkflow>[0];
 
-export type StartReviewOptions = {
+type StartReviewOptions = {
   executor: DocumentReviewRunExecutor;
   script: ReviewScript;
   order: BatchOrder;
 };
 
-export type StartedReview =
+type StartedReview =
   | { type: "refused" }
   | {
       type: "ended";
