@@ -20,20 +20,10 @@ import { keyboardOverlap } from "@/components/keyboard-overlap.logic";
  * It measures where it ends in the window rather than guessing it from a
  * header's height, so a pane beside a list and a window smaller than the
  * screen, as iPad windowed apps and Stage Manager have it, rise only by what
- * of them the keyboard covers. Android resizes the window for the keyboard
- * itself.
+ * of them the keyboard covers. Android too draws the app from edge to edge,
+ * and there leaves its window at full height under the keyboard.
  */
-export const KeyboardAvoidingPane = ({ children }: React.PropsWithChildren) =>
-  Platform.OS === "ios" ? (
-    <IosKeyboardAvoidingPane>{children}</IosKeyboardAvoidingPane>
-  ) : (
-    <View style={screenStyles.screen}>{children}</View>
-  );
-
-/** How the keyboard moves into place, which the screen's bottom follows. */
-type KeyboardMotion = Pick<KeyboardEvent, "duration" | "easing">;
-
-const IosKeyboardAvoidingPane = ({ children }: React.PropsWithChildren) => {
+export const KeyboardAvoidingPane = ({ children }: React.PropsWithChildren) => {
   const view = useRef<React.ComponentRef<typeof View>>(null);
   const [shownAtMount] = useState(shownKeyboard);
   /** Where the keyboard ends up, while it is shown. */
@@ -85,11 +75,11 @@ const IosKeyboardAvoidingPane = ({ children }: React.PropsWithChildren) => {
     // Undocked, split or floating, the keyboard covers nothing and iOS says
     // it hides; its frame changing alone would say otherwise.
     const subscriptions = [
-      Keyboard.addListener("keyboardWillShow", (event) => {
+      Keyboard.addListener(KEYBOARD_EVENTS.shows, (event) => {
         keyboard.current = event.endCoordinates;
         update(event);
       }),
-      Keyboard.addListener("keyboardWillHide", (event) => {
+      Keyboard.addListener(KEYBOARD_EVENTS.hides, (event) => {
         keyboard.current = null;
         update(event);
       }),
@@ -116,6 +106,15 @@ const IosKeyboardAvoidingPane = ({ children }: React.PropsWithChildren) => {
     </View>
   );
 };
+
+/** How the keyboard moves into place, which the screen's bottom follows. */
+type KeyboardMotion = Pick<KeyboardEvent, "duration" | "easing">;
+
+/** iOS tells where the keyboard is going; Android only where it has gone. */
+const KEYBOARD_EVENTS =
+  Platform.OS === "ios"
+    ? ({ hides: "keyboardWillHide", shows: "keyboardWillShow" } as const)
+    : ({ hides: "keyboardDidHide", shows: "keyboardDidShow" } as const);
 
 /**
  * With Prefer Cross-Fade Transitions on, iOS reports the keyboard's frame

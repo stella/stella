@@ -128,7 +128,9 @@ const copyToWorkspace = createCopyToWorkspace({
 
 const sourceWorkspaceId = toSafeId<"workspace">("source_workspace");
 const targetWorkspaceId = toSafeId<"workspace">("target_workspace");
-const organizationId = toSafeId<"organization">("organization_1");
+const organizationId = toSafeId<"organization">(
+  "22222222-2222-4222-8222-222222222221",
+);
 const userId = toSafeId<"user">("user_1");
 
 const documentId = toSafeId<"entity">("document_1");

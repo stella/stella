@@ -3,12 +3,16 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
+  exists,
   inArray,
   isNotNull,
+  ne,
   notExists,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
@@ -17,10 +21,12 @@ import {
   domainTxtInstruction,
   identifySsoBrand,
   normalizeSsoDomain,
+  ORGANIZATION_SSO_CAPPED_LISTS,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
   AccountSsoSignInResponse,
+  OrganizationSsoCappedList,
   OrganizationSsoDomainSummary,
   OrganizationSsoPolicyRequirement,
   OrganizationSsoProviderSummary,
@@ -53,7 +59,13 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { leadingRows } from "@/api/lib/db/leading-rows";
+import {
+  readBounded,
+  readCapped,
+  readLeading,
+} from "@/api/lib/db/read-bounded";
+import type { CappedReadResult } from "@/api/lib/db/read-bounded";
 import {
   encodeNewSsoOidcConfig,
   encodeNewSsoSamlConfig,
@@ -64,6 +76,7 @@ import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
+  toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
@@ -157,6 +170,9 @@ export class SsoManagementError extends TaggedError("sso_management_error")<{
     | "provider_not_found"
     | "provider_already_exists"
     | "last_provider_while_required"
+    | "sso_provider_in_use_while_required"
+    | "sso_provider_limit_reached"
+    | "sso_domain_limit_reached"
     | "sso_provider_required"
     | "sso_members_not_signed_in"
     | "domain_already_exists"
@@ -314,6 +330,61 @@ const countMembersWithoutSsoAccount = async (
   return rows.at(0)?.total ?? 0;
 };
 
+type MemberBoundOnlyToProviderOptions = {
+  organizationId: SafeId<"organization">;
+  ssoProviderId: string;
+};
+
+/**
+ * Whether some member is bound to this provider and to no other one of the
+ * organization. Another provider refuses an account it is not bound to, so
+ * such a member cannot sign in through SSO once this one is gone.
+ */
+const hasMemberBoundOnlyToProvider = async (
+  tx: OrganizationSsoTx,
+  { organizationId, ssoProviderId }: MemberBoundOnlyToProviderOptions,
+): Promise<boolean> => {
+  const otherAccount = alias(account, "other_account");
+  const rows = await tx
+    .select({ id: member.id })
+    .from(member)
+    .innerJoin(
+      account,
+      and(
+        eq(account.userId, member.userId),
+        eq(account.ssoProviderId, ssoProviderId),
+      ),
+    )
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        notExists(
+          tx
+            .select({ bound: sql`1` })
+            .from(otherAccount)
+            .innerJoin(
+              ssoProvider,
+              eq(otherAccount.ssoProviderId, ssoProvider.id),
+            )
+            .where(
+              and(
+                eq(otherAccount.userId, member.userId),
+                eq(ssoProvider.organizationId, organizationId),
+                ne(ssoProvider.id, ssoProviderId),
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
+/**
+ * What the settings page shows. A list above its cap shows its leading rows,
+ * so the page still opens and rows can be removed from it; `truncatedLists`
+ * names it.
+ */
 export const readOrganizationSsoSettings = async (
   db: SsoManagementDb,
   organizationId: SafeId<"organization">,
@@ -324,7 +395,7 @@ export const readOrganizationSsoSettings = async (
     providerRead,
     domainRead,
     activeSeatCount,
-    pendingMembers,
+    pendingRead,
     membersWithoutSsoCount,
   ] = await withAggregateTransaction(
     db,
@@ -339,7 +410,7 @@ export const readOrganizationSsoSettings = async (
           .from(organizationSsoPolicy)
           .where(eq(organizationSsoPolicy.organizationId, organizationId))
           .limit(1),
-        readBounded(
+        readCapped(
           tx
             .select()
             .from(ssoProvider)
@@ -347,7 +418,7 @@ export const readOrganizationSsoSettings = async (
             .orderBy(asc(ssoProvider.createdAt)),
           MAX_SSO_PROVIDERS_PER_ORG,
         ),
-        readBounded(
+        readCapped(
           tx
             .select()
             .from(organizationSsoDomain)
@@ -360,26 +431,81 @@ export const readOrganizationSsoSettings = async (
         countMembersWithoutSsoAccount(tx, organizationId),
       ]),
   );
-  const providerRows =
-    providerRead.type === "complete"
-      ? providerRead.rows
-      : panic("SSO provider list exceeded bounded cap");
-  const domainRows =
-    domainRead.type === "complete"
-      ? domainRead.rows
-      : panic("SSO domain list exceeded bounded cap");
-
   const policy = policyRows.at(0);
+  const reads = {
+    providers: providerRead,
+    domains: domainRead,
+    pendingMembers: pendingRead,
+  } satisfies Record<OrganizationSsoCappedList, CappedReadResult<unknown>>;
   return {
     requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
     seatLimit: policy?.seatLimit ?? null,
     activeSeatCount,
     membersWithoutSsoCount,
-    providers: providerRows.map((row) => toProviderSummary(row, urls)),
-    domains: domainRows.map(toDomainSummary),
-    pendingMembers,
+    providers: leadingRows(providerRead).map((row) =>
+      toProviderSummary(row, urls),
+    ),
+    domains: leadingRows(domainRead).map(toDomainSummary),
+    pendingMembers: leadingRows(pendingRead).map(toPendingMemberSummary),
+    truncatedLists: ORGANIZATION_SSO_CAPPED_LISTS.filter(
+      (list) => reads[list].type === "partial",
+    ),
   };
+};
+
+type OrganizationSsoTx = Pick<SsoManagementDb, "select">;
+
+/** Refuses a provider for a domain the organization has not verified. */
+const requireVerifiedDomains = async (
+  tx: OrganizationSsoTx,
+  organizationId: SafeId<"organization">,
+  domains: readonly string[],
+): Promise<Result<void, SsoManagementError>> => {
+  const verifiedRows = await tx
+    .select({ domain: organizationSsoDomain.domain })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, organizationId),
+        isNotNull(organizationSsoDomain.verifiedAt),
+        inArray(organizationSsoDomain.domain, domains),
+      ),
+    )
+    .limit(domains.length);
+  const verified = new Set(verifiedRows.map((row) => row.domain));
+  const unverified = domains.filter((domain) => !verified.has(domain));
+  return unverified.length === 0
+    ? Result.ok()
+    : Result.err(
+        new SsoManagementError({
+          message: `Verify domain ownership via DNS TXT before binding: ${unverified.join(", ")}`,
+          reason: "invalid_config",
+        }),
+      );
+};
+
+/** Refuses one more provider at the cap; the caller holds the organization's lock. */
+const requireRoomForProvider = async (
+  tx: OrganizationSsoTx,
+  organizationId: SafeId<"organization">,
+): Promise<Result<void, SsoManagementError>> => {
+  const existing = await readBounded(
+    tx
+      .select({ id: ssoProvider.id })
+      .from(ssoProvider)
+      .where(eq(ssoProvider.organizationId, organizationId))
+      .orderBy(asc(ssoProvider.id)),
+    MAX_SSO_PROVIDERS_PER_ORG - 1,
+  );
+  return existing.type === "complete"
+    ? Result.ok()
+    : Result.err(
+        new SsoManagementError({
+          message: `An organization can configure at most ${MAX_SSO_PROVIDERS_PER_ORG} SSO providers`,
+          reason: "sso_provider_limit_reached",
+        }),
+      );
 };
 
 export type CreateOrganizationOidcProviderParams = {
@@ -393,6 +519,7 @@ export type CreateOrganizationOidcProviderParams = {
   domains: readonly string[];
   scopes?: readonly string[];
   urls: ProviderUrlBuilders;
+  recordAuditEvent: AuditRecorder;
 };
 
 export const createOrganizationOidcProvider = async (
@@ -441,28 +568,6 @@ export const createOrganizationOidcProvider = async (
     allowIdpInitiated: false,
   });
 
-  const verifiedDomainRows = await db
-    .select({ domain: organizationSsoDomain.domain })
-    .from(organizationSsoDomain)
-    .where(
-      and(
-        eq(organizationSsoDomain.organizationId, params.organizationId),
-        isNotNull(organizationSsoDomain.verifiedAt),
-        inArray(organizationSsoDomain.domain, normalizedDomains),
-      ),
-    )
-    .limit(normalizedDomains.length);
-  const verifiedSet = new Set(verifiedDomainRows.map((row) => row.domain));
-  const unverified = normalizedDomains.filter((d) => !verifiedSet.has(d));
-  if (unverified.length > 0) {
-    return Result.err(
-      new SsoManagementError({
-        message: `Verify domain ownership via DNS TXT before binding: ${unverified.join(", ")}`,
-        reason: "invalid_config",
-      }),
-    );
-  }
-
   if (oidcConfig.isErr()) {
     return Result.err(
       new SsoManagementError({
@@ -472,33 +577,59 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const providerId = generateProviderId(params.displayName);
-  // audit: skip - caller handler records organization settings audit event
-  const [inserted] = await db
-    .insert(ssoProvider)
-    .values({
-      id: Bun.randomUUIDv7(),
-      providerId,
-      displayName: params.displayName.trim(),
-      organizationId: params.organizationId,
-      issuer: discovery.issuer,
-      domain: normalizedDomains.join(","),
-      oidcConfig: oidcConfig.value,
-      samlConfig: null,
-      userId: params.userId,
-    })
-    .returning();
+  return await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      tx,
+      aggregate: "organization",
+      id: params.organizationId,
+      mode: "update",
+    });
 
-  if (inserted === undefined) {
-    return Result.err(
-      new SsoManagementError({
-        message: "Failed to persist SSO provider",
-        reason: "invalid_config",
-      }),
+    const verified = await requireVerifiedDomains(
+      tx,
+      params.organizationId,
+      normalizedDomains,
     );
-  }
+    if (verified.isErr()) {
+      return Result.err(verified.error);
+    }
+    const room = await requireRoomForProvider(tx, params.organizationId);
+    if (room.isErr()) {
+      return Result.err(room.error);
+    }
 
-  return Result.ok(toProviderSummary(inserted, params.urls));
+    const [inserted] = await tx
+      .insert(ssoProvider)
+      .values({
+        id: Bun.randomUUIDv7(),
+        providerId: generateProviderId(params.displayName),
+        displayName: params.displayName.trim(),
+        organizationId: params.organizationId,
+        issuer: discovery.issuer,
+        domain: normalizedDomains.join(","),
+        oidcConfig: oidcConfig.value,
+        samlConfig: null,
+        userId: params.userId,
+      })
+      .returning();
+    if (inserted === undefined) {
+      return panic("Inserting an SSO provider returned no row");
+    }
+
+    const summary = toProviderSummary(inserted, params.urls);
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: summary.id,
+      metadata: {
+        setting: "sso_provider",
+        providerId: summary.providerId,
+        issuer: summary.issuer,
+        domains: summary.domains,
+      },
+    });
+    return Result.ok(summary);
+  });
 };
 
 export type CreateOrganizationSamlProviderParams = {
@@ -619,26 +750,13 @@ export const createOrganizationSamlProvider = async (
       mode: "update",
     });
 
-    const verifiedDomainRows = await tx
-      .select({ domain: organizationSsoDomain.domain })
-      .from(organizationSsoDomain)
-      .where(
-        and(
-          eq(organizationSsoDomain.organizationId, params.organizationId),
-          isNotNull(organizationSsoDomain.verifiedAt),
-          inArray(organizationSsoDomain.domain, normalizedDomains),
-        ),
-      )
-      .limit(normalizedDomains.length);
-    const verifiedSet = new Set(verifiedDomainRows.map((row) => row.domain));
-    const unverified = normalizedDomains.filter((d) => !verifiedSet.has(d));
-    if (unverified.length > 0) {
-      return Result.err(
-        new SsoManagementError({
-          message: `Verify domain ownership via DNS TXT before binding SAML: ${unverified.join(", ")}`,
-          reason: "invalid_config",
-        }),
-      );
+    const verified = await requireVerifiedDomains(
+      tx,
+      params.organizationId,
+      normalizedDomains,
+    );
+    if (verified.isErr()) {
+      return Result.err(verified.error);
     }
 
     const requested = {
@@ -661,24 +779,9 @@ export const createOrganizationSamlProvider = async (
         : Result.err(providerAlreadyExists());
     }
 
-    const existingProviders = await readBounded(
-      tx
-        .select({ id: ssoProvider.id })
-        .from(ssoProvider)
-        .where(eq(ssoProvider.organizationId, params.organizationId))
-        .orderBy(asc(ssoProvider.id)),
-      MAX_SSO_PROVIDERS_PER_ORG,
-    );
-    if (
-      existingProviders.type === "overflow" ||
-      existingProviders.rows.length >= MAX_SSO_PROVIDERS_PER_ORG
-    ) {
-      return Result.err(
-        new SsoManagementError({
-          message: `An organization can configure at most ${MAX_SSO_PROVIDERS_PER_ORG} SSO providers`,
-          reason: "invalid_config",
-        }),
-      );
+    const room = await requireRoomForProvider(tx, params.organizationId);
+    if (room.isErr()) {
+      return Result.err(room.error);
     }
 
     const [inserted] = await tx
@@ -719,6 +822,7 @@ export const deleteOrganizationSsoProvider = async (
   params: {
     organizationId: SafeId<"organization">;
     providerId: string;
+    recordAuditEvent: AuditRecorder;
   },
 ): Promise<Result<{ id: string; providerId: string }, SsoManagementError>> =>
   await withAggregateTransaction(db, async (tx) => {
@@ -747,13 +851,13 @@ export const deleteOrganizationSsoProvider = async (
       );
     }
 
-    if (existing.length === 1) {
-      const policy = await tx
-        .select({ requirement: organizationSsoPolicy.requirement })
-        .from(organizationSsoPolicy)
-        .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-        .limit(1);
-      if (policy.at(0)?.requirement === "required") {
+    const policy = await tx
+      .select({ requirement: organizationSsoPolicy.requirement })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
+      .limit(1);
+    if (policy.at(0)?.requirement === "required") {
+      if (existing.length === 1) {
         return Result.err(
           new SsoManagementError({
             message:
@@ -762,9 +866,22 @@ export const deleteOrganizationSsoProvider = async (
           }),
         );
       }
+      if (
+        await hasMemberBoundOnlyToProvider(tx, {
+          organizationId: params.organizationId,
+          ssoProviderId: target.id,
+        })
+      ) {
+        return Result.err(
+          new SsoManagementError({
+            message:
+              "Disable required SSO before removing an identity provider that is some member's only way to sign in",
+            reason: "sso_provider_in_use_while_required",
+          }),
+        );
+      }
     }
 
-    // audit: skip - caller handler records organization settings audit event
     await tx
       .delete(ssoProvider)
       .where(
@@ -773,6 +890,12 @@ export const deleteOrganizationSsoProvider = async (
           eq(ssoProvider.id, target.id),
         ),
       );
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: target.id,
+      metadata: { setting: "sso_provider", providerId: target.providerId },
+    });
 
     return Result.ok(target);
   });
@@ -784,6 +907,7 @@ export const updateOrganizationSsoRequirement = async (
     requirement?: OrganizationSsoPolicyRequirement;
     provisioningMode?: OrganizationSsoProvisioningMode;
     seatLimit?: number | null;
+    recordAuditEvent: AuditRecorder;
   },
 ): Promise<
   Result<
@@ -864,7 +988,6 @@ export const updateOrganizationSsoRequirement = async (
 
     const now = new Date();
     if (current === undefined) {
-      // audit: skip - caller handler records organization settings audit event
       await tx.insert(organizationSsoPolicy).values({
         organizationId: params.organizationId,
         requirement: nextRequirement,
@@ -883,7 +1006,6 @@ export const updateOrganizationSsoRequirement = async (
         },
         { modifiedAt: { column: organizationSsoPolicy.updatedAt, value: now } },
       );
-      // audit: skip - caller handler records organization settings audit event
       await tx
         .update(organizationSsoPolicy)
         .set(write.set)
@@ -895,11 +1017,18 @@ export const updateOrganizationSsoRequirement = async (
         );
     }
 
-    return Result.ok({
+    const next = {
       requirement: nextRequirement,
       provisioningMode: nextProvisioningMode,
       seatLimit: nextSeatLimit,
+    };
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: params.organizationId,
+      metadata: { setting: "sso_policy", ...next },
     });
+    return Result.ok(next);
   });
 
 export const createOrganizationSsoDomain = async (
@@ -908,31 +1037,31 @@ export const createOrganizationSsoDomain = async (
     organizationId: SafeId<"organization">;
     domain: string;
     createdBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
   },
 ): Promise<Result<OrganizationSsoDomainSummary, SsoManagementError>> => {
   const domain = normalizeSsoDomain(params.domain);
   const verificationToken = `${SSO_DOMAIN_TXT_VALUE_PREFIX}${randomBytes(24).toString("base64url")}`;
 
-  const inserted = await Result.tryPromise({
-    try: async () =>
-      // audit: skip - caller handler records organization settings audit event
-      await db
-        .insert(organizationSsoDomain)
-        .values({
-          id: Bun.randomUUIDv7(),
-          organizationId: params.organizationId,
-          domain,
-          verificationToken,
-          verifiedAt: null,
-          lastCheckedAt: null,
-          createdBy: params.createdBy,
-        })
-        .returning(),
-    catch: (error: unknown) => error,
-  });
+  return await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      tx,
+      aggregate: "organization",
+      id: params.organizationId,
+      mode: "update",
+    });
 
-  if (inserted.isErr()) {
-    if (isPgError(inserted.error, PG_ERROR.UNIQUE_VIOLATION)) {
+    const listed = await tx
+      .select({ id: organizationSsoDomain.id })
+      .from(organizationSsoDomain)
+      .where(
+        and(
+          eq(organizationSsoDomain.organizationId, params.organizationId),
+          eq(organizationSsoDomain.domain, domain),
+        ),
+      )
+      .limit(1);
+    if (listed.length > 0) {
       return Result.err(
         new SsoManagementError({
           message: "This domain is already listed for the organization",
@@ -940,20 +1069,50 @@ export const createOrganizationSsoDomain = async (
         }),
       );
     }
-    return panic("Failed to insert SSO domain", { cause: inserted.error });
-  }
 
-  const row = inserted.value.at(0);
-  if (row === undefined) {
-    return Result.err(
-      new SsoManagementError({
-        message: "Failed to create domain record",
-        reason: "invalid_config",
-      }),
+    const existing = await readBounded(
+      tx
+        .select({ id: organizationSsoDomain.id })
+        .from(organizationSsoDomain)
+        .where(eq(organizationSsoDomain.organizationId, params.organizationId))
+        .orderBy(asc(organizationSsoDomain.id)),
+      MAX_SSO_DOMAINS_PER_ORG - 1,
     );
-  }
+    if (existing.type === "overflow") {
+      return Result.err(
+        new SsoManagementError({
+          message: `An organization can list at most ${MAX_SSO_DOMAINS_PER_ORG} SSO domains`,
+          reason: "sso_domain_limit_reached",
+        }),
+      );
+    }
 
-  return Result.ok(toDomainSummary(row));
+    // The organization's lock serialises its own additions, so the domain is
+    // still unlisted here.
+    const [inserted] = await tx
+      .insert(organizationSsoDomain)
+      .values({
+        id: Bun.randomUUIDv7(),
+        organizationId: params.organizationId,
+        domain,
+        verificationToken,
+        verifiedAt: null,
+        lastCheckedAt: null,
+        createdBy: params.createdBy,
+      })
+      .returning();
+    if (inserted === undefined) {
+      return panic("Inserting an SSO domain returned no row");
+    }
+
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: inserted.id,
+      metadata: { setting: "sso_domain", domain: inserted.domain },
+    });
+    return Result.ok(toDomainSummary(inserted));
+  });
 };
 
 export const readOrganizationSsoDomain = async (
@@ -1005,6 +1164,7 @@ export const recordOrganizationSsoDomainCheck = async (
     domainId: string;
     verified: boolean;
     checkedAt: Date;
+    recordAuditEvent: AuditRecorder;
   },
 ): Promise<Result<OrganizationSsoDomainSummary, SsoManagementError>> => {
   const updated = await Result.tryPromise({
@@ -1022,18 +1182,40 @@ export const recordOrganizationSsoDomainCheck = async (
           },
         },
       );
-      // audit: skip - caller handler records organization settings audit event
-      return await db
-        .update(organizationSsoDomain)
-        .set(write.set)
-        .where(
-          and(
-            eq(organizationSsoDomain.organizationId, params.organizationId),
-            eq(organizationSsoDomain.id, params.domainId),
-            write.setWhere,
-          ),
-        )
-        .returning();
+      return await withAggregateTransaction(db, async (tx) => {
+        // Before the domain's row, as every other settings change takes them:
+        // the audit entry refers to the organization.
+        await withAggregateLock({
+          tx,
+          aggregate: "organization",
+          id: params.organizationId,
+          mode: "update",
+        });
+        const [checked] = await tx
+          .update(organizationSsoDomain)
+          .set(write.set)
+          .where(
+            and(
+              eq(organizationSsoDomain.organizationId, params.organizationId),
+              eq(organizationSsoDomain.id, params.domainId),
+              write.setWhere,
+            ),
+          )
+          .returning();
+        if (checked !== undefined && params.verified) {
+          await params.recordAuditEvent(tx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+            resourceId: checked.id,
+            metadata: {
+              setting: "sso_domain",
+              domain: checked.domain,
+              status: "verified",
+            },
+          });
+        }
+        return checked;
+      });
     },
     catch: (error: unknown) => error,
   });
@@ -1050,7 +1232,7 @@ export const recordOrganizationSsoDomainCheck = async (
     return panic("Failed to verify SSO domain", { cause: updated.error });
   }
 
-  const row = updated.value.at(0);
+  const row = updated.value;
   if (row === undefined) {
     return Result.err(
       new SsoManagementError({
@@ -1068,6 +1250,7 @@ export const deleteOrganizationSsoDomain = async (
   params: {
     organizationId: SafeId<"organization">;
     domainId: string;
+    recordAuditEvent: AuditRecorder;
   },
 ): Promise<Result<{ id: string; domain: string }, SsoManagementError>> =>
   await withAggregateTransaction(db, async (tx) => {
@@ -1078,7 +1261,6 @@ export const deleteOrganizationSsoDomain = async (
       mode: "update",
     });
 
-    // audit: skip - caller handler records organization settings audit event
     const deleted = await tx
       .delete(organizationSsoDomain)
       .where(
@@ -1102,6 +1284,12 @@ export const deleteOrganizationSsoDomain = async (
       );
     }
 
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: row.id,
+      metadata: { setting: "sso_domain", domain: row.domain },
+    });
     return Result.ok(row);
   });
 
@@ -1187,21 +1375,21 @@ export const discoverVerifiedSsoProvidersByDomain = async (
     return [];
   }
 
-  const providersRead = await readBounded(
+  // The query picks the domain's providers, so the cap never hides one behind
+  // the organization's others. Both creates store normalized domains joined
+  // by a bare comma.
+  const matching = await readLeading(
     db
       .select()
       .from(ssoProvider)
-      .where(eq(ssoProvider.organizationId, verifiedOrgId))
+      .where(
+        and(
+          eq(ssoProvider.organizationId, verifiedOrgId),
+          sql`${domain} = any(string_to_array(${ssoProvider.domain}, ','))`,
+        ),
+      )
       .orderBy(asc(ssoProvider.createdAt)),
     MAX_SSO_PROVIDERS_PER_ORG,
-  );
-  const providers =
-    providersRead.type === "complete"
-      ? providersRead.rows
-      : panic("SSO provider list exceeded bounded cap");
-
-  const matching = providers.filter((provider) =>
-    splitDomains(provider.domain).includes(domain),
   );
   if (matching.length === 0) {
     return [];
@@ -1272,18 +1460,27 @@ export const listOrganizationSsoProvidersForMember = async (
       return [];
     }
 
-    const providersRead = await readBounded(
+    // The ones that take this member in come first, so the cap never hides
+    // them.
+    const memberIsBound = exists(
+      tx
+        .select({ bound: sql`1` })
+        .from(account)
+        .where(
+          and(
+            eq(account.userId, params.userId),
+            eq(account.ssoProviderId, ssoProvider.id),
+          ),
+        ),
+    );
+    const providers = await readLeading(
       tx
         .select()
         .from(ssoProvider)
         .where(eq(ssoProvider.organizationId, params.organizationId))
-        .orderBy(asc(ssoProvider.createdAt)),
+        .orderBy(desc(memberIsBound), asc(ssoProvider.createdAt)),
       MAX_SSO_PROVIDERS_PER_ORG,
     );
-    const providers =
-      providersRead.type === "complete"
-        ? providersRead.rows
-        : panic("SSO provider list exceeded bounded cap");
 
     const identity = await readPublicOrganizationIdentity(
       tx,

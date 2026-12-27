@@ -5,9 +5,11 @@ import { eq } from "drizzle-orm";
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -31,17 +33,19 @@ beforeAll(async () => {
   testDb = await getTestDb();
   ids = createTestIds();
   await setupRlsTestData(testDb, ids);
+  // The neighbor has a row wherever a save writes, the search queue included.
+  await save(ids.contactA2, { notes: "Neighbor" });
 }, 60_000);
 
 afterAll(async () => {
   await releaseTestDb();
 });
 
-const storedVersion = async () => {
+const storedVersion = async (contactId = ids.contactA) => {
   const [row] = await testDb
     .select({ updatedAt: contacts.updatedAt })
     .from(contacts)
-    .where(eq(contacts.id, ids.contactA));
+    .where(eq(contacts.id, contactId));
   if (!row) {
     return panic("The contact fixture is missing");
   }
@@ -49,13 +53,13 @@ const storedVersion = async () => {
 };
 
 /** Saves at the stored version, or at the older one a test names. */
-const update = async ({
-  expectedUpdatedAt,
-  ...fields
-}: Partial<UpdateContactContext["body"]>) => {
+const save = async (
+  contactId: SafeId<"contact">,
+  { expectedUpdatedAt, ...fields }: Partial<UpdateContactContext["body"]>,
+) => {
   const body = {
     ...fields,
-    expectedUpdatedAt: expectedUpdatedAt ?? (await storedVersion()),
+    expectedUpdatedAt: expectedUpdatedAt ?? (await storedVersion(contactId)),
   };
   const auditFields: unknown[] = [];
   const result = await updateContact.handler(
@@ -64,7 +68,7 @@ const update = async ({
       memberRole: sessionMemberRole("owner"),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
-      params: { contactId: ids.contactA },
+      params: { contactId },
       safeDb: asTestRaw<SafeDb>(
         createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
       ),
@@ -76,6 +80,14 @@ const update = async ({
       body,
     }),
   );
+  return { auditFields, result };
+};
+
+const update = async (fields: Partial<UpdateContactContext["body"]>) => {
+  const { changes, result: saved } = await changedRows(testDb, {
+    neighbors: [ids.contactA2],
+    act: async () => await save(ids.contactA, fields),
+  });
   const [row] = await testDb
     .select({
       currency: contacts.currency,
@@ -84,7 +96,7 @@ const update = async ({
     })
     .from(contacts)
     .where(eq(contacts.id, ids.contactA));
-  return { result, row, auditFields };
+  return { ...saved, changes, row };
 };
 
 test.each([
@@ -137,7 +149,7 @@ test("refuses an unsafe restatement before changing any field", async () => {
       notes: "Before",
     })
     .where(eq(contacts.id, ids.contactA));
-  const { result, row, auditFields } = await update({
+  const { auditFields, changes, result } = await update({
     currency: "KWD",
     notes: "After",
   });
@@ -147,11 +159,7 @@ test("refuses an unsafe restatement before changing any field", async () => {
       message: "Currency change would put the contact rate out of range",
     },
   });
-  expect(row).toEqual({
-    currency: "JPY",
-    defaultHourlyRate: cents(9_007_199_254_741),
-    notes: "Before",
-  });
+  expect(changes).toEqual({});
   expect(auditFields).toEqual([]);
 });
 
@@ -210,14 +218,32 @@ test("a save at an older version is refused and writes nothing", async () => {
     .where(eq(contacts.id, ids.contactA));
   const read = await storedVersion();
   const first = await update({ expectedUpdatedAt: read, notes: "First" });
-  expect(first.row?.notes).toBe("First");
+  expect(first.changes).toEqual({
+    contacts: [
+      {
+        type: "updated",
+        key: { id: ids.contactA },
+        from: { notes: "Before", updated_at: expect.any(String) },
+        to: { notes: "First", updated_at: expect.any(String) },
+      },
+    ],
+    // The search repair is queued again, as a new revision.
+    search_projection_repair_queue: [
+      {
+        type: "updated",
+        key: { kind: "contact", source_id: ids.contactA },
+        from: expect.anything(),
+        to: expect.objectContaining({ revision: expect.any(String) }),
+      },
+    ],
+  });
 
   const stale = await update({ expectedUpdatedAt: read, notes: "Second" });
   expect(stale.result).toMatchObject({
     code: 409,
     response: { code: VERSION_CONFLICT_ERROR_CODE },
   });
-  expect(stale.row?.notes).toBe("First");
+  expect(stale.changes).toEqual({});
   expect(stale.auditFields).toEqual([]);
 
   const again = await update({ notes: "Second" });

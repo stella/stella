@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { createTestState } from "@stll/test-state";
 
@@ -13,7 +14,9 @@ state.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async () => await Promise.resolve(Response.json(null)),
-  { preconnect: originalFetch.preconnect },
+  {
+    preconnect: originalFetch.preconnect,
+  },
 );
 
 const { act, cleanup, fireEvent, render } =
@@ -71,7 +74,7 @@ test("opens the playbook an approved save wrote", async () => {
                           {
                             approval: {
                               approved: true,
-                              id: "approval-1",
+                              id: engineApprovalId("tool-call-save"),
                               needsApproval: true,
                             },
                             arguments: JSON.stringify(input),
@@ -139,7 +142,7 @@ test("tells the user when an approved save failed", async () => {
                           {
                             approval: {
                               approved: true,
-                              id: "approval-1",
+                              id: engineApprovalId("tool-call-save"),
                               needsApproval: true,
                             },
                             arguments: JSON.stringify(input),

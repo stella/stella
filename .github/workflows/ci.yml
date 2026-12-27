@@ -1272,6 +1272,46 @@ jobs:
           )
         run: echo "API test planners use the installed planner dependencies."
 
+      # The import graph follows these ignored files. Without them it cannot
+      # tell what a test reads, and every test that reaches one is selected.
+      - name: Generate API runtime sources for the planners
+        id: api-runtime-sources
+        if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
+        run: |
+          if timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
+            timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::API runtime generation failed; test selections widen."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Before the API selection: it sizes its shards from these durations.
+      - name: Restore API test durations
+        id: api-test-duration-cache
+        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/api-test-durations.json
+          key: api-test-durations-${{ github.run_id }}
+          restore-keys: api-test-durations-
+
+      - name: Resolve API test durations
+        id: api-test-durations
+        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          MATCHED_KEY: ${{ steps.api-test-duration-cache.outputs.cache-matched-key }}
+        run: |
+          key="$MATCHED_KEY"
+          [[ -n "$key" ]] || key="api-test-durations-$GITHUB_RUN_ID"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          if [[ -f "$RUNNER_TEMP/api-test-durations.json" ]]; then
+            echo "hash=$(sha256sum "$RUNNER_TEMP/api-test-durations.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          else
+            echo "hash=missing" >> "$GITHUB_OUTPUT"
+          fi
+          echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"
+
       - name: Select root check inputs
         id: root-checks
         if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
@@ -1309,6 +1349,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           COMPARISON_BASE: ${{ steps.changed-files.outputs.comparison_base }}
           API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
+          RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
           : "${RUNNER_TEMP:?RUNNER_TEMP must name the runner temporary directory}"
           if ! timeout --kill-after=10s 120s bun scripts/ci-api-test-plan.ts; then
@@ -1331,11 +1372,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
+          RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
-          # The graph reads ignored runtime aggregates even after --ignore-scripts.
           if ! (
-            timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
-            timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime &&
+            [[ "$RUNTIME_SOURCES_READY" == true ]] &&
             timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts
           ); then
             {
@@ -1372,31 +1412,6 @@ jobs:
         id: pilot-plan
         if: steps.completed-depth.outputs.run_required != 'false' && steps.pilot.outputs.coverage_profile == 'pilot-fast-v1'
         run: bun scripts/ci-pr-pilot-plan.ts .github/workflows/ci.yml >> "$GITHUB_OUTPUT"
-
-      - name: Restore API test durations
-        id: api-test-duration-cache
-        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/api-test-durations.json
-          key: api-test-durations-${{ github.run_id }}
-          restore-keys: api-test-durations-
-
-      - name: Resolve API test durations
-        id: api-test-durations
-        if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-        env:
-          MATCHED_KEY: ${{ steps.api-test-duration-cache.outputs.cache-matched-key }}
-        run: |
-          key="$MATCHED_KEY"
-          [[ -n "$key" ]] || key="api-test-durations-$GITHUB_RUN_ID"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-          if [[ -f "$RUNNER_TEMP/api-test-durations.json" ]]; then
-            echo "hash=$(sha256sum "$RUNNER_TEMP/api-test-durations.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          else
-            echo "hash=missing" >> "$GITHUB_OUTPUT"
-          fi
-          echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"
 
       - name: Upload planned API test durations
         if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
@@ -1872,6 +1887,27 @@ jobs:
         with:
           bun-version-file: package.json
 
+      - name: Detect Python tooling changes
+        id: python-tools
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: |
+          if [[ -z "$BASE_SHA" ]] || ! git diff --quiet "$BASE_SHA" HEAD -- \
+            '*.py' '*.py.lock' pyproject.toml uv.lock tools/python \
+            .github/workflows/ci.yml .github/workflows/refresh-upstream-pins.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install uv
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 3
+        run: bash scripts/retry.sh bash tools/python/install-uv.sh
+
+      - name: Check Python locks, lint, formatting and types
+        if: steps.python-tools.outputs.changed == 'true'
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash tools/python/check.sh
+
       # Parser versions must advance whenever an adapter's parser inputs
       # change. The guard needs no dependency installation.
       - &configure_flaky_quarantine
@@ -1912,6 +1948,13 @@ jobs:
           path: ${{ runner.temp }}/bun-install/*.log
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Check changed shell, Swift, SQL, Docker and Kotlin sources
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/ci/check-sources.sh "${BASE_SHA:-HEAD^}" --install
 
       - name: Check script test declarations
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -2343,6 +2386,8 @@ jobs:
             packages/cli/src/generated/api-contract.ts \
             packages/cli/src/generated/cli-version.ts \
             packages/cli/src/generated/document-version-upload-transport.ts \
+            packages/cli/src/generated/library-import-plan.ts \
+            packages/cli/src/generated/mcp-cli-annotation.ts \
             packages/cli/src/generated/mcp-contract.ts \
             packages/cli/src/generated/registry-snapshot.json \
             packages/cli/src/generated/resource-tree.ts \
@@ -5257,9 +5302,8 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Passing runs take 7 to 9 min (the three bundles about 5 to 7); 20 min
-    # allows about 2.5x contention headroom for a slow hosted runner. The
-    # Android project adds up to 10 min.
+    # Passing runs take 7 to 9 min (the three bundles about 5 to 7). The
+    # Android project and its keyboard's tests add up to 10 min each.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -5277,10 +5321,21 @@ jobs:
       - name: Bundle Android, iOS, and web
         run: bun --filter @stll/mobile build
 
+      - name: Start the phone bundles in the app's engine
+        timeout-minutes: 20
+        uses: $/.github/actions/mobile-bundle-start
+        with:
+          dist: apps/mobile/dist
+
       - name: Configure the Android project
         if: needs.ci-plan.outputs.android_configure_required == 'true'
         timeout-minutes: 10
         run: bash apps/mobile/scripts/configure-android.sh
+
+      - name: Test the Android keyboard
+        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        timeout-minutes: 10
+        run: bash apps/mobile/scripts/test-android-keyboard.sh
 
       - *merge_group_cancel
 
@@ -6598,7 +6653,7 @@ jobs:
         uses: $/.github/actions/ci-install
         with:
           cache-write: save
-          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts"]'
+          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
           # Restored Windows global-store links can omit transitive dependency
@@ -6627,7 +6682,7 @@ jobs:
        || github.event_name == 'workflow_dispatch')
       && needs.ci-plan.outputs.scan_engine_wasm_required == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: write
@@ -6652,6 +6707,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
+          components: clippy,rustfmt
 
       - name: Restore Rust build cache
         id: rust-cache
@@ -6667,6 +6723,14 @@ jobs:
       - name: Fetch Rust dependencies and wasm-bindgen
         timeout-minutes: 15
         run: bash scripts/retry.sh bash packages/scan-engine/scripts/wasm-toolchain.sh
+
+      - name: Prepare WebAssembly crates and pinned PDF sources
+        timeout-minutes: 8
+        run: bash scripts/retry.sh bash scripts/ci/prepare-wasm-rust.sh
+
+      - name: Check Rust formatting and Clippy on host and WebAssembly
+        timeout-minutes: 12
+        run: bash scripts/ci/wasm-rust.sh
 
       - name: Check generated WebAssembly from a fresh Cargo cache
         id: wasm-check
@@ -6788,7 +6852,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
-          components: clippy
+          components: clippy,rustfmt
 
       # desktop-rust-tests saves this cache on main. desktop-rust-lint never
       # runs in the main suites, so it restores the same one: Clippy reuses the
@@ -6967,6 +7031,11 @@ jobs:
       - *desktop_rust_cache
       - *desktop_rust_fetch
       - *desktop_vulkan_sdk
+      - name: Check desktop workspace formatting
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: cargo --offline fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all --check
       - name: Clippy
         shell: pwsh
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features dev-runner-stand-in --target ${{ matrix.target }} --frozen -- -D warnings

@@ -31,7 +31,6 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { copyObject } from "@/api/lib/s3-presign";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -40,41 +39,21 @@ import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createCopyToWorkspace } from "./copy";
-import type { copyFileObjects, FileMapping } from "./copy-utils";
+import { copyFileObjects } from "./copy-utils";
 import { readVersionsHandler } from "./versions/list";
 
 const noAudit = async () => undefined;
-const copyFileObjectsForTest = async ({
-  copiedS3Keys,
-  organizationId,
-  sources,
-  targetWorkspaceId,
-}: Parameters<typeof copyFileObjects>[0]) => {
-  const mappings: FileMapping[] = [];
-  for (const source of sources) {
-    const newFileId = allocateFileObject();
-    const targetKey = createFileKey({
-      fileId: newFileId,
-      mimeType: source.mimeType,
-      organizationId,
-      workspaceId: targetWorkspaceId,
-    });
-    copiedS3Keys.push(targetKey);
-    const copied = await copyObject(source.sourceKey, targetKey);
-    if (Result.isError(copied)) {
-      return panic("Seeded source object copy failed", copied.error);
-    }
-    mappings.push({
-      ...source,
-      cleanupIntentIds: [],
-      newFileId,
-      targetKey,
-    });
-  }
-  return Result.ok(mappings);
+type FileUsageDb = NonNullable<
+  Parameters<typeof copyFileObjects>[0]["fileUsageDb"]
+>;
+const fileUsageDb: FileUsageDb = {
+  transaction: async (run) => await asTestRaw<FileUsageDb>(db).transaction(run),
 };
+// The copies are reserved as in production, so a transfer takes the locks that
+// publishing them needs.
 const handler = createCopyToWorkspace({
-  copyFileObjects: copyFileObjectsForTest,
+  copyFileObjects: async (options) =>
+    await copyFileObjects({ ...options, fileUsageDb }),
   enqueueDocumentProcessingRun: async () => undefined,
   enqueueEntitySearchRepairs: async () => undefined,
   enqueueImageThumbnailOrMarkFailed: async () => undefined,
@@ -103,11 +82,17 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-const seed = async (folder: boolean) => {
+/** Which of the two matters is older, and so sorts and locks first. */
+type OlderMatter = "source" | "target";
+
+const seed = async (folder: boolean, older: OlderMatter = "source") => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
-  const sourceWorkspaceId = createSafeId<"workspace">();
-  const targetWorkspaceId = createSafeId<"workspace">();
+  const olderId = createSafeId<"workspace">();
+  const newerId = createSafeId<"workspace">();
+  expect(olderId < newerId).toBe(true);
+  const [sourceWorkspaceId, targetWorkspaceId] =
+    older === "source" ? [olderId, newerId] : [newerId, olderId];
   const documentId = createSafeId<"entity">();
   const folderId = createSafeId<"entity">();
   const propertyId = createSafeId<"property">();
@@ -772,37 +757,52 @@ test.each(cases)(
   30_000,
 );
 
-test("an unchanged folder move carries its whole history and removes source objects", async () => {
-  const f = await seed(true);
-  try {
-    expect(await f.run(true)).toHaveProperty("entityId");
-    expect(
-      await db.$count(entities, eq(entities.workspaceId, f.sourceWorkspaceId)),
-    ).toBe(0);
-    expect(
-      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId)),
-    ).toBe(2);
-    expect(
-      await db.$count(
-        entityVersions,
-        eq(entityVersions.workspaceId, f.targetWorkspaceId),
-      ),
-    ).toBe(3);
-    expect(
-      [...f.fake.objects.keys()].every((key) =>
-        key.includes(f.targetWorkspaceId),
-      ),
-    ).toBe(true);
-    expect(f.fake.objects.size).toBe(2);
-    expect(
-      [...f.fake.objects.values()]
-        .map(({ bytes }) => new TextDecoder().decode(bytes))
-        .toSorted(),
-    ).toEqual(["history", "original"]);
-  } finally {
-    f.fake.stop();
-  }
-}, 30_000);
+test.each([
+  { moved: "document", older: "source", documents: 1, versions: 2 },
+  { moved: "document", older: "target", documents: 1, versions: 2 },
+  { moved: "folder", older: "source", documents: 2, versions: 3 },
+  { moved: "folder", older: "target", documents: 2, versions: 3 },
+] as const)(
+  "an unchanged $moved move carries its whole history and removes source objects when the $older matter is older",
+  async ({ moved, older, documents, versions }) => {
+    const f = await seed(moved === "folder", older);
+    try {
+      expect(await f.run(true)).toHaveProperty("entityId");
+      expect(
+        await db.$count(
+          entities,
+          eq(entities.workspaceId, f.sourceWorkspaceId),
+        ),
+      ).toBe(0);
+      expect(
+        await db.$count(
+          entities,
+          eq(entities.workspaceId, f.targetWorkspaceId),
+        ),
+      ).toBe(documents);
+      expect(
+        await db.$count(
+          entityVersions,
+          eq(entityVersions.workspaceId, f.targetWorkspaceId),
+        ),
+      ).toBe(versions);
+      expect(
+        [...f.fake.objects.keys()].every((key) =>
+          key.includes(f.targetWorkspaceId),
+        ),
+      ).toBe(true);
+      expect(f.fake.objects.size).toBe(2);
+      expect(
+        [...f.fake.objects.values()]
+          .map(({ bytes }) => new TextDecoder().decode(bytes))
+          .toSorted(),
+      ).toEqual(["history", "original"]);
+    } finally {
+      f.fake.stop();
+    }
+  },
+  30_000,
+);
 
 /** Mark the seeded first version deleted, as the version delete handler does. */
 const tombstoneFirstVersion = async (f: Fixture) => {

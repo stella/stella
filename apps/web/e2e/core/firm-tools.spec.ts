@@ -55,10 +55,10 @@ test(
       method: "POST",
       path: `/v1${BILLING_DRAFTS}`,
     });
-    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    await page.goto("/settings/organization/models", { waitUntil: "commit" });
     const drafts = page.getByRole("switch", {
       exact: true,
-      name: "AI billing drafts",
+      name: "Write drafts with AI",
     });
     await expect(drafts).toBeChecked(ready);
     await drafts.click(ready);
@@ -89,12 +89,16 @@ test(
       name: "Electronic billing (LEDES)",
     });
     const chooseClient = async (name: string) => {
-      const picker = page.getByRole("combobox", {
-        exact: true,
-        name: "Search contacts…",
-      });
-      await picker.fill(name, ready);
+      const owner = page.getByRole("combobox", { name: /^Guideline files: /u });
+      await owner.click(ready);
+      await page
+        .getByRole("combobox", { exact: true, name: "Search contacts…" })
+        .fill(name, ready);
       await page.getByRole("option", { name }).click(ready);
+      await expect(owner).toHaveAccessibleName(
+        `Guideline files: ${name}`,
+        ready,
+      );
       await expect(ledes).toBeVisible(ready);
     };
     await chooseClient(client.displayName);
@@ -189,8 +193,8 @@ test(
       });
     }
 
-    // This installation offers no SharePoint: the page says so and names who
-    // can change it.
+    // The old connections address leads to SharePoint. This installation
+    // offers none: the page says so and names who can change it.
     await page.goto("/settings/organization/connections", {
       waitUntil: "commit",
     });

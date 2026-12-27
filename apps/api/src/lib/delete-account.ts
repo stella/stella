@@ -4,9 +4,9 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, organization } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { workspaceMembers, workspaces } from "@/api/db/schema";
+import { abortTransaction } from "@/api/db/safe-db";
 import {
   createAccountDeletionCleanupRequestDeps,
   enqueueAccountDeletionCleanup,
@@ -33,12 +33,13 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   deleteUserFiles,
+  endOrganizationPresence,
+  readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRequest,
   resetFolioCollabUserState,
   revokeAuthCredentialsAndInvitations,
   revokeOAuthTokensAndGrants,
-  selectActiveTaskAssignments,
 } from "@/api/lib/account-deletion-steps";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -51,8 +52,10 @@ import {
 import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { LIMITS } from "@/api/lib/limits";
-import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
+import {
+  memberCleanupBusy,
+  tryLockAccountMemberCleanup,
+} from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
@@ -60,7 +63,10 @@ import {
   announceSignalSetChanged,
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
-import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockAccountHoldFences,
+  retainedMatterIdsForAccount,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 export { ACCOUNT_DELETION_ERROR_CODE };
 
@@ -173,7 +179,7 @@ export type WorkspaceMemberInfo = {
 };
 
 /**
- * Fetches active tasks assigned to the user along with other workspace members for reassignment.
+ * Fetches the active tasks assigned to the user and who can take each of them over.
  */
 export const getPendingTasksAndMembers = async (
   currentUserId: string,
@@ -184,79 +190,7 @@ export const getPendingTasksAndMembers = async (
   >
 > =>
   await Result.tryPromise({
-    try: async () => {
-      const userAssignments = await selectActiveTaskAssignments(
-        rootDb,
-        currentUserId,
-      );
-
-      if (userAssignments.length > LIMITS.accountDeletionTaskAssignmentsMax) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many active task assignments to reassign during account deletion.",
-        });
-      }
-
-      const tasks = userAssignments.map((assignment) => ({
-        assigneeId: assignment.assigneeId,
-        entityId: assignment.entityId,
-        role: assignment.role,
-        taskName: assignment.taskName,
-        workspaceId: assignment.workspaceId,
-        workspaceName: assignment.workspaceName,
-      }));
-
-      const workspaceIds = [
-        ...new Set(userAssignments.map((a) => a.workspaceId)),
-      ];
-
-      const otherMembers =
-        workspaceIds.length > 0
-          ? await rootDb
-              .select({
-                workspaceId: workspaceMembers.workspaceId,
-                userId: user.id,
-                userName: user.name,
-              })
-              .from(workspaceMembers)
-              .innerJoin(
-                workspaces,
-                eq(workspaces.id, workspaceMembers.workspaceId),
-              )
-              .innerJoin(
-                member,
-                and(
-                  eq(member.organizationId, workspaces.organizationId),
-                  eq(member.userId, workspaceMembers.userId),
-                ),
-              )
-              .innerJoin(user, eq(user.id, workspaceMembers.userId))
-              .where(
-                and(
-                  inArray(workspaceMembers.workspaceId, workspaceIds),
-                  ne(workspaceMembers.userId, currentUserId),
-                ),
-              )
-              .limit(LIMITS.accountDeletionTaskReassignmentCandidatesMax + 1)
-          : [];
-
-      if (
-        otherMembers.length >
-        LIMITS.accountDeletionTaskReassignmentCandidatesMax
-      ) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many workspace members to load for account deletion task reassignment.",
-        });
-      }
-
-      return {
-        tasks,
-        members: otherMembers,
-      };
-    },
+    try: async () => await readTaskHandOver(rootDb, currentUserId),
     catch: (err) =>
       err instanceof HandlerError
         ? err
@@ -290,7 +224,6 @@ export const verifyAndDeleteUser = async (
     try: async () => {
       const deletionRequestId = createSafeId<"accountDeletionRequest">();
       const s3KeysToDelete: string[] = [];
-      let retainedWorkspaceIds: SafeId<"workspace">[] = [];
       const memberOfOrganizationIds: SafeId<"organization">[] = [];
 
       // The code is consumed inside the deletion transaction, after every
@@ -313,14 +246,15 @@ export const verifyAndDeleteUser = async (
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          retainedWorkspaceIds = await heldMatterIdsForAccount({
+          await lockAccountHoldFences({
             tx,
             organizationIds,
             userId: currentUserId,
           });
           // Ownership check with SELECT FOR UPDATE locks on owner rows.
           await assertUserIsNotSoleOrgOwner(tx, currentUserId);
-          // Organization membership -> every affected matter, without waiting.
+          // Organization membership -> the chats with the account's content ->
+          // every affected matter; chats and matters without waiting.
           await tryLockAccountMemberCleanup(tx, currentUserId);
         },
         afterConsume: async (tx) => {
@@ -340,12 +274,13 @@ export const verifyAndDeleteUser = async (
           });
           await revokeOAuthTokensAndGrants(tx, currentUserId);
           await deleteConnectedCredentialsAndOAuthState(tx, currentUserId);
-          await clearWorkspaceLeadRole(tx, currentUserId);
-          await resetFolioCollabUserState({
+          await endOrganizationPresence({
             tx,
             currentUserId,
-            retainedWorkspaceIds,
+            organizationIds,
           });
+          await clearWorkspaceLeadRole(tx, currentUserId);
+          await resetFolioCollabUserState({ tx, currentUserId });
 
           const taskReassignmentCount =
             await reassignActiveTaskAssignmentsAndDropMemberships({
@@ -359,14 +294,12 @@ export const verifyAndDeleteUser = async (
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
           await deletePdfSigningSessions({ tx, currentUserId });
           await deletePendingUploads({
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
           await deleteFileComparisonUploads({
             tx,
@@ -377,13 +310,8 @@ export const verifyAndDeleteUser = async (
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
-          await deleteChatThreadsAndFileLinks({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deleteChatThreadsAndFileLinks({ tx, currentUserId });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
           await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
@@ -397,6 +325,15 @@ export const verifyAndDeleteUser = async (
           await deletePersonalRecords(tx, currentUserId);
           await deleteLibraryUsage(tx, currentUserId);
 
+          // What the steps left under a hold, not what the fences saw.
+          const retained = await retainedMatterIdsForAccount({
+            tx,
+            organizationIds,
+            userId: currentUserId,
+          });
+          if (retained.type === "unfenced") {
+            abortTransaction(memberCleanupBusy());
+          }
           await recordAccountDeletionRequest({
             tx,
             deletionRequestId,
@@ -406,7 +343,7 @@ export const verifyAndDeleteUser = async (
             taskReassignmentCount,
             s3KeysToDelete,
             storageCleanupNotBefore,
-            retainedWorkspaceIds,
+            retainedWorkspaceIds: retained.workspaceIds,
           });
 
           await anonymizeDeletedAccountRow(tx, currentUserId);

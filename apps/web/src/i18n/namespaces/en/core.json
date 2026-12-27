@@ -53,6 +53,7 @@
       "passportNumber": "Passport number",
       "person": "Person",
       "phoneNumber": "Phone number",
+      "referenceNumber": "Reference number",
       "registrationNumber": "Registration number",
       "socialSecurityNumber": "Social security number",
       "taxIdentificationNumber": "Tax identification number"
@@ -77,6 +78,8 @@
     "category": "Category",
     "categoryName": "Category name",
     "changeColor": "Change color",
+    "changeNotSaved": "The change was not saved. Try again.",
+    "changedTo": "changed to",
     "chooseAction": "Choose an action to confirm.",
     "chooseFile": "Choose file",
     "citations": "Citations",
@@ -114,8 +117,6 @@
     "connect": "Connect",
     "connected": "Connected",
     "connecting": "Connecting…",
-    "connectionLost": "Connection lost",
-    "connectionLostDescription": "We lost the connection to the server. Retrying automatically.",
     "contactUs": "Contact us",
     "convertTo": "Convert to",
     "copied": "Copied",
@@ -179,6 +180,7 @@
     "done": "Done",
     "doubleClickToRename": "Double-click to rename",
     "download": "Download",
+    "downloadCopy": "Download copy",
     "downloadOriginal": "Download original",
     "downloading": "Downloading…",
     "dragAndDrop": {
@@ -241,6 +243,15 @@
           "draft": "Drafting the appeal",
           "number": "Invoice {number}",
           "review": "Contract review"
+        },
+        "mail": {
+          "client": {
+            "text": "Here is the signed agreement."
+          },
+          "court": {
+            "name": "Regional court",
+            "text": "The hearing moves to 14 March at 9:00."
+          }
         },
         "matters": {
           "deadline": "File the appeal",
@@ -380,6 +391,7 @@
       "title": "Organization letterhead",
       "use": "Use organization letterhead"
     },
+    "listTruncated": "Only the first {count} are listed.",
     "loadFailed": "Couldn't load.",
     "loadMore": "Load more",
     "loading": "Loading",
@@ -405,6 +417,7 @@
     "nextMatch": "Next match",
     "noAuthor": "No author",
     "noChangesToSave": "There are no changes to save.",
+    "noConnection": "No connection to stella",
     "noDateToClear": "There is no date to clear.",
     "noFileChosen": "No file selected",
     "noFiltersToClear": "There are no filters to clear.",
@@ -415,8 +428,10 @@
     "noType": "No type",
     "noVersions": "No version history",
     "none": "None",
+    "notConfirmed": "Not confirmed",
     "notConnected": "Not connected",
     "notNow": "Not now",
+    "notSaved": "Not saved",
     "notStated": "Not stated",
     "note": "Note",
     "notes": "Notes",
@@ -453,6 +468,7 @@
     "reason": "Reason",
     "recommended": "Recommended",
     "reconnect": "Reconnect",
+    "reconnectFailed": "Several attempts to reconnect have failed.",
     "reconnecting": "Reconnecting…",
     "reference": "Reference",
     "refresh": "Refresh",
@@ -487,6 +503,11 @@
     "scrollToBottom": "Scroll to bottom",
     "scrollToTop": "Scroll to top",
     "search": "Search…",
+    "searchFinds": {
+      "countries": "Search finds any other country.",
+      "languages": "Search finds any other language.",
+      "timeZones": "Search finds any other time zone."
+    },
     "searchIn": "Search in",
     "searchMembers": "Search members…",
     "selectAMatter": "Select a matter",
@@ -501,6 +522,7 @@
     "selectTimeEntry": "Select a time entry.",
     "selected": "Selected",
     "selectedCount": "{count, plural, one {# selected} other {# selected}}",
+    "sendAgain": "Send again",
     "sending": "Sending…",
     "settings": "Settings",
     "showAll": "Show all",
@@ -608,7 +630,7 @@
       "accountDeletionOtpExpired": "The verification code has expired. Request a new code.",
       "accountDeletionOtpInvalid": "Invalid verification code.",
       "accountDeletionSoleOwner": "Transfer ownership or delete organizations you solely own before deleting your account.",
-      "accountDeletionTaskReassignmentInvalid": "Review every active task reassignment. Each target must be another member of the task's matter who is not already assigned.",
+      "accountDeletionTaskReassignmentInvalid": "Review every active task reassignment. Each target must be another person who can open the task's matter and is not already assigned.",
       "accountDeletionTaskReassignmentLimitExceeded": "Too many active task assignments must be reassigned. Complete or reassign some tasks before deleting your account.",
       "agentRunAnonymizedRefusal": "The agent reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
       "aiConfigDecisionInvalid": "The decision model configuration is invalid. Check the provider and model.",
@@ -627,6 +649,8 @@
       "anonymizationTermConflict": "A term matches another entry on the deny list in a different spelling. Leave it out, or remove the other entry first.",
       "anonymizationTermLimitReached": "The deny list has reached its term limit. Remove terms you no longer need, or add fewer.",
       "browserSiteGrantLimitReached": "You can allow at most 100 websites. Remove one under Settings, Connections first.",
+      "chatCommentMentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "chatMessageNotFound": "This message is no longer in the chat.",
       "chatQueueSenderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",
       "chatShareAlreadyParticipant": "This chat is already shared with this person.",
       "chatShareCoworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",
@@ -651,6 +675,7 @@
       "clauseDirectivesInvalid": "A linked clause has invalid directives. Correct the clause before filling the template.",
       "clauseDirectivesInvalidDetails": "Clause {clauseName} in slot {slotName} has invalid directives. Open the clause editor, correct the named paragraphs, and fill the template again.",
       "clauseDirectivesOverrideInvalidDetails": "The override for clause {clauseName} in slot {slotName} has invalid directives. Correct this fill’s override before filling again.",
+      "commentMentionDocumentClosed": "The document is no longer open for editing, so the people you mentioned were not told. Open it again and mention them in a new comment.",
       "commentMentionNoAccess": "Someone you named cannot open this matter. Remove their name or give them access, then try again.",
       "correspondenceSourceChanged": "This correspondence changed in the meantime. Reload the page and try again.",
       "deeplKeyRejected": "The stored DeepL key was rejected. Replace it in organization settings.",
@@ -676,7 +701,7 @@
       "invoiceBuyerNameMissing": "The client's name is missing.",
       "invoiceBuyerVatIdMissing": "A reverse-charge invoice needs the client's VAT ID.",
       "invoiceExemptionReasonMissing": "Every exempt line needs the legal basis of its exemption.",
-      "invoiceNumberSeriesMissing": "Set up a default invoice number series under Number series in organization settings, then issue the invoice.",
+      "invoiceNumberSeriesMissing": "Set up a default invoice number series in the billing settings, then issue the invoice.",
       "invoiceOriginalMissing": "A credit note must reference the issued invoice it corrects.",
       "invoiceSellerAddressMissing": "The seller profile needs a full address: street, city and country.",
       "invoiceSellerLogoUnreadable": "The seller profile's logo can't be read. Upload it again or remove it in the seller profile.",
@@ -765,6 +790,7 @@
       "ssoAlreadyReviewed": "This request has already been approved or declined.",
       "ssoDomainAlreadyExists": "This domain is already added.",
       "ssoDomainDnsFailed": "The DNS lookup failed. Try again in a few minutes.",
+      "ssoDomainLimitReached": "The domain limit is reached. Remove a domain you no longer use first.",
       "ssoDomainVerifiedElsewhere": "Another organization has already verified this domain.",
       "ssoInvalidConfig": "The connection settings are not valid. Check the values from your identity provider.",
       "ssoInvalidUrl": "Enter a valid https address.",
@@ -773,6 +799,8 @@
       "ssoOidcInvalidDocument": "The address did not return a valid OpenID Connect configuration.",
       "ssoOidcIssuerMismatch": "The issuer in the provider’s configuration does not match the address you entered.",
       "ssoOidcUnsupportedIssuer": "This identity provider is not supported.",
+      "ssoProviderInUseWhileRequired": "Some members can sign in only through this provider, and SSO is required. Make SSO an option first.",
+      "ssoProviderLimitReached": "The identity provider limit is reached. Remove a provider you no longer use first.",
       "ssoProviderRequired": "Connect an identity provider before requiring SSO.",
       "ssoProviderUnreachable": "The identity provider could not be reached. Try again in a moment.",
       "ssoSamlMetadataInvalidDocument": "The file or address does not contain valid SAML metadata.",
@@ -797,6 +825,7 @@
     "failedToSaveTemplate": "Failed to save template",
     "failedToStartWorkflow": "Failed to start workflow",
     "matterNotFound": "Matter not found",
+    "printFailed": "The document could not be printed",
     "uploadFailed": "Upload failed"
   },
   "feedback": {
@@ -899,10 +928,12 @@
   "routeError": {
     "backToMatters": "Return to matters",
     "copyReference": "Copy error reference",
-    "descriptionAdministrator": "Try again. If the problem continues, return to your matters or contact your administrator with the reference below.",
-    "descriptionNone": "Try again. If the problem continues, return to your matters.",
-    "descriptionReport": "Try again. If the problem continues, return to your matters or report it with the reference below.",
+    "descriptionAdministrator": "Try again in a moment. If it keeps happening, send your administrator the reference under Details.",
+    "descriptionNone": "Try again in a moment.",
+    "descriptionReport": "Try again in a moment. If it keeps happening, report it under Details.",
     "errorReferencePending": "Wait for the error reference to appear.",
+    "notAvailable": "This page is not available",
+    "notAvailableDescription": "It was moved or deleted, or it was not shared with you.",
     "reference": "Error reference",
     "reportProblem": "Report problem",
     "title": "This page couldn’t be opened"
@@ -1028,6 +1059,8 @@
     }
   },
   "session": {
+    "ended": "Your session has ended",
+    "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
     "noOrganization": {
@@ -1068,7 +1101,6 @@
     "folderCreated": "Folder created",
     "invitationCanceled": "Invitation canceled",
     "invitationResent": "Invitation resent",
-    "invitationSent": "Invitation sent",
     "matterNumberingUpdated": "Matter numbering updated",
     "memberAdded": "Member added",
     "memberRemoved": "Member removed",

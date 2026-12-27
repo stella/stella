@@ -394,7 +394,7 @@
   {
     "access": "destructive",
     "command": ["task", "save"],
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a matter member by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
     "name": "save_task",
     "title": "Save task"
   },
@@ -1504,7 +1504,7 @@
   {
     "access": "write",
     "command": ["capability", "expenses", "update"],
-    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). Approving an expense or returning it to draft needs expense approval access or being the matter lead; changing any other detail of an approved expense needs expense approval access. A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
+    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). Approving an expense or returning it to draft needs expense approval access or being the matter lead; changing any other detail of an approved expense needs expense approval access. Send the updatedAt you read as expectedUpdatedAt to refuse the change when the expense was changed meanwhile. A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
     "name": "capability:expenses.update",
     "title": "expenses.update"
   },
@@ -1605,6 +1605,34 @@
     "description": "Replace one flow definition's name, description, steps, trigger, and enabled flag. The whole definition is revalidated and written, so this is not a partial update. Read flows.get and send its updatedAt as expectedUpdatedAt; stale snapshots return HTTP 409 (version_conflict) without writing. After a conflict, read the current definition and reconcile the intended changes before retrying. The scheduler row is reconciled afterwards, so changing or removing a schedule trigger, or disabling the flow, also stops it from firing.",
     "name": "capability:flows.update",
     "title": "flows.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "inbox", "later-update"],
+    "description": "Put an item of the caller's Inbox off until a later day, or take that back with null. It returns on the item's own day at the latest.",
+    "name": "capability:inbox.later.update",
+    "title": "inbox.later.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "inbox", "list"],
+    "description": "List what waits for the caller: their tasks and deadlines that are overdue or due within a week, requests to them, new hearings they have not seen, and what nobody else has. `view` also lists what they put off for later, passed on to others, or finished lately.",
+    "name": "capability:inbox.list",
+    "title": "inbox.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "inbox", "passed-on-update"],
+    "description": "Pass an item of the caller's Inbox on to a colleague who can open it. The colleague is told, and the item stays under what is with others until it is finished.",
+    "name": "capability:inbox.passed-on.update",
+    "title": "inbox.passed-on.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "inbox", "seen-update"],
+    "description": "Mark a new hearing, or a task nobody can change any more, as seen by the caller, or take that back. Refused for anything that has to be finished or dismissed.",
+    "name": "capability:inbox.seen.update",
+    "title": "inbox.seen.update"
   },
   {
     "access": "write",
@@ -2661,14 +2689,14 @@
   {
     "access": "read",
     "command": ["capability", "notifications", "list"],
-    "description": "List the caller's own notifications in their active organization, newest first, with the unread count. Notifications are awareness pointers (mentions, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
+    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
     "name": "capability:notifications.list",
     "title": "notifications.list"
   },
   {
     "access": "write",
     "command": ["capability", "notifications", "read-state-update"],
-    "description": "Mark one of the caller's notifications read. Idempotent: marking an already-read notification succeeds and changes nothing. Answers with the caller's remaining unread count.",
+    "description": "Mark one of the caller's notifications read, with every earlier one about the same item. News that came after it stays unread. Idempotent: marking an already-read notification succeeds and changes nothing. Answers with how many items are still unread.",
     "name": "capability:notifications.read-state.update",
     "title": "notifications.read-state.update"
   },
@@ -2724,7 +2752,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "ai-availability-get"],
-    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Also report whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs. Any member may read it.",
+    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Also report whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs, and whether it writes suggested wording for a skill whose cited provision changed now (lawSuggestionRun, left out where none can begin). Any member may read it.",
     "name": "capability:organization-settings.ai-availability.get",
     "title": "organization-settings.ai-availability.get"
   },
@@ -3630,7 +3658,7 @@
   {
     "access": "read",
     "command": ["capability", "signals", "get"],
-    "description": "Read one inbox signal with its evidence and suggestions; 404 when it is not visible to the caller.",
+    "description": "Read one inbox signal with its evidence and suggestions; 404 when it is not visible to the caller. waitsForComputerUntil is set while the suggestion for a law change waits for a member's own computer.",
     "name": "capability:signals.get",
     "title": "signals.get"
   },
@@ -3763,7 +3791,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3819,7 +3847,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "proposals-get"],
-    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed. takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill.",
+    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed. takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill. writtenOn says where a law change suggestion was written; null for any other proposal.",
     "name": "capability:skills.proposals.get",
     "title": "skills.proposals.get"
   },
@@ -3998,14 +4026,14 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "assignees-add"],
-    "description": "Assign one member of the matter to a task, in a role that defaults to assignee. Repeating an assignment updates that user's role instead of duplicating it. Refused when the user is not a member of this matter and when the task is read-only. Remove an assignment with tasks.assignees.remove.",
+    "description": "Assign one person who can open the matter to a task, in a role that defaults to assignee. Repeating an assignment updates that user's role instead of duplicating it. Refused when the user cannot open this matter and when the task is read-only. Remove an assignment with tasks.assignees.remove.",
     "name": "capability:tasks.assignees.add",
     "title": "tasks.assignees.add"
   },
   {
     "access": "write",
     "command": ["capability", "tasks", "assignees-move"],
-    "description": "Reassign a task from one member to another in one atomic step: removes fromUserId (when not null) and adds toUserId (when not null) together, so a failed add can never leave the task with neither assignee. At least one of the two must be non-null. Refused when a new toUserId is not a member of this matter and when the task is read-only.",
+    "description": "Reassign a task from one person to another in one atomic step: removes fromUserId (when not null) and adds toUserId (when not null) together, so a failed add can never leave the task with neither assignee. At least one of the two must be non-null. Refused when a new toUserId cannot open this matter and when the task is read-only.",
     "name": "capability:tasks.assignees.move",
     "title": "tasks.assignees.move"
   },
@@ -4102,8 +4130,22 @@
   },
   {
     "access": "read",
+    "command": ["capability", "tasks", "mute-state-get"],
+    "description": "Read whether the user silenced a task. While muted, only a comment that names the user reaches them about the task. Private to the user.",
+    "name": "capability:tasks.mute-state.get",
+    "title": "tasks.mute-state.get"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "tasks", "mute-state-update"],
+    "description": "Silence a task for the user, or let its news reach them again. While muted, only a comment that names the user reaches them about the task, in the app, by push or by email. Private to the user: nobody else is told or can see it. Idempotent: asking for the state the task already has changes nothing.",
+    "name": "capability:tasks.mute-state.update",
+    "title": "tasks.mute-state.update"
+  },
+  {
+    "access": "read",
     "command": ["capability", "tasks", "people-list"],
-    "description": "List the people a task comment in this matter can name: everyone who can open the matter, each with user id, name, email and image, ordered by name. An external collaborator gets only the matter's assigned members.",
+    "description": "List the people a task in this matter can go to and its comments can name: everyone who can open the matter, each with user id, name, email and image, ordered by name. An external collaborator gets only the matter's assigned members.",
     "name": "capability:tasks.people.list",
     "title": "tasks.people.list"
   },
@@ -4425,21 +4467,21 @@
   {
     "access": "write",
     "command": ["capability", "time-entries", "approval-queue-approve"],
-    "description": "Approve up to 200 submitted time entries in accessible matters. Only the assigned approver or an organization owner/admin may approve. A draft is refused as not_submitted unless it is the approver's own entry. Each id returns approved or a refusal reason; running timers and locked periods are refused. Approval records the actor and time, and clears the last return comment. Already approved entries can be retried safely.",
+    "description": "Approve up to 200 submitted time entries in accessible matters. Only the assigned approver or an organization owner/admin may approve. A draft is refused as not_submitted unless it is the approver's own entry. Each id returns approved or a refusal reason; running timers and locked periods are refused. Approval records the actor and time, and clears the last return comment. Send expectedVersions to refuse an entry that changed since you read it (version_conflict). Already approved entries can be retried safely.",
     "name": "capability:time-entries.approval-queue.approve",
     "title": "time-entries.approval-queue.approve"
   },
   {
     "access": "read",
     "command": ["capability", "time-entries", "approval-queue-list"],
-    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, and the last return comment. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
+    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
     "name": "capability:time-entries.approval-queue.list",
     "title": "time-entries.approval-queue.list"
   },
   {
     "access": "write",
     "command": ["capability", "time-entries", "approval-queue-return"],
-    "description": "Return up to 200 submitted or approved time entries to draft with one required comment (up to 2000 characters). Only the assigned approver or an organization owner/admin may return an entry. Each id returns returned or a refusal reason: a draft that was never returned is not_submitted; running timers, locked periods, and billed or written-off entries are refused. Each returned entry is audited. The owner keeps seeing the comment while editing and can submit again; approval clears it. Repeating a return with the same comment is safe.",
+    "description": "Return up to 200 submitted or approved time entries to draft with one required comment (up to 2000 characters). Only the assigned approver or an organization owner/admin may return an entry. Each id returns returned or a refusal reason: a draft that was never returned is not_submitted; running timers, locked periods, and billed or written-off entries are refused. Each returned entry is audited. The owner keeps seeing the comment while editing and can submit again; approval clears it. Send expectedVersions to refuse an entry that changed since you read it (version_conflict). Repeating a return with the same comment is safe.",
     "name": "capability:time-entries.approval-queue.return",
     "title": "time-entries.approval-queue.return"
   },
@@ -4579,7 +4621,7 @@
   {
     "access": "write",
     "command": ["capability", "time-entries", "update"],
-    "description": "Change one time entry's date worked, duration, narratives, billable and no-charge flags, work item, or task and activity codes. Editing someone else's entry, or any entry past draft, requires time-entry approval access, and billed or written-off entries are always refused. Making an entry billable or moving its date re-resolves the rate and fails when none applies. The write is conditional on the entry being unchanged since it was read, so a concurrent edit returns a conflict instead of overwriting. A draft can move to another active matter you can access (moveToWorkspaceId): its rate and currency come from that matter's rates, its work item is cleared unless one in the new matter is given, and an entry on an invoice or with a running timer is refused.",
+    "description": "Change one time entry's date worked, duration, narratives, billable and no-charge flags, work item, or task and activity codes. Editing someone else's entry, or any entry past draft, requires time-entry approval access, and billed or written-off entries are always refused. Making an entry billable or moving its date re-resolves the rate and fails when none applies. The write is conditional on the entry being unchanged since it was read, so a concurrent edit returns a conflict instead of overwriting; send the updatedAt you read as expectedUpdatedAt to compare with your own reading. A draft can move to another active matter you can access (moveToWorkspaceId): its rate and currency come from that matter's rates, its work item is cleared unless one in the new matter is given, and an entry on an invoice or with a running timer is refused.",
     "name": "capability:time-entries.update",
     "title": "time-entries.update"
   },
@@ -4628,7 +4670,7 @@
   {
     "access": "write",
     "command": ["capability", "time-timers", "resume"],
-    "description": "Resume your paused timer and automatically pause your other running timer. Resuming an already running timer leaves its elapsed time unchanged. A timer that runs on an existing time entry cannot resume once that entry is submitted or approved (timer_original_entry_changed); confirm or discard it instead.",
+    "description": "Resume your paused timer and automatically pause your other running timer. Resuming an already running timer leaves its elapsed time unchanged. A timer that runs on an existing time entry cannot resume once that entry is submitted or approved (timer_original_entry_changed); review that entry and discard the timer instead.",
     "name": "capability:time-timers.resume",
     "title": "time-timers.resume"
   },

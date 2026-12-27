@@ -204,6 +204,7 @@ export const linkProvisionsToMatter = async ({
       resourceId: link.id,
       workspaceId,
       metadata: {
+        documentId: link.documentId,
         statuteId: link.statuteId,
         provisionId: link.provisionId,
         appliedVersion: link.appliedVersion,

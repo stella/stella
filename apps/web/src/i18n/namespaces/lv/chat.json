@@ -278,6 +278,14 @@
     "chatAbout": "Ievietot AI tērzēšanā",
     "choosePromptImprovementStrategy": "Uzvednes uzlabošanas iespējas",
     "commandsSection": "Komandas",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "To redz tikai cilvēki.",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composer": {
       "waitForChat": "Uzgaidiet, līdz sarunā varēs nosūtīt ziņojumu."
     },
@@ -546,6 +554,9 @@
       "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
       "approvalPaths": "Faili un mapes",
       "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
+      "backgroundStopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "backgroundStopUndelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}",
+      "backgroundStopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
       "errorAccessEnded": "Jūsu piekļuve lietai šajā tērzēšanā vai aģentiem jūsu datorā beidzās, tāpēc aģents apstājās. Ja tā joprojām ir vajadzīga, vērsieties pie administratora.",
@@ -589,6 +600,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "permissionAboveLimit": "Jūsu organizācija to neatļauj",
@@ -1396,7 +1408,9 @@
     "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
     "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
     "takenOver": "Pārņemts melnrakstā",
-    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju",
+    "writtenInCloudInstead": "Uzrakstīts mākonī, jo to nepaveica neviena dalībnieka dators",
+    "writtenOnMemberComputer": "Uzrakstīts dalībnieka datorā · {harness}"
   },
   "webSearch": {
     "settings": {

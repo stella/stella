@@ -53,7 +53,7 @@ for (const path of [
   "/law/zzz/cases",
   "/law/cze/courts/none",
   "/law/cases/none",
-  "/tools/none/none/none",
+  "/knowledge/tools/none/none/none",
 ]) {
   test(`the unmatched public path ${path} is a not-found document`, async ({
     request,
@@ -79,7 +79,7 @@ test("an unmatched public path keeps its not-found page after hydration", async 
   });
   expect(response?.status()).toBe(404);
   const heading = page.getByRole("heading", {
-    name: "We could not find what you requested.",
+    name: "This page is not available",
   });
   await expect(heading).toBeVisible();
   await expect

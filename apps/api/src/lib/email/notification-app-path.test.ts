@@ -15,6 +15,8 @@ describe("the path a mention opens", () => {
   test("a document mention opens the document's page on its file", () => {
     expect(
       notificationAppPath({
+        commentId: null,
+        documentComment: null,
         documentFieldId: FIELD_ID,
         entityId: ENTITY_ID,
         entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
@@ -25,9 +27,30 @@ describe("the path a mention opens", () => {
     );
   });
 
+  test("a mention in a document's comment opens at the comment", () => {
+    expect(
+      notificationAppPath({
+        commentId: null,
+        documentComment: {
+          date: "2026-12-01T09:00:00Z",
+          paraId: "5A3B1C2D",
+          propertyId: ENTITY_ID,
+        },
+        documentFieldId: FIELD_ID,
+        entityId: ENTITY_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+        workspaceId: WORKSPACE_ID,
+      }),
+    ).toBe(
+      `/workspaces/${WORKSPACE_ID}/all/document?entity=${ENTITY_ID}&field=${FIELD_ID}&comment=5A3B1C2D%402026-12-01T09%3A00%3A00Z`,
+    );
+  });
+
   test("a document mention without a file opens nothing", () => {
     expect(
       notificationAppPath({
+        commentId: null,
+        documentComment: null,
         documentFieldId: null,
         entityId: ENTITY_ID,
         entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
@@ -39,6 +62,8 @@ describe("the path a mention opens", () => {
   test("a list item mention still opens Lists", () => {
     expect(
       notificationAppPath({
+        commentId: null,
+        documentComment: null,
         documentFieldId: null,
         entityId: ENTITY_ID,
         entityType: NOTIFICATION_ENTITY_TYPE.ENTITY,
@@ -47,8 +72,36 @@ describe("the path a mention opens", () => {
     ).toBe(`/workspaces/${WORKSPACE_ID}/lists`);
   });
 
+  test("a chat comment opens its chat at the comment, in its matter or outside one", () => {
+    const pathIn = (workspaceId: string | null, commentId: string | null) =>
+      notificationAppPath({
+        commentId,
+        documentComment: null,
+        documentFieldId: null,
+        entityId: ENTITY_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+        workspaceId,
+      });
+    expect(pathIn(WORKSPACE_ID, FIELD_ID)).toBe(
+      `/chat/workspaces/${WORKSPACE_ID}/${ENTITY_ID}?comment=${FIELD_ID}`,
+    );
+    expect(pathIn(null, FIELD_ID)).toBe(
+      `/chat/${ENTITY_ID}?comment=${FIELD_ID}`,
+    );
+    expect(pathIn(null, null)).toBe(`/chat/${ENTITY_ID}`);
+    const reserved = new URL(pathIn(null, RESERVED) ?? "", ORIGIN);
+    expect([...reserved.searchParams]).toEqual([["comment", RESERVED]]);
+    expect(reserved.hash).toBe("");
+  });
+
   test("reserved characters stay inside the document link's own parts", () => {
     const path = notificationAppPath({
+      commentId: null,
+      documentComment: {
+        date: RESERVED,
+        paraId: RESERVED,
+        propertyId: RESERVED,
+      },
       documentFieldId: RESERVED,
       entityId: RESERVED,
       entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
@@ -62,12 +115,15 @@ describe("the path a mention opens", () => {
     expect([...url.searchParams]).toEqual([
       ["entity", RESERVED],
       ["field", RESERVED],
+      ["comment", `${RESERVED}@${RESERVED}`],
     ]);
     expect(url.hash).toBe("");
   });
 
   test("reserved characters stay inside the Lists link's matter segment", () => {
     const path = notificationAppPath({
+      commentId: null,
+      documentComment: null,
       documentFieldId: null,
       entityId: RESERVED,
       entityType: NOTIFICATION_ENTITY_TYPE.ENTITY,
@@ -89,6 +145,8 @@ describe("the path a mention opens", () => {
     ]) {
       expect(
         notificationAppPath({
+          commentId: null,
+          documentComment: null,
           documentFieldId: FIELD_ID,
           entityId: ENTITY_ID,
           entityType,

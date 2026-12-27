@@ -338,7 +338,5 @@ test("an unknown document path stays a direct 404 response", async () => {
 
   expect(response.status).toBe(404);
   expect(response.headers.get("Location")).toBeNull();
-  expect(await response.text()).toContain(
-    "We could not find what you requested.",
-  );
+  expect(await response.text()).toContain("This page is not available");
 });

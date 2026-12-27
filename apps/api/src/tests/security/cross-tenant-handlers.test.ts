@@ -6,9 +6,10 @@ import {
   expect,
   mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -22,7 +23,10 @@ import {
   DOCX_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
+} from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
   type OutboundActionPreview,
@@ -62,9 +66,12 @@ import {
   chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
+  chatThreadShares,
   chatToolGrants,
   chatTurns,
   clipboardPinEnvelopes,
+  commentMentions,
+  comments,
   conflictChecks,
   desktopPresence,
   desktopRunnerFolderRestores,
@@ -86,11 +93,13 @@ import {
   legislationMatterLinks,
   legislationSources,
   libraryWorks,
+  notificationMutes,
   notifications,
   numberSeries,
   organizationDataExports,
   organizationSettings,
   outboundActions,
+  owedWork,
   playbookDefinitions,
   properties,
   pushDevices,
@@ -132,6 +141,12 @@ import deleteBrowserSiteNote from "@/api/handlers/chat/browser-site-notes/delete
 import listBrowserSiteNotes from "@/api/handlers/chat/browser-site-notes/list";
 import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/sites/delete";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import createChatComment from "@/api/handlers/chat/comments/create";
+import createChatCommentSharing from "@/api/handlers/chat/comments/create-sharing";
+import deleteChatComment from "@/api/handlers/chat/comments/delete";
+import listChatComments from "@/api/handlers/chat/comments/list";
+import listChatCommentPeople from "@/api/handlers/chat/comments/people";
+import updateChatComment from "@/api/handlers/chat/comments/update";
 import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
 import exportChatMessage from "@/api/handlers/chat/export/create";
 import saveChatFileDocument from "@/api/handlers/chat/file-documents/create";
@@ -196,6 +211,7 @@ import listChatThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import updateChatThreadReadState from "@/api/handlers/chat/threads/read-state/update";
 import renameChatThread from "@/api/handlers/chat/threads/rename";
+import { createStopBackgroundTasks } from "@/api/handlers/chat/threads/stop-background-tasks";
 import updateChatThread from "@/api/handlers/chat/threads/update";
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
@@ -250,6 +266,7 @@ import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
 import getFlowDefinition from "@/api/handlers/flows/get";
 import listFlowDefinitions from "@/api/handlers/flows/list";
+import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
 import readInvoiceById from "@/api/handlers/invoices/get";
@@ -268,6 +285,7 @@ import deleteMemory from "@/api/handlers/memories/delete";
 import listMemories from "@/api/handlers/memories/list";
 import updateMemory from "@/api/handlers/memories/update";
 import listNotifications from "@/api/handlers/notifications/list";
+import markAllNotificationsRead from "@/api/handlers/notifications/read-all";
 import markNotificationRead from "@/api/handlers/notifications/read-state/update";
 import getNumberSeries from "@/api/handlers/number-series/get";
 import listNumberSeries from "@/api/handlers/number-series/list";
@@ -311,6 +329,8 @@ import getSkill from "@/api/handlers/skills/get";
 import listSkills from "@/api/handlers/skills/list";
 import listStyleSets from "@/api/handlers/style-sets/list";
 import readTaskById from "@/api/handlers/tasks/get";
+import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
+import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTemplateRecipes from "@/api/handlers/template-recipes/list";
 import getTemplate from "@/api/handlers/templates/get";
 import readTimeEntryById from "@/api/handlers/time-entries/get";
@@ -346,6 +366,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
@@ -792,6 +813,9 @@ const chatDeliveredFileB = toSafeId<"userFile">(
   "22222222-2222-4222-8222-2222222222fa",
 );
 const chatDeliveredBytesB = new TextEncoder().encode("Delivered in thread B");
+const chatCommentB = toSafeId<"comment">(
+  "22222222-2222-4222-8222-2222222222fb",
+);
 const chatMessageRewriteB = toSafeId<"chatMessageRewrite">(
   "22222222-2222-4222-8222-2222222222e1",
 );
@@ -925,6 +949,7 @@ const streamChatStub = mock(
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
@@ -1215,6 +1240,7 @@ const undoControl = () =>
 const readLocalFilesUndo = createReadLocalFilesUndo({ control: undoControl });
 const undoLocalFiles = createUndoLocalFiles({ control: undoControl });
 const readBackgroundTasks = createReadBackgroundTasks({ control: undoControl });
+const stopBackgroundTasks = createStopBackgroundTasks({ control: undoControl });
 const readLocalRunStepContent = createLocalRunStepContent({
   control: undoControl,
 });
@@ -1712,6 +1738,9 @@ const isolationCases: IsolationCase[] = [
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
   ...chatFileDocumentIsolationCases(),
+  ...chatCommentIsolationCases(),
+  ...notificationItemIsolationCases(),
+  ...taskMuteIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -2785,6 +2814,21 @@ const isolationCases: IsolationCase[] = [
       expectPageExcludesField(result, "id", visibleSignalB);
       // The unscoped (triage) row is the riskiest path: it carries no
       // workspace to filter on, so only the org boundary keeps it out.
+      expectPageExcludesField(result, "id", foreignSignalB);
+    },
+    expectPositive: (result) => {
+      expectPageContainsField(result, "id", visibleSignalB);
+      expectPageContainsField(result, "id", foreignSignalB);
+    },
+  },
+  {
+    name: "inbox of one person",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listInbox, workspaceA, { query: {} }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(listInbox, workspaceB, { query: {} }),
+    expectDenied: (result) => {
+      expectPageExcludesField(result, "id", visibleSignalB);
       expectPageExcludesField(result, "id", foreignSignalB);
     },
     expectPositive: (result) => {
@@ -3956,7 +4000,25 @@ const isolationCases: IsolationCase[] = [
     expectDenied: (result) => {
       expect(getStatusCode(result)).toBe(404);
     },
-    expectPositive: (result) => expect(result).toEqual({ count: 0 }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
+  },
+  {
+    // Another member's chat reads as missing, so its work is not stopped.
+    name: "chat background tasks stop",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(stopBackgroundTasks, workspaceA, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(stopBackgroundTasks, sameUserWorkspaceB, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    expectDenied: (result) => {
+      expect(getStatusCode(result)).toBe(404);
+    },
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
   },
   {
     // A step of another member's chat reads as missing with its chat; its
@@ -6540,6 +6602,443 @@ function chatFileDocumentIsolationCases(): IsolationCase[] {
       name: "chat file save to a matter closed to the member",
       runAAgainstB: async () =>
         await save(threadOwnerWithoutMatters(), ids.wsB1),
+    },
+  ];
+}
+
+/** The chat comment routes' reads and work outside the caller's connection. */
+const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
+  const root = await import("@/api/db/root");
+  const spies = [
+    spyOn(root, "readChatThreadPeople").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await readChatThreadPeopleOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
+    spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    // What a write owes stays stored, for the case to count.
+    spyOn(root, "runOwnerOwedWork").mockImplementation(
+      asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),
+    ),
+  ];
+  try {
+    return await run();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+};
+
+/**
+ * Thread B is user A1's, in organization B, and shared with nobody. Each
+ * comment route answers someone who does not read it as it answers for a
+ * thread that does not exist, and writes nothing.
+ */
+function chatCommentIsolationCases(): IsolationCase[] {
+  const arrange = async () => {
+    await testDb.insert(comments).values({
+      id: chatCommentB,
+      authorId: ids.userA1,
+      body: "A note on the answer",
+      messageId: chatAssistantMessageB,
+      threadId: chatThreadB,
+    });
+  };
+  const written = async () => ({
+    comments: await testDb.select().from(comments),
+    mentions: await testDb.select().from(commentMentions),
+    notifications: await testDb.select().from(notifications),
+    owed: await testDb.select().from(owedWork),
+    shares: await testDb.select().from(chatThreadShares),
+  });
+  type Call = (
+    context: TestHandlerContext,
+    threadId: SafeId<"chatThread">,
+  ) => Promise<unknown>;
+  const content = () => ({
+    body: "@B1 please look",
+    mentions: [{ userId: ids.userB1, start: 0, end: 3 }],
+  });
+  const plain = { body: "Reworded", mentions: [] };
+  const commentRoutes: {
+    name: string;
+    call: Call;
+    expectPositive: IsolationCase["expectPositive"];
+  }[] = [
+    {
+      name: "chat comment list",
+      call: async (context, threadId) =>
+        await runHandler(listChatComments, context, {
+          params: { threadId },
+          query: {},
+        }),
+      expectPositive: (result) => expectPageContainsId(result, chatCommentB),
+    },
+    {
+      name: "chat comment people",
+      call: async (context, threadId) =>
+        await runHandler(listChatCommentPeople, context, {
+          params: { threadId },
+        }),
+      expectPositive: (result) =>
+        expect(result).toMatchObject({
+          people: expect.arrayContaining([
+            expect.objectContaining({ readsThread: true, userId: ids.userA1 }),
+          ]),
+          viewer: "owner",
+        }),
+    },
+    {
+      name: "chat comment create",
+      call: async (context, threadId) =>
+        await runHandler(createChatComment, context, {
+          params: { messageId: chatAssistantMessageB, threadId },
+          body: plain,
+        }),
+      expectPositive: (result) =>
+        expect(result).toEqual({ id: expect.any(String) }),
+    },
+    {
+      name: "chat comment create with a share",
+      call: async (context, threadId) =>
+        await runHandler(createChatCommentSharing, context, {
+          params: { messageId: chatAssistantMessageB, threadId },
+          body: { ...content(), shareWith: [ids.userB1] },
+        }),
+      expectPositive: (result) =>
+        expect(result).toEqual({ id: expect.any(String) }),
+    },
+    {
+      name: "chat comment update",
+      call: async (context, threadId) =>
+        await runHandler(updateChatComment, context, {
+          params: { commentId: chatCommentB, threadId },
+          body: plain,
+        }),
+      expectPositive: (result) => expect(result).toEqual({ id: chatCommentB }),
+    },
+    {
+      name: "chat comment delete",
+      call: async (context, threadId) =>
+        await runHandler(deleteChatComment, context, {
+          params: { commentId: chatCommentB, threadId },
+        }),
+      expectPositive: (result) => expect(result).toEqual({ id: chatCommentB }),
+    },
+  ];
+  return commentRoutes.flatMap(({ name, call, expectPositive }) => {
+    const probe = async (context: TestHandlerContext) =>
+      await withChatCommentRoot(async () => {
+        const before = await written();
+        const answer = await call(context, chatThreadB);
+        return {
+          answer,
+          ofMissingThread: await call(context, createSafeId<"chatThread">()),
+          before,
+          after: await written(),
+        };
+      });
+    const shared = {
+      arrange,
+      runBPositive: async ({ sameUserWorkspaceB }) =>
+        await withChatCommentRoot(
+          async () => await call(sameUserWorkspaceB, chatThreadB),
+        ),
+      expectDenied: (result) => {
+        const answer = recordField(result, "answer");
+        expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE)(answer);
+        expect(answer).toEqual(recordField(result, "ofMissingThread"));
+        expect(recordField(result, "after")).toEqual(
+          recordField(result, "before"),
+        );
+      },
+      expectPositive,
+    } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+    return [
+      {
+        ...shared,
+        name: `${name} across organizations`,
+        runAAgainstB: async ({ workspaceA }) => await probe(workspaceA),
+      },
+      {
+        ...shared,
+        name: `${name} by a member without access to the chat`,
+        runAAgainstB: async ({ workspaceB }) => await probe(workspaceB),
+      },
+    ];
+  });
+}
+
+/**
+ * One task both user A1 and user B1 were told about in organization B. The
+ * item is the same for both, so only the recipient keeps their events apart:
+ * in what a row counts and shows, and in what reading it marks.
+ */
+function notificationItemIsolationCases(): IsolationCase[] {
+  const own = createSafeId<"notification">();
+  const theirOlder = createSafeId<"notification">();
+  const theirNewest = createSafeId<"notification">();
+  const arrange = async () => {
+    const about = {
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+      kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+      entityType: "task",
+      entityId: workObligationEntityB,
+    } as const;
+    await testDb.insert(notifications).values([
+      {
+        ...about,
+        id: theirOlder,
+        userId: ids.userB1,
+        metadata: { actorName: "Told B1 first" },
+        idempotencyKey: "cross-tenant:item-b-older",
+        createdAt: new Date("2026-12-01T09:00:00Z"),
+      },
+      {
+        ...about,
+        id: own,
+        userId: ids.userA1,
+        metadata: { actorName: "Told A1" },
+        idempotencyKey: "cross-tenant:item-a",
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+      },
+      {
+        ...about,
+        id: theirNewest,
+        userId: ids.userB1,
+        metadata: { actorName: "Told B1 last" },
+        idempotencyKey: "cross-tenant:item-b-newest",
+        createdAt: new Date("2026-12-01T11:00:00Z"),
+      },
+    ]);
+  };
+  const stillUnread = async () => {
+    const rows = await testDb
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(isNull(notifications.readAt));
+    return rows.map(({ id }) => id).toSorted();
+  };
+  const list = async (context: TestHandlerContext) =>
+    await runHandler(listNotifications, context, { query: {} });
+  const markRead = async (
+    context: TestHandlerContext,
+    notificationId: SafeId<"notification">,
+  ) => ({
+    answer: await runHandler(markNotificationRead, context, {
+      params: { notificationId },
+    }),
+    unread: await stillUnread(),
+  });
+  const markAllRead = async (context: TestHandlerContext) => ({
+    answer: await runHandler(markAllNotificationsRead, context, {}),
+    unread: await stillUnread(),
+  });
+  const everyone = [notificationB, own, theirNewest, theirOlder].toSorted();
+  const others = [notificationB, theirNewest, theirOlder].toSorted();
+  const listCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await list(workspaceB),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            id: theirNewest,
+            metadata: { actorName: "Told B1 last" },
+            unreadEventCount: 2,
+          }),
+        ]),
+        unreadCount: 2,
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const readCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) =>
+      await markRead(workspaceB, theirNewest),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        answer: { unreadCount: 1 },
+        unread: [notificationB, own].toSorted(),
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const readAllCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await markAllRead(workspaceB),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        answer: { markedCount: 3, unreadCount: 0 },
+        unread: [own],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  return [
+    {
+      ...listCase,
+      name: "notification row of an item two people follow",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await list(sameUserWorkspaceB),
+      expectDenied: (result) =>
+        expect(result).toMatchObject({
+          items: [
+            {
+              id: own,
+              metadata: { actorName: "Told A1" },
+              unreadEventCount: 1,
+            },
+          ],
+          unreadCount: 1,
+        }),
+    },
+    {
+      ...listCase,
+      name: "notification row of an item across organizations",
+      runAAgainstB: async ({ workspaceA }) => await list(workspaceA),
+      expectDenied: (result) =>
+        expect(result).toMatchObject({ items: [], unreadCount: 0 }),
+    },
+    {
+      ...readCase,
+      name: "notification mark read of somebody else's item row",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markRead(sameUserWorkspaceB, theirNewest),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "unread")).toEqual(everyone);
+      },
+    },
+    {
+      ...readCase,
+      name: "notification mark read of an item two people follow",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markRead(sameUserWorkspaceB, own),
+      expectDenied: (result) =>
+        expect(result).toEqual({ answer: { unreadCount: 0 }, unread: others }),
+    },
+    {
+      ...readCase,
+      name: "notification mark read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await markRead(workspaceA, own),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "unread")).toEqual(everyone);
+      },
+    },
+    {
+      ...readAllCase,
+      name: "notification mark all read beside another recipient",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markAllRead(sameUserWorkspaceB),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { markedCount: 1, unreadCount: 0 },
+          unread: others,
+        }),
+    },
+    {
+      ...readAllCase,
+      name: "notification mark all read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await markAllRead(workspaceA),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { markedCount: 0, unreadCount: 0 },
+          unread: everyone,
+        }),
+    },
+  ];
+}
+
+/**
+ * User B1 silenced a task of organization B. Nobody outside the matter reads
+ * or writes a mute of it, and user A1, who works in the same matter, neither
+ * sees that mute nor takes it back.
+ */
+function taskMuteIsolationCases(): IsolationCase[] {
+  const { muted, unmuted } = NOTIFICATION_MUTE_STATE;
+  const arrange = async () => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgB,
+      taskId: workObligationEntityB,
+      userId: ids.userB1,
+      workspaceId: ids.wsB1,
+    });
+  };
+  const mutedBy = async () => {
+    const rows = await testDb
+      .select({ userId: notificationMutes.userId })
+      .from(notificationMutes);
+    return rows.map(({ userId }) => userId).toSorted();
+  };
+  const read = async (context: TestHandlerContext) =>
+    await runHandler(readTaskMuteState, context, {
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    });
+  const write = async (
+    context: TestHandlerContext,
+    muteState: typeof muted | typeof unmuted,
+  ) => ({
+    answer: await runHandler(updateTaskMuteState, context, {
+      body: { muteState },
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    }),
+    mutedBy: await mutedBy(),
+  });
+  const readCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await read(workspaceB),
+    expectPositive: (result) => expect(result).toEqual({ muteState: muted }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const writeCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await write(workspaceB, unmuted),
+    expectPositive: (result) =>
+      expect(result).toEqual({ answer: { muteState: unmuted }, mutedBy: [] }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  return [
+    {
+      ...readCase,
+      name: "task mute read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await read(workspaceA),
+      expectDenied: expectStatus(404),
+    },
+    {
+      ...readCase,
+      name: "task mute read by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await read(sameUserWorkspaceB),
+      expectDenied: (result) => expect(result).toEqual({ muteState: unmuted }),
+    },
+    {
+      ...writeCase,
+      name: "task mute write across organizations",
+      runAAgainstB: async ({ workspaceA }) => await write(workspaceA, muted),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "mutedBy")).toEqual([ids.userB1]);
+      },
+    },
+    {
+      ...writeCase,
+      name: "task mute taken back by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await write(sameUserWorkspaceB, unmuted),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { muteState: unmuted },
+          mutedBy: [ids.userB1],
+        }),
     },
   ];
 }

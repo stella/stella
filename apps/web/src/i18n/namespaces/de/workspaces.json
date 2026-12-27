@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Richten Sie den Posteingang ein, bevor Sie eine Adresse erstellen.",
     "addressTitle": "E-Mail-Adresse der Akte",
-    "assertedOriginal": "Ursprüngliche Kopfzeilen (laut Weiterleitung)",
     "attachmentCountMismatch": "Anhänge in der Originalnachricht: {expected, number}. Hier abgelegt: {linked, number}. Prüfen Sie die Originalnachricht.",
     "authResults": {
       "fail": "Fehlgeschlagen",
+      "none": "Keine Prüfung verfügbar",
       "pass": "Bestanden",
       "unknown": "Nicht ermittelt"
     },
     "backToList": "Zurück zur Korrespondenz",
+    "copyAddress": "E-Mail-Adresse der Akte kopieren",
     "courtPortal": {
       "details": "Fügen Sie die Angaben zu einer Zustellung ein. Sie werden als Textdatei mit dem ausgewählten EPOK-Beleg und den Anlagen gespeichert.",
       "invalid": "Geben Sie Identyfikator und Sygnatura jeweils einmal in separaten Zeilen ein, insgesamt höchstens {limit, number} Zeichen.",
@@ -56,7 +57,7 @@
       },
       "title": "Abgewiesene Zustellungen"
     },
-    "empty": "Noch keine Korrespondenz.",
+    "emptyDescription": "An diese Akte gesendete E-Mails liegen hier samt Anhängen, sodass niemand ein Postfach durchsuchen muss.",
     "filers": "Einreicher",
     "forwardedBy": "Weitergeleitet von <address>{sender}</address>",
     "forwardedByAuthenticated": "Weitergeleitet von <address>{sender}</address> · authentifiziert",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Wählen Sie ein lesbares ZIP-Archiv aus e-Doręczenia mit einem Nachrichten-PDF (PPSA-E), maximal {size, number} MB und {entries, number} Einträgen.",
     "markHandled": "Als erledigt markieren",
     "markNew": "Als neu markieren",
+    "newMessages": "{count, plural, one {{shown} neue Nachricht} other {{shown} neue Nachrichten}}",
     "noAddress": "Es ist keine E-Mail-Adresse aktiv.",
     "openSourceFile": "E-Mail-Datei öffnen",
     "originalSender": "Ursprünglicher Absender",
@@ -76,9 +78,11 @@
     "rotateAddress": "Adresse erneuern",
     "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
     "rotateTitle": "{address} erneuern?",
+    "senderUnconfirmed": "Diese Nachricht stammt möglicherweise nicht von <address>{sender}</address>.",
     "sentAt": "Gesendet am",
+    "sentTo": "An <name>{recipients}</name>",
+    "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
-    "statedInFile": "Kopfzeilen (laut Datei)",
     "states": {
       "handled": "Erledigt"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Version löschen",
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
+    "documentActions": "Aktionen für das Dokument",
     "downloadRedline": "Redline herunterladen",
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
     "editLatestVersionDescription": "Dies ist nicht die aktuelle Version. Um sie im Browser zu bearbeiten, machen Sie sie zuerst zur neuesten Version und entsperren Sie sie dann zur Bearbeitung.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Keine Datei in dieser Version",
     "noFullScreenPreview": "Für diesen Dateityp gibt es keine Vollbildvorschau.",
     "noLabel": "Keine Bezeichnung",
+    "peopleInDocument": "{count, plural, one {# Person im Dokument} other {# Personen im Dokument}}",
     "recoveryDraftExpiry": "Kopie bis {expiresAt} herunterladen.",
     "recoveryDrafts": "Gespeicherte Entwürfe",
     "recoveryDraftsFailed": "Gespeicherte Entwürfe konnten nicht geladen werden.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
       "openSkill": "Skill öffnen",
-      "transitional": "Übergangsbestimmungen"
+      "transitional": "Übergangsbestimmungen",
+      "waiting": "Der Vorschlag wartet bis {date} auf den Computer eines Mitglieds."
     },
     "origin": {
       "manual": "Kollege",
@@ -409,7 +416,6 @@
       "partial": "Bei {failed, number} von {total, plural, one {# Datei} other {# Dateien}} ist der Import fehlgeschlagen.",
       "progress": "{done, number} von {total, number} importiert",
       "unchanged": "Bereits aktuell",
-      "unconfirmed": "Nicht bestätigt",
       "unconfirmedCount": "{count, plural, one {# Datei wurde nicht bestätigt; importieren Sie sie erneut.} other {# Dateien wurden nicht bestätigt; importieren Sie sie erneut.}}",
       "unconfirmedReason": "Der Import wurde beendet, bevor diese Datei bestätigt war. Importieren Sie sie erneut.",
       "versioned": "Neue Version"
@@ -570,6 +576,7 @@
     "myWorkTitle": "Meine Arbeit",
     "newDeadline": "Neue Frist",
     "newTask": "Neue Aufgabe",
+    "noAccess": "Kein Zugriff",
     "noActivity": "Noch keine Aktivität",
     "noAssignees": "Keine Mitwirkenden",
     "noLinks": "Keine verknüpften Elemente",
@@ -1143,7 +1150,18 @@
           "pending": "Genehmigung ausstehend",
           "rejected": "Genehmigung abgelehnt"
         },
+        "assignees": {
+          "added": "{name} zugewiesen zu",
+          "addedUnnamed": "Bearbeiter zugewiesen zu",
+          "removed": "Zuweisung von {name} aufgehoben bei",
+          "removedUnnamed": "Zuweisung aufgehoben bei"
+        },
         "automatedService": "Automatisierter Dienst",
+        "comments": {
+          "added": "Kommentar hinzugefügt zu",
+          "deleted": "Kommentar gelöscht zu",
+          "edited": "Kommentar bearbeitet zu"
+        },
         "deletedUser": "Gelöschter Benutzer",
         "details": {
           "approval": "Genehmigung",
@@ -1161,8 +1179,12 @@
           "decided": "{count, plural, one {# Ergebnis} other {# Ergebnisse}} entschieden in der Prüfung von",
           "started": "Dokumentenprüfung gestartet für"
         },
+        "documentTranslation": {
+          "started": "Übersetzung gestartet für"
+        },
         "empty": "Noch keine Aktivität in dieser Akte.",
         "fields": {
+          "assignee": "Bearbeiter",
           "dueDate": "Fälligkeitsdatum",
           "name": "Name",
           "parentFolder": "übergeordneter Ordner",
@@ -1203,6 +1225,7 @@
           "chat": "Chat-Unterhaltung",
           "mcp": "Verbundenes Werkzeug"
         },
+        "targetDeleted": "gelöscht",
         "targets": {
           "automation": "Automatisierung",
           "correspondence": "Korrespondenz",
@@ -1390,7 +1413,6 @@
         "discardDescription": "Ihre Seitenbearbeitungen gehen verloren.",
         "discardTitle": "Änderungen verwerfen?",
         "documentLimit": "Der Organizer unterstützt bis zu {maxSources} PDF-Dateien oder {maxPages} Seiten.",
-        "downloadCopy": "Kopie herunterladen",
         "downloadSelectedPages": "Ausgewählte Seiten herunterladen",
         "duplicate": "Duplizieren",
         "editPages": "Seiten bearbeiten",
@@ -1640,6 +1662,14 @@
         "loadingTemplates": "Vorlagen werden geladen…",
         "noTemplates": "Keine Berichtsvorlagen verfügbar.",
         "openReport": "Bericht öffnen",
+        "page": {
+          "exportAgain": "Exportieren Sie ihn erneut aus der Akte.",
+          "failed": "Der Bericht konnte nicht erstellt werden",
+          "gone": "Dieser Bericht ist nicht mehr verfügbar",
+          "preparing": "Ihr Bericht wird vorbereitet",
+          "preparingDetail": "Sie können diese Seite verlassen. Der Bericht wird im Hintergrund erstellt.",
+          "title": "Berichtsexport"
+        },
         "submit": "Bericht exportieren",
         "templateLabel": "Berichtsvorlage",
         "title": "Bericht exportieren",

@@ -85,6 +85,7 @@ const queryAISettingsRow = async (
       promptCachingEnabled: organizationSettings.promptCachingEnabled,
       managedAIResidency: organizationSettings.managedAIResidency,
       desktopAIActions: organizationSettings.desktopAIActions,
+      lawSuggestionsEnabledAt: organizationSettings.lawSuggestionsEnabledAt,
     })
     .from(organizationSettings)
     .where(eq(organizationSettings.organizationId, organizationId))
@@ -331,6 +332,8 @@ export type OrgSettingsForAuth =
       managedAIResidency: ManagedAIResidency;
       /** Whether the organization's AI actions may run on members' computers. */
       desktopAIActions: DesktopAIActionPolicy;
+      /** Whether skills get suggested wording when a cited provision changes. */
+      lawSuggestions: "on" | "off";
     }
   | {
       orgAIConfig: null;
@@ -338,6 +341,7 @@ export type OrgSettingsForAuth =
       promptCachingEnabled: null;
       managedAIResidency: null;
       desktopAIActions: null;
+      lawSuggestions: null;
     };
 
 /**
@@ -359,6 +363,7 @@ export const loadOrgSettingsForAuth = async (
       promptCachingEnabled: null,
       managedAIResidency: null,
       desktopAIActions: null,
+      lawSuggestions: null,
     };
   }
   const { row } = settings;
@@ -371,6 +376,7 @@ export const loadOrgSettingsForAuth = async (
       promptCachingEnabled: null,
       managedAIResidency: null,
       desktopAIActions: null,
+      lawSuggestions: null,
     };
   }
   const orgAIConfig = configResult.value;
@@ -378,6 +384,8 @@ export const loadOrgSettingsForAuth = async (
   const managedAIResidency =
     row?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY;
   const desktopAIActions = desktopAIActionPolicyOf(row);
+  const lawSuggestions =
+    (row?.lawSuggestionsEnabledAt ?? null) === null ? "off" : "on";
   if (!(await memberMayUseAI(db, organizationId, userId))) {
     return {
       orgAIConfig,
@@ -385,6 +393,7 @@ export const loadOrgSettingsForAuth = async (
       promptCachingEnabled,
       managedAIResidency,
       desktopAIActions,
+      lawSuggestions,
     };
   }
   const orgAIConfigStatus =
@@ -397,6 +406,7 @@ export const loadOrgSettingsForAuth = async (
     promptCachingEnabled,
     managedAIResidency,
     desktopAIActions,
+    lawSuggestions,
   };
 };
 

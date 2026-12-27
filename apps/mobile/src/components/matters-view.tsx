@@ -16,7 +16,7 @@ type MattersView = {
 const MattersViewContext = createContext<MattersView | null>(null);
 
 /**
- * The matters list's view, which the header's menu sets and the list reads.
+ * The matters list's view, which the choice beside its first heading sets.
  * Grouped by client unless changed, as the web's matters list starts, every
  * group open until folded. It sits above the tabs, so a folded group stays
  * folded on the way back to the list.

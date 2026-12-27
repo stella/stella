@@ -570,6 +570,7 @@
       "ApplicationRailMenu",
       "ApplicationRailSeparator"
     ],
+    "./attributed-name": ["AttributedName", "nameWithAuthor"],
     "./auth-sky.logic": [
       "AUTH_SKY_DEFAULT_PHASE",
       "AUTH_SKY_PHASES",
@@ -1318,6 +1319,7 @@
       "BanknoteIcon",
       "BatteryFullIcon",
       "BellIcon",
+      "BellOffIcon",
       "BlocksIcon",
       "BoldIcon",
       "BookTextIcon",
@@ -1404,7 +1406,6 @@
       "FilterXIcon",
       "FindInTableIcon",
       "FlagIcon",
-      "FlaskConicalIcon",
       "FoldHorizontalIcon",
       "FolderIcon",
       "FolderInputIcon",
@@ -1569,7 +1570,8 @@
       "XCircleIcon",
       "XIcon",
       "XSquareIcon",
-      "ZapIcon"
+      "ZapIcon",
+      "ZoomInIcon"
     ],
     "./identity-text": ["IdentityText"],
     "./initials": ["getInitials"],
@@ -1773,7 +1775,8 @@
       "ListGroupTitle",
       "ListGroupTitlePending",
       "ListItemMedia",
-      "ListItemSkeleton"
+      "ListItemSkeleton",
+      "ListSurface"
     ],
     "./loader": ["Loader", "LoaderState"],
     "./matter-colors": [
@@ -1961,7 +1964,6 @@
       "LinkRow",
       "RowsEmpty",
       "RowsGrid",
-      "RowsPage",
       "RowsPanel",
       "RowsSection",
       "RowsSummary",
@@ -1970,7 +1972,12 @@
       "TextFieldRow",
       "ToggleRow"
     ],
-    "./rows-shell": ["RowsPage", "RowsPanel", "RowsSection", "RowsSkeleton"],
+    "./rows-shell": [
+      "RowValueSkeleton",
+      "RowsPanel",
+      "RowsSection",
+      "RowsSkeleton"
+    ],
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
@@ -2085,6 +2092,7 @@
     "./stella-mark": ["StellaMark"],
     "./stella-wordmark": ["StellaWordmarkLatin"],
     "./step-progress": ["StepProgress"],
+    "./step-progress-face": ["STEP_FACE_CLASS", "StepProgressFace"],
     "./steps": ["Step", "Steps"],
     "./swap-text": ["SwapText"],
     "./switch": ["Switch", "SwitchField"],
@@ -2189,6 +2197,7 @@
     "./use-latest": ["useLatest"],
     "./use-mobile": ["useIsMobile"],
     "./use-prefers-reduced-motion": ["usePrefersReducedMotion"],
+    "./use-screen-height": ["useScreenHeight"],
     "./use-viewport-width": ["useViewportWidth"],
     "./utils": ["cn", "composeRefs", "cx"],
     "./view-toolbar": [
@@ -2213,6 +2222,7 @@
   "props": {
     "AccordionContent.size": ["compact", "default", "sm"],
     "AccordionPanel.size": ["compact", "default", "sm"],
+    "AccordionTrigger.align": ["center", "start"],
     "AccordionTrigger.size": ["compact", "default", "sm"],
     "AccordionTrigger.variant": ["default", "muted"],
     "ActionRow.density": ["compact", "default"],
@@ -2498,6 +2508,7 @@
     ],
     "InputGroupTextarea.appearance": ["composer", "default"],
     "InputGroupTextarea.fieldSizing": ["content", "fixed"],
+    "InputOTPGroup.size": ["default", "field"],
     "InspectorDock.mount": ["content", "shell-end"],
     "InspectorEntityTab.inactiveIcon": ["dim", "legible"],
     "KanbanCardShell.actionsVisibility": ["always", "hover"],
@@ -2593,7 +2604,7 @@
       "success",
       "warning"
     ],
-    "RowsSkeleton.control": ["button", "select", "toggle"],
+    "RowsSkeleton.control": ["button", "link", "select", "toggle", "value"],
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
@@ -2644,8 +2655,7 @@
     "SplitButton.variant": ["ghost", "outline"],
     "SplitButtonFace.size": ["md", "sm"],
     "StatusMark.status": ["done", "failed", "pending", "running"],
-    "Step.status": ["completed", "current", "upcoming"],
-    "Steps.variant": ["compact", "default", "progress"],
+    "Steps.variant": ["compact", "default"],
     "Switch.size": ["default", "sm"],
     "SwitchFace.size": ["default", "sm"],
     "SwitchField.size": ["default", "sm"],

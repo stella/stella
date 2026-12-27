@@ -1,17 +1,15 @@
 import type { ReactNode } from "react";
 
 import { FaceLabelPending, FieldTriggerFace } from "@stll/ui/control-face";
-import {
-  RowsPage,
-  RowsPanel,
-  RowsSection,
-  RowsSkeleton,
-} from "@stll/ui/rows-shell";
+import { RowsPanel, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { useRowsLabel } from "@/components/pending-text";
+import { betaFeaturesAvailable } from "@/lib/beta-features";
 import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { BetaFeaturesSectionPending } from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
+import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 export const PROFILE_FIELDS = {
@@ -53,6 +51,8 @@ type ProfilePageShellProps = {
   localePreferences: ReactNode;
   /** The chat preference rows: technical details. */
   chatPreferences: ReactNode;
+  /** The beta features, where this deployment offers them. */
+  betaFeatures: ReactNode;
   /** The account deletion action. */
   deleteAccount: ReactNode;
   /** What the page mounts beside its cards (the deletion dialog). */
@@ -61,6 +61,7 @@ type ProfilePageShellProps = {
 
 /** The profile page's layout, in both phases. */
 export const ProfilePageShell = ({
+  betaFeatures,
   chatPreferences,
   children,
   deleteAccount,
@@ -72,32 +73,32 @@ export const ProfilePageShell = ({
   const label = useRowsLabel();
   return (
     <>
-      <RowsPage title={label("common.profile")}>
-        <RowsSection>
-          {displayName}
-          <RowsPanel
-            field={{
-              controlId: "timezone-select",
-              title: label("settings.account.timezone"),
-              description: label("settings.account.timezoneDescription"),
-            }}
-          >
-            {timeZone}
-          </RowsPanel>
-        </RowsSection>
-        <RowsSection title={label("common.documents")}>
-          {documentPreferences}
-        </RowsSection>
-        <RowsSection title={label("settings.account.localePreferences")}>
-          {localePreferences}
-        </RowsSection>
-        <RowsSection title={label("navigation.chat")}>
-          {chatPreferences}
-        </RowsSection>
-        <RowsSection title={label("settings.account.title")}>
-          {deleteAccount}
-        </RowsSection>
-      </RowsPage>
+      <SettingsPageHeaderPending page="/settings/account/profile" />
+      <RowsSection>
+        {displayName}
+        <RowsPanel
+          field={{
+            controlId: "timezone-select",
+            title: label("settings.organization.timeZone.title"),
+            description: label("settings.account.timezoneDescription"),
+          }}
+        >
+          {timeZone}
+        </RowsPanel>
+      </RowsSection>
+      <RowsSection title={label("common.documents")}>
+        {documentPreferences}
+      </RowsSection>
+      <RowsSection title={label("settings.account.localePreferences")}>
+        {localePreferences}
+      </RowsSection>
+      <RowsSection title={label("navigation.chat")}>
+        {chatPreferences}
+      </RowsSection>
+      {betaFeatures}
+      <RowsSection title={label("settings.account.title")}>
+        {deleteAccount}
+      </RowsSection>
       {children}
     </>
   );
@@ -130,6 +131,7 @@ const ProfilePendingView = () => {
   return (
     <SettingsPagePending area="account">
       <ProfilePageShell
+        betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSectionPending />}
         chatPreferences={
           <RowsSkeleton
             control="toggle"

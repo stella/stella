@@ -763,12 +763,6 @@
       }
     },
     {
-      "id": "GET /v1/notifications",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/notifications/events",
       "reason": {
         "type": "awaits-read-scenario"
@@ -2786,6 +2780,12 @@
       }
     },
     {
+      "id": "PATCH /v1/tasks/:workspaceId/:taskId/mute-state",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/templates/:templateId/clauses/:linkId",
       "reason": {
         "type": "awaits-write-harness"
@@ -3012,6 +3012,12 @@
       }
     },
     {
+      "id": "POST /v1/chat/threads/:threadId/background-tasks/stop",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/chat/threads/:threadId/browser-downloads",
       "reason": {
         "type": "awaits-write-harness"
@@ -3116,6 +3122,18 @@
     },
     {
       "id": "POST /v1/chat/threads/:threadId/turns/:turnId/cancel",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/threads/:threadId/document-calls/:callId/answer",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/threads/:threadId/document-calls/:callId/claim",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3455,6 +3473,12 @@
     },
     {
       "id": "POST /v1/entities/:workspaceId/clip",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/entities/:workspaceId/comment-mentions",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4067,6 +4091,18 @@
     },
     {
       "id": "POST /v1/organization-settings/my-citation-style",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/my-law-suggestions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/my-law-suggestions/stop",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5197,6 +5233,24 @@
     },
     {
       "id": "PUT /v1/flows/:flowId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/inbox/later",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/inbox/passed-on",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/inbox/seen",
       "reason": {
         "type": "awaits-write-harness"
       }

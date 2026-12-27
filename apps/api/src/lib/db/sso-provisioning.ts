@@ -13,13 +13,19 @@ import {
   organizationSsoPendingMember,
   organizationSsoPolicy,
   ssoProvider,
+  user,
 } from "@/api/db/auth-schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import { defineTransitions, transition } from "@/api/lib/db/transitions";
 import type { TransitionTransaction } from "@/api/lib/db/transitions";
@@ -70,11 +76,12 @@ export const countOrganizationActiveSeats = async (
   return rows.at(0)?.total ?? 0;
 };
 
+/** The requests waiting longest, up to the cap; reviewing them shows the next. */
 export const listOrganizationPendingSsoMembers = async (
   db: SsoManagementDb,
   organizationId: SafeId<"organization">,
-): Promise<OrganizationSsoPendingMemberSummary[]> => {
-  const read = await readBounded(
+) =>
+  await readCapped(
     db
       .select({
         id: organizationSsoPendingMember.id,
@@ -95,21 +102,23 @@ export const listOrganizationPendingSsoMembers = async (
       .orderBy(asc(organizationSsoPendingMember.createdAt)),
     MAX_PENDING_MEMBERS_PER_ORG,
   );
-  const rows =
-    read.type === "complete"
-      ? read.rows
-      : panic("Pending SSO member list exceeded bounded cap");
 
-  return rows.map((row) => ({
-    id: row.id,
-    userId: row.userId,
-    email: row.email,
-    name: row.name,
-    reason: row.reason,
-    status: row.status,
-    createdAt: row.createdAt.toISOString(),
-  }));
-};
+type PendingSsoMemberRow = Omit<
+  OrganizationSsoPendingMemberSummary,
+  "createdAt"
+> & { createdAt: Date };
+
+export const toPendingMemberSummary = (
+  row: PendingSsoMemberRow,
+): OrganizationSsoPendingMemberSummary => ({
+  id: row.id,
+  userId: row.userId,
+  email: row.email,
+  name: row.name,
+  reason: row.reason,
+  status: row.status,
+  createdAt: row.createdAt.toISOString(),
+});
 
 /**
  * How the organization admits a person who is not yet a member: no stored
@@ -142,6 +151,7 @@ export const readOrganizationProvisioningPolicy = async (
  * Evaluates an organization's SSO provisioning policy when a user signs in
  * through one of the organization's SSO providers:
  *
+ * - A deleted account is answered as `invite_only` in every mode.
  * - Existing members pass through untouched.
  * - `invite_only`: no membership or pending request is created.
  * - `jit_active` under `seatLimit` (or unlimited): creates an active `member` row.
@@ -171,13 +181,31 @@ export const provisionSsoMemberOnSignIn = async (
   },
 ): Promise<SsoProvisioningOutcome> =>
   await withAggregateTransaction(db, async (tx) => {
+    // The account before the organization, as account deletion locks it: the
+    // deletion finds everything written here, or this finds it deleted.
+    await withAggregateLock({
+      tx,
+      aggregate: "account",
+      id: params.userId,
+      mode: "share",
+    });
+    const account = (
+      await tx
+        .select({ deletedAt: user.deletedAt })
+        .from(user)
+        .where(eq(user.id, params.userId))
+        .limit(1)
+    ).at(0);
     await withAggregateLock({
       tx,
       aggregate: "organization",
       id: params.organizationId,
       mode: "update",
     });
-    const outcome = await provisionSsoMemberOnSignInLocked(tx, params);
+    const outcome: SsoProvisioningOutcome =
+      account?.deletedAt === null
+        ? await provisionSsoMemberOnSignInLocked(tx, params)
+        : { status: "invite_only" };
     await recordOutcome?.(tx, outcome);
     return outcome;
   });
@@ -242,8 +270,11 @@ const provisionSsoMemberOnSignInLocked = async (
       ? "admin_approval"
       : "seat_limit_reached";
 
-  const existingPending = await db
-    .select({ id: organizationSsoPendingMember.id })
+  const existingRequest = await db
+    .select({
+      id: organizationSsoPendingMember.id,
+      status: organizationSsoPendingMember.status,
+    })
     .from(organizationSsoPendingMember)
     .where(
       and(
@@ -253,12 +284,19 @@ const provisionSsoMemberOnSignInLocked = async (
     )
     .limit(1);
 
-  const existingId = existingPending.at(0)?.id;
-  if (existingId !== undefined) {
+  const existing = existingRequest.at(0);
+  if (existing?.status === "approved") {
+    // An approved request is settled. Whoever is no longer a member asks with
+    // a new one, so a late review of the old request finds nothing to act on.
+    // audit: skip - SSO sign-in lifecycle event recorded at auth boundary
+    await db
+      .delete(organizationSsoPendingMember)
+      .where(eq(organizationSsoPendingMember.id, existing.id));
+  } else if (existing !== undefined) {
     const changed = await transition({
       tx: db,
       spec: SSO_PENDING_MEMBER_TRANSITIONS,
-      id: existingId,
+      id: existing.id,
       options: {
         from: ["pending", "rejected"],
         to: "pending",
@@ -273,9 +311,9 @@ const provisionSsoMemberOnSignInLocked = async (
       recordTransitionAuditEvent: noopTransitionAudit,
     });
     if (changed.type === "stale") {
-      return { status: "already_member" };
+      return panic("A join request changed under the locks its writers take");
     }
-    return { status: "pending", pendingId: existingId, reason };
+    return { status: "pending", pendingId: existing.id, reason };
   }
 
   const pendingId = Bun.randomUUIDv7();
@@ -302,6 +340,7 @@ export const approveOrganizationSsoPendingMember = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> =>
@@ -357,6 +396,7 @@ const approveOrganizationSsoPendingMemberLocked = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> => {
@@ -393,7 +433,6 @@ const approveOrganizationSsoPendingMemberLocked = async (
   }
 
   const now = params.now ?? new Date();
-  // audit: skip - caller handler records organization settings audit event
   await db
     .insert(member)
     .values({
@@ -429,6 +468,16 @@ const approveOrganizationSsoPendingMemberLocked = async (
     );
   }
 
+  await params.recordAuditEvent(db, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: target.id,
+    metadata: {
+      setting: "sso_pending_member",
+      decision: "approved",
+      userId: target.userId,
+    },
+  });
   return Result.ok({ id: target.id, userId: target.userId });
 };
 
@@ -438,6 +487,7 @@ export const rejectOrganizationSsoPendingMember = async (
     organizationId: SafeId<"organization">;
     pendingId: string;
     reviewedBy: SafeId<"user">;
+    recordAuditEvent: AuditRecorder;
     now?: Date;
   },
 ): Promise<Result<{ id: string; userId: string }, SsoProvisioningError>> =>
@@ -484,6 +534,16 @@ export const rejectOrganizationSsoPendingMember = async (
       );
     }
 
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: target.id,
+      metadata: {
+        setting: "sso_pending_member",
+        decision: "rejected",
+        userId: target.userId,
+      },
+    });
     return Result.ok({ id: target.id, userId: target.userId });
   });
 

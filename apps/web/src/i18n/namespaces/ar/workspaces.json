@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "اضبط المراسلات الواردة قبل إنشاء عنوان.",
     "addressTitle": "عنوان البريد الإلكتروني للملف",
-    "assertedOriginal": "الترويسات الأصلية (كما أوردها مُعيد التوجيه)",
     "attachmentCountMismatch": "المرفقات في الرسالة الأصلية: {expected, number}. المرفقات المحفوظة هنا: {linked, number}. راجع الرسالة الأصلية.",
     "authResults": {
       "fail": "فاشل",
+      "none": "لا يوجد تحقق متاح",
       "pass": "ناجح",
       "unknown": "غير محدد"
     },
     "backToList": "العودة إلى المراسلات",
+    "copyAddress": "نسخ عنوان البريد الإلكتروني للملف",
     "courtPortal": {
       "details": "ألصق تفاصيل تبليغ واحد. ستُحفظ في ملف نصي مع إيصال EPOK والمرفقات التي تختارها.",
       "invalid": "أدرج حقل Identyfikator وحقل Sygnatura مرة واحدة لكل منهما في سطرين منفصلين، بحد أقصى {limit, number} حرفًا إجمالًا.",
@@ -56,7 +57,7 @@
       },
       "title": "الرسائل المرفوضة"
     },
-    "empty": "لا توجد مراسلات بعد.",
+    "emptyDescription": "تُحفظ هنا الرسائل المرسلة إلى هذا الملف مع مرفقاتها، فلا يضطر أحد إلى البحث في صندوق بريد.",
     "filers": "مقدمو المراسلات",
     "forwardedBy": "تمت إعادة التوجيه بواسطة <address>{sender}</address>",
     "forwardedByAuthenticated": "تمت إعادة التوجيه بواسطة <address>{sender}</address> · تمت المصادقة",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "اختر أرشيف ZIP قابلًا للقراءة من e-Doręczenia يحتوي على رسالة PPSA-E واحدة بصيغة PDF بحد أقصى {size, number} ميغابايت و{entries, number} عنصرًا.",
     "markHandled": "تحديد كمُعالج",
     "markNew": "تحديد كجديد",
+    "newMessages": "{count, plural, zero {{shown} رسالة جديدة} one {{shown} رسالة جديدة} two {{shown} رسالة جديدة} few {{shown} رسائل جديدة} many {{shown} رسالة جديدة} other {{shown} رسالة جديدة}}",
     "noAddress": "لا يوجد عنوان بريد إلكتروني نشط.",
     "openSourceFile": "فتح ملف البريد الإلكتروني",
     "originalSender": "المرسل الأصلي",
@@ -76,9 +78,11 @@
     "rotateAddress": "تغيير العنوان",
     "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
     "rotateTitle": "تغيير العنوان {address}؟",
+    "senderUnconfirmed": "قد لا تكون هذه الرسالة من <address>{sender}</address> فعلًا.",
     "sentAt": "أُرسل في",
+    "sentTo": "إلى <name>{recipients}</name>",
+    "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
-    "statedInFile": "الترويسات (كما وردت في الملف)",
     "states": {
       "handled": "مُعالج"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "حذف الإصدار",
     "descriptionPlaceholder": "أضف ملاحظة حول هذا الإصدار…",
     "displayFailed": "تعذّر عرض هذا الملف.",
+    "documentActions": "إجراءات المستند",
     "downloadRedline": "تنزيل نسخة التتبّع",
     "dropToUploadVersion": "أفلِت للرفع كإصدار جديد",
     "editLatestVersionDescription": "هذا ليس الإصدار الحالي. لتعديله في المتصفح، اجعله أولاً أحدث إصدار، ثم ألغِ قفله للتعديل.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "لا يوجد ملف في هذا الإصدار",
     "noFullScreenPreview": "لا تتوفر معاينة بملء الشاشة لهذا النوع من الملفات.",
     "noLabel": "بلا تسمية",
+    "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",
     "recoveryDraftExpiry": "نزّل نسخة قبل {expiresAt}.",
     "recoveryDrafts": "المسودات المحفوظة",
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "يؤثر التعديل في {count, plural, zero {# مقطع} one {مقطع واحد} two {مقطعين} few {# مقاطع} many {# مقطعًا} other {# مقطع}} من مهارة «<bdi>{skillName}</bdi>»",
       "openSkill": "فتح المهارة",
-      "transitional": "أحكام انتقالية"
+      "transitional": "أحكام انتقالية",
+      "waiting": "ينتظر الاقتراح حاسوب أحد الأعضاء حتى {date}."
     },
     "origin": {
       "manual": "زميل",
@@ -409,7 +416,6 @@
       "partial": "تعذّر استيراد {failed, number} من أصل {total, plural, zero {# ملف} one {# ملف} two {# ملفين} few {# ملفات} many {# ملفًا} other {# ملف}}.",
       "progress": "تم استيراد {done, number} من {total, number}",
       "unchanged": "محدّث بالفعل",
-      "unconfirmed": "غير مؤكد",
       "unconfirmedCount": "{count, plural, zero {لم يُؤكَّد أي ملف؛ استوردها مرة أخرى.} one {لم يُؤكَّد ملف واحد؛ استورده مرة أخرى.} two {لم يُؤكَّد ملفان؛ استوردهما مرة أخرى.} few {لم تُؤكَّد # ملفات؛ استوردها مرة أخرى.} many {لم يُؤكَّد # ملفًا؛ استوردها مرة أخرى.} other {لم يُؤكَّد # ملف؛ استوردها مرة أخرى.}}",
       "unconfirmedReason": "توقف الاستيراد قبل تأكيد هذا الملف. استورده مرة أخرى.",
       "versioned": "إصدار جديد"
@@ -570,6 +576,7 @@
     "myWorkTitle": "عملي",
     "newDeadline": "موعد نهائي جديد",
     "newTask": "مهمة جديدة",
+    "noAccess": "لا يملك حق الوصول",
     "noActivity": "لا يوجد نشاط بعد",
     "noAssignees": "لا يوجد متعاونون",
     "noLinks": "لا توجد عناصر مرتبطة",
@@ -1143,7 +1150,18 @@
           "pending": "الموافقة قيد الانتظار",
           "rejected": "رُفضت الموافقة"
         },
+        "assignees": {
+          "added": "أسند إلى {name}",
+          "addedUnnamed": "أسند إلى أحد الأشخاص",
+          "removed": "ألغى الإسناد إلى {name} في",
+          "removedUnnamed": "ألغى إسنادًا في"
+        },
         "automatedService": "خدمة آلية",
+        "comments": {
+          "added": "علّق على",
+          "deleted": "حذف تعليقًا على",
+          "edited": "عدّل تعليقًا على"
+        },
         "deletedUser": "مستخدم محذوف",
         "details": {
           "approval": "الموافقة",
@@ -1161,8 +1179,12 @@
           "decided": "بتّ في {count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}} في مراجعة المستند",
           "started": "بدأ مراجعة المستند"
         },
+        "documentTranslation": {
+          "started": "بدأ ترجمة المستند"
+        },
         "empty": "لا يوجد نشاط في هذا الملف القانوني بعد.",
         "fields": {
+          "assignee": "المُكلَّف",
           "dueDate": "تاريخ الاستحقاق",
           "name": "الاسم",
           "parentFolder": "المجلد الأصل",
@@ -1203,6 +1225,7 @@
           "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
+        "targetDeleted": "محذوف",
         "targets": {
           "automation": "الأتمتة",
           "correspondence": "المراسلة",
@@ -1390,7 +1413,6 @@
         "discardDescription": "ستُفقد تعديلات الصفحات.",
         "discardTitle": "هل تريد تجاهل التغييرات؟",
         "documentLimit": "يدعم المنظّم ما يصل إلى {maxSources} ملف PDF أو {maxPages} صفحة.",
-        "downloadCopy": "تنزيل نسخة",
         "downloadSelectedPages": "تنزيل الصفحات المحددة",
         "duplicate": "تكرار",
         "editPages": "تحرير الصفحات",
@@ -1640,6 +1662,14 @@
         "loadingTemplates": "جارٍ تحميل القوالب…",
         "noTemplates": "لا توجد قوالب تقارير متاحة.",
         "openReport": "فتح التقرير",
+        "page": {
+          "exportAgain": "صدّره مرة أخرى من الملف القانوني.",
+          "failed": "تعذّر إنشاء التقرير",
+          "gone": "لم يعد هذا التقرير متاحًا",
+          "preparing": "جارٍ إعداد تقريرك",
+          "preparingDetail": "يمكنك مغادرة هذه الصفحة. يُنشأ التقرير في الخلفية.",
+          "title": "تصدير التقرير إلى ملف"
+        },
         "submit": "تصدير التقرير",
         "templateLabel": "قالب التقرير",
         "title": "تصدير التقرير",

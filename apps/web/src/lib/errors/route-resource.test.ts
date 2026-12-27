@@ -5,7 +5,10 @@ import { readdir, readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { APIError } from "@/lib/errors/api";
-import { routeResourceResult } from "@/lib/errors/route-resource";
+import {
+  preloadRouteResource,
+  routeResourceResult,
+} from "@/lib/errors/route-resource";
 import {
   assertRouteNotFoundCensus,
   filesRenderingShell,
@@ -50,6 +53,25 @@ for (const status of [403, 404]) {
     }
   });
 }
+
+test("a preload stops only for a missing resource, and leaves another failure to the page", async () => {
+  const preload = async (status: number) =>
+    await Result.tryPromise({
+      try: async () =>
+        await preloadRouteResource({
+          fingerprintKey: "test.loader:failure",
+          ids: [ID],
+          load: async () => {
+            throw new APIError({ status, message: "refused" });
+          },
+          routeTemplate: "/test",
+        }),
+      catch: (error: unknown) => error,
+    });
+  const missing = await preload(404);
+  expect(Result.isError(missing) && isNotFound(missing.error)).toBe(true);
+  expect(Result.isOk(await preload(503))).toBe(true);
+});
 
 test("a successful response that names no resource becomes not found", async () => {
   const result = routeResourceResult({
@@ -219,11 +241,6 @@ const PARAM_EXEMPTIONS = [
       "This retired opaque table URL is a redirect-only compatibility leaf.",
   },
   {
-    path: "/tools/$slug",
-    reason:
-      "Public tool slugs resolve from a static registry and have a dedicated leaf not-found component.",
-  },
-  {
     path: "/knowledge/library_/$workId/$editionId",
     reason:
       "Internal library reader resolves work and edition inside its member-only query and renders not-found feedback inline.",
@@ -264,7 +281,7 @@ test("every parameterized route and child-bearing layout has a not-found policy"
   })) satisfies RouteNotFoundCensusEntry[];
   expect(
     entries.flatMap(({ path, rendersShell }) => (rendersShell ? [path] : [])),
-  ).toEqual(expect.arrayContaining(["/law", "/tools"]));
+  ).toEqual(expect.arrayContaining(["/law"]));
   const routerSource = await readFile(
     nodePath.join(import.meta.dir, "../../router.tsx"),
     "utf-8",

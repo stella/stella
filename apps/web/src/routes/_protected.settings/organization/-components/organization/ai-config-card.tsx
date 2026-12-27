@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { panic } from "better-result";
@@ -19,15 +21,10 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
-import {
-  aiAvailabilityOptions,
-  aiConfigOptions,
-} from "@/lib/organization/ai-config-queries";
+import { aiConfigOptions } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
 import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
 import { AIProviderRows } from "@/routes/_protected.settings/organization/-components/organization/ai-provider-rows";
 
@@ -35,12 +32,9 @@ import { AIConfigAdvanced } from "./ai-config-advanced";
 import {
   AIConfigCardPending,
   AIConfigFormLayout,
+  HowAIWorksSection,
 } from "./ai-config-card.pending";
-import {
-  hasCustomAIModels,
-  resolveProviderKeyNeed,
-  sameProviderSet,
-} from "./ai-config-form.logic";
+import { hasCustomAIModels, sameProviderSet } from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
 import { AIProviderRowsFrame } from "./ai-provider-rows.pending";
 import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
@@ -58,15 +52,30 @@ import { DEEPL_KEY, WEB_SEARCH_KEYS } from "./other-services-section.pending";
 import { PromptCachingCard } from "./prompt-caching-card";
 import { useAIConfigForm } from "./use-ai-config-form";
 import type { AIConfigReadState } from "./use-ai-config-form";
+import { useProviderKeyNeed } from "./use-organization-models-source";
 import { VerificationDecisionModelCard } from "./verification-decision-model-card";
+import { WhereAIRunsRows } from "./where-ai-runs-rows";
 
 export const AIConfigCard = () => (
-  <AIProviderSettingsBoundary pending={<AIConfigCardPending />}>
-    <AIConfigCardContent />
+  // Where AI runs is every administrator's to set, with or without the
+  // provider settings it stands among.
+  <AIProviderSettingsBoundary
+    pending={<AIConfigCardPending />}
+    withheld={
+      <HowAIWorksSection>
+        <WhereAIRunsRows />
+      </HowAIWorksSection>
+    }
+  >
+    {({ hidden }) => (
+      <AIConfigCardContent
+        whereAIRuns={hidden ? undefined : <WhereAIRunsRows />}
+      />
+    )}
   </AIProviderSettingsBoundary>
 );
 
-const AIConfigCardContent = () => {
+const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
   const activeOrganizationId = useRouteContext({
     from: "/_protected",
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -86,6 +95,7 @@ const AIConfigCardContent = () => {
           status: "unreadable",
           onRetry: () => detached(refetch(), "ai-config-card.refetch"),
         }}
+        whereAIRuns={whereAIRuns}
       />
     );
   }
@@ -99,6 +109,7 @@ const AIConfigCardContent = () => {
       readState={{ status: "ready", config }}
       key={activeOrganizationId}
       organizationId={activeOrganizationId}
+      whereAIRuns={whereAIRuns}
     />
   );
 };
@@ -106,6 +117,8 @@ const AIConfigCardContent = () => {
 type AIConfigFormProps = {
   readState: AIConfigReadState;
   organizationId: string;
+  /** The rows of where AI runs, among "How AI works". */
+  whereAIRuns?: ReactNode;
 };
 
 type AIConfigFormState = ReturnType<typeof useAIConfigForm>;
@@ -233,6 +246,7 @@ const VerificationDecisionModelSection = ({
 export const AIConfigForm = ({
   readState,
   organizationId,
+  whereAIRuns,
 }: AIConfigFormProps) => {
   const common = useTranslations("common");
   const { id: userId } = useAuthenticatedUser();
@@ -240,31 +254,11 @@ export const AIConfigForm = ({
   const t = useTranslations("organization.aiConfig");
   const saveBarStatus = useSaveBarStatus();
   // A failed read leaves the providers without their line.
-  const availabilityView = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId, userId })),
-  );
-  useQueryViewError(availabilityView, "AIConfigForm:availability");
   const settingsError = form.feedback.status === "error" ? form.feedback : null;
   const { keySections, saving, toggleSections } = form;
   // Shown only where the organization has AI memory.
   const memoryEnabled = useCallerFeatureEnabled(CALLER_FEATURE.aiMemory);
-  const keyNeed = resolveProviderKeyNeed({
-    configured: form.storedProviders.length > 0,
-    availability: (() => {
-      switch (availabilityView.type) {
-        case "items":
-          return availabilityView.items;
-        case "pending":
-          return "reading";
-        case "empty":
-        case "error":
-          return undefined;
-        default:
-          availabilityView satisfies never;
-          return panic("Unhandled AI availability view");
-      }
-    })(),
-  });
+  const keyNeed = useProviderKeyNeed(form.storedProviders.length > 0);
   // The effective model per mode, read only while the rows match what is
   // saved: the defaults of an unsaved provider set describe a future state.
   const roleSelections =
@@ -384,6 +378,7 @@ export const AIConfigForm = ({
           />
         ) : undefined
       }
+      whereAIRuns={whereAIRuns}
     >
       {form.saveBar.type !== "hidden" && (
         <SettingsSaveBar status={saveBarStatus(form.saveBar)}>

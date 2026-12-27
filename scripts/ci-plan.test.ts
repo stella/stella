@@ -2933,6 +2933,22 @@ test("every bounded-install implementation and fixture selects Windows", () => {
   }
 });
 
+test("every file the Windows script job runs selects it", () => {
+  const command = readFileSync("scripts/ci/test-windows-scripts.ps1", "utf-8");
+  const files = command
+    .split(/\s+/u)
+    .filter((argument) => argument.endsWith(".ts"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    ...files.map((name) => name.replace(".test.ts", ".ts")),
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];
@@ -7301,7 +7317,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
         .steps.filter(({ name }) => name.startsWith(prefix))
         .map((step) =>
           evaluate(step.if ?? "true", {
-            values: { ...values, "steps.install.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.install.outcome": "success",
+            },
             status: {
               failure: false,
               cancelled: false,
@@ -7311,6 +7331,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
           }),
         );
     expect(partSelected("ci-checks-docs: ")).toEqual([true]);
+    expect(
+      partSelected(
+        "Check changed shell, Swift, SQL, Docker and Kotlin sources",
+      ),
+    ).toEqual([true]);
     expect(partSelected("parser-version-guard: ")).toEqual([false]);
     expect(partSelected("dated-waiver-expiry: ")).toEqual([true, true, true]);
     expect(
@@ -8108,9 +8133,21 @@ test("Postgres plans are visible on PRs while execution requires explicit opt-in
 });
 
 test("Postgres planning generates ignored runtime inputs and widens when any stage fails", () => {
-  const planner = jobSteps(ciJobs["ci-plan"]).find(
+  const steps = jobSteps(ciJobs["ci-plan"]);
+  const generator = steps.find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = steps.find(
     (step) => step.name === "Select affected Postgres test files",
   );
+  const apiPlanner = steps.find(
+    (step) => step.name === "Select affected API test files",
+  );
+  for (const step of [planner, apiPlanner]) {
+    expect(step?.env?.["RUNTIME_SOURCES_READY"], step?.name).toBe(
+      `\${{ steps.api-runtime-sources.outputs.ready }}`,
+    );
+  }
   const commands = [
     "--cwd=packages/cli run codegen:runtime",
     "--cwd=apps/api run generate:capability-runtime",
@@ -8138,6 +8175,8 @@ bun() {
     printf '%s\\n' 'postgres_test_selection_encoded=selected-fixture' >> "$GITHUB_OUTPUT"
   fi
 }
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
 ${planner?.run ?? panic("Missing Postgres planner")}`,
         ],
         env: {

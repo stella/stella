@@ -126,6 +126,7 @@ export const ProvisionVersionMenu = ({
   return (
     <StatuteVersionMenuPopover
       onOpenChange={setOpen}
+      phoneName="trigger"
       triggerLabel={versionLabel(currentVersion)}
     >
       {historyAnchor.type === "unavailable" ? (

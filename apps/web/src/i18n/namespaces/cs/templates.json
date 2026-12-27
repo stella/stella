@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Přijmout změnu",
     "accessDenied": "Přístup odepřen. Nemáte oprávnění k tomuto souboru.",
+    "adjustZoom": "Upravit přiblížení",
     "alignCenter": "Na střed",
     "alignLeft": "Vlevo",
     "alignRight": "Vpravo",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Přidat komentář…",
       "cancel": "Zrušit",
+      "gone": "Tento komentář už v dokumentu není.",
       "hideAll": "Skrýt komentáře",
+      "mentionsNotSent": "Lidem označeným v komentáři se nepodařilo dát vědět.",
       "moreReplies": "{count, plural, one {# další odpověď} few {# další odpovědi} many {# dalších odpovědí} other {# dalších odpovědí}}",
       "noComments": "Zatím žádné komentáře.",
       "reply": "Odpovědět",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Dvojklikem přidáte zápatí",
     "doubleClickHeader": "Dvojklikem přidáte záhlaví",
     "downloadCheckpoint": "Stáhnout kontrolní kopii",
+    "downloadCopyFailedDescription": "Váš text zůstává v tomto okně. Zkuste to znovu.",
+    "downloadCopyFailedTitle": "Kopii se nepodařilo stáhnout",
     "editAuthRequired": "Před úpravou dokumentu obnovte aplikaci stella a znovu se přihlaste.",
     "editDownloadFailed": "Dokument se nepodařilo stáhnout pro úpravy.",
     "editLink": "Upravit odkaz",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Tento dokument byl otevřen k úpravám jinde, takže je tato karta jen pro čtení.",
     "editSessionReleasedUnsaved": "Vaše neuložené změny tu zůstávají.",
     "editSessionReopen": "Znovu otevřít k úpravám",
-    "editor": {
-      "outlineDepthAll": "Vše",
-      "outlineDepthLabel": "Hloubka osnovy",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Tento odkaz patří k jinému spisu.",
     "evidenceReferences": "Odkazy na důkazy",
     "evidenceUnavailable": "Tento odkaz na důkaz nelze v tomto spisu otevřít.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Další formátování",
     "nextChange": "Následující změna",
     "numberedList": "Číslovaný seznam",
+    "openCurrentVersion": "Otevřít aktuální verzi",
     "parseError": "Dokument se nepodařilo zpracovat. Může být poškozen nebo v nepodporovaném formátu.",
     "paste": "Vložit",
     "pasteUnformatted": "Vložit bez formátování",
@@ -495,6 +495,9 @@
     "undoShortcut": "Zpět (Ctrl+Z)",
     "unlockFile": "Odemknout soubor",
     "unlockForEditing": "Odemknout pro možnost úprav",
+    "unsentKeepCopy": "Než budete pokračovat, stáhněte si kopii, jinak o ně můžete přijít.",
+    "unsentNewerVersion": "Dokument má novější verzi, ve které vaše poslední změny nejsou.",
+    "unsentStopped": "Společné úpravy skončily a vaše poslední změny se možná neodeslaly.",
     "unsupportedDocxEditDescription": "Tento DOCX obsahuje struktury, které Folio neumí bezpečně přepsat. Aby se soubor nepoškodil, stáhněte ho a upravte ve Wordu.",
     "unsupportedDocxEditTitle": "Úpravy zablokovány",
     "versionConflictDescription": "Mimo tuto místnost pro spolupráci existuje novější verze. Kontrolní kopie zůstala zachována a můžete ji stáhnout.",
@@ -633,7 +636,6 @@
     "sourceDocument": "Zdrojový DOCX",
     "stellaDescription": "Kompletní neutrální formátování právních dokumentů stella",
     "stellaStyle": "stella Style",
-    "title": "Sady stylů",
     "untitledDocument": "Dokument bez názvu"
   },
   "templates": {

@@ -7,6 +7,7 @@ import type * as v from "valibot";
 import type { RefusalInputIssues } from "@stll/agent-input";
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
+import type { McpCliAnnotation } from "@stll/api-contract/mcp-cli-annotation";
 import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
 import type { PlacedGap } from "@stll/legal-ast/text-gap";
 
@@ -355,97 +356,10 @@ export const MCP_CLI_TOOL_SCOPES: readonly McpCliToolScope[] = Object.values(
   MCP_CLI_TOOL_SCOPE_BY_RESOURCE_SCOPE,
 ).filter((scope): scope is McpCliToolScope => scope !== null);
 
-type McpCliDiscriminatorSubcommand = {
-  command: string;
-  destructive?: boolean;
-  include?: readonly string[];
-  required?: readonly string[];
-};
-
-export type McpCliToolAnnotation = {
+/** Deployment features are finite inside the API and strings on the wire. */
+export type McpCliToolAnnotation = McpCliAnnotation<McpCliToolScope> & {
   feature?: DeploymentFeatureFlag;
   featureId?: FeatureId;
-  command: readonly string[];
-  additionalScopes?: readonly McpCliToolScope[];
-  /** The tool can return a FileDelivery that the CLI can save locally. */
-  downloadable?: true;
-  /** API-owned finite transport deadline projected into generated CLI leaves. */
-  requestTimeoutMs?: number;
-  excluded?: true;
-  scope?: McpCliToolScope;
-  itemsKey?: string;
-  columns?: readonly string[];
-  /**
-   * The tool answers one window of long text, paged by `cursor`. `textPath`
-   * is where that text lives in the payload, dot-separated
-   * (`text`, `decision.text`, `statute.text`): a CLI that assumed a top-level
-   * `text` rendered nothing for a read that nests its subject, so the path is
-   * stated rather than defaulted.
-   */
-  windowedText?: { textPath: string };
-  paginationless?: true;
-  /**
-   * The leaf takes a `--cursor` but does not offer `--all`. A per-entry cursor
-   * is the case this exists for: the payload carries one continuation per
-   * item, so there is no single page for the follow loop to advance, and a
-   * loop that followed a top-level cursor would stop after one window and
-   * return truncated content as if it were whole.
-   */
-  perEntryCursor?: true;
-  inputOnly?: readonly string[];
-  discriminator?: {
-    prop: string;
-    subcommands: Record<string, McpCliDiscriminatorSubcommand>;
-  };
-  flagRename?: Record<string, string>;
-  /**
-   * The input prop that carries a document as base64. A host fills the tool's
-   * `file` reference from its own transport; a CLI caller has no host, so the
-   * generated command grows `--file <path>` and fills THIS prop from the local
-   * bytes. It adds no tool input: the wire call is the one an MCP host could
-   * make. The prop must declare a `maxLength`, which becomes the CLI's stated
-   * and enforced ceiling.
-   */
-  localFileBase64Prop?: string;
-  /**
-   * Some calls require the `confirm` arg in addition to host approval
-   * (e.g. write_capability checks the invoked capability's catalog flag). The CLI leaf then accepts `--yes`
-   * (injecting `confirm: true` upfront) and, on a `confirmation_required`
-   * envelope at a TTY, prompts and retries once with `confirm: true`.
-   */
-  confirmPassthrough?: true;
-  /**
-   * The result is one record that holds tables (a check answering per list),
-   * so neither a single row list nor a key/value dump shows all of it. Table
-   * output prints `summary` as key/value lines, then each section as a table;
-   * JSON and JSONL output print the payload as is. A payload with no array at
-   * the first section's rows (another outcome of the same tool) renders as a
-   * single record.
-   */
-  composite?: McpCliCompositeView;
-};
-
-/** One table of a composite result. */
-type McpCliCompositeSection = {
-  /** The heading printed above the table. */
-  title: string;
-  /**
-   * Dot path to an array of records. A segment ending in `[]` spreads an
-   * array, so `lists[].possibleMatches` gathers every list's matches into one
-   * table.
-   */
-  rows: string;
-  /**
-   * Dot paths read from each row. A path starting with `^.` reads the record
-   * the row was gathered from, so a gathered match can name its list.
-   */
-  columns: readonly string[];
-};
-
-type McpCliCompositeView = {
-  /** Dot paths printed as key/value lines above the tables; absent and null values are skipped. */
-  summary: readonly string[];
-  sections: readonly [McpCliCompositeSection, ...McpCliCompositeSection[]];
 };
 
 export type McpCliToolAnnotationMap<

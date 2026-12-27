@@ -1,6 +1,7 @@
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_STATUS } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 
 export const ACTIVE_TASK_REASSIGNMENT_STATUSES = [
   TASK_STATUS.OPEN,
@@ -60,7 +61,7 @@ export const buildAccountDeletionTaskReassignmentTargets = ({
       throw new HandlerError({
         code: "account_deletion_task_reassignment_invalid",
         status: 400,
-        message: "Task reassignment target must be another workspace member.",
+        message: "Task reassignment target must be another person.",
       });
     }
 
@@ -99,22 +100,21 @@ export const partitionAccountDeletionTaskAssignmentsByMembership = ({
 export const validateAccountDeletionTaskReassignmentTargets = ({
   existingReassignmentKeys,
   targets,
-  validMembershipKeys,
+  recipientKeys,
 }: {
   existingReassignmentKeys: ReadonlySet<string>;
   targets: readonly AccountDeletionTaskReassignmentTarget[];
-  validMembershipKeys: ReadonlySet<string>;
+  recipientKeys: ReadonlySet<string>;
 }): AccountDeletionTaskReassignment[] => {
   const updates: AccountDeletionTaskReassignment[] = [];
 
   for (const target of targets) {
-    const membershipKey = `${target.workspaceId}:${target.reassignedUserId}`;
-    if (!validMembershipKeys.has(membershipKey)) {
+    const recipientKey = `${target.workspaceId}:${target.reassignedUserId}`;
+    if (!recipientKeys.has(recipientKey)) {
       throw new HandlerError({
         code: "account_deletion_task_reassignment_invalid",
         status: 400,
-        message:
-          "Task reassignment target must be a member of the task workspace.",
+        message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
       });
     }
 

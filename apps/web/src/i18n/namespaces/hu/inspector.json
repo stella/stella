@@ -422,7 +422,6 @@
       "unreadParts": "{count, plural, one {Az irat # részét nem sikerült beolvasni, ezért az abban szereplő állításokat nem ellenőriztük.} other {Az irat # részét nem sikerült beolvasni, ezért az azokban szereplő állításokat nem ellenőriztük.}}"
     },
     "save": {
-      "failed": "Nincs mentve",
       "failedTitle": "A módosítás mentése sikertelen volt"
     },
     "scope": {

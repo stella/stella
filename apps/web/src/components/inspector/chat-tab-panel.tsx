@@ -78,6 +78,7 @@ import {
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { usePrefetchRunOnRunners } from "@/components/chat/use-run-on-runners";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -103,6 +104,7 @@ import Tooltip from "@/components/tooltip";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -121,7 +123,6 @@ import {
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
-  localRunnersOptions,
 } from "@/features/chat/queries";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
@@ -300,7 +301,7 @@ const LoadedChatTabPanel = ({
   });
   // The composer and the session read these once the messages are in; asked
   // for here, they load beside the messages instead of a round later.
-  usePrefetchQuery(localRunnersOptions(activeOrganizationId));
+  usePrefetchRunOnRunners(activeOrganizationId);
   usePrefetchQuery(
     chatToolGrantsOptions({
       activeOrganizationId,
@@ -818,77 +819,96 @@ const LoadedChatTabPanel = ({
                   prompts={emptyStatePrompts}
                 />
               ) : (
-                <ChatThreadMessages
-                  activeSkill={tabActiveSkill}
-                  activitySession={activitySession}
-                  followUps={{
-                    analyticsSurface: "inspector-chat",
-                    messageId: lastMessageId,
-                    onSelect: (prompt) => {
-                      editorController.setContent(
-                        composerStoredMarkdown(prompt),
-                      );
-                      detached(
-                        editorController.submit(async (draft) => {
-                          const destination = sendDestinationOf(
-                            CHAT_MEMBER_SEND_ACTION.send,
-                          );
-                          composerModels.openDesktopForSend(destination.intent);
-                          const runTarget = await sendGate.ensureAvailable();
-                          if (runTarget === null) {
-                            return CHAT_SEND_KEPT;
-                          }
-                          const message = await buildChatRequestMessage(draft);
-                          if (message.isErr()) {
-                            notifyUserError(
-                              message.error,
-                              t("chat.sendErrorMessageEmpty"),
+                <ThreadCommentsProvider
+                  loaded={{
+                    messageIds: messages.map(({ id }) => id),
+                    hasOlder: olderCursor !== null,
+                    isLoadingOlder,
+                    loadOlder,
+                    loadOlderFailed: loadOlderError,
+                  }}
+                  stored={data.threadExists}
+                  threadId={threadRef.threadId}
+                >
+                  <ChatThreadMessages
+                    activeSkill={tabActiveSkill}
+                    activitySession={activitySession}
+                    followUps={{
+                      analyticsSurface: "inspector-chat",
+                      messageId: lastMessageId,
+                      onSelect: (prompt) => {
+                        editorController.setContent(
+                          composerStoredMarkdown(prompt),
+                        );
+                        detached(
+                          editorController.submit(async (draft) => {
+                            const destination = sendDestinationOf(
+                              CHAT_MEMBER_SEND_ACTION.send,
                             );
-                            return CHAT_SEND_KEPT;
-                          }
-                          return await sendMessage(message.value, destination, {
-                            body: { runTarget },
-                          });
-                        }),
-                        "chat-tab-panel.submit",
-                      );
-                    },
-                    prompts: suggestedPrompts,
-                    threadId: threadRef.threadId,
-                  }}
-                  onAnswerEdited={refreshAnswers}
-                  answerRewriteAvailability={
-                    data.usedAnonymization ? "anonymized" : "available"
-                  }
-                  threadAnonymization={threadAnonymization}
-                  branchSource={{
-                    contextMatterIds: tab.contextMatterIds,
-                    threadRef,
-                  }}
-                  error={error}
-                  hasOlderMessages={olderCursor !== null}
-                  isGenerating={isGenerating}
-                  isLoadingOlder={isLoadingOlder}
-                  loadOlderError={loadOlderError}
-                  messages={messages}
-                  onAskUserEditAndRerun={handleAskUserEditAndRerun}
-                  onAskUserEditingChange={handleAskUserEditingChange}
-                  onLoadOlder={loadOlder}
-                  onAskUserSubmit={handleAskUserSubmit}
-                  onCreateDocumentResolve={handleCreateDocumentResolve}
-                  onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
-                  onOpenCreatedDocument={handleOpenCreatedDocument}
-                  onOpenPlaybook={handleOpenPlaybook}
-                  onContinuePausedTurn={handleContinuePausedTurn}
-                  onResend={resendLatestMessage}
-                  onSendWithoutAnonymization={sendWithoutAnonymization}
-                  queue={queue}
-                  streamdownComponents={streamdownComponents}
-                  userMessageEdit={userMessageEdit}
-                  computerWait={computerWait}
-                  turnSentAt={turnSentAt}
-                  workspaceId={tabWorkspaceId}
-                />
+                            composerModels.openDesktopForSend(
+                              destination.intent,
+                            );
+                            const runTarget = await sendGate.ensureAvailable();
+                            if (runTarget === null) {
+                              return CHAT_SEND_KEPT;
+                            }
+                            const message =
+                              await buildChatRequestMessage(draft);
+                            if (message.isErr()) {
+                              notifyUserError(
+                                message.error,
+                                t("chat.sendErrorMessageEmpty"),
+                              );
+                              return CHAT_SEND_KEPT;
+                            }
+                            return await sendMessage(
+                              message.value,
+                              destination,
+                              {
+                                body: { runTarget },
+                              },
+                            );
+                          }),
+                          "chat-tab-panel.submit",
+                        );
+                      },
+                      prompts: suggestedPrompts,
+                      threadId: threadRef.threadId,
+                    }}
+                    onAnswerEdited={refreshAnswers}
+                    answerRewriteAvailability={
+                      data.usedAnonymization ? "anonymized" : "available"
+                    }
+                    threadAnonymization={threadAnonymization}
+                    branchSource={{
+                      contextMatterIds: tab.contextMatterIds,
+                      threadRef,
+                    }}
+                    error={error}
+                    hasOlderMessages={olderCursor !== null}
+                    isGenerating={isGenerating}
+                    isLoadingOlder={isLoadingOlder}
+                    loadOlderError={loadOlderError}
+                    messages={messages}
+                    onAskUserEditAndRerun={handleAskUserEditAndRerun}
+                    onAskUserEditingChange={handleAskUserEditingChange}
+                    onLoadOlder={loadOlder}
+                    onAskUserSubmit={handleAskUserSubmit}
+                    onCreateDocumentResolve={handleCreateDocumentResolve}
+                    onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
+                    onOpenCreatedDocument={handleOpenCreatedDocument}
+                    onOpenPlaybook={handleOpenPlaybook}
+                    onContinuePausedTurn={handleContinuePausedTurn}
+                    onResend={resendLatestMessage}
+                    onSendWithoutAnonymization={sendWithoutAnonymization}
+                    queue={queue}
+                    streamdownComponents={streamdownComponents}
+                    userMessageEdit={userMessageEdit}
+                    computerWait={computerWait}
+                    turnSentAt={turnSentAt}
+                    workspaceId={tabWorkspaceId}
+                  />
+                </ThreadCommentsProvider>
               )}
             </ConversationContent>
           </Conversation>

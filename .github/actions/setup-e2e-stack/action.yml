@@ -187,6 +187,8 @@ runs:
         API_FEATURE_ACCESS_GRANTS="$(bun -p 'JSON.stringify(await Bun.file("../../.playwright/feature-access.json").json().then(fixture => fixture.grants))')"
         export API_FEATURE_ACCESS_GRANTS
         export FEATURE_LEGAL_LISTS=true
+        # The browser builds serve Knowledge without an account.
+        export FEATURE_PUBLIC_KNOWLEDGE=true
         preloads=(--preload ./src/dev/register-mock-ai.ts)
         if [[ " $JOURNEY_SERVICES " == *" features "* ]]; then
           preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)
@@ -197,7 +199,7 @@ runs:
         # --preload registers the dev/test-only mock-AI generator; .env.example
         # sets USE_MOCK_AI=true, so e2e must route through the mock rather than
         # the real provider (which would fail on the placeholder API key).
-        NODE_ENV=development STELLA_LOCAL_DEV=1 E2E_DISABLE_AUTH_RATE_LIMIT=true E2E_PDF_SIGNING_HANDOFF_SECONDS=30 nohup bun --port 3001 "${preloads[@]}" src/server.ts > /tmp/api.log 2>&1 &
+        NODE_ENV=development STELLA_LOCAL_DEV=1 E2E_DISABLE_AUTH_RATE_LIMIT=true E2E_NOTIFICATION_EMAIL_DELAY_SECONDS=10 E2E_PDF_SIGNING_HANDOFF_SECONDS=30 nohup bun --port 3001 "${preloads[@]}" src/server.ts > /tmp/api.log 2>&1 &
         echo $! > /tmp/api.pid
 
     - name: Wait for API

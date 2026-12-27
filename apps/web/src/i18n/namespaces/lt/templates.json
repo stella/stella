@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Priimti pakeitimą",
     "accessDenied": "Prieiga atmesta. Galbūt neturite teisės pasiekti šio failo.",
+    "adjustZoom": "Keisti mastelį",
     "alignCenter": "Centruoti",
     "alignLeft": "Lygiuoti kairėje",
     "alignRight": "Lygiuoti dešinėje",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Pridėti komentarą…",
       "cancel": "Atšaukti",
+      "gone": "Šio komentaro dokumente nebėra.",
       "hideAll": "Slėpti komentarus",
+      "mentionsNotSent": "Nepavyko pranešti komentare paminėtiems asmenims.",
       "moreReplies": "{count, plural, one {Dar # atsakymas} few {Dar # atsakymai} many {Dar # atsakymo} other {Dar # atsakymų}}",
       "noComments": "Komentarų kol kas nėra.",
       "reply": "Atsakyti",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Spustelėkite du kartus, kad pridėtumėte poraštę",
     "doubleClickHeader": "Spustelėkite du kartus, kad pridėtumėte antraštę",
     "downloadCheckpoint": "Atsisiųsti kontrolinę kopiją",
+    "downloadCopyFailedDescription": "Jūsų tekstas tebėra šiame lange. Bandykite dar kartą.",
+    "downloadCopyFailedTitle": "Nepavyko atsisiųsti kopijos",
     "editAuthRequired": "Atnaujinkite stella ir prieš redaguodami dokumentą prisijunkite iš naujo.",
     "editDownloadFailed": "Nepavyko atsisiųsti dokumento redagavimui.",
     "editLink": "Redaguoti nuorodą",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Šis dokumentas buvo atidarytas redaguoti kitur, todėl šis skirtukas yra tik skaitymui.",
     "editSessionReleasedUnsaved": "Jūsų neįrašyti pakeitimai lieka čia.",
     "editSessionReopen": "Atidaryti redaguoti iš naujo",
-    "editor": {
-      "outlineDepthAll": "Visi lygiai",
-      "outlineDepthLabel": "Antraščių gylis",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Ši nuoroda priklauso kitai bylai.",
     "evidenceReferences": "Įrodymų nuorodos",
     "evidenceUnavailable": "Šios įrodymo nuorodos šioje byloje atidaryti negalima.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Daugiau formatavimo",
     "nextChange": "Kitas keitimas",
     "numberedList": "Numeruotas sąrašas",
+    "openCurrentVersion": "Atidaryti dabartinę versiją",
     "parseError": "Nepavyko apdoroti dokumento. Jis gali būti sugadintas arba nepalaikomo formato.",
     "paste": "Įklijuoti",
     "pasteUnformatted": "Įklijuoti be formatavimo",
@@ -495,6 +495,9 @@
     "undoShortcut": "Atšaukti (Ctrl+Z)",
     "unlockFile": "Atrakinti failą",
     "unlockForEditing": "Atrakinti redagavimui",
+    "unsentKeepCopy": "Prieš tęsdami atsisiųskite kopiją, kitaip galite juos prarasti.",
+    "unsentNewerVersion": "Šis dokumentas jau turi naujesnę versiją, kurioje nėra jūsų paskutinių pakeitimų.",
+    "unsentStopped": "Bendras redagavimas sustojo, o jūsų paskutiniai pakeitimai galėjo būti neišsiųsti.",
     "unsupportedDocxEditDescription": "Šiame DOCX yra struktūrų, kurių Folio negali saugiai perrašyti. Kad failas nesugadintumėte, atsisiųskite jį ir redaguokite programoje Word.",
     "unsupportedDocxEditTitle": "Redagavimas užblokuotas",
     "versionConflictDescription": "Už šio bendradarbiavimo kambario ribų yra naujesnė versija. Kontrolinė kopija išsaugota ir ją galima atsisiųsti.",
@@ -633,7 +636,6 @@
     "sourceDocument": "Šaltinio DOCX",
     "stellaDescription": "Išsamus neutralus stella teisinių dokumentų formatavimas",
     "stellaStyle": "stella Style",
-    "title": "Stilių rinkiniai",
     "untitledDocument": "Dokumentas be pavadinimo"
   },
   "templates": {

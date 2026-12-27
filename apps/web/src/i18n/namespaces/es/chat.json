@@ -278,6 +278,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Solo lo ven personas.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },
@@ -546,6 +554,9 @@
       "approvalMorePaths": "{count, plural, one {y # archivo más} many {y # archivos más} other {y # archivos más}}",
       "approvalPaths": "Archivos y carpetas",
       "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
+      "backgroundStopFailed": "{count, plural, one {No se pudo detener # tarea en segundo plano} other {No se pudieron detener # tareas en segundo plano} many {No se pudieron detener # tareas en segundo plano}}",
+      "backgroundStopUndelivered": "Tu ordenador se desconectó antes de confirmar la detención. {count, plural, one {Es posible que # tarea en segundo plano siga en curso allí.} other {Es posible que # tareas en segundo plano sigan en curso allí.} many {Es posible que # tareas en segundo plano sigan en curso allí.}}",
+      "backgroundStopping": "{count, plural, one {Deteniendo # tarea en segundo plano…} other {Deteniendo # tareas en segundo plano…} many {Deteniendo # tareas en segundo plano…}}",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
       "errorAccessEnded": "Tu acceso a un asunto de este chat o a los agentes en tu ordenador ha terminado, así que el agente se detuvo. Consulta a un administrador si todavía lo necesitas.",
@@ -589,6 +600,7 @@
         "retrying": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo.",
         "retryingAttempt": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo (intento {attempt, number} de {maxAttempts, number}).",
         "signInEnding": "El agente de programación de tu ordenador necesitará que vuelvas a iniciar sesión entre el {from} y el {until}. Inicia sesión desde stella desktop antes de esa fecha.",
+        "silent": "El agente de programación de tu ordenador lleva un rato sin enviar nada. Puede que siga trabajando.",
         "skillsUnavailable": "No se pudieron cargar tus habilidades para este mensaje, así que el agente trabajó sin ellas."
       },
       "permissionAboveLimit": "Tu organización no lo permite",
@@ -1396,7 +1408,9 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {

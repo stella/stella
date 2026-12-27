@@ -221,7 +221,7 @@ export const vocabularyTerms = (
             term.trim() !== "" &&
             term.length <= MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
         )
-        .sort((a, b) => b.weight - a.weight)
+        .toSorted((a, b) => b.weight - a.weight)
         .map(({ term }) => term.trim()),
     ),
   ].slice(0, MAX_TRANSCRIPTION_VOCABULARY_TERMS);

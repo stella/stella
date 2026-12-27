@@ -279,6 +279,15 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` | `POST /v1/workspaces/:workspaceId/flows/runs` |
 | `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` | `PUT /v1/flows/:flowId` |
 
+## inbox
+
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `inbox.later.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox later-update` | `PUT /v1/inbox/later` |
+| `inbox.list` | read | stella:read | — | generic invoke → `stella capability inbox list` | `GET /v1/inbox` |
+| `inbox.passed-on.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox passed-on-update` | `PUT /v1/inbox/passed-on` |
+| `inbox.seen.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox seen-update` | `PUT /v1/inbox/seen` |
+
 ## invoice-reports
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
@@ -765,6 +774,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `tasks.entity-links.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId/links` |
 | `tasks.get` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId` |
 | `tasks.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks` |
+| `tasks.mute-state.get` | read | stella:read | — | generic invoke → `stella capability tasks mute-state-get` | `GET /v1/tasks/:workspaceId/:taskId/mute-state` |
+| `tasks.mute-state.update` | write | stella:matters_write | — | generic invoke → `stella capability tasks mute-state-update` | `PATCH /v1/tasks/:workspaceId/:taskId/mute-state` |
 | `tasks.people.list` | read | stella:read | — | generic invoke → `stella capability tasks people-list` | `GET /v1/tasks/:workspaceId/people` |
 | `tasks.update` | write | stella:matters_write | — | covered by `save_task` | `PATCH /v1/tasks/:workspaceId` |
 
@@ -937,11 +948,11 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 8 |
-| agent_autonomy_ceiling | 5 |
+| agent_autonomy_ceiling | 8 |
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 57 |
+| chat_thread_ui | 64 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 31 |
@@ -954,9 +965,9 @@ mechanics, and similar), not gaps in coverage.
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 15 |
-| realtime_stream | 11 |
+| realtime_stream | 13 |
 | search_ui | 28 |
-| session_token_exchange | 27 |
-| ui_navigation_state | 16 |
+| session_token_exchange | 28 |
+| ui_navigation_state | 17 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

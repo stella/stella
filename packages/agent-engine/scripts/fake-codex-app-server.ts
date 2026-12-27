@@ -63,9 +63,10 @@ export type FakeStep =
    * Start a long-lived process, as an agent's command does, and log its pid.
    * `in: "own_group"` starts it in a process group of its own, as Codex runs
    * commands; `in: "orphan"` starts it in the background of a shell that
-   * exits at once, as `command &` does.
+   * exits at once, as `command &` does; `in: "own_session"` starts it in a
+   * session of its own, as a daemon leaves its terminal.
    */
-  | { spawn: readonly string[]; in?: "own_group" | "orphan" }
+  | { spawn: readonly string[]; in?: SpawnPlacement }
   | { raw: string }
   | { sleep: number }
   /**
@@ -341,6 +342,17 @@ const agentMessage = (id: string, text: string, extra: object = {}) => ({
   delivery: null,
   questions: null,
   ...extra,
+});
+
+const finalReply = agentMessage("m-final", "The lease expires in May.", {
+  phase: "final_answer",
+});
+const summaryOf = (...items: object[]): FakeStep => ({
+  notify: "turn/completed",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turn: { ...turn("completed"), itemsView: "summary", items },
+  },
 });
 
 /** The selected model was at capacity: the turn ends and may continue. */
@@ -766,6 +778,39 @@ export const FAKE_SCENARIOS = {
     { expect: "model/list", result: { data: [], nextCursor: "more" } },
     ...ownTurnStarts,
     ...nextTurnOfTwoRequests,
+  ],
+  summary_no_answer: [
+    ...freshTurn(),
+    summaryOf(
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+      agentMessage("m-blank", "  "),
+      command("m-tool", "completed"),
+    ),
+  ],
+  summary_only: [...freshTurn(), summaryOf(finalReply)],
+  summary_repeated: [
+    ...freshTurn(),
+    item("completed", finalReply),
+    summaryOf(finalReply),
+  ],
+  summary_partial: [
+    ...freshTurn(),
+    textDelta(finalReply.id, "The lease"),
+    summaryOf(finalReply),
+  ],
+  summary_mixed: [
+    ...freshTurn(),
+    summaryOf(
+      finalReply,
+      agentMessage("m-alt", "Another message."),
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+    ),
+  ],
+  summary_unphased: [
+    ...freshTurn(),
+    summaryOf(agentMessage("m-legacy", finalReply.text)),
   ],
   /** A streamed answer and nothing else. */
   text: [
@@ -1388,6 +1433,19 @@ export const FAKE_SCENARIOS = {
     { notify: "fake/ready", params: {} },
     { sleep: 60_000 },
   ],
+  /** Leaves one process, which moves to its own group soon after SIGTERM. */
+  leaves_group_on_term: [
+    {
+      spawn: [
+        "perl",
+        "-e",
+        "$SIG{TERM} = sub { select(undef, undef, undef, 0.5); setpgrp(0, 0) }; sleep 60 for 1 .. 10",
+      ],
+    },
+    // It starts up before it can answer a signal.
+    { sleep: 300 },
+    { notify: "fake/ready", params: {} },
+  ],
   /**
    * Leaves processes running the ways an agent's commands do, says when they
    * are up, and waits for its client.
@@ -1398,6 +1456,11 @@ export const FAKE_SCENARIOS = {
     { spawn: ["/bin/sleep", "600"], in: "orphan" },
     // Signals a process ignores stay ignored across exec.
     { spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"] },
+    {
+      spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"],
+      in: "own_group",
+    },
+    { spawn: ["/bin/sleep", "600"], in: "own_session" },
     { notify: "fake/ready", params: {} },
   ],
   async_question: [
@@ -1652,6 +1715,46 @@ export const FAKE_SCENARIOS = {
     {
       notify: "turn/completed",
       params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  /** The thread resumes, and its model refuses the history it holds. */
+  resume_history_refused: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "invalid_encrypted_content: could not decrypt history",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
+  /** The thread resumes, and its turn fails for a reason stella does not know. */
+  resume_turn_failed: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "The model could not answer.",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
     },
   ],
   fork_ok: [
@@ -2198,10 +2301,12 @@ const refusesParams = (method: string, params: unknown) => {
   return schema !== undefined && !v.is(schema, params);
 };
 
+type SpawnPlacement = "own_group" | "orphan" | "own_session";
+
 /** Start `argv` the way `placement` says; its pid. */
 const spawnLongLived = async (
   argv: readonly string[],
-  placement: "own_group" | "orphan" | undefined,
+  placement: SpawnPlacement | undefined,
 ) => {
   const quiet = {
     stdin: "ignore",
@@ -2210,7 +2315,11 @@ const spawnLongLived = async (
   } as const;
   switch (placement) {
     case undefined:
-      return Bun.spawn([...argv], quiet).pid;
+    case "own_session":
+      return Bun.spawn([...argv], {
+        ...quiet,
+        detached: placement === "own_session",
+      }).pid;
     case "own_group":
       return Bun.spawn(
         ["perl", "-e", "setpgrp(0, 0); exec @ARGV", ...argv],

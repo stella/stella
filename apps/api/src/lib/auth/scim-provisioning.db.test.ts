@@ -24,6 +24,7 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import {
+  agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
@@ -60,6 +61,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   initAgentAuthTestDb,
@@ -189,6 +191,7 @@ const streamEnded = async (reader: {
 };
 
 const memberTables = {
+  agentSkillLawMemberSettings,
   billingDraftUserSettings,
   desktopPresence,
   siteGrants: chatBrowserSiteGrants,
@@ -366,6 +369,12 @@ const seedMemberState = async (
     organizationId,
     userId,
     title: "Prepared message",
+  });
+  await db.insert(agentSkillLawMemberSettings).values({
+    organizationId,
+    userId,
+    answer: "agreed",
+    answeredAt: new Date("2026-01-01T00:00:00Z"),
   });
   await db.insert(billingDraftUserSettings).values({ organizationId, userId });
   await db.insert(desktopPresence).values({
@@ -708,6 +717,7 @@ describe("SCIM provisioning boundaries", () => {
       organizationId: revoked.organizationId,
       credentialId: credential?.credentialId ?? panic("no SCIM credential"),
       actorId: revoked.owner.userId,
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(Result.isOk(revocation)).toBe(true);
     expect((await scimRequest(revoked.token, "GET", "Users")).status).toBe(401);

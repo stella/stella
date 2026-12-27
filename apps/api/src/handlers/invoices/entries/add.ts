@@ -327,7 +327,6 @@ const addEntries = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const now = new Date();
     const { timeEntryIds, expenseIds } = body;
 
     const entryChangeScope = {
@@ -414,7 +413,6 @@ const addEntries = createSafeHandler(
             .set({
               invoiceId: params.invoiceId,
               status: BILLING_STATUS.BILLED,
-              updatedAt: now,
             })
             .where(
               and(
@@ -458,7 +456,6 @@ const addEntries = createSafeHandler(
             invoiceId: params.invoiceId,
             expenseIds,
             currency: invoiceCheck.currency,
-            now,
           });
 
           if (attachedExpenses.length !== expenseIds.length) {
@@ -488,7 +485,6 @@ const addEntries = createSafeHandler(
         const totals = await recalculateInvoiceTotals(
           tx,
           scope,
-          now,
           recordAuditEvent,
         );
         if (totals.isErr()) {

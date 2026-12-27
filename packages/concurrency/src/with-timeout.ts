@@ -1,6 +1,11 @@
 // parser-output-unchanged: an injectable deadline timer defaults to setTimeout, so no parser output changes.
 import { TaggedError } from "better-result";
 
+import {
+  type ScheduleTimeout,
+  scheduleTimeout as startTimeout,
+} from "./schedule-timeout";
+
 /** Timeout waiting for an asynchronous operation or external resource. */
 export class TimeoutError extends TaggedError("TimeoutError")<{
   message: string;
@@ -9,25 +14,12 @@ export class TimeoutError extends TaggedError("TimeoutError")<{
   cause?: unknown;
 }> {}
 
-/**
- * Starts the deadline timer and returns its cancel function. Tests inject one
- * to fire the deadline at a chosen point instead of racing the wall clock.
- */
-export type WithTimeoutScheduler = (
-  callback: () => void,
-  delayMs: number,
-) => () => void;
-
-const defaultScheduleTimeout: WithTimeoutScheduler = (callback, delayMs) => {
-  const timer = setTimeout(callback, delayMs);
-  return () => clearTimeout(timer);
-};
-
 type WithTimeoutOptions = {
   label: string;
   signal?: AbortSignal | undefined;
   timeoutMs: number;
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  /** Starts the deadline timer; tests inject one to fire it themselves. */
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 /**
@@ -48,7 +40,7 @@ export const withTimeout = async <T>(
     label,
     signal,
     timeoutMs,
-    scheduleTimeout = defaultScheduleTimeout,
+    scheduleTimeout = startTimeout,
   }: WithTimeoutOptions,
 ): Promise<T> => {
   signal?.throwIfAborted();

@@ -8,9 +8,9 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { LoaderState } from "@stll/ui/loader";
-import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { stellaToast } from "@stll/ui/toast";
 
+import { MessagePage } from "@/components/message-page";
 import { getEntityDocumentRoute } from "@/components/search-dialog.logic";
 import { detached } from "@/lib/detached";
 
@@ -142,13 +142,14 @@ const ReferenceNotFound = () => {
   const t = useTranslations();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 p-6 text-center">
-      <p className="text-muted-foreground max-w-md text-sm leading-6 text-pretty">
-        {t("verify.notFound")}
-      </p>
-      <Button render={<Link from="/" to="/workspaces" />} variant="outline">
-        <MattersNavIcon /> {t("routeError.backToMatters")}
-      </Button>
-    </div>
+    <MessagePage
+      actions={
+        <Button render={<Link from="/" to="/workspaces" />}>
+          {t("navigation.goToMatters")}
+        </Button>
+      }
+      description={t("verify.notFoundDescription")}
+      title={t("verify.notFoundTitle")}
+    />
   );
 };

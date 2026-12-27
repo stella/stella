@@ -224,6 +224,7 @@ export const createPlaybookStore = ({
         loadOrgSettingsForAuth: async () =>
           await Promise.resolve({
             desktopAIActions: "off",
+            lawSuggestions: "off",
             orgAIConfig: null,
             orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
             managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,

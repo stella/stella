@@ -10,7 +10,10 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import * as yjs from "yjs";
 
-import { FOLIO_COLLAB_SEED_PREPARING_CODE } from "@stll/api-contract/folio-collab";
+import {
+  FOLIO_COLLAB_SEED_CLAIM_STALE_MS,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import {
@@ -53,7 +56,6 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { materializeRoomOverScannedDocx } from "@/api/lib/files/folio-collab-room-materialization";
 import { decideFolioSnapshotRecoveryState } from "@/api/lib/files/folio-collab-snapshot-loader";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
-import { FOLIO_COLLAB_SEED_CLAIM_STALE_MS } from "@/api/lib/folio-collab-room-contract";
 import {
   acknowledgeFolioCollabSeed,
   authorizeFolioCollabRoom,
@@ -76,6 +78,7 @@ import {
 } from "@/api/lib/synthetic-principal/constants";
 import { readSyntheticSessionAuthority } from "@/api/lib/synthetic-principal/session-authority";
 import { createSyntheticSessionStore } from "@/api/lib/synthetic-principal/store";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1701,14 +1704,11 @@ test("deleting a claimant before seed acknowledgement warns the next member abou
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
     });
-    await testDb.transaction(
-      async (tx) =>
-        await resetFolioCollabUserState({
-          tx: testTransaction(tx),
-          currentUserId: ids.userA1,
-          retainedWorkspaceIds: [],
-        }),
-    );
+    await testDb.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+      await resetFolioCollabUserState({ tx, currentUserId: ids.userA1 });
+    });
     const nextMemberDb = driverScopedDb(
       async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
         await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA2),
@@ -1780,14 +1780,11 @@ test("deleting a pending seed claimant retires its stored snapshot under the roo
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
   });
-  await testDb.transaction(
-    async (tx) =>
-      await resetFolioCollabUserState({
-        tx: testTransaction(tx),
-        currentUserId: ids.userA1,
-        retainedWorkspaceIds: [],
-      }),
-  );
+  await testDb.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+    await resetFolioCollabUserState({ tx, currentUserId: ids.userA1 });
+  });
   const [after] = await testDb
     .select()
     .from(folioCollabRooms)

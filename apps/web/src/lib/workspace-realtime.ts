@@ -193,6 +193,21 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteWorkspace: {
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
+  // The passages an answer cites, marked on their pages.
+  generateAnswerMarks: {
+    resources: [RESOURCE_TYPE.WORKSPACE],
+  },
+  importLinkedRecord: {
+    resources: [
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.WORKSPACE,
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.LEGAL_LIST,
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.PROPERTY,
+    ],
+  },
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },
@@ -218,6 +233,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // A reader leaving a chat shared with them by name.
   leaveChatThread: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  // What people say about a chat's messages; naming someone can share it too.
+  createThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  updateThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  deleteThreadComment: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // The member's own reminder for when a chat's usage limit resets.
@@ -593,6 +618,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateLawSuggestions: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  // The member's own answer, and stopping what their computer writes. Whether
+  // any member agreed is part of the organization's settings.
+  changeLawSuggestionsOnComputer: {
+    resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+  },
   updateVerificationDecisionModel: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -841,6 +871,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // The member's own previews; what they may use, the matters navigation and
   // their computers included, is read again.
   changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
+  // Who was invited to the organization, listed with its members.
+  inviteMembers: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // Turning SharePoint on may also let members save files to it.
   setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // A file of a skill, edited in its editor or where the billing drafts

@@ -71,6 +71,7 @@ const showDeadline = (dueAt: string, timeZone: string) => {
     resolvedAt: null,
     createdAt: "2027-03-01T12:00:00.000Z",
     updatedAt: "2027-03-01T12:00:00.000Z",
+    waitsForComputerUntil: null,
   });
   return render(
     <QueryClientProvider client={client}>

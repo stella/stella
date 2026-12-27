@@ -53,6 +53,7 @@
       "passportNumber": "Número de pasaporte",
       "person": "Persona",
       "phoneNumber": "Número de teléfono",
+      "referenceNumber": "Número de referencia",
       "registrationNumber": "Número de registro",
       "socialSecurityNumber": "Número de la seguridad social",
       "taxIdentificationNumber": "NIF / CIF"
@@ -77,6 +78,8 @@
     "category": "Categoría",
     "categoryName": "Nombre de categoría",
     "changeColor": "Cambiar color",
+    "changeNotSaved": "No se pudo guardar el cambio. Inténtelo de nuevo.",
+    "changedTo": "cambiado a",
     "chooseAction": "Seleccione la acción que desea confirmar.",
     "chooseFile": "Elegir archivo",
     "citations": "Citas",
@@ -114,8 +117,6 @@
     "connect": "Conectar",
     "connected": "Conectado",
     "connecting": "Conectando…",
-    "connectionLost": "Conexión perdida",
-    "connectionLostDescription": "Se perdió la conexión con el servidor. Reintentando automáticamente.",
     "contactUs": "Contáctenos",
     "convertTo": "Convertir a",
     "copied": "Copiado",
@@ -179,6 +180,7 @@
     "done": "Hecho",
     "doubleClickToRename": "Haz doble clic para renombrar",
     "download": "Descargar",
+    "downloadCopy": "Descargar copia",
     "downloadOriginal": "Descargar el original",
     "downloading": "Descargando…",
     "dragAndDrop": {
@@ -241,6 +243,15 @@
           "draft": "Redacción de la apelación",
           "number": "Factura {number}",
           "review": "Revisión del contrato"
+        },
+        "mail": {
+          "client": {
+            "text": "Aquí tienes el contrato firmado."
+          },
+          "court": {
+            "name": "Tribunal regional",
+            "text": "La vista se traslada al 14 de marzo a las 9:00."
+          }
         },
         "matters": {
           "deadline": "Interponer la apelación",
@@ -380,6 +391,7 @@
       "title": "Membrete de la organización",
       "use": "Usar el membrete de la organización"
     },
+    "listTruncated": "Solo se muestran los primeros {count} elementos.",
     "loadFailed": "No se ha podido cargar.",
     "loadMore": "Cargar más",
     "loading": "Cargando",
@@ -405,6 +417,7 @@
     "nextMatch": "Siguiente coincidencia",
     "noAuthor": "Sin autor",
     "noChangesToSave": "No hay cambios que guardar.",
+    "noConnection": "Sin conexión con stella",
     "noDateToClear": "No hay ninguna fecha que borrar.",
     "noFileChosen": "Ningún archivo seleccionado",
     "noFiltersToClear": "No hay filtros que borrar.",
@@ -415,8 +428,10 @@
     "noType": "Sin tipo",
     "noVersions": "Sin historial de versiones",
     "none": "Ninguno",
+    "notConfirmed": "Sin confirmar",
     "notConnected": "No conectado",
     "notNow": "Ahora no",
+    "notSaved": "No guardado",
     "notStated": "No indicado",
     "note": "Nota",
     "notes": "Notas",
@@ -453,6 +468,7 @@
     "reason": "Motivo",
     "recommended": "Recomendados",
     "reconnect": "Reconectar",
+    "reconnectFailed": "Varios intentos de reconexión han fallado.",
     "reconnecting": "Reconectando…",
     "reference": "Referencia",
     "refresh": "Actualizar",
@@ -487,6 +503,11 @@
     "scrollToBottom": "Ir abajo",
     "scrollToTop": "Ir arriba",
     "search": "Buscar…",
+    "searchFinds": {
+      "countries": "Encuentra cualquier otro país con la búsqueda.",
+      "languages": "Encuentra cualquier otro idioma con la búsqueda.",
+      "timeZones": "Encuentra cualquier otra zona horaria con la búsqueda."
+    },
     "searchIn": "Buscar en",
     "searchMembers": "Buscar miembros…",
     "selectAMatter": "Selecciona un asunto",
@@ -501,6 +522,7 @@
     "selectTimeEntry": "Seleccione un registro de tiempo.",
     "selected": "Seleccionado",
     "selectedCount": "{count, plural, one {# seleccionado} other {# seleccionados} many {# seleccionados}}",
+    "sendAgain": "Enviar de nuevo",
     "sending": "Enviando…",
     "settings": "Configuración",
     "showAll": "Mostrar todo",
@@ -608,7 +630,7 @@
       "accountDeletionOtpExpired": "El código de verificación ha caducado. Solicita uno nuevo.",
       "accountDeletionOtpInvalid": "Código de verificación no válido.",
       "accountDeletionSoleOwner": "Transfiere la propiedad o elimina las organizaciones de las que seas el único propietario antes de eliminar tu cuenta.",
-      "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otro miembro del asunto que aún no esté asignado a la tarea.",
+      "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otra persona que pueda abrir el asunto de la tarea y que aún no esté asignada a ella.",
       "accountDeletionTaskReassignmentLimitExceeded": "Hay demasiadas asignaciones de tareas activas que deben reasignarse. Completa o reasigna algunas tareas antes de eliminar tu cuenta.",
       "agentRunAnonymizedRefusal": "El agente lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
       "aiConfigDecisionInvalid": "La configuración del modelo de decisión no es válida. Revisa el proveedor y el modelo.",
@@ -627,6 +649,8 @@
       "anonymizationTermConflict": "Un término coincide con otra entrada de la lista escrita de otra forma. Omítalo o quite primero la otra entrada.",
       "anonymizationTermLimitReached": "La lista ha alcanzado su límite de términos. Quite los que ya no necesite o añada menos.",
       "browserSiteGrantLimitReached": "Puede permitir como máximo 100 sitios web. Quite primero uno en Configuración, Conexiones.",
+      "chatCommentMentionNotReader": "Solo se puede mencionar a quien ya puede abrir este chat. Quita el nombre e inténtalo de nuevo.",
+      "chatMessageNotFound": "Este mensaje ya no está en el chat.",
       "chatQueueSenderFull": "Ya tienes en este chat tantos mensajes en espera como puede tener una persona. Espera a que se envíen algunos.",
       "chatShareAlreadyParticipant": "Este chat ya está compartido con esta persona.",
       "chatShareCoworkUnavailableForLocalRun": "Este chat se ejecuta en un ordenador, así que solo se puede compartir para lectura. Ejecútalo en la nube para trabajar en él juntos.",
@@ -651,6 +675,7 @@
       "clauseDirectivesInvalid": "Una cláusula vinculada contiene directivas no válidas. Corrija la cláusula antes de rellenar la plantilla.",
       "clauseDirectivesInvalidDetails": "La cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Abra el editor de cláusulas, corrija los párrafos indicados y vuelva a rellenar la plantilla.",
       "clauseDirectivesOverrideInvalidDetails": "La sustitución de la cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Corrija la sustitución de este formulario antes de volver a rellenarlo.",
+      "commentMentionDocumentClosed": "El documento ya no está abierto para edición, por lo que no se avisó a las personas mencionadas. Ábralo de nuevo y menciónelas en un comentario nuevo.",
       "commentMentionNoAccess": "Una de las personas mencionadas no puede abrir este asunto. Quita su nombre o dale acceso e inténtalo de nuevo.",
       "correspondenceSourceChanged": "Esta correspondencia cambió mientras tanto. Vuelva a cargar la página e inténtelo de nuevo.",
       "deeplKeyRejected": "La clave de DeepL guardada fue rechazada. Sustitúyela en la configuración de la organización.",
@@ -676,7 +701,7 @@
       "invoiceBuyerNameMissing": "Falta el nombre del cliente.",
       "invoiceBuyerVatIdMissing": "Una factura con inversión del sujeto pasivo necesita el número de IVA del cliente.",
       "invoiceExemptionReasonMissing": "Cada línea exenta necesita la base legal de la exención.",
-      "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en Series de numeración, en la configuración de la organización, y después emita la factura.",
+      "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en la configuración de facturación y después emita la factura.",
       "invoiceOriginalMissing": "Una nota de crédito debe hacer referencia a la factura emitida que corrige.",
       "invoiceSellerAddressMissing": "El perfil del vendedor necesita una dirección completa: calle, ciudad y país.",
       "invoiceSellerLogoUnreadable": "No se puede leer el logotipo del perfil de vendedor. Vuelve a subirlo o elimínalo en el perfil de vendedor.",
@@ -765,6 +790,7 @@
       "ssoAlreadyReviewed": "Esta solicitud ya se ha aprobado o rechazado.",
       "ssoDomainAlreadyExists": "Este dominio ya está añadido.",
       "ssoDomainDnsFailed": "La consulta DNS ha fallado. Inténtalo de nuevo en unos minutos.",
+      "ssoDomainLimitReached": "Se ha alcanzado el límite de dominios. Elimina primero un dominio que ya no uses.",
       "ssoDomainVerifiedElsewhere": "Otra organización ya ha verificado este dominio.",
       "ssoInvalidConfig": "La configuración de la conexión no es válida. Revisa los valores de tu proveedor de identidad.",
       "ssoInvalidUrl": "Introduce una dirección https válida.",
@@ -773,6 +799,8 @@
       "ssoOidcInvalidDocument": "La dirección no devolvió una configuración de OpenID Connect válida.",
       "ssoOidcIssuerMismatch": "El emisor de la configuración del proveedor no coincide con la dirección introducida.",
       "ssoOidcUnsupportedIssuer": "Este proveedor de identidad no es compatible.",
+      "ssoProviderInUseWhileRequired": "Algunos miembros solo pueden iniciar sesión mediante este proveedor y el SSO es obligatorio. Primero haz que el SSO sea opcional.",
+      "ssoProviderLimitReached": "Se ha alcanzado el límite de proveedores de identidad. Elimina primero un proveedor que ya no uses.",
       "ssoProviderRequired": "Conecta un proveedor de identidad antes de exigir el SSO.",
       "ssoProviderUnreachable": "No se pudo contactar con el proveedor de identidad. Inténtalo de nuevo en un momento.",
       "ssoSamlMetadataInvalidDocument": "El archivo o la dirección no contiene metadatos SAML válidos.",
@@ -797,6 +825,7 @@
     "failedToSaveTemplate": "No se pudo guardar la plantilla",
     "failedToStartWorkflow": "No se pudo iniciar el flujo de trabajo",
     "matterNotFound": "Asunto no encontrado",
+    "printFailed": "No se pudo imprimir el documento",
     "uploadFailed": "Error al subir"
   },
   "feedback": {
@@ -899,10 +928,12 @@
   "routeError": {
     "backToMatters": "Volver a los asuntos",
     "copyReference": "Copiar referencia del error",
-    "descriptionAdministrator": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos o contacta con tu administrador usando la referencia de abajo.",
-    "descriptionNone": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos.",
-    "descriptionReport": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos o repórtalo con la referencia de abajo.",
+    "descriptionAdministrator": "Inténtalo de nuevo en un momento. Si sigue ocurriendo, envía a tu administrador la referencia que aparece en Detalles.",
+    "descriptionNone": "Inténtalo de nuevo en un momento.",
+    "descriptionReport": "Inténtalo de nuevo en un momento. Si sigue ocurriendo, infórmanos en Detalles.",
     "errorReferencePending": "Espere a que aparezca la referencia del error.",
+    "notAvailable": "Esta página no está disponible",
+    "notAvailableDescription": "Se ha movido o eliminado, o no se ha compartido contigo.",
     "reference": "Referencia del error",
     "reportProblem": "Reportar problema",
     "title": "No se pudo abrir esta página"
@@ -1028,6 +1059,8 @@
     }
   },
   "session": {
+    "ended": "Tu sesión ha terminado",
+    "endedDescription": "Después de iniciar sesión, volverás a esta página.",
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
     "noOrganization": {
@@ -1068,7 +1101,6 @@
     "folderCreated": "Carpeta creada",
     "invitationCanceled": "Invitación cancelada",
     "invitationResent": "Invitación reenviada",
-    "invitationSent": "Invitación enviada",
     "matterNumberingUpdated": "Numeración de asuntos actualizada",
     "memberAdded": "Miembro añadido",
     "memberRemoved": "Miembro eliminado",

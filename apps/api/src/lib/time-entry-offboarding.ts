@@ -15,6 +15,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import {
   DEFAULT_TIME_POLICY,
   getTimePeriodLockError,
@@ -32,21 +33,86 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 
 /**
- * Close the removed member's single active timer while the caller's
+ * How a person leaves the organization: who the audit names, and what an entry
+ * in a locked month does. Removing a member can wait until the month is
+ * unlocked; a person who deletes their account cannot unlock it, so their
+ * clock pauses with its time and the entry stays as it is.
+ */
+const TIMER_DEPARTURES = {
+  organization_member_removed: {
+    execution: {
+      performer: {
+        type: "service",
+        id: "organization-member-removal",
+        name: "Organization member removal",
+      },
+      trigger: { type: "system", source: "organization_member_removal" },
+    },
+    lockedMonth: "refuse",
+  },
+  account_deleted: {
+    execution: {
+      performer: {
+        type: "service",
+        id: "account-deletion",
+        name: "Account deletion",
+      },
+      trigger: { type: "system", source: "account-deletion" },
+    },
+    lockedMonth: "keep_entry",
+  },
+} as const;
+
+type LockedEntryKept = {
+  cause: keyof typeof TIMER_DEPARTURES;
+  timeEntryId: SafeId<"timeEntry">;
+  /** Absent when the entry carries the only record of the clock. */
+  timerId: SafeId<"timeTimer"> | undefined;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/** Why a departing person's clock ended without its entry changing. */
+const lockedEntryKeptAuditEvent = ({
+  cause,
+  timeEntryId,
+  timerId,
+  workspaceId,
+}: LockedEntryKept) =>
+  ({
+    action: AUDIT_ACTION.UPDATE,
+    ...(timerId === undefined
+      ? {
+          resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+          resourceId: timeEntryId,
+        }
+      : { resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER, resourceId: timerId }),
+    workspaceId,
+    metadata: {
+      cause,
+      reason: ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth,
+      timeEntryId,
+    },
+  }) satisfies AuditEvent;
+
+/**
+ * Close the departing member's single active timer while the caller's
  * offboarding transaction owns the user/workspace locks.
  */
 export const closeRemovedMemberActiveTimer = async ({
+  cause = "organization_member_removed",
   organizationId,
   tx: ownerTx,
   userId,
   lockWorkspaces,
 }: {
+  cause?: keyof typeof TIMER_DEPARTURES;
   organizationId: SafeId<"organization">;
   tx: Transaction;
   userId: SafeId<"user">;
   lockWorkspaces?: (tx: Transaction) => Promise<void>;
 }) => {
   const owner = { organizationId, userId };
+  const departure = TIMER_DEPARTURES[cause];
   await lockDepartingTimerOwner(ownerTx, owner);
 
   await lockWorkspaces?.(ownerTx);
@@ -77,17 +143,7 @@ export const closeRemovedMemberActiveTimer = async ({
     },
     fn: async (tx) => {
       const recordAuditEvent = createBackgroundAuditRecorder({
-        execution: {
-          performer: {
-            type: "service",
-            id: "organization-member-removal",
-            name: "Organization member removal",
-          },
-          trigger: {
-            type: "system",
-            source: "organization_member_removal",
-          },
-        },
+        execution: departure.execution,
         organizationId,
         userId,
         workspaceId: null,
@@ -144,12 +200,12 @@ export const closeRemovedMemberActiveTimer = async ({
               timeLockedThroughMonth: true,
             },
           });
-          if (
+          const monthLocked =
             getTimePeriodLockError(
               { ...DEFAULT_TIME_POLICY, ...settings },
               timer.dateWorked,
-            )
-          ) {
+            ) !== null;
+          if (monthLocked && departure.lockedMonth === "refuse") {
             return Result.err(
               new APIError("BAD_REQUEST", {
                 error: ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth,
@@ -158,57 +214,70 @@ export const closeRemovedMemberActiveTimer = async ({
               }),
             );
           }
-          const minimumUnitMinutes =
-            settings?.timeMinimumUnitMinutes ??
-            DEFAULT_TIME_POLICY.timeMinimumUnitMinutes;
-          const now = new Date();
-          const durationMinutes = Math.max(
-            1,
-            Math.round(
-              (timer.clock
-                ? timerSeconds(timer.clock, now)
-                : (now.getTime() - timer.timerStartedAt.getTime()) / 1000) / 60,
-            ),
-          );
-          const billedMinutes =
-            timer.activityGroup === TIME_ENTRY_ACTIVITY_GROUP.INTERNAL
-              ? 0
-              : roundToBillingIncrement(durationMinutes, minimumUnitMinutes);
-          await tx
-            .update(timeEntries)
-            .set({
-              durationMinutes,
-              billedMinutes,
-              timerStartedAt: null,
-              timerStoppedAt: now,
-              updatedAt: now,
-            })
-            .where(eq(timeEntries.id, timer.id));
+          if (monthLocked) {
+            // The clock pauses below, with every other running one.
+            await recordAuditEvent(
+              tx,
+              lockedEntryKeptAuditEvent({
+                cause,
+                timeEntryId: timer.id,
+                timerId: timer.clock?.id,
+                workspaceId: activeTimer.workspaceId,
+              }),
+            );
+          } else {
+            const minimumUnitMinutes =
+              settings?.timeMinimumUnitMinutes ??
+              DEFAULT_TIME_POLICY.timeMinimumUnitMinutes;
+            const now = new Date();
+            const durationMinutes = Math.max(
+              1,
+              Math.round(
+                (timer.clock
+                  ? timerSeconds(timer.clock, now)
+                  : (now.getTime() - timer.timerStartedAt.getTime()) / 1000) /
+                  60,
+              ),
+            );
+            const billedMinutes =
+              timer.activityGroup === TIME_ENTRY_ACTIVITY_GROUP.INTERNAL
+                ? 0
+                : roundToBillingIncrement(durationMinutes, minimumUnitMinutes);
+            await tx
+              .update(timeEntries)
+              .set({
+                durationMinutes,
+                billedMinutes,
+                timerStartedAt: null,
+                timerStoppedAt: now,
+              })
+              .where(eq(timeEntries.id, timer.id));
 
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.UPDATE,
-            resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-            resourceId: timer.id,
-            workspaceId: activeTimer.workspaceId,
-            changes: {
-              timerStartedAt: {
-                old: timer.timerStartedAt.toISOString(),
-                new: null,
-              },
-              timerStoppedAt: { old: null, new: now.toISOString() },
-              durationMinutes: {
-                old: timer.durationMinutes,
-                new: durationMinutes,
-              },
-              billedMinutes: { old: timer.billedMinutes, new: billedMinutes },
-            },
-            metadata: { cause: "organization_member_removed" },
-          });
-          if (activeTimer.workspaceId !== null) {
-            await recordBillingCapCrossings(tx, {
+            await recordAuditEvent(tx, {
+              action: AUDIT_ACTION.UPDATE,
+              resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+              resourceId: timer.id,
               workspaceId: activeTimer.workspaceId,
-              recordAuditEvent,
+              changes: {
+                timerStartedAt: {
+                  old: timer.timerStartedAt.toISOString(),
+                  new: null,
+                },
+                timerStoppedAt: { old: null, new: now.toISOString() },
+                durationMinutes: {
+                  old: timer.durationMinutes,
+                  new: durationMinutes,
+                },
+                billedMinutes: { old: timer.billedMinutes, new: billedMinutes },
+              },
+              metadata: { cause },
             });
+            if (activeTimer.workspaceId !== null) {
+              await recordBillingCapCrossings(tx, {
+                workspaceId: activeTimer.workspaceId,
+                recordAuditEvent,
+              });
+            }
           }
         }
       }

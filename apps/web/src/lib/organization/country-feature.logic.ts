@@ -1,5 +1,10 @@
 import type { CountryCode, PracticeJurisdiction } from "@/lib/jurisdictions";
 
+/** The countries whose authorities and courts write to a data box. */
+export const DATA_BOX_COUNTRIES = [
+  "CZ",
+] as const satisfies readonly CountryCode[];
+
 /**
  * What is stored for a feature that belongs to certain countries: `unread`
  * is a read that failed, which never counts as "nothing stored".

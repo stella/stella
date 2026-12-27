@@ -37,6 +37,7 @@ import {
   type HarnessFailure,
   type HarnessQuestion,
   harnessSessionId,
+  type HarnessSessionLoss,
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
@@ -61,6 +62,7 @@ import {
   isCapacityFailure,
   isPlanUsageLimit,
   mergeRateLimits,
+  sessionLossOf,
 } from "./errors";
 import {
   codexItemHandling,
@@ -96,6 +98,7 @@ import {
   isCodexNotificationMethod,
   isCodexServerRequestMethod,
   METHOD_NOT_FOUND,
+  summaryAnswer,
   TurnStartResponseSchema,
   TurnSteerResponseSchema,
 } from "./protocol";
@@ -469,6 +472,8 @@ export class CodexTurnSession {
    * whatever else ends the turn meanwhile reports this failure.
    */
   private failing: HarnessFailure | null = null;
+  /** Why no later turn can resume the thread, once the turn's failure said so. */
+  private lost: HarnessSessionLoss | null = null;
   private readonly early: EarlyMessage[] = [];
   private readonly toolCalls = new Map<string, HarnessToolCall>();
   /**
@@ -618,13 +623,16 @@ export class CodexTurnSession {
   }
 
   turn(): HarnessTurn {
-    return this.lifecycle.turn({
-      respond: (response) => this.respond(response),
-      steer: (input) => {
-        this.steer(input);
-      },
-      interrupt: async () => this.interrupt(),
-    });
+    return {
+      ...this.lifecycle.turn({
+        respond: (response) => this.respond(response),
+        steer: (input) => {
+          this.steer(input);
+        },
+        interrupt: async () => this.interrupt(),
+      }),
+      sessionLost: () => this.lost,
+    };
   }
 
   /**
@@ -829,12 +837,24 @@ export class CodexTurnSession {
       (typeof CODEX_NOTIFICATIONS)["turn/completed"]
     > | null,
   ) {
-    if (parsed === null || parsed.turn.id !== this.turnId) {
+    if (
+      parsed === null ||
+      parsed.threadId !== this.threadId ||
+      parsed.turn.id !== this.turnId
+    ) {
       return;
     }
     const { turn } = parsed;
     switch (turn.status) {
-      case "completed":
+      case "completed": {
+        const answer = summaryAnswer(turn.items ?? []);
+        if (answer !== undefined) {
+          this.emit({
+            type: "text.completed",
+            messageId: answer.id,
+            text: answer.text,
+          });
+        }
         this.refusePending();
         // The thread holds every earlier continuation of this turn before
         // this one, so the turn's end is this native turn's id.
@@ -844,6 +864,7 @@ export class CodexTurnSession {
           boundary: harnessBoundary(turn.id),
         });
         return;
+      }
       case "interrupted":
         this.emit({ type: "turn.interrupted" });
         return;
@@ -889,6 +910,7 @@ export class CodexTurnSession {
       rateLimits: this.rateLimits,
       now: Temporal.Now.instant(),
     });
+    this.lost = sessionLossOf(failure);
     const client = this.client;
     // Each turn starts a new process, so a limit the turn hits before Codex
     // sends its rate limits has no reset time yet: read them.

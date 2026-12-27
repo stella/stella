@@ -27,7 +27,6 @@
       "generate": "Generate AI headnotes",
       "invitation": "With a free account, AI drafts working notes on this decision.",
       "noCurrentSection": "There is no current section to jump to.",
-      "topics": "Topics",
       "treatment": "Later treatment"
     },
     "analyzing": "Analyzing…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstract",
+      "abstractAndTopics": "Abstract and topics",
+      "aiWordsDetail": "These are not the court’s words, and the court has not approved them. The text of the decision is what counts.",
+      "aiWordsTitle": "Written by AI from this decision",
       "appealReviews": {
         "conflict": "The review evidence is incomplete or conflicting. The review outcome requires verification.",
         "overturned": "Overturned",
@@ -418,6 +420,8 @@
       "judges": "Judges",
       "legalArea": "Legal area",
       "legalSentence": "Legal sentence",
+      "legalSentenceAbstractAndTopics": "Legal sentence, abstract and topics",
+      "legalSentenceAndAbstract": "Legal sentence and abstract",
       "metadataOmitted": "Items omitted or shortened: {count, number}",
       "paragraphReference": "Paragraph {number}",
       "popularName": "Popular name",
@@ -455,7 +459,6 @@
     "addCustom": "Add custom",
     "addCustomMcp": "Add integration",
     "addCustomSkill": "Add skill",
-    "by": "By {author}",
     "configuration": "Configuration",
     "cost": {
       "free": "Free",
@@ -465,7 +468,6 @@
     "empty": "No entries match the current filter.",
     "filter": {
       "mcps": "Integrations",
-      "nativeTools": "Built-in tools",
       "skills": "Skills"
     },
     "firstParty": "stella",
@@ -899,7 +901,6 @@
     "statedLinksImportHint": "You can import the book as it is. A link that was not found stays as the author wrote it.",
     "statedLinksNotStored": "The book was imported and its text is saved, but its links to the law were not saved.",
     "statedLinksSummary": "Links: {stated}. Found: {found}. Not found: {notFound}. Not checked: {notChecked}.",
-    "statedLinksTruncated": "Only the first {count} are listed.",
     "statedLinksUnavailable": "The links could not be checked now. The import checks them again.",
     "statusLinkingFailed": "Links to the law are missing",
     "statusLinkingLaw": "Linking the law…",
@@ -1769,7 +1770,8 @@
       "citationWithQuote": "Citation with quote",
       "quoteWithCitation": "Quote with citation",
       "textOnly": "Text only"
-    }
+    },
+    "textSize": "Text size"
   },
   "publicTools": {
     "addSkill": "Add a skill",
@@ -1829,46 +1831,9 @@
       "title": "Contribute a tool"
     },
     "discovery": {
-      "allBody": "Explore reusable workflows, trusted public data sources, and capabilities included with stella.",
-      "allTitle": "All tools",
-      "aresBody": "Look up a Czech organization by name or IČO in the official ARES register.",
-      "contractReviewBody": "Review commercial agreements clause by clause against a negotiation playbook, with deviations and suggested redlines surfaced clearly.",
-      "editorsPick": "Editor's picks",
-      "exampleReview": "Example review",
-      "featuredTitle": "Start with a workflow",
-      "fromCommunity": "From the community",
-      "groups": {
-        "dataSources": "Data sources and integrations",
-        "dataSourcesBody": "Connect authoritative registries and specialist services when a matter needs external information.",
-        "included": "Included with stella",
-        "includedBody": "Core capabilities that are ready to use without adding a separate skill or account.",
-        "skillsBody": "Reusable legal workflows with instructions you can inspect before adding them."
-      },
-      "heroBody": "Search by task, jurisdiction, or source. You can inspect every tool before adding it to your workspace.",
-      "heroTitle": "What are you working on?",
-      "howBody": "A skill packages a legal method as inspectable instructions. Add it once, then reuse the same approach whenever the task comes up.",
-      "howTitle": "What is a skill?",
-      "includedBadge": "Included",
-      "jurisRankBody": "Assess the authority of Argentine Supreme Court precedents through citation influence and doctrinal evolution.",
-      "noResults": "No tools match this search yet.",
-      "openSkill": "See how it works",
       "review": {
-        "aligned": "Aligned",
-        "governingLaw": "Governing law",
-        "liabilityCap": "Liability cap",
-        "missing": "Not provided",
-        "outsidePlaybook": "Outside playbook",
-        "termination": "Termination"
-      },
-      "searchPlaceholder": "What do you need to do?",
-      "tasks": {
-        "prepareDocuments": "Prepare documents",
-        "protectClientData": "Protect client data",
-        "researchPrecedents": "Research precedents",
-        "reviewAgreements": "Review agreements",
-        "verifyOrganizations": "Verify an organization"
-      },
-      "tasksTitle": "Or choose a task"
+        "liabilityCap": "Liability cap"
+      }
     },
     "documentation": "Documentation",
     "downloadUpstream": "Download upstream archive",
@@ -1884,7 +1849,6 @@
     "missingFromCatalogue": "This tool is not in your organization’s catalogue.",
     "nativeToolInfo": "This is a built-in stella capability. Enable it from your workspace to use it in chat.",
     "notFound": "Tool not found.",
-    "practiceArea": "Practice area",
     "practiceAreas": {
       "bankingFinance": "Banking and finance",
       "capitalMarkets": "Capital markets",

@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Approva # registrazione} many {Approva tutte le # registrazioni} other {Approva tutte le # registrazioni}}",
       "approveSelected": "Approva {count, plural, one {# registrazione selezionata} many {# registrazioni selezionate} other {# registrazioni selezionate}}",
       "billedTotal": "{duration} fatturate",
-      "empty": "Nessuna registrazione di questa pratica è in attesa di approvazione.",
+      "changedFrom": "{field}, prima: <bdi>{value}</bdi>",
+      "changedTo": "prima <bdi>{before}</bdi>, ora <bdi>{now}</bdi>",
+      "choiceLeft": "Le registrazioni selezionate non sono più in questo elenco.",
+      "empty": "Nessuna registrazione di questa pratica è in attesa di approvazione",
       "emptyWeek": "Nessuna registrazione è in attesa di approvazione questa settimana. Il tempo inviato compare qui.",
+      "entryChanged": "Questa registrazione è cambiata",
       "everyone": "Tutti",
-      "failed": "La modifica non è stata salvata. Riprova.",
+      "loggedDuration": "{duration} registrati",
       "myTime": "Il mio tempo",
       "pending": "{count, plural, one {# registrazione da approvare} many {# registrazioni da approvare} other {# registrazioni da approvare}}",
       "refusals": {
+        "changed": "Questa registrazione è cambiata. Controllala e approvala di nuovo.",
         "invalidEntry": "Aggiungi una descrizione e controlla la data di lavoro, poi approva la registrazione.",
         "notApprover": "Solo l’approvatore assegnato alla registrazione o un amministratore può approvarla.",
         "notFound": "Questa registrazione non esiste più. Aggiorna l’elenco.",
@@ -36,9 +41,11 @@
         "unpriced": "Questa registrazione non ha una tariffa. Imposta una tariffa per questa pratica, poi approvala.",
         "wrongStatus": "Questa registrazione non è più una bozza. Aggiorna l’elenco."
       },
+      "return": "Restituisci",
       "returnComment": "Motivo della restituzione",
       "returnCommentRequired": "Inserisci un motivo per la restituzione del tempo.",
       "returnRefusals": {
+        "changed": "Questa registrazione è cambiata. Controllala e restituiscila di nuovo.",
         "invalidEntry": "Controlla la data di lavoro della registrazione, poi restituiscila.",
         "notApprover": "Solo l’approvatore assegnato alla registrazione o un amministratore può restituirla.",
         "notFound": "Questa registrazione non esiste più, quindi non può essere restituita. Aggiorna l’elenco.",
@@ -48,6 +55,7 @@
         "wrongStatus": "Il tempo fatturato o stornato non può essere restituito a chi lo ha registrato."
       },
       "returnSelected": "Restituisci {count, plural, one {# registrazione selezionata} many {# registrazioni selezionate} other {# registrazioni selezionate}}",
+      "roundedUpFrom": "Arrotondato da {duration}",
       "selectEntry": "Seleziona registrazione",
       "timeEntries": "Registrazioni del tempo",
       "title": "Approvazioni"
@@ -95,7 +103,6 @@
       "teamCodes": "Codici di fatturazione del team",
       "teamCodesDescription": "Disponibili in ogni pratica accanto ai codici propri della pratica."
     },
-    "decimalHours": "({hours}h)",
     "deleteSelected": "Elimina selezionate",
     "duration": "Durata",
     "editEntry": "Modifica voce",
@@ -103,6 +110,7 @@
     "enterNarrative": "Inserisci prima una descrizione.",
     "enterNarrativeName": "Inserisci un nome per questa descrizione.",
     "expenses": {
+      "addExpense": "Aggiungi spesa",
       "categories": {
         "courier": "Corriere",
         "expert_witness": "Consulente tecnico",
@@ -115,9 +123,9 @@
       "deleteConsequence": "La spesa di {amount} verrà eliminata. Questa azione non può essere annullata.",
       "deleteExpense": "Elimina spesa",
       "descriptionPlaceholder": "Descrivi la spesa…",
+      "editExpense": "Modifica spesa",
       "invoiceDescription": "Descrizione in fattura",
-      "markup": "Maggiorazione (%)",
-      "noExpenses": "Nessuna spesa per questo periodo"
+      "markup": "Maggiorazione (%)"
     },
     "exportLEDES": "Esporta LEDES",
     "exportPDF": "Esporta PDF",
@@ -135,6 +143,7 @@
       "durationSummary": "Lavorato {elapsed} · {billedMinutes} min fatturati",
       "matterInaccessible": "Scegli una pratica a cui hai accesso.",
       "narrativeRequired": "Aggiungi una descrizione prima di confermare il tempo.",
+      "originalEntryChanged": "La registrazione del tempo collegata a questo timer è cambiata. Controlla la registrazione, poi scarta il timer.",
       "pause": "Pausa",
       "periodLocked": "Questo mese è bloccato. Chiedi a un amministratore di sbloccarlo.",
       "resume": "Riprendi",
@@ -164,11 +173,9 @@
       "issuedTitle": "Fattura {number} emessa",
       "issuedWithoutNumberTitle": "Fattura emessa",
       "lines": "Righe della fattura",
-      "loggedHours": "{hours} h registrate",
+      "loggedHours": "{hours} registrate",
       "noCharge": "Nessun addebito",
       "noClient": "Questa pratica non ha un cliente, quindi la fattura non ha ancora un committente.",
-      "noExpenses": "Nessuna spesa approvata e non fatturata in questa pratica.",
-      "noTime": "Nessun tempo approvato e non fatturato in questa pratica.",
       "noVat": "Senza IVA",
       "notReadyDescription": "Puoi salvare subito una bozza ed emetterla quando tutto sarà configurato.",
       "notReadyTitle": "Non pronta per l’emissione",
@@ -176,7 +183,7 @@
       "openInvoice": "Apri fattura",
       "otherCurrency": "{count, plural, one {# elemento è registrato in una valuta diversa da {currency} e resta non fatturato} many {# elementi sono registrati in una valuta diversa da {currency} e restano non fatturati} other {# elementi sono registrati in una valuta diversa da {currency} e restano non fatturati}}, in attesa di una fattura separata.",
       "outsideScope": "Fuori campo IVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# elemento è in attesa di approvazione} many {# elementi sono in attesa di approvazione} other {# elementi sono in attesa di approvazione}}. Rivedi le approvazioni.",
+      "pendingApprovals": "Rivedi {count, plural, one {# elemento in attesa} many {# elementi in attesa} other {# elementi in attesa}}",
       "rate": "Tariffa",
       "readyDescription": "L’emissione assegna il numero successivo della tua serie di numerazione e blocca la fattura. Una bozza può ancora essere modificata.",
       "readyTitle": "Pronta per l’emissione",
@@ -197,9 +204,8 @@
       "tax": "Imposte e valuta",
       "taxableSupplyDate": "Data di effettuazione dell’operazione",
       "timeEntries": "Registrazioni del tempo",
-      "timeSummary": "{count, plural, one {# registrazione} many {# registrazioni} other {# registrazioni}} · {hours} h",
+      "timeSummary": "{count, plural, one {# registrazione} many {# registrazioni} other {# registrazioni}} · {hours}",
       "title": "Nuova fattura",
-      "totalsSummary": "Imponibile {net} · IVA {vat} · Totale {total}",
       "vat": "Trattamento IVA",
       "vatRate": "IVA {rate} %",
       "vatReasons": {
@@ -211,7 +217,8 @@
         "outsideScope": "La partita IVA del cliente è registrata fuori dall’UE, quindi il luogo della prestazione è all’estero",
         "reverseCharge": "La partita IVA del cliente è registrata in un altro paese",
         "sellerNotVatPayer": "L’emittente non è soggetto passivo IVA"
-      }
+      },
+      "vatSummary": "Imponibile {net} · IVA {vat}"
     },
     "invoiceNarrative": "Descrizione in fattura",
     "invoiceNarrativePlaceholder": "Descrizione visibile al cliente (facoltativa)",
@@ -223,6 +230,8 @@
         "fillIn": "Inserisci una descrizione e un importo"
       },
       "allDocuments": "Tutti i tipi di documento",
+      "amountInclVat": "Importo IVA incl.",
+      "changedMeanwhile": "Questa fattura è cambiata. Controllala e riprova.",
       "confirmDelete": "Questa azione eliminerà definitivamente questa bozza di fattura e scollegherà tutte le voci. Questa azione non può essere annullata.",
       "confirmVoid": "Annullare questa fattura scollegherà tutte le voci di tempo e le spese, riportandole allo stato precedente.",
       "createInvoice": "Crea fattura",
@@ -273,8 +282,8 @@
         "xlsxLines": "Righe di fattura (XLSX)"
       },
       "finalize": "Finalizza",
+      "finalizedHere": "La fattura {number} è finalizzata. Se la riporti in bozza, mantiene questo numero.",
       "invoiceDate": "Data fattura",
-      "invoiceDetail": "Dettaglio fattura",
       "invoiceNumber": "Numero fattura",
       "issueCreditNote": "Emetti nota di credito",
       "lineOverrides": {
@@ -285,14 +294,19 @@
       "linkedExpenses": "Spese collegate",
       "linkedTimeEntries": "Voci di tempo collegate",
       "markSent": "Segna come inviata",
+      "markSentConsequence": "stella non invia nulla. Dopo, la fattura non potrà più tornare in bozza.",
+      "markSentTitle": "Segnare questa fattura come inviata?",
       "newAdvance": "Nuova fattura di acconto",
       "noEntries": "Nessuna voce collegata a questa fattura",
+      "noNumberYet": "Ancora senza numero",
+      "nothingOutstanding": "Nessun importo in sospeso",
+      "overdue": "Scaduta",
+      "overdueCount": "{count, plural, one {# fattura scaduta} many {# di fatture scadute} other {# fatture scadute}}",
       "paidAt": "Pagata il",
       "payments": {
         "amountTooHigh": "L’importo supera il residuo di {amount}.",
         "confirmVoid": "Il pagamento resta registrato come annullato e non viene più conteggiato per questa fattura.",
         "credited": "Accreditato",
-        "empty": "Nessun pagamento registrato",
         "method": "Metodo di pagamento",
         "methods": {
           "bank_transfer": "Bonifico bancario",
@@ -301,12 +315,13 @@
           "other": "Altro metodo"
         },
         "outstandingAmount": "Residuo {amount}",
+        "outstandingOf": "Residuo {amount} su {total}",
+        "paidAmount": "Pagato {amount}",
         "paidOn": "Data del pagamento",
         "partiallyPaid": "Pagata in parte",
         "record": "Registra pagamento",
         "refundAmount": "Rimborso dovuto {amount}",
         "refundDue": "Rimborso dovuto",
-        "summary": "Pagato {paid}, residuo {outstanding}",
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
         "void": "Annulla pagamento",
@@ -342,7 +357,6 @@
       "sendByEmail": "Invia per email",
       "sending": {
         "failed": "Non è stato possibile inviare la fattura",
-        "historyEmpty": "Questa fattura non è ancora stata inviata per email.",
         "historyTitle": "Inviata per email",
         "linkInfo": "I destinatari ricevono un link sicuro per visualizzare e scaricare la fattura. Nessun allegato viene aggiunto all’email.",
         "linkStatus": {
@@ -370,7 +384,6 @@
         "revokeConfirm": "I destinatari non potranno più aprire la fattura con questo link. Invia di nuovo la fattura per dare loro un nuovo link.",
         "revokeTitle": "Revocare questo link?",
         "revoked": "Link revocato",
-        "sendAgain": "Invia di nuovo",
         "sent": "Fattura inviata",
         "sentBy": "{date}, inviata da {name}",
         "sentPartial": "Fattura inviata, ma non è stato possibile raggiungere questi indirizzi: {addresses}",
@@ -397,11 +410,25 @@
     "markNonBillableSelected": "Segna come non fatturabili",
     "matterRequired": "Seleziona una pratica",
     "minutes": "Minuti",
+    "month": {
+      "addExpenseOn": "Aggiungi spesa: {date}",
+      "closed": "Mese chiuso",
+      "expensesDescription": "Registri ciò che paga per questa pratica, come contributi giudiziari o viaggi, e lo addebiti al cliente",
+      "lastExpense": "Ultima spesa: {date}",
+      "lastLogged": "Ultima registrazione: {date}",
+      "logTimeOn": "Registra tempo: {date}",
+      "loggedByYou": "Registrato da te",
+      "noExpenses": "Nessuna spesa in questo mese",
+      "noTime": "Nessun tempo registrato in questo mese",
+      "notBillable": "{amount} non fatturabile",
+      "timeDescription": "Registri il tempo dedicato a questa pratica, così in fattura non manca nulla",
+      "tooOld": "Troppo vecchio per modificarlo"
+    },
     "moveEntryHint": "Il salvataggio sposta la registrazione in questa pratica e la valorizza con le tariffe di questa pratica.",
     "narrative": "Descrizione",
     "narrativePlaceholder": "Descrivi il lavoro svolto…",
     "noActiveTimer": "Nessun timer attivo",
-    "noEntries": "Nessuna voce di tempo per questo periodo",
+    "noEntries": "Nessun tempo registrato in questo giorno",
     "nonBillable": "Non fatturabile",
     "numberSeries": {
       "add": "Aggiungi serie di numerazione",
@@ -431,15 +458,19 @@
       "title": "Serie di numerazione"
     },
     "quickEntry": {
+      "changed": "Questa registrazione è cambiata. Controllala e riprova.",
       "editWindowLimit": "Puoi registrare il tempo fino a {days, plural, one {# giorno} many {# giorni} other {# giorni}} indietro (prima data disponibile: {date}). Per date precedenti, chiedi a un amministratore.",
       "entrySaved": "Registrazione del tempo salvata",
       "expenseSaved": "Spesa salvata",
       "expenseTitle": "Aggiungi spesa",
       "futureDate": "Scegli la data di oggi o una precedente.",
+      "gone": "Questa registrazione è stata eliminata o spostata altrove. Ciò che hai scritto resta qui da copiare.",
       "invalidDate": "Scegli una data di lavoro valida.",
       "lockedThroughLimit": "Il tempo è bloccato (ultimo giorno bloccato: {date}). Scegli una data successiva.",
       "minimumUnit": "Il tempo viene arrotondato per eccesso all’unità minima di fatturazione.",
       "narrativeRequired": "Aggiungi una descrizione prima di salvare il tempo.",
+      "noLongerDraft": "Questa registrazione non può più essere modificata. Ciò che hai scritto resta qui da copiare.",
+      "notReadAgain": "Impossibile leggere la registrazione modificata. Ciò che hai scritto resta qui. Salva di nuovo.",
       "outsideEditWindow": "Questa data è fuori dalla finestra di modifica. Chiedi a un amministratore di apportare la modifica.",
       "periodLocked": "Questo mese è bloccato.",
       "positiveDurationRequired": "Inserisci una durata maggiore di zero.",
@@ -448,6 +479,9 @@
       "recordedOutsideWindow": "Questa registrazione risale a più di {days, plural, one {# giorno} many {# giorni} other {# giorni}} fa, quindi non puoi modificarla né spostarla a un altro giorno. Chiedi a un amministratore di farlo.",
       "saveAndAddExpense": "Salva e aggiungi spesa",
       "saveAndNew": "Salva e aggiungi un’altra",
+      "storedNow": "Modificato nel frattempo: <bdi>{value}</bdi>",
+      "unopenedItem": "un elemento che non puoi aprire",
+      "useStored": "Usa questo valore",
       "viewDay": "Vedi giornata"
     },
     "rates": {
@@ -502,7 +536,6 @@
     "refunds": {
       "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
       "date": "Data del rimborso",
-      "empty": "Nessun rimborso registrato",
       "record": "Registra rimborso",
       "summary": "Rimborsato {amount}",
       "title": "Rimborsi",
@@ -585,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# azione} many {# azioni} other {# azioni}}",
       "activeVsLogged": "{active} attivo · {logged} registrato",
+      "activityTitle": "Suggeriti in base alla <detail>tua attività</detail>",
       "alreadyCovered": "Già coperto dal tempo registrato",
       "engagedTime": "{duration} di attività",
       "keyboardHint": "Enter accetta, E modifica prima di accettare, Delete ignora",
+      "noneThisDay": "Nessun suggerimento per questo giorno.",
+      "nothingRecorded": "Nulla viene registrato finché non lo accetti.",
+      "onlyYou": "Solo tu puoi vederli",
       "privacyNote": "Solo tu puoi vederli. Nulla viene registrato finché non lo accetti.",
       "title": "Suggeriti in base alla tua attività",
       "unnamedRecord": "Elemento della pratica"
     },
+    "timeAndExpenses": "Tempo e spese",
     "timeEntry": {
       "checkRate": "Controlla la tariffa oraria e la valuta."
     },
@@ -900,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Questa fattura è stata stornata per intero; non è dovuto nulla.",
+    "credited": "Questa fattura è stata stornata per intero",
+    "creditedDescription": "Non è dovuto nulla.",
     "downloadEInvoice": {
       "isdoc": "Scarica ISDOC",
       "peppol_sk": "Scarica fattura elettronica (Peppol)",
@@ -921,8 +960,9 @@
         "title": "Questo link non è più disponibile"
       }
     },
-    "overpaid": "Hai pagato {amount} in più del dovuto; il mittente ti deve questo importo.",
-    "paid": "Questa fattura è stata pagata.",
+    "overpaid": "Hai pagato {amount} in più del dovuto",
+    "overpaidDescription": "Il mittente ti deve questo importo.",
+    "paid": "Questa fattura è stata pagata",
     "paymentQr": "Codice QR di pagamento",
     "validUntil": "Questo link è valido fino al {date}."
   }

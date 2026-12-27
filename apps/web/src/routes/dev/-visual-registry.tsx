@@ -38,6 +38,13 @@ const visualLoaders = {
       return { default: AppealReviewsPlayground };
     },
   },
+  "kept-document": {
+    load: async () => {
+      const { KeptDocumentPlayground } =
+        await import("./-components/kept-document-playground");
+      return { default: KeptDocumentPlayground };
+    },
+  },
   "mcp-reconnect": {
     load: async () => {
       const { McpReconnectPlayground } =
@@ -162,6 +169,27 @@ const visualLoaders = {
       const { ButtonLabelPlayground } =
         await import("./-components/button-label-playground");
       return { default: ButtonLabelPlayground };
+    },
+  },
+  "duration-input": {
+    load: async () => {
+      const { DurationInputPlayground } =
+        await import("./-components/duration-input-playground");
+      return { default: DurationInputPlayground };
+    },
+  },
+  "decision-button": {
+    load: async () => {
+      const { DecisionButtonPlayground } =
+        await import("./-components/decision-button-playground");
+      return { default: DecisionButtonPlayground };
+    },
+  },
+  "entry-row": {
+    load: async () => {
+      const { EntryRowPlayground } =
+        await import("./-components/entry-row-playground");
+      return { default: EntryRowPlayground };
     },
   },
   "sortable-head": {

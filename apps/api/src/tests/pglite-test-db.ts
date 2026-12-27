@@ -33,6 +33,7 @@ import {
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION,
+  LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -69,6 +70,7 @@ import {
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
@@ -422,6 +424,7 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
       CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION,
+      LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
       REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION,
@@ -516,9 +519,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, UPDATE, DELETE ON TABLE "case_law_dropped_copies" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_saved_states" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_runs" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_items" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
+  `GRANT UPDATE (${schema.COMMENT_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "comments" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT SELECT (generation_provenance), UPDATE (generation_provenance), INSERT (generation_provenance) ON chat_threads TO stella`,
@@ -1164,6 +1170,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawCoverageSummary(db);
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
+  await installPgliteCaseLawRereadTriggers(db);
   await installPgliteCaseLawDroppedCopies(db);
   await installPgliteCaseLawContentChangedAt(db);
   await installPgliteCaseLawVisibilityRevisionFence(db);

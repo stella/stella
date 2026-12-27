@@ -115,6 +115,8 @@ import {
   SUBAGENT_DELEGATION_DEPTH_CAP,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import { storedWebSearches } from "@/api/handlers/chat/tools/stored-web-searches";
+import type { StoredAnswer } from "@/api/handlers/chat/tools/stored-web-searches";
 import {
   holdToolsToSubagentDocuments,
   type SubagentDocumentScope,
@@ -733,6 +735,11 @@ export type GetChatToolsProps = {
    */
   latestUserMessageUrls?: readonly string[] | undefined;
   /**
+   * What earlier requests of this turn stored of its answer, from the
+   * server's own copy. Absent where the set answers no stored turn.
+   */
+  storedAnswer?: StoredAnswer | undefined;
+  /**
    * What a subagent's set may read (`spawn_subagents` sets it per run):
    * listed documents hold every script read to them and drop direct reads.
    */
@@ -1073,9 +1080,17 @@ type HandWrittenChatToolName = Exclude<
   keyof typeof MCP_CHAT_TOOL_POLICY_KINDS
 >;
 
-/** What a local run has in place of a chat tool (`packages/agent-engine`). */
+/**
+ * What a local run has in place of a chat tool: a feature of its harness
+ * (`packages/agent-engine`), or the MCP server's tool of the same name.
+ */
 type HarnessChatFeature =
-  "browser" | "member_question" | "output_files" | "subagents" | "web_access";
+  | "browser"
+  | "member_question"
+  | "output_files"
+  | "subagents"
+  | "suggest_changes"
+  | "web_access";
 
 HAND_WRITTEN_CHAT_TOOLS satisfies Record<
   HandWrittenChatToolName,
@@ -1452,6 +1467,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     sourceScopes = [],
     mentionedEntities = [],
     latestUserMessageUrls,
+    storedAnswer,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1654,6 +1670,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           webSearchProvider,
           urlFetcher,
           latestUserMessageUrls,
+          storedSearches: storedWebSearches(storedAnswer),
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,
@@ -1934,6 +1951,8 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
             browserExtension: undefined,
             visualTools: undefined,
             appTools: undefined,
+            // The stored answer is the main turn's, not the subagent's.
+            storedAnswer: undefined,
             hasActiveDocxEditClient: false,
             delegationDepth: delegationDepth + 1,
             subagentDocumentScope: documentScope,

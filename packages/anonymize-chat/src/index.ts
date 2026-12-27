@@ -9,7 +9,7 @@ import type {
   GazetteerEntry,
   getBinding,
   NativePipelineEntity,
-  OperatorType,
+  NativeRedactionResult,
   PipelineConfig,
   SupportedLanguage,
 } from "@stll/anonymize-wasm";
@@ -49,6 +49,7 @@ const DEFAULT_CHAT_ANON_ENTITY_LABEL_VALUES = [
   "social security number",
   "registration number",
   "case number",
+  "reference number",
   "credit card number",
   "passport number",
   "crypto",
@@ -117,14 +118,15 @@ export type ChatAnonPair = {
   label: string;
 };
 
-export type ChatAnonResult = {
-  /** Text with placeholders substituted in (`Jan Novák` -> `[PERSON_1]`). */
-  redactedText: string;
+/** Chat exposes reversible placeholders and counts, while operators stay internal. */
+type ChatRedaction = Pick<
+  NativeRedactionResult,
+  "redactedText" | "redactionMap" | "entityCount"
+>;
+
+export type ChatAnonResult = ChatRedaction & {
   /** Per-occurrence pair for UI renderers and restoration metadata. */
   pairs: ChatAnonPair[];
-  /** Placeholder -> original map produced by the reversible replace operator. */
-  redactionMap: Map<string, string>;
-  entityCount: number;
 };
 
 export const CHAT_SEND_MODES = ["anonymized", "rawOverride"] as const;
@@ -562,20 +564,13 @@ const gazetteerExactValues = (
   return values;
 };
 
-type NativeRedaction = {
-  redactedText: string;
-  redactionMap: Map<string, string>;
-  operatorMap: Map<string, OperatorType>;
-  entityCount: number;
-};
-
 const rekeyReservedPlaceholderCollisions = ({
   redaction,
   reservedPlaceholders,
 }: {
-  redaction: NativeRedaction;
+  redaction: NativeRedactionResult;
   reservedPlaceholders: ReadonlySet<string>;
-}): NativeRedaction => {
+}): NativeRedactionResult => {
   if (
     ![...redaction.redactionMap.keys()].some((placeholder) =>
       reservedPlaceholders.has(placeholder),
@@ -631,7 +626,7 @@ const assertForcedSensitiveValuesRedacted = ({
   sourceText,
 }: {
   forcedSensitiveValues: ReadonlySet<string>;
-  redaction: Pick<NativeRedaction, "redactionMap">;
+  redaction: Pick<NativeRedactionResult, "redactionMap">;
   resolvedEntities: readonly NativePipelineEntity[];
   sourceText: string;
 }): void => {
@@ -676,10 +671,7 @@ const assertForcedSensitiveValuesRedacted = ({
  */
 const toChatAnonResult = (
   resolvedEntities: readonly NativePipelineEntity[],
-  redaction: Pick<
-    NativeRedaction,
-    "redactedText" | "redactionMap" | "entityCount"
-  >,
+  redaction: ChatRedaction,
 ): ChatAnonResult => {
   const labelByKey = new Map<string, string>();
   for (const entity of resolvedEntities) {
@@ -738,7 +730,7 @@ const applyExcludedCanonicals = ({
   excludedCanonicals: readonly string[] | undefined;
   forcedSensitiveValues: ReadonlySet<string>;
   resolvedEntities: readonly NativePipelineEntity[];
-  redaction: NativeRedaction;
+  redaction: NativeRedactionResult;
   sourceText: string;
 }): ChatAnonResult => {
   if (excludedCanonicals === undefined || excludedCanonicals.length === 0) {

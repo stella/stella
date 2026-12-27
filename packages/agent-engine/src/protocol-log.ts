@@ -35,6 +35,7 @@ import {
 import { ASK_USER_QUESTION_TOOL } from "./harness/claude-code/items";
 import {
   CLAUDE_CONTENT_BLOCK_TYPES,
+  CLAUDE_MODEL_REQUIRES_CREDITS,
   type ClaudeControlRequestSubtype,
   type ClaudeHostControlRequest,
   type ClaudeMessageType,
@@ -595,6 +596,7 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     ]),
     is_error: BOOLEAN,
     api_error_status: NUMBER,
+    api_error: vocabulary([CLAUDE_MODEL_REQUIRES_CREDITS]),
     stop_reason: CLAUDE_STOP_REASONS,
     duration_ms: NUMBER,
     duration_api_ms: NUMBER,
@@ -1249,6 +1251,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
     runId: IDENTIFIER,
     workspaceDir: SIZE,
   },
+  "background.stop": { runId: IDENTIFIER },
   "dictation.warm": { ...SIDECAR_LAUNCH, owner: OPAQUE, idleMs: NUMBER },
   "dictation.cool": { requestId: IDENTIFIER },
   // What the member dictated, and where it goes: its size only.

@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
-    "assertedOriginal": "Pierwotne nagłówki (według przekazującego)",
     "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
+      "none": "Brak dostępnej kontroli",
       "pass": "Zaliczono",
       "unknown": "Nieustalone"
     },
     "backToList": "Wróć do korespondencji",
+    "copyAddress": "Kopiuj adres e-mail sprawy",
     "courtPortal": {
       "details": "Wklej szczegóły jednego doręczenia. Zapiszemy je w pliku tekstowym razem z wybranym potwierdzeniem EPOK i załącznikami.",
       "invalid": "Podaj jeden identyfikator i jedną sygnaturę w osobnych wierszach, łącznie do {limit, number} znaków.",
@@ -56,7 +57,7 @@
       },
       "title": "Odrzucone wiadomości"
     },
-    "empty": "Brak korespondencji.",
+    "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",
     "forwardedBy": "Przekazane przez <address>{sender}</address>",
     "forwardedByAuthenticated": "Przekazane przez <address>{sender}</address> · uwierzytelniono",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Wybierz poprawne archiwum ZIP z e-Doręczeń z jednym plikiem PDF wiadomości PPSA-E, do {size, number} MB i {entries, number} pozycji.",
     "markHandled": "Oznacz jako obsłużone",
     "markNew": "Oznacz jako nowe",
+    "newMessages": "{count, plural, one {{shown} nowa wiadomość} few {{shown} nowe wiadomości} many {{shown} nowych wiadomości} other {{shown} nowej wiadomości}}",
     "noAddress": "Brak aktywnego adresu e-mail.",
     "openSourceFile": "Otwórz plik wiadomości",
     "originalSender": "Pierwotny nadawca",
@@ -76,9 +78,11 @@
     "rotateAddress": "Zmień adres",
     "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
     "rotateTitle": "Zmienić adres {address}?",
+    "senderUnconfirmed": "Ta wiadomość może w rzeczywistości nie pochodzić od <address>{sender}</address>.",
     "sentAt": "Wysłano",
+    "sentTo": "Do: <name>{recipients}</name>",
+    "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
-    "statedInFile": "Nagłówki (według pliku)",
     "states": {
       "handled": "Obsłużone"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Usuń wersję",
     "descriptionPlaceholder": "Dodaj notatkę o tej wersji…",
     "displayFailed": "Nie udało się wyświetlić tego pliku.",
+    "documentActions": "Działania na dokumencie",
     "downloadRedline": "Pobierz redline",
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Brak pliku w tej wersji",
     "noFullScreenPreview": "Ten typ pliku nie ma podglądu pełnoekranowego.",
     "noLabel": "Brak oznaczenia",
+    "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
     "recoveryDrafts": "Zapisane wersje robocze",
     "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
       "openSkill": "Otwórz umiejętność",
-      "transitional": "Przepisy przejściowe"
+      "transitional": "Przepisy przejściowe",
+      "waiting": "Sugestia czeka na komputer jednego z członków do {date}."
     },
     "origin": {
       "manual": "Współpracownik",
@@ -409,7 +416,6 @@
       "partial": "Nie udało się zaimportować {failed, number} z {total, plural, one {# pliku} few {# plików} many {# plików} other {# pliku}}.",
       "progress": "Zaimportowano {done, number} z {total, number}",
       "unchanged": "Już aktualny",
-      "unconfirmed": "Niepotwierdzone",
       "unconfirmedCount": "{count, plural, one {# plik nie został potwierdzony; zaimportuj go ponownie.} few {# pliki nie zostały potwierdzone; zaimportuj je ponownie.} many {# plików nie zostało potwierdzonych; zaimportuj je ponownie.} other {# pliku nie potwierdzono; zaimportuj je ponownie.}}",
       "unconfirmedReason": "Import zatrzymał się przed potwierdzeniem tego pliku. Zaimportuj go ponownie.",
       "versioned": "Nowa wersja"
@@ -570,6 +576,7 @@
     "myWorkTitle": "Moja praca",
     "newDeadline": "Nowy termin",
     "newTask": "Nowe zadanie",
+    "noAccess": "Brak dostępu",
     "noActivity": "Brak aktywności",
     "noAssignees": "Brak współpracowników",
     "noLinks": "Brak powiązanych elementów",
@@ -1143,7 +1150,18 @@
           "pending": "Zatwierdzenie oczekuje",
           "rejected": "Zatwierdzenie odrzucone"
         },
+        "assignees": {
+          "added": "Przypisał(-a) {name} do zadania",
+          "addedUnnamed": "Przypisał(-a) wykonawcę do zadania",
+          "removed": "Usunął(-ęła) przypisanie {name} do zadania",
+          "removedUnnamed": "Usunął(-ęła) przypisanie wykonawcy do zadania"
+        },
         "automatedService": "Usługa automatyczna",
+        "comments": {
+          "added": "Skomentował(-a) zadanie",
+          "deleted": "Usunął(-ęła) komentarz do zadania",
+          "edited": "Edytował(-a) komentarz do zadania"
+        },
         "deletedUser": "Usunięty użytkownik",
         "details": {
           "approval": "Zatwierdzenie",
@@ -1161,8 +1179,12 @@
           "decided": "Rozstrzygnął(-ęła) {count, plural, one {# ustalenie} few {# ustalenia} many {# ustaleń} other {# ustaleń}} w przeglądzie dokumentu",
           "started": "Rozpoczął(-ęła) przegląd dokumentu"
         },
+        "documentTranslation": {
+          "started": "Rozpoczął(-ęła) tłumaczenie dokumentu"
+        },
         "empty": "Brak aktywności w tej sprawie.",
         "fields": {
+          "assignee": "wykonawca",
           "dueDate": "termin",
           "name": "nazwa",
           "parentFolder": "folder nadrzędny",
@@ -1203,6 +1225,7 @@
           "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
+        "targetDeleted": "usunięto",
         "targets": {
           "automation": "automatyzacja",
           "correspondence": "korespondencja",
@@ -1390,7 +1413,6 @@
         "discardDescription": "Edycje stron zostaną utracone.",
         "discardTitle": "Odrzucić zmiany?",
         "documentLimit": "Organizator obsługuje maksymalnie {maxSources} plików PDF lub {maxPages} stron.",
-        "downloadCopy": "Pobierz kopię",
         "downloadSelectedPages": "Pobierz wybrane strony",
         "duplicate": "Duplikuj",
         "editPages": "Edytuj strony",
@@ -1640,6 +1662,14 @@
         "loadingTemplates": "Ładowanie szablonów…",
         "noTemplates": "Brak dostępnych szablonów raportów.",
         "openReport": "Otwórz raport",
+        "page": {
+          "exportAgain": "Wyeksportuj go ponownie ze sprawy.",
+          "failed": "Nie udało się utworzyć raportu",
+          "gone": "Ten raport nie jest już dostępny",
+          "preparing": "Przygotowujemy raport",
+          "preparingDetail": "Możesz opuścić tę stronę. Raport powstaje w tle.",
+          "title": "Eksport raportu"
+        },
         "submit": "Eksportuj raport",
         "templateLabel": "Szablon raportu",
         "title": "Eksportuj raport",

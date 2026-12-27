@@ -124,6 +124,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "cross-fades a feature preview's stages; HTML has no element for it",
   ),
   "application-rail": noNative("app navigation chrome built from Button"),
+  "attributed-name": noNative(
+    "a heading's words with who wrote them; HTML has no element for authorship",
+  ),
   "auth-sky.logic": notComponent("sign-in sky phases by local hour"),
   avatar: owned(AVATAR_RULE, "user avatars render through UserIdentity"),
   badge: noNative(
@@ -505,6 +508,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
   ),
+  "step-progress-face": noNative(
+    "the step progress without steps to open, for a loading view",
+  ),
   steps: owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
@@ -594,6 +600,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "use-latest": notComponent("a React hook"),
   "use-mobile": notComponent("a React hook"),
   "use-prefers-reduced-motion": notComponent("a React hook"),
+  "use-screen-height": notComponent("a React hook"),
   "use-viewport-width": notComponent("a React hook"),
   utils: notComponent("class name helpers"),
   "view-toolbar": noNative(
@@ -726,6 +733,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "application-rail": webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
+  ),
+  "attributed-name": webOnly(
+    "names AI-written sections in the web reader's contents list, which the app does not show",
   ),
   avatar: webOnly("the app shows no user avatars yet"),
   badge: webOnly("a web status pill; the app shows no badges yet"),
@@ -867,11 +877,10 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   landing: webOnly("marketing sections for the website"),
   "landing-shell": webOnly("the landing layout of the web home screens"),
-  list: webOnly(
-    'the app\'s lists are FlatList rows of Button size="row" divided by Separator',
-  ),
+  // FlatList and SectionList still scroll and recycle the rows it draws.
+  list: renderer("ListSurface and ListItem from @stll/ui/list", []),
   "list-shell": webOnly(
-    "the web list's shell for loading views; the app's lists are FlatList rows",
+    "the web list's shell for loading views; the app's lists draw @stll/ui/list",
   ),
   loader: renderer("Loader from @stll/ui/loader", ["ActivityIndicator"]),
   "matter-icon": renderer("MatterIcon from @stll/ui/matter-icon", []),
@@ -963,6 +972,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "step-progress": webOnly("the app has no setup in steps"),
+  "step-progress-face": webOnly(
+    "the web's loading face of that progress; the app has no setup in steps",
+  ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
     "StellaWordmarkLatin from @stll/ui/stella-wordmark",

@@ -12,7 +12,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  lockChatThreadForSearchOnTx,
+  lockChatThreadAgainstDeletionOnTx,
   withAggregateLock,
   withAggregateSavepoint,
   withAggregateTransaction,
@@ -99,7 +99,7 @@ export const refreshRun = (
   type: "refresh",
   step: async (threadId, work) =>
     await withAggregateSavepoint(database, async (tx) =>
-      (await lockChatThreadForSearchOnTx({ threadId, tx }))
+      (await lockChatThreadAgainstDeletionOnTx({ threadId, tx }))
         ? { status: "done", value: await work(tx) }
         : { status: "superseded" },
     ),
@@ -119,7 +119,7 @@ const repairRun = (
         id: threadId,
         tx,
       });
-      if (!(await lockChatThreadForSearchOnTx({ threadId, tx }))) {
+      if (!(await lockChatThreadAgainstDeletionOnTx({ threadId, tx }))) {
         return { status: "superseded" };
       }
       const current = await tx

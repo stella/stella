@@ -3156,10 +3156,31 @@ const LOCAL_RUN_BACKLOG_REL =
 const CLOUD_ONLY_MARKER = "CLOUD_ONLY_CHAT_TOOL";
 const CLOUD_ONLY_CHAT_TOOL = "cloud_only";
 
-const withoutTypeAssertion = (node: Node | null | undefined) =>
+const withoutTypeAssertion = (
+  node: Node | null | undefined,
+): Node | null | undefined =>
   node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression"
-    ? node.expression
+    ? withoutTypeAssertion(node.expression)
     : node;
+
+/** What a module's top level declares as `name`, exported or not. */
+const declaredValueOf = (
+  { program }: ReturnType<typeof parseSyntax>,
+  name: string,
+) =>
+  withoutTypeAssertion(
+    program.body
+      .flatMap((statement) => {
+        const declaration =
+          statement.type === "ExportNamedDeclaration"
+            ? statement.declaration
+            : statement;
+        return declaration?.type === "VariableDeclaration"
+          ? declaration.declarations
+          : [];
+      })
+      .find(({ id }) => isIdentifierNamed(id, name))?.init,
+  );
 
 // The backlog names a source text declares. Anything but literal entries
 // fails: a list this cannot read must not pass for an empty one.
@@ -3167,25 +3188,13 @@ const localRunBacklogNames = (
   content: string,
   role: MeasurementRole,
 ): readonly string[] => {
-  const { program } = parseSyntax({
+  const parsed = parseSyntax({
     fileName: LOCAL_RUN_BACKLOG_REL,
     text: content,
   });
-  const declarators = program.body.flatMap((statement) => {
-    const declaration =
-      statement.type === "ExportNamedDeclaration"
-        ? statement.declaration
-        : statement;
-    return declaration?.type === "VariableDeclaration"
-      ? declaration.declarations
-      : [];
-  });
   const unreadable = (name: string): never =>
     panic(`${LOCAL_RUN_BACKLOG_REL}: ${name} is not a list of literal entries`);
-  const listed = (name: string) =>
-    withoutTypeAssertion(
-      declarators.find(({ id }) => isIdentifierNamed(id, name))?.init,
-    );
+  const listed = (name: string) => declaredValueOf(parsed, name);
   const strings = (name: string): readonly string[] => {
     const list = listed(name);
     return list?.type === "ArrayExpression"
@@ -3266,6 +3275,44 @@ const countLocalRunBacklog: RepoCounter = (tree) => {
   );
   const files = Object.fromEntries(
     names.map((name) => [`${LOCAL_RUN_BACKLOG_REL}#${name}`, 1]),
+  );
+  return { count: Object.keys(files).length, files };
+};
+
+const CHAT_PAGE_ACTION_GAPS_REL =
+  "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+
+const countChatPageActionGaps: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, CHAT_PAGE_ACTION_GAPS_REL)) &&
+    tree.trackedFiles?.has(CHAT_PAGE_ACTION_GAPS_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const list = declaredValueOf(
+    parseSyntax({
+      fileName: CHAT_PAGE_ACTION_GAPS_REL,
+      text: present
+        ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
+        : readFileSync(
+            path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL),
+            "utf-8",
+          ),
+    }),
+    "CHAT_PAGE_ACTION_GAPS",
+  );
+  if (list?.type !== "ArrayExpression") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} holds no list`);
+  }
+  const files = Object.fromEntries(
+    list.elements.map((element) => [
+      `${CHAT_PAGE_ACTION_GAPS_REL}#${
+        (element === null ? null : stringLiteralValue(element)) ??
+        panic(`${CHAT_PAGE_ACTION_GAPS_REL} is not a list of literal entries`)
+      }`,
+      1,
+    ]),
   );
   return { count: Object.keys(files).length, files };
 };
@@ -4231,6 +4278,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     perFile: true,
     growth: "shrink-only",
     count: countLocalRunBacklog,
+  },
+  {
+    scope: "repo",
+    id: "chat-page-action-gaps",
+    description:
+      "chat page actions no test drives through the web client against the server (apps/api/src/tests/helpers/chat-page-action-gaps.ts), each name shrink-only; give a new action a command in live-reload-parity-suite.ts",
+    perFile: true,
+    growth: "shrink-only",
+    count: countChatPageActionGaps,
   },
   {
     scope: "file",
@@ -8100,6 +8156,11 @@ const runSelfTest = (): number => {
       root,
       LOCAL_RUN_BACKLOG_REL,
       "export const NOT_YET_OWNED_KINDS = [] as const; export const OWN_PATH_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    );
+    writeFixture(
+      root,
+      CHAT_PAGE_ACTION_GAPS_REL,
+      'const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
     );
     writeFixture(
       root,

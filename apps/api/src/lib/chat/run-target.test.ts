@@ -7,6 +7,7 @@ import {
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 
 import {
   chatRunTargetOf,
@@ -134,6 +135,30 @@ describe("TurnPlacement.matchesThread", () => {
     const clamped = await place({}, chatCloudRunTarget("full_auto"), "ask");
     expect(clamped.matchesThread(chatCloudRunTarget("full_auto"))).toBe(true);
     expect(clamped.matchesThread(chatCloudRunTarget("ask"))).toBe(true);
+  });
+
+  test("allows a level the send names in any thread, and one its thread gave within the thread's, wherever it runs", async () => {
+    const taken = await place({}, chatCloudRunTarget("auto"));
+    const sandboxed = await place(
+      { runMode: CHAT_RUN_MODE.agent },
+      chatCloudRunTarget("auto"),
+    );
+    const named = await place(
+      { runTarget: chatCloudRunTarget("auto") },
+      chatCloudRunTarget("auto"),
+    );
+    for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
+      const isWithin = approvals === "auto" || approvals === "full_auto";
+      const cloud = chatCloudRunTarget(approvals);
+      const local = { ...LOCAL, approvals };
+      expect(named.isLevelWithin(cloud)).toBe(true);
+      expect(named.isLevelWithin(local)).toBe(true);
+      expect(taken.isLevelWithin(cloud)).toBe(isWithin);
+      expect(taken.isLevelWithin(local)).toBe(isWithin);
+      expect(sandboxed.isLevelWithin(cloud)).toBe(isWithin);
+      // Beside a computer the sandbox asks at least.
+      expect(sandboxed.isLevelWithin(local)).toBe(false);
+    }
   });
 
   test("accepts a moved thread that ends up in the same place, and ignores moves for named targets", async () => {

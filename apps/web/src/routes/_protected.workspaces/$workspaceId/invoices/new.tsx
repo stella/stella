@@ -1,12 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
+import { getAnalytics } from "@/lib/analytics/provider";
 import {
   ensureMemberPermission,
   ensurePermissionGrant,
 } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
-import { ensureRouteQueryData } from "@/lib/react-query";
+import { prefetchRouteQuery } from "@/lib/react-query";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { prefetchPendingApprovals } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
 
@@ -47,11 +48,22 @@ export const Route = createFileRoute(
       }),
       "invoice-composer.prefetch-pending-approvals",
     );
-    await ensureRouteQueryData(
+    await prefetchRouteQuery(
       context.queryClient,
       invoicePrefillOptions(grant, {
         workspaceId: params.workspaceId,
       }),
+      // The page itself says that the work could not be read.
+      (error: unknown) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey: "workspaces.workspaceId.invoices.new.loader:failure",
+          scope: {
+            type: "request",
+            method: "GET",
+            routeTemplate: "/_protected/workspaces/$workspaceId/invoices/new",
+          },
+        });
+      },
     );
   },
   pendingComponent: NewInvoicePending,

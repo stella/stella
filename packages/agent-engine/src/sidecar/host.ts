@@ -18,6 +18,7 @@ import type {
   DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
 import { DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT } from "@stll/api-contract/dictation-cleanup-model";
+import { scheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -36,10 +37,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../harness/adapter";
-import {
-  createChunkCoalescer,
-  scheduleTimeout,
-} from "../harness/chunk-coalescer";
+import { createChunkCoalescer } from "../harness/chunk-coalescer";
 import {
   type ClaudeCodeHarnessAdapterOptions,
   claudeCodeLaunch,
@@ -332,6 +330,8 @@ export type SidecarHostOptions = {
    * desktop's `harness.process_granted` before the run or probe fails.
    */
   processGrantTimeoutMs: number;
+  /** How long a kept process waits for the chat's next turn. */
+  liveSessionIdleMs?: number;
   /** The browser tools each run gets; `null` without a browser bridge. */
   browser: LocalBrowserMcp | null;
 };
@@ -898,6 +898,11 @@ export class SidecarHost {
   /** Kept processes being ended, by folder, until each is gone. */
   private readonly endingLive = new Map<string, Promise<void>>();
   /**
+   * The work each kept process being ended held, by the run that kept it:
+   * reported as it stood until the process is gone, then as 0.
+   */
+  private readonly endingTasks = new Map<string, number>();
+  /**
    * Sessions kept processes could not save, by the run that kept each, in
    * the order they were reported: sent again to each new desktop, since one
    * that was not connected missed it.
@@ -988,6 +993,9 @@ export class SidecarHost {
   reportBackground() {
     for (const entry of this.live.values()) {
       this.reportTasks(entry.runId, entry.session.backgroundTasks);
+    }
+    for (const [runId, count] of this.endingTasks) {
+      this.reportTasks(runId, count);
     }
     for (const [runId, reason] of this.lateLosses) {
       this.options.send({ type: "run.session_lost", runId, reason });
@@ -1088,6 +1096,9 @@ export class SidecarHost {
         return;
       case "folder.diff":
         this.track(this.diffFolder(message));
+        return;
+      case "background.stop":
+        this.stopBackground(message.runId);
         return;
       case "run.token":
         this.withRun(message, () => {
@@ -1609,6 +1620,7 @@ export class SidecarHost {
     const kept = this.live.get(run.workspaceDir);
     if (kept !== undefined) {
       this.forgetLive(kept);
+      this.reportTasks(kept.runId, 0);
       run.live = kept;
     }
     this.runs.set(message.runId, run);
@@ -1763,15 +1775,24 @@ export class SidecarHost {
       idle: setTimeout(() => {
         this.options.log("ended a chat's background work at the idle limit");
         this.track(this.endLive(entry));
-      }, LIVE_SESSION_IDLE_MS),
+      }, this.options.liveSessionIdleMs ?? LIVE_SESSION_IDLE_MS),
     };
     this.live.set(workspaceDir, entry);
     this.options.log("kept a harness process for its background work");
+    let told: number | null = null;
+    // A process held for an unread result alone reported its 0 already.
+    const tell = (count: number) => {
+      if (count !== told) {
+        told = count;
+        this.reportTasks(entry.runId, count);
+      }
+    };
     const forgetEnded = () => {
       if (this.live.get(workspaceDir) !== entry) {
         return;
       }
       this.forgetLive(entry);
+      tell(0);
       this.dropEndpoints(entry);
       this.track(this.reportLateLoss(entry));
     };
@@ -1782,21 +1803,39 @@ export class SidecarHost {
         return;
       }
       if (this.live.get(workspaceDir) === entry) {
-        this.reportTasks(entry.runId, count);
+        tell(count);
       }
     });
     // A session that held only a result had no count left to change.
     this.detached(session.ended.then(forgetEnded), "sidecar.live.ended");
-    this.reportTasks(entry.runId, session.backgroundTasks);
+    tell(session.backgroundTasks);
   }
 
-  /** Take a kept process out of the folder's keeping; reported as 0. */
+  /** Take a kept process out of the folder's keeping. */
   private forgetLive(entry: LiveFolder) {
     clearTimeout(entry.idle);
     if (this.live.get(entry.workspaceDir) === entry) {
       this.live.delete(entry.workspaceDir);
-      this.reportTasks(entry.runId, 0);
     }
+  }
+
+  /**
+   * End what a finished run left running in the background, as the member
+   * asked. Named by the run, never by its folder: a process a later run took
+   * meanwhile is that run's.
+   */
+  private stopBackground(runId: string) {
+    if (this.endingTasks.has(runId)) {
+      return;
+    }
+    const entry = [...this.live.values()].find((kept) => kept.runId === runId);
+    if (entry === undefined) {
+      // It ended meanwhile, or the chat's next run took it.
+      this.reportTasks(runId, 0);
+      return;
+    }
+    this.options.log("ending a chat's background work as asked");
+    this.track(this.endLive(entry));
   }
 
   /** A kept process is gone: the endpoints it was configured with go too. */
@@ -1809,12 +1848,19 @@ export class SidecarHost {
 
   /**
    * End a kept process and the work it holds. Until it is gone, a run in its
-   * folder waits (`open`), so no new harness writes there beside it.
+   * folder waits (`open`), so no new harness writes there beside it, and its
+   * work still counts: 0 is what tells the member that it stopped.
    */
   private async endLive(entry: LiveFolder) {
+    if (this.live.get(entry.workspaceDir) === entry) {
+      this.endingTasks.set(entry.runId, entry.session.backgroundTasks);
+    }
     this.forgetLive(entry);
     const ending = (async () => {
       await entry.session.end();
+      if (this.endingTasks.delete(entry.runId)) {
+        this.reportTasks(entry.runId, 0);
+      }
       this.dropEndpoints(entry);
       await this.reportLateLoss(entry);
     })();

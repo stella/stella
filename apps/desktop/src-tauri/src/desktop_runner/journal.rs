@@ -1022,6 +1022,16 @@ impl SharedJournal {
       .collect()
   }
 
+  /// Whether a finished run of the open account still has work in the
+  /// background, as the holder last reported.
+  pub(crate) fn has_background(&self, run_id: &str) -> bool {
+    self
+      .state()
+      .open
+      .as_ref()
+      .is_some_and(|open| open.background.contains_key(run_id))
+  }
+
   /// Every lost session held, oldest first, for a socket that just
   /// connected; sent after the runs it resends, so a run's finish arrives
   /// first.

@@ -53,6 +53,7 @@
       "passportNumber": "Číslo pasu",
       "person": "Osoba",
       "phoneNumber": "Telefonní číslo",
+      "referenceNumber": "Referenční číslo",
       "registrationNumber": "IČO",
       "socialSecurityNumber": "Číslo sociálního pojištění",
       "taxIdentificationNumber": "DIČ"
@@ -77,6 +78,8 @@
     "category": "Kategorie",
     "categoryName": "Název kategorie",
     "changeColor": "Změnit barvu",
+    "changeNotSaved": "Změnu se nepodařilo uložit. Zkuste to znovu.",
+    "changedTo": "změněno na",
     "chooseAction": "Vyberte akci, kterou chcete potvrdit.",
     "chooseFile": "Vybrat soubor",
     "citations": "Citace",
@@ -114,8 +117,6 @@
     "connect": "Připojit",
     "connected": "Připojeno",
     "connecting": "Připojování…",
-    "connectionLost": "Spojení ztraceno",
-    "connectionLostDescription": "Ztratili jsme spojení se serverem. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Převést na",
     "copied": "Zkopírováno",
@@ -179,6 +180,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikem přejmenujete",
     "download": "Stáhnout",
+    "downloadCopy": "Stáhnout kopii",
     "downloadOriginal": "Stáhnout originál",
     "downloading": "Stahování…",
     "dragAndDrop": {
@@ -241,6 +243,15 @@
           "draft": "Sepsání odvolání",
           "number": "Faktura {number}",
           "review": "Kontrola smlouvy"
+        },
+        "mail": {
+          "client": {
+            "text": "Posílám podepsanou smlouvu."
+          },
+          "court": {
+            "name": "Krajský soud",
+            "text": "Jednání se přesouvá na 14. března v 9:00."
+          }
         },
         "matters": {
           "deadline": "Podat odvolání",
@@ -380,6 +391,7 @@
       "title": "Hlavičkový papír organizace",
       "use": "Použít hlavičkový papír organizace"
     },
+    "listTruncated": "Zobrazeno je jen prvních {count}.",
     "loadFailed": "Nepodařilo se načíst.",
     "loadMore": "Načíst další",
     "loading": "Načítání",
@@ -405,6 +417,7 @@
     "nextMatch": "Další výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žádné změny k uložení.",
+    "noConnection": "Aplikace stella není připojena",
     "noDateToClear": "Není zadáno žádné datum.",
     "noFileChosen": "Žádný soubor nebyl vybrán",
     "noFiltersToClear": "Nejsou nastaveny žádné filtry.",
@@ -415,8 +428,10 @@
     "noType": "Bez typu",
     "noVersions": "Žádná historie verzí",
     "none": "Žádné",
+    "notConfirmed": "Nepotvrzeno",
     "notConnected": "Nepřipojeno",
     "notNow": "Teď ne",
+    "notSaved": "Neuloženo",
     "notStated": "Neuvedeno",
     "note": "Poznámka",
     "notes": "Poznámky",
@@ -453,6 +468,7 @@
     "reason": "Důvod",
     "recommended": "Doporučené",
     "reconnect": "Připojit znovu",
+    "reconnectFailed": "Několik pokusů o obnovení spojení selhalo.",
     "reconnecting": "Obnovování spojení…",
     "reference": "Reference",
     "refresh": "Obnovit",
@@ -487,6 +503,11 @@
     "scrollToBottom": "Posunout dolů",
     "scrollToTop": "Posunout nahoru",
     "search": "Hledat…",
+    "searchFinds": {
+      "countries": "Další země najdete hledáním.",
+      "languages": "Další jazyky najdete hledáním.",
+      "timeZones": "Další časová pásma najdete hledáním."
+    },
     "searchIn": "Hledat v",
     "searchMembers": "Hledat členy…",
     "selectAMatter": "Vyberte spis",
@@ -501,6 +522,7 @@
     "selectTimeEntry": "Vyberte časový záznam.",
     "selected": "Vybráno",
     "selectedCount": "{count, plural, one {# vybrán} few {# vybrány} other {# vybráno} many {# vybráno}}",
+    "sendAgain": "Odeslat znovu",
     "sending": "Odesílání…",
     "settings": "Nastavení",
     "showAll": "Zobrazit vše",
@@ -608,7 +630,7 @@
       "accountDeletionOtpExpired": "Platnost ověřovacího kódu vypršela. Vyžádejte si nový kód.",
       "accountDeletionOtpInvalid": "Neplatný ověřovací kód.",
       "accountDeletionSoleOwner": "Před odstraněním účtu převeďte vlastnictví organizací, jejichž jste jediným vlastníkem, nebo je odstraňte.",
-      "accountDeletionTaskReassignmentInvalid": "Zkontrolujte přeřazení každého aktivního úkolu. Každý nový řešitel musí být jiným členem spisu, který ještě není k úkolu přiřazen.",
+      "accountDeletionTaskReassignmentInvalid": "Zkontrolujte přeřazení každého aktivního úkolu. Každý nový řešitel musí být někdo jiný, kdo může otevřít spis úkolu a ještě k úkolu není přiřazen.",
       "accountDeletionTaskReassignmentLimitExceeded": "Je nutné přeřadit příliš mnoho aktivních úkolů. Před odstraněním účtu některé úkoly dokončete nebo přeřaďte.",
       "agentRunAnonymizedRefusal": "Agent čte vaše dokumenty tak, jak jsou, takže zprávu pro něj nelze anonymizovat. Odešlete ji bez anonymizace.",
       "aiConfigDecisionInvalid": "Konfigurace rozhodovacího modelu je neplatná. Zkontrolujte poskytovatele a model.",
@@ -627,6 +649,8 @@
       "anonymizationTermConflict": "Jedna z položek už v seznamu je, jen s jiným zápisem. Vynechte ji, nebo nejprve odeberte tu původní.",
       "anonymizationTermLimitReached": "Tolik položek se do seznamu nevejde. Odeberte ty, které už nepotřebujete, nebo jich přidejte méně.",
       "browserSiteGrantLimitReached": "Povolit lze nejvýše 100 webů. Nejdřív některý odeberte v Nastavení, v části Připojení.",
+      "chatCommentMentionNotReader": "Označit lze jen toho, kdo už tento chat může otevřít. Odeberte jméno a zkuste to znovu.",
+      "chatMessageNotFound": "Tato zpráva už v chatu není.",
       "chatQueueSenderFull": "V tomto chatu už čeká tolik vašich zpráv, kolik může mít jeden člověk. Počkejte, až se některé odešlou.",
       "chatShareAlreadyParticipant": "Tento chat už je s touto osobou sdílený.",
       "chatShareCoworkUnavailableForLocalRun": "Tento chat běží na počítači, takže ho lze sdílet jen ke čtení. Aby v něm šlo spolupracovat, spusťte ho v cloudu.",
@@ -651,6 +675,7 @@
       "clauseDirectivesInvalid": "Propojené ustanovení obsahuje neplatné direktivy. Před vyplněním vzoru ustanovení opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Otevřete editor ustanovení, opravte uvedené odstavce a znovu vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Přepsané ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Před dalším vyplněním opravte přepsané znění v tomto vyplnění.",
+      "commentMentionDocumentClosed": "Dokument už není otevřený k úpravám, takže se označení lidé o komentáři nedozvěděli. Otevřete ho znovu a označte je v novém komentáři.",
       "commentMentionNoAccess": "Někdo z označených lidí nemůže otevřít tento spis. Odeberte jeho jméno, nebo mu dejte přístup, a zkuste to znovu.",
       "correspondenceSourceChanged": "Tato korespondence se mezitím změnila. Načtěte stránku znovu a akci zopakujte.",
       "deeplKeyRejected": "Uložený klíč DeepL byl odmítnut. Nahraďte ho v nastavení organizace.",
@@ -676,7 +701,7 @@
       "invoiceBuyerNameMissing": "Chybí název klienta.",
       "invoiceBuyerVatIdMissing": "Faktura s přenesením daňové povinnosti vyžaduje DIČ klienta.",
       "invoiceExemptionReasonMissing": "Každá položka osvobozená od daně potřebuje právní důvod osvobození.",
-      "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení organizace v části Číselné řady a poté fakturu vystavte.",
+      "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení fakturace a poté fakturu vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovat na vystavenou fakturu, kterou opravuje.",
       "invoiceSellerAddressMissing": "Profil dodavatele potřebuje úplnou adresu: ulici, město a zemi.",
       "invoiceSellerLogoUnreadable": "Logo profilu dodavatele nelze načíst. Nahrajte ho znovu nebo ho v profilu dodavatele odeberte.",
@@ -765,6 +790,7 @@
       "ssoAlreadyReviewed": "Tato žádost už byla schválena nebo zamítnuta.",
       "ssoDomainAlreadyExists": "Tato doména už je přidaná.",
       "ssoDomainDnsFailed": "Dotaz do DNS se nezdařil. Zkuste to znovu za pár minut.",
+      "ssoDomainLimitReached": "Limit domén je vyčerpán. Nejprve odeberte doménu, kterou už nepoužíváte.",
       "ssoDomainVerifiedElsewhere": "Tuto doménu už ověřila jiná organizace.",
       "ssoInvalidConfig": "Nastavení připojení není platné. Zkontrolujte hodnoty od poskytovatele identity.",
       "ssoInvalidUrl": "Zadejte platnou adresu https.",
@@ -773,6 +799,8 @@
       "ssoOidcInvalidDocument": "Adresa nevrátila platnou konfiguraci OpenID Connect.",
       "ssoOidcIssuerMismatch": "Vydavatel v konfiguraci poskytovatele neodpovídá zadané adrese.",
       "ssoOidcUnsupportedIssuer": "Tento poskytovatel identity není podporován.",
+      "ssoProviderInUseWhileRequired": "Někteří členové se mohou přihlásit jen přes tohoto poskytovatele a SSO je vyžadováno. Nejprve nastavte SSO jako možnost.",
+      "ssoProviderLimitReached": "Limit poskytovatelů identity je vyčerpán. Nejprve odeberte poskytovatele, kterého už nepoužíváte.",
       "ssoProviderRequired": "Než začnete SSO vyžadovat, připojte poskytovatele identity.",
       "ssoProviderUnreachable": "Poskytovatele identity se nepodařilo kontaktovat. Zkuste to znovu za chvíli.",
       "ssoSamlMetadataInvalidDocument": "Soubor ani adresa neobsahují platná metadata SAML.",
@@ -797,6 +825,7 @@
     "failedToSaveTemplate": "Nepodařilo se uložit vzor",
     "failedToStartWorkflow": "Nepodařilo se spustit pracovní postup",
     "matterNotFound": "Spis nenalezen",
+    "printFailed": "Dokument se nepodařilo vytisknout",
     "uploadFailed": "Nahrávání selhalo"
   },
   "feedback": {
@@ -899,10 +928,12 @@
   "routeError": {
     "backToMatters": "Zpět na spisy",
     "copyReference": "Kopírovat referenci chyby",
-    "descriptionAdministrator": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo kontaktujte správce s referencí níže.",
-    "descriptionNone": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům.",
-    "descriptionReport": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo jej nahlaste s referencí níže.",
+    "descriptionAdministrator": "Zkuste to za chvíli znovu. Pokud se to opakuje, pošlete správci referenci z části Detaily.",
+    "descriptionNone": "Zkuste to za chvíli znovu.",
+    "descriptionReport": "Zkuste to za chvíli znovu. Pokud se to opakuje, nahlaste to v části Detaily.",
     "errorReferencePending": "Počkejte, až se zobrazí identifikátor chyby.",
+    "notAvailable": "Tato stránka není dostupná",
+    "notAvailableDescription": "Byla přesunuta nebo smazána, nebo s vámi nebyla sdílena.",
     "reference": "Reference chyby",
     "reportProblem": "Nahlásit problém",
     "title": "Tuto stránku se nepodařilo otevřít"
@@ -1028,6 +1059,8 @@
     }
   },
   "session": {
+    "ended": "Vaše přihlášení skončilo",
+    "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
     "noOrganization": {
@@ -1068,7 +1101,6 @@
     "folderCreated": "Složka vytvořena",
     "invitationCanceled": "Pozvánka zrušena",
     "invitationResent": "Pozvánka znovu odeslána",
-    "invitationSent": "Pozvánka odeslána",
     "matterNumberingUpdated": "Číslování spisů aktualizováno",
     "memberAdded": "Člen přidán",
     "memberRemoved": "Člen odebrán",

@@ -7,9 +7,14 @@ import { panic } from "better-result";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
+/** Whether nothing stands around the page, so no logo is in sight either. */
+export const StandsAloneContext = createContext(false);
+
 /** The main landmark where no frame stands around the page. */
 export const PageMain = ({ children }: { children: ReactNode }) => (
-  <main className="flex min-h-0 w-full flex-1 flex-col">{children}</main>
+  <StandsAloneContext.Provider value>
+    <main className="flex min-h-0 w-full flex-1 flex-col">{children}</main>
+  </StandsAloneContext.Provider>
 );
 
 /**
@@ -26,6 +31,7 @@ const MAIN_DRAWN_BY = {
   knowledge: "frame",
   member: "frame",
   none: "route",
+  published: "frame",
   shell: "route",
 } as const satisfies Record<AppFrameScope, "frame" | "route">;
 

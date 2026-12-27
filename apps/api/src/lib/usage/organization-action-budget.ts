@@ -117,6 +117,7 @@ export const FREE_WITHOUT_OWN_KEY = {
   "skills.draft-from-chat": "counts",
   "skills.propose-from-comments": "counts",
   "skills.suggest-improvements": "counts",
+  "skills.suggest-law-change": "counts",
   "time-entries.polish-narrative": "counts",
   "billing.activity-drafts": "counts",
   "entities.suggest-placements": "off",

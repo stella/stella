@@ -165,7 +165,6 @@ import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsCataloguePath } from "@/lib/knowledge/public-tools-path";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -287,9 +286,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxPreviewEnabled,
     includePublicLaw: publicLawEnabled,
-    // The public /tools catalogue stays out of the authenticated app
-    // nav; signed-in users manage tools via /knowledge/tools instead.
-    includePublicTools: false,
     includeTimesheets: timeChromeVisible,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -620,15 +616,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     caseLaw: {
       action: () => {
         detached(navigate({ to: "/law/cases" }), "app-sidebar.navigate");
-      },
-      contextMenu: {},
-    },
-    tools: {
-      action: () => {
-        detached(
-          navigate({ to: publicToolsCataloguePath() }),
-          "app-sidebar.navigate",
-        );
       },
       contextMenu: {},
     },
@@ -1169,6 +1156,12 @@ export const MatterItem = ({
   runs,
   userId,
 }: MatterItemProps) => {
+  // The matter's expenses are a tab of its timesheets, at their own address.
+  const showsExpenses = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    select: ({ params }) => params.workspaceId === ws.id,
+    shouldThrow: false,
+  });
   // Read pin state directly from the store so the menu label
   // updates immediately after toggling (the prop may be stale
   // while the popover is open).
@@ -1645,12 +1638,13 @@ export const MatterItem = ({
                           <MatterActivityRow>
                             <Link
                               activeProps={{ "data-active": true }}
+                              data-active={showsExpenses || undefined}
                               params={{ workspaceId: ws.id }}
                               to="/workspaces/$workspaceId/timesheets"
                             >
                               <Clock3Icon className="text-muted-foreground size-3.5 shrink-0" />
                               <TruncatedText>
-                                {t("billing.timesheets")}
+                                {t("billing.timeAndExpenses")}
                               </TruncatedText>
                             </Link>
                           </MatterActivityRow>

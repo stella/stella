@@ -456,6 +456,52 @@ const TRIGGER_ROUTINE_PREFIX_PATTERN = /\bRETURNS\s+trigger\b/iu;
 const RELATION_ACCESS_PATTERN =
   /\b(?:FROM|JOIN|UPDATE|INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b/iu;
 
+// These unpack a value the routine already holds; they read no relation.
+const VALUE_SOURCE_PATTERN =
+  /\bFROM\s+(?:pg_catalog\.)?(?:unnest|generate_series|jsonb?_array_elements(?:_text)?)\s*(?=\()/giu;
+
+/** The index just past the parenthesis that closes the one at `open`, if any. */
+const closingParenthesisEnd = (
+  sql: string,
+  open: number,
+): number | undefined => {
+  let depth = 0;
+  for (let index = open; index < sql.length; index += 1) {
+    if (sql[index] === "(") {
+      depth += 1;
+    } else if (sql[index] === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return undefined;
+};
+
+// Only a call that ends its FROM list, bare or under a plain alias, is known to
+// bring in no relation; anything else after it stays refused.
+// LOOP is also a valid alias, so it ends a list only where no list goes on.
+const ENDS_FROM_LIST_PATTERN =
+  /^\s*(?:(?:AS\s+)?(?!(?:AS|LOOP)\b)\w+\s+)?(?:\)|;|$|(?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT)\b|LOOP\b(?!\s*[,(]))/iu;
+
+const accessesRelation = (sql: string): boolean => {
+  const withoutValueSources = sql.replace(
+    VALUE_SOURCE_PATTERN,
+    (source, offset: number) => {
+      const end = closingParenthesisEnd(sql, offset + source.length);
+      return end !== undefined && ENDS_FROM_LIST_PATTERN.test(sql.slice(end))
+        ? " "
+        : source;
+    },
+  );
+  return (
+    RELATION_ACCESS_PATTERN.test(withoutValueSources) ||
+    // `TABLE documents` is a query without FROM.
+    (withoutValueSources !== sql && /\bTABLE\b/iu.test(sql))
+  );
+};
+
 const surfaceQuotedBody = ({
   prefix,
   body,
@@ -475,7 +521,7 @@ const surfaceQuotedBody = ({
   const rowLoop =
     !(deferred && TRIGGER_ROUTINE_PREFIX_PATTERN.test(prefix)) &&
     ROW_LOOP_PATTERN.test(maskedBody) &&
-    RELATION_ACCESS_PATTERN.test(maskedBody);
+    accessesRelation(maskedBody);
   const literalFragments = bodyStatements.flatMap(({ literals }) =>
     literals.map(({ value }) => value),
   );

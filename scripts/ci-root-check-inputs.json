@@ -425,6 +425,8 @@
       "apps/api/src/**",
       "apps/web/src/**",
       "apps/web/e2e/**",
+      "apps/mobile/src/**",
+      "packages/api-contract/src/**",
       "scripts/**"
     ],
     "Transfer timeout and fixed read guard": [
@@ -532,7 +534,9 @@
       "scripts/publish-manifest*.ts",
       "scripts/publish-packages.ts"
     ],
-    "Test journey checks": [
+    "Test scheduled read journeys": [
+      "scripts/bounded-child.ts",
+      "scripts/test-time-limits.ts",
       "scripts/check-journeys*",
       "scripts/check-desktop-release-policy.sh",
       "scripts/check-published-versions*",
@@ -791,7 +795,10 @@
     ],
     "Test environment tooling": ["**"],
     "Test retry script": ["scripts/**"],
-    "Test CI failure digest": ["scripts/**"],
+    "Test CI failure digest": [
+      "scripts/**",
+      "packages/concurrency/src/schedule-timeout.ts"
+    ],
     "Test base image pull script": [
       "scripts/**",
       "**/Dockerfile",

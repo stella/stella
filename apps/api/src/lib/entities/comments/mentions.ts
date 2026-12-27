@@ -71,30 +71,33 @@ const rangesFit = ({ body, mentions }: CommentContent): boolean => {
   return true;
 };
 
-type WriteCommentMentionsOptions = CommentContent & {
+type ReplaceCommentMentionsOptions = CommentContent & {
   tx: Transaction;
-  actorUserId: SafeId<"user">;
   commentId: SafeId<"comment">;
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
+  /** The matter of the comment; null for a comment in a chat thread. */
+  workspaceId: SafeId<"workspace"> | null;
+  /** Those of the newly named people this comment may name, asked now. */
+  namable: (added: readonly string[]) => Promise<readonly string[]>;
+  /** The refusal when it may not name one of them. */
+  refusal: () => HandlerError;
 };
 
 /**
  * Replace the people a comment names, in the comment's own transaction, and
- * record there whom to tell: those it did not name before. Each of them is checked
- * against the matter's access rule here, whatever the picker offered. Someone
- * already named may have lost access since: the author can still edit.
+ * answer with those it did not name before. Each of them is checked here,
+ * whatever the picker offered. Someone already named may have lost access
+ * since: the author can still edit.
  */
-export const writeCommentMentions = async ({
-  actorUserId,
+export const replaceCommentMentions = async ({
   body,
   commentId,
   mentions,
-  organizationId,
+  namable,
+  refusal,
   tx,
   workspaceId,
-}: WriteCommentMentionsOptions): Promise<
-  Result<OwedCommentMentions, HandlerError>
+}: ReplaceCommentMentionsOptions): Promise<
+  Result<SafeId<"user">[], HandlerError>
 > => {
   // audit: skip - the comment write that calls this records the comment event in the same transaction.
   if (!rangesFit({ body, mentions })) {
@@ -113,20 +116,9 @@ export const writeCommentMentions = async ({
     .returning({ userId: commentMentions.userId });
   const already = new Set(before.map((mention) => mention.userId));
   const added = named.filter((id) => !already.has(id));
-  const { people } = await readMentionablePeople(tx, {
-    organizationId,
-    userIds: added,
-    viewerId: actorUserId,
-    workspaceId,
-  });
-  if (people.length !== added.length) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        code: "comment_mention_no_access",
-        message: "A mentioned person cannot open this matter",
-      }),
-    );
+  const allowed = new Set(await namable(added));
+  if (added.some((id) => !allowed.has(id))) {
+    return Result.err(refusal());
   }
   if (mentions.length > 0) {
     await tx.insert(commentMentions).values(
@@ -138,9 +130,57 @@ export const writeCommentMentions = async ({
       })),
     );
   }
-  const told = people
-    .map((person) => brandPersistedUserId(person.userId))
-    .filter((id) => id !== actorUserId);
+  return Result.ok(added.map((id) => brandPersistedUserId(id)));
+};
+
+type WriteCommentMentionsOptions = CommentContent & {
+  tx: Transaction;
+  actorUserId: SafeId<"user">;
+  commentId: SafeId<"comment">;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * {@link replaceCommentMentions} for a comment in a matter, recording in the
+ * same transaction whom to tell: those it did not name before, each checked
+ * against the matter's access rule.
+ */
+export const writeCommentMentions = async ({
+  actorUserId,
+  commentId,
+  organizationId,
+  tx,
+  workspaceId,
+  ...content
+}: WriteCommentMentionsOptions): Promise<
+  Result<OwedCommentMentions, HandlerError>
+> => {
+  const added = await replaceCommentMentions({
+    ...content,
+    commentId,
+    namable: async (userIds) => {
+      const { people } = await readMentionablePeople(tx, {
+        organizationId,
+        userIds,
+        viewerId: actorUserId,
+        workspaceId,
+      });
+      return people.map((person) => person.userId);
+    },
+    refusal: () =>
+      new HandlerError({
+        status: 400,
+        code: "comment_mention_no_access",
+        message: "A mentioned person cannot open this matter",
+      }),
+    tx,
+    workspaceId,
+  });
+  if (Result.isError(added)) {
+    return Result.err(added.error);
+  }
+  const told = added.value.filter((id) => id !== actorUserId);
   if (told.length === 0) {
     return Result.ok(null);
   }

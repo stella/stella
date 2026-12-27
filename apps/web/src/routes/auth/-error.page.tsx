@@ -19,7 +19,7 @@ import {
   newSignInAttempt,
   signInAttemptHeaders,
 } from "@/components/auth/email-delivery.logic";
-import { OTPPanel } from "@/components/auth/otp-panel";
+import { OTPPanelBody } from "@/components/auth/otp-panel";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
@@ -90,8 +90,9 @@ export const SocialRecoveryPanel = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const navigate = useNavigate();
-  // Keep the consumed hint through session invalidation and the proof step.
-  const [provider] = useState(hint.provider);
+  // Keep the consumed hint through session invalidation and the proof step. A
+  // sign-in that starts again names the provider in its address instead.
+  const [provider] = useState(hint.provider ?? linkProvider ?? null);
   const [method] = useState(hint.method);
   const [step, setStep] = useState<RecoveryStep>(
     signedIn && linkProvider
@@ -151,21 +152,23 @@ export const SocialRecoveryPanel = ({
 
   if (isCodeRecoveryError(error) && step.type === "otp") {
     return (
-      <OTPPanel
-        signInAttempt={step.signInAttempt}
-        onSignInAttemptChange={(signInAttempt) => {
-          setStep({ type: "otp", email: step.email, signInAttempt });
-        }}
-        email={step.email}
-        redirectTo={redirectTo}
-        linkProvider={provider ?? undefined}
-        onUseDifferentEmail={() => {
-          setStep({ type: "email" });
-          setEmail("");
-        }}
-        onVerified={handleVerified}
-        passwordStep="withheld"
-      />
+      <div className="w-full max-w-md">
+        <OTPPanelBody
+          signInAttempt={step.signInAttempt}
+          onSignInAttemptChange={(signInAttempt) => {
+            setStep({ type: "otp", email: step.email, signInAttempt });
+          }}
+          email={step.email}
+          redirectTo={redirectTo}
+          linkProvider={provider ?? undefined}
+          onUseDifferentEmail={() => {
+            setStep({ type: "email" });
+            setEmail("");
+          }}
+          onVerified={handleVerified}
+          passwordStep="withheld"
+        />
+      </div>
     );
   }
 

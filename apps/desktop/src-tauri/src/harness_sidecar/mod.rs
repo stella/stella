@@ -395,6 +395,7 @@ enum Control {
   Ack(Ack),
   WatchProcesses(mpsc::Sender<HarnessProcess>),
   WatchBackground(mpsc::UnboundedSender<KeptReport>),
+  StopBackground(String),
   GrantProcess(String),
   Shutdown(oneshot::Sender<Shutdown>),
 }
@@ -635,6 +636,15 @@ impl HarnessSidecar {
   ) -> Result<(), SidecarUnavailable> {
     let line = HostLine::encode(message)?;
     self.control(Control::Forward { run_id, line })
+  }
+
+  /// End what `run_id`'s completed turn left running in the background; the
+  /// watcher hears its count of 0 once the work is gone.
+  pub(crate) fn stop_background(
+    &self,
+    run_id: String,
+  ) -> Result<(), SidecarUnavailable> {
+    self.control(Control::StopBackground(run_id))
   }
 
   /// Put a run folder back as the checkpoint of `restore.run_id` saved it.
@@ -1428,6 +1438,7 @@ impl Supervisor {
           Some(Control::Ack(ack)) => self.ack(ack).await,
           Some(Control::WatchProcesses(reports)) => self.processes = Some(reports),
           Some(Control::WatchBackground(reports)) => self.watch_background(reports),
+          Some(Control::StopBackground(run_id)) => self.stop_background(run_id).await,
           Some(Control::GrantProcess(id)) => self.grant_process(id).await,
         },
         Some(event) = self.events.recv() => self.event(event).await,
@@ -1938,6 +1949,18 @@ impl Supervisor {
     };
     let dir = run.holder.clone();
     self.write_line(&dir, line).await;
+  }
+
+  /// Ask the holder that reported the run's background work to end it. With
+  /// none, the work ended and the watcher heard so already.
+  async fn stop_background(&mut self, run_id: String) {
+    let Some((dir, _count)) = self.background_counts.get(&run_id) else {
+      return;
+    };
+    let dir = dir.clone();
+    self
+      .write(&dir, &HostMessage::BackgroundStop(RunRef { run_id }))
+      .await;
   }
 
   /// Tell the holder that reported the process for `id` it may use it.

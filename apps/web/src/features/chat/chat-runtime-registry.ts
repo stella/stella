@@ -5,10 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
-import {
-  CHAT_CLOUD_RUN_TARGET,
-  CHAT_LOCAL_RUN_REFUSAL,
-} from "@stll/api-contract/chat-run-target";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { isOwnKey } from "@stll/api-contract/own-key";
 import { maxOf } from "@stll/collections";
 
@@ -54,6 +51,7 @@ import {
   resetChatRequestStateForTests,
 } from "./chat-runtime";
 import type {
+  ApprovalCeilingSource,
   ChatContextUse,
   ChatRouteHandoff,
   ChatRuntime,
@@ -916,6 +914,23 @@ export type AcquireChatRuntimeArgs = {
   queryClient: QueryClient;
 };
 
+/** The organization's ceiling, as the page last read it. */
+const approvalCeilingOf = (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): ApprovalCeilingSource => {
+  const localRunners = localRunnersOptions(activeOrganizationId);
+  const { queryKey: localRunnersKey } = localRunners;
+  return {
+    read: () => {
+      const state = queryClient.getQueryState(localRunnersKey);
+      return state?.status === "success" ? state.data?.maxApprovals : undefined;
+    },
+    subscribe: (onChange) =>
+      new QueryObserver(queryClient, localRunners).subscribe(onChange),
+  };
+};
+
 /**
  * Resolve the live `ChatRuntime` for a thread, building and registering
  * one from `context`'s live getters on a registry miss. See
@@ -1094,8 +1109,8 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
-  const localRunners = localRunnersOptions(activeOrganizationId);
-  const { queryKey: localRunnersKey } = localRunners;
+  const { queryKey: localRunnersKey } =
+    localRunnersOptions(activeOrganizationId);
   const latestRead = () => {
     const cached = queryClient.getQueryData(threadQueryKey);
     return cached !== undefined && cached.readAt >= data.readAt ? cached : data;
@@ -1109,6 +1124,7 @@ export const acquireChatRuntime = ({
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
+    activeTurnApprovals: data.activeTurnApprovals,
     context: (use) => readSurface(surface, use),
     initialMessages: data.messages,
     key,
@@ -1152,16 +1168,7 @@ export const acquireChatRuntime = ({
       showedAt(runtime, nextChatThreadTick());
     },
     reloadThread: refreshPersistedThread,
-    approvalCeiling: {
-      read: () => {
-        const state = queryClient.getQueryState(localRunnersKey);
-        return state?.status === "success"
-          ? state.data?.maxApprovals
-          : undefined;
-      },
-      subscribe: (onChange) =>
-        new QueryObserver(queryClient, localRunners).subscribe(onChange),
-    },
+    approvalCeiling: approvalCeilingOf(queryClient, activeOrganizationId),
     isCoworked: () =>
       isCoworkedChat({
         access: latestRead().access,
@@ -1170,7 +1177,7 @@ export const acquireChatRuntime = ({
     // The cached read holds it: a pick writes it there once it is stored
     // (`applyChatModelChange`), without a read that would rebuild the runtime.
     threadRunTarget: {
-      read: () => latestRead().runTarget ?? CHAT_CLOUD_RUN_TARGET,
+      read: () => latestRead().runTarget,
       keep: (runTarget) => {
         queryClient.setQueryData(
           threadQueryKey,

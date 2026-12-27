@@ -89,6 +89,10 @@ import {
 } from "@/api/lib/db/transitions";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import {
+  assertUnchangedSince,
+  optionalExpectedUpdatedAtSchema,
+} from "@/api/lib/optimistic-concurrency";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
@@ -119,6 +123,7 @@ const TRANSITIONS = {
 
 const transitionInvoiceBodySchema = v.object({
   action: v.picklist(["finalize", "send", "void", "revert_to_draft"]),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
 });
 
 const invoiceParamsSchema = workspaceParams({
@@ -186,7 +191,6 @@ const releaseCreditedWork = async (
             originalInvoiceId,
             timeEntryIds: work.timeEntryIds,
           },
-          now,
           recordAuditEvent,
         });
   const releasedExpenses =
@@ -195,7 +199,6 @@ const releaseCreditedWork = async (
       : await releaseInvoiceExpenses(tx, {
           invoiceId: originalInvoiceId,
           selection: { type: "credited", expenseIds: work.expenseIds },
-          now,
           recordAuditEvent,
         });
   if (
@@ -240,14 +243,12 @@ const releaseInvoiceEntries = async (
   await releaseInvoiceTimeEntries(tx, {
     matterLocks,
     entries: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
 
   await releaseInvoiceExpenses(tx, {
     invoiceId,
     selection: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
 
@@ -284,19 +285,18 @@ const duplicateInvoiceNumberError = (
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
 const refreshDraftInvoiceAmounts = async (
   tx: Transaction,
-  { scope, now, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
+  { scope, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
 ) => {
   const draft = await lockDraftInvoiceForLines(tx, scope, recordAuditEvent);
   if (draft.isErr()) {
     return Result.err(draft.error);
   }
-  return await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent);
+  return await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
 };
 
 type AllocateDefaultInvoiceNumberOptions = Pick<
@@ -634,6 +634,8 @@ const linkedRecordsRefusal = async (
 type ApplyTransitionOptions = {
   action: TransitionAction;
   actorUserId: SafeId<"user">;
+  /** The `updatedAt` the caller read; undefined when it read none. */
+  expectedUpdatedAt: string | null | undefined;
   invoiceId: SafeId<"invoice">;
   now: Date;
   organizationId: SafeId<"organization">;
@@ -703,7 +705,6 @@ const prepareFirstIssue = async (
       organizationId: options.organizationId,
       matterLocks,
     },
-    now: options.now,
     recordAuditEvent: options.recordAuditEvent,
   });
 };
@@ -795,6 +796,14 @@ const applyTransition = async (
   if (!existing) {
     return Result.err(transitionUnavailable(options.action));
   }
+  const conflict = assertUnchangedSince({
+    storedUpdatedAt: existing.updatedAt,
+    expectedUpdatedAt: options.expectedUpdatedAt,
+    resource: "Invoice",
+  });
+  if (conflict !== null) {
+    return Result.err(conflict);
+  }
   if (options.action === "void" || options.action === "revert_to_draft") {
     const linked = await linkedRecordsRefusal(tx, {
       action: options.action,
@@ -805,9 +814,7 @@ const applyTransition = async (
       return Result.err(linked);
     }
   }
-  const set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">> = {
-    updatedAt: options.now,
-  };
+  const set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">> = {};
   if (options.action === "send") {
     set.sentAt = options.now;
   }
@@ -978,6 +985,7 @@ export const sendFinalizedInvoice = async (
   await applyTransition(tx, {
     ...options,
     action: "send",
+    expectedUpdatedAt: undefined,
     resolvedVatRate: null,
     transition: TRANSITIONS.send,
   });
@@ -1078,6 +1086,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
           await applyTransition(tx, {
             action: body.action,
             actorUserId: user.id,
+            expectedUpdatedAt: body.expectedUpdatedAt,
             invoiceId: params.invoiceId,
             now,
             organizationId: session.activeOrganizationId,

@@ -45,9 +45,12 @@ const GLASS_PLACEMENT = {
   clauses: 7,
   contacts: 6,
   documents: 3,
+  expenses: 8,
   invoices: 4,
+  mail: 10,
   matters: 1,
   templates: 2,
+  time: 9,
   workflows: 5,
 } as const;
 
@@ -144,11 +147,14 @@ const Swap = <Choice extends string>({
 
 /** The one question a scene lets the reader answer. */
 const Choice = <Value extends string>({
+  isOneRow = false,
   label,
   onChange,
   options,
   value,
 }: {
+  /** Labels short enough to stand side by side on a phone too. */
+  isOneRow?: boolean;
   label: string;
   onChange: (value: Value) => void;
   options: readonly { label: ReactNode; value: Value }[];
@@ -156,7 +162,10 @@ const Choice = <Value extends string>({
 }) => (
   <ToggleGroup<Value>
     aria-label={label}
-    className="h-auto max-w-full max-sm:grid max-sm:grid-cols-2"
+    className={cn(
+      "h-auto max-w-full",
+      !isOneRow && "max-sm:grid max-sm:grid-cols-2",
+    )}
     onValueChange={([next]) => {
       if (next !== undefined) {
         onChange(next);
@@ -188,6 +197,35 @@ const File = ({
       <bdi>{name}</bdi>
     </PictureText>
   </span>
+);
+
+/** One of a scene's choices: its look is what it holds, not a button's box. */
+const SceneChoice = ({
+  children,
+  className,
+  label,
+  onPick,
+  picked,
+  shape,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Names a choice that shows no text. */
+  label?: string;
+  onPick: () => void;
+  picked: boolean;
+  shape?: "round";
+}) => (
+  <Button
+    aria-label={label}
+    aria-pressed={picked}
+    className={className}
+    onClick={onPick}
+    shape={shape}
+    variant="plain"
+  >
+    {children}
+  </Button>
 );
 
 /** The blue outline of the card a scene has picked, drawn over the card so
@@ -565,6 +603,131 @@ export const InvoicesPreview = () => {
   );
 };
 
+const CALL_HOURS = { half: 0.5, one: 1, two: 2 } as const;
+type CallLength = keyof typeof CALL_HOURS;
+const CALL_LENGTHS = keysOf(CALL_HOURS);
+/** Everything else logged in the sample month. */
+const OTHER_HOURS = SAMPLE_ENTRIES.filter(({ id }) => id !== "call");
+
+/** A month of work on one matter, as one call is added to it. */
+export const TimePreview = () => {
+  const t = useSceneText();
+  const words = useTranslations("billing");
+  const { hours } = useSampleFormat();
+  const [length, setLength] = useState<CallLength>("one");
+  const call = CALL_HOURS[length];
+  let total = call;
+  for (const entry of OTHER_HOURS) {
+    total += entry.hours;
+  }
+  const line = (id: EntryId, entryHours: number) => (
+    <span className="flex justify-between gap-3" key={id}>
+      <PictureText>{t(`invoices.${id}`)}</PictureText>
+      <span className="shrink-0 tabular-nums">{hours(entryHours)}</span>
+    </span>
+  );
+  return (
+    <Stage answer={CALL_LENGTHS.indexOf(length)} name="time">
+      <SetupSurface className="absolute inset-x-4 top-12 sm:inset-x-auto sm:start-12 sm:top-14 sm:w-96">
+        <div className="flex flex-col px-6 py-5 sm:px-8 sm:py-6">
+          <span className="text-muted-foreground text-sm">
+            {t("matters.timeThisMonth")}
+          </span>
+          <span
+            aria-live="polite"
+            className="mt-1 text-4xl font-light tracking-tight tabular-nums"
+          >
+            {hours(total)}
+          </span>
+          <span className="mt-6 flex flex-col gap-3 border-t pt-4 text-sm">
+            {line("call", call)}
+            {OTHER_HOURS.map((entry) => line(entry.id, entry.hours))}
+          </span>
+        </div>
+      </SetupSurface>
+      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-64">
+        <div className="flex flex-col gap-3 p-4">
+          <PictureText className="text-sm font-medium">
+            {t("invoices.call")}
+          </PictureText>
+          <Choice
+            isOneRow
+            label={words("duration")}
+            onChange={setLength}
+            options={CALL_LENGTHS.map((value) => ({
+              label: hours(CALL_HOURS[value]),
+              value,
+            }))}
+            value={length}
+          />
+        </div>
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const SAMPLE_EXPENSES = [
+  { amount: 200, id: "filing_fee" },
+  { amount: 64, id: "travel" },
+  { amount: 18, id: "courier" },
+] as const;
+type ExpenseId = (typeof SAMPLE_EXPENSES)[number]["id"];
+
+/** What was paid for a matter, and how much of it the client is charged. */
+export const ExpensesPreview = () => {
+  const words = useTranslations("billing");
+  const { amount } = useSampleFormat();
+  const [charged, setCharged] = useState<readonly ExpenseId[]>([
+    "filing_fee",
+    "travel",
+  ]);
+  let total = 0;
+  for (const expense of SAMPLE_EXPENSES) {
+    total += charged.includes(expense.id) ? expense.amount : 0;
+  }
+  return (
+    <Stage answer={charged.length} name="expenses">
+      <SetupSurface className="absolute inset-x-4 top-14 sm:inset-x-24 sm:top-16">
+        <div className="flex flex-col p-4 sm:p-6">
+          <span className="flex flex-col px-2">
+            <span className="text-muted-foreground text-sm">
+              {words("billable")}
+            </span>
+            <span
+              aria-live="polite"
+              className="mt-1 text-4xl font-light tracking-tight tabular-nums"
+            >
+              {amount(total)}
+            </span>
+          </span>
+          <span className="mt-5 flex flex-col border-t pt-3">
+            {SAMPLE_EXPENSES.map((expense) => (
+              <Label key={expense.id} variant="choice">
+                <Checkbox
+                  checked={charged.includes(expense.id)}
+                  onCheckedChange={(checked) =>
+                    setCharged((current) =>
+                      checked
+                        ? [...current, expense.id]
+                        : current.filter((id) => id !== expense.id),
+                    )
+                  }
+                />
+                <PictureText className="flex-1 font-medium">
+                  {words(`expenses.categories.${expense.id}`)}
+                </PictureText>
+                <span className="text-muted-foreground tabular-nums">
+                  {amount(expense.amount)}
+                </span>
+              </Label>
+            ))}
+          </span>
+        </div>
+      </SetupSurface>
+    </Stage>
+  );
+};
+
 type WorkflowState = "approved" | "waiting";
 const WORKFLOW_STEPS = [{ id: "read" }, { id: "compare" }] as const;
 
@@ -665,13 +828,12 @@ export const ContactsPreview = () => {
     >
       <div className="absolute inset-x-0 top-12 flex justify-center gap-6">
         {SAMPLE_CONTACTS.map(({ id, name }) => (
-          <Button
-            aria-label={name}
-            aria-pressed={id === chosen}
+          <SceneChoice
             key={id}
-            onClick={() => setChosen(id)}
+            label={name}
+            onPick={() => setChosen(id)}
+            picked={id === chosen}
             shape="round"
-            variant="plain"
           >
             <UserIdentityAvatar
               className={cn(
@@ -683,7 +845,7 @@ export const ContactsPreview = () => {
               image={null}
               name={name}
             />
-          </Button>
+          </SceneChoice>
         ))}
       </div>
       <SetupSurface className="absolute inset-x-4 top-36 mx-auto max-w-md">
@@ -701,6 +863,55 @@ export const ContactsPreview = () => {
                 </span>
               </span>
             ),
+            id,
+          }))}
+        />
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const SAMPLE_MAIL = [
+  { id: "court", date: "2027-02-03" },
+  { id: "client", date: "2027-02-01" },
+] as const;
+type MailId = (typeof SAMPLE_MAIL)[number]["id"];
+
+/** Two messages of one matter, and the text of the one picked. */
+export const MailPreview = () => {
+  const t = useSceneText();
+  const { date } = useSampleFormat();
+  const [open, setOpen] = useState<MailId>("court");
+  const sender = {
+    client: "Eva Svobodová",
+    court: t("mail.court.name"),
+  } as const satisfies Record<MailId, string>;
+  return (
+    <Stage answer={SAMPLE_MAIL.findIndex(({ id }) => id === open)} name="mail">
+      <SetupSurface className="absolute inset-x-4 top-14 flex flex-col overflow-hidden sm:inset-x-20">
+        {SAMPLE_MAIL.map(({ date: day, id }) => (
+          <SceneChoice
+            className="block w-full"
+            key={id}
+            onPick={() => setOpen(id)}
+            picked={id === open}
+          >
+            <span className="relative flex w-full items-center gap-4 border-b px-5 py-4 text-start text-sm">
+              <PictureText className="flex-1 font-medium">
+                <bdi>{sender[id]}</bdi>
+              </PictureText>
+              <span className="text-muted-foreground tabular-nums">
+                {date(day)}
+              </span>
+              <PickedOutline picked={id === open} />
+            </span>
+          </SceneChoice>
+        ))}
+        <Swap
+          chosen={open}
+          className="p-6"
+          versions={SAMPLE_MAIL.map(({ id }) => ({
+            content: <span className={BIG_CLASS}>{t(`mail.${id}.text`)}</span>,
             id,
           }))}
         />
@@ -745,16 +956,15 @@ export const ClausesPreview = () => {
             key={id}
           >
             <SetupSurface className="h-full">
-              <Button
-                aria-pressed={id === chosen}
+              <SceneChoice
                 className="size-full"
-                onClick={() => setChosen(id)}
-                variant="plain"
+                onPick={() => setChosen(id)}
+                picked={id === chosen}
               >
                 <span className="block w-full p-3 text-start text-xs font-medium sm:p-4 sm:text-sm">
                   {words(nameKey)}
                 </span>
-              </Button>
+              </SceneChoice>
             </SetupSurface>
             {/* The card lies on white paper, so it keeps an edge at rest. */}
             <span

@@ -86,9 +86,23 @@
     ],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
+    "scripts/check-hadolint.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-hadolint.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
     "scripts/check-instruction-references.test.ts": ["**"],
     "scripts/check-journeys.test.ts": ["**"],
+    "scripts/check-kotlin.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-kotlin.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-local-skill-overrides.test.sh": ["**"],
     "scripts/check-lockfile-release-ages.test.ts": ["**"],
     "scripts/check-marketing-content.test.ts": ["**"],
@@ -150,6 +164,10 @@
     "scripts/check-split-buttons.test.ts": ["**"],
     "scripts/check-staged-secrets.test.ts": ["**"],
     "scripts/check-staging-deploy-decision.test.ts": ["**"],
+    "scripts/check-sources.test.sh": [
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/tracked-sources.ts"
+    ],
     "scripts/check-standalone-lockfiles.test.ts": ["**"],
     "scripts/check-standalone-negated-shell.test.ts": ["**"],
     "scripts/check-stll-quarantine-excludes.test.ts": ["**"],
@@ -222,6 +240,7 @@
     "scripts/ci-postgres-test-plan.test.ts": ["**"],
     "scripts/ci-pr-depth-workflow.test.ts": ["**"],
     "scripts/ci-pr-pilot.test.ts": ["**"],
+    "scripts/ci-pre-install-scripts.test.ts": ["**"],
     "scripts/ci-result-supersession.test.ts": ["**"],
     "scripts/ci-root-check-inputs.test.ts": ["**"],
     "scripts/ci-root-checks.test.ts": ["**"],
@@ -282,6 +301,7 @@
       "apps/web/src/**"
     ],
     "scripts/design-lint-baseline.test.ts": ["**"],
+    "scripts/derived-output-changes.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],
     "scripts/detect-desktop-release-changes.test.sh": ["**"],
@@ -370,9 +390,9 @@
     "scripts/install-packed-cli.test.ts": ["**"],
     "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/journey-coverage.test.ts": ["**"],
-    "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
+    "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
@@ -505,6 +525,9 @@
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
+    "scripts/refresh-rust-toolchain.test.sh": [
+      "scripts/ci/refresh-rust-toolchain.sh"
+    ],
     "scripts/refresh-upstream-pins.test.ts": [
       ".github/workflows/refresh-upstream-pins.yml",
       "packages/deadlines/scripts/export-holidays.py",
@@ -701,6 +724,7 @@
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
+    "scripts/bounded-child.test.ts": "Runs shell commands in a temporary directory; uses only its static import closure.",
     "scripts/bundle-startup-build.test.ts": "Builds its route files, chunks, sourcemaps and Start manifest in a temporary fixture; uses only its static import closure.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
     "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",

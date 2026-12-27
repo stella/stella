@@ -12,6 +12,7 @@ import {
   expectAmount,
   setUpBilling,
 } from "../helpers/billing";
+import { matterActions } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -112,8 +113,13 @@ test(
       },
     );
     await page.goto(`/contacts/${client.id}`, { waitUntil: "commit" });
+    // The sidebar may list a matter with actions of its own.
     await page
-      .getByRole("button", { name: "Rate card", exact: true })
+      .getByRole("main")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Rate card", exact: true })
       .click(ready);
     const cards = page.getByRole("dialog", { name: "Rate cards", exact: true });
     await press(cards, "Create rate card");
@@ -184,12 +190,13 @@ test(
       currency: BILLING_CURRENCY,
     });
 
-    const openTimesheet = async (button: string) => {
+    const openTimesheet = async (action: string) => {
       await page.goto(`/workspaces/${matter.id}/timesheets`, {
         waitUntil: "commit",
       });
+      await matterActions(page).click(ready);
       await page
-        .getByRole("button", { name: button, exact: true })
+        .getByRole("menuitem", { name: action, exact: true })
         .click(ready);
     };
     await openTimesheet("Manage codes");

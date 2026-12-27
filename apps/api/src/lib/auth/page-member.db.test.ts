@@ -26,7 +26,7 @@ import {
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
-import { databaseContent } from "@/api/tests/helpers/database-content";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -153,29 +153,31 @@ test("every auth endpoint refuses a page that shows another member than it acts 
   expect(onAccount.length).toBeGreaterThan(30);
   expect(onMember.map(({ path }) => path)).toContain("/oauth2/consent");
   expect(onMember.length).toBeGreaterThan(15);
-  const before = await databaseContent(testDb);
-
-  for (const endpoint of [...onAccount, ...onMember]) {
-    await expectPageRefused({
-      ...endpoint,
-      headers: {
-        cookie,
-        [PAGE_USER_HEADER]: "another-user",
-        [PAGE_ORGANIZATION_HEADER]: open.id,
-      },
-    });
-  }
-  for (const endpoint of onMember) {
-    await expectPageRefused({
-      ...endpoint,
-      headers: {
-        cookie,
-        [PAGE_USER_HEADER]: owner.userId,
-        [PAGE_ORGANIZATION_HEADER]: left.id,
-      },
-    });
-  }
-  expect(await databaseContent(testDb)).toEqual(before);
+  const { changes } = await changedRows(testDb, {
+    act: async () => {
+      for (const endpoint of [...onAccount, ...onMember]) {
+        await expectPageRefused({
+          ...endpoint,
+          headers: {
+            cookie,
+            [PAGE_USER_HEADER]: "another-user",
+            [PAGE_ORGANIZATION_HEADER]: open.id,
+          },
+        });
+      }
+      for (const endpoint of onMember) {
+        await expectPageRefused({
+          ...endpoint,
+          headers: {
+            cookie,
+            [PAGE_USER_HEADER]: owner.userId,
+            [PAGE_ORGANIZATION_HEADER]: left.id,
+          },
+        });
+      }
+    },
+  });
+  expect(changes).toEqual({});
 });
 
 test("a page that shows another member can still sign in and sign out", async () => {

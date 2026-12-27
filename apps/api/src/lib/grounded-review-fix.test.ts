@@ -14,8 +14,11 @@ const BLOCK_TEXT =
 const CZECH_BLOCK_TEXT =
   "Poskytovatel odpovídá za škodu způsobenou porušením této smlouvy a nahradí ji objednateli.";
 
-const anchors = [{ blockId: "p-1", text: BLOCK_TEXT }];
-const czechAnchors = [{ blockId: "p-1", text: CZECH_BLOCK_TEXT }];
+const HASH = "a".repeat(32);
+const anchors = [{ blockId: "p-1", text: BLOCK_TEXT, blockContentHash: HASH }];
+const czechAnchors = [
+  { blockId: "p-1", text: CZECH_BLOCK_TEXT, blockContentHash: HASH },
+];
 
 const parameterDelta = (
   targetText: string,
@@ -166,9 +169,21 @@ describe("buildGroundedReviewFix", () => {
   });
 
   test("targets the one changed numbered paragraph regardless of citation order", () => {
-    const payment = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
-    const invoices = { blockId: "p-1", text: "4.1 Send invoices by email." };
-    const costs = { blockId: "p-3", text: "4.3 Each party bears its costs." };
+    const payment = {
+      blockId: "p-2",
+      text: "4.2 Payment is due in 60 days.",
+      blockContentHash: HASH,
+    };
+    const invoices = {
+      blockId: "p-1",
+      text: "4.1 Send invoices by email.",
+      blockContentHash: HASH,
+    };
+    const costs = {
+      blockId: "p-3",
+      text: "4.3 Each party bears its costs.",
+      blockContentHash: HASH,
+    };
     const replacement = "4.2 Payment is due in 30 days.";
     for (const targetAnchors of [
       [invoices, payment, costs],
@@ -198,6 +213,7 @@ describe("buildGroundedReviewFix", () => {
     const original = Array.from({ length: 17 }, (_, index) => ({
       blockId: `p-${index}`,
       text: `4.${index + 1} Payment is due in 60 days.`,
+      blockContentHash: HASH,
     }));
     for (const length of [3, 5, 17]) {
       const blocks = original.slice(0, length);
@@ -234,9 +250,21 @@ describe("buildGroundedReviewFix", () => {
   });
 
   test("reused local labels only disqualify an edit to that label", () => {
-    const first = { blockId: "p-1", text: "(a) Send invoices by email." };
-    const last = { blockId: "p-3", text: "(a) Send notices by post." };
-    const term = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const first = {
+      blockId: "p-1",
+      text: "(a) Send invoices by email.",
+      blockContentHash: HASH,
+    };
+    const last = {
+      blockId: "p-3",
+      text: "(a) Send notices by post.",
+      blockContentHash: HASH,
+    };
+    const term = {
+      blockId: "p-2",
+      text: "4.2 Payment is due in 60 days.",
+      blockContentHash: HASH,
+    };
     const replace = "4.2 Payment is due in 30 days.";
     const propose = (proposedText: string) =>
       buildGroundedReviewFix({
@@ -258,8 +286,16 @@ describe("buildGroundedReviewFix", () => {
   });
 
   test("keeps ambiguous or incomplete wording changes out of the suggestion queue", () => {
-    const first = { blockId: "p-1", text: "4.1 Send invoices by email." };
-    const last = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const first = {
+      blockId: "p-1",
+      text: "4.1 Send invoices by email.",
+      blockContentHash: HASH,
+    };
+    const last = {
+      blockId: "p-2",
+      text: "4.2 Payment is due in 60 days.",
+      blockContentHash: HASH,
+    };
     const changed = "4.2 Payment is due in 30 days.";
     for (const [targetAnchors, proposedText] of [
       [[first, last], changed],
@@ -303,7 +339,12 @@ describe("buildGroundedReviewFix", () => {
         supportingEvidenceVerified: true,
         targetLanguage: "EN-GB",
       }),
-    ).toEqual({ kind: "replaceBlock", blockId: "p-1", text: proposedText });
+    ).toEqual({
+      kind: "replaceBlock",
+      blockId: "p-1",
+      text: proposedText,
+      blockContentHash: HASH,
+    });
   });
 
   test("a language delta replaces the whole block", () => {
@@ -319,7 +360,25 @@ describe("buildGroundedReviewFix", () => {
       kind: "replaceBlock",
       blockId: "p-1",
       text: "Fairly Disclosed means disclosed in sufficient detail.",
+      blockContentHash: HASH,
     });
+  });
+
+  // Without the hash the editor could not tell that the paragraph has changed
+  // since the review read it.
+  test("a block without a content hash is never replaced whole", () => {
+    expect(
+      buildGroundedReviewFix({
+        delta: { kind: "language" },
+        proposedText: "Fairly Disclosed means disclosed in sufficient detail.",
+        supportingEvidenceVerified: true,
+        targetAnchors: anchors.map((anchor) => ({
+          ...anchor,
+          blockContentHash: null,
+        })),
+        targetLanguage: "EN-GB",
+      }),
+    ).toBeNull();
   });
 
   test("wording in another language than the document's is not an edit", () => {
@@ -350,6 +409,7 @@ describe("buildGroundedReviewFix", () => {
       kind: "replaceBlock",
       blockId: "p-1",
       text: "The provider is liable for damage caused by a breach.",
+      blockContentHash: HASH,
     });
   });
 

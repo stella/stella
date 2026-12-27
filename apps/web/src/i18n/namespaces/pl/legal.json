@@ -27,7 +27,6 @@
       "generate": "Ułóż tezy w AI",
       "invitation": "Z bezpłatnym kontem AI przygotuje robocze notatki do tego orzeczenia.",
       "noCurrentSection": "Nie ma bieżącej sekcji, do której można przejść.",
-      "topics": "Tematy",
       "treatment": "Późniejsze orzecznictwo"
     },
     "analyzing": "Analizowanie…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Streszczenie",
+      "abstractAndTopics": "Streszczenie i tematy",
+      "aiWordsDetail": "To nie są słowa sądu i sąd ich nie zatwierdził. Rozstrzyga tekst orzeczenia.",
+      "aiWordsTitle": "Tekst AI na podstawie tego orzeczenia",
       "appealReviews": {
         "conflict": "Informacje o kontroli orzeczenia są niepełne lub sprzeczne. Wynik kontroli wymaga weryfikacji.",
         "overturned": "Uchylone lub zmienione",
@@ -418,6 +420,8 @@
       "judges": "Sędziowie",
       "legalArea": "Dziedzina prawa",
       "legalSentence": "Teza orzeczenia",
+      "legalSentenceAbstractAndTopics": "Teza orzeczenia, streszczenie i tematy",
+      "legalSentenceAndAbstract": "Teza orzeczenia i streszczenie",
       "metadataOmitted": "Liczba pominiętych lub skróconych pozycji: {count, number}",
       "paragraphReference": "Akapit {number}",
       "popularName": "Nazwa potoczna",
@@ -455,7 +459,6 @@
     "addCustom": "Dodaj własne",
     "addCustomMcp": "Dodaj integrację",
     "addCustomSkill": "Dodaj umiejętność",
-    "by": "Autor: {author}",
     "configuration": "Konfiguracja",
     "cost": {
       "free": "Bezpłatne",
@@ -465,7 +468,6 @@
     "empty": "Żadne wpisy nie odpowiadają bieżącemu filtrowi.",
     "filter": {
       "mcps": "Integracje",
-      "nativeTools": "Wbudowane narzędzia",
       "skills": "Umiejętności"
     },
     "firstParty": "stella",
@@ -899,7 +901,6 @@
     "statedLinksImportHint": "Możesz zaimportować książkę w obecnej postaci. Nieznalezione odesłanie pozostanie takie, jak zapisał je autor.",
     "statedLinksNotStored": "Książka została zaimportowana i jej tekst jest zapisany, ale jej odesłania do prawa nie zostały zapisane.",
     "statedLinksSummary": "Odesłania: {stated}. Znalezione: {found}. Nieznalezione: {notFound}. Niesprawdzone: {notChecked}.",
-    "statedLinksTruncated": "Widać tylko pierwsze {count}.",
     "statedLinksUnavailable": "Nie udało się teraz sprawdzić odesłań. Import sprawdzi je ponownie.",
     "statusLinkingFailed": "Brakuje odnośników do przepisów",
     "statusLinkingLaw": "Łączenie z przepisami…",
@@ -1769,7 +1770,8 @@
       "citationWithQuote": "Odesłanie z cytatem",
       "quoteWithCitation": "Cytat z odesłaniem",
       "textOnly": "Tylko tekst"
-    }
+    },
+    "textSize": "Rozmiar tekstu"
   },
   "publicTools": {
     "addSkill": "Dodaj umiejętność",
@@ -1829,46 +1831,9 @@
       "title": "Dodaj narzędzie"
     },
     "discovery": {
-      "allBody": "Poznaj procedury wielokrotnego użytku, zaufane publiczne źródła danych i funkcje dostępne w stella.",
-      "allTitle": "Wszystkie narzędzia",
-      "aresBody": "Wyszukaj czeską organizację według nazwy lub numeru IČO w oficjalnym rejestrze ARES.",
-      "contractReviewBody": "Sprawdzaj umowy handlowe klauzula po klauzuli na podstawie wytycznych negocjacyjnych, z wyraźnie wskazanymi odstępstwami i sugerowanymi zmianami.",
-      "editorsPick": "Wybór redakcji",
-      "exampleReview": "Przykładowa analiza",
-      "featuredTitle": "Zacznij od przepływu pracy",
-      "fromCommunity": "Od społeczności",
-      "groups": {
-        "dataSources": "Źródła danych i integracje",
-        "dataSourcesBody": "Podłącz wiarygodne rejestry i specjalistyczne usługi, gdy sprawa wymaga informacji zewnętrznych.",
-        "included": "Dostępne w stella",
-        "includedBody": "Podstawowe funkcje gotowe do użycia bez dodawania osobnej umiejętności ani konta.",
-        "skillsBody": "Prawnicze procedury wielokrotnego użytku z instrukcjami, które można sprawdzić przed ich dodaniem."
-      },
-      "heroBody": "Wyszukuj według zadania, jurysdykcji lub źródła. Każde narzędzie możesz sprawdzić, zanim dodasz je do swojego obszaru roboczego.",
-      "heroTitle": "Nad czym pracujesz?",
-      "howBody": "Umiejętność zapisuje metodę prawniczą w postaci instrukcji, które można przejrzeć. Dodaj ją raz, a potem stosuj to samo podejście za każdym razem, gdy pojawi się dane zadanie.",
-      "howTitle": "Czym jest umiejętność?",
-      "includedBadge": "W zestawie",
-      "jurisRankBody": "Oceń rangę precedensów argentyńskiego Sądu Najwyższego na podstawie wpływu cytowań i rozwoju doktryny.",
-      "noResults": "Żadne narzędzie nie pasuje jeszcze do tego wyszukiwania.",
-      "openSkill": "Zobacz, jak to działa",
       "review": {
-        "aligned": "Zgodne",
-        "governingLaw": "Prawo właściwe",
-        "liabilityCap": "Limit odpowiedzialności",
-        "missing": "Nie podano",
-        "outsidePlaybook": "Poza wytycznymi",
-        "termination": "Rozwiązanie umowy"
-      },
-      "searchPlaceholder": "Co chcesz zrobić?",
-      "tasks": {
-        "prepareDocuments": "Przygotuj dokumenty",
-        "protectClientData": "Chroń dane klientów",
-        "researchPrecedents": "Zbadaj orzecznictwo",
-        "reviewAgreements": "Przeanalizuj umowy",
-        "verifyOrganizations": "Zweryfikuj organizację"
-      },
-      "tasksTitle": "Albo wybierz zadanie"
+        "liabilityCap": "Limit odpowiedzialności"
+      }
     },
     "documentation": "Dokumentacja",
     "downloadUpstream": "Pobierz archiwum źródłowe",
@@ -1884,7 +1849,6 @@
     "missingFromCatalogue": "Tego narzędzia nie ma w katalogu Twojej organizacji.",
     "nativeToolInfo": "To wbudowana funkcja stella. Włącz ją w swoim obszarze roboczym, aby używać jej na czacie.",
     "notFound": "Nie znaleziono narzędzia.",
-    "practiceArea": "Dziedzina prawa",
     "practiceAreas": {
       "bankingFinance": "Prawo bankowe i finansowe",
       "capitalMarkets": "Rynki kapitałowe",

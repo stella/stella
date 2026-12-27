@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Módosítás elfogadása",
     "accessDenied": "Hozzáférés megtagadva. Lehet, hogy nincs jogosultsága a fájl megnyitásához.",
+    "adjustZoom": "Nagyítás módosítása",
     "alignCenter": "Középre",
     "alignLeft": "Balra igazítás",
     "alignRight": "Jobbra igazítás",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Megjegyzés hozzáadása…",
       "cancel": "Mégse",
+      "gone": "Ez a megjegyzés már nincs a dokumentumban.",
       "hideAll": "Megjegyzések elrejtése",
+      "mentionsNotSent": "A megjegyzésben megemlített személyeket nem sikerült értesíteni.",
       "moreReplies": "{count, plural, one {még # válasz} other {még # válasz}}",
       "noComments": "Még nincsenek megjegyzések.",
       "reply": "Válasz",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Kattintson duplán élőláb hozzáadásához",
     "doubleClickHeader": "Kattintson duplán élőfej hozzáadásához",
     "downloadCheckpoint": "Ellenőrzőpont letöltése",
+    "downloadCopyFailedDescription": "A szövege továbbra is megvan ebben az ablakban. Próbálja újra.",
+    "downloadCopyFailedTitle": "A másolatot nem sikerült letölteni",
     "editAuthRequired": "Frissítse a stella alkalmazást, és a dokumentum szerkesztése előtt jelentkezzen be újra.",
     "editDownloadFailed": "Nem sikerült letölteni a dokumentumot szerkesztésre.",
     "editLink": "Hivatkozás szerkesztése",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Ezt a dokumentumot máshol nyitották meg szerkesztésre, ezért ez a lap csak olvasható.",
     "editSessionReleasedUnsaved": "A nem mentett módosításai itt megmaradnak.",
     "editSessionReopen": "Újranyitás szerkesztésre",
-    "editor": {
-      "outlineDepthAll": "Minden szint",
-      "outlineDepthLabel": "A vázlat mélysége",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Ez a hivatkozás másik ügyhöz tartozik.",
     "evidenceReferences": "Bizonyíték-hivatkozások",
     "evidenceUnavailable": "Ez a bizonyíték-hivatkozás ebben az ügyben nem nyitható meg.",
@@ -459,6 +458,7 @@
     "moreFormatting": "További formázás",
     "nextChange": "Következő módosítás",
     "numberedList": "Számozott lista",
+    "openCurrentVersion": "Jelenlegi verzió megnyitása",
     "parseError": "A dokumentumot nem sikerült feldolgozni. Lehet, hogy sérült, vagy nem támogatott formátumú.",
     "paste": "Beillesztés",
     "pasteUnformatted": "Beillesztés formázás nélkül",
@@ -495,6 +495,9 @@
     "undoShortcut": "Visszavonás (Ctrl+Z)",
     "unlockFile": "Fájl feloldása",
     "unlockForEditing": "Feloldás szerkesztéshez",
+    "unsentKeepCopy": "Mielőtt továbblép, töltsön le egy másolatot, különben elveszhetnek.",
+    "unsentNewerVersion": "A dokumentumnak már van újabb verziója, amelyben az Ön legutóbbi módosításai nem szerepelnek.",
+    "unsentStopped": "A közös szerkesztés leállt, és lehet, hogy a legutóbbi módosításai nem lettek elküldve.",
     "unsupportedDocxEditDescription": "Ez a DOCX olyan szerkezeteket tartalmaz, amelyeket a Folio nem tud biztonságosan átírni. A fájl sérülésének elkerülése érdekében töltse le, és szerkessze Wordben.",
     "unsupportedDocxEditTitle": "A szerkesztés letiltva",
     "versionConflictDescription": "A közös szerkesztési szobán kívül újabb verzió található. Az ellenőrzőpont sértetlen, és letölthető.",
@@ -633,7 +636,6 @@
     "sourceDocument": "Forrás DOCX",
     "stellaDescription": "A stella teljes, semleges jogi dokumentumformázása",
     "stellaStyle": "stella Style",
-    "title": "Stíluskészletek",
     "untitledDocument": "Névtelen dokumentum"
   },
   "templates": {

@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Revisar dispositivos con sesión iniciada",
-    "actionNote": "El botón abre Configuración › Seguridad en este inicio de sesión.",
+    "actionNote": "El botón abre Configuración › Inicio de sesión en este inicio de sesión.",
     "body": "Se ha iniciado sesión en tu cuenta desde un nuevo dispositivo o ubicación.",
     "device": "Dispositivo",
     "deviceName": {
@@ -55,6 +55,7 @@
     "matter": "Asunto",
     "mentionedBy": "Mencionado por",
     "report": "Informe",
+    "sharedBy": "Compartido por",
     "task": "Tarea",
     "workflow": "Flujo de trabajo"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Tu organización incluye detalles en los correos de notificación. Un administrador puede desactivarlos en la configuración de la organización.",
     "line": {
       "announcement": "Abra stella para leerlo.",
+      "chatShared": "Abra stella para leer el chat.",
       "flowRunAwaitingApproval": "Abra stella para revisar el paso y aprobarlo.",
       "flowRunCompleted": "Abra stella para ver el resultado.",
       "flowRunFailed": "Abra stella para ver qué salió mal.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Tu organización ha publicado un anuncio",
+    "chatComment": "Hay un comentario nuevo en un chat",
+    "chatShared": "Se ha compartido un chat contigo",
     "comment": "Hay un comentario nuevo en una tarea",
     "flowRunAwaitingApproval": "Un flujo de trabajo espera tu aprobación",
     "flowRunCompleted": "Un flujo de trabajo ha finalizado",
@@ -115,7 +119,7 @@
   },
   "securityAlert": {
     "action": "Revisar configuración de seguridad",
-    "actionNote": "El botón abre Configuración › Seguridad.",
+    "actionNote": "El botón abre Configuración › Inicio de sesión.",
     "guidance": "Si realizaste este cambio, no necesitas hacer nada. Si no fuiste tú, abre stella y revisa de inmediato tu configuración de seguridad.",
     "organizationRoleElevated": {
       "body": "Tu rol en {organizationName} cambió a {role, select, owner {propietario} other {administrador}}.",

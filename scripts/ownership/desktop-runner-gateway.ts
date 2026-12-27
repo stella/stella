@@ -63,6 +63,11 @@ export default {
           "Starts an AI action's completion on the acting member's computer through the control and waits for its answer on the run bell.",
       },
       {
+        path: "apps/api/src/lib/agent-skills/law-member-computer-effects.ts",
+        reason:
+          "Cancels, through the control, the law suggestion run of a member who took back their agreement or stopped for today.",
+      },
+      {
         path: "apps/api/src/lib/ai-execution/action-place-deps.ts",
         reason:
           "Reads the member's computers and their open completions to decide where an AI action can run.",
@@ -93,6 +98,16 @@ export default {
           "Hands the member's answer to what the open run of their running chat turn asked, through the control.",
       },
       {
+        path: "apps/api/src/handlers/chat/document-calls/claim.ts",
+        reason:
+          "Gives a page of the member the change their run asked for in the open document, through the control.",
+      },
+      {
+        path: "apps/api/src/handlers/chat/document-calls/answer.ts",
+        reason:
+          "Stores what the page's editor returned for that change and wakes the run's waiting call, through the control.",
+      },
+      {
         path: "apps/api/src/handlers/chat/local-folder-approval.ts",
         reason:
           "Records the member's OK for turns to work in a folder linked on one of their computers.",
@@ -106,6 +121,11 @@ export default {
         path: "apps/api/src/handlers/chat/threads/background-tasks.ts",
         reason:
           "Reads what a chat's runs left running in the background on the member's computers.",
+      },
+      {
+        path: "apps/api/src/handlers/chat/threads/stop-background-tasks.ts",
+        reason:
+          "Asks the member's computers to end what a chat's runs left running in the background.",
       },
       {
         path: "apps/api/src/handlers/chat/fork/create.ts",

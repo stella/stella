@@ -24,6 +24,7 @@ testPostgresWriteWorkflow(
         draft,
         addSubmitted,
         addApproved,
+        versionOf,
       }) => {
         const { submittedId, waitingId, submitted } = await addSubmitted();
         const { approvedId, approved } = await addApproved();
@@ -94,6 +95,34 @@ testPostgresWriteWorkflow(
         } finally {
           setSystemTime();
         }
+
+        // An entry changed since the list was read: it is
+        // refused with its reason, and read again it goes through.
+        const decide = async (expectedUpdatedAt: string | null) =>
+          await approveTimeEntries.handler(
+            createTestHandlerContext<
+              Parameters<typeof approveTimeEntries.handler>[0]
+            >({
+              ...context("POST", "owner", { organizationPath: "/approve" }),
+              body: {
+                ids: [waitingId],
+
+                expectedVersions: [
+                  { id: waitingId, updatedAt: expectedUpdatedAt },
+                ],
+              },
+            }),
+          );
+        const unchanged = await readUnordered();
+        deepStrictEqual(await decide("2026-01-01T00:00:00.000Z"), {
+          results: [
+            { id: waitingId, status: "refused", reason: "version_conflict" },
+          ],
+        });
+        deepStrictEqual(await readUnordered(), unchanged);
+        deepStrictEqual(await decide(await versionOf(waitingId)), {
+          results: [{ id: waitingId, status: "approved" }],
+        });
       },
     );
   },

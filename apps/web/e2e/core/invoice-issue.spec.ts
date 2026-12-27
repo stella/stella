@@ -11,6 +11,7 @@ import {
   createBilledMatter,
   createIncompleteSeller,
   HOURLY_RATE,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
@@ -81,9 +82,10 @@ test(
         panic("The calendar's day has no date");
       await page.keyboard.press("Escape");
       await expect(calendar).toBeHidden(ready);
-      await page
-        .getByRole("button", { name: "Continue to issue" })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Continue to issue" }),
+        ready,
+      );
       return invoiceDate;
     };
     const issue = page.getByRole("button", {
@@ -126,9 +128,10 @@ test(
     // The first number of the organization's only series, in the invoice's year.
     const number = `${invoiceDate.slice(0, 4)}-0001`;
     await expect(
-      page.getByText(
-        /^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D* · Total \D*6,534\.00/u,
-      ),
+      page.getByRole("heading", { name: /^\D*6,534\.00\D*$/u }),
+    ).toBeVisible(ready);
+    await expect(
+      page.getByText(/^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D*$/u),
     ).toBeVisible(ready);
 
     // Issue through the real endpoint, then drop only its reply. The page
@@ -156,7 +159,7 @@ test(
       },
     );
     await expect(reason).toHaveCount(0);
-    await issue.click(ready);
+    await pressNext(issue, ready);
     await expect(
       page.getByRole("heading", { name: /^Invoice \S+ issued$/u }),
     ).toBeVisible(ready);

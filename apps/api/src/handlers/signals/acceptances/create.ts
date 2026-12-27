@@ -19,10 +19,6 @@ import {
   acceptBodySchema,
   signalParamsSchema,
 } from "@/api/handlers/signals/schema";
-import {
-  SIGNAL_EVENT_TYPE,
-  transitionSignal,
-} from "@/api/handlers/signals/transition";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -42,6 +38,10 @@ import {
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { loadResolvableSignal } from "@/api/lib/signals/replay-authorization";
+import {
+  SIGNAL_EVENT_TYPE,
+  transitionSignal,
+} from "@/api/lib/signals/transition";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 

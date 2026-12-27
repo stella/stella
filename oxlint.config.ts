@@ -155,6 +155,12 @@ const colourExemptions = [
     files: ["apps/desktop/src/clipboard/clip-markup.ts"],
   },
   {
+    reason:
+      "A drawable's mask: Android's bar tints the glyph, so the black in the " +
+      "file is never seen.",
+    files: ["scripts/generate-mobile-icons.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
@@ -1580,7 +1586,6 @@ const customCssClassNames = [
   "document-preview-surface",
   "draft-line",
   "entity-span",
-  "error-gradient",
   "folio-ai-bar-editor",
   "folio-ai-bar-editor--custom-placeholder",
   "folio-ai-host",
@@ -2853,8 +2858,6 @@ const config = {
         "apps/landing/src/components/ProductPage.astro",
         "apps/landing/src/pages/security.astro",
         "apps/landing/src/pages/support.astro",
-        "apps/web/src/routes/tools/-index.page.tsx",
-        "apps/web/src/routes/tools/-index.pending.tsx",
         ".oxlint-plugins/__fixtures__/narrative-prose-component.fixture.tsx",
       ],
       rules: {
@@ -2986,9 +2989,12 @@ const config = {
       },
     },
     {
-      // The API and the packages it runs in-process; test sources as
-      // `isTestFile` names them are out of scope.
-      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      // The API, the web, phone and desktop apps, and the packages; test
+      // sources as `isTestFile` names them are out of scope.
+      files: [
+        "apps/{api,desktop,mobile,web}/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+      ],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",
@@ -3859,6 +3865,7 @@ const config = {
       ],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "query-invalidation-scope/no-self-refresh": "error",
         "query-invalidation-scope/query-invalidation-scope": "error",
       },
     },
@@ -4114,13 +4121,16 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
+        "packages/api-contract/src/comments.ts",
+        "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
+        "packages/auth-model/src/contract.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",
@@ -6251,11 +6261,6 @@ const config = {
                 reason:
                   "Form refs bridge synchronous onChange/onBlur ordering before React commits, so validation reads the latest field values and touched state inside ordinary event handlers.",
               },
-              {
-                path: "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts",
-                reason:
-                  "Returned callback identity must stay stable for downstream effect deps while reading latest pending mutation count; callers invoke it directly, not from an effect-installed callback.",
-              },
             ],
           },
         ],
@@ -6986,7 +6991,6 @@ const config = {
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/components/sidebar.tsx",
         "apps/web/src/routes/__root.tsx",
-        "apps/web/src/routes/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/-public/**/*.{ts,tsx}",
         "apps/web/src/features/knowledge/public/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/tools_.*.{ts,tsx}",

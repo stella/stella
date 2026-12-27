@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import * as v from "valibot";
+
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
@@ -861,6 +863,29 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     ]);
   });
 
+  test("an agent that thinks on is not silent, though the thought is told only once it ends", async () => {
+    jest.useFakeTimers();
+    try {
+      const { update, stop } = plainSession();
+      // Longer than any wait on a silent agent, in steps shorter than each.
+      for (let minute = 0; minute < 15; minute += 1) {
+        update({
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "Still reading. " },
+        });
+        jest.advanceTimersByTime(60_000);
+      }
+      const events = await stop("end_turn");
+      expect(events.map(({ type }) => type)).toEqual([
+        "session.started",
+        "reasoning.completed",
+        "turn.completed",
+      ]);
+    } finally {
+      restoreRealTimers();
+    }
+  });
+
   test("a context compaction is bookkeeping: none of it becomes answer text", async () => {
     const { update, stop } = plainSession();
     update({
@@ -1032,6 +1057,36 @@ describe("AcpTurnSession child sessions", () => {
         ? [{ id: event.toolCall.id, parentCallId: event.toolCall.parentCallId }]
         : [],
     );
+
+  test("only valid history of the loading session advances the replay deadline", () => {
+    const { session, send, toolCall } = childSession();
+    const progress = session.loading("sess-main");
+    let updates = 0;
+    progress.refresh = () => {
+      updates += 1;
+    };
+    const chunk = {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "Earlier question" },
+    };
+    send("other", chunk);
+    send("sess-main", { ...chunk, content: { type: "text" } });
+    send("sess-main", { sessionUpdate: "tool_call" });
+    send("sess-main", { sessionUpdate: "unknown" });
+    send("sess-main", { sessionUpdate: "usage_update", used: 1, size: 2 });
+    send("sess-main", {
+      sessionUpdate: "notice",
+      severity: "info",
+      title: "Busy",
+    });
+    expect(updates).toBe(0);
+    send("sess-main", chunk);
+    toolCall("sess-main", "replayed");
+    expect(updates).toBe(2);
+    session.loaded();
+    send("sess-main", chunk);
+    expect(updates).toBe(2);
+  });
 
   test("a child announced while the session's history replays is read live after the load, and nothing replayed shows", async () => {
     const { session, send, toolCall, ask, answerOf } = childSession({

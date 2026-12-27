@@ -278,6 +278,14 @@
     "chatAbout": "Chat about this",
     "choosePromptImprovementStrategy": "Prompt improvement options",
     "commandsSection": "Commands",
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Only people see this.",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composer": {
       "waitForChat": "Wait until the chat is ready to send."
     },
@@ -546,6 +554,9 @@
       "approvalMorePaths": "{count, plural, one {and # more file} other {and # more files}}",
       "approvalPaths": "Files and folders",
       "approvalScopeUnknown": "It is not known which files this touches or what else it allows.",
+      "backgroundStopFailed": "{count, plural, one {Couldn't stop # background task} other {Couldn't stop # background tasks}}",
+      "backgroundStopUndelivered": "Your computer went offline before it confirmed the stop. {count, plural, one {# background task may still be running there.} other {# background tasks may still be running there.}}",
+      "backgroundStopping": "{count, plural, one {Stopping # background task…} other {Stopping # background tasks…}}",
       "backgroundTasks": "{count, plural, one {# background task running} other {# background tasks running}}",
       "desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
       "errorAccessEnded": "Your access to a matter in this chat or to agents on your computer ended, so the agent stopped. Ask an administrator if you still need it.",
@@ -589,6 +600,7 @@
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
         "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
         "signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
+        "silent": "The coding agent on your computer has not sent anything for a while. It may still be working.",
         "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "permissionAboveLimit": "Not allowed by your organization",
@@ -1396,7 +1408,9 @@
     "takeOverDraftChanged": "The draft has other changes",
     "takeOverDraftChangedDescription": "Publish or discard them first. The proposal would overwrite them.",
     "takenOver": "Moved into draft",
-    "updateToCurrent": "Update to current version"
+    "updateToCurrent": "Update to current version",
+    "writtenInCloudInstead": "Written in the cloud, because no member's computer handled it",
+    "writtenOnMemberComputer": "Written on a member's computer · {harness}"
   },
   "webSearch": {
     "settings": {

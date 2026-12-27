@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configure la correspondencia entrante antes de crear una dirección.",
     "addressTitle": "Dirección de correo del asunto",
-    "assertedOriginal": "Cabeceras originales (según quien reenvía)",
     "attachmentCountMismatch": "Adjuntos en el mensaje original: {expected, number}. Archivados aquí: {linked, number}. Revisa el mensaje original.",
     "authResults": {
       "fail": "Fallida",
+      "none": "Ninguna comprobación disponible",
       "pass": "Correcta",
       "unknown": "Sin determinar"
     },
     "backToList": "Volver a correspondencia",
+    "copyAddress": "Copiar dirección de correo del asunto",
     "courtPortal": {
       "details": "Pega los datos de una notificación. Se guardarán en un archivo de texto junto con el acuse EPOK y los adjuntos que elijas.",
       "invalid": "Incluye un solo Identyfikator y una sola Sygnatura en líneas separadas, con un máximo de {limit, number} caracteres en total.",
@@ -56,7 +57,7 @@
       },
       "title": "Entregas rechazadas"
     },
-    "empty": "Todavía no hay correspondencia.",
+    "emptyDescription": "Los correos enviados a este asunto se guardan aquí con sus adjuntos, para que nadie tenga que buscar en un buzón.",
     "filers": "Remitentes",
     "forwardedBy": "Reenviado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Reenviado por <address>{sender}</address> · autenticado",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Elige un ZIP legible de e-Doręczenia con un mensaje PPSA-E en PDF, de hasta {size, number} MB y {entries, number} elementos.",
     "markHandled": "Marcar como tramitado",
     "markNew": "Marcar como nuevo",
+    "newMessages": "{count, plural, one {{shown} mensaje nuevo} many {{shown} mensajes nuevos} other {{shown} mensajes nuevos}}",
     "noAddress": "No hay ninguna dirección de correo activa.",
     "openSourceFile": "Abrir archivo de correo",
     "originalSender": "Remitente original",
@@ -76,9 +78,11 @@
     "rotateAddress": "Cambiar dirección",
     "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "rotateTitle": "¿Cambiar {address}?",
+    "senderUnconfirmed": "Puede que este mensaje no provenga realmente de <address>{sender}</address>.",
     "sentAt": "Enviado el",
+    "sentTo": "Para <name>{recipients}</name>",
+    "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
-    "statedInFile": "Cabeceras (según el archivo)",
     "states": {
       "handled": "Tramitado"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Eliminar versión",
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
+    "documentActions": "Acciones del documento",
     "downloadRedline": "Descargar redline",
     "dropToUploadVersion": "Suelte aquí para subir como nueva versión",
     "editLatestVersionDescription": "Esta no es la versión actual. Para editarla en el navegador, conviértala primero en la última versión y, a continuación, desbloquéela para editar.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "No hay ningún archivo en esta versión",
     "noFullScreenPreview": "Este tipo de archivo no tiene vista previa a pantalla completa.",
     "noLabel": "Sin etiqueta",
+    "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
     "recoveryDrafts": "Borradores guardados",
     "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Afecta a {count, plural, one {# pasaje} many {# pasajes} other {# pasajes}} de «<bdi>{skillName}</bdi>»",
       "openSkill": "Abrir habilidad",
-      "transitional": "Disposiciones transitorias"
+      "transitional": "Disposiciones transitorias",
+      "waiting": "La sugerencia espera el ordenador de un miembro hasta el {date}."
     },
     "origin": {
       "manual": "Colega",
@@ -409,7 +416,6 @@
       "partial": "Falló la importación de {failed, number} de {total, plural, one {# archivo} many {# de archivos} other {# archivos}}.",
       "progress": "Importados {done, number} de {total, number}",
       "unchanged": "Ya actualizado",
-      "unconfirmed": "Sin confirmar",
       "unconfirmedCount": "{count, plural, one {# archivo no se confirmó; vuelve a importarlo.} many {# de archivos no se confirmaron; vuelve a importarlos.} other {# archivos no se confirmaron; vuelve a importarlos.}}",
       "unconfirmedReason": "La importación se detuvo antes de confirmar este archivo. Vuelve a importarlo.",
       "versioned": "Nueva versión"
@@ -570,6 +576,7 @@
     "myWorkTitle": "Mi trabajo",
     "newDeadline": "Nuevo plazo",
     "newTask": "Nueva tarea",
+    "noAccess": "Sin acceso",
     "noActivity": "Aún no hay actividad",
     "noAssignees": "Sin colaboradores",
     "noLinks": "Sin elementos vinculados",
@@ -1143,7 +1150,18 @@
           "pending": "Aprobación pendiente",
           "rejected": "Aprobación rechazada"
         },
+        "assignees": {
+          "added": "Asignó {name} a",
+          "addedUnnamed": "Asignó a alguien a",
+          "removed": "Quitó la asignación de {name} en",
+          "removedUnnamed": "Quitó una asignación en"
+        },
         "automatedService": "Servicio automatizado",
+        "comments": {
+          "added": "Comentó en",
+          "deleted": "Eliminó un comentario en",
+          "edited": "Editó un comentario en"
+        },
         "deletedUser": "Usuario eliminado",
         "details": {
           "approval": "Aprobación",
@@ -1161,8 +1179,12 @@
           "decided": "Decidió {count, plural, one {# hallazgo} other {# hallazgos} many {# hallazgos}} en la revisión de",
           "started": "Inició una revisión de"
         },
+        "documentTranslation": {
+          "started": "Inició una traducción de"
+        },
         "empty": "Aún no hay actividad en este asunto.",
         "fields": {
+          "assignee": "asignado",
           "dueDate": "fecha de vencimiento",
           "name": "nombre",
           "parentFolder": "carpeta superior",
@@ -1203,6 +1225,7 @@
           "chat": "Conversación de chat",
           "mcp": "Herramienta conectada"
         },
+        "targetDeleted": "eliminado",
         "targets": {
           "automation": "automatización",
           "correspondence": "correspondencia",
@@ -1390,7 +1413,6 @@
         "discardDescription": "Se perderán las ediciones de las páginas.",
         "discardTitle": "¿Descartar cambios?",
         "documentLimit": "El organizador admite hasta {maxSources} PDF o {maxPages} páginas.",
-        "downloadCopy": "Descargar copia",
         "downloadSelectedPages": "Descargar las páginas seleccionadas",
         "duplicate": "Duplicar",
         "editPages": "Editar páginas",
@@ -1640,6 +1662,14 @@
         "loadingTemplates": "Cargando plantillas…",
         "noTemplates": "No hay plantillas de informe disponibles.",
         "openReport": "Abrir informe",
+        "page": {
+          "exportAgain": "Vuelva a exportarlo desde el asunto.",
+          "failed": "No se pudo generar el informe",
+          "gone": "Este informe ya no está disponible",
+          "preparing": "Preparando su informe",
+          "preparingDetail": "Puede salir de esta página. El informe se genera en segundo plano.",
+          "title": "Exportación del informe"
+        },
         "submit": "Exportar informe",
         "templateLabel": "Plantilla de informe",
         "title": "Exportar informe",

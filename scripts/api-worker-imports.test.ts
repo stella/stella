@@ -142,12 +142,12 @@ launch(
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "lib/billing/invoice-pdf/typst/renderer-host.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "lib/billing/invoice-pdf/typst/worker.ts:20",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -208,7 +208,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:162",
+  "tests/helpers/chat-thread-invariants.test.ts:163",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
@@ -235,6 +235,7 @@ const packageLaunches = {
   "packages/agent-engine/src/harness/acp/antigravity.ts": 1,
   "packages/agent-engine/src/harness/codex/adapter.test.ts": 2,
   "packages/agent-engine/src/harness/codex/git-identity.ts": 1,
+  "packages/agent-engine/src/harness/process-tree.test.ts": 1,
   "packages/agent-engine/src/harness/process-tree.ts": 1,
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts": 1,
   "packages/api-client/src/replay-contract.test.ts": 1,
@@ -640,6 +641,12 @@ const configuredTests = [
     env: database,
     site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
     configuration: "inherited",
+  },
+  {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:387",
+    configuration: "preload",
   },
   {
     module: "tests/case-law/update-adapter-fixtures.ts",

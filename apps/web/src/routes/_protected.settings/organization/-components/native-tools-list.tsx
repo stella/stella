@@ -83,6 +83,7 @@ export const NativeToolsList = () => {
         aria-label={t("common.search")}
         clearLabel={t("common.clearSearch")}
         onValueChange={setSearch}
+        placeholder={t("common.search")}
         value={search}
       />
       {view.type === "pending" ? (

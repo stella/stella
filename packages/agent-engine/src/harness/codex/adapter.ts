@@ -5,6 +5,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -28,7 +29,6 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
 } from "../adapter";
-import type { CoalesceSchedule } from "../chunk-coalescer";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
@@ -111,7 +111,7 @@ export type CodexHarnessAdapterOptions = {
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
   /** See `HarnessProcessDeadlines.schedule`. */
-  scheduleRequestTimeout?: CoalesceSchedule;
+  scheduleRequestTimeout?: ScheduleTimeout;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the app server's protocol lines go, redacted. */

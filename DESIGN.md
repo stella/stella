@@ -374,6 +374,7 @@ When a screen needs a look the components lack, add it once here and in
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
+| Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
 
 `DialogPopup` includes the portal, backdrop and viewport. Use
 `DialogPopupSurface` only when the host already supplies those layers and
@@ -394,6 +395,7 @@ check the concepts above and the names below for one that already says
 it, and add it here in the same change that adds it to `packages/ui`.
 
 - `AccordionContent`, `AccordionPanel`, `AccordionTrigger` `size`: `compact`, `default`, `sm`
+- `AccordionTrigger` `align`: `center`, `start`
 - `AccordionTrigger` `variant`: `default`, `muted`
 - `ActionRow` `density`: `compact`, `default`
 - `ActionRowButton` `variant`: `muted`, `outline`
@@ -459,6 +461,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `InputGroupTextarea`, `Textarea` `appearance`: `composer`, `default`
 - `InputGroupTextarea`, `Textarea` `fieldSizing`: `content`, `fixed`
+- `InputOTPGroup` `size`: `default`, `field`
 - `InspectorDock` `mount`: `content`, `shell-end`
 - `InspectorEntityTab` `inactiveIcon`: `dim`, `legible`
 - `KanbanCardShell` `actionsVisibility`: `always`, `hover`
@@ -502,7 +505,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ReviewSeverityDot` `level`: `critical`, `high`, `low`, `medium`, `none`
 - `ReviewStatusBadge`, `ReviewStatusDot` `tone`: `destructive`, `highlight`, `neutral`, `success`, `warning`
 - `ReviewStatusBadge` `variant`: `outline`, `solid`, `strong`
-- `RowsSkeleton` `control`: `button`, `select`, `toggle`
+- `RowsSkeleton` `control`: `button`, `link`, `select`, `toggle`, `value`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
@@ -531,8 +534,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SplitButton` `surface`: `hosted`, `menu`, `popover`
 - `SplitButton` `variant`: `ghost`, `outline`
 - `StatusMark` `status`: `done`, `failed`, `pending`, `running`
-- `Step` `status`: `completed`, `current`, `upcoming`
-- `Steps` `variant`: `compact`, `default`, `progress`
+- `Steps` `variant`: `compact`, `default`
 - `Switch`, `SwitchFace`, `SwitchField` `size`: `default`, `sm`
 - `Table` `cellText`: `single-line`, `wrap`
 - `Table` `density`: `compact`, `default`, `prose`

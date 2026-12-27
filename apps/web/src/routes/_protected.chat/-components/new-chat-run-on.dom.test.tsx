@@ -54,6 +54,10 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { readDraftMatters, readDraftPlace, useChatDraftStore } =
   await import("@/lib/chat-draft-store");
 const { setChatAnonymized, useChatAnonymizedStore } =
@@ -166,6 +170,7 @@ const draftThread = ({
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
+  activeTurnApprovals: null,
   attachedFiles: { fileCount: 0, files: [] },
   context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
@@ -476,6 +481,9 @@ const serve = ({
       if (/\/chat\/threads\/[^/]+\/suggested-prompts$/u.test(pathname)) {
         return Response.json({ prompts: [] });
       }
+      if (/\/chat\/threads\/[^/]+\/comments$/u.test(pathname)) {
+        return Response.json({ items: [], nextCursor: null });
+      }
       if (/\/chat\/threads\/[^/]+\/background-tasks$/u.test(pathname)) {
         return Response.json({ count: 0 });
       }
@@ -539,6 +547,13 @@ const createClient = () => {
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,

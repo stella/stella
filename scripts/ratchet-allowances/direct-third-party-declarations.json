@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 2,
+  "reason": "Two pinned root dev dependencies, cldr-core and world-atlas, are read only by scripts/generate-nearby-countries.ts to rebuild and check the committed nearby-countries table; nothing of them ships."
+}

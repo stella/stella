@@ -13,6 +13,7 @@ import {
   buildCzechQrPaymentPayload,
   buildInvoiceSummaryTable,
   buildMoneyS3Xml,
+  INVOICE_PDF_LABELS,
   variableSymbolOf,
 } from "@stll/invoicing";
 import type { InvoiceExportRecord } from "@stll/invoicing";
@@ -2734,7 +2735,7 @@ describe("opening an invoice link", () => {
     expect(body).toMatchObject({
       language: "cs",
       seller: "Example Law Office",
-      buyer: "Example Client",
+      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: "Example Client" },
       settlement: { kind: "open" },
       files: {
         pdf: { fileName: expect.stringContaining("LINK-") },
@@ -2989,7 +2990,7 @@ describe("opening an invoice link", () => {
             tx,
             spec: DATABASE_TRANSITIONS.invoices,
             id: invoiceId,
-            options: { ...edge, set: { updatedAt: now } },
+            options: edge,
             effectContext: {
               organizationId: ids.orgA,
               actorUserId: ids.userA1,
@@ -3354,7 +3355,9 @@ describe("opening an invoice link", () => {
         }
         const opened = await post(server, "view", { token });
         expect(opened.status).toBe(200);
-        expect(await opened.json()).toMatchObject({ buyer: "Example Client" });
+        expect(await opened.json()).toMatchObject({
+          buyer: { value: "Example Client" },
+        });
         for (const file of ["pdf", "e_invoice"]) {
           const downloaded = await post(server, "download", { token, file });
           expect(downloaded.status).toBe(200);
@@ -3653,12 +3656,30 @@ describe("invoice payment requests", () => {
           { label: expect.any(String), value: money(100_000) },
         ]),
         payment: {
-          fields: expect.arrayContaining([
-            { label: expect.any(String), value: money(outstandingAmount) },
-          ]),
+          amountDue: {
+            label: expect.any(String),
+            value: money(outstandingAmount),
+          },
           qrSvg: qrSvg(payload.payload, "M"),
         },
       });
+      // The due date stands beside the amount, so the dates leave it out.
+      const stated = v.parse(
+        v.object({
+          meta: v.array(v.object({ label: v.string(), value: v.string() })),
+          payment: v.object({
+            dueBy: v.object({ label: v.string(), value: v.string() }),
+          }),
+        }),
+        page,
+      );
+      expect(stated.payment.dueBy.label).toBe("K úhradě do");
+      expect(stated.meta.map(({ label }) => label)).toContain(
+        INVOICE_PDF_LABELS.cs.issueDate,
+      );
+      expect(stated.meta.map(({ label }) => label)).not.toContain(
+        INVOICE_PDF_LABELS.cs.dueDate,
+      );
     };
     await assertBalance(40_000);
     await testDb
@@ -3692,7 +3713,7 @@ describe("the amount a client page and email state as due", () => {
         outstandingAmount: v.number(),
         payment: v.nullable(
           v.object({
-            fields: v.array(v.object({ label: v.string(), value: v.string() })),
+            amountDue: v.object({ label: v.string(), value: v.string() }),
             qrSvg: v.nullable(v.string()),
           }),
         ),
@@ -3789,10 +3810,7 @@ describe("the amount a client page and email state as due", () => {
       outstandingAmount: 70_000,
     });
     expect(page.payment?.qrSvg).toBe(qrFor(invoiceId, 70_000));
-    expect(page.payment?.fields).toContainEqual({
-      label: expect.any(String),
-      value: money(70_000),
-    });
+    expect(page.payment?.amountDue.value).toBe(money(70_000));
     expect(await memberBalance(invoiceId)).toBe(70_000);
   });
 

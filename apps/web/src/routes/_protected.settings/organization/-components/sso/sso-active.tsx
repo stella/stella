@@ -75,7 +75,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
-import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
+import { CopyValueField, ssoAuthOrigin, SsoListTruncated } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 
@@ -159,8 +159,11 @@ const TechnicalDetails = ({
 const SsoConnections = ({
   onChanged,
   providers,
+  providersTruncated,
 }: {
   providers: readonly OrganizationSsoProviderSummary[];
+  /** The organization has more providers than `providers` holds. */
+  providersTruncated: boolean;
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
@@ -278,6 +281,11 @@ const SsoConnections = ({
           </SettingsRow>
         );
       })}
+      {providersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={providers.length} />
+        </SettingsPanel>
+      )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingDeleteLabel}
@@ -512,6 +520,8 @@ type NewPeopleProps = {
   seatLimit: number | null;
   activeSeatCount: number;
   pendingMembers: readonly OrganizationSsoPendingMemberSummary[];
+  /** More people wait than `pendingMembers` holds. */
+  pendingMembersTruncated: boolean;
   onChanged: Refresh;
 };
 
@@ -520,6 +530,7 @@ const SsoNewPeople = ({
   activeSeatCount,
   onChanged,
   pendingMembers,
+  pendingMembersTruncated,
   provisioningMode,
   seatLimit,
 }: NewPeopleProps) => {
@@ -653,7 +664,7 @@ const SsoNewPeople = ({
         <SettingsPanel inset="flush">
           <Heading className="mx-4 mt-3" level={3} variant="label">
             {t("settings.organization.sso.active.pendingTitle", {
-              count: String(pendingMembers.length),
+              count: `${format.number(pendingMembers.length)}${pendingMembersTruncated ? "+" : ""}`,
             })}
           </Heading>
         </SettingsPanel>
@@ -705,6 +716,11 @@ const SsoNewPeople = ({
           </Button>
         </SettingsRow>
       ))}
+      {pendingMembersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={pendingMembers.length} />
+        </SettingsPanel>
+      )}
     </SettingsSection>
   );
 };
@@ -901,9 +917,14 @@ type SsoActiveProps = {
 /** The page once a provider is connected: connections and access rules. */
 export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
   const t = useTranslations();
+  const truncated = new Set(settings.truncatedLists);
   return (
     <>
-      <SsoConnections onChanged={onChanged} providers={settings.providers} />
+      <SsoConnections
+        onChanged={onChanged}
+        providers={settings.providers}
+        providersTruncated={truncated.has("providers")}
+      />
       <SsoSignInMode
         membersWithoutSsoCount={settings.membersWithoutSsoCount}
         onChanged={onChanged}
@@ -913,12 +934,14 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         activeSeatCount={settings.activeSeatCount}
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
+        pendingMembersTruncated={truncated.has("pendingMembers")}
         provisioningMode={settings.provisioningMode}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />
       <SsoDomains
         domains={settings.domains}
+        domainsTruncated={truncated.has("domains")}
         header={{
           title: t("settings.organization.sso.domains.title"),
           description: t("settings.organization.sso.domains.description"),

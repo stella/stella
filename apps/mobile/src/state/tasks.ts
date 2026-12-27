@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import {
+  isTaskStatus,
   TASK_CLOSED_STATUSES,
   TASK_STATUS,
 } from "@stll/api-contract/entity-options";
@@ -206,7 +207,7 @@ export const createTask = async ({
           ...(dueDate === null ? {} : { dueDate }),
           ...(assigneeIds === undefined
             ? {}
-            : { assigneeIds: [...new Set(assigneeIds)].sort() }),
+            : { assigneeIds: [...new Set(assigneeIds)].toSorted() }),
         },
         fetch,
         intent,
@@ -303,7 +304,7 @@ const matterMembersSchema = v.array(
 
 export type MatterMember = v.InferOutput<typeof matterMembersSchema>[number];
 
-/** The people a matter's tasks can go to: its members. */
+/** The matter's team: the people assigned to it. */
 export const listMatterMembers = async ({
   fetch,
   matterId,
@@ -320,27 +321,39 @@ export const listMatterMembers = async ({
     source,
   });
 
+/** Someone a task can go to. */
+type TaskRecipient = { readonly userId: string };
+
+/** Those a task is still given to who are not among `people`. */
+export const assigneesWithoutAccess = <T extends TaskRecipient>(
+  assignees: readonly T[],
+  people: readonly TaskRecipient[],
+): T[] => {
+  const withAccess = new Set(people.map(({ userId }) => userId));
+  return assignees.filter(({ userId }) => !withAccess.has(userId));
+};
+
 /**
- * The people a new task goes to: the chosen ones among the matter's members,
- * in the members' order. A choice left over from another matter, or the
- * creator when they are not a member, goes nowhere.
+ * The people a new task goes to: the chosen ones among those who can open the
+ * matter, in the list's order. A choice left over from another matter goes
+ * nowhere.
  */
 export const chosenAssignees = (
   chosen: ReadonlySet<string>,
-  members: readonly MatterMember[],
+  people: readonly TaskRecipient[],
 ): string[] =>
-  members
-    .filter((member) => chosen.has(member.userId))
-    .map((member) => member.userId);
+  people
+    .filter((person) => chosen.has(person.userId))
+    .map((person) => person.userId);
 
 /**
- * Whom a new task goes to, from the members as they loaded: the chosen ones
- * among them, possibly nobody. No matter, or members that did not load,
+ * Whom a new task goes to, from the people as they loaded: the chosen ones
+ * among them, possibly nobody. No matter, or people that did not load,
  * leave it to the server, which gives the task to its creator.
  */
 export const newTaskAssignees = (
   chosen: ReadonlySet<string>,
-  loaded: Result<MatterMember[], ApiError> | null,
+  loaded: Result<readonly TaskRecipient[], ApiError> | null,
 ): string[] | undefined =>
   loaded !== null && Result.isOk(loaded)
     ? chosenAssignees(chosen, loaded.value)
@@ -514,6 +527,13 @@ export const isTaskClosed = (status: string): boolean =>
 /** The one change a phone makes to a task: done, or open again once finished. */
 export const nextTaskStatus = (status: string): TaskStatus =>
   isTaskClosed(status) ? TASK_STATUS.OPEN : TASK_STATUS.DONE;
+
+/**
+ * What undoing that change returns to: the very status the task had, such as
+ * in review, or for one this app does not know, the side it was on.
+ */
+export const taskStatusBefore = (status: string): TaskStatus =>
+  isTaskStatus(status) ? status : nextTaskStatus(nextTaskStatus(status));
 
 /**
  * When a task falls due, as the list groups them; a finished task is past

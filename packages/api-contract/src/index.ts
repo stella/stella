@@ -114,6 +114,7 @@ export {
   INVOICE_DUE_DAY_PRESETS,
   EXPENSE_CATEGORIES,
   INVOICE_LANGUAGES,
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_SOURCE,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
@@ -432,6 +433,7 @@ export {
   ENCRYPTED_CONTENT_ERROR_CODE,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   FILE_SECURITY_REMEDIATION,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -553,9 +555,11 @@ export { OCR_EXPORT_STATUSES } from "./ocr-export";
 export type { OcrExportStatus } from "./ocr-export";
 export {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   MAX_RESOURCE_CHANGES_PER_EVENT,
   RESOURCE_MUTATION_ID_HEADER,
   parseResourceMutationId,

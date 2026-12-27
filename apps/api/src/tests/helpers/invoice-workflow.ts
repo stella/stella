@@ -17,6 +17,7 @@ import {
   type BillingWorkflow,
   withBillingWorkflow,
 } from "@/api/tests/helpers/billing-workflow";
+import { storedInvoiceVersion } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { ISSUABLE_BUYER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 
 const seedDraft = async ({
@@ -39,7 +40,7 @@ const seedDraft = async ({
   await db.insert(invoices).values({
     ...scope,
     ...invoice,
-    updatedAt: seededAt,
+    updatedAt: storedInvoiceVersion(seededAt.toISOString()),
     ...ISSUABLE_BUYER_PARTICULARS,
     invoiceDate: "2026-01-03",
   });

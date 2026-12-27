@@ -415,7 +415,6 @@ type EntryAdjustmentOptions = {
   workspaceId: SafeId<"workspace">;
   adjustments: CreateInvoiceInput["entryAdjustments"];
   memberRole: AuthorizedMemberRole;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -430,7 +429,6 @@ const applyEntryAdjustments = async (
     workspaceId,
     adjustments,
     memberRole,
-    now,
     recordAuditEvent,
   }: EntryAdjustmentOptions,
 ): Promise<Result<void, HandlerError>> => {
@@ -507,7 +505,6 @@ const applyEntryAdjustments = async (
       .set({
         billedMinutes: sql<number>`CASE ${billedMinutesCase} ELSE ${timeEntries.billedMinutes} END`,
         noCharge: sql<boolean>`CASE ${noChargeCase} ELSE ${timeEntries.noCharge} END`,
-        updatedAt: now,
       })
       .where(
         and(
@@ -700,7 +697,6 @@ type CreateDraftInvoiceOptions = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   body: CreateInvoiceInput;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 type CreationMatterLocks =
@@ -910,7 +906,6 @@ type BillCreatedDraftOptions = {
   billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -930,7 +925,6 @@ export const billCreatedDraft = async (
     billing,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -954,7 +948,6 @@ export const billCreatedDraft = async (
       billing.type === "work" && billing.flatFee !== null
         ? INVOICE_ATTACHMENT.COVERED
         : INVOICE_ATTACHMENT.CHARGED,
-    now,
     recordAuditEvent,
   });
 
@@ -967,7 +960,6 @@ export const billCreatedDraft = async (
           invoiceId: created.id,
           expenseIds,
           currency: body.currency,
-          now,
         });
   const linkedCount = updated.length;
   if (
@@ -1039,12 +1031,7 @@ export const billCreatedDraft = async (
       return Result.err(inserted.error);
     }
   }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
+  const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
   if (totals.isErr()) {
     return Result.err(totals.error);
   }
@@ -1081,7 +1068,6 @@ export const createDraftInvoice = async (
     workspaceId,
     clientId,
     body,
-    now,
     recordAuditEvent,
   }: CreateDraftInvoiceOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1168,7 +1154,6 @@ export const createDraftInvoice = async (
     workspaceId,
     adjustments: body.entryAdjustments,
     memberRole,
-    now,
     recordAuditEvent,
   });
   if (adjusted.isErr()) {
@@ -1219,7 +1204,6 @@ export const createDraftInvoice = async (
     billing: billing.value,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   });
 };

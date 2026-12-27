@@ -169,6 +169,7 @@ true satisfies Same<
     | "ack"
     | "folder.restore"
     | "folder.diff"
+    | "run.background_stop"
   >
 >;
 export type DesktopRunnerCommandKind =

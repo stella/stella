@@ -6,6 +6,7 @@ import { panic, TaggedError } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
@@ -48,6 +49,7 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { WorkspaceShell } = await import("@stll/ui/workspace-shell");
 const { DOCUMENT_OCR_AVAILABILITY } =
   await import("@stll/api-contract/document-ocr-availability");
+const { env } = await import("@/env");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { PresentationPrefsProvider } =
@@ -64,8 +66,6 @@ const { KnowledgePublicFrame } =
   await import("@/routes/-knowledge-public-frame");
 const { PublicLawShell } =
   await import("@/routes/law/-components/public-law-shell");
-const { PublicToolsShell } =
-  await import("@/routes/tools/-components/public-tools-shell");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
 const { AgentClaimShell } = await import("@/routes/-agent-claim.pending");
@@ -92,6 +92,8 @@ const { RouteErrorLifecycleProvider } =
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
+
+const deployment = createTestState({ file: import.meta.path, config: env });
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -178,7 +180,6 @@ const Plain = () => <p />;
 
 const frames: [string, Frame, RouteComponent][] = [
   ["law", (page) => <PublicLawShell content={page} />, Plain],
-  ["tools", (page) => <PublicToolsShell content={page} />, Plain],
   [
     "public Knowledge",
     (page) => <KnowledgePublicFrame>{page}</KnowledgePublicFrame>,
@@ -261,7 +262,7 @@ test.each<[string, () => ReactElement]>([
 
 test.each<[string, Frame]>(
   frames.flatMap(([name, frame]) =>
-    ["law", "tools", "public Knowledge"].includes(name) ? [[name, frame]] : [],
+    ["law", "public Knowledge"].includes(name) ? [[name, frame]] : [],
   ),
 )("the %s frame lets the keyboard skip to the page", async (_name, frame) => {
   const { getByRole } = await openFrame(frame, Plain);
@@ -290,6 +291,7 @@ const layoutOf = (scope: AppFrameScope): RouteComponent => {
     case APP_FRAME_SCOPE.knowledge:
     case APP_FRAME_SCOPE.member:
     case APP_FRAME_SCOPE.none:
+    case APP_FRAME_SCOPE.published:
       return () => <Outlet />;
     default: {
       scope satisfies never;
@@ -430,15 +432,18 @@ const openRoute = async (
 const shownBy = (
   scope: AppFrameScope,
   state: PageState,
+  isKnowledgePublic = false,
 ): { selector: string } | { text: string } => {
   if (state === "refused") {
     return { text: FAILED_TITLE };
   }
-  // No session is read here, so a signed-in frame keeps its loading picture.
+  // No session is read here, so a signed-in frame keeps its loading picture. A
+  // published page is one of them until Knowledge is open to visitors.
   if (
     state === "loading" ||
     scope === APP_FRAME_SCOPE.member ||
-    scope === APP_FRAME_SCOPE.knowledge
+    scope === APP_FRAME_SCOPE.knowledge ||
+    (scope === APP_FRAME_SCOPE.published && !isKnowledgePublic)
   ) {
     return state === "missing"
       ? { selector: '[data-slot="pending-main"]' }
@@ -451,7 +456,7 @@ const shownBy = (
       return { text: FAILED_TITLE };
     case "absent":
     case "missing":
-      return { text: messages.errors.api.notFound };
+      return { text: messages.routeError.notAvailable };
     default: {
       state satisfies never;
       return panic(`Unhandled state: ${String(state)}`);
@@ -494,6 +499,23 @@ test.each(
     shownBy(scope, state),
   );
 });
+
+test.each(statesBut("absent"))(
+  "a published page open to visitors has one main landmark: %s",
+  async (state) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", true);
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    const scope = APP_FRAME_SCOPE.published;
+    await expectShownInOneMain(
+      await openRoute(scope, state),
+      // Until the visitor is known, neither frame's loading picture fits.
+      state === "loading"
+        ? { selector: '[role="status"]' }
+        : shownBy(scope, state, true),
+    );
+  },
+);
 
 // The frame follows the page, so the layout it leaves has none around what it
 // shows in the page's place.

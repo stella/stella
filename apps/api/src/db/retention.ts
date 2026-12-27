@@ -89,6 +89,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One row per approval request of a run, whose stored messages DESKTOP_RUNNER_LIMITS bounds, cascade-deleted when pruneEndedRuns deletes the ended run.",
   },
+  desktop_runner_document_calls: {
+    boundedBy:
+      "At most MAX_DOCUMENT_CALLS_PER_RUN rows per run, each within the tool's input limits, cascade-deleted when pruneEndedRuns deletes the ended run and with the run's thread.",
+  },
   desktop_runner_folder_restores: {
     boundedBy:
       "At most one live undo per run and one more per refused or expired attempt the member asks again, cascade-deleted when pruneEndedRuns deletes the ended run.",
@@ -334,6 +338,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  agent_skill_law_member_settings: {
+    boundedBy:
+      "One answer per organization and member, deleted with the membership, the organization or the account.",
   },
   chat_run_on_user_choices: {
     boundedBy:

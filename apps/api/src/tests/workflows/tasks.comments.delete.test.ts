@@ -1,5 +1,10 @@
+import { spyOn } from "bun:test";
+
+import { newNotificationRealtimeEvent } from "@stll/api-contract";
+
 import deleteComment from "@/api/handlers/tasks/comments/delete";
 import type { SafeId } from "@/api/lib/branded-types";
+import * as sse from "@/api/lib/sse";
 import {
   expectRefusals,
   NOT_FOUND,
@@ -36,9 +41,11 @@ testRlsWriteWorkflow(
         params: { ...place.params, commentId },
       });
     };
+    using told = spyOn(sse, "broadcastToUser");
     const read = async () => ({
       comments: await seenBy("lawyer"),
       events: await events(),
+      told: [...told.mock.calls],
     });
     const beside = {
       ...kept,
@@ -62,7 +69,7 @@ testRlsWriteWorkflow(
     ]);
     await verify({
       read,
-      before: { comments: [beside, mine], events: written },
+      before: { comments: [beside, mine], events: written, told: [] },
       refused: input("lawyer", theirs),
       refusal: notFound,
       retry: input("lawyer", own),
@@ -70,6 +77,14 @@ testRlsWriteWorkflow(
       after: {
         comments: [beside],
         events: [...written, recorded("lawyer")],
+        // Whom it named: their notification went with the comment.
+        told: [
+          [
+            people.owner.userId,
+            actors.ids.orgA,
+            newNotificationRealtimeEvent(),
+          ],
+        ],
       },
     });
     await hold();

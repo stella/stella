@@ -276,6 +276,10 @@ export const brandPersistedChatThreadCompactionId = (
 ): SafeId<"chatThreadCompaction"> =>
   toSafeId<"chatThreadCompaction">(chatThreadCompactionId);
 
+export const brandPersistedChatSubagentRunId = (
+  value: string,
+): SafeId<"chatSubagentRun"> => toSafeId<"chatSubagentRun">(value);
+
 export const brandPersistedChatMessageId = (
   chatMessageId: string,
 ): SafeId<"chatMessage"> => toSafeId<"chatMessage">(chatMessageId);
@@ -318,6 +322,11 @@ export const brandPersistedLegislationDocumentId = (
   legislationDocumentId: string,
 ): SafeId<"legislationDocument"> =>
   toSafeId<"legislationDocument">(legislationDocumentId);
+
+export const brandPersistedLegislationMatterLinkId = (
+  legislationMatterLinkId: string,
+): SafeId<"legislationMatterLink"> =>
+  toSafeId<"legislationMatterLink">(legislationMatterLinkId);
 
 /** A legislation source id an operator typed, or null when it is no UUID. */
 export const brandValidatedLegislationSourceId = (

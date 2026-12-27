@@ -100,7 +100,7 @@ const typeWhileAnotherTabSwitches = async ({
   organizations: { email, first, outside, second },
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
-  await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+  await page.goto("/settings/organization/models", { waitUntil: "commit" });
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
@@ -233,6 +233,29 @@ const holdUpload = async (page: Page) => {
   };
 };
 
+/**
+ * An upload that ends makes the page read its matter once more. When the switch
+ * is already on its way, that read may reach the server just before or just
+ * after it, and a refusal then goes to a page that is being replaced and drops
+ * it. From the switch on these reads stay unsent, so neither order matters.
+ */
+const holdReadsOfLeftPage = async (page: Page, { id }: TestWorkspace) => {
+  let isLeaving = false;
+  page.on("request", (request) => {
+    isLeaving ||= request.url().endsWith("/organization/set-active");
+  });
+  await page.route(
+    (url) =>
+      url.href.startsWith(E2E_API_ORIGIN) &&
+      new RegExp(`^/v1/(?:workspaces|entities)/${id}/`, "u").test(url.pathname),
+    async (route) => {
+      if (!isLeaving) {
+        await route.fallback();
+      }
+    },
+  );
+};
+
 const startUpload = async (page: Page, { id, viewId }: TestWorkspace) => {
   await page.goto(`/workspaces/${id}/${viewId}`, { waitUntil: "commit" });
   await openSavedView(page, "Files", ready);
@@ -254,6 +277,7 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
+    await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;

@@ -3,7 +3,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_PARTICIPANT_ROLES,
@@ -29,6 +28,7 @@ import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement"
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   chatThreadAccessColumns,
+  chatThreadNotFoundError,
   ownerOnlyChatThreadError,
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";
@@ -65,7 +65,7 @@ export const CHAT_THREAD_SHARE_EVENT = {
 type ChatThreadShareEvent =
   (typeof CHAT_THREAD_SHARE_EVENT)[keyof typeof CHAT_THREAD_SHARE_EVENT];
 
-type OwnedThread = {
+export type OwnedThread = {
   workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: SafeId<"workspace">[];
   /** Matters the owner pinned; a reader through a share must reach them. */
@@ -80,13 +80,6 @@ type ThreadOwnerScope = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 };
-
-const chatThreadNotFoundError = () =>
-  new HandlerError({
-    status: 404,
-    code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
-    message: "Chat thread not found",
-  });
 
 /**
  * The caller's own thread. A thread the caller only reads through a share

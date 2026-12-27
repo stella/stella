@@ -743,6 +743,77 @@ const commentMentionAuthorCheck = sql`EXISTS (
       (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
 )`;
 
+// A comment in a chat thread belongs to no matter's rows, so the workspace
+// policies never admit it; whoever reads the thread reads the comment.
+const threadCommentCheck = sql`(
+  workspace_id IS NULL AND ${chatDerivedThreadReadCheck(sql`comments.thread_id`)}
+)`;
+
+// The comment is read under its own policies, which hold its reader to the
+// thread.
+const threadCommentMentionCheck = sql`(
+  workspace_id IS NULL AND EXISTS (
+    SELECT 1 FROM public.comments c
+    WHERE c.id = comment_mentions.comment_id AND c.workspace_id IS NULL
+  )
+)`;
+
+// Written by whoever reads the thread, whatever their role in it, and only as
+// their own: the author is named here as well as in the restrictive policies
+// below, so this clause alone never admits another's comment. Which thread,
+// message and author a written comment has never changes: the role may update
+// only its words (`COMMENT_UPDATE_COLUMNS`).
+const threadCommentWriteCheck = sql`(${commentAuthorCheck} AND ${threadCommentCheck})`;
+
+type ThreadRowPoliciesOptions = {
+  tableName: string;
+  read: SQL;
+  write: SQL;
+};
+
+/** The rows of no matter, for whoever reads their thread. */
+const threadRowPolicies = ({
+  tableName,
+  read,
+  write,
+}: ThreadRowPoliciesOptions) => [
+  p.pgPolicy(`${tableName}_thread_select`, {
+    for: "select",
+    to: stella,
+    using: read,
+  }),
+  p.pgPolicy(`${tableName}_thread_insert`, {
+    for: "insert",
+    to: stella,
+    withCheck: write,
+  }),
+  p.pgPolicy(`${tableName}_thread_update`, {
+    for: "update",
+    to: stella,
+    using: write,
+    withCheck: write,
+  }),
+  p.pgPolicy(`${tableName}_thread_delete`, {
+    for: "delete",
+    to: stella,
+    using: write,
+  }),
+];
+
+export const threadCommentPolicies = () =>
+  threadRowPolicies({
+    tableName: "comments",
+    read: threadCommentCheck,
+    write: threadCommentWriteCheck,
+  });
+
+export const threadCommentMentionPolicies = () =>
+  threadRowPolicies({
+    tableName: "comment_mentions",
+    read: threadCommentMentionCheck,
+    write: threadCommentMentionCheck,
+  });
+
 /**
  * Beside the workspace policies, which let everyone who can open the matter
  * read: a row is written, changed and deleted only by its author.
@@ -1331,11 +1402,17 @@ export const libraryUsageEventPolicies = () => [
   }),
 ];
 
-// A notification that points into a matter is visible, and can be marked
-// read, only while the recipient can still access that matter. Rows with no
-// matter pointer keep the plain recipient and organization pins.
+// A notification that points at a chat is visible, and can be marked read,
+// only while the recipient can still read that chat, which reaching its matter
+// does not settle. One that points elsewhere into a matter follows access to
+// that matter. Rows with no pointer keep the plain recipient and organization
+// pins.
 const notificationVisibleCheck = sql`(
-  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+  ${userOrganizationCheck} AND
+  CASE WHEN entity_type = 'chat_thread'
+    THEN ${chatDerivedThreadReadCheck(sql`notifications.entity_id::uuid`)}
+    ELSE (workspace_id IS NULL OR ${workspaceCheck})
+  END
 )`;
 
 export const notificationPolicies = () => [
@@ -1359,6 +1436,46 @@ export const notificationPolicies = () => [
     for: "delete",
     to: stella,
     using: userOrganizationCheck,
+  }),
+];
+
+// The person a mark is about owns it. The one they passed the item on to reads
+// it too, since that is how the item reaches their list.
+const inboxItemMarkReadCheck = sql`(
+  ${organizationCheck}
+  AND (workspace_id IS NULL OR ${workspaceCheck})
+  AND (${userCheck} OR passed_on_to = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  )))
+)`;
+const inboxItemMarkWriteCheck = sql`(
+  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+)`;
+
+export const inboxItemMarkPolicies = (
+  entityAccess: EntityFeaturePolicyOptions,
+) => [
+  ...entityFeaturePolicies(entityAccess.columns, entityAccess.references),
+  p.pgPolicy("inbox_item_marks_select", {
+    for: "select",
+    to: stella,
+    using: inboxItemMarkReadCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_update", {
+    for: "update",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_delete", {
+    for: "delete",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
   }),
 ];
 

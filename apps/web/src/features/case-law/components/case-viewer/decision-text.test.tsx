@@ -9,6 +9,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import type { Element as ParsedElement } from "happy-dom";
 import { IntlProvider } from "use-intl";
 
 import {
@@ -432,8 +434,16 @@ const renderTopMatter = ({
   fields = {},
   notesByAnchorId,
   source,
+  sourceAttributionUrl = null,
 }: Partial<
-  Pick<TextDecision, "court" | "courtAbbreviation" | "courtTier" | "source">
+  Pick<
+    TextDecision,
+    | "court"
+    | "courtAbbreviation"
+    | "courtTier"
+    | "source"
+    | "sourceAttributionUrl"
+  >
 > & {
   analysis?: DecisionAnalysis;
   documentAst?: DocumentAst | null;
@@ -447,19 +457,23 @@ const renderTopMatter = ({
           <WebReaderPresentationProvider>
             <DecisionText
               surface="development"
-              aiHeadnotes={
-                analysis === undefined ? null : (
-                  <AiHeadnotes
-                    analysis={analysis}
-                    blocks={documentAst?.blocks ?? []}
-                    language="en"
-                    onAnchorClick={() => undefined}
-                  />
-                )
+              renderAiHeadnotes={
+                analysis === undefined
+                  ? undefined
+                  : (placement) => (
+                      <AiHeadnotes
+                        analysis={analysis}
+                        blocks={documentAst?.blocks ?? []}
+                        language="en"
+                        onAnchorClick={() => undefined}
+                        placement={placement}
+                      />
+                    )
               }
               decision={textDecision({
                 ...(source === undefined ? {} : { source }),
                 court,
+                sourceAttributionUrl,
                 courtAbbreviation,
                 courtTier,
                 documentAst,
@@ -489,6 +503,30 @@ describe("a decision opened at a passage", () => {
     expect(markup).not.toContain('data-anchor="p-1" data-reader-landing=""');
   });
 });
+
+/** The lead and the folded rows a decision opens with, as the server draws them. */
+const topMatterOf = (markup: string) => {
+  const page = new Window().document;
+  // safe-html: React-rendered test markup is parsed only in a detached document.
+  page.body.innerHTML = markup;
+  const topMatter = page.querySelector('[data-slot="decision-top-matter"]');
+  return {
+    article: page.querySelector("article"),
+    lead: topMatter?.querySelector('[data-slot="headnote-lead"]') ?? null,
+    rows: [
+      ...(topMatter?.querySelectorAll('[data-slot="headnote-block"]') ?? []),
+    ],
+    topMatter,
+  };
+};
+
+const rowState = (row: ParsedElement) => {
+  const toggle = row.querySelector('[data-slot="collapsible-trigger"]');
+  return {
+    label: toggle?.textContent,
+    open: toggle?.getAttribute("aria-expanded") === "true",
+  };
+};
 
 const occurrences = (markup: string, text: string): number =>
   markup.split(text).length - 1;
@@ -552,20 +590,21 @@ describe("what a decision opens with", () => {
     expect(markup).not.toContain("Field sentence.");
   });
 
-  test("opens the headnote and folds the abstract, the same on both passes", () => {
-    const markup = renderTopMatter({
-      fields: {
-        abstract: "Publisher abstract.",
-        legalSentence: "Field sentence.",
-      },
-    });
+  test("leads with the headnote and folds the abstract, the same on both passes", () => {
+    const page = topMatterOf(
+      renderTopMatter({
+        fields: {
+          abstract: "Publisher abstract.",
+          legalSentence: "Field sentence.",
+        },
+      }),
+    );
 
-    expect(
-      sectionAttributes(markup, messages.caseLaw.viewer.legalSentence),
-    ).toContain("open");
-    expect(
-      sectionAttributes(markup, messages.caseLaw.viewer.abstract),
-    ).not.toContain("open");
+    expect(page.lead?.textContent).toContain("Field sentence.");
+    expect(page.lead?.querySelector('[data-slot="collapsible"]')).toBeNull();
+    expect(page.rows.map(rowState)).toEqual([
+      { label: messages.caseLaw.viewer.abstract, open: false },
+    ]);
   });
 
   test("renders a lifted headnote before the body", () => {
@@ -610,160 +649,163 @@ describe("what a decision opens with", () => {
   });
 });
 
-/** One top-matter block, identified by the body text it owns. */
-const sectionOf = (markup: string, text: string): string =>
-  markup
-    .split('data-slot="headnote-block"')
-    .slice(1)
-    .find((section) => section.includes(text)) ?? "";
-
-/** The canonical disclosure's attributes, outside the source body. */
-const sectionAttributes = (markup: string, text: string): string =>
-  /<div\b[^>]*data-slot="collapsible"[^>]*>/u.exec(
-    sectionOf(markup, text),
-  )?.[0] ?? "";
-
-/** The label inside the section's sole toggle, excluding its button tag. */
-const sectionSummary = (markup: string, text: string): string =>
-  /<button\b[^>]*data-slot="collapsible-trigger"[^>]*>([\s\S]*?)<\/button>/u.exec(
-    sectionOf(markup, text),
-  )?.[1] ?? "";
-
-/** The section's own line: its name and who wrote it, before the text. */
-const sectionMark = (markup: string, text: string): string => {
-  const block = sectionOf(markup, text);
-  const start = block.indexOf('data-slot="headnote-byline"');
-  const end = block.indexOf('data-slot="collapsible-panel"');
-  return start === -1 || end === -1 ? "" : block.slice(start, end);
-};
-
-// Two authors write the same two sections, and a reader must be able to tell
-// whose sentence they are reading — by the mark on it, never by a shape that
-// would also rank one author above the other.
-describe("a headnote the court wrote and one a model wrote", () => {
+// One sentence says what the decision decided. Which one leads is settled by
+// who published what, never by the model: the court's own always outranks it.
+describe("who leads a decision", () => {
+  const HOLDING = "Model holding sentence.";
+  const ABSTRACT = "Model abstract sentence.";
+  const COURT_SENTENCE = "Publisher headnote sentence.";
+  const COURT_ABSTRACT = "Publisher abstract sentence.";
   const analysis = {
     version: 4,
     generatedAt: "2026-02-01T00:00:00.000Z",
     model: "test-model",
     inputFingerprint: "fingerprint-1",
     tree: [],
-    holding: {
-      spans: [{ text: "Model holding sentence.", anchors: [] }],
-      language: "cs",
-    },
-    abstract: {
-      spans: [{ text: "Model abstract sentence.", anchors: [] }],
-      language: "cs",
-    },
-    topics: [],
+    holding: { spans: [{ text: HOLDING, anchors: [] }], language: "cs" },
+    abstract: { spans: [{ text: ABSTRACT, anchors: [] }], language: "cs" },
+    topics: ["limitation periods", "costs"],
   } satisfies DecisionAnalysis;
-  const courtHeadnote = "Court headnote sentence.";
-  const courtAbstract = "Court abstract sentence.";
-
-  const markup = renderTopMatter({
-    analysis,
-    // A source that establishes who wrote its headnotes.
+  // A source that establishes who wrote its headnotes.
+  const court = {
     source: { adapterKey: "cz-ns" },
     court: "Nejvyšší soud",
     courtAbbreviation: "NS",
     courtTier: "supreme",
-    fields: { abstract: courtAbstract, legalSentence: courtHeadnote },
-  });
+  } as const;
 
-  test("draws both under one label and one shape", () => {
-    const summaries = [
-      ...markup.matchAll(
-        /<button\b[^>]*data-slot="collapsible-trigger"[^>]*>/gu,
-      ),
-    ]
-      .map((match) => /class="([^"]*)"/u.exec(match[0])?.[1])
-      .filter((cls) => cls !== undefined);
-
-    // The court's two sections and the model's two, all styled alike.
-    expect(summaries).toHaveLength(4);
-    expect(new Set(summaries).size).toBe(1);
-    expect(sectionSummary(markup, courtHeadnote)).toContain(
-      messages.caseLaw.viewer.legalSentence,
+  test("the court's own sentence, with nothing from a model", () => {
+    const { lead, rows } = topMatterOf(
+      renderTopMatter({ ...court, fields: { legalSentence: COURT_SENTENCE } }),
     );
-    expect(sectionSummary(markup, "Model holding sentence.")).toContain(
-      messages.caseLaw.viewer.legalSentence,
+
+    expect(lead?.textContent).toContain(COURT_SENTENCE);
+    expect(lead?.querySelector('[data-slot="court-badge"]')).not.toBeNull();
+    // The text runs the way its own language does, whatever surrounds it.
+    expect(lead?.closest("article[lang]")?.getAttribute("dir")).toBe("ltr");
+    expect(lead?.querySelector('[data-slot="court-label"]')).not.toBeNull();
+    expect(lead?.querySelector('[data-slot="ai-label"]')).toBeNull();
+    expect(rows).toHaveLength(0);
+    // The court's words stay words of the decision a reader can mark.
+    expect(lead?.closest("[data-reader-chrome]")).toBeNull();
+    expect(lead?.querySelector("[data-anchor]")).not.toBeNull();
+  });
+
+  test("the model's sentence where the court published none, its abstract and topics folded", () => {
+    const { lead, rows, topMatter } = topMatterOf(
+      renderTopMatter({ ...court, analysis }),
+    );
+
+    expect(lead?.textContent).toContain(HOLDING);
+    expect(
+      lead?.querySelector('[data-slot="headnote-byline"]')?.textContent,
+    ).toBe("Legal sentence, written by AI");
+    expect(lead?.querySelector('[data-slot="ai-label"] svg')).toBeNull();
+    expect(topMatter?.querySelector('[data-slot="court-badge"]')).toBeNull();
+    // Never the decision's words: not highlighted, cited or quoted as such.
+    expect(lead?.closest("[data-reader-chrome]")).not.toBeNull();
+    expect(lead?.querySelector("[data-anchor]")).toBeNull();
+
+    expect(rows.map(rowState)).toEqual([
+      { label: messages.caseLaw.viewer.abstractAndTopics, open: false },
+    ]);
+    const [row] = rows;
+    expect(row?.textContent).toContain(ABSTRACT);
+    expect(row?.textContent).not.toContain(HOLDING);
+    expect(row?.querySelector('[data-slot="ai-label"]')).not.toBeNull();
+    expect(row?.querySelector('[data-slot="ai-topics"]')?.textContent).toBe(
+      "limitation periods · costs",
     );
   });
 
-  test("marks each section with who wrote it", () => {
-    const court = sectionMark(markup, courtHeadnote);
-    const model = sectionMark(markup, "Model holding sentence.");
+  test("the court's sentence over the model's, which joins the folded row", () => {
+    const { lead, rows } = topMatterOf(
+      renderTopMatter({
+        ...court,
+        analysis,
+        fields: { abstract: COURT_ABSTRACT, legalSentence: COURT_SENTENCE },
+      }),
+    );
 
-    expect(court).toContain('data-slot="court-badge"');
-    expect(court).toContain("NS");
-    expect(court).toContain('data-slot="court-label"');
-    expect(court).not.toContain("written by AI");
-    expect(model).toContain("written by AI");
-    expect(model).not.toContain('data-slot="court-badge"');
-    // The model's mark is the shared AI label, a button that opens the
-    // disclosure; the court's section has none.
-    expect(model).toContain('data-slot="ai-label"');
-    expect(model).toContain("<button");
-    expect(court).not.toContain('data-slot="ai-label"');
+    expect(lead?.textContent).toContain(COURT_SENTENCE);
+    expect(lead?.textContent).not.toContain(HOLDING);
+    expect(rows.map(rowState)).toEqual([
+      { label: messages.caseLaw.viewer.abstract, open: false },
+      {
+        label: messages.caseLaw.viewer.legalSentenceAbstractAndTopics,
+        open: false,
+      },
+    ]);
+    const [courtRow, modelRow] = rows;
+    expect(courtRow?.textContent).toContain(COURT_ABSTRACT);
+    expect(courtRow?.querySelector('[data-slot="ai-label"]')).toBeNull();
+    expect(modelRow?.textContent).toContain(HOLDING);
+    expect(modelRow?.textContent).toContain(ABSTRACT);
+    expect(modelRow?.querySelector('[data-slot="ai-label"]')).not.toBeNull();
   });
 
-  // The section's button is its toggle; another control inside it would be
-  // nested interactive content. Who wrote it stands beside the name.
-  test("keeps every section's toggle label free of other controls", () => {
-    for (const text of [
-      courtHeadnote,
-      courtAbstract,
-      "Model holding sentence.",
-      "Model abstract sentence.",
-    ]) {
-      const summary = sectionSummary(markup, text);
-      expect(summary).not.toContain("<button");
-      expect(summary).not.toContain("<a ");
-      expect(summary).not.toContain("written by");
+  // A reporter's texts, whose source does not say who wrote them.
+  for (const [where, url, byline] of [
+    [
+      "its source",
+      "https://reporter.example/case/1",
+      ", source: reporter.example",
+    ],
+    ["no source", null, ""],
+  ] as const) {
+    test(`a text nobody signs leads and folds as any other, with ${where} named and no author`, () => {
+      const { lead, rows } = topMatterOf(
+        renderTopMatter({
+          ...court,
+          source: { adapterKey: "us-courtlistener" },
+          court: "Supreme Court of the United States",
+          courtAbbreviation: "SCOTUS",
+          sourceAttributionUrl: url,
+          fields: { abstract: COURT_ABSTRACT, legalSentence: COURT_SENTENCE },
+        }),
+      );
+
+      expect(lead?.textContent).toContain(COURT_SENTENCE);
+      expect(rows).toHaveLength(1);
+      expect(rows.at(0)?.textContent).toContain(COURT_ABSTRACT);
+      for (const [section, name] of [
+        [lead, messages.caseLaw.viewer.legalSentence],
+        [rows.at(0), messages.caseLaw.viewer.abstract],
+      ] as const) {
+        expect(
+          section?.querySelector('[data-slot="headnote-byline"]')?.textContent,
+        ).toBe(`${name}${byline}`);
+        expect(section?.textContent).not.toContain("written by");
+        expect(section?.querySelector('[data-slot="court-badge"]')).toBeNull();
+        expect(section?.querySelector('[aria-haspopup="dialog"]')).toBeNull();
+        // Still the document's own words, which a reader can mark.
+        expect(section?.querySelector("[data-anchor]")).not.toBeNull();
+      }
+    });
+  }
+
+  test("nothing where neither wrote one: the page starts with the decision", () => {
+    const page = topMatterOf(renderTopMatter(court));
+
+    expect(page.topMatter).toBeNull();
+    expect(page.article?.firstElementChild.textContent).toContain(BODY_TEXT);
+  });
+
+  // A row's button is its toggle; another control inside it would be nested
+  // interactive content. Who wrote it stands beside the name.
+  test("keeps every row's toggle free of other controls", () => {
+    const { rows } = topMatterOf(
+      renderTopMatter({
+        analysis,
+        fields: { abstract: COURT_ABSTRACT, legalSentence: COURT_SENTENCE },
+      }),
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const toggle = row.querySelector('[data-slot="collapsible-trigger"]');
+      expect(toggle?.querySelector("button, a")).toBeNull();
+      expect(toggle?.textContent).not.toContain("written by");
     }
-  });
-
-  test("opens with the court's own, then what the model made of it", () => {
-    expect(markup.indexOf(courtHeadnote)).toBeLessThan(
-      markup.indexOf("Model holding sentence."),
-    );
-    expect(markup.indexOf("Model holding sentence.")).toBeLessThan(
-      markup.indexOf("Model abstract sentence."),
-    );
-    expect(markup.indexOf("Model abstract sentence.")).toBeLessThan(
-      markup.indexOf("Court text."),
-    );
-  });
-
-  // A section keeps the fold its kind has always had, whoever wrote it: a
-  // headnote is what the reader came for, an abstract repeats the decision.
-  // The court's abstract folds under its headnote; the model's abstract opens,
-  // being the reader's way into a decision the court did not summarise.
-  test("opens every block but the court's abstract", () => {
-    expect(sectionAttributes(markup, courtHeadnote)).toContain("open");
-    expect(sectionAttributes(markup, "Model holding sentence.")).toContain(
-      "open",
-    );
-    expect(sectionAttributes(markup, courtAbstract)).not.toContain("open");
-    expect(sectionAttributes(markup, "Model abstract sentence.")).toContain(
-      "open",
-    );
-  });
-
-  // The model's sentences are not the decision's words: they can be neither
-  // highlighted, nor cited, nor pulled into a quotation of the text beside
-  // them. The court's own keep all three.
-  test("keeps the model's sentences out of the annotatable text", () => {
-    expect(sectionAttributes(markup, "Model holding sentence.")).toContain(
-      "data-reader-chrome",
-    );
-    expect(sectionOf(markup, "Model holding sentence.")).not.toContain(
-      "data-anchor",
-    );
-    expect(sectionAttributes(markup, courtHeadnote)).not.toContain(
-      "data-reader-chrome",
-    );
-    expect(sectionOf(markup, courtHeadnote)).toContain("data-anchor");
   });
 });
 
@@ -812,8 +854,8 @@ describe("a decision stored as hard-wrapped lines", () => {
   test("draws each wrapped paragraph once, with every line still anchored", () => {
     const markup = renderWrappedDecision(HARD_WRAPPED_LINES);
 
-    // The reference line, then the two paragraphs the lines were printed as.
-    expect(occurrences(markup, "<p ")).toBe(3);
+    // The two paragraphs the lines were printed as.
+    expect(occurrences(markup, "<p ")).toBe(2);
     for (const index of HARD_WRAPPED_LINES.keys()) {
       expect(markup).toContain(
         `data-anchor="p-${String(index)}" id="p-${String(index)}"`,
@@ -827,7 +869,7 @@ describe("a decision stored as hard-wrapped lines", () => {
     const lines = HARD_WRAPPED_LINES.map((line) => `${line.slice(0, 20)}.`);
     const markup = renderWrappedDecision(lines);
 
-    expect(occurrences(markup, "<p ")).toBe(lines.length + 1);
+    expect(occurrences(markup, "<p ")).toBe(lines.length);
     for (const index of lines.keys()) {
       expect(markup).toContain(`data-anchor="p-${String(index)}"`);
     }

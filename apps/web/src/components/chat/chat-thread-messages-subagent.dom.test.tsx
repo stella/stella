@@ -20,7 +20,9 @@ GlobalRegistrator.register({ url: "https://app.example.test/chat/thread" });
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async () => await Promise.resolve(Response.json(null)),
-  { preconnect: originalFetch.preconnect },
+  {
+    preconnect: originalFetch.preconnect,
+  },
 );
 
 const { act, cleanup, fireEvent, render, waitFor, within } =
@@ -300,7 +302,7 @@ test("a subagent's steps show inside its group, and one waiting on the member sh
       input: removal,
       ...callMetadata(SUBAGENT),
       state: "approval-requested",
-      approval: { id: "approval-rm", needsApproval: true },
+      approval: { id: "approval_run_call-rm", needsApproval: true },
     },
     image,
     connectorCall,
@@ -393,7 +395,9 @@ test("a subagent at work turns while the page follows its turn, and stands still
   for (const isGenerating of [true, false]) {
     const { view, queryClient } = renderTurn(
       [subagent({ state: "input-complete" })],
-      { isGenerating },
+      {
+        isGenerating,
+      },
     );
     await view.findByText("Check the lease");
     const group = groupOf(view.container);
@@ -615,7 +619,9 @@ const answeringStep = (content: object) => {
   const previous = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async () => await Promise.resolve(Response.json(content)),
-    { preconnect: originalFetch.preconnect },
+    {
+      preconnect: originalFetch.preconnect,
+    },
   );
   return () => {
     globalThis.fetch = previous;

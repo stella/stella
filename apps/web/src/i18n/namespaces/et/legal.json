@@ -27,7 +27,6 @@
       "generate": "Koosta AI lühikokkuvõtted",
       "invitation": "Tasuta kontoga koostab AI selle lahendi kohta töömärkmed.",
       "noCurrentSection": "Praegu pole jaotist, kuhu liikuda.",
-      "topics": "Teemad",
       "treatment": "Hilisem käsitlus"
     },
     "analyzing": "Analüüsin…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Kokkuvõte",
+      "abstractAndTopics": "Kokkuvõte ja teemad",
+      "aiWordsDetail": "Need ei ole kohtu sõnad ja kohus ei ole neid heaks kiitnud. Määrav on lahendi tekst.",
+      "aiWordsTitle": "AI kirjutatud selle lahendi põhjal",
       "appealReviews": {
         "conflict": "Läbivaatamise andmed on puudulikud või vastuolulised. Läbivaatamise tulemust tuleb kontrollida.",
         "overturned": "Tühistatud või muudetud",
@@ -418,6 +420,8 @@
       "judges": "Kohtunikud",
       "legalArea": "Õigusvaldkond",
       "legalSentence": "Õiguslause",
+      "legalSentenceAbstractAndTopics": "Õiguslause, kokkuvõte ja teemad",
+      "legalSentenceAndAbstract": "Õiguslause ja kokkuvõte",
       "metadataOmitted": "Välja jäetud või lühendatud kirjete arv: {count, number}",
       "paragraphReference": "Lõik {number}",
       "popularName": "Rahvanimi",
@@ -455,7 +459,6 @@
     "addCustom": "Lisa kohandatud",
     "addCustomMcp": "Lisa integratsioon",
     "addCustomSkill": "Lisa oskus",
-    "by": "Autor: {author}",
     "configuration": "Konfiguratsioon",
     "cost": {
       "free": "Tasuta",
@@ -465,7 +468,6 @@
     "empty": "Praegusele filtrile ei vasta ükski kirje.",
     "filter": {
       "mcps": "Integratsioonid",
-      "nativeTools": "Sisseehitatud tööriistad",
       "skills": "Oskused"
     },
     "firstParty": "stella",
@@ -899,7 +901,6 @@
     "statedLinksImportHint": "Raamatu saab importida sellisena, nagu see on. Leidmata viide jääb nii, nagu autor selle kirjutas.",
     "statedLinksNotStored": "Raamat imporditi ja selle tekst on salvestatud, kuid selle viiteid õigusallikatele ei salvestatud.",
     "statedLinksSummary": "Viiteid: {stated}. Leitud: {found}. Leidmata: {notFound}. Kontrollimata: {notChecked}.",
-    "statedLinksTruncated": "Kuvatakse ainult esimesed {count}.",
     "statedLinksUnavailable": "Viiteid ei saanud praegu kontrollida. Importimisel kontrollitakse neid uuesti.",
     "statusLinkingFailed": "Viited õigusaktidele puuduvad",
     "statusLinkingLaw": "Õigusaktide sidumine…",
@@ -1769,7 +1770,8 @@
       "citationWithQuote": "Viide tsitaadiga",
       "quoteWithCitation": "Tsitaat viitega",
       "textOnly": "Ainult tekst"
-    }
+    },
+    "textSize": "Teksti suurus"
   },
   "publicTools": {
     "addSkill": "Lisa oskus",
@@ -1829,46 +1831,9 @@
       "title": "Lisage tööriist"
     },
     "discovery": {
-      "allBody": "Avasta korduvkasutatavaid töövooge, usaldusväärseid avalikke andmeallikaid ja rakendusega stella kaasas olevaid võimalusi.",
-      "allTitle": "Kõik tööriistad",
-      "aresBody": "Otsige ametlikust ARES registrist üles Tšehhi organisatsioon nime või IČO järgi.",
-      "contractReviewBody": "Võrdle kaubanduslepingute iga klauslit läbirääkimisjuhendiga; kõrvalekalded ja soovitatud muudatused tuuakse selgelt esile.",
-      "editorsPick": "Toimetaja valikud",
-      "exampleReview": "Näidisülevaade",
-      "featuredTitle": "Alusta töövooga",
-      "fromCommunity": "Kogukonnast",
-      "groups": {
-        "dataSources": "Andmeallikad ja integratsioonid",
-        "dataSourcesBody": "Ühenda usaldusväärsed registrid ja eriteenused, kui toimik vajab välist teavet.",
-        "included": "Sisaldub rakenduses stella",
-        "includedBody": "Põhivõimalused, mis on kasutamiseks valmis ilma eraldi oskusi või kontot lisamata.",
-        "skillsBody": "Korduvkasutatavad juriidilised töövood koos juhistega, mida saate enne lisamist kontrollida."
-      },
-      "heroBody": "Otsi ülesande, jurisdiktsiooni või allika järgi. Iga tööriista saad enne tööruumi lisamist üle vaadata.",
-      "heroTitle": "Millega te tegelete?",
-      "howBody": "Oskus esitab õigusmeetodi kontrollitavate juhistena. Lisa see üks kord ja kasuta sama lähenemist alati, kui ülesanne kordub.",
-      "howTitle": "Mis on oskus?",
-      "includedBadge": "Kaasas",
-      "jurisRankBody": "Hinnake Argentina ülemkohtu pretsedentide autoriteeti tsiteerimise mõju ja õpetusliku arengu kaudu.",
-      "noResults": "Sellele otsingule ei vasta veel ükski tööriist.",
-      "openSkill": "Vaata, kuidas see töötab",
       "review": {
-        "aligned": "Kooskõlas",
-        "governingLaw": "Kohaldatav õigus",
-        "liabilityCap": "Vastutuse ülempiir",
-        "missing": "Puudub",
-        "outsidePlaybook": "Ei vasta playbookile",
-        "termination": "Lepingu lõpetamine"
-      },
-      "searchPlaceholder": "Mida te tegema peate?",
-      "tasks": {
-        "prepareDocuments": "Valmistage ette dokumendid",
-        "protectClientData": "Kaitske kliendi andmeid",
-        "researchPrecedents": "Uuri pretsedente",
-        "reviewAgreements": "Vaata lepingud üle",
-        "verifyOrganizations": "Kontrolli organisatsiooni"
-      },
-      "tasksTitle": "Või vali ülesanne"
+        "liabilityCap": "Vastutuse ülempiir"
+      }
     },
     "documentation": "Dokumentatsioon",
     "downloadUpstream": "Laadi alla lähtearhiiv",
@@ -1884,7 +1849,6 @@
     "missingFromCatalogue": "Seda tööriista ei ole teie organisatsiooni kataloogis.",
     "nativeToolInfo": "See on sisseehitatud stella võimalus. Lubage see oma tööruumis, et seda vestluses kasutada.",
     "notFound": "Tööriista ei leitud.",
-    "practiceArea": "Õigusvaldkond",
     "practiceAreas": {
       "bankingFinance": "Pangandus ja rahandus",
       "capitalMarkets": "Kapitaliturud",

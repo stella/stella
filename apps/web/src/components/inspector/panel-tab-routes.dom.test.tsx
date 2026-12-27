@@ -54,6 +54,7 @@ const { genericPanelFixtures, warmPanelViewRenderers } =
 const { knowledgePanelFixtures, warmKnowledgePanelViewRenderers } =
   await import("@/routes/knowledge/-components/__fixtures__/panel-tab-view-fixtures");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
+const { workspaceOptions } = await import("@/lib/workspaces/queries");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 
 const user = {
@@ -182,7 +183,7 @@ for (const path of new Bun.Glob("**/*.tsx").scanSync({
 test("every signed-in route family is found by its route id", () => {
   expect(familiesWithoutId).toEqual([]);
   expect(families).toEqual(
-    expect.arrayContaining(["/_protected", "/knowledge", "/law", "/tools"]),
+    expect.arrayContaining(["/_protected", "/knowledge", "/law"]),
   );
 });
 
@@ -236,79 +237,97 @@ test("every registered inspector view has a valid panel fixture", () => {
   }
 });
 
+type MountPanelOptions = {
+  family: string;
+  tab: InspectorTab;
+  path?: string;
+  entry?: string;
+  panelMatterId?: string;
+  seed?: (client: InstanceType<typeof QueryClient>) => void;
+};
+
+const mountPanel = async ({
+  family,
+  tab,
+  path = "panel-fixture",
+  entry = "/panel-fixture",
+  panelMatterId,
+  seed,
+}: MountPanelOptions) => {
+  // Pause external queries: every tab must compose with the shared
+  // providers before its data arrives, independently of the active route.
+  onlineManager.setOnline(false);
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false },
+    },
+  });
+  clients.push(client);
+  seed?.(client);
+  useInspectorTabsStore.setState({
+    tabs: [tab],
+    activeId: tab.id,
+    minimized: false,
+  });
+  const caught: unknown[] = [];
+  const root = createRootRoute();
+  const parent = createRoute({
+    getParentRoute: () => root,
+    id: family.replace(/^\//u, ""),
+    staticData: { providerScopes: MEMBER_PROVIDER_SCOPES },
+    beforeLoad: () => ({ user }),
+  });
+  const leaf = createRoute({
+    getParentRoute: () => parent,
+    path,
+    component: () => (
+      <RouteProviderScopeBoundary>
+        <RouteErrorLifecycleProvider
+          controller={createRouteErrorLifecycleController(noopAnalytics)}
+        >
+          <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+            <FormattingProvider locale="en" timeZone="UTC">
+              <AuthenticatedUserProvider user={user}>
+                <AIAvailabilityProvider>
+                  <ChatEditorProvider>
+                    <InspectorPanel workspaceId={panelMatterId} />
+                  </ChatEditorProvider>
+                </AIAvailabilityProvider>
+              </AuthenticatedUserProvider>
+            </FormattingProvider>
+          </IntlProvider>
+        </RouteErrorLifecycleProvider>
+      </RouteProviderScopeBoundary>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([parent.addChildren([leaf])]),
+    history: createMemoryHistory({ initialEntries: [entry] }),
+    defaultOnCatch: (error) => {
+      caught.push(error);
+    },
+  });
+  await router.load();
+  const mounted = await act(async () =>
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+      {
+        onCaughtError: (error) => {
+          caught.push(error);
+        },
+      },
+    ),
+  );
+  return { caught, mounted };
+};
+
 for (const family of families) {
   for (const tab of panelFixtures) {
     test(`${family}: ${tab.type === "view" ? tab.viewType : tab.type} panel renders outside sibling route contexts`, async () => {
-      // Pause external queries: every tab must compose with the shared
-      // providers before its data arrives, independently of the active route.
-      onlineManager.setOnline(false);
-      const client = new QueryClient({
-        defaultOptions: {
-          queries: { retry: false, gcTime: Infinity },
-          mutations: { retry: false },
-        },
-      });
-      clients.push(client);
-      useInspectorTabsStore.setState({
-        tabs: [tab],
-        activeId: tab.id,
-        minimized: false,
-      });
-      const caught: unknown[] = [];
-      const root = createRootRoute();
-      const parent = createRoute({
-        getParentRoute: () => root,
-        id: family.replace(/^\//u, ""),
-        staticData: { providerScopes: MEMBER_PROVIDER_SCOPES },
-        beforeLoad: () => ({ user }),
-      });
-      const leaf = createRoute({
-        getParentRoute: () => parent,
-        path: "panel-fixture",
-        component: () => (
-          <RouteProviderScopeBoundary>
-            <RouteErrorLifecycleProvider
-              controller={createRouteErrorLifecycleController(noopAnalytics)}
-            >
-              <IntlProvider
-                locale="en"
-                messages={englishMessages}
-                timeZone="UTC"
-              >
-                <FormattingProvider locale="en" timeZone="UTC">
-                  <AuthenticatedUserProvider user={user}>
-                    <AIAvailabilityProvider>
-                      <ChatEditorProvider>
-                        <InspectorPanel />
-                      </ChatEditorProvider>
-                    </AIAvailabilityProvider>
-                  </AuthenticatedUserProvider>
-                </FormattingProvider>
-              </IntlProvider>
-            </RouteErrorLifecycleProvider>
-          </RouteProviderScopeBoundary>
-        ),
-      });
-      const router = createRouter({
-        routeTree: root.addChildren([parent.addChildren([leaf])]),
-        history: createMemoryHistory({ initialEntries: ["/panel-fixture"] }),
-        defaultOnCatch: (error) => {
-          caught.push(error);
-        },
-      });
-      await router.load();
-      const mounted = await act(async () =>
-        render(
-          <QueryClientProvider client={client}>
-            <RouterProvider router={router} />
-          </QueryClientProvider>,
-          {
-            onCaughtError: (error) => {
-              caught.push(error);
-            },
-          },
-        ),
-      );
+      const { caught, mounted } = await mountPanel({ family, tab });
       await waitFor(() => {
         expect(caught).toEqual([]);
         const inspector = mounted.container.querySelector(
@@ -335,4 +354,44 @@ for (const family of families) {
       }
     });
   }
+}
+
+const matterNameFixtures = [
+  { where: "its own matter", routeMatterId: workspaceId, shown: false },
+  { where: "another matter", routeMatterId: "other-matter", shown: true },
+];
+
+for (const { where, routeMatterId, shown } of matterNameFixtures) {
+  test(`a file open beside ${where} ${shown ? "names" : "does not name"} its matter`, async () => {
+    const matterName = "Panel matter name";
+    const { caught, mounted } = await mountPanel({
+      family: "/_protected",
+      tab: builtinFixtures.pdf,
+      path: "workspaces/$workspaceId",
+      entry: `/workspaces/${routeMatterId}`,
+      panelMatterId: workspaceId,
+      seed: (client) => {
+        client.setQueryData([...workspaceOptions(workspaceId).queryKey], {
+          id: workspaceId,
+          name: matterName,
+          color: null,
+        });
+      },
+    });
+
+    // The rail names the file at once; the header follows with the tab's body.
+    await waitFor(() => {
+      expect(caught).toEqual([]);
+      expect(
+        getByRole(mounted.container, "button", {
+          name: englishMessages.common.close,
+        }),
+      ).toBeDefined();
+    });
+    expect(
+      mounted.container
+        .querySelector('[data-slot="inspector"]')
+        ?.textContent.includes(matterName),
+    ).toBe(shown);
+  });
 }

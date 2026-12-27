@@ -39,6 +39,7 @@ const moduleIds = {
   "auth-client": "/app/src/lib/auth-client.ts",
   "client-document-locale": "/app/src/i18n/client-document-locale.ts",
   "auth-frame-pickers": "/app/src/routes/-auth-frame-pickers.tsx",
+  "knowledge-public-frame": "/app/src/routes/-knowledge-public-frame.tsx",
 };
 
 // The production shape: the entry and its vendor chunks load eagerly, each
@@ -82,6 +83,10 @@ const chunks = [
     imports: ["assets/vendor-react.js"],
     facadeOf: moduleIds["auth-frame-pickers"],
   }),
+  chunk("assets/knowledge-public-frame.js", {
+    imports: ["assets/vendor-react.js"],
+    facadeOf: moduleIds["knowledge-public-frame"],
+  }),
   chunk("assets/auth-en.js", { facadeOf: "/app/src/i18n/en/auth.json" }),
   chunk("assets/core-en.js", {
     imports: ["assets/router.js"],
@@ -101,6 +106,7 @@ describe("boot chain chunks", () => {
         "assets/router.js",
       ],
       "auth-frame-pickers": ["assets/auth-frame-pickers.js"],
+      "knowledge-public-frame": ["assets/knowledge-public-frame.js"],
     });
   });
 

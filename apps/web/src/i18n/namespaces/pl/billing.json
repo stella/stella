@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Zatwierdź # wpis} few {Zatwierdź # wpisy} many {Zatwierdź wszystkie # wpisów} other {Zatwierdź wszystkie # wpisu}}",
       "approveSelected": "Zatwierdź {count, plural, one {# zaznaczony wpis} few {# zaznaczone wpisy} many {# zaznaczonych wpisów} other {# zaznaczonego wpisu}}",
       "billedTotal": "Rozliczono {duration}",
-      "empty": "W tej sprawie nic nie czeka na zatwierdzenie.",
+      "changedFrom": "{field}, wcześniej: <bdi>{value}</bdi>",
+      "changedTo": "wcześniej <bdi>{before}</bdi>, teraz <bdi>{now}</bdi>",
+      "choiceLeft": "Wybranych wpisów nie ma już na tej liście.",
+      "empty": "W tej sprawie nic nie czeka na zatwierdzenie",
       "emptyWeek": "W tym tygodniu nic nie czeka na zatwierdzenie. Przesłany czas pojawi się tutaj.",
+      "entryChanged": "Ten wpis się zmienił",
       "everyone": "Wszyscy",
-      "failed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
+      "loggedDuration": "Zarejestrowano {duration}",
       "myTime": "Mój czas",
       "pending": "{count, plural, one {# wpis do zatwierdzenia} few {# wpisy do zatwierdzenia} many {# wpisów do zatwierdzenia} other {# wpisu do zatwierdzenia}}",
       "refusals": {
+        "changed": "Ten wpis się zmienił. Sprawdź go i zatwierdź ponownie.",
         "invalidEntry": "Dodaj opis i sprawdź datę pracy, a potem zatwierdź wpis.",
         "notApprover": "Ten wpis może zatwierdzić tylko przypisany zatwierdzający lub administrator.",
         "notFound": "Ten wpis już nie istnieje. Odśwież listę.",
@@ -36,9 +41,11 @@
         "unpriced": "Ten wpis nie ma stawki. Ustaw stawkę dla tej sprawy, a potem zatwierdź wpis.",
         "wrongStatus": "Ten wpis nie jest już wersją roboczą. Odśwież listę."
       },
+      "return": "Zwróć",
       "returnComment": "Powód zwrotu",
       "returnCommentRequired": "Proszę podać powód zwrotu wpisu czasu pracy.",
       "returnRefusals": {
+        "changed": "Ten wpis się zmienił. Sprawdź go i zwróć ponownie.",
         "invalidEntry": "Sprawdź datę pracy we wpisie, a potem go zwróć.",
         "notApprover": "Ten wpis może zwrócić tylko przypisany zatwierdzający lub administrator.",
         "notFound": "Ten wpis już nie istnieje, więc nie można go zwrócić. Odśwież listę.",
@@ -48,6 +55,7 @@
         "wrongStatus": "Zafakturowanego ani odpisanego czasu nie można zwrócić autorowi."
       },
       "returnSelected": "Zwróć {count, plural, one {# zaznaczony wpis} few {# zaznaczone wpisy} many {# zaznaczonych wpisów} other {# zaznaczonego wpisu}}",
+      "roundedUpFrom": "Zaokrąglono z {duration}",
       "selectEntry": "Wybierz wpis",
       "timeEntries": "Wpisy czasu",
       "title": "Zatwierdzenia"
@@ -95,7 +103,6 @@
       "teamCodes": "Kody rozliczeniowe zespołu",
       "teamCodesDescription": "Dostępne w każdej sprawie obok jej własnych kodów."
     },
-    "decimalHours": "({hours} godz.)",
     "deleteSelected": "Usuń zaznaczone",
     "duration": "Czas trwania",
     "editEntry": "Edytuj wpis",
@@ -103,6 +110,7 @@
     "enterNarrative": "Najpierw wprowadź opis.",
     "enterNarrativeName": "Wprowadź nazwę tego opisu.",
     "expenses": {
+      "addExpense": "Dodaj wydatek",
       "categories": {
         "courier": "Kurier",
         "expert_witness": "Biegły sądowy",
@@ -115,9 +123,9 @@
       "deleteConsequence": "Wydatek w kwocie {amount} zostanie usunięty. Tej operacji nie można cofnąć.",
       "deleteExpense": "Usuń wydatek",
       "descriptionPlaceholder": "Opisz wydatek…",
+      "editExpense": "Edytuj wydatek",
       "invoiceDescription": "Opis na fakturze",
-      "markup": "Marża (%)",
-      "noExpenses": "Brak wydatków za ten okres"
+      "markup": "Marża (%)"
     },
     "exportLEDES": "Eksportuj LEDES",
     "exportPDF": "Eksportuj PDF",
@@ -135,6 +143,7 @@
       "durationSummary": "Przepracowano {elapsed} · {billedMinutes} min do rozliczenia",
       "matterInaccessible": "Wybierz sprawę, do której masz dostęp.",
       "narrativeRequired": "Dodaj opis przed potwierdzeniem czasu.",
+      "originalEntryChanged": "Wpis czasu powiązany z tym stoperem się zmienił. Sprawdź ten wpis, a następnie odrzuć stoper.",
       "pause": "Wstrzymaj",
       "periodLocked": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
       "resume": "Wznów",
@@ -164,11 +173,9 @@
       "issuedTitle": "Faktura {number} wystawiona",
       "issuedWithoutNumberTitle": "Faktura wystawiona",
       "lines": "Pozycje faktury",
-      "loggedHours": "zapisano {hours} h",
+      "loggedHours": "zapisano {hours}",
       "noCharge": "Bez opłaty",
       "noClient": "Ta sprawa nie ma klienta, więc faktura nie ma jeszcze nabywcy.",
-      "noExpenses": "W tej sprawie nie ma zatwierdzonych, niezafakturowanych wydatków.",
-      "noTime": "W tej sprawie nie ma zatwierdzonego, niezafakturowanego czasu.",
       "noVat": "Bez VAT",
       "notReadyDescription": "Możesz teraz zapisać szkic i wystawić go po skonfigurowaniu.",
       "notReadyTitle": "Jeszcze nie można wystawić",
@@ -176,7 +183,7 @@
       "openInvoice": "Otwórz fakturę",
       "otherCurrency": "{count, plural, one {# pozycja jest zapisana} few {# pozycje są zapisane} many {# pozycji jest zapisanych} other {# pozycji jest zapisanych}} w innej walucie niż {currency} i czekają na osobną fakturę.",
       "outsideScope": "Niepodlegające opodatkowaniu VAT w kraju, 0 %",
-      "pendingApprovals": "{count, plural, one {# pozycja czeka} few {# pozycje czekają} many {# pozycji czeka} other {# pozycji czeka}} na zatwierdzenie. Przejrzyj zatwierdzenia.",
+      "pendingApprovals": "Sprawdź {count, plural, one {# oczekującą pozycję} few {# oczekujące pozycje} many {# oczekujących pozycji} other {# oczekującej pozycji}}",
       "rate": "Stawka",
       "readyDescription": "Wystawienie nadaje fakturze kolejny numer z serii i blokuje ją. Szkic można dalej edytować.",
       "readyTitle": "Gotowa do wystawienia",
@@ -197,9 +204,8 @@
       "tax": "Podatek i waluta",
       "taxableSupplyDate": "Data dostawy lub wykonania usługi",
       "timeEntries": "Wpisy czasu",
-      "timeSummary": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}} · {hours} h",
+      "timeSummary": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}} · {hours}",
       "title": "Nowa faktura",
-      "totalsSummary": "Netto {net} · VAT {vat} · Razem {total}",
       "vat": "Rozliczenie VAT",
       "vatRate": "VAT {rate} %",
       "vatReasons": {
@@ -211,7 +217,8 @@
         "outsideScope": "NIP klienta jest zarejestrowany poza UE, więc miejsce świadczenia jest za granicą",
         "reverseCharge": "Numer VAT klienta jest zarejestrowany w innym kraju",
         "sellerNotVatPayer": "Sprzedawca nie jest czynnym podatnikiem VAT"
-      }
+      },
+      "vatSummary": "Netto {net} · VAT {vat}"
     },
     "invoiceNarrative": "Opis na fakturze",
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",
@@ -223,6 +230,8 @@
         "fillIn": "Wpisz opis i kwotę"
       },
       "allDocuments": "Wszystkie rodzaje dokumentów",
+      "amountInclVat": "Kwota z VAT",
+      "changedMeanwhile": "Ta faktura się zmieniła. Sprawdź ją i spróbuj ponownie.",
       "confirmDelete": "Spowoduje to trwałe usunięcie wersji roboczej faktury i odłączenie wszystkich wpisów. Tej operacji nie można cofnąć.",
       "confirmVoid": "Unieważnienie faktury spowoduje odłączenie wszystkich wpisów czasu i wydatków oraz przywrócenie ich do poprzedniego statusu.",
       "createInvoice": "Utwórz fakturę",
@@ -273,8 +282,8 @@
         "xlsxLines": "Pozycje faktur (XLSX)"
       },
       "finalize": "Zatwierdź",
+      "finalizedHere": "Faktura {number} jest zatwierdzona. Po przywróceniu do wersji roboczej zachowa ten numer.",
       "invoiceDate": "Data wystawienia",
-      "invoiceDetail": "Szczegóły faktury",
       "invoiceNumber": "Numer faktury",
       "issueCreditNote": "Wystaw fakturę korygującą",
       "lineOverrides": {
@@ -285,14 +294,19 @@
       "linkedExpenses": "Powiązane wydatki",
       "linkedTimeEntries": "Powiązane wpisy czasu",
       "markSent": "Oznacz jako wysłaną",
+      "markSentConsequence": "stella niczego nie wysyła. Potem faktury nie będzie już można przywrócić do wersji roboczej.",
+      "markSentTitle": "Oznaczyć tę fakturę jako wysłaną?",
       "newAdvance": "Nowa faktura zaliczkowa",
       "noEntries": "Brak wpisów powiązanych z tą fakturą",
+      "noNumberYet": "Jeszcze bez numeru",
+      "nothingOutstanding": "Brak kwot do zapłaty",
+      "overdue": "Po terminie",
+      "overdueCount": "{count, plural, one {# faktura po terminie} few {# faktury po terminie} many {# faktur po terminie} other {# faktury po terminie}}",
       "paidAt": "Zapłacono",
       "payments": {
         "amountTooHigh": "Kwota przekracza pozostałą do zapłaty kwotę {amount}.",
         "confirmVoid": "Płatność pozostanie w ewidencji jako anulowana i nie będzie już zaliczana na poczet tej faktury.",
         "credited": "Skorygowana",
-        "empty": "Nie zarejestrowano jeszcze żadnych płatności",
         "method": "Forma płatności",
         "methods": {
           "bank_transfer": "Przelew bankowy",
@@ -301,12 +315,13 @@
           "other": "Inna forma"
         },
         "outstandingAmount": "Pozostało do zapłaty {amount}",
+        "outstandingOf": "Pozostało do zapłaty {amount} z {total}",
+        "paidAmount": "Zapłacono {amount}",
         "paidOn": "Data płatności",
         "partiallyPaid": "Częściowo zapłacona",
         "record": "Zarejestruj płatność",
         "refundAmount": "Do zwrotu {amount}",
         "refundDue": "Do zwrotu",
-        "summary": "Zapłacono {paid}, pozostało {outstanding}",
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
@@ -342,7 +357,6 @@
       "sendByEmail": "Wyślij e-mailem",
       "sending": {
         "failed": "Nie udało się wysłać faktury",
-        "historyEmpty": "Ta faktura nie została jeszcze wysłana e-mailem.",
         "historyTitle": "Wysłane e-mailem",
         "linkInfo": "Odbiorcy otrzymają bezpieczny link do wyświetlenia i pobrania faktury. Do wiadomości nic nie jest załączane.",
         "linkStatus": {
@@ -370,7 +384,6 @@
         "revokeConfirm": "Odbiorcy nie otworzą już faktury za pomocą tego linku. Wyślij fakturę ponownie, aby przekazać nowy link.",
         "revokeTitle": "Unieważnić ten link?",
         "revoked": "Link został unieważniony",
-        "sendAgain": "Wyślij ponownie",
         "sent": "Faktura wysłana",
         "sentBy": "{date}, nadawca: {name}",
         "sentPartial": "Faktura wysłana, ale nie udało się jej doręczyć na adresy: {addresses}",
@@ -397,11 +410,25 @@
     "markNonBillableSelected": "Oznacz jako nierozliczalne",
     "matterRequired": "Wybierz sprawę",
     "minutes": "Minuty",
+    "month": {
+      "addExpenseOn": "Dodaj wydatek: {date}",
+      "closed": "Zamknięty miesiąc",
+      "expensesDescription": "Zapisuj, za co płacisz w tej sprawie, na przykład opłaty sądowe lub dojazdy, i rozlicz to z klientem",
+      "lastExpense": "Ostatni wydatek: {date}",
+      "lastLogged": "Ostatni wpis: {date}",
+      "logTimeOn": "Zarejestruj czas: {date}",
+      "loggedByYou": "Twój zarejestrowany czas",
+      "noExpenses": "Brak wydatków w tym miesiącu",
+      "noTime": "W tym miesiącu nie zarejestrowano czasu",
+      "notBillable": "{amount} nierozliczalne",
+      "timeDescription": "Rejestruj czas pracy nad tą sprawą, aby na fakturze niczego nie zabrakło",
+      "tooOld": "Zbyt stary, by go zmienić"
+    },
     "moveEntryHint": "Zapisanie przeniesie wpis do tej sprawy i wyceni go według jej stawek.",
     "narrative": "Opis",
     "narrativePlaceholder": "Opisz wykonaną pracę…",
     "noActiveTimer": "Brak aktywnego timera",
-    "noEntries": "Brak wpisów czasu w tym okresie",
+    "noEntries": "Tego dnia nie zarejestrowano czasu",
     "nonBillable": "Nierozliczalne",
     "numberSeries": {
       "add": "Dodaj serię numeracji",
@@ -431,15 +458,19 @@
       "title": "Serie numeracji"
     },
     "quickEntry": {
+      "changed": "Ten wpis się zmienił. Sprawdź go i spróbuj ponownie.",
       "editWindowLimit": "Czas można rejestrować maksymalnie {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wstecz (najwcześniejsza data: {date}). W sprawie wcześniejszych dat skontaktuj się z administratorem.",
       "entrySaved": "Wpis czasu zapisany",
       "expenseSaved": "Wydatek zapisany",
       "expenseTitle": "Dodaj wydatek",
       "futureDate": "Wybierz dzisiejszą lub wcześniejszą datę.",
+      "gone": "Ten wpis usunięto lub przeniesiono w inne miejsce. Wpisany tekst nadal tu jest i można go skopiować.",
       "invalidDate": "Wybierz prawidłową datę pracy.",
       "lockedThroughLimit": "Czas jest zablokowany do {date} włącznie. Wybierz późniejszą datę.",
       "minimumUnit": "Czas jest zaokrąglany w górę do minimalnej jednostki rozliczeniowej.",
       "narrativeRequired": "Dodaj opis przed zapisaniem czasu.",
+      "noLongerDraft": "Tego wpisu nie można już zmienić. Wpisana treść pozostaje tutaj do skopiowania.",
+      "notReadAgain": "Nie udało się odczytać zmienionego wpisu. Wpisany tekst nadal tu jest. Zapisz ponownie.",
       "outsideEditWindow": "Ta data wykracza poza termin edycji. Poproś administratora o wprowadzenie zmiany.",
       "periodLocked": "Ten miesiąc jest zablokowany.",
       "positiveDurationRequired": "Wprowadź czas trwania większy od zera.",
@@ -448,6 +479,9 @@
       "recordedOutsideWindow": "Ten wpis ma więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, dlatego nie możesz go zmienić ani przenieść na inny dzień. Poproś o to administratora.",
       "saveAndAddExpense": "Zapisz i dodaj wydatek",
       "saveAndNew": "Zapisz i dodaj kolejny wpis",
+      "storedNow": "W międzyczasie zmieniono: <bdi>{value}</bdi>",
+      "unopenedItem": "element, którego nie możesz otworzyć",
+      "useStored": "Użyj tej wartości",
       "viewDay": "Pokaż dzień"
     },
     "rates": {
@@ -502,7 +536,6 @@
     "refunds": {
       "confirmVoid": "Kwota będzie ponownie należna.",
       "date": "Data zwrotu",
-      "empty": "Nie zarejestrowano zwrotów",
       "record": "Zarejestruj zwrot",
       "summary": "Zwrócono {amount}",
       "title": "Zwroty",
@@ -585,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# działanie} few {# działania} many {# działań} other {# działania}}",
       "activeVsLogged": "Aktywność: {active} · Zarejestrowano: {logged}",
+      "activityTitle": "Sugestie na podstawie <detail>Twojej aktywności</detail>",
       "alreadyCovered": "Już pokryte zarejestrowanym czasem",
       "engagedTime": "{duration} aktywnej pracy",
       "keyboardHint": "Enter akceptuje, E edytuje przed akceptacją, Delete odrzuca",
+      "noneThisDay": "Brak sugestii na ten dzień.",
+      "nothingRecorded": "Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
+      "onlyYou": "Widzisz je tylko Ty",
       "privacyNote": "Widzisz je tylko Ty. Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
       "title": "Sugestie na podstawie Twojej aktywności",
       "unnamedRecord": "Wpis w sprawie"
     },
+    "timeAndExpenses": "Czas i wydatki",
     "timeEntry": {
       "checkRate": "Sprawdź stawkę godzinową i walutę."
     },
@@ -900,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ta faktura została w całości skorygowana; nic nie jest do zapłaty.",
+    "credited": "Ta faktura została w całości skorygowana",
+    "creditedDescription": "Nic nie jest do zapłaty.",
     "downloadEInvoice": {
       "isdoc": "Pobierz ISDOC",
       "peppol_sk": "Pobierz e-fakturę (Peppol)",
@@ -921,8 +960,9 @@
         "title": "Ten link nie jest już dostępny"
       }
     },
-    "overpaid": "Zapłacono o {amount} więcej niż należało; nadawca jest Ci winien tę kwotę.",
-    "paid": "Ta faktura została opłacona.",
+    "overpaid": "Zapłacono o {amount} więcej niż należało",
+    "overpaidDescription": "Nadawca jest Ci winien tę kwotę.",
+    "paid": "Ta faktura została opłacona",
     "paymentQr": "Kod QR do płatności",
     "validUntil": "Link jest ważny do {date}."
   }

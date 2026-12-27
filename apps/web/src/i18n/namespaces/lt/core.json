@@ -53,6 +53,7 @@
       "passportNumber": "Paso numeris",
       "person": "Asmuo",
       "phoneNumber": "Telefono numeris",
+      "referenceNumber": "Nuorodos numeris",
       "registrationNumber": "Įmonės kodas",
       "socialSecurityNumber": "Socialinio draudimo numeris",
       "taxIdentificationNumber": "Mokesčių mokėtojo kodas"
@@ -77,6 +78,8 @@
     "category": "Kategorija",
     "categoryName": "Kategorijos pavadinimas",
     "changeColor": "Pakeisti spalvą",
+    "changeNotSaved": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
+    "changedTo": "pakeista į",
     "chooseAction": "Pasirinkite veiksmą, kurį norite patvirtinti.",
     "chooseFile": "Pasirinkti failą",
     "citations": "Citavimai",
@@ -114,8 +117,6 @@
     "connect": "Prijungti",
     "connected": "Prijungta",
     "connecting": "Jungiamasi…",
-    "connectionLost": "Ryšys nutrūko",
-    "connectionLostDescription": "Praradome ryšį su serveriu. Bandoma automatiškai iš naujo.",
     "contactUs": "Susisiekite su mumis",
     "convertTo": "Konvertuoti į",
     "copied": "Nukopijuota",
@@ -179,6 +180,7 @@
     "done": "Atlikta",
     "doubleClickToRename": "Spustelėkite du kartus, kad pervadintumėte",
     "download": "Atsisiųsti",
+    "downloadCopy": "Atsisiųsti kopiją",
     "downloadOriginal": "Atsisiųsti originalą",
     "downloading": "Atsisiunčiama…",
     "dragAndDrop": {
@@ -241,6 +243,15 @@
           "draft": "Apeliacinio skundo rengimas",
           "number": "Sąskaita {number}",
           "review": "Sutarties peržiūra"
+        },
+        "mail": {
+          "client": {
+            "text": "Siunčiu pasirašytą sutartį."
+          },
+          "court": {
+            "name": "Apygardos teismas",
+            "text": "Posėdis perkeliamas į kovo 14 d. 9.00 val."
+          }
         },
         "matters": {
           "deadline": "Pateikti apeliacinį skundą",
@@ -380,6 +391,7 @@
       "title": "Organizacijos firminis blankas",
       "use": "Naudoti organizacijos firminį blanką"
     },
+    "listTruncated": "Rodomi tik pirmieji įrašai ({count}).",
     "loadFailed": "Nepavyko įkelti.",
     "loadMore": "Įkelti daugiau",
     "loading": "Įkeliama",
@@ -405,6 +417,7 @@
     "nextMatch": "Kitas atitikmuo",
     "noAuthor": "Be autoriaus",
     "noChangesToSave": "Nėra pakeitimų, kuriuos būtų galima įrašyti.",
+    "noConnection": "Nėra ryšio su stella",
     "noDateToClear": "Nėra datos, kurią būtų galima išvalyti.",
     "noFileChosen": "Failas nepasirinktas",
     "noFiltersToClear": "Nėra filtrų, kuriuos būtų galima išvalyti.",
@@ -415,8 +428,10 @@
     "noType": "Be tipo",
     "noVersions": "Nėra versijų istorijos",
     "none": "Nėra",
+    "notConfirmed": "Nepatvirtinta",
     "notConnected": "Neprijungta",
     "notNow": "Ne dabar",
+    "notSaved": "Neišsaugota",
     "notStated": "Nenurodyta",
     "note": "Pastaba",
     "notes": "Pastabos",
@@ -453,6 +468,7 @@
     "reason": "Priežastis",
     "recommended": "Rekomenduojami",
     "reconnect": "Prisijungti iš naujo",
+    "reconnectFailed": "Keli bandymai prisijungti iš naujo nepavyko.",
     "reconnecting": "Jungiamasi iš naujo…",
     "reference": "Nuoroda",
     "refresh": "Atnaujinti",
@@ -487,6 +503,11 @@
     "scrollToBottom": "Slinkti į apačią",
     "scrollToTop": "Slinkti į viršų",
     "search": "Ieškoti…",
+    "searchFinds": {
+      "countries": "Kitas šalis rasite naudodami paiešką.",
+      "languages": "Kitas kalbas rasite naudodami paiešką.",
+      "timeZones": "Kitas laiko juostas rasite naudodami paiešką."
+    },
     "searchIn": "Ieškoti",
     "searchMembers": "Ieškoti narių…",
     "selectAMatter": "Pasirinkite bylą",
@@ -501,6 +522,7 @@
     "selectTimeEntry": "Pasirinkite laiko apskaitos įrašą.",
     "selected": "Pasirinkta",
     "selectedCount": "{count, plural, one {# pasirinktas} few {# pasirinkti} many {# pasirinkto} other {# pasirinktų}}",
+    "sendAgain": "Siųsti dar kartą",
     "sending": "Siunčiama…",
     "settings": "Nustatymai",
     "showAll": "Rodyti viską",
@@ -608,7 +630,7 @@
       "accountDeletionOtpExpired": "Patvirtinimo kodas nebegalioja. Paprašykite naujo kodo.",
       "accountDeletionOtpInvalid": "Netinkamas patvirtinimo kodas.",
       "accountDeletionSoleOwner": "Prieš ištrindami paskyrą perduokite vien tik jums priklausančių organizacijų nuosavybę arba jas ištrinkite.",
-      "accountDeletionTaskReassignmentInvalid": "Patikrinkite kiekvienos aktyvios užduoties perskyrimą. Kiekvienas gavėjas turi būti kitas bylos narys, dar nepriskirtas užduočiai.",
+      "accountDeletionTaskReassignmentInvalid": "Patikrinkite kiekvienos aktyvios užduoties perskyrimą. Kiekvienas gavėjas turi būti kitas asmuo, kuris gali atidaryti užduoties bylą ir dar nėra priskirtas užduočiai.",
       "accountDeletionTaskReassignmentLimitExceeded": "Reikia perskirti per daug aktyvių užduočių. Prieš ištrindami paskyrą užbaikite arba perskirkite dalį užduočių.",
       "agentRunAnonymizedRefusal": "Agentas skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
       "aiConfigDecisionInvalid": "Sprendimų modelio konfigūracija netinkama. Patikrinkite teikėją ir modelį.",
@@ -627,6 +649,8 @@
       "anonymizationTermConflict": "Vienas terminas sutampa su kitu sąrašo įrašu, tik parašytas kitaip. Praleiskite jį arba pirmiausia pašalinkite kitą įrašą.",
       "anonymizationTermLimitReached": "Sąrašas pasiekė terminų ribą. Pašalinkite nebereikalingus terminus arba pridėkite mažiau.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
+      "chatCommentMentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
+      "chatMessageNotFound": "Šios žinutės pokalbyje nebėra.",
       "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "chatShareCoworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
@@ -651,6 +675,7 @@
       "clauseDirectivesInvalid": "Susietoje sąlygoje yra netinkamų direktyvų. Prieš pildydami šabloną, pataisykite sąlygą.",
       "clauseDirectivesInvalidDetails": "Sąlygoje {clauseName}, esančioje lauke {slotName}, yra netinkamų direktyvų. Atidarykite sąlygų redaktorių, pataisykite nurodytas pastraipas ir dar kartą užpildykite šabloną.",
       "clauseDirectivesOverrideInvalidDetails": "Sąlygos {clauseName} pakeistas tekstas lauke {slotName} turi netinkamų direktyvų. Pataisykite šio pildymo pakeistą tekstą ir bandykite dar kartą.",
+      "commentMentionDocumentClosed": "Dokumentas nebėra atvertas redaguoti, todėl paminėtiems asmenims nepranešta. Atidarykite jį iš naujo ir paminėkite juos naujame komentare.",
       "commentMentionNoAccess": "Vienas iš paminėtų asmenų negali atidaryti šios bylos. Pašalinkite jo vardą arba suteikite jam prieigą ir bandykite dar kartą.",
       "correspondenceSourceChanged": "Ši korespondencija per tą laiką pasikeitė. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
       "deeplKeyRejected": "Išsaugotas „DeepL“ raktas buvo atmestas. Pakeiskite jį organizacijos nustatymuose.",
@@ -676,7 +701,7 @@
       "invoiceBuyerNameMissing": "Nenurodytas kliento pavadinimas.",
       "invoiceBuyerVatIdMissing": "Sąskaitai su atvirkštiniu apmokestinimu reikia kliento PVM mokėtojo kodo.",
       "invoiceExemptionReasonMissing": "Kiekvienai neapmokestinamai eilutei reikia atleidimo nuo mokesčio teisinio pagrindo.",
-      "invoiceNumberSeriesMissing": "Nustatykite numatytąją sąskaitų numerių seriją organizacijos nustatymų skiltyje Numerių serijos, tada išrašykite sąskaitą.",
+      "invoiceNumberSeriesMissing": "Atsiskaitymų nustatymuose nustatykite numatytąją sąskaitų numerių seriją, tada išrašykite sąskaitą.",
       "invoiceOriginalMissing": "Kreditinė sąskaita turi nurodyti išrašytą sąskaitą, kurią ji koreguoja.",
       "invoiceSellerAddressMissing": "Pardavėjo profilyje reikia viso adreso: gatvės, miesto ir šalies.",
       "invoiceSellerLogoUnreadable": "Nepavyksta nuskaityti pardavėjo profilio logotipo. Įkelkite jį dar kartą arba pašalinkite pardavėjo profilyje.",
@@ -765,6 +790,7 @@
       "ssoAlreadyReviewed": "Šis prašymas jau patvirtintas arba atmestas.",
       "ssoDomainAlreadyExists": "Šis domenas jau pridėtas.",
       "ssoDomainDnsFailed": "DNS užklausa nepavyko. Bandykite dar kartą po kelių minučių.",
+      "ssoDomainLimitReached": "Pasiektas domenų limitas. Pirmiausia pašalinkite nebenaudojamą domeną.",
       "ssoDomainVerifiedElsewhere": "Šį domeną jau patvirtino kita organizacija.",
       "ssoInvalidConfig": "Ryšio nustatymai netinkami. Patikrinkite tapatybės teikėjo reikšmes.",
       "ssoInvalidUrl": "Įveskite galiojantį https adresą.",
@@ -773,6 +799,8 @@
       "ssoOidcInvalidDocument": "Adresas negrąžino galiojančios OpenID Connect konfigūracijos.",
       "ssoOidcIssuerMismatch": "Teikėjo konfigūracijoje nurodytas išdavėjas nesutampa su įvestu adresu.",
       "ssoOidcUnsupportedIssuer": "Šis tapatybės teikėjas nepalaikomas.",
+      "ssoProviderInUseWhileRequired": "Kai kurie nariai gali prisijungti tik per šį teikėją, o SSO yra privalomas. Pirmiausia padarykite SSO pasirenkamą.",
+      "ssoProviderLimitReached": "Pasiektas tapatybės teikėjų limitas. Pirmiausia pašalinkite nebenaudojamą teikėją.",
       "ssoProviderRequired": "Prieš reikalaudami SSO, prijunkite tapatybės teikėją.",
       "ssoProviderUnreachable": "Nepavyko susisiekti su tapatybės teikėju. Netrukus bandykite dar kartą.",
       "ssoSamlMetadataInvalidDocument": "Faile arba adresu nėra galiojančių SAML metaduomenų.",
@@ -797,6 +825,7 @@
     "failedToSaveTemplate": "Nepavyko išsaugoti šablono",
     "failedToStartWorkflow": "Nepavyko paleisti darbo eigos",
     "matterNotFound": "Byla nerasta",
+    "printFailed": "Nepavyko išspausdinti dokumento",
     "uploadFailed": "Įkėlimas nepavyko"
   },
   "feedback": {
@@ -899,10 +928,12 @@
   "routeError": {
     "backToMatters": "Grįžti į bylas",
     "copyReference": "Kopijuoti klaidos nuorodą",
-    "descriptionAdministrator": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba susisiekite su administratoriumi naudodami toliau pateiktą nuorodą.",
-    "descriptionNone": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas.",
-    "descriptionReport": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba praneškite apie ją naudodami toliau pateiktą nuorodą.",
+    "descriptionAdministrator": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, nusiųskite administratoriui nuorodą iš skilties „Detalės“.",
+    "descriptionNone": "Po akimirkos bandykite dar kartą.",
+    "descriptionReport": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, praneškite skiltyje „Detalės“.",
     "errorReferencePending": "Palaukite, kol bus parodytas klaidos identifikatorius.",
+    "notAvailable": "Šis puslapis nepasiekiamas",
+    "notAvailableDescription": "Jis perkeltas arba ištrintas, arba su jumis nebendrinamas.",
     "reference": "Klaidos nuoroda",
     "reportProblem": "Pranešti apie problemą",
     "title": "Nepavyko atidaryti šio puslapio"
@@ -1028,6 +1059,8 @@
     }
   },
   "session": {
+    "ended": "Jūsų sesija pasibaigė",
+    "endedDescription": "Prisijungę grįšite į šį puslapį.",
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
     "noOrganization": {
@@ -1068,7 +1101,6 @@
     "folderCreated": "Aplankas sukurtas",
     "invitationCanceled": "Kvietimas atšauktas",
     "invitationResent": "Kvietimas išsiųstas pakartotinai",
-    "invitationSent": "Kvietimas išsiųstas",
     "matterNumberingUpdated": "Bylų numeracija atnaujinta",
     "memberAdded": "Narys pridėtas",
     "memberRemoved": "Narys pašalintas",

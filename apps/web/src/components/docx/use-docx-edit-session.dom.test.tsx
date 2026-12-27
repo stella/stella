@@ -120,12 +120,14 @@ const Editor = ({
   editor,
   leave,
   onClose,
+  onSaved,
   sessionRef,
   setAutosaveStatus,
 }: {
   editor: SnapshotEditor | null;
   leave: () => Promise<boolean>;
   onClose: () => void;
+  onSaved: ((fieldId: string) => void) | undefined;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 }) => {
@@ -139,7 +141,7 @@ const Editor = ({
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
     onClose,
-    onSaved: undefined,
+    onSaved,
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
@@ -244,6 +246,7 @@ const mount = (
     heldSuggestions?: { id: string; appliedMode: "direct" }[];
   },
   editor: SnapshotEditor | null = null,
+  onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
@@ -396,6 +399,7 @@ const mount = (
               editor={editor}
               leave={leave}
               onClose={onClose}
+              onSaved={onSaved}
               sessionRef={sessionRef}
               setAutosaveStatus={(status) => {
                 autosaveStatuses.push(status);
@@ -510,6 +514,33 @@ test("a late save cannot push to SharePoint after an organization switch", async
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(server.pushes).toEqual([]);
 });
+
+test.each([
+  { name: "a new version", answer: FINALIZED, saved: 1, closed: 0 },
+  {
+    name: "no changes",
+    answer: { outcome: "no_changes" } as const,
+    saved: 0,
+    closed: 1,
+  },
+])(
+  "an edit that ends in $name is told once",
+  async ({ answer, saved, closed }) => {
+    const onSaved = mock((_fieldId: string) => {});
+    const server = mount(answer, undefined, null, onSaved);
+    const session = await server.opened();
+
+    await act(async () => {
+      expect(await session().finalize()).toBe(true);
+    });
+    await settled(server);
+
+    expect(onSaved.mock.calls).toEqual(
+      Array.from({ length: saved }, () => [FINALIZED.fieldId]),
+    );
+    expect(server.onClose).toHaveBeenCalledTimes(closed);
+  },
+);
 
 test("a save with no changes writes nothing to SharePoint", async () => {
   const server = mount({ outcome: "no_changes" });
@@ -866,13 +897,18 @@ test("a finish whose reply is lost is asked for once more", async () => {
 
 /** An open document whose editor never tells of a change: every test ends before that. */
 const openLateEditor = async () => {
-  const { editor, type } = createTypingEditor();
+  const { editor, setOnPage, type } = createTypingEditor();
   const server = mount(FINALIZED, undefined, editor);
   const session = await server.opened();
   return {
     server,
     session,
     type,
+    /** Takes the page away, and the editor with it. */
+    leavePage: () => {
+      server.page.unmount();
+      setOnPage(false);
+    },
     /** The text of each checkpoint, in the order they were sent. */
     sentTexts: async () =>
       await Promise.all(
@@ -1173,6 +1209,52 @@ test("leaving a document edited elsewhere asks about a copy with all that was ty
   expect(server.autosaveStatuses.at(-1)).toBe("failed");
   expect(hasUnsavedWork()).toBe(true);
 });
+
+test.each([
+  { moment: "before the server answers", isAsking: false },
+  { moment: "while it asks", isAsking: true },
+])(
+  "a page that goes $moment ends its leave without discarding a document edited elsewhere",
+  async ({ isAsking }) => {
+    const { leavePage, sentTexts, server, session, type } =
+      await openLateEditor();
+    type(EARLIER);
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    let finished = Promise.resolve(true);
+    act(() => {
+      finished = session().handleFinalize();
+    });
+    await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+    type(LATE);
+    if (!isAsking) {
+      leavePage();
+    }
+    await act(async () => {
+      answer.resolve(
+        Response.json(
+          {
+            code: "desktop_edit_session_taken_over",
+            message: "Session moved.",
+          },
+          { status: 409 },
+        ),
+      );
+    });
+    if (isAsking) {
+      await waitFor(() => expect(session().conflict).not.toBeNull());
+      expect(await session().conflict?.file.text()).toBe(`${EARLIER}${LATE}`);
+      leavePage();
+    }
+
+    // A question left open would never let this end.
+    expect(await finished).toBe(false);
+    await settled(server);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.releases).toEqual([]);
+    expect(server.onClose).not.toHaveBeenCalled();
+  },
+);
 
 const SUGGESTION_ID = "019a0000-0000-7000-8000-000000000021";
 const OTHER_SUGGESTION_ID = "019a0000-0000-7000-8000-000000000022";

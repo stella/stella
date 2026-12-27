@@ -265,6 +265,13 @@ type InspectorCommandState = {
   /** The chat tab whose composer takes the caret once it can: the person just
    *  opened or selected that tab, and has not moved on since. */
   pendingComposerFocus: { tabId: string; sequence: number } | null;
+  /** The comment an item opens at: its conversation scrolls to it, marks it
+   *  and retires the request. */
+  pendingCommentFocus: {
+    tabId: string;
+    commentId: string;
+    sequence: number;
+  } | null;
   pendingBlockScroll: {
     tabId: string;
     blockId: string;
@@ -278,8 +285,12 @@ type InspectorCommandState = {
      */
     seq: number;
   } | null;
-  /** Last issued {@link pendingBlockScroll} sequence. Never reset by a clear,
-   *  so a cleared-and-re-requested scroll is never mistaken for the old one. */
+  /** The comment a notification opens in a DOCX tab, until its editor has
+   *  shown it or found it gone. */
+  pendingDocxComment: { tabId: string; commentKey: string; seq: number } | null;
+  /** Last issued {@link pendingBlockScroll} or {@link pendingDocxComment}
+   *  sequence. Never reset by a clear, so a cleared-and-re-requested scroll is
+   *  never mistaken for the old one. */
   blockScrollSeq: number;
   pendingPdfPageScroll: {
     tabId: string;
@@ -538,6 +549,8 @@ type InspectorCommandActions = {
   /** Drops a composer request whose tab is no longer the one on screen, so
    *  it cannot move the caret when that tab next comes to the front. */
   retainComposerFocusFor: (visibleTabId: string | null) => void;
+  requestCommentFocus: (request: { tabId: string; commentId: string }) => void;
+  clearCommentFocus: (sequence: number) => void;
   requestDocxEdit: (tabId: string) => void;
   clearDocxEditRequest: () => void;
   requestFileChatDraft: (request: {
@@ -554,6 +567,9 @@ type InspectorCommandActions = {
    *  the pending request is a no-op, so a slow consumer finishing an old
    *  scroll cannot swallow a newer one. */
   clearPendingBlockScroll: (seq: number) => void;
+  /** Asks a DOCX tab to show a comment, as `documentCommentKey` names it. */
+  requestDocxComment: (request: { tabId: string; commentKey: string }) => void;
+  clearPendingDocxComment: (seq: number) => void;
   requestPdfPageScroll: (request: {
     tabId: string;
     pageNumber: number;

@@ -42,6 +42,7 @@ import {
   FAKE_FORKED_THREAD_ID,
   FAKE_OUTDATED_VERSION,
   FAKE_PRIVATE_TEXT,
+  FAKE_RESUMED_THREAD_ID,
   FAKE_THREAD_ID,
   type FakeScenario,
 } from "../../scripts/fake-codex-app-server";
@@ -978,6 +979,33 @@ describe("harness holder over its socket", () => {
     );
   });
 
+  test.each([
+    {
+      ends: "whose Codex history was refused finishes without its session",
+      scenario: "resume_history_refused",
+      sessionId: null,
+      lost: "session_not_saved",
+    },
+    {
+      ends: "that failed for any other reason keeps its session",
+      scenario: "resume_turn_failed",
+      sessionId: FAKE_RESUMED_THREAD_ID,
+      lost: null,
+    },
+  ] as const)("a run $ends", async ({ scenario, sessionId, lost }) => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const runId = runStart(client, holder, scenario, {
+      session: { type: "resume", sessionId: FAKE_RESUMED_THREAD_ID },
+    });
+    expect(await client.waitFor(is("run.finished", runId))).toMatchObject({
+      outcome: "failed",
+      harnessSessionId: sessionId,
+      harnessBoundary: null,
+      harnessSessionLost: lost,
+    });
+  });
+
   test("a kept Claude Code process that could not save its session says so as it exits, and a restarted holder starts the chat's next turn fresh", async () => {
     const holder = await spawnHolder();
     const first = await desktop(holder);
@@ -1453,6 +1481,123 @@ describe("harness holder over its socket", () => {
       );
     },
   );
+
+  /** The pid each fake harness started as, in order. */
+  const harnessPids = (holder: Place) =>
+    holder
+      .startups()
+      .map((startup) => v.parse(v.object({ pid: v.number() }), startup).pid);
+  const isAlive = (pid: number) =>
+    Result.isOk(Result.try(() => process.kill(pid, 0)));
+  const backgroundCounts = (client: Client, runId: string) =>
+    client.messages.flatMap((message) =>
+      message.type === "background.tasks" && message.runId === runId
+        ? [message.count]
+        : [],
+    );
+  const backgroundEnded = async (client: Client, runId: string) =>
+    await client.waitFor(
+      (
+        message,
+      ): message is Extract<SidecarMessage, { type: "background.tasks" }> =>
+        message.type === "background.tasks" &&
+        message.runId === runId &&
+        message.count === 0,
+    );
+
+  /**
+   * The holder handled everything sent so far: it answers in order, and a
+   * run that left no work is answered at once.
+   */
+  const answered = async (client: Client) => {
+    const none = crypto.randomUUID();
+    client.send({ type: "background.stop", runId: none });
+    await backgroundEnded(client, none);
+  };
+
+  test.each([
+    {
+      harness: "Codex",
+      start: (client: Client, at: Place) =>
+        runStart(client, at, "background_terminal"),
+      stopped: { cleaned: ["call-serve"] },
+    },
+    {
+      harness: "Claude Code",
+      start: (client: Client, at: Place) =>
+        claudeRunStart(client, at, "background_command_waits"),
+      stopped: { stoppedTask: "task-serve" },
+    },
+    {
+      harness: "Claude Code (sub-agent)",
+      start: (client: Client, at: Place) =>
+        claudeRunStart(client, at, "background_agent"),
+      stopped: { stoppedTask: "task-agent" },
+    },
+  ])(
+    "a stop of a run's background work ends it and its $harness process, and says 0 only once both are gone",
+    async ({ start, stopped }) => {
+      const holder = await spawnHolder();
+      const { client } = await desktop(holder);
+      const runId = start(client, holder);
+      await client.waitFor(is("run.finished", runId));
+      const [pid = panic("The fake harness logged no pid")] =
+        harnessPids(holder);
+      expect(isAlive(pid)).toBe(true);
+      // Pressed twice: the second asks for what the first already does.
+      client.send({ type: "background.stop", runId });
+      client.send({ type: "background.stop", runId });
+      await backgroundEnded(client, runId);
+      expect(isAlive(pid)).toBe(false);
+      expect(fakeEntries(holder.fakeLog)).toContainEqual(stopped);
+      // Asked once more, nothing is left: the count says so again.
+      client.send({ type: "background.stop", runId });
+      await answered(client);
+      expect(backgroundCounts(client, runId)).toEqual([1, 0, 0]);
+    },
+  );
+
+  test("a run started while the chat's background work is being stopped waits for it and starts its own process", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "background_terminal");
+    await client.waitFor(is("run.finished", first));
+    client.send({ type: "background.stop", runId: first });
+    const second = runStart(client, holder, "stella_tools");
+    expect(await client.waitFor(is("run.finished", second))).toMatchObject({
+      outcome: "completed",
+    });
+    expect(backgroundCounts(client, first)).toEqual([1, 0]);
+    const entries = fakeEntries(holder.fakeLog);
+    const startups = entries.flatMap((entry, index) =>
+      "startup" in entry ? [index] : [],
+    );
+    expect(startups).toHaveLength(2);
+    expect(entries.findIndex((entry) => "cleaned" in entry)).toBeLessThan(
+      startups[1] ?? -1,
+    );
+  });
+
+  test("a stop that names a run whose process the chat's next run took, or another chat's run, stops neither", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "background_terminal_next_waits");
+    await client.waitFor(is("run.finished", first));
+    await answered(client);
+    expect(backgroundCounts(client, first)).toEqual([1]);
+    const second = runStart(client, holder, "background_terminal_next_waits", {
+      session: { type: "resume", sessionId: FAKE_THREAD_ID },
+    });
+    client.send({ type: "background.stop", runId: first });
+    await answered(client);
+    expect(backgroundCounts(client, first)).toEqual([1, 0, 0]);
+    expect(
+      fakeEntries(holder.fakeLog).filter((entry) => "cleaned" in entry),
+    ).toEqual([]);
+    expect(holder.startups()).toHaveLength(1);
+    client.send({ type: "run.interrupt", runId: second });
+    await client.waitFor(is("run.finished", second));
+  });
 
   test("a stop after the turn completed keeps nothing running", async () => {
     const holder = await spawnHolder();
@@ -2239,6 +2384,75 @@ describe("harness holder over its socket", () => {
     // One refusal, and nothing of the run after it but its end.
     expect(refusedAt).toHaveLength(1);
     expect(written.slice(refusedAt[0])).toEqual([await finished]);
+    await host.shutdown();
+  });
+
+  test("a kept sub-agent is stopped, and its process ended, at the idle limit", async () => {
+    const at = place();
+    const configDir = path.join(at.root, "claude-home");
+    const workspaceDir = path.join(at.root, "workspace");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(workspaceDir, { recursive: true });
+    const counts: number[] = [];
+    const ended = Promise.withResolvers<undefined>();
+    const host = new SidecarHost({
+      send: (message) => {
+        if (message.type === "background.tasks") {
+          counts.push(message.count);
+          if (message.count === 0) {
+            ended.resolve(undefined);
+          }
+        }
+        return true;
+      },
+      log: () => {},
+      protocolLog: PROTOCOL_LOG_OFF,
+      environment: {
+        PATH: process.env["PATH"] ?? "",
+        FAKE_HARNESS_LOG: at.fakeLog,
+      },
+      processGrantTimeoutMs: WAIT_MS,
+      liveSessionIdleMs: 1,
+      browser: null,
+    });
+    host.configure("1.4.0", API_ORIGIN);
+    host.handle({
+      type: "run.start",
+      runId: crypto.randomUUID(),
+      threadId: "thread-1",
+      harness: "claude-code",
+      executable: fakeClaude(at.root, "background_agent"),
+      configDir,
+      launch: PLAIN_LAUNCH,
+      workspaceDir,
+      cacheDir: path.join(at.root, "agent-package-cache"),
+      stepOutputDir: path.join(at.root, "runs", "chat.step-outputs"),
+      model: "sonnet",
+      reasoningEffort: null,
+      instructions: "Use the stella MCP server.",
+      messages: [{ role: "user", content: "Check the annexes." }],
+      attachments: [],
+      skillFolders: [],
+      toolPath: [],
+      unreadablePaths: [],
+      session: { type: "fresh" },
+      policy: { network: "open", fs: "workspace", approvals: "ask" },
+      mcp: {
+        serverName: "stella",
+        url: `${API_ORIGIN}/mcp`,
+        token: RUN_TOKEN,
+        expiresAt: "2026-10-28T12:00:00.000Z",
+      },
+    });
+    await settledWithin(ended.promise, {
+      description: "the idle limit to end the kept process",
+      timeoutMs: WAIT_MS,
+    });
+    expect(counts).toEqual([1, 0]);
+    // Asked by itself: the CLI spares a sub-agent when it is interrupted.
+    expect(fakeEntries(at.fakeLog)).toContainEqual({
+      stoppedTask: "task-agent",
+    });
     await host.shutdown();
   });
 

@@ -48,6 +48,12 @@ const OWED_WORK_MEMBER_IDS = {
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
   "task_comment_mention.userIds":
     "Whom a comment names; read again against the membership and the matter before anyone is told.",
+  "chat_comment_mention.userIds":
+    "Whom a comment in a chat names; read again against who reads the chat before anyone is told.",
+  "document_comment_mention.mentions.authorId":
+    "Who wrote the comment; read again against the membership and the matter before anyone is told.",
+  "document_comment_mention.mentions.userId":
+    "Whom a comment names; read again against the membership and the matter before anyone is told.",
   "mcp_token_revocation.userId":
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
@@ -76,6 +82,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "chat_run_log_entries.chunk",
   "chat_run_logs.reference_summary",
   "chat_subagent_runs.transcript",
+  "desktop_edit_sessions.comment_mention_intents",
   "desktop_runner_app_calls.result",
   "desktop_runner_commands.payload",
   "desktop_runner_events.message",
@@ -85,6 +92,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "flow_runs.trigger_source",
   // Sequenced batches and id leases name their actor, which carries a user id.
   "folio_collab_room_records.record",
+  "folio_collab_rooms.comment_mention_intents",
   "legal_list_generation_candidates.suggested_assignee_user_ids",
   "owed_work.payload",
   "saved_searches.criteria",
@@ -101,6 +109,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "account_deletion_requests.storage_cleanup",
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
+  // A place in a file: a paragraph id and a property id.
+  "notifications.document_comment",
   "chat_message_revisions.edit",
   // A place, model and effort; whose choice it is is a column of its own.
   "chat_run_on_user_choices.last_run_on",
@@ -165,6 +175,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_removal_reconciliation_items.payload",
   "case_law_replay_audit_events.details",
   "case_law_replay_batches.gate_verdict",
+  // Public case-law object addresses and court metadata; no member identifiers.
+  "case_law_reread_items.prior_state",
   "case_law_research_answers.answer",
   "case_law_research_answers.run",
   "case_law_research_columns.content",
@@ -206,12 +218,16 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "correspondence_filers.filed_by_display",
   "database_backfill_states.batch",
   "desktop_edit_handoffs.linked_account",
+  // The matter, document and file version open beside the run's chat.
+  "desktop_runner_runs.open_document",
   // Harness reports: ids, states, versions and models.
   "desktop_runners.harnesses",
   // Folders linked on the computer: link ids, folder names and states.
   "desktop_runners.linked_folders",
   // Background task counts keyed by run id.
   "desktop_runners.background_tasks",
+  // When a stop of that work was asked for, keyed by run id.
+  "desktop_runners.background_stops",
   "desktop_time_entry_batches.result",
   "desktop_edit_sessions.checkpoint_scan_warnings",
   "document_citations.decision_identifier",
@@ -611,6 +627,14 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_generation_runs.requested_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "document_comment_mentions.user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "document_comment_mentions.author_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "inbox_item_marks.user_id":
+    "Whose Inbox a mark is about; the row policy also requires present access to the matter.",
+  "inbox_item_marks.passed_on_to":
+    "Whom an item was passed on to; reading it also requires present access to the matter.",
   "comment_mentions.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "comments.author_id":
@@ -643,6 +667,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "matter_inbound_addresses.revoked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "notification_mutes.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
   "notifications.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "push_devices.user_id":
@@ -769,6 +795,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Derived conversation context can retain member identifiers in text; it grants no membership and expires with the run log.",
   "chat_subagent_runs.transcript":
     "A delegated run's conversation; tool payloads name members as they were, it grants no membership and expires within thirty days.",
+  "desktop_edit_sessions.comment_mention_intents":
+    "Whom unsaved comments name, cleared when the edit ends; reach is checked again before anyone is told.",
+  "folio_collab_rooms.comment_mention_intents":
+    "Whom unsaved comments of a shared edit name; reach is checked again before anyone is told, and it goes with the room.",
   "desktop_runner_app_calls.result":
     "Answers the server gave the member's own runs, deleted with their runner on organization removal; tool results name people as they were.",
   "desktop_runner_commands.payload":
@@ -815,6 +845,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
+  "agent_skill_law_member_settings.organization_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
+  "agent_skill_law_member_settings.user_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
   "billing_draft_user_settings.user_id":
     "Organization-wide consent and preferences remain for the person's other matters; organization removal deletes them.",
   "request_idempotency_receipts.user_id":

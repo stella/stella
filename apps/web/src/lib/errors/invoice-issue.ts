@@ -40,9 +40,7 @@ export const INVOICE_ISSUE_ERROR_KEYS = {
 export type InvoiceIssueFix =
   | {
       type: "settings";
-      to:
-        | "/settings/organization/billing"
-        | "/settings/organization/number-series";
+      to: "/settings/organization/billing";
       labelKey: TranslationKey;
     }
   | { type: "client_contact"; labelKey: TranslationKey }
@@ -56,13 +54,13 @@ export const invoiceIssueFixOf = (
       return blocker.field === "numberSeries"
         ? {
             type: "settings",
-            to: "/settings/organization/number-series",
+            to: "/settings/organization/billing",
             labelKey: "billing.numberSeries.title",
           }
         : {
             type: "settings",
             to: "/settings/organization/billing",
-            labelKey: "admin.timeAndBilling",
+            labelKey: "settings.menu.billing",
           };
     case "seller":
       return {

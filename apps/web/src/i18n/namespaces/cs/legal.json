@@ -27,7 +27,6 @@
       "generate": "Sestavit právní věty pomocí AI",
       "invitation": "S bezplatným účtem vám AI k rozhodnutí připraví pracovní poznámky.",
       "noCurrentSection": "Není k dispozici žádný aktuální oddíl, na který lze přejít.",
-      "topics": "Témata",
       "treatment": "Pozdější judikatura"
     },
     "analyzing": "Analyzuje se…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstrakt",
+      "abstractAndTopics": "Abstrakt a témata",
+      "aiWordsDetail": "Nejsou to slova soudu a soud je neschválil. Rozhodující je text rozhodnutí.",
+      "aiWordsTitle": "Vytvořila AI z tohoto rozhodnutí",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
         "overturned": "Zrušeno nebo změněno",
@@ -418,6 +420,8 @@
       "judges": "Soudci",
       "legalArea": "Oblast práva",
       "legalSentence": "Právní věta",
+      "legalSentenceAbstractAndTopics": "Právní věta, abstrakt a témata",
+      "legalSentenceAndAbstract": "Právní věta a abstrakt",
       "metadataOmitted": "Počet vynechaných nebo zkrácených položek: {count, number}",
       "paragraphReference": "Odstavec {number}",
       "popularName": "Populární název",
@@ -455,7 +459,6 @@
     "addCustom": "Přidat vlastní",
     "addCustomMcp": "Přidat integraci",
     "addCustomSkill": "Přidat dovednost",
-    "by": "Od {author}",
     "configuration": "Konfigurace",
     "cost": {
       "free": "Bezplatné",
@@ -465,7 +468,6 @@
     "empty": "Žádné položky neodpovídají aktuálnímu filtru.",
     "filter": {
       "mcps": "Integrace",
-      "nativeTools": "Vestavěné nástroje",
       "skills": "Dovednosti"
     },
     "firstParty": "stella",
@@ -899,7 +901,6 @@
     "statedLinksImportHint": "Knihu můžete importovat tak, jak je. Nenalezený odkaz zůstane tak, jak ho autor napsal.",
     "statedLinksNotStored": "Kniha se importovala a její text je uložený, ale její odkazy na právo se neuložily.",
     "statedLinksSummary": "Odkazy: {stated}. Nalezeno: {found}. Nenalezeno: {notFound}. Neověřeno: {notChecked}.",
-    "statedLinksTruncated": "Zobrazeno je jen prvních {count}.",
     "statedLinksUnavailable": "Odkazy teď nešlo ověřit. Import je ověří znovu.",
     "statusLinkingFailed": "Chybí odkazy na předpisy",
     "statusLinkingLaw": "Propojuje se s předpisy…",
@@ -1769,7 +1770,8 @@
       "citationWithQuote": "Zdroj a text",
       "quoteWithCitation": "Text a zdroj",
       "textOnly": "Jen text"
-    }
+    },
+    "textSize": "Velikost textu"
   },
   "publicTools": {
     "addSkill": "Přidat dovednost",
@@ -1829,46 +1831,9 @@
       "title": "Přispět nástrojem"
     },
     "discovery": {
-      "allBody": "Prozkoumejte opakovaně použitelné pracovní postupy, důvěryhodné veřejné zdroje dat a funkce zahrnuté v aplikaci stella.",
-      "allTitle": "Všechny nástroje",
-      "aresBody": "Vyhledejte českou organizaci podle názvu nebo IČO v oficiálním registru ARES.",
-      "contractReviewBody": "Porovnejte obchodní smlouvy článek po článku s vyjednávacím playbookem a přehledně zobrazte odchylky i navrhované revize.",
-      "editorsPick": "Výběr redakce",
-      "exampleReview": "Ukázková kontrola",
-      "featuredTitle": "Začněte pracovním postupem",
-      "fromCommunity": "Od komunity",
-      "groups": {
-        "dataSources": "Datové zdroje a integrace",
-        "dataSourcesBody": "Připojte důvěryhodné registry a odborné služby, když spis vyžaduje externí informace.",
-        "included": "Součást stella",
-        "includedBody": "Základní funkce připravené k použití bez přidání samostatné dovednosti nebo účtu.",
-        "skillsBody": "Opakovaně použitelné právní postupy s pokyny, které si před přidáním můžete prohlédnout."
-      },
-      "heroBody": "Hledejte podle úkolu, jurisdikce nebo zdroje. Každý nástroj si můžete prohlédnout, než ho přidáte do svého pracovního prostoru.",
-      "heroTitle": "Na čem pracujete?",
-      "howBody": "Dovednost převádí právní metodu do přehledných pokynů. Přidejte ji jednou a stejný postup pak použijte pokaždé, když se úkol objeví.",
-      "howTitle": "Co je dovednost?",
-      "includedBadge": "Zahrnuto",
-      "jurisRankBody": "Posuďte váhu precedentů argentinského Nejvyššího soudu podle vlivu citací a vývoje doktríny.",
-      "noResults": "Tomuto hledání zatím neodpovídají žádné nástroje.",
-      "openSkill": "Jak to funguje",
       "review": {
-        "aligned": "V souladu",
-        "governingLaw": "Rozhodné právo",
-        "liabilityCap": "Omezení odpovědnosti",
-        "missing": "Neuvedeno",
-        "outsidePlaybook": "Mimo playbook",
-        "termination": "Ukončení"
-      },
-      "searchPlaceholder": "Co potřebujete udělat?",
-      "tasks": {
-        "prepareDocuments": "Připravit dokumenty",
-        "protectClientData": "Chránit data klientů",
-        "researchPrecedents": "Vyhledat precedenty",
-        "reviewAgreements": "Zkontrolovat smlouvy",
-        "verifyOrganizations": "Ověřit organizaci"
-      },
-      "tasksTitle": "Nebo vyberte úkol"
+        "liabilityCap": "Omezení odpovědnosti"
+      }
     },
     "documentation": "Dokumentace",
     "downloadUpstream": "Stáhnout upstream archiv",
@@ -1884,7 +1849,6 @@
     "missingFromCatalogue": "Tento nástroj není v katalogu vaší organizace.",
     "nativeToolInfo": "Toto je vestavěná funkce stella. Chcete-li ji používat v chatu, zapněte ji v pracovním prostoru.",
     "notFound": "Nástroj nebyl nalezen.",
-    "practiceArea": "Právní oblast",
     "practiceAreas": {
       "bankingFinance": "Bankovnictví a finance",
       "capitalMarkets": "Kapitálové trhy",

@@ -7,16 +7,16 @@ import {
   assignBodySchema,
   signalParamsSchema,
 } from "@/api/handlers/signals/schema";
-import {
-  SIGNAL_EVENT_TYPE,
-  transitionSignal,
-} from "@/api/handlers/signals/transition";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { authorizeSignalReplay } from "@/api/lib/signals/replay-authorization";
+import {
+  SIGNAL_EVENT_TYPE,
+  transitionSignal,
+} from "@/api/lib/signals/transition";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 const config = {
