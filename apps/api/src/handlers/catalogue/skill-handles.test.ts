@@ -22,6 +22,7 @@ describe("resolveCatalogueSkillHandleMaps", () => {
           invocation: "auto",
           origin: "upload",
           icon: "lease",
+          tier: callerTierOf("admin"),
           publication: "unpublished",
           scope: "private",
           slug: "jurisrank",

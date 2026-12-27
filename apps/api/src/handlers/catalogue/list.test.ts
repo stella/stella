@@ -189,6 +189,7 @@ describe("appendCustomSkillEntries", () => {
       [];
     const skill = {
       description: "Review contracts.",
+      tier: callerTierOf("admin"),
       enabled: true,
       userId,
       invocation: "auto",

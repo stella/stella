@@ -267,6 +267,7 @@ const AddAccess = ({
   );
 };
 
+const NO_GROUPS: readonly SkillAccessGroup[] = [];
 const PENDING_ROWS = [0, 1, 2] as const;
 
 export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
@@ -293,7 +294,7 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
 export const SkillAccessList = ({
   mode,
   grants,
-  groups,
+  groups = NO_GROUPS,
   options,
   management,
 }: {
@@ -325,7 +326,7 @@ export const SkillAccessList = ({
     mode === "group" && grant.skillId === null
       ? -1
       : TIERS_FROM_HIGHEST.indexOf(grant.tier);
-  const display = skillGrantLabels(grants, groups ?? []);
+  const display = skillGrantLabels(grants, groups);
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-2">
