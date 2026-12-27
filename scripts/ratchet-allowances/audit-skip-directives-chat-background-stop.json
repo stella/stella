@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A stop of background work notes on the runner row when the member asked their own computer to end it. The note is gone once the computer answers and changes no chat, document or matter; stopping a turn records no audit event either."
+}

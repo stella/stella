@@ -37,6 +37,7 @@ import type { Identity as FolioCollabRoomIdentity } from "./folioCollabRoom";
 import type { Identity as InvoiceSendCapacityIdentity } from "./invoiceSendCapacity";
 import type { Identity as LegislationAddressIdentity } from "./legislationAddress";
 import type { Identity as LegislationAmendmentWorkIdentity } from "./legislationAmendmentWork";
+import type { Identity as McpConnectorIdentity } from "./mcpConnector";
 import type { Identity as McpOAuthStateIdentity } from "./mcpOAuthState";
 import type { Identity as MemberCleanupIdentity } from "./memberCleanup";
 import type { Identity as MemoryIdentity } from "./memory";
@@ -109,6 +110,7 @@ export type AggregateIdentities = {
   "invoiceSendCapacity": InvoiceSendCapacityIdentity;
   "legislationAddress": LegislationAddressIdentity;
   "legislationAmendmentWork": LegislationAmendmentWorkIdentity;
+  "mcpConnector": McpConnectorIdentity;
   "mcpOAuthState": McpOAuthStateIdentity;
   "memberCleanup": MemberCleanupIdentity;
   "memory": MemoryIdentity;

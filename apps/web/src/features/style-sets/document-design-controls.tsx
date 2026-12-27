@@ -116,7 +116,7 @@ export const DocumentDesignControls = ({
   return (
     <>
       <DesignChoice
-        label={t("styleSets.title")}
+        label={t("knowledge.library.kinds.styles.title")}
         value={options.styleSetId ?? "stella"}
         items={[{ id: "stella", name: t("styleSets.stellaStyle") }, ...styles]}
         onChange={(value) =>
@@ -125,7 +125,7 @@ export const DocumentDesignControls = ({
       />
       {showChoice && (
         <DesignChoice
-          label={t("styleSets.compose.letterhead")}
+          label={t("common.letterhead.name")}
           value={stationery.type === "named" ? stationery.id : stationery.type}
           items={[
             { id: "none", name: t("common.none") },

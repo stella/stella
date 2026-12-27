@@ -2933,6 +2933,22 @@ test("every bounded-install implementation and fixture selects Windows", () => {
   }
 });
 
+test("every file the Windows script job runs selects it", () => {
+  const command = readFileSync("scripts/ci/test-windows-scripts.ps1", "utf-8");
+  const files = command
+    .split(/\s+/u)
+    .filter((argument) => argument.endsWith(".ts"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    ...files.map((name) => name.replace(".test.ts", ".ts")),
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];
@@ -7301,7 +7317,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
         .steps.filter(({ name }) => name.startsWith(prefix))
         .map((step) =>
           evaluate(step.if ?? "true", {
-            values: { ...values, "steps.install.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.install.outcome": "success",
+            },
             status: {
               failure: false,
               cancelled: false,
@@ -7311,6 +7331,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
           }),
         );
     expect(partSelected("ci-checks-docs: ")).toEqual([true]);
+    expect(
+      partSelected(
+        "Check changed shell, Swift, SQL, Docker and Kotlin sources",
+      ),
+    ).toEqual([true]);
     expect(partSelected("parser-version-guard: ")).toEqual([false]);
     expect(partSelected("dated-waiver-expiry: ")).toEqual([true, true, true]);
     expect(
@@ -7476,6 +7501,10 @@ test("API test matrix omits unaffected API shards and keeps whole affected merge
     "api-6",
     "api-7",
     "api-8",
+    "api-9",
+    "api-10",
+    "api-11",
+    "api-12",
     "rest",
     "web",
   ]);
@@ -7488,7 +7517,7 @@ test("API test matrix omits unaffected API shards and keeps whole affected merge
   expect(planner?.run).toContain(
     "! timeout --kill-after=10s 120s bun scripts/ci-api-test-plan.ts; then",
   );
-  expect(planner?.run).toContain("api_test_shards=8");
+  expect(planner?.run).toContain("api_test_shards=12");
   expect(planner?.env?.["COMPARISON_BASE"]).toBe(
     `\${{ steps.changed-files.outputs.comparison_base }}`,
   );
@@ -7557,9 +7586,9 @@ test("a crashed API planner widens the real workflow outputs", () => {
     );
     const values = readFileSync(output, "utf-8");
     expect(values).toContain(
-      'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","rest","web"]}',
+      'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","api-9","api-10","api-11","api-12","rest","web"]}',
     );
-    expect(values).toContain("api_test_shards=8");
+    expect(values).toContain("api_test_shards=12");
     expect(values).toContain("api_test_files_encoded=\n");
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -7891,12 +7920,12 @@ test("API planning only loads dependencies after installation and emits install-
       expected,
     ] of [
       ["pull_request", "false", "false", "", "", "", "0"],
-      ["pull_request", "true", "false", "", "", "", "8"],
+      ["pull_request", "true", "false", "", "", "", "12"],
       // Without package checks no API test runs, even when the API scope is
       // unknown: ci_tests_required is the one gate of ci-tests.
       ["pull_request", "false", "true", "", "", "", "0"],
-      ["merge_group", "true", "false", "", "", "", "8"],
-      ["workflow_dispatch", "true", "false", "", "", "", "8"],
+      ["merge_group", "true", "false", "", "", "", "12"],
+      ["workflow_dispatch", "true", "false", "", "", "", "12"],
       [
         "pull_request",
         "true",
@@ -7913,7 +7942,7 @@ test("API planning only loads dependencies after installation and emits install-
         "",
         '{"shard":["api-1","rest","web"]}',
         "1",
-        "8",
+        "12",
       ],
     ]) {
       writeFileSync(output, "");
@@ -7955,7 +7984,7 @@ test("API planning only loads dependencies after installation and emits install-
       } else if (selected) {
         expect(values).toContain("ci_tests_required=true\n");
         expect(values).toContain(
-          'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","rest","web"]}\n',
+          'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","api-9","api-10","api-11","api-12","rest","web"]}\n',
         );
       }
     }

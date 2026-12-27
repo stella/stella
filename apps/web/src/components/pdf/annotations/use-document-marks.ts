@@ -42,7 +42,6 @@ import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** A mark with where it sits on the file the viewer shows. */
 export type DocumentMark = DocumentAnnotation & { placement: MarkPlacement };
@@ -127,14 +126,11 @@ export const useDocumentMarks = ({
   // Every mark on this file uses the same immutable Darkline page data.
   const current = queryView(
     useQuery(
-      resourceQueryOptions(
-        documentMarkPagesOptions({
-          file,
-          pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
-          pageNumbers: [...new Set(rows.map((row) => row.pageNumber))],
-        }),
-        { type: "independent" },
-      ),
+      documentMarkPagesOptions({
+        file,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+        pageNumbers: [...new Set(rows.map((row) => row.pageNumber))],
+      }),
     ),
   );
   useQueryViewError(current, "useDocumentMarks:pages");

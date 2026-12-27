@@ -1053,6 +1053,8 @@ type PushLinkedDocumentOptions = {
   writer: PushWriter;
   recognise: RecognisePush;
   now: Date;
+  /** Stops the upload; what it sent is still settled. */
+  signal: AbortSignal | null;
 };
 
 /**
@@ -1131,6 +1133,7 @@ const pushOnce = async ({
   writer,
   recognise,
   now,
+  signal,
 }: PushLinkedDocumentOptions): Promise<Result<PushOnceResult, SafeDbError>> => {
   const pushing = pushingLink(found);
   if (Result.isError(pushing)) {
@@ -1170,6 +1173,7 @@ const pushOnce = async ({
     itemId: link.itemId,
     bytes: version.bytes,
     ifMatch: link.remoteEtag,
+    signal,
   });
   const settle = {
     writer,

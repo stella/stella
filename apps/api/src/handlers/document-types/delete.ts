@@ -15,7 +15,7 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 
 const config = {
   effect: "write",
@@ -121,11 +121,7 @@ const deleteDocumentType = createSafeRootHandler(
 
     if (deleted.isErr()) {
       if (
-        !isPgConstraintError(
-          deleted.error,
-          PG_ERROR.FOREIGN_KEY_VIOLATION,
-          PLAYBOOK_DOCUMENT_TYPE_CONSTRAINT,
-        )
+        !isRowStillReferenced(deleted.error, PLAYBOOK_DOCUMENT_TYPE_CONSTRAINT)
       ) {
         return Result.err(deleted.error);
       }

@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { Temporal } from "@stll/time";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -62,6 +63,20 @@ export const runningTimer = (timers: TimeTimer[]) => {
     .at(0)?.timer;
 };
 
+/** Every refusal the API names after a timer. */
+type TimerRefusalCode = Extract<
+  ApiRefusalCode,
+  `timer_${string}` | `time_timer_${string}`
+>;
+
+/** Time entry rules that confirming a timer can also meet. */
+type TimerEntryRefusalCode = Extract<
+  ApiRefusalCode,
+  "narrative_required" | "time_period_locked"
+>;
+
+// `null` leaves a code to its general API message. Only the routes that end
+// another member's timer send those codes, and no screen here calls them.
 const TIMER_REFUSALS = {
   narrative_required: "billing.globalTimer.narrativeRequired",
   time_period_locked: "billing.globalTimer.periodLocked",
@@ -70,7 +85,14 @@ const TIMER_REFUSALS = {
   timer_original_entry_inaccessible: "billing.globalTimer.matterInaccessible",
   timer_not_running: "billing.globalTimer.timerUnavailable",
   timer_completion_changed: "billing.globalTimer.timerUnavailable",
-} as const satisfies Record<string, TranslationKey>;
+  time_timer_not_found: "billing.globalTimer.timerUnavailable",
+  timer_original_entry_changed: "billing.globalTimer.originalEntryChanged",
+  timer_admin_required: null,
+  timer_owner_unavailable: null,
+} as const satisfies Record<
+  TimerRefusalCode | TimerEntryRefusalCode,
+  TranslationKey | null
+>;
 
 const isTimerRefusal = (code: string): code is keyof typeof TIMER_REFUSALS =>
   Object.hasOwn(TIMER_REFUSALS, code);

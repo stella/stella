@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Prieš sukurdami adresą nustatykite gaunamą korespondenciją.",
     "addressTitle": "Bylos el. pašto adresas",
-    "assertedOriginal": "Pradinės antraštės (pagal persiuntėją)",
     "attachmentCountMismatch": "Priedai pradiniame pranešime: {expected, number}. Čia išsaugota: {linked, number}. Patikrinkite pradinį pranešimą.",
     "authResults": {
       "fail": "Nepavyko",
+      "none": "Patikros nėra",
       "pass": "Pavyko",
       "unknown": "Nenustatyta"
     },
     "backToList": "Grįžti į korespondenciją",
+    "copyAddress": "Kopijuoti bylos el. pašto adresą",
     "courtPortal": {
       "details": "Įklijuokite vieno įteikimo duomenis. Jie bus įrašyti kaip teksto failas kartu su pasirinktu EPOK patvirtinimu ir priedais.",
       "invalid": "Atskirose eilutėse pateikite po vieną Identyfikator ir Sygnatura, iš viso iki {limit, number} ženklų.",
@@ -56,7 +57,7 @@
       },
       "title": "Atmesti laiškai"
     },
-    "empty": "Korespondencijos dar nėra.",
+    "emptyDescription": "Į šią bylą siųsti el. laiškai su priedais laikomi čia, todėl niekam nereikia ieškoti pašto dėžutėje.",
     "filers": "Pateikėjai",
     "forwardedBy": "Persiuntė <address>{sender}</address>",
     "forwardedByAuthenticated": "Persiuntė <address>{sender}</address> · autentiškumas patvirtintas",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Pasirinkite įskaitomą „e-Doręczenia“ ZIP archyvą su vienu PPSA-E pranešimu PDF formatu, iki {size, number} MB ir {entries, number} įrašų.",
     "markHandled": "Pažymėti kaip sutvarkytą",
     "markNew": "Pažymėti kaip naują",
+    "newMessages": "{count, plural, one {{shown} naujas laiškas} few {{shown} nauji laiškai} many {{shown} naujo laiško} other {{shown} naujų laiškų}}",
     "noAddress": "Aktyvaus el. pašto adreso nėra.",
     "openSourceFile": "Atidaryti el. laiško failą",
     "originalSender": "Pradinis siuntėjas",
@@ -76,9 +78,11 @@
     "rotateAddress": "Pakeisti adresą",
     "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "rotateTitle": "Pakeisti {address}?",
+    "senderUnconfirmed": "Šis laiškas iš tikrųjų gali būti ne iš <address>{sender}</address>.",
     "sentAt": "Išsiųsta",
+    "sentTo": "Kam: <name>{recipients}</name>",
+    "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
-    "statedInFile": "Antraštės (pagal failą)",
     "states": {
       "handled": "Sutvarkyta"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Ištrinti versiją",
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
+    "documentActions": "Veiksmai su dokumentu",
     "downloadRedline": "Atsisiųsti redline",
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
     "editLatestVersionDescription": "Tai ne dabartinė versija. Norėdami redaguoti ją naršyklėje, pirma padarykite ją naujausia versija, tada atrakinkite redagavimui.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Šioje versijoje failo nėra",
     "noFullScreenPreview": "Šio tipo failas neturi viso ekrano peržiūros.",
     "noLabel": "Nėra žymės",
+    "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",
     "recoveryDraftExpiry": "Kopiją galite atsisiųsti iki {expiresAt}.",
     "recoveryDrafts": "Įrašyti juodraščiai",
     "recoveryDraftsFailed": "Nepavyko įkelti įrašytų juodraščių.",
@@ -252,6 +258,7 @@
     "showVersionList": "Rodyti versijų istoriją",
     "uploadDate": "Įkėlimo data",
     "uploadNewVersion": "Įkelti naują versiją",
+    "uploadedAs": "Įkelta pavadinimu {name}",
     "uploadedBy": "Įkėlė",
     "versionHistory": "Versijų istorija",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",
@@ -343,7 +350,6 @@
         "assignedOnly": "Ją gali atidaryti tik prie šios bylos priskirti žmonės."
       },
       "description": "Visi, kurie gali atidaryti šią bylą, galės skaityti čia esančius failus, net ir tie, kuriems SharePoint neleidžia jų atidaryti.",
-      "more": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
       "readers": "Be jūsų:",
       "title": "Kas galės skaityti šiuos failus?"
     },
@@ -553,6 +559,9 @@
       "reviewer": "Peržiūrėtojas"
     },
     "assignees": "Bendradarbiai",
+    "commentDeleteFailed": "Komentaras neištrintas. Bandykite dar kartą.",
+    "commentSaveFailed": "Komentaras neišsaugotas. Jūsų tekstas liko čia. Bandykite dar kartą.",
+    "commentsLoadFailed": "Komentarai neįkelti.",
     "completeWork": "Užbaigti darbą",
     "deadlines": "Terminai",
     "delegationReason": "Pakeitimo priežastis",
@@ -562,13 +571,16 @@
     "hardDeadlineOverdue": "Galutinis terminas praleistas",
     "linkEntity": "Susieti elementą",
     "linkedEntities": "Susieti elementai",
+    "markDone": "Pažymėti kaip atliktą",
     "myTasksTitle": "Mano užduotys",
     "myWorkTitle": "Mano darbai",
     "newDeadline": "Naujas terminas",
     "newTask": "Nauja užduotis",
+    "noAccess": "Neturi prieigos",
     "noActivity": "Veiklos dar nėra",
     "noAssignees": "Nėra bendradarbių",
     "noLinks": "Nėra susietų elementų",
+    "noPersonByName": "Nėra nieko tokiu vardu",
     "noSubtasks": "Nėra použduočių",
     "noTasksAssigned": "Jums nėra priskirtų užduočių",
     "noWorkInQueue": "Šioje eilėje darbų nėra",
@@ -577,6 +589,7 @@
     "overdue": "Vėluojama",
     "overdueDueDate": "<status>Terminas praleistas</status> · {date}",
     "owner": "Vykdo",
+    "peopleLoadFailed": "Žmonių sąrašas neįkeltas.",
     "priority": "Prioritetas",
     "priorityValues": {
       "high": "Aukštas",
@@ -688,7 +701,9 @@
       "operation": "Veiksmas",
       "rootFolder": "(Šakninis aplankas)",
       "sourceChanged": "Perkeliant elementas buvo pakeistas. Bandykite dar kartą.",
+      "sourceFolderHoldsListItems": "Šiame aplanke yra sąrašui priklausančių elementų. Išimkite juos iš aplanko ir perkelkite jį dar kartą.",
       "sourceInUse": "Elementas šiuo metu naudojamas. Užbaikite apdorojimą, redagavimą, bendradarbiavimą ar pasirašymą ir bandykite dar kartą.",
+      "sourceListItem": "Šis elementas priklauso sąrašui, todėl jo negalima kopijuoti ar perkelti. Sukurkite jį tame sąraše, kuriame jo reikia.",
       "sourceReferenced": "Šis elementas susietas su laiko įrašais arba išlaidomis, todėl jo negalima perkelti.",
       "sourceVersionLimit": "Šis elementas turi per daug versijų arba laukų reikšmių, todėl jo negalima perkelti.",
       "targetFolder": "Paskirties aplankas (neprivaloma)",
@@ -937,8 +952,7 @@
       "fileCount": "{count, plural, one {# failas} few {# failai} other {# failų} many {# failų}}",
       "matchingFileCount": "{count, plural, one {# atitinkantis failas} few {# atitinkantys failai} other {# atitinkančių failų} many {# atitinkančių failų}}",
       "moveToRoot": "Numeskite čia, kad perkeltumėte į šakninį lygį",
-      "newSubfolder": "Naujas poaplankis",
-      "noFilesYet": "Failų dar nėra"
+      "newSubfolder": "Naujas poaplankis"
     },
     "filters": {
       "chips": {
@@ -1100,6 +1114,7 @@
         "title": "Ką norite stebėti?"
       }
     },
+    "matterActions": "Bylos veiksmai",
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",
     "members": {
@@ -1135,7 +1150,18 @@
           "pending": "Laukiama patvirtinimo",
           "rejected": "Patvirtinimas atmestas"
         },
+        "assignees": {
+          "added": "Priskyrė {name} užduočiai",
+          "addedUnnamed": "Priskyrė vykdytoją užduočiai",
+          "removed": "Pašalino {name} iš užduoties",
+          "removedUnnamed": "Pašalino vykdytoją iš užduoties"
+        },
         "automatedService": "Automatinė paslauga",
+        "comments": {
+          "added": "Pakomentavo užduotį",
+          "deleted": "Ištrynė užduoties komentarą",
+          "edited": "Redagavo užduoties komentarą"
+        },
         "deletedUser": "Ištrintas naudotojas",
         "details": {
           "approval": "Patvirtinimas",
@@ -1153,8 +1179,12 @@
           "decided": "Nusprendė dėl {count, plural, one {# išvados} few {# išvadų} other {# išvadų} many {# išvadų}} dokumento peržiūroje:",
           "started": "Pradėjo dokumento peržiūrą:"
         },
+        "documentTranslation": {
+          "started": "Pradėjo dokumento vertimą:"
+        },
         "empty": "Šioje byloje veiklos dar nėra.",
         "fields": {
+          "assignee": "vykdytojas",
           "dueDate": "terminas",
           "name": "pavadinimas",
           "parentFolder": "pirminis aplankas",
@@ -1176,9 +1206,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Atlikėjas",
-          "dateTime": "Data ir laikas",
-          "provenance": "Kilmė"
+          "actor": "Atlikėjas"
         },
         "loading": "Įkeliama…",
         "provenance": {
@@ -1197,6 +1225,7 @@
           "chat": "Pokalbis",
           "mcp": "Prijungtas įrankis"
         },
+        "targetDeleted": "ištrinta",
         "targets": {
           "automation": "automatizavimas",
           "correspondence": "korespondencija",
@@ -1232,13 +1261,12 @@
       "askAboutMatter": "Klausti apie bylą",
       "matterDetails": "Bylos detalės",
       "membersCount": "{count, plural, one {# narys} few {# nariai} other {# narių} many {# narių}}",
-      "nextDeadline": "Kitas terminas",
+      "noRecentDocuments": "Pastaruoju metu nepasikeitė nė vienas dokumentas",
       "noUpcomingTasks": "Nėra artėjančių užduočių",
-      "openTasks": "Atvira agenda",
       "recentActivity": "Naujausia veikla",
+      "runningWorkflows": "{count, plural, one {# vykdoma darbo eiga} few {# vykdomos darbo eigos} many {# vykdomos darbo eigos} other {# vykdomų darbo eigų}}",
       "timeAndTeam": "Laikas ir komanda",
       "timeThisWeek": "Laikas šią savaitę",
-      "totalDocuments": "Iš viso dokumentų",
       "totalItems": "Elementai",
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"
@@ -1385,7 +1413,6 @@
         "discardDescription": "Puslapių pakeitimai bus prarasti.",
         "discardTitle": "Atmesti pakeitimus?",
         "documentLimit": "Tvarkyklė palaiko iki {maxSources} PDF failų arba {maxPages} puslapių.",
-        "downloadCopy": "Atsisiųsti kopiją",
         "downloadSelectedPages": "Atsisiųsti pasirinktus puslapius",
         "duplicate": "Dubliuoti",
         "editPages": "Redaguoti puslapius",
@@ -1635,6 +1662,14 @@
         "loadingTemplates": "Įkeliami šablonai…",
         "noTemplates": "Nėra ataskaitų šablonų.",
         "openReport": "Atverti ataskaitą",
+        "page": {
+          "exportAgain": "Eksportuokite ją iš bylos dar kartą.",
+          "failed": "Ataskaitos sukurti nepavyko",
+          "gone": "Ši ataskaita nebepasiekiama",
+          "preparing": "Ruošiama jūsų ataskaita",
+          "preparingDetail": "Galite palikti šį puslapį. Ataskaita kuriama fone.",
+          "title": "Ataskaitos eksportas"
+        },
         "submit": "Eksportuoti ataskaitą",
         "templateLabel": "Ataskaitos šablonas",
         "title": "Eksportuoti ataskaitą",

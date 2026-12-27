@@ -906,7 +906,7 @@ function ChatHistoryRow({
           <ChatTitleRename
             editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
             editDescription={contextLine}
-            hasMessages
+            hasSentMessages={thread.hasSentMessages}
             ownsRenameCommand={false}
             renderView={({
               displayTitle,
@@ -917,7 +917,7 @@ function ChatHistoryRow({
                 {titleView(displayTitle)}
                 <ChatTitleSuggestButton
                   className={revealClass}
-                  hasMessages
+                  hasSentMessages={thread.hasSentMessages}
                   isPending={isSuggesting}
                   onTrigger={startEditingWithSuggestion}
                   usedAnonymization={thread.usedAnonymization}

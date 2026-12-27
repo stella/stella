@@ -1,20 +1,21 @@
 import type { CSSProperties } from "react";
 
+import { paletteColorOf } from "./option-color";
 import { stableHash } from "./stable-hash";
 
-// Fallback swatches for older or imported workspaces without a stored color.
-// Red is left out: it marks failures and cancellations across the product, so
-// a matter that never picked a colour would read as an error.
+// Fallback swatches for older or imported workspaces without a stored color:
+// the whole sky palette, so no two of them paint the same.
 const DEFAULT_MATTER_SWATCH = "--option-blue";
 
 export const MATTER_SWATCHES = [
   DEFAULT_MATTER_SWATCH,
-  "--option-emerald",
-  "--option-amber",
+  "--option-yellow",
   "--option-violet",
-  "--option-cyan",
-  "--option-orange",
+  "--option-fuchsia",
+  "--option-indigo",
   "--option-teal",
+  "--option-orange",
+  "--option-purple",
 ] as const;
 
 export const getMatterSwatch = (id: string) =>
@@ -42,11 +43,8 @@ const resolveStoredMatterColor = (color: string) => {
     return color.startsWith("#") ? color : `#${color}`;
   }
 
-  if (color.startsWith("--")) {
-    return `var(${color})`;
-  }
-
-  return `var(--option-${color})`;
+  const name = toPickerColor(color);
+  return `var(--option-${paletteColorOf(name) ?? name})`;
 };
 
 export const getMatterPickerColor = (id: string, color: string | null) =>

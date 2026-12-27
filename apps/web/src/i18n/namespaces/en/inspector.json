@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# claim rests on this fact} other {# claims rest on this fact}}",
       "empty": "This list has no facts yet.",
-      "moreClaims": "{count, plural, one {# more claim} other {# more claims}}",
       "undated": "Undated"
     },
     "claimDetail": {
@@ -423,7 +422,6 @@
       "unreadParts": "{count, plural, one {# part of the document could not be read, so its claims were not checked.} other {# parts of the document could not be read, so their claims were not checked.}}"
     },
     "save": {
-      "failed": "Not saved",
       "failedTitle": "Your change was not saved"
     },
     "scope": {

@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import type { ChatDecisionLocator } from "@stll/api-contract/chat-reference-href";
@@ -359,6 +359,44 @@ for (const { name, locator } of decisionLocators) {
     });
   }
 }
+
+test("a statute link before launch explains availability without loading the act", async () => {
+  const title = "Civil code";
+  state.setEnv("DEV", "");
+  state.forConfig(env).setConfig("VITE_PUBLIC_LAW_ENABLED", false);
+  const { stellaToast } = await import("@stll/ui/toast");
+  const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+  const reads = spyOn(globalThis, "fetch").mockRejectedValue(
+    new TypeError("Unexpected statute read"),
+  );
+  try {
+    const view = await renderChat(
+      <LegalCitationLink
+        source={{
+          title,
+          url: new URL(statutePath, env.VITE_PUBLIC_APP_URL).href,
+        }}
+        interactive
+        appearance="inline"
+        linkIconSource={{ kind: "tool-source" }}
+      >
+        {title}
+      </LegalCitationLink>,
+    );
+    fireEvent.click(await view.findByRole("link", { name: title }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: messages.common.comingSoon,
+        type: "neutral",
+      }),
+    );
+    expect(reads).not.toHaveBeenCalled();
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+  } finally {
+    toast.mockRestore();
+    reads.mockRestore();
+  }
+});
 
 const citations = [
   { kind: "statute", path: statutePath },

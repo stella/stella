@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -129,7 +131,12 @@ export const useMcpOAuthOutcomeScreen = ({
  * Where an integration's sign-in ends. A popup tells its opener and closes;
  * a tab that stays open shows the outcome, and after a failure, the way on.
  */
-export const McpOAuthOutcomeScreen = (props: McpOAuthOutcomeScreenProps) => {
+export const McpOAuthOutcomeScreen = ({
+  surface = "page",
+  ...props
+}: McpOAuthOutcomeScreenProps & {
+  surface?: ComponentProps<typeof OutcomeScreen>["surface"];
+}) => {
   const screen = useMcpOAuthOutcomeScreen(props);
-  return <OutcomeScreen {...screen} />;
+  return <OutcomeScreen {...screen} surface={surface} />;
 };

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -9,13 +9,22 @@ import { BLUEPRINTS } from "@stll/skills";
 import { member } from "@/api/db/auth-schema";
 import {
   agentSkills,
+  clauseCategories,
+  clauses,
+  contacts,
+  DEFAULT_TIME_EDIT_WINDOW_DAYS,
   documentReviewReferencePassages,
   documentReviewRuns,
   playbookDefinitions,
   requestIdempotencyReceipts,
   savedSearches,
+  timeEntries,
   workspaceMembers,
 } from "@/api/db/schema";
+import * as catalogueSource from "@/api/handlers/catalogue/catalogue-skill-package";
+import installCatalogueSkill from "@/api/handlers/catalogue/install";
+import createClause from "@/api/handlers/clauses/create";
+import createContact from "@/api/handlers/contacts/create";
 import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import createSavedSearch from "@/api/handlers/saved-searches/create";
@@ -23,6 +32,7 @@ import createSkill from "@/api/handlers/skills/create";
 import saveSkillDraft from "@/api/handlers/skills/drafts/save";
 import createFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import uploadSkill from "@/api/handlers/skills/upload";
+import createInternalTime from "@/api/handlers/time-entries/internal/create";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -33,7 +43,7 @@ import type {
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { rlsActors } from "@/api/tests/helpers/rls-actors";
+import { billingActors, rlsActors } from "@/api/tests/helpers/rls-actors";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -196,6 +206,113 @@ test("a saved search repeats its answer while its matters are open to the person
     refusal: {
       code: 422,
       message: "Saved search includes an inaccessible or inactive workspace",
+    },
+  });
+});
+
+test("a contact with its own rate repeats its answer while the person sees billing", async () => {
+  const { ids, request, testDb } = await twoMatters();
+  let seesBilling = true;
+  await expectAnswerFollowsAccess({
+    subject: createContact,
+    input: () =>
+      request(createContact, {
+        by: "lawyer",
+        method: "POST",
+        route: "/v1/contacts",
+        memberRole: sessionMemberRole("member", seesBilling),
+        body: v.parse(createContact.config.body, {
+          type: "organization",
+          displayName: "Example Bakery",
+          organizationName: "Example Bakery",
+          defaultHourlyRate: 12_000,
+        }),
+      }),
+    close: async () => {
+      seesBilling = false;
+      await Promise.resolve();
+    },
+    testDb,
+    stored: async () =>
+      await testDb.$count(contacts, eq(contacts.organizationId, ids.orgA)),
+    refusal: { code: 403, message: "Forbidden" },
+  });
+});
+
+test("a clause repeats its answer after its category is deleted", async () => {
+  const { ids, request, testDb } = await twoMatters();
+  const categoryId = createSafeId<"clauseCategory">();
+  await testDb
+    .insert(clauseCategories)
+    .values({ id: categoryId, organizationId: ids.orgA, name: "Leases" });
+  const key = Bun.randomUUIDv7();
+  const send = async (submission: string) => {
+    const sent = request(createClause, {
+      by: "lawyer",
+      method: "POST",
+      route: "/v1/clauses",
+      body: v.parse(createClause.config.body, {
+        title: "Notice period",
+        categoryId,
+        body: [{ text: "Three months." }],
+      }),
+    });
+    sent.request.headers.set("Idempotency-Key", submission);
+    return await createClause.handler(sent);
+  };
+  const stored = async () =>
+    await testDb.$count(clauses, eq(clauses.organizationId, ids.orgA));
+  const before = await stored();
+  const { id } = v.parse(v.object({ id: v.string() }), await send(key));
+
+  await testDb
+    .delete(clauseCategories)
+    .where(eq(clauseCategories.id, categoryId));
+
+  const repeated = await send(key);
+  if (!(repeated instanceof Response)) {
+    panic("The repeated request must answer from its receipt");
+  }
+  expect(await repeated.json()).toHaveProperty("id", id);
+  const refused = await send(Bun.randomUUIDv7());
+  if (!(refused instanceof HttpStatusResponse)) {
+    panic("A new clause needs an existing category");
+  }
+  expect(refused.code).toBe(404);
+  expect(await stored()).toBe(before + 1);
+});
+
+test("internal time recorded outside the policy repeats its answer while the person approves time", async () => {
+  const { ids, request, testDb } = await billingActors(fixture);
+  let role: "admin" | "member" = "admin";
+  await expectAnswerFollowsAccess({
+    subject: createInternalTime,
+    input: () =>
+      request(createInternalTime, {
+        by: "lawyer",
+        method: "POST",
+        route: "/v1/time-entries/internal",
+        memberRole: sessionMemberRole(role),
+        body: v.parse(createInternalTime.config.body, {
+          dateWorked: "2020-01-02",
+          timezoneId: "UTC",
+          durationMinutes: 30,
+          narrative: "Archive review",
+        }),
+      }),
+    close: async () => {
+      role = "member";
+      await Promise.resolve();
+    },
+    testDb,
+    stored: async () =>
+      await testDb.$count(
+        timeEntries,
+        eq(timeEntries.organizationId, ids.orgA),
+      ),
+    refusal: {
+      code: 400,
+      message: `Date worked is outside the ${DEFAULT_TIME_EDIT_WINDOW_DAYS}-day edit window`,
     },
   });
 });
@@ -502,6 +619,50 @@ describe("a new skill", () => {
         message: "Only admins and owners can install team skills",
       },
     });
+  });
+
+  test("from the catalogue repeats its answer while the author manages team skills", async () => {
+    const slug = "catalogue-review";
+    const fetched = spyOn(
+      catalogueSource,
+      "resolveCatalogueSkillPackage",
+    ).mockImplementation(
+      async () =>
+        await Promise.resolve(
+          catalogueSource
+            .parseInTreeCatalogueSkill({
+              body: `---\nname: ${slug}\ndescription: Review a filing.\n---\n\nCheck the deadline.\n`,
+              resourceFiles: [],
+              slug,
+            })
+            .map((parsed) => ({ installSlug: slug, package: parsed })),
+        ),
+    );
+    try {
+      const matters = await twoMatters();
+      const { request, testDb } = matters;
+      const { become, role } = await asManager(matters);
+      await expectAnswerFollowsAccess({
+        subject: installCatalogueSkill,
+        input: () =>
+          request(installCatalogueSkill, {
+            by: "lawyer",
+            method: "POST",
+            route: "/v1/catalogue/install-skill",
+            memberRole: sessionMemberRole(role()),
+            body: { slug },
+          }),
+        close: async () => await become("member"),
+        testDb,
+        stored: async () => await skillsOf(matters),
+        refusal: {
+          code: 403,
+          message: "Only admins and owners can install team skills",
+        },
+      });
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   test("for a client repeats its answer while the author may bind skills to clients", async () => {

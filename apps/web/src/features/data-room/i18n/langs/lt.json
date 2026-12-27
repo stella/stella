@@ -1,0 +1,14 @@
+{
+  "dataRoomImport": {
+    "archiveLimit": "ZIP archyvo dydis prieš išskleidžiant ir išskleidus negali viršyti {size} MB, o įrašų skaičius – {entries}. Išskleiskite archyvą ir pasirinkite aplanką.",
+    "description": "Pasirinkite ZIP archyvą arba aplanką. Aplankų struktūra išliks. Prieš įkeldami galite palyginti failų kelius su sąrašu.",
+    "failed": "Nepavyko perskaityti pasirinktų duomenų. Pasirinkite kitą failą arba aplanką.",
+    "index": "Tikrinti sąrašą (CSV, XLSX)",
+    "indexLimit": "Pasirinkite iki {size} MB dydžio sąrašą, kuriame yra ne daugiau kaip 10 000 duomenų eilučių.",
+    "matches": "Sąrašo eilutės, atitinkančios tik vieną failą: {matched} iš {total}",
+    "repeated": "Pasikartojančios nuorodos į tą patį failą",
+    "title": "Importuoti duomenų kambarį",
+    "unlisted": "Sąraše nepaminėti failai",
+    "unmatched": "Eilutės be vienareikšmio atitikmens"
+  }
+}

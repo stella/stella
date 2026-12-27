@@ -36,8 +36,8 @@ type ReviewFlagPresentation = {
 export const REVIEW_FLAG_PRESENTATION = {
   "needs-review": {
     icon: HelpCircleIcon,
-    color: "var(--option-amber)",
-    background: "var(--option-amber-bg)",
+    color: "var(--warning)",
+    background: "color-mix(in srgb, var(--warning) 12%, var(--background))",
     labelKey: "workspaces.table.flags.needsReview",
   },
   important: {
@@ -54,14 +54,14 @@ export const REVIEW_FLAG_PRESENTATION = {
   },
   contradiction: {
     icon: ShieldAlertIcon,
-    color: "var(--option-red)",
-    background: "var(--option-red-bg)",
+    color: "var(--destructive)",
+    background: "color-mix(in srgb, var(--destructive) 12%, var(--background))",
     labelKey: "workspaces.table.flags.contradiction",
   },
   verified: {
     icon: CheckCircle2Icon,
-    color: "var(--option-emerald)",
-    background: "var(--option-emerald-bg)",
+    color: "var(--success)",
+    background: "color-mix(in srgb, var(--success) 12%, var(--background))",
     labelKey: "common.verified",
   },
 } as const satisfies Record<ReviewFlag, ReviewFlagPresentation>;

@@ -1,8 +1,10 @@
-import { notFound } from "@tanstack/react-router";
+import { isNotFound, notFound } from "@tanstack/react-router";
 import { Result } from "better-result";
 
 import { isUuid } from "@stll/api-contract/safe-id";
 
+import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { APIError } from "@/lib/errors/api";
 
 type LoadRouteResourceOptions<T> = {
@@ -59,4 +61,32 @@ export async function loadRouteResource<T>(
     throw loaded.error;
   }
   return loaded.value;
+}
+
+type PreloadRouteResourceOptions<T> = LoadRouteResourceOptions<T> & {
+  fingerprintKey: ExceptionFingerprintKey;
+  routeTemplate: string;
+};
+
+/**
+ * Loads a resource ahead of a page that says itself when a read failed. Only
+ * a missing one becomes the router's 404; any other failure is reported, and
+ * the page opens.
+ */
+export async function preloadRouteResource<T>({
+  fingerprintKey,
+  routeTemplate,
+  ...options
+}: PreloadRouteResourceOptions<T>): Promise<void> {
+  const loaded = await routeResourceResult(options);
+  if (loaded.isOk()) {
+    return;
+  }
+  if (isNotFound(loaded.error)) {
+    throw loaded.error;
+  }
+  getAnalytics().captureError(loaded.error, {
+    fingerprintKey,
+    scope: { type: "request", method: "GET", routeTemplate },
+  });
 }

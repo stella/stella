@@ -16,7 +16,9 @@ import {
   CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
 } from "@stll/api-contract/chat-send-intent";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -129,10 +131,12 @@ const storedPage = (recordedExchange: RecordedExchange) => {
 const pendingOfPage = (
   recordedExchange: RecordedExchange,
   runTarget?: unknown,
+  turnApprovals: DesktopRunnerApprovalMode | null = null,
 ): PendingInput | null =>
   pendingInputOf({
     message: storedPage(recordedExchange).messages.at(-1),
     runTarget,
+    turnApprovals,
   });
 
 const answerable = (pending: PendingInput | null) => {
@@ -192,6 +196,25 @@ const THREAD_ID = "00000000-0000-7000-8000-000000000002";
 
 describe("a turn waiting for an approval", () => {
   const deny = recorded("deny");
+
+  test.each([
+    { placed: "plan", goes: "plan" },
+    { placed: "ask", goes: "ask" },
+    // The phone reads no limit of the organization's, so Ask is its most.
+    { placed: "full_auto", goes: "ask" },
+    { placed: null, goes: "ask" },
+  ] as const)(
+    "placed at $placed is answered at $goes in a chat raised since",
+    ({ goes, placed }) => {
+      const raised = { kind: "cloud", approvals: "full_auto" };
+      expect(
+        answerable(pendingOfPage(exchange(deny, 0), raised, placed)).runTarget,
+      ).toEqual({
+        kind: "cloud",
+        approvals: goes,
+      });
+    },
+  );
 
   test("is read from the stored thread with the call it asks to run", () => {
     const pending = answerable(pendingOfPage(exchange(deny, 0)));
@@ -813,7 +836,7 @@ const serverCall = (id: string, name: string) => ({
   arguments: "{}",
   input: { name: id },
   state: "approval-requested",
-  approval: { id: `approval_${id}`, needsApproval: true },
+  approval: { id: engineApprovalId(id), needsApproval: true },
   metadata: { stellaStepId: id, stellaToolExecutor: "server" },
 });
 
@@ -971,7 +994,7 @@ describe("a step only another place takes", () => {
               ? {}
               : {
                   approval: {
-                    id: "approval_call-1",
+                    id: engineApprovalId("call-1"),
                     needsApproval: true,
                     approved,
                   },
@@ -1206,7 +1229,7 @@ describe("a computer's approval", () => {
       ...commandCall,
       id: "call-cloud",
       metadata: { stellaToolExecutor: "server" },
-      approval: { id: "approval_call-cloud", needsApproval: true },
+      approval: { id: engineApprovalId("call-cloud"), needsApproval: true },
     };
     expect(
       pendingInputOf({
@@ -1266,15 +1289,20 @@ const sourceFor = (fetch: Fetch) => {
 
 describe("resuming a document conversation", () => {
   const draft = { name: "Agreement", source: "@h1 Agreement" };
+  const asked = askCall("draft");
   const draftCall = {
-    ...askCall("draft"),
+    ...asked,
     name: "create-document",
     input: draft,
     arguments: JSON.stringify(draft),
   };
   const approved = {
     state: "approval-responded",
-    approval: { id: "approved", needsApproval: true, approved: true },
+    approval: {
+      id: engineApprovalId(draftCall.id),
+      needsApproval: true,
+      approved: true,
+    },
   };
   const pendingFor = (call: typeof draftCall) =>
     pendingInputOf({
@@ -1366,17 +1394,14 @@ test("nested approvals send only their interrupt, alongside any top-level answer
       asked: {},
       documents: {},
     });
+    const asked = serverCall("own", "web_search");
     expect(answer?.parts).toEqual(
       own
         ? [
             {
-              ...serverCall("own", "web_search"),
+              ...asked,
               state: "approval-responded",
-              approval: {
-                id: "approval_own",
-                needsApproval: true,
-                approved: true,
-              },
+              approval: { ...asked.approval, approved: true },
             },
           ]
         : [],

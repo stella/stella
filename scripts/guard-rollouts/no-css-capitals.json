@@ -1,0 +1,20 @@
+{
+  "id": "no-css-capitals",
+  "rules": ["no-css-capitals/no-css-capitals"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-css-capitals/no-css-capitals",
+    "apps",
+    "packages"
+  ]
+}

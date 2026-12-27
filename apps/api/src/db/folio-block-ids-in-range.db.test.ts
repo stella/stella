@@ -10,8 +10,8 @@ import { currentFolioBlockId } from "@stll/folio-core";
  * brought paragraph ids into range.
  *
  * The migration re-implements folio's mapping in SQL, so the one thing this
- * suite must prove is that the two agree: every rewritten id is compared with
- * `currentFolioBlockId` from the package rather than with a literal. The shared
+ * suite must prove is that the two agree: every rewritten uppercase id is
+ * compared with `currentFolioBlockId` from the package, not with a literal. The shared
  * test database boots the current schema with no such rows, so the suite builds
  * the columns the migration touches and runs the migration file itself.
  */
@@ -23,6 +23,12 @@ const MIGRATION_FILE = nodePath.resolve(
 /** Out of range: the first hex digit is 8-F. */
 const RECORDED = "FFFF0001";
 const RECORDED_LOWER = "8abcdef0";
+/**
+ * What the migration stores for {@link RECORDED_LOWER}. It hashes the letters
+ * as written; folio has since read an id by its value, in either letter case,
+ * so for a lowercase id the two differ.
+ */
+const MIGRATED_LOWER = "71C06280";
 const RECORDED_OTHER = "80000000";
 /** In range, sequential, blank and office ids never move. */
 const IN_RANGE = "7FFF0001";
@@ -131,7 +137,7 @@ test("every block-id field of a suggestion operation moves, nested ones included
     await jsonOf("docx_suggestions", "op_payload", "op_range"),
   ).toMatchObject({
     range: {
-      blockId: currentFolioBlockId(RECORDED_LOWER),
+      blockId: MIGRATED_LOWER,
       startOffset: 0,
       endOffset: 1,
     },
@@ -198,14 +204,13 @@ test("a justification's verified citations move and the rest of the content is k
 
 test("citation links in a chat message move, office links and prose do not", async () => {
   const moved = currentFolioBlockId(RECORDED);
-  const movedLower = currentFolioBlockId(RECORDED_LOWER);
   expect(await jsonOf("chat_messages", "content", "msg_cited")).toEqual({
     version: 3,
     metadata: { turnOutcome: "complete" },
     data: [
       {
         type: "text",
-        text: `See [clause 2](#folio:${moved}) and [clause 3](#folio:${movedLower}), again [2](#folio:${moved}) but not [x](#office:pptx-0123456789abcdef).`,
+        text: `See [clause 2](#folio:${moved}) and [clause 3](#folio:${MIGRATED_LOWER}), again [2](#folio:${moved}) but not [x](#office:pptx-0123456789abcdef).`,
       },
     ],
   });

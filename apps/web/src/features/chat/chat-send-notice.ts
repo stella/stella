@@ -13,6 +13,8 @@ export type ChatSendRefusalAction = (
 
 type NotifyChatNotSentOptions = {
   error: Error;
+  /** Opens the chat that holds the message, for a member who is elsewhere. */
+  openChat?: (() => void) | undefined;
   refusalAction: ChatSendRefusalAction | undefined;
   /** Whether the server may have the message all the same. */
   undelivered: ChatUndelivered | undefined;
@@ -25,14 +27,19 @@ type NotifyChatNotSentOptions = {
  */
 export const notifyChatNotSent = ({
   error,
+  openChat,
   refusalAction,
   undelivered,
 }: NotifyChatNotSentOptions): void => {
   const t = getTranslator();
-  const unconfirmed =
-    undelivered === "unknown"
+  const notice = {
+    ...(undelivered === "unknown"
       ? { description: t("chat.replyKept.messageUnconfirmed") }
-      : {};
+      : {}),
+    ...(openChat === undefined
+      ? {}
+      : { action: { label: t("inspector.openChat"), onClick: openChat } }),
+  };
   // The server's refusal is found beneath the transport's wrapping: its
   // message, as the thread showed it, unless a notice of its own (an expired
   // session, an admission refusal) says more.
@@ -43,9 +50,9 @@ export const notifyChatNotSent = ({
       refusal,
       refusal.message,
       action === undefined
-        ? unconfirmed
+        ? notice
         : {
-            ...unconfirmed,
+            ...notice,
             action: { label: action.label, onClick: action.onClick },
           },
     );
@@ -53,8 +60,8 @@ export const notifyChatNotSent = ({
   }
   const copy = chatErrorTranslationKey(error);
   if (copy === "chat.sendError") {
-    notifyUserError(error, t(copy), unconfirmed);
+    notifyUserError(error, t(copy), notice);
   } else {
-    notifyUserProblem("chat-send", t(copy), unconfirmed);
+    notifyUserProblem("chat-send", t(copy), notice);
   }
 };

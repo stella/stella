@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
 
@@ -300,6 +300,19 @@ type PeekState =
 
 const CLOSED_PEEK = { type: "closed" } as const satisfies PeekState;
 
+/** Return keyboard focus, with `restoring` raised for as long as it moves. */
+const restoreFocus = (
+  target: HTMLElement | null | undefined,
+  restoring: RefObject<boolean>,
+): void => {
+  restoring.current = true;
+  try {
+    target?.focus({ preventScroll: true });
+  } finally {
+    restoring.current = false;
+  }
+};
+
 /**
  * The shell every reference peek uses: one open and close timing, one
  * header, one bounded body, one set of actions, and the layering rule in
@@ -402,9 +415,7 @@ export const ReferencePeek = ({
             return false;
           }
           // Restoring keyboard focus after dismissal must not reopen the peek.
-          restoringFocus.current = true;
-          returnTo?.focus({ preventScroll: true });
-          restoringFocus.current = false;
+          restoreFocus(returnTo, restoringFocus);
           return false;
         }}
         padding="md"

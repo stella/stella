@@ -13,6 +13,7 @@ import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -180,6 +181,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
     const { safeDb, scopedDb } = stubDb();
 
     const response = await fillHandler({
+      budget: testRequestBudget(),
       safeDb,
       scopedDb,
       organizationId,
@@ -217,6 +219,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
       async () =>
         await Result.gen(() =>
           fillByIdLogic({
+            budget: testRequestBudget(),
             safeDb,
             scopedDb,
             organizationId,

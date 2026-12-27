@@ -24,6 +24,11 @@ import {
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
@@ -61,6 +66,7 @@ const config = {
   // The grant AI chat carries as well: one AI spend.
   permissions: { chat: ["create"], libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   // An assistant reads the pages itself and sends the people with the import.
   mcp: { type: "internal", reason: "native_tool_ui" },
   body: v.strictObject({
@@ -83,13 +89,19 @@ export const createExtractLibraryTitlePage = (
       body,
       getOrgAISettings,
       modelAdmission,
+      request,
       safeDb,
       session,
       user,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const organizationId = session.activeOrganizationId;
       const action = yield* Result.await(
         openMemberAction({
+          budget,
           actionKind: "library.read-title-page",
           task: "short-text",
           organizationId,

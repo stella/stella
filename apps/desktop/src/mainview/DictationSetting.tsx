@@ -15,6 +15,7 @@ import type {
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -26,6 +27,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useMountEffect } from "@stll/ui/effects";
 import { Kbd } from "@stll/ui/kbd";
 import {
@@ -48,7 +50,6 @@ import {
   SettingsSection,
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
-import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
@@ -428,9 +429,12 @@ const DictationPage = ({
       return false;
     }
     savingWords.current = true;
-    const saved = await change("dictation_set_custom_words", { words });
-    savingWords.current = false;
-    return saved;
+    return await withCleanup(
+      async () => await change("dictation_set_custom_words", { words }),
+      () => {
+        savingWords.current = false;
+      },
+    );
   };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
@@ -1362,12 +1366,9 @@ const DictationModelRow = ({
       }
       id="dictation-model"
       title={
-        <Tooltip>
-          <TooltipFactTrigger>{t("speechModel")}</TooltipFactTrigger>
-          <TooltipPopup className="max-w-72">
-            {t("modelAttribution")}
-          </TooltipPopup>
-        </Tooltip>
+        <DottedDetail detail={t("modelAttribution")} title={t("speechModel")}>
+          {t("speechModel")}
+        </DottedDetail>
       }
     >
       <DictationModelAction

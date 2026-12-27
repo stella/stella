@@ -21,6 +21,10 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { TemplateList } from "@/routes/knowledge/-components/template-list";
 import { TemplateStudioPage } from "@/routes/knowledge/-components/template-studio";
+import {
+  TemplateDocumentPending,
+  TemplateReadFailed,
+} from "@/routes/knowledge/-components/template-studio-frame";
 import { useOpenTemplate } from "@/routes/knowledge/-member/use-open-template";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
@@ -163,6 +167,9 @@ export function MemberTemplatesPage({
             "knowledge-templates.fetch-next-page",
           );
         }}
+        onRetry={() => {
+          detached(templatesSource.retry(), "knowledge-templates.retry");
+        }}
         onSelect={(template) => {
           detached(openStudio(template.id), "knowledge-templates.open-studio");
         }}
@@ -198,7 +205,7 @@ const TemplateDetail = ({
   const setNavOpen = useTemplateNavStore((s) => s.setOpen);
   const clearNav = useTemplateNavStore((s) => s.clear);
 
-  const { detail, error, state } = useOpenTemplate(
+  const { detail, error, refetch, state } = useOpenTemplate(
     activeOrganizationId,
     templateId,
   );
@@ -232,17 +239,17 @@ const TemplateDetail = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {(state === "loading" || (missing && state !== "ready")) && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-        </div>
+        <TemplateDocumentPending />
       )}
 
       {state === "error" && !missing && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">
-            {t("templates.loadFailed")}
-          </p>
-        </div>
+        <TemplateReadFailed
+          onRetry={() => {
+            detached(refetch(), "knowledge-templates.reread-template");
+          }}
+          // A read in flight shows the page being read, not this.
+          retrying={false}
+        />
       )}
 
       {state === "ready" && detail && (

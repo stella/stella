@@ -823,7 +823,7 @@ describe("with no usable cloud model", () => {
           lostReason: "turned_off_by_member",
         },
       },
-      "feature_off",
+      "stopped_by_member",
     ],
     [
       {
@@ -956,7 +956,7 @@ describe("with no usable cloud model", () => {
         lostReason: "turned_off_by_member" as const,
       },
     };
-    // Without a cloud model: call 2 gets feature_off without starting on the computer.
+    // Without a cloud model: call 2 gets the same reason without starting on the computer.
     const noCloud = fakeDeps({
       cloud,
       answers: [turnedOff, { type: "text", text: "never asked" }],
@@ -965,8 +965,8 @@ describe("with no usable cloud model", () => {
     const first = await refusalOf({ ...noCloud, deps: noCloudDeps });
     const second = await refusalOf({ ...noCloud, deps: noCloudDeps });
     expect([first.reason, second.reason]).toEqual([
-      { type: "feature_off" },
-      { type: "feature_off" },
+      { type: "stopped_by_member" },
+      { type: "stopped_by_member" },
     ]);
     expect(noCloud.started).toHaveLength(1);
 

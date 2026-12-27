@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "قبول التغيير",
     "accessDenied": "تم رفض الوصول. قد لا تملك الإذن للوصول إلى هذا الملف.",
+    "adjustZoom": "ضبط التكبير",
     "alignCenter": "توسيط",
     "alignLeft": "محاذاة إلى اليسار",
     "alignRight": "محاذاة إلى اليمين",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "أضف تعليقًا…",
       "cancel": "إلغاء",
+      "gone": "لم يعد هذا التعليق موجودًا في المستند.",
       "hideAll": "إخفاء التعليقات",
+      "mentionsNotSent": "تعذّر إشعار الأشخاص المذكورين في التعليق.",
       "moreReplies": "{count, plural, zero {# رد إضافي} one {رد إضافي واحد (#)} two {ردان إضافيان (#)} few {# ردود إضافية} many {# ردًا إضافيًا} other {# رد إضافي}}",
       "noComments": "لا توجد تعليقات بعد.",
       "reply": "رد",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "انقر نقرًا مزدوجًا لإضافة تذييل الصفحة",
     "doubleClickHeader": "انقر نقرًا مزدوجًا لإضافة رأس الصفحة",
     "downloadCheckpoint": "تنزيل نقطة الحفظ",
+    "downloadCopyFailedDescription": "لا يزال نصك في هذه النافذة. حاول مرة أخرى.",
+    "downloadCopyFailedTitle": "تعذّر تنزيل النسخة",
     "editAuthRequired": "أعد تحميل stella وسجّل الدخول مرة أخرى قبل تعديل هذا المستند.",
     "editDownloadFailed": "تعذّر تنزيل المستند للتعديل.",
     "editLink": "تعديل الرابط",
@@ -403,12 +408,6 @@
     "editSessionReleased": "تم فتح هذا المستند للتعديل في مكان آخر، لذا فإن علامة التبويب هذه للقراءة فقط.",
     "editSessionReleasedUnsaved": "تظل تغييراتك غير المحفوظة هنا.",
     "editSessionReopen": "إعادة الفتح للتعديل",
-    "editor": {
-      "outlineDepthAll": "كل المستويات",
-      "outlineDepthLabel": "عمق المخطط",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "ينتمي هذا المرجع إلى ملف قانوني آخر.",
     "evidenceReferences": "مراجع الأدلة",
     "evidenceUnavailable": "لا يمكن فتح مرجع الدليل هذا في هذا الملف القانوني.",
@@ -459,6 +458,7 @@
     "moreFormatting": "المزيد من التنسيق",
     "nextChange": "التغيير التالي",
     "numberedList": "قائمة مرقّمة",
+    "openCurrentVersion": "فتح الإصدار الحالي",
     "parseError": "تعذّر تحليل المستند. قد يكون تالفًا أو بتنسيق غير مدعوم.",
     "paste": "لصق",
     "pasteUnformatted": "لصق بدون تنسيق",
@@ -495,6 +495,9 @@
     "undoShortcut": "تراجع (Ctrl+Z)",
     "unlockFile": "إلغاء قفل الملف",
     "unlockForEditing": "إلغاء القفل للتعديل",
+    "unsentKeepCopy": "نزّل نسخة قبل المتابعة، وإلا فقد تفقدها.",
+    "unsentNewerVersion": "أصبح لهذا المستند إصدار أحدث لا يتضمن تغييراتك الأخيرة.",
+    "unsentStopped": "توقف التحرير المشترك، وربما لم تُرسَل تغييراتك الأخيرة.",
     "unsupportedDocxEditDescription": "يحتوي ملف DOCX هذا على بِنى لا يستطيع Folio إعادة كتابتها بأمان. لتجنّب إتلاف الملف، نزّله وعدّله في Word.",
     "unsupportedDocxEditTitle": "التعديل محظور",
     "versionConflictDescription": "يوجد إصدار أحدث خارج غرفة التعاون هذه. نقطة الحفظ سليمة ويمكن تنزيلها.",
@@ -529,15 +532,12 @@
       "description": "اختر الأنماط والأوراق الرسمية والنص المبدئي للمستندات الجديدة.",
       "designName": "اسم التصميم",
       "duplicate": "هذا الاسم مستخدم بالفعل. اختر اسماً آخر.",
-      "empty": "احفظ تركيبة عند إنشاء مستند جديد.",
       "example": "إظهار نص تجريبي في المعاينة فقط",
       "heading": "عنوان القسم",
       "inUse": "أزل التصميم المحفوظ الذي يستخدم هذا العنصر أولاً.",
-      "letterhead": "الورق الرسمي",
       "letterheadName": "اسم الورق الرسمي",
       "letterheads": "الأوراق الرسمية",
       "library": "تصميم المستند",
-      "manageDefault": "إدارة الورق الرسمي للمؤسسة",
       "missing": "لم يعد أحد الأنماط أو الأوراق الرسمية متاحاً. اختر خياراً آخر.",
       "none": "دون ورق رسمي",
       "organizationDefault": "استخدام كافتراضي للمستندات الجديدة في هذه المؤسسة",
@@ -563,7 +563,6 @@
     "description": "تنسيق مستندات قابل لإعادة الاستخدام للقوالب والمستندات الجديدة",
     "editor": {
       "bodyText": "النص الأساسي",
-      "createFromStella": "إنشاء نسخة من نمط stella",
       "createTitle": "إنشاء مجموعة أنماط",
       "description": "عدّل نظام تنسيق المستند وراجع النتيجة قبل الحفظ.",
       "double": "مزدوج",
@@ -637,7 +636,6 @@
     "sourceDocument": "ملف DOCX المصدر",
     "stellaDescription": "تنسيق stella القانوني الكامل والمحايد للمستندات",
     "stellaStyle": "stella Style",
-    "title": "مجموعات الأنماط",
     "untitledDocument": "مستند بلا عنوان"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "الشروط",
     "configureFields": "تهيئة الحقول",
     "confirmDelete": "سيؤدي هذا إلى حذف القالب نهائياً.",
-    "copyCompanySpecification": "نسخ بيانات الشركة",
-    "copyRegistryResult": "نسخ نتيجة السجل",
     "correctFormErrors": "صحّح الحقول المميّزة أولًا.",
     "createDocument": "إنشاء مستند",
     "createDocumentAnyway": "الإنشاء على أي حال",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "اكتب وسمًا واضغط Enter",
     "tags": "وسوم",
     "templateDeleted": "تم حذف القالب",
+    "templateLoadFailed": "تعذّر فتح القالب.",
     "templateName": "اسم القالب",
     "templateNamePlaceholder": "مثال: عقد العمل",
     "templateRenamed": "تمت إعادة تسمية القالب",
@@ -1037,13 +1034,10 @@
       "title": "فشلت الترجمة"
     },
     "settings": {
-      "apiKeyLabel": "مفتاح API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "المفتاح المخزَّن",
-      "description": "هيّئ مفتاح API الخاص بـ DeepL لتمكين ترجمة المستندات. المفاتيح المجانية ومفاتيح Pro كلاهما مدعوم.",
+      "description": "تترجم المستندات. تعمل مفاتيح Free وPro على حد سواء.",
       "tierFree": "مجاني",
-      "tierPro": "Pro",
-      "title": "ترجمة DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "تم الحفظ باسم «{fileName}»",

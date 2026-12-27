@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { api } from "@/lib/api";
@@ -269,7 +270,9 @@ export const searchInfiniteOptions = (params: SearchParams) =>
           : undefined,
       enabled: params.enabled,
     }),
-    { type: "independent" },
+    // The hits answer the question as it was asked; a save does not reorder
+    // them under the reader.
+    { type: "no-live-refresh" },
   );
 
 export const searchAggregationsOptions = (params: SearchAggregationsParams) =>
@@ -301,7 +304,8 @@ export const searchAggregationsOptions = (params: SearchAggregationsParams) =>
         }),
       enabled: params.enabled,
     }),
-    { type: "independent" },
+    // Counts what the hits beside it list.
+    { type: "no-live-refresh" },
   );
 
 export type CaseLawSectionParams = SearchOwner & {
@@ -317,31 +321,43 @@ export type CaseLawSectionParams = SearchOwner & {
  * the matter search above, so the matter filters do not apply to it.
  */
 export const caseLawSectionInfiniteOptions = (params: CaseLawSectionParams) =>
-  infiniteQueryOptions({
-    queryKey: searchKeys.caseLawSection(params),
-    // A read posted as a search body, like the matter search: the palette's
-    // own surface, with no automation capability behind it.
-    queryFn: async ({ signal, pageParam }) =>
-      await invokeAppOnlyWrite("search.case-law-section.list", async () =>
-        unwrapApiResponse(
-          await api.search["case-law"].post(
-            {
-              query: normalizeSearchQuery(params.query),
-              ...(pageParam ? { cursor: pageParam } : {}),
-              ...(params.limit !== undefined ? { limit: params.limit } : {}),
-            },
-            { fetch: { signal } },
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: searchKeys.caseLawSection(params),
+      // A read posted as a search body, like the matter search: the palette's
+      // own surface, with no automation capability behind it.
+      queryFn: async ({ signal, pageParam }) =>
+        await invokeAppOnlyWrite("search.case-law-section.list", async () =>
+          unwrapApiResponse(
+            await api.search["case-law"].post(
+              {
+                query: normalizeSearchQuery(params.query),
+                ...(pageParam ? { cursor: pageParam } : {}),
+                ...(params.limit !== undefined ? { limit: params.limit } : {}),
+              },
+              { fetch: { signal } },
+            ),
           ),
         ),
-      ),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    placeholderData: (previousData, previousQuery) =>
-      belongsToSearchOwner(previousQuery?.queryKey, params)
-        ? previousData
-        : undefined,
-    enabled: params.enabled,
-  });
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      placeholderData: (previousData, previousQuery) =>
+        belongsToSearchOwner(previousQuery?.queryKey, params)
+          ? previousData
+          : undefined,
+      enabled: params.enabled,
+    }),
+    {
+      // The organization's practice jurisdictions decide which countries are
+      // searched; the decisions themselves are public.
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: {
+        type: "organization",
+        organizationId: params.organizationId,
+        userId: params.userId,
+      },
+    },
+  );
 
 type SearchPreviewParams = {
   organizationId: string;
@@ -371,36 +387,51 @@ export const searchPreviewOptions = ({
   type,
   updatedAt,
 }: SearchPreviewParams) =>
-  queryOptions({
-    queryKey: searchKeys.preview({
-      organizationId,
-      userId,
-      query,
-      excerpt,
-      resultId,
-      type,
-      updatedAt,
-    }),
-    queryFn: async ({ signal }) => {
-      const response = await api.search.preview.post(
-        {
-          query: normalizeSearchQuery(query),
-          ...(excerpt === undefined ? {} : { excerpt }),
-          resultId,
-          type,
-        },
-        { fetch: { signal } },
-      );
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: searchKeys.preview({
+        organizationId,
+        userId,
+        query,
+        excerpt,
+        resultId,
+        type,
+        updatedAt,
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api.search.preview.post(
+          {
+            query: normalizeSearchQuery(query),
+            ...(excerpt === undefined ? {} : { excerpt }),
+            resultId,
+            type,
+          },
+          { fetch: { signal } },
+        );
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      // The key is content-addressed (query + resultId + updatedAt), so a
+      // cached preview can never show stale content for a changed document —
+      // a change rotates `updatedAt` into a new key. Caching only defers the
+      // access re-check, bounded by the shared window below, so hovering back
+      // to an already-previewed hit is a cache hit instead of a refetch.
+      staleTime: SEARCH_PREVIEW_ACCESS_RECHECK_MS,
+    }),
+    {
+      // The text of whichever kind of record the hit names.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.CHAT_THREAD,
+        RESOURCE_TYPE.CHAT_MESSAGE,
+        RESOURCE_TYPE.CASE_LAW_DECISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    // The key is content-addressed (query + resultId + updatedAt), so a
-    // cached preview can never show stale content for a changed document —
-    // a change rotates `updatedAt` into a new key. Caching only defers the
-    // access re-check, bounded by the shared window below, so hovering back
-    // to an already-previewed hit is a cache hit instead of a refetch.
-    staleTime: SEARCH_PREVIEW_ACCESS_RECHECK_MS,
-  });
+  );
 
 type RecentFilePreviewCandidate = {
   content: { mimeType?: string | null | undefined; type: string };
@@ -485,33 +516,37 @@ export const recentFilePreviewFieldOptions = (
   );
 
 export const searchFacetOptions = (params: SearchFacetParams) =>
-  queryOptions({
-    queryKey: searchKeys.facet(params),
-    queryFn: async ({ signal }) => {
-      const response = await api.search.facets.post(
-        {
-          facet: params.facet,
-          search: params.search,
-          query: params.query,
-          workspaceIds: params.workspaceIds.map((id) =>
-            toSafeId<"workspace">(id),
-          ),
-          types: params.types,
-          kinds: params.kinds,
-          editedByUserIds: params.editedByUserIds,
-          mimeTypes: params.mimeTypes,
-          ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
-          ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
-          ...(params.limit !== undefined ? { limit: params.limit } : {}),
-        },
-        { fetch: { signal } },
-      );
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: searchKeys.facet(params),
+      queryFn: async ({ signal }) => {
+        const response = await api.search.facets.post(
+          {
+            facet: params.facet,
+            search: params.search,
+            query: params.query,
+            workspaceIds: params.workspaceIds.map((id) =>
+              toSafeId<"workspace">(id),
+            ),
+            types: params.types,
+            kinds: params.kinds,
+            editedByUserIds: params.editedByUserIds,
+            mimeTypes: params.mimeTypes,
+            ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
+            ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+            ...(params.limit !== undefined ? { limit: params.limit } : {}),
+          },
+          { fetch: { signal } },
+        );
 
-      return unwrapApiResponse(response);
-    },
-    enabled: params.enabled,
-    placeholderData: (previousData, previousQuery) =>
-      belongsToSearchOwner(previousQuery?.queryKey, params)
-        ? previousData
-        : undefined,
-  });
+        return unwrapApiResponse(response);
+      },
+      enabled: params.enabled,
+      placeholderData: (previousData, previousQuery) =>
+        belongsToSearchOwner(previousQuery?.queryKey, params)
+          ? previousData
+          : undefined,
+    }),
+    // Counts what the hits beside it list.
+    { type: "no-live-refresh" },
+  );

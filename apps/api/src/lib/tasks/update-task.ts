@@ -284,6 +284,7 @@ const flushTaskNameAfterCommit = (
 ) => {
   if (searchNameChanged) {
     afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () => await flushEntitySearchRepairs([taskId]),
         "update-task.flush-entity-search-repairs",

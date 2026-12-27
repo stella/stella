@@ -62,6 +62,9 @@ export const readVersionFileMetadata = (
       entityVersionId: fields.entityVersionId,
       propertyId: fields.propertyId,
       fileName: sql<string>`${fields.content}->>'fileName'`,
+      uploadedFileName: sql<
+        string | null
+      >`${fields.content}->>'uploadedFileName'`,
       mimeType: sql<string>`${fields.content}->>'mimeType'`,
       sizeBytes: sql<number>`(${fields.content}->>'sizeBytes')::double precision`,
       scanWarnings: sql<string[] | null>`${fields.content}->'scanWarnings'`,
@@ -302,6 +305,8 @@ export const readVersionsHandler = async function* ({
       fieldId: string;
       propertyId: string;
       fileName: string;
+      /** What the file was called when it was uploaded, where that differs. */
+      uploadedFileName: string | null;
       mimeType: string;
       sizeBytes: number;
       /** Why some of the file's content was not scanned; empty when all was. */
@@ -314,6 +319,8 @@ export const readVersionsHandler = async function* ({
       fieldId: f.id,
       propertyId: f.propertyId,
       fileName: f.fileName,
+      uploadedFileName:
+        f.uploadedFileName === f.fileName ? null : f.uploadedFileName,
       mimeType: f.mimeType,
       sizeBytes: f.sizeBytes,
       unscannedContent: unscannedContentReasons(f.scanWarnings),
@@ -373,7 +380,8 @@ const config = {
     "List one document's version history, newest first, with a before cursor " +
     "for older pages. Each version carries its number, stamp, label, " +
     "description, the words added and removed against its predecessor, its " +
-    "author, the file attached to it, and, for a file imported from another " +
+    "author, the file attached to it (with its uploadedFileName where the " +
+    "document's name took its place), and, for a file imported from another " +
     "system, its importOrigin (source, id, original dates and author), and, " +
     "for a file the member's browser downloaded for a chat, its " +
     "browserDownload (the file's address, the page it came from when known, " +

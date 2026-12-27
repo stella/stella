@@ -271,9 +271,10 @@ export const CompanyFormatPicker = ({ library }: CompanyFormatLibraryProps) => {
       onValueChange={library.choose}
     >
       <SelectTrigger
-        className="min-h-11 max-w-64 min-w-0"
         aria-label={t("templates.savedLookupFormats")}
+        className="max-w-64"
         disabled={library.saved.isPending}
+        variant="text"
       >
         <SelectValue placeholder={t("templates.fieldLookupFormatTemplate")} />
       </SelectTrigger>

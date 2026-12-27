@@ -72,6 +72,7 @@ import {
   organization,
   orgPolicies,
   pUuid,
+  rowVersion,
   safeOrganizationId,
   safeUuid,
   safeWorkspaceId,
@@ -239,7 +240,7 @@ export const timeEntries = p.pgTable(
     timerStartedAt: timestamptz("timer_started_at"),
     timerStoppedAt: timestamptz("timer_stopped_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at").defaultNow(),
+    updatedAt: rowVersion("time_entries", "updated_at"),
   },
   (table) => [
     ...importProvenanceConstraints("time_entries", table),
@@ -1082,7 +1083,7 @@ export const expenses = p.pgTable(
     }),
     receiptFileId: safeUuid<"userFile">("receipt_file_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at").defaultNow(),
+    updatedAt: rowVersion("expenses", "updated_at"),
   },
   (table) => [
     ...importProvenanceConstraints("expenses", table),

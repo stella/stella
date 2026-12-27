@@ -11,7 +11,7 @@ import type {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { readStyleSetFile } from "@/api/lib/style-sets";
@@ -115,5 +115,8 @@ export default createSafeRootHandler(
       requestReceipt,
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
+  },
 );

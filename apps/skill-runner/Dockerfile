@@ -12,6 +12,7 @@ FROM public.ecr.aws/lambda/provided:al2023-arm64@sha256:87fa2d8d5dd053118eca3762
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
 COPY scripts/lambda/bootstrap.ts /var/task/bootstrap.ts
 # The languages skills' scripts are written in: Bun (TypeScript) and Python.
+# hadolint ignore=DL3041
 RUN dnf install -y python3 && dnf clean all && rm -rf /var/cache/dnf
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs
 COPY --chmod=755 apps/skill-runner/entrypoint.sh /usr/local/bin/skill-runner-entrypoint

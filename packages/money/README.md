@@ -12,4 +12,7 @@ const totals = new MoneyTotals();
 totals.add("EUR", cents(1250));
 ```
 
+`@stll/money/cents` holds the amount type and its constructors alone, for code
+that mints an amount and formats nothing.
+
 Public API changes require a changeset.

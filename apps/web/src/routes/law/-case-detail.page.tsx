@@ -68,11 +68,14 @@ import {
 } from "@/routes/law/-case-detail.logic";
 import { PublicDecisionFileNote } from "@/routes/law/-components/public-decision-file-note";
 import { PublicDecisionTextNotice } from "@/routes/law/-components/public-decision-text-notice";
+import { ReaderContentsSlot } from "@/routes/law/-components/reader-contents-slot";
+import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
 
 import {
   DecisionReaderColumn,
   DecisionReaderContent,
   DecisionReaderFrame,
+  WIDE_HEADER_ACTION_CLASS,
 } from "./-case-detail.pending";
 
 const AuthenticatedDecisionTools = lazy(async () => {
@@ -269,7 +272,7 @@ export function PublicDecisionViewer({
   });
 
   const noDocument = decisionHasNoDocument(decision);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const find = useInspectorFind({
     contentRef,
@@ -363,12 +366,18 @@ export function PublicDecisionViewer({
           country={decision.country}
           reviews={decision.appealReviews}
         />
+        {!noDocument && (
+          <>
+            <ReaderContentsSlot />
+            <ReaderTextMenu />
+          </>
+        )}
         <OpenOriginalButton
-          className="hidden md:inline-flex"
+          className={WIDE_HEADER_ACTION_CLASS}
           href={originalUrl}
         />
         <MoveToSideButton
-          className="hidden md:inline-flex"
+          className={WIDE_HEADER_ACTION_CLASS}
           onClick={moveToSide}
           swaps={willSwap}
         />

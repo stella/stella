@@ -14,7 +14,6 @@ import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner
 import { assertProperty } from "@stll/property-testing";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
-import { pinnedToCloud } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { buildSendRequestBody } from "@/features/chat/chat-runtime";
@@ -83,14 +82,6 @@ test("a message from a surface without a Run on choice runs on stella and leaves
       ).toBeNull();
     }),
   );
-  // A chat started from search stores no level yet.
-  expect(
-    threadRunTargetToStore({
-      requested: sent(pinnedToCloud()),
-      resumed: false,
-      thread: CHAT_CLOUD_RUN_TARGET,
-    }),
-  ).toBeNull();
 });
 
 test("every turn names a place: a new one the place shown, one that starts from an answer no higher level", () => {

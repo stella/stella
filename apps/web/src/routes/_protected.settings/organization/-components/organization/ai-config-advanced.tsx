@@ -1,14 +1,8 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import {
-  Accordion,
-  AccordionItem,
-  AccordionPanel,
-  AccordionTrigger,
-} from "@stll/ui/accordion";
+import { SettingsPanel } from "@stll/ui/settings";
 
 import { AIConfigRoleModelPicker } from "@/components/ai-config-role-model-picker";
 import {
@@ -26,10 +20,9 @@ import type {
   RoleValue,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
+import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 import { AIConfigDecisionModel } from "./ai-config-decision-model";
-
-const ADVANCED_ITEM = "advanced";
 
 type AIConfigAdvancedProps = {
   disabled: boolean;
@@ -69,74 +62,66 @@ export const AIConfigAdvanced = ({
 }: AIConfigAdvancedProps) => {
   const t = useTranslations("organization");
   const common = useTranslations("common");
-  // Read once: the accordion is uncontrolled, and the admin opens and
-  // closes it from then on.
-  const [initiallyOpen] = useState(() => (defaultOpen ? [ADVANCED_ITEM] : []));
   const missingPicks = missingRequiredRolePicks({
     providers,
     overrides: roleModels,
   });
   return (
     <>
-      {/* The panel holds the role and decision model pickers; they mount only
-        when Advanced is opened, not while it rests closed. */}
-      <Accordion defaultValue={initiallyOpen} hiddenUntilFound={false}>
-        <AccordionItem value={ADVANCED_ITEM}>
-          <AccordionTrigger>
-            <span>{common("advanced")}</span>
-            {custom && (
-              <span className="text-muted-foreground ms-auto">
-                {common("custom")}
-              </span>
-            )}
-          </AccordionTrigger>
-          <AccordionPanel>
-            <div className="flex flex-col gap-4">
-              {defaultsFeedback}
-              <AIConfigRoleModelPicker
-                disabled={disabled}
-                providers={providers}
-                providerDefaultModels={providerDefaultModels}
-                roleModels={
-                  defaultModels === null
-                    ? null
-                    : roleModelsFromOverrideModels({
-                        overrideModels: roleModels,
-                        defaultModels,
-                        providers,
-                      })
-                }
-                customization={{ overrides: roleModels, onReset: onRoleReset }}
-                onModelChange={onRoleChange}
-              >
-                <AIConfigDecisionModel
-                  disabled={disabled}
-                  hasOpenAIKey={hasOpenAIKey}
-                  instanceProvisioned={decisionInstanceProvisioned}
-                  onStateChange={onDecisionChange}
-                  state={decisionState}
-                  stored={storedDecision}
-                />
-              </AIConfigRoleModelPicker>
+      {/* The role and decision model pickers mount only when Advanced is
+        opened, not while it rests closed. */}
+      <SettingsFold
+        defaultOpen={defaultOpen}
+        label={common("advanced")}
+        status={custom ? <span>{common("custom")}</span> : undefined}
+        whenClosed="unmount"
+      >
+        <div className="flex flex-col gap-4">
+          {defaultsFeedback}
+          <AIConfigRoleModelPicker
+            disabled={disabled}
+            providers={providers}
+            providerDefaultModels={providerDefaultModels}
+            roleModels={
+              defaultModels === null
+                ? null
+                : roleModelsFromOverrideModels({
+                    overrideModels: roleModels,
+                    defaultModels,
+                    providers,
+                  })
+            }
+            customization={{ overrides: roleModels, onReset: onRoleReset }}
+            onModelChange={onRoleChange}
+          >
+            <AIConfigDecisionModel
+              disabled={disabled}
+              hasOpenAIKey={hasOpenAIKey}
+              instanceProvisioned={decisionInstanceProvisioned}
+              onStateChange={onDecisionChange}
+              state={decisionState}
+              stored={storedDecision}
+            />
+          </AIConfigRoleModelPicker>
 
-              {!hasUsableDecisionModel({
-                state: decisionState,
-                stored: storedDecision,
-                hasOpenAIKey,
-              }) && (
-                <p className="text-destructive text-xs">
-                  {t("aiConfig.decision.incomplete")}
-                </p>
-              )}
-            </div>
-          </AccordionPanel>
-        </AccordionItem>
-      </Accordion>
+          {!hasUsableDecisionModel({
+            state: decisionState,
+            stored: storedDecision,
+            hasOpenAIKey,
+          }) && (
+            <p className="text-destructive text-xs">
+              {t("aiConfig.decision.incomplete")}
+            </p>
+          )}
+        </div>
+      </SettingsFold>
       {/* Outside the panel, so a closed Advanced still says why saving waits. */}
       {missingPicks.length > 0 && (
-        <p className="text-destructive text-xs">
-          {t("aiConfig.azure.chooseDeployments")}
-        </p>
+        <SettingsPanel>
+          <p className="text-destructive text-xs">
+            {t("aiConfig.azure.chooseDeployments")}
+          </p>
+        </SettingsPanel>
       )}
     </>
   );

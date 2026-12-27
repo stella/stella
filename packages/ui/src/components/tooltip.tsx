@@ -1,7 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 
 import {
@@ -13,7 +11,6 @@ import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
 } from "../lib/positioner-sizing";
-import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { Kbd, type KbdKeys } from "./kbd";
 
@@ -82,25 +79,6 @@ const Tooltip = <Payload,>({
 
 const TooltipTrigger = (props: TooltipPrimitive.Trigger.Props) => (
   <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
-);
-
-/**
- * A fact read inline with the facts beside it, whose dotted rule says there
- * is more on hover or focus. The words keep the colour and weight of the
- * text the caller wraps them in; the trigger owns the rule, the focus ring
- * and the touch target.
- */
-const TooltipFactTrigger = ({ children }: { children: ReactNode }) => (
-  <TooltipPrimitive.Trigger
-    className={cn(
-      "decoration-foreground-placeholder hover:decoration-foreground-muted focus-visible:ring-ring relative cursor-default rounded-xs underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:outline-none",
-      TOUCH_TARGET_CLASS,
-    )}
-    data-slot="tooltip-trigger"
-    type="button"
-  >
-    {children}
-  </TooltipPrimitive.Trigger>
 );
 
 const TooltipPopup = ({
@@ -185,7 +163,6 @@ export {
   TooltipProvider,
   Tooltip,
   TooltipTrigger,
-  TooltipFactTrigger,
   TooltipPopup,
   TooltipPopup as TooltipContent,
 };

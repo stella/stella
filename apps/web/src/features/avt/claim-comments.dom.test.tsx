@@ -11,6 +11,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -70,6 +74,10 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { claimCommentsOptions } = await import("./claim-comments-query");
 const { makeClaim, noCover } = await import("./avt.test-fixtures");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const workspaceId = "0199a3c4-5b6d-7e8f-9a0b-000000009099";
@@ -181,6 +189,7 @@ const mount = (seeded: ReturnType<typeof comment>[]) => {
       </QueryClientProvider>
     </IntlProvider>,
   );
+  return client;
 };
 
 // The test harness switch, not product copy.
@@ -208,6 +217,31 @@ test("a colleague's shared comment reads without controls; the reviewer's own ca
   expect(
     screen.getAllByRole("button", { name: messages.common.delete }),
   ).toHaveLength(1);
+});
+
+test("a comment a colleague shares appears while the claim is open", async () => {
+  const client = mount([]);
+  answers.push(
+    page([
+      comment({
+        id: "comment-colleague",
+        body: "The minutes disagree.",
+        mine: false,
+        visibility: "shared",
+      }),
+    ]),
+  );
+  applyWorkspaceRealtimeQueryActions(
+    client,
+    getWorkspaceRealtimeQueryActions(
+      resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.LEGAL_READER_ANNOTATION),
+      { queryClient: client, workspaceId },
+    ),
+  );
+  expect(await screen.findByText("The minutes disagree.")).toBeTruthy();
+  expect(requests.map(({ method, path }) => ({ method, path }))).toEqual([
+    { method: "GET", path: commentsPath },
+  ]);
 });
 
 test("a refused creation preserves the draft through rollback and retry", async () => {

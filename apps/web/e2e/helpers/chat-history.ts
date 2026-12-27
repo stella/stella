@@ -8,7 +8,7 @@ import {
   MOCK_CHAT_REPLY,
 } from "@stll/api-contract/chat-mock-prompts";
 
-import { apiGet } from "./api";
+import { apiGet, apiStatus } from "./api";
 import type { ApiOk } from "./route-mock";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
@@ -17,7 +17,12 @@ type ChatHistory = ApiOk<"v1/chat/threads/:threadId/messages", "get">;
 const CHAT_PATH =
   /^\/chat\/(?:workspaces\/(?<workspaceId>[^/]+)\/)?(?<threadId>[^/]+)$/u;
 
-/** Reads a chat by the path of its page. A matter's chat is read in its matter. */
+/**
+ * Reads a chat by the path of its page. A matter's chat is read in its matter.
+ *
+ * A page moves to a new chat before the server has stored it, so a chat that
+ * is not found is asked for again. One that never appears fails here.
+ */
 export const readChatHistory = async (
   request: APIRequestContext,
   path: string,
@@ -27,10 +32,14 @@ export const readChatHistory = async (
     page?.["threadId"] ?? panic(`Not the page of a chat: ${path}`);
   const workspaceId = page?.["workspaceId"];
   const scope = workspaceId === undefined ? "" : `?workspaceId=${workspaceId}`;
-  return await apiGet<ChatHistory>(
-    request,
-    `/chat/threads/${threadId}/messages${scope}`,
-  );
+  const messages = `/chat/threads/${threadId}/messages${scope}`;
+  await expect
+    .poll(async () => await apiStatus(request, messages), {
+      message: `the server stored the chat of ${path}`,
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    })
+    .not.toBe(404);
+  return await apiGet<ChatHistory>(request, messages);
 };
 
 /** What a stored message says, without its steps and files. */

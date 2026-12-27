@@ -1,10 +1,13 @@
 import { panic } from "better-result";
 
 import type { RegistryHit } from "@/components/templates/registry-autofill";
+import type { TranslationKey } from "@/i18n/types";
 
 type Details = NonNullable<RegistryHit["details"]>;
 type Registry = Details["registry"];
 type RecordOf<D> = D extends unknown ? D[Exclude<keyof D, "registry">] : never;
+/** A key of any member of a union, where `keyof` gives only the shared ones. */
+type KeyOfEach<Value> = Value extends object ? keyof Value : never;
 type NestedKey<Value> = Value extends readonly (infer Item)[]
   ? NestedKey<Item>
   : Value extends object
@@ -17,7 +20,8 @@ type LabelMaps = {
   >;
 };
 
-// Source-language field titles stay independent of the viewer's UI language.
+// Each register's own field titles, for the fields the app has no term for
+// (`SHARED_TERMS`): they stay in the register's language.
 // The adapters normalize field keys, so each registry restores its own vocabulary.
 const DETAIL_LABELS = {
   ares: {
@@ -567,6 +571,27 @@ const DETAIL_LABELS = {
   },
 } as const satisfies LabelMaps;
 
+/** The field that holds the number a register's record is found under. */
+export const REGISTRY_ID_FIELDS = {
+  ares: "ico",
+  brreg: "orgnr",
+  "companies-house": "companyNumber",
+  denue: "id",
+  edgar: "cik",
+  eru: "licenceNumber",
+  gcis: "taxId",
+  gleif: "lei",
+  krs: "krsNumber",
+  orsr: "ico",
+  prh: "businessId",
+  "recherche-entreprises": "siren",
+  rpo: "ico",
+  "us-fdic": "certificate",
+  vies: "vatNumber",
+} as const satisfies {
+  [Detail in Details as Detail["registry"]]: KeyOfEach<RecordOf<Detail>>;
+};
+
 export const registryDetailLabel = ({
   registry,
   key,
@@ -580,4 +605,39 @@ export const registryDetailLabel = ({
     return panic(`Missing ${registry} registry field label: ${key}`);
   }
   return label;
+};
+
+/** The fields that mean the same in every register, by the app's own term.
+ *  Every other field keeps its register's title. */
+const SHARED_TERMS = {
+  actingClause: "search.registryDetails.actingClause",
+  address: "common.anonymizationLabels.address",
+  country: "common.country",
+  courtFile: "search.registryDetails.courtFile",
+  dateDissolved: "search.registryDetails.dissolved",
+  dateEstablished: "search.registryDetails.established",
+  dateRegistered: "search.registryDetails.entered",
+  legalForm: "search.registryDetails.legalForm",
+  rzp: "search.registryDetails.tradeLicences",
+  shareCapital: "search.registryDetails.shareCapital",
+  statutoryBodies: "search.registryDetails.statutoryBodies",
+} as const satisfies Record<string, TranslationKey>;
+
+const isSharedTerm = (key: string): key is keyof typeof SHARED_TERMS =>
+  Object.hasOwn(SHARED_TERMS, key);
+
+/** The app's term for a register's field, or `null` where only the register
+ *  has a title for it. */
+export const registryTermKey = ({
+  registry,
+  key,
+}: {
+  registry: Registry;
+  key: string;
+}): TranslationKey | null => {
+  // Only this register's `source` names another register.
+  if (registry === "ares" && key === "source") {
+    return "search.registryDetails.register";
+  }
+  return isSharedTerm(key) ? SHARED_TERMS[key] : null;
 };

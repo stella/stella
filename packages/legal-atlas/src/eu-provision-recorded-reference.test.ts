@@ -82,38 +82,50 @@ const digest = (
   inspected: readonly unknown[],
 ): string => sha256Hex(JSON.stringify([located, inspected]));
 
-test("the legacy and additive readers preserve the recorded main output", () => {
-  const differing: { reader: string; text: string; citedOn: string }[] = [];
-  for (const {
-    text,
-    citedOn,
-    locatedCount,
-    inspectedCount,
-    expected,
-  } of records) {
-    const options = { citedOn };
-    if (
-      digest(
-        locateEuProvisionCitations(text, options),
-        inspectEuProvisionCitations(text, options),
-      ) !== expected
-    ) {
-      differing.push({ reader: "legacy", text, citedOn });
-    }
-    if (
-      digest(
-        locateInstrumentProvisionCitations(text, options).slice(
-          0,
-          locatedCount,
-        ),
-        inspectInstrumentProvisionCitations(text, options).slice(
-          0,
-          inspectedCount,
-        ),
-      ) !== expected
-    ) {
-      differing.push({ reader: "additive", text, citedOn });
-    }
-  }
-  expect(differing).toEqual([]);
+/** The recording in parts, so each test stays far below its time limit. */
+const PART_SIZE = 1000;
+const parts = Array.from(
+  { length: Math.ceil(records.length / PART_SIZE) },
+  (_, part) => ({
+    first: part * PART_SIZE,
+    part: records.slice(part * PART_SIZE, (part + 1) * PART_SIZE),
+  }),
+);
+
+test("the parts hold the whole recording", () => {
+  expect(parts.flatMap(({ part }) => part)).toEqual(records);
 });
+
+test.each(parts)(
+  "the legacy reader preserves the recorded main output from record $first",
+  ({ part }) => {
+    const differing = part.filter(
+      ({ text, citedOn, expected }) =>
+        digest(
+          locateEuProvisionCitations(text, { citedOn }),
+          inspectEuProvisionCitations(text, { citedOn }),
+        ) !== expected,
+    );
+    expect(differing).toEqual([]);
+  },
+);
+
+test.each(parts)(
+  "the additive reader preserves the recorded main output from record $first",
+  ({ part }) => {
+    const differing = part.filter(
+      ({ text, citedOn, locatedCount, inspectedCount, expected }) =>
+        digest(
+          locateInstrumentProvisionCitations(text, { citedOn }).slice(
+            0,
+            locatedCount,
+          ),
+          inspectInstrumentProvisionCitations(text, { citedOn }).slice(
+            0,
+            inspectedCount,
+          ),
+        ) !== expected,
+    );
+    expect(differing).toEqual([]);
+  },
+);

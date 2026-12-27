@@ -1364,9 +1364,10 @@ const LoadedPDFPageOrganizer = ({
     });
   };
 
-  const downloadLabel = tPageEditor(
-    selectedIds.size > 0 ? "downloadSelectedPages" : "downloadCopy",
-  );
+  const downloadLabel =
+    selectedIds.size > 0
+      ? tPageEditor("downloadSelectedPages")
+      : tCommon("downloadCopy");
   const allPagesSelected = selectedIds.size === plan.pages.length;
   const multiSelectModifier = hotkeyPlatform === "mac" ? "Cmd" : "Ctrl";
   const cleanScanSession = state.cleanScan;

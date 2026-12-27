@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 48,
+  "reason": "Saving a contact takes the version it was read at: expected_updated_at joins save_contact's input schema, so a caller cannot overwrite a change it has not seen."
+}

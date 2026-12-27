@@ -48,6 +48,9 @@ const matrix = (
   changes: Partial<NotificationPreferenceMatrix> = {},
 ): NotificationPreferenceMatrix => ({
   [NOTIFICATION_KIND.MENTION]: ALL_ON,
+  [NOTIFICATION_KIND.COMMENT]: ALL_ON,
+  [NOTIFICATION_KIND.CHAT_COMMENT]: ALL_ON,
+  [NOTIFICATION_KIND.CHAT_SHARED]: ALL_ON,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: ALL_ON,
@@ -119,6 +122,30 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isErr()).toBe(true);
+  });
+
+  test("reads an answer from a server that predates comments, leaving out their rows", async () => {
+    const {
+      [NOTIFICATION_KIND.COMMENT]: _comment,
+      [NOTIFICATION_KIND.CHAT_COMMENT]: _chatComment,
+      [NOTIFICATION_KIND.CHAT_SHARED]: _chatShared,
+      ...older
+    } = matrix();
+    const { fetch, source } = phoneAnswering({
+      preferences: older,
+      pushDeviceRegistered: true,
+    });
+
+    const read = await readNotificationPreferences({ fetch, source });
+
+    expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
+      NOTIFICATION_KIND_ORDER.filter(
+        (kind) =>
+          kind !== NOTIFICATION_KIND.COMMENT &&
+          kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
+          kind !== NOTIFICATION_KIND.CHAT_SHARED,
+      ),
+    );
   });
 
   test("reads an answer from a newer server, leaving out the kinds and channels this app does not know", async () => {

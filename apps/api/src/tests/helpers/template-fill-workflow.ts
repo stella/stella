@@ -17,16 +17,22 @@ import { safeDbFromScoped, type ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   organizationSettings,
+  properties,
   templateFills,
   templates,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import type create from "@/api/handlers/templates/fills/create";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { executeRowsTransaction } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  type ActorFixture,
+  withPostgresActor,
+} from "@/api/tests/helpers/postgres-actor-workflow";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { installPgliteMigration } from "@/api/tests/pglite-schema";
 import {
@@ -122,6 +128,12 @@ export const readNotice = async (bytes: Uint8Array) => {
   return stories;
 };
 
+/** What saving a fill into a matter answers. */
+export type StoredFill = Extract<
+  Awaited<ReturnType<typeof create.handler>>,
+  { fieldId: unknown }
+>;
+
 export const noticeDelivery = (
   owner: { organizationId: string; userId: string },
   expectedContents: Awaited<ReturnType<typeof readNotice>>,
@@ -136,6 +148,7 @@ export const noticeDelivery = (
       undecidedConditions: [],
       unrestoredFields: [],
     },
+    ranOn: null,
   },
   readContents: readNotice,
   expectedContents,
@@ -143,7 +156,7 @@ export const noticeDelivery = (
 
 type Fixture = Awaited<ReturnType<typeof getRlsFixture>>;
 const seed = async (
-  fixture: Fixture,
+  fixture: Pick<ActorFixture, "ids">,
   scopedDb: ScopedDb,
   mode: "matter" | "download" | "preview",
 ) => {
@@ -231,6 +244,33 @@ const seed = async (
     auditActions,
   };
 };
+
+/** A stored template in a Postgres matter that takes documents. */
+export const withPostgresTemplateFill = async (
+  databaseUrl: string,
+  run: (data: Awaited<ReturnType<typeof seed>>) => Promise<void>,
+) =>
+  await withPostgresActor(databaseUrl, async (fixture, { scopedDb }) => {
+    const { testDb, ids } = fixture;
+    await testDb
+      .insert(organizationSettings)
+      .values({ organizationId: ids.orgA })
+      .onConflictDoNothing();
+    await testDb.insert(properties).values({
+      id: createSafeId<"property">(),
+      workspaceId: ids.wsA1,
+      name: "Documents",
+      status: "fresh",
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+    });
+    const data = await seed(fixture, scopedDb, "matter");
+    try {
+      await run(data);
+    } finally {
+      data.store.stop();
+    }
+  });
 
 // Each workflow sees its own writes on the scoped connection. Roll back changes
 // to the shared organization setting and all created documents together.

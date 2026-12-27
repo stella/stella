@@ -101,8 +101,11 @@ type PersistedStore<TState> = {
 export const followStorageOwner = <TState>(store: PersistedStore<TState>) =>
   onStorageOwnerChange(() => {
     writesSuspended = true;
-    store.setState(store.getInitialState(), true);
-    writesSuspended = false;
+    try {
+      store.setState(store.getInitialState(), true);
+    } finally {
+      writesSuspended = false;
+    }
     const { persist } = store;
     if (persist !== undefined) {
       detached(

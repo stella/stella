@@ -21,8 +21,8 @@ import { inArray } from "drizzle-orm";
 import { documentReviewFindings, documentReviewRuns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { StoredReviewFix } from "@/api/lib/document-review/contract";
 import { readPositionDecisionOverlay } from "@/api/lib/document-review/position-decisions";
-import type { ReviewFix } from "@/api/lib/document-review/review-grade";
 import type {
   DocumentReviewDecision,
   DocumentReviewFindingPayload,
@@ -65,7 +65,7 @@ const basis: DocumentReviewRunBasis = {
 };
 
 const payloadWith = (
-  fix: ReviewFix | null,
+  fix: StoredReviewFix | null,
   standardSource: "tiers" | "reference",
   positionId: string,
 ): DocumentReviewFindingPayload => ({
@@ -120,7 +120,7 @@ type SeedFindingArgs = {
   workspaceId: SafeId<"workspace">;
   decision: DocumentReviewDecision;
   decidedAt: Date | null;
-  fix: ReviewFix | null;
+  fix: StoredReviewFix | null;
   standardSource?: "tiers" | "reference";
   positionId?: string;
 };

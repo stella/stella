@@ -269,6 +269,7 @@ export const describeConditionChip = (
 const UNDECIDED_TONE = {
   "below-floor": "warning",
   "no-backend": "neutral",
+  "at-generation": "neutral",
   failed: "neutral",
   refusal: "neutral",
 } as const satisfies Record<UndecidedReason, ReviewStatusTone>;
@@ -276,6 +277,8 @@ const UNDECIDED_TONE = {
 const UNDECIDED_ANSWER = {
   "below-floor": { kind: "notSettled" },
   "no-backend": { kind: "notSettled" },
+  // Nobody was asked before the document is generated.
+  "at-generation": { kind: "onGenerate" },
   failed: { kind: "notSettled" },
   refusal: { kind: "notSettled" },
 } as const satisfies Record<UndecidedReason, ConditionChipAnswer>;

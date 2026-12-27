@@ -36,12 +36,16 @@ export type ReservedChatCommandId = ReservedChatCommand["id"];
 
 export type ReservedChatCommandContext = {
   /**
-   * Whether the composer is bound to a thread persisted on the server (it
-   * has at least one message). `/rename-chat` and `/make-skill` are offered
-   * only there: an unsent draft thread has nothing to rename, summarize or
-   * learn a skill from.
+   * Whether a message of the composer's chat was sent. `/make-skill` is
+   * offered only there: a message still in the queue is nothing to learn a
+   * skill from.
    */
-  hasPersistedThread: boolean;
+  hasSentMessages: boolean;
+  /**
+   * Whether the chat was begun, by a message sent or queued. `/rename-chat`
+   * is offered only there: an unsent draft has no stored thread to rename.
+   */
+  hasSentOrQueuedMessages: boolean;
 };
 
 const isReservedChatCommandOffered = (
@@ -52,8 +56,9 @@ const isReservedChatCommandOffered = (
     case "new":
       return true;
     case "rename-chat":
+      return context.hasSentOrQueuedMessages;
     case "make-skill":
-      return context.hasPersistedThread;
+      return context.hasSentMessages;
     default:
       id satisfies never;
       return panic(`Unhandled id: ${String(id)}`);

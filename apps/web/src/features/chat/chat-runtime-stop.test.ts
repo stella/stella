@@ -4,7 +4,10 @@ import { setImmediate } from "node:timers/promises";
 
 import { CHAT_TURN_NOT_OWNED_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_INTENT,
   type ChatTurnIntent,
@@ -372,6 +375,7 @@ const REWRITE = {
     await answerAskUserAgain({
       chat: runtime,
       output: answerOf("The seller"),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK_CALL_ID,
     });
@@ -385,6 +389,7 @@ const REWRITE = {
           { content: "Draft the lease", id: QUESTION_ID },
           options,
         ),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: { messageId: QUESTION_ID, type: "user-message" },
     });
@@ -527,6 +532,7 @@ describe("the composer's Stop", () => {
     const answered = answerAskUserAgain({
       chat: page.runtime,
       output: { answers: [{ answer: "Seller", question: "Which side?" }] },
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: callId,
     });
@@ -707,6 +713,7 @@ describe("the composer's Stop", () => {
     const answered = answerAskUserAgain({
       chat: page.runtime,
       output: answerOf("The seller"),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK_CALL_ID,
     });

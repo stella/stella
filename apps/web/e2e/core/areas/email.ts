@@ -5,6 +5,8 @@ import type { WorkflowArea } from "./area";
 const tags = {
   emailFiling: "@core-email-filing",
   emailIn: "@core-email-in",
+  emailHandling: "@core-email-handling",
+  emailUnsubscribe: "@core-email-unsubscribe",
 } as const;
 
 // A message read from an uploaded file names it; a delivered one names none.
@@ -21,6 +23,7 @@ export const emailArea = {
       screens: ["/workspaces/$workspaceId/correspondence/$correspondenceId"],
       queues: ["uploaded-mail-correspondence"],
     },
+    [tags.emailUnsubscribe]: { screens: ["/unsubscribe"] },
   },
   required: {
     [tags.emailFiling]: [
@@ -42,6 +45,18 @@ export const emailArea = {
       "download",
       "rejected-mail",
     ],
+    [tags.emailHandling]: [
+      "update-correspondence",
+      "correspondence",
+      "update-correspondence",
+      "navigation",
+      "correspondence",
+    ],
+    [tags.emailUnsubscribe]: [
+      "unsubscribe",
+      "navigation",
+      "notification-preferences",
+    ],
   },
   writes: {
     "create-mail-address": {
@@ -49,9 +64,22 @@ export const emailArea = {
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/correspondence\/address$/u,
       domain: "matters",
     },
+    "update-correspondence": {
+      pattern:
+        /^PATCH \/v1\/workspaces\/(?<workspaceId>[^/]+)\/correspondence\/(?<correspondenceId>[^/]+)$/u,
+      domain: "matters",
+    },
+    // The link names the person and the kind of email; no session is involved.
+    unsubscribe: {
+      pattern: /^POST \/public\/email-unsubscribe\/[^/]+$/u,
+      domain: null,
+    },
   },
   asks: {},
   reads: {
+    "notification-preferences": {
+      pattern: /^GET \/v1\/me\/notification-preferences$/u,
+    },
     "correspondence-list": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/correspondence$/u,
       accepts: ({ value, targets }) => {

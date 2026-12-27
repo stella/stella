@@ -127,6 +127,7 @@ export const TAGGED_FAILURE_REASON = {
   CitationStorageFieldError: "tagged_failure",
   CitationTextGateError: "tagged_failure",
   ClaudeCliRequestError: "tagged_failure",
+  ClaudeTaskKindNotKept: "tagged_failure",
   ClaudeTextRestated: "tagged_failure",
   ClientDocumentUnsupportedError: "tagged_failure",
   CodexTerminalListError: "tagged_failure",
@@ -471,6 +472,7 @@ export const TAGGED_FAILURE_REASON = {
   NormattivaUnavailableError: "upstream_unavailable",
   NormattivaValidationError: "request_invalid",
   NotIconSite: "tagged_failure",
+  NotificationEmailRefusedError: "tagged_failure",
   NotificationEmailUnreadableError: "tagged_failure",
   NotificationFinalizationError: "tagged_failure",
   OAuthMetadataError: "tagged_failure",
@@ -514,6 +516,7 @@ export const TAGGED_FAILURE_REASON = {
   PlainTextError: "tagged_failure",
   PolarityCompareArgumentError: "tagged_failure",
   PostDeploySmokeError: "tagged_failure",
+  ProcessJobError: "tagged_failure",
   ProcessMemoryReadError: "tagged_failure",
   PropertyTestConfigError: "tagged_failure",
   ProviderEventReplayError: "tagged_failure",
@@ -547,6 +550,7 @@ export const TAGGED_FAILURE_REASON = {
   ReconciliationPayloadSerializationError: "tagged_failure",
   // Always unwrapped by the transaction that threw it; one seen is a defect.
   RefusalBox: "tagged_failure",
+  RefusedReviewFixError: "tagged_failure",
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",
@@ -628,6 +632,7 @@ export const TAGGED_FAILURE_REASON = {
   ServiceClientOperatorError: "tagged_failure",
   ServiceClientUnavailableError: "tagged_failure",
   SesInboundError: "tagged_failure",
+  SessionEndError: "tagged_failure",
   SharedPostgresDockerError: "tagged_failure",
   SharedTestPostgresError: "tagged_failure",
   SignInMapCountryUnresolvedError: "tagged_failure",
@@ -806,6 +811,10 @@ export const TAGGED_FAILURE_REASON = {
   ErasedCopyStillNamedError: "tagged_failure",
   CorpusS3WriteOverdueError: "tagged_failure",
   PriorSaveContendedError: "tagged_failure",
+  OwedWorkAbandonedError: "tagged_failure",
+  OwedWorkUnreadableError: "tagged_failure",
+  TokenRevocationError: "upstream_unavailable",
+  UploadFlowsStartError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

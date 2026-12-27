@@ -466,14 +466,25 @@ fn a_memory_journal_numbers_and_acknowledges_alike() {
   );
 }
 
+/// A journal open for `namespace`, and what reports beside it.
+fn opened(namespace: &str) -> (Arc<SharedJournal>, AccountReports) {
+  let journal = Arc::new(SharedJournal::default());
+  journal.replace(
+    namespace.to_owned(),
+    Journal::open(JournalBacking::Memory, 0),
+  );
+  let reports = AccountReports::new(namespace.to_owned(), Arc::clone(&journal));
+  (journal, reports)
+}
+
 #[test]
 fn background_counts_are_held_for_the_next_socket_until_they_end() {
-  let journal = SharedJournal::default();
+  let (journal, reports) = opened("account");
   let (live, mut sent) = mpsc::unbounded_channel();
   journal.set_live(live);
-  journal.report_background(RUN.to_owned(), 2);
-  journal.report_background("0192f3a0-6b1c-7d2e-8f30-000000000002".to_owned(), 1);
-  journal.report_background("0192f3a0-6b1c-7d2e-8f30-000000000002".to_owned(), 0);
+  reports.background(RUN.to_owned(), 2);
+  reports.background("0192f3a0-6b1c-7d2e-8f30-000000000002".to_owned(), 1);
+  reports.background("0192f3a0-6b1c-7d2e-8f30-000000000002".to_owned(), 0);
   let background = |run_id: &str, count: u32| {
     DesktopMessage::RunBackground(RunBackground {
       run_id: run_id.to_owned(),
@@ -499,18 +510,18 @@ fn background_counts_are_held_for_the_next_socket_until_they_end() {
 
 #[test]
 fn a_lost_session_is_sent_live_and_held_for_every_later_socket() {
-  let journal = SharedJournal::default();
+  let (journal, reports) = opened("account");
   let lost = |run_id: &str| RunSessionLost {
     run_id: run_id.to_owned(),
     reason: crate::runner_protocol::SessionLossReason::SessionNotSaved,
   };
   // No socket is up: held all the same.
-  journal.report_session_lost(lost(RUN));
+  reports.session_lost(lost(RUN));
   let (live, mut sent) = mpsc::unbounded_channel();
   journal.set_live(live);
-  journal.report_session_lost(lost("0192f3a0-6b1c-7d2e-8f30-000000000002"));
+  reports.session_lost(lost("0192f3a0-6b1c-7d2e-8f30-000000000002"));
   // The same run again is held once.
-  journal.report_session_lost(lost(RUN));
+  reports.session_lost(lost(RUN));
   let mut live_sent = Vec::new();
   while let Ok(message) = sent.try_recv() {
     live_sent.push(message);
@@ -585,11 +596,7 @@ fn only_an_accepted_run_that_has_not_finished_counts_as_running() {
 
 #[test]
 fn an_agent_is_at_work_while_its_run_or_its_background_work_goes_on() {
-  let journal = SharedJournal::default();
-  journal.replace(
-    "account".to_owned(),
-    Journal::open(JournalBacking::Memory, 0),
-  );
+  let (journal, reports) = opened("account");
   assert_eq!(journal.at_work(), 0);
   let other = "0192f3a0-6b1c-7d2e-8f30-000000000003";
   for run in [RUN, other] {
@@ -600,7 +607,7 @@ fn an_agent_is_at_work_while_its_run_or_its_background_work_goes_on() {
   assert_eq!(journal.at_work(), 2);
 
   // One agent, whether its run goes on, its background work or both.
-  journal.report_background(RUN.to_owned(), 3);
+  reports.background(RUN.to_owned(), 3);
   assert_eq!(journal.at_work(), 2);
   journal
     .record_output(
@@ -615,6 +622,6 @@ fn an_agent_is_at_work_while_its_run_or_its_background_work_goes_on() {
     )
     .unwrap();
   assert_eq!(journal.at_work(), 2);
-  journal.report_background(RUN.to_owned(), 0);
+  reports.background(RUN.to_owned(), 0);
   assert_eq!(journal.at_work(), 1);
 }

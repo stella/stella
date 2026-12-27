@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import type { InvitationStatus as SdkInvitationStatus } from "better-auth/plugins/organization";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import {
   classifyInvitation,
@@ -33,6 +34,10 @@ const CASES = {
 >;
 
 describe("invitation sections", () => {
+  test("covers exactly the statuses of the auth SDK", () => {
+    expectTypeOf<InvitationStatus>().toEqualTypeOf<SdkInvitationStatus>();
+  });
+
   for (const [status, expected] of Object.entries(CASES)) {
     if (!isInvitationStatus(status)) {
       throw new TypeError(`Unknown invitation status fixture: ${status}`);

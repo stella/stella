@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -17,6 +17,7 @@ import {
   validateApiTypecheckProjects,
 } from "./api-typecheck-projects";
 import { CI_GENERATED_OUTPUTS } from "./generated-files";
+import { withGenerationLock } from "./generation-lock";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -73,6 +74,42 @@ test("every API TypeScript source has exactly one compiler project owner", async
     expect(await validateApiTypecheckProjects(root)).toEqual([]);
     write("src/new.ts", "export const value = 1;\n");
     expect(await validateApiTypecheckProjects(root)).toEqual([]);
+
+    // While a generator runs, the tree is incomplete. The check waits for it.
+    const incomplete = Promise.withResolvers<undefined>();
+    const complete = Promise.withResolvers<undefined>();
+    const generator = withGenerationLock({
+      lockPath: path.join(
+        root,
+        ".cache/generated-output/capability-runtime.sqlite",
+      ),
+      run: async () => {
+        write("tsconfig.src.json", { extends: "./tsconfig.json", exclude: [] });
+        incomplete.resolve(undefined);
+        await complete.promise;
+        write("tsconfig.src.json", {
+          extends: "./tsconfig.json",
+          exclude: ["src/value.test.ts"],
+        });
+      },
+    });
+    await incomplete.promise;
+    const waits = Promise.withResolvers<undefined>();
+    const polling = spyOn(Bun, "sleep").mockImplementation(async () => {
+      waits.resolve(undefined);
+      await generator;
+    });
+    try {
+      const reading = validateApiTypecheckProjects(root);
+      // Either it waits for the lock or it has already read the wrong tree.
+      await Promise.race([waits.promise, reading]);
+      complete.resolve(undefined);
+      expect((await generator).isOk()).toBe(true);
+      expect(await reading).toEqual([]);
+    } finally {
+      polling.mockRestore();
+    }
+
     write("tsconfig.src.json", { extends: "./tsconfig.json", exclude: [] });
     expect(
       (await validateApiTypecheckProjects(root)).some(({ message }) =>

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -12,6 +13,7 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
+import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -43,12 +45,13 @@ describe("open desktop edit session", () => {
       let databaseCalls = 0;
       let probeCalls = 0;
       const probeDatabase = createScopedDbMock({
+        execute: async (statement: SQL) => aggregateExecutionRows(statement),
         select: () => createSelectQueryMock([]),
         query: {
           entities: {
             findFirst: async ({ where }: { where: unknown }) => {
               probeCalls += 1;
-              expect(databaseCalls).toBe(3);
+              expect(databaseCalls).toBe(4);
               expect(where).toEqual({
                 id: { eq: entityId },
                 workspaceId: { eq: workspaceId },
@@ -81,10 +84,11 @@ describe("open desktop edit session", () => {
       });
       const safeDb: SafeDb = async (run, retry) => {
         databaseCalls += 1;
-        if (databaseCalls === 2) {
+        // The takeover and the read of the document's rooms come first.
+        if (databaseCalls === 3) {
           return Result.err(foreignKeyError);
         }
-        if (databaseCalls === 3 && targetState === "probe-failed") {
+        if (databaseCalls === 4 && targetState === "probe-failed") {
           return Result.err(probeError);
         }
         return await probeDatabase.safeDb(run, retry);
@@ -106,7 +110,7 @@ describe("open desktop edit session", () => {
       if (Result.isOk(result)) {
         return;
       }
-      expect(databaseCalls).toBe(3);
+      expect(databaseCalls).toBe(4);
       expect(probeCalls).toBe(targetState === "probe-failed" ? 0 : 1);
       if (targetState === "absent") {
         expect(HandlerError.is(result.error)).toBe(true);

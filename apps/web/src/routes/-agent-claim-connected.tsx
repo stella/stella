@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { OutcomeScreen } from "@stll/ui/outcome-screen";
@@ -10,8 +12,10 @@ import { pageTitleLiteral } from "@/lib/page-title";
  */
 export const AgentClaimConnected = ({
   organizationName,
+  surface = "page",
 }: {
   organizationName: string | null;
+  surface?: ComponentProps<typeof OutcomeScreen>["surface"];
 }) => {
   const t = useTranslations();
   const title = t("agentClaim.connectedTitle");
@@ -26,6 +30,7 @@ export const AgentClaimConnected = ({
       ]}
       documentTitle={pageTitleLiteral(title)}
       note={t("common.closeTabNote")}
+      surface={surface}
       title={title}
       tone="success"
     />

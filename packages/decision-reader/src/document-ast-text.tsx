@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useState } from "react";
-import type { ReactNode } from "react";
+import type { Key, ReactNode } from "react";
 
 import { panic } from "better-result";
 
@@ -38,6 +38,16 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
 import { useDisplayElisionPolicy } from "./display-elision-policy";
+import { groupAcross } from "./lead-sentence.logic";
+import type { KeptTextRange } from "./lead-sentence.logic";
+import {
+  drawKeptText,
+  drawSlices,
+  keepGroup,
+  NOTHING_KEPT,
+  useKeptText,
+} from "./lead-text";
+import type { KeptText, SynchronousNode, TextSlice } from "./lead-text";
 import { useReaderMessages, useReaderPresentation } from "./reader-adapters";
 import type { ReaderMessageKey } from "./reader-adapters";
 import { flashReaderBlock } from "./reader-landing";
@@ -121,6 +131,7 @@ type HighlightContext = {
   elisions: readonly DisplayElision[];
   /** Everything rendered here is one link's words, so it opens no other. */
   insideLink: boolean;
+  kept: KeptText;
   pieceId: string;
   ranges: ReaderMarkRange[];
   /**
@@ -139,16 +150,6 @@ const linkContext = (context: HighlightContext): HighlightContext => ({
 });
 
 type OffsetRef = { value: number };
-type SynchronousNode =
-  | React.JSX.Element
-  | ReactNode[]
-  | Iterable<SynchronousNode>
-  | string
-  | number
-  | bigint
-  | boolean
-  | null
-  | undefined;
 
 /**
  * The raw inline flattening, re-exported under the name this reader has
@@ -246,10 +247,12 @@ const renderMark = ({
  */
 const renderElided = ({
   elisions,
+  kept,
   segmentStart,
   text,
 }: {
   elisions: readonly DisplayElision[];
+  kept: KeptText;
   segmentStart: number;
   text: string;
 }): SynchronousNode => {
@@ -258,36 +261,56 @@ const renderElided = ({
     (elision) => elision.end > segmentStart && elision.start < segmentEnd,
   );
   if (relevant.length === 0) {
-    return text;
+    return drawKeptText(text, segmentStart, kept);
   }
-  const children: ReactNode[] = [];
+  const wordsOf = ({ end, start }: KeptTextRange) =>
+    text.slice(start - segmentStart, end - segmentStart);
+  const slices: TextSlice[] = [];
+  const pushText = (start: number, end: number) => {
+    slices.push({
+      cuttable: true,
+      draw: (range, held) => (
+        <Fragment key={`text-${String(range.start)}`}>
+          {drawKeptText(wordsOf(range), range.start, held)}
+        </Fragment>
+      ),
+      end,
+      start,
+    });
+  };
   let cursor = segmentStart;
   for (const elision of relevant) {
     const start = Math.max(elision.start, segmentStart);
     const end = Math.min(elision.end, segmentEnd);
     if (start > cursor) {
-      children.push(text.slice(cursor - segmentStart, start - segmentStart));
+      pushText(cursor, start);
     }
-    children.push(
-      <span
-        className="hidden"
-        data-reader-elided={elision.kind}
-        key={`elided-${String(start)}`}
-      >
-        {text.slice(start - segmentStart, end - segmentStart)}
-      </span>,
-    );
+    slices.push({
+      cuttable: false,
+      draw: (range) => (
+        <span
+          className="hidden"
+          data-reader-elided={elision.kind}
+          key={`elided-${String(range.start)}`}
+        >
+          {wordsOf(range)}
+        </span>
+      ),
+      end,
+      start,
+    });
     cursor = end;
   }
   if (cursor < segmentEnd) {
-    children.push(text.slice(cursor - segmentStart));
+    pushText(cursor, segmentEnd);
   }
-  return children;
+  return drawSlices(slices, kept);
 };
 
 const renderHighlightedSlice = ({
   activeMatchIndex,
   elisions,
+  kept,
   pieceId,
   ranges,
   segmentStart,
@@ -295,6 +318,7 @@ const renderHighlightedSlice = ({
 }: {
   activeMatchIndex: number;
   elisions: readonly DisplayElision[];
+  kept: KeptText;
   pieceId: string;
   ranges: ReaderMarkRange[];
   segmentStart: number;
@@ -304,47 +328,57 @@ const renderHighlightedSlice = ({
   const relevantRanges = ranges.filter(
     (range) => range.end > segmentStart && range.start < segmentEnd,
   );
-  const elided = (localStart: number, localEnd: number) =>
+  const elided = ({ end, start }: KeptTextRange, held: KeptText) =>
     renderElided({
       elisions,
-      segmentStart: segmentStart + localStart,
-      text: text.slice(localStart, localEnd),
+      kept: held,
+      segmentStart: start,
+      text: text.slice(start - segmentStart, end - segmentStart),
     });
 
   if (relevantRanges.length === 0) {
-    return elided(0, text.length);
+    return elided({ end: segmentEnd, start: segmentStart }, kept);
   }
 
-  const children: ReactNode[] = [];
+  const slices: TextSlice[] = [];
   let cursor = segmentStart;
 
   for (const range of relevantRanges) {
-    const localStart = Math.max(range.start - segmentStart, 0);
-    const localEnd = Math.min(range.end - segmentStart, text.length);
+    const start = Math.max(range.start, segmentStart);
+    const end = Math.min(range.end, segmentEnd);
 
-    if (localStart > cursor - segmentStart) {
-      children.push(elided(cursor - segmentStart, localStart));
+    if (start > cursor) {
+      slices.push({ cuttable: true, draw: elided, end: start, start: cursor });
     }
 
-    children.push(
-      renderMark({
-        activeMatchIndex,
-        // A range cut by an inline boundary is drawn as several marks; the
-        // label is read once, before the first of them.
-        isRangeStart: range.start >= segmentStart,
-        key: `${pieceId}-${range.type}-${localStart}`,
-        range,
-        text: elided(localStart, localEnd),
-      }),
-    );
-    cursor = segmentStart + localEnd;
+    slices.push({
+      cuttable: false,
+      draw: (slice, held) =>
+        renderMark({
+          activeMatchIndex,
+          // A range cut by an inline boundary is drawn as several marks; the
+          // label is read once, before the first of them.
+          isRangeStart: range.start >= segmentStart,
+          key: `${pieceId}-${range.type}-${slice.start - segmentStart}`,
+          range,
+          text: elided(slice, held),
+        }),
+      end,
+      start,
+    });
+    cursor = end;
   }
 
   if (cursor < segmentEnd) {
-    children.push(elided(cursor - segmentStart, text.length));
+    slices.push({
+      cuttable: true,
+      draw: elided,
+      end: segmentEnd,
+      start: cursor,
+    });
   }
 
-  return children;
+  return drawSlices(slices, kept);
 };
 
 /**
@@ -358,6 +392,7 @@ const renderTextSegment = ({
   anchors,
   anonymized,
   elisions,
+  kept,
   pieceId,
   ranges,
   segmentStart,
@@ -367,6 +402,7 @@ const renderTextSegment = ({
   anchors: TextAnchor[];
   anonymized?: boolean | undefined;
   elisions: readonly DisplayElision[];
+  kept: KeptText;
   pieceId: string;
   ranges: ReaderMarkRange[];
   segmentStart: number;
@@ -377,49 +413,59 @@ const renderTextSegment = ({
     (anchor) => anchor.end > segmentStart && anchor.start < segmentEnd,
   );
 
-  const highlight = (sliceStart: number, sliceEnd: number) =>
+  const highlight = ({ end, start }: KeptTextRange, held: KeptText) =>
     renderHighlightedSlice({
       activeMatchIndex,
       elisions,
+      kept: held,
       pieceId,
       ranges,
-      segmentStart: sliceStart,
-      text: text.slice(sliceStart - segmentStart, sliceEnd - segmentStart),
+      segmentStart: start,
+      text: text.slice(start - segmentStart, end - segmentStart),
     });
 
   let content: SynchronousNode;
   if (relevantAnchors.length === 0) {
-    content = highlight(segmentStart, segmentEnd);
+    content = highlight({ end: segmentEnd, start: segmentStart }, kept);
   } else {
-    const children: ReactNode[] = [];
+    const slices: TextSlice[] = [];
+    const pushPlain = (start: number, end: number) => {
+      slices.push({
+        cuttable: true,
+        draw: (range, held) => (
+          <Fragment key={`plain-${String(range.start)}`}>
+            {highlight(range, held)}
+          </Fragment>
+        ),
+        end,
+        start,
+      });
+    };
     let cursor = segmentStart;
     for (const anchor of relevantAnchors) {
-      const anchorStart = Math.max(anchor.start, segmentStart);
-      const anchorEnd = Math.min(anchor.end, segmentEnd);
-      if (anchorStart > cursor) {
-        children.push(
-          <Fragment key={`plain-${String(cursor)}`}>
-            {highlight(cursor, anchorStart)}
-          </Fragment>,
-        );
+      const start = Math.max(anchor.start, segmentStart);
+      const end = Math.min(anchor.end, segmentEnd);
+      if (start > cursor) {
+        pushPlain(cursor, start);
       }
-      children.push(
-        <Fragment key={`${anchor.key}-${String(anchorStart)}`}>
-          {anchor.render(highlight(anchorStart, anchorEnd), {
-            isRangeStart: textAnchorSegmentOwnsRange(anchor, anchorStart),
-          })}
-        </Fragment>,
-      );
-      cursor = anchorEnd;
+      slices.push({
+        cuttable: false,
+        draw: (range, held) => (
+          <Fragment key={`${anchor.key}-${String(range.start)}`}>
+            {anchor.render(highlight(range, held), {
+              isRangeStart: textAnchorSegmentOwnsRange(anchor, range.start),
+            })}
+          </Fragment>
+        ),
+        end,
+        start,
+      });
+      cursor = end;
     }
     if (cursor < segmentEnd) {
-      children.push(
-        <Fragment key={`plain-${String(cursor)}`}>
-          {highlight(cursor, segmentEnd)}
-        </Fragment>,
-      );
+      pushPlain(cursor, segmentEnd);
     }
-    content = children;
+    content = drawSlices(slices, kept);
   }
 
   if (anonymized) {
@@ -528,7 +574,7 @@ const renderInline = ({
   offset,
 }: {
   context: HighlightContext;
-  key: number;
+  key: Key;
   node: Inline;
   offset: OffsetRef;
 }): SynchronousNode => {
@@ -546,6 +592,7 @@ const renderInline = ({
           anchors: context.anchors,
           anonymized: node.anonymized,
           elisions: context.elisions,
+          kept: context.kept,
           pieceId: context.pieceId,
           ranges: context.ranges,
           segmentStart,
@@ -856,6 +903,67 @@ const NoteRefLink = ({
   );
 };
 
+type InlinePiece = KeptTextRange & { key: string; node: Inline };
+
+/**
+ * Formatted text as two nodes that read and look like the one. A link, a
+ * citation, a note mark or an anonymized name is one thing to a reader, so it
+ * stays whole.
+ */
+const cutInline = (node: Inline, at: number): [Inline, Inline] | null => {
+  if (node.type === "text") {
+    return node.kind === undefined && node.anonymized === undefined
+      ? [
+          { type: "text", text: node.text.slice(0, at) },
+          { type: "text", text: node.text.slice(at) },
+        ]
+      : null;
+  }
+  if (
+    node.type !== "bold" &&
+    node.type !== "italic" &&
+    node.type !== "underline"
+  ) {
+    return null;
+  }
+  const before: Inline[] = [];
+  const after: Inline[] = [];
+  let start = 0;
+  for (const child of node.children) {
+    const end = start + plainTextOf([child]).length;
+    if (end <= at) {
+      before.push(child);
+    } else if (start >= at) {
+      after.push(child);
+    } else {
+      const halves = cutInline(child, at - start);
+      if (halves === null) {
+        return null;
+      }
+      before.push(halves[0]);
+      after.push(halves[1]);
+    }
+    start = end;
+  }
+  return [
+    { type: node.type, children: before },
+    { type: node.type, children: after },
+  ];
+};
+
+const cutInlinePiece = (
+  { end, key, node, start }: InlinePiece,
+  at: number,
+): [InlinePiece, InlinePiece] | null => {
+  const halves = cutInline(node, at - start);
+  return halves === null
+    ? null
+    : [
+        { end: at, key, node: halves[0], start },
+        { end, key: `${key}-${String(at)}`, node: halves[1], start: at },
+      ];
+};
+
 const renderInlineChildren = ({
   children,
   context,
@@ -865,6 +973,34 @@ const renderInlineChildren = ({
   context: HighlightContext;
   offset: OffsetRef;
 }): SynchronousNode[] => {
+  const { kept } = context;
+  if (kept.ranges.length > 0) {
+    let start = offset.value;
+    const pieces = children.map((node, index): InlinePiece => {
+      const end = start + plainTextOf([node]).length;
+      const piece = { end, key: String(index), node, start };
+      start = end;
+      return piece;
+    });
+    return groupAcross({
+      cut: cutInlinePiece,
+      pieces,
+      ranges: kept.ranges,
+    }).map((group) =>
+      keepGroup(
+        group,
+        ({ key, node }, held) =>
+          renderInline({
+            context: { ...context, kept: held },
+            key,
+            node,
+            offset,
+          }),
+        kept,
+      ),
+    );
+  }
+
   const renderedChildren: SynchronousNode[] = [];
 
   for (const [index, child] of children.entries()) {
@@ -984,6 +1120,7 @@ export const InlineContent = ({
       elisionPolicy === "literal" ? [] : shiftedElisions(text, initialOffset),
     insideLink: false,
     pieceId,
+    kept: useKeptText(text, initialOffset),
     ranges,
     activeMatchIndex,
     sourceLinks,
@@ -992,7 +1129,7 @@ export const InlineContent = ({
   return <>{renderInlineChildren({ children: inlines, context, offset })}</>;
 };
 
-export const HighlightedText = ({
+const HighlightedText = ({
   activeMatchIndex,
   className,
   "data-reader-chrome": readerChrome,
@@ -1014,6 +1151,7 @@ export const HighlightedText = ({
     {renderHighlightedSlice({
       activeMatchIndex,
       elisions: shiftedElisions(text, segmentStart),
+      kept: NOTHING_KEPT,
       pieceId,
       ranges,
       segmentStart,

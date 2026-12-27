@@ -40,6 +40,7 @@ export const TimerCard = ({
   timer: Timer;
 }) => {
   const t = useTranslations("timers");
+  const common = useTranslations("common");
   const words = useTranslations("timerActivity");
   const tMatter = useTranslations("matterInfo");
   const timeZone = useTimeZone() ?? "UTC";
@@ -122,7 +123,7 @@ export const TimerCard = ({
             );
           }}
         >
-          {t("save")}
+          {common("save")}
         </Button>
       </View>
       <Button

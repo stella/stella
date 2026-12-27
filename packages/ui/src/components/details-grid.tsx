@@ -6,7 +6,7 @@ import { cn } from "../lib/utils";
 import { DetailsListFace, DetailsListItemFace } from "./details-list-face";
 
 /**
- * - `sheet`: a fact sheet; small uppercase labels, up to three pairs per row
+ * - `sheet`: a fact sheet; small labels, up to three pairs per row
  *   as the container widens.
  * - `list`: one pair per row in body type with a muted label, for a short
  *   list inside a card or dialog (who is signed in, which organization).
@@ -99,11 +99,9 @@ const LABEL_CLASS_NAME = {
     vertical: "font-medium",
   },
   sheet: {
-    auto: "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
-    horizontal:
-      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
-    vertical:
-      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
+    auto: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
+    horizontal: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
+    vertical: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
   },
 } as const satisfies {
   list: Record<Exclude<DetailsOrientation, "horizontal">, string>;

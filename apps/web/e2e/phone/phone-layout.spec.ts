@@ -5,13 +5,14 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
-import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
+import { LOADED_MAIN, ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { createTestCorrespondence } from "../helpers/correspondence";
 import {
   E2E_CLEANUP_TARGET_TYPE,
   registerDeferredE2eCleanup,
 } from "../helpers/deferred-cleanup";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { openMatterInfo } from "../helpers/matter-page";
 import { watchApiActivity } from "../helpers/network";
 import { findPhoneLayoutProblems } from "../helpers/phone-layout";
 import {
@@ -130,7 +131,7 @@ test.describe("pages fit a phone", () => {
       try {
         await page.goto(def.path(world), { waitUntil: "domcontentloaded" });
         await expect(page).not.toHaveURL(/\/auth(?:\/|$)/u);
-        await expect(page.locator("main").first()).toBeVisible({
+        await expect(page.locator(LOADED_MAIN).first()).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
         await network.waitForQuiet({
@@ -181,11 +182,9 @@ test.describe("pages fit a phone", () => {
       await page.goto(`/workspaces/${world.workspace.id}`, {
         waitUntil: "domcontentloaded",
       });
-      const openSheet = page.getByRole("button", { name: "Matter info" });
-      await expect(openSheet).toBeVisible({
+      await openMatterInfo(page, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await openSheet.click();
       // The rows load from their own queries: wait for the reference row's
       // numbering hint and the visibility row before measuring.
       await expect(

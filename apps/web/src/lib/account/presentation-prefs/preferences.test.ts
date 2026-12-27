@@ -26,24 +26,28 @@ describe("server-readable presentation preferences", () => {
     }
   });
 
-  test("invalid fields default independently and unknown keys reject the cookie", () => {
+  test("invalid fields default independently and a removed preference keeps the others", () => {
     expect(
       parsePresentationPrefs(
         JSON.stringify({
           sidebarOpen: false,
           theme: "injected",
           inspectorWidth: -1,
-          palette: "nord",
         }),
       ),
     ).toEqual({
       ...defaultPresentationPrefs,
       sidebarOpen: false,
-      palette: "nord",
     });
     expect(
-      parsePresentationPrefs('{"sidebarOpen":false,"unknown":true}'),
-    ).toEqual(defaultPresentationPrefs);
+      parsePresentationPrefs(
+        '{"sidebarOpen":false,"theme":"dark","palette":"nord"}',
+      ),
+    ).toEqual({
+      ...defaultPresentationPrefs,
+      sidebarOpen: false,
+      theme: "dark",
+    });
     for (const inspectorWidth of [null, "512", 319, 1401, 500.5]) {
       expect(
         parsePresentationPrefs(JSON.stringify({ inspectorWidth }))
@@ -52,25 +56,22 @@ describe("server-readable presentation preferences", () => {
     }
   });
 
-  test("every theme, palette, density and sidebar combination survives a bounded round trip", () => {
+  test("every theme, density and sidebar combination survives a bounded round trip", () => {
     for (const theme of presentationPrefsSchema.entries.theme.options) {
-      for (const palette of presentationPrefsSchema.entries.palette.options) {
-        for (const templateDensity of presentationPrefsSchema.entries
-          .templateDensity.options) {
-          for (const sidebarOpen of [false, true]) {
-            for (const inspectorWidth of [320, 512, 1400]) {
-              const prefs = {
-                ...defaultPresentationPrefs,
-                theme,
-                palette,
-                templateDensity,
-                sidebarOpen,
-                inspectorWidth,
-              };
-              const cookie = serializePresentationPrefs(prefs);
-              expect(cookie.length).toBeLessThan(2048);
-              expect(parsePresentationPrefs(cookie)).toEqual(prefs);
-            }
+      for (const templateDensity of presentationPrefsSchema.entries
+        .templateDensity.options) {
+        for (const sidebarOpen of [false, true]) {
+          for (const inspectorWidth of [320, 512, 1400]) {
+            const prefs = {
+              ...defaultPresentationPrefs,
+              theme,
+              templateDensity,
+              sidebarOpen,
+              inspectorWidth,
+            };
+            const cookie = serializePresentationPrefs(prefs);
+            expect(cookie.length).toBeLessThan(2048);
+            expect(parsePresentationPrefs(cookie)).toEqual(prefs);
           }
         }
       }

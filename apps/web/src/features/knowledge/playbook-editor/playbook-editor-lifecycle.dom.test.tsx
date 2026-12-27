@@ -5,7 +5,10 @@ import { createStore } from "zustand";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
@@ -286,6 +289,8 @@ test("a failed real editor autosave and failed close-save keep the tab and its d
       view.getByText(messages.knowledge.playbooks.autosave.failed),
     ).toBeDefined(),
   );
+  // The page says so before its effects have told the tab.
+  await drainReactScheduler();
   await act(async () => {
     store.getState().closeTab(tabId);
   });

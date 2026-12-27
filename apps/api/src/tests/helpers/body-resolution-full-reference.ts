@@ -5,6 +5,8 @@ import * as v from "valibot";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { withCurrentDecisionFields } from "./body-resolution-ai-use";
+import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -42,7 +44,7 @@ export const FULL_OUTPUT_REFERENCE_FILE = path.resolve(
 );
 /** Pinned digest of `FULL_OUTPUT_REFERENCE_FILE`; the recorder rewrites it. */
 export const FULL_OUTPUT_REFERENCE_SHA256 =
-  "bfdb943c29f1f72585973fea3dc483ae12ffd16f7a89a22c33cd3a5946ab8aa8";
+  "fc558fee4e177eed45ffda5ebacebfab401799167cc5481739748a580998d426";
 const IDENTITY_TOKEN = "@@DECISION_ID@@";
 
 export type FullOutputReferencePhase = "stored" | "hydrated";
@@ -202,39 +204,70 @@ const comparable = (value: unknown) =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A recorded output with the response fields that changed since the recording
+ *  in their current form: the value the oracle compares a current output with. */
+export const recordedInCurrentForm = (recorded: unknown): unknown =>
+  withCurrentDecisionFields(withCurrentAppealReviews(recorded));
+
+/** The current web views, each keeping its recorded bytes where the oracle
+ *  reads the two as equal. */
+const currentWebViews = (recorded: unknown, current: unknown): unknown =>
+  Array.isArray(current) &&
+  Array.isArray(recorded) &&
+  current.length === recorded.length
+    ? current.map((view: unknown, position) => {
+        const recordedView: unknown = recorded[position];
+        return comparable({ web: [recordedView] }) ===
+          comparable({ web: [view] })
+          ? recordedView
+          : view;
+      })
+    : current;
+
+/** A recorded output with nothing but its web views from the current one. */
+export const withCurrentWebViews = (
+  recorded: unknown,
+  current: unknown,
+): unknown =>
+  isRecord(recorded) && isRecord(current) && "web" in recorded
+    ? { ...recorded, web: currentWebViews(recorded["web"], current["web"]) }
+    : recorded;
+
+/** Whether a recorded output shows text, which every later one must show. */
+const showsRecordedText = (recorded: unknown): boolean => {
+  const response = isRecord(recorded) ? recorded["rawResponse"] : null;
+  return isRecord(response) && (response["fulltext"] ?? "") !== "";
+};
+
 /** `current`, keeping the recorded value of each field and web view that the
- *  oracle reads as equal (it ignores `class` attributes). */
+ *  oracle reads as equal: it ignores `class` attributes and the window of a
+ *  whole read, and brings the recorded response fields to their current form. */
 const keepRecordedWhereEqual = (
   recorded: unknown,
   current: unknown,
 ): unknown => {
-  if (comparable(recorded) === comparable(current)) {
+  const expected = recordedInCurrentForm(recorded);
+  if (comparable(expected) === comparable(current)) {
     return recorded;
   }
-  if (!isRecord(recorded) || !isRecord(current)) {
+  if (!isRecord(recorded) || !isRecord(expected) || !isRecord(current)) {
     return current;
   }
+  // Each field is compared inside a surface, as the oracle compares it.
+  const comparableField = (key: string, value: unknown) =>
+    comparable({ web: [], [key]: value });
   return Object.fromEntries(
     Object.entries(current).map(([key, item]) => {
       const before = recorded[key];
-      if (
-        key === "web" &&
-        Array.isArray(item) &&
-        Array.isArray(before) &&
-        item.length === before.length
-      ) {
-        return [
-          key,
-          item.map((view: unknown, position) => {
-            const recordedView: unknown = before[position];
-            return comparable({ web: [recordedView] }) ===
-              comparable({ web: [view] })
-              ? recordedView
-              : view;
-          }),
-        ];
+      if (key === "web") {
+        return [key, currentWebViews(before, item)];
       }
-      return [key, comparable(before) === comparable(item) ? before : item];
+      return [
+        key,
+        comparableField(key, expected[key]) === comparableField(key, item)
+          ? before
+          : item,
+      ];
     }),
   );
 };
@@ -243,7 +276,8 @@ const keepRecordedWhereEqual = (
  * The frames a re-record writes, in the recorded order. Only a `preserve`
  * frame takes the current output: a `supplemented` frame is the output before
  * an intended change, which the oracle compares the current output against,
- * so it keeps its recorded value and its current output is never read. Within
+ * so it keeps its recorded value. Where it already showed text, the oracle
+ * compares its web views whole, so those alone follow the page. Within
  * a preserve frame, each field and web view the oracle reads as equal keeps
  * its recorded bytes, so a re-record changes only what the oracle compares.
  */
@@ -260,17 +294,16 @@ export const rerecordFullOutputFrames = (
   reference.entries.map(({ cell, phase, scope }) => {
     const identity = current.identityOf(cell);
     const recorded = reference.require(cell, phase, identity).value;
-    return {
-      cell,
-      phase,
-      scope,
-      identity,
-      value:
-        scope === "supplemented"
-          ? recorded
-          : keepRecordedWhereEqual(
-              recorded,
-              current.currentOutputOf(cell, phase),
-            ),
+    const valueOf = (): unknown => {
+      if (scope === "preserve") {
+        return keepRecordedWhereEqual(
+          recorded,
+          current.currentOutputOf(cell, phase),
+        );
+      }
+      return showsRecordedText(recorded)
+        ? withCurrentWebViews(recorded, current.currentOutputOf(cell, phase))
+        : recorded;
     };
+    return { cell, phase, scope, identity, value: valueOf() };
   });

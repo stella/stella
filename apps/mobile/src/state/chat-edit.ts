@@ -27,6 +27,7 @@ import type { ServerSendRefusal } from "@/state/chat-attachments";
 import type { RequestFailure } from "@/state/chat-commands";
 import { shownFileOf } from "@/state/chat-messages";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
+import { isShownStale } from "@/state/chat-place";
 
 /**
  * Editing one of the person's sent messages ("Edit from here"), as the web
@@ -209,8 +210,12 @@ export const editNoticeOf = (
 ): EditNotice => {
   const { error } = failure;
   const code = error._tag === "ApiRequestError" ? error.code : undefined;
-  return code !== undefined && isEditErrorCode(code)
-    ? EDIT_REFUSALS[code]
+  if (code !== undefined && isEditErrorCode(code)) {
+    return EDIT_REFUSALS[code];
+  }
+  // The thread runs elsewhere than the form was shown.
+  return isShownStale(failure)
+    ? "history-changed"
     : sendRefusal(failure, withFiles);
 };
 

@@ -1,7 +1,7 @@
 import { createContext, use, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -41,7 +41,6 @@ import {
 } from "@/lib/chat-thread-ref";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { formatContextualTimestamp } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -170,8 +169,7 @@ const ChatMessageActions = ({
         upToMessageId: message.id,
       }),
   });
-  const fork = useIdempotentMutation({
-    idempotencyScope: `chat.${threadRef.threadId}.${message.id}.fork`,
+  const fork = useMutation({
     mutationFn: forkUpToMessage,
     meta: { showsAhead: [] },
     onMutate: ({ destination }) => {

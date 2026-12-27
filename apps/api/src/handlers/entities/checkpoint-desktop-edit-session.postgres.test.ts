@@ -39,6 +39,7 @@ import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
 import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject-pending";
 import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
+import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -46,6 +47,7 @@ import {
   hashDesktopEditSessionToken,
   SESSION_TOKEN_TTL_MS,
 } from "@/api/lib/desktop-edit-sessions";
+import * as queue from "@/api/lib/document-processing-enqueue";
 import type {
   SuggestionDecision,
   SuggestionRefusal,
@@ -55,6 +57,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
@@ -635,6 +638,90 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       code: 404,
     });
   });
+
+  test.each([
+    {
+      editor: "the browser",
+      onExpiry: "finalize",
+      refusal: { code: "desktop_edit_session_draft_diverged" },
+      session: "open",
+    },
+    {
+      editor: "Word",
+      onExpiry: "expire",
+      refusal: {
+        message:
+          "This file changed in stella while you were editing. Your local copy is preserved.",
+      },
+      session: "cancelled",
+    },
+  ] as const)(
+    "an older version restored during an edit in $editor stays current, and the edit is kept",
+    async ({ onExpiry, refusal, session }) => {
+      const { document, f } = fixture;
+      const enqueue = spyOn(
+        queue,
+        "enqueueDocumentProcessingRun",
+      ).mockImplementation(
+        committedEnqueue("enqueueDocumentProcessingRun", async () => undefined),
+      );
+      try {
+        const opened = await fixture.open({ as: f.userId, onExpiry });
+        const early = await fixture.save(opened, first);
+
+        const restored = await restoreVersion.handler(
+          createTestHandlerContext<
+            Parameters<typeof restoreVersion.handler>[0]
+          >({
+            safeDb: f.safeDb,
+            scopedDb: f.scopedDb,
+            audit: f.recordAuditEvent,
+            workspaceId: f.workspaceId,
+            session: { activeOrganizationId: f.organizationId },
+            user: { id: fixture.colleagueId },
+            params: {
+              workspaceId: f.workspaceId,
+              entityId: document.entityId,
+              versionId: document.entityVersionId,
+            },
+          }),
+        );
+        const restoredId =
+          "versionId" in restored
+            ? restored.versionId
+            : panic("The older version was not restored");
+        const late = await fixture.save(
+          opened,
+          second,
+          early.rotatedSessionToken,
+        );
+
+        expect(
+          await fixture.finish(opened, late.rotatedSessionToken),
+        ).toMatchObject({ code: 409, response: refusal });
+
+        const state = await fixture.read();
+        expect(state.session.status).toBe(session);
+        expect(state.storedDraft).toEqual(second);
+        expect(state.versions.map(({ id }) => id).toSorted()).toEqual(
+          [document.entityVersionId, restoredId].toSorted(),
+        );
+        const entity = await rootDb.query.entities.findFirst({
+          where: { id: { eq: document.entityId } },
+          columns: { currentVersionId: true },
+        });
+        expect(entity?.currentVersionId).toBe(restoredId);
+        if (session === "open") {
+          expect(await openBrowser()).toMatchObject({
+            resumedFromCheckpoint: true,
+            sessionId: opened.sessionId,
+          });
+        }
+      } finally {
+        enqueue.mockRestore();
+      }
+    },
+  );
 
   test("keeps every token out of audits, logs, reports and refusals", async () => {
     const opened = await openBrowser();

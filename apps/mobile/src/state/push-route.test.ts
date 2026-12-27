@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { routeForPush } from "./push-route";
 
 describe("where a tapped notification leads", () => {
-  test("a mention in a document opens the document in its matter", () => {
+  test("a mention on a list item opens the item in its matter", () => {
     expect(
       routeForPush({
         stella: {
@@ -16,6 +16,66 @@ describe("where a tapped notification leads", () => {
     ).toEqual({
       params: { entityId: "e1", workspaceId: "w1" },
       pathname: "/matter/[workspaceId]/[entityId]",
+    });
+  });
+
+  test("a mention in a document's comment opens the document at that comment, in the file that holds it", () => {
+    const mention = (documentCommentId: string | null) =>
+      routeForPush({
+        stella: {
+          documentCommentId,
+          documentPropertyId: documentCommentId && "p2",
+          entityId: "d1",
+          entityType: "document",
+          kind: "mention",
+          workspaceId: "w1",
+        },
+      });
+    expect(mention("5A3B1C2D")).toEqual({
+      params: {
+        comment: "5A3B1C2D",
+        entityId: "d1",
+        file: "p2",
+        workspaceId: "w1",
+      },
+      pathname: "/document/[workspaceId]/[entityId]",
+    });
+    expect(mention(null)).toEqual({
+      params: { entityId: "d1", workspaceId: "w1" },
+      pathname: "/document/[workspaceId]/[entityId]",
+    });
+  });
+
+  test("a mention in a task's comment opens the task in its matter", () => {
+    expect(
+      routeForPush({
+        stella: {
+          entityId: "t1",
+          entityType: "task",
+          kind: "mention",
+          workspaceId: "w1",
+        },
+      }),
+    ).toEqual({
+      params: { entityId: "t1", workspaceId: "w1" },
+      pathname: "/matter/[workspaceId]/[entityId]",
+    });
+  });
+
+  test("a comment in a chat opens the chat at that comment", () => {
+    expect(
+      routeForPush({
+        stella: {
+          commentId: "comment-1",
+          entityId: "thread-1",
+          entityType: "chat_thread",
+          kind: "chat_comment",
+          workspaceId: null,
+        },
+      }),
+    ).toEqual({
+      params: { commentId: "comment-1", threadId: "thread-1" },
+      pathname: "/thread/[threadId]",
     });
   });
 

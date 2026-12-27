@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { detached } from "@/lib/detached";
 
@@ -122,7 +123,7 @@ const start = async (answerFinalize: AnswerFinalize) => {
       });
       await waitFor(() => expect(hasActiveUpload()).toBe(false));
     },
-    isDisabled: () => view.getByText(ADD_VERSION).hasAttribute("disabled"),
+    isDisabled: () => isDisabledControl(view.getByText(ADD_VERSION)),
     isStale: () => client.getQueryState(versions)?.isInvalidated,
     requests,
     show: (isOpen: boolean) => view.rerender(surface(isOpen)),

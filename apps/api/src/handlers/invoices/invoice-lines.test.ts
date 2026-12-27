@@ -8,6 +8,7 @@ import {
   hoursQuantity,
   readInvoiceDocumentLines,
   readInvoiceTotals,
+  storedLineCredit,
   timeEntryLineDraft,
 } from "@/api/lib/billing/invoice-lines";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -64,6 +65,17 @@ test("legacy invoice totals and entry line drafts use the same no-charge disposi
       expenses: [],
     }),
   ).toMatchObject({ netAmountMinor: 10_000, grossAmountMinor: 10_000 });
+});
+
+test("a stored line says whether it credits its original in full, by an amount or not at all", () => {
+  const lineId = createSafeId<"invoiceLine">();
+  expect(
+    [
+      { creditedLineId: lineId, amountCreditedLineId: null },
+      { creditedLineId: null, amountCreditedLineId: lineId },
+      { creditedLineId: null, amountCreditedLineId: null },
+    ].map((columns) => storedLineCredit(columns)),
+  ).toEqual([{ type: "full", lineId }, { type: "amount", lineId }, null]);
 });
 
 describe("attachedEntryLineDrafts", () => {
@@ -178,9 +190,32 @@ describe("readInvoiceDocumentLines", () => {
         expenseId: null,
       },
     ]);
-    expect(document.totals).toEqual(
+    // 21 % of 5 000.00 is 1 050.00; the court fee carries no VAT.
+    const totals = {
+      netAmountMinor: cents(530_000),
+      vatAmountMinor: cents(105_000),
+      grossAmountMinor: cents(635_000),
+      vatBreakdown: [
+        {
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(500_000),
+          vatAmountMinor: cents(105_000),
+          grossAmountMinor: cents(605_000),
+        },
+        {
+          vatRateBps: 0,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(30_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(30_000),
+        },
+      ],
+    };
+    expect(document.totals).toEqual(totals);
+    expect(
       readInvoiceTotals({ ...invoice, lines: [storedLine, fixedFee] }),
-    );
+    ).toEqual(totals);
   });
 
   test("gives the entries of an invoice from before lines their hours, rate and amount", () => {
@@ -262,7 +297,82 @@ describe("readInvoiceDocumentLines", () => {
       [timeEntryId, null],
       [null, expenseId],
     ]);
-    expect(document.totals).toEqual(readInvoiceTotals(legacy));
+    // 5 000.00 at 21 %, then 4 500.00 and 110.00 without VAT.
+    const totals = {
+      netAmountMinor: cents(961_000),
+      vatAmountMinor: cents(105_000),
+      grossAmountMinor: cents(1_066_000),
+      vatBreakdown: [
+        {
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(500_000),
+          vatAmountMinor: cents(105_000),
+          grossAmountMinor: cents(605_000),
+        },
+        {
+          vatRateBps: 0,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(461_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(461_000),
+        },
+      ],
+    };
+    expect(document.totals).toEqual(totals);
+    expect(readInvoiceTotals(legacy)).toEqual(totals);
+  });
+
+  test("each attached entry is billed once: by its line, or by itself only before invoices had lines", () => {
+    const timeEntryId = createSafeId<"timeEntry">();
+    const expenseId = createSafeId<"expense">();
+    // 60 minutes at 100.00 an hour, and 50.00 of costs.
+    const time = {
+      id: timeEntryId,
+      billedMinutes: 60,
+      rateAtEntry: cents(10_000),
+      narrative: "Hearing",
+      invoiceNarrative: null,
+      noCharge: false,
+      invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
+    };
+    const cost = {
+      id: expenseId,
+      amount: cents(5000),
+      markup: 0,
+      description: "Courier",
+      invoiceDescription: null,
+    };
+    const line = { ...storedLine, vatRateBps: 0 };
+    const timeLine = { ...line, timeEntryId, netAmount: cents(10_000) };
+    const costLine = { ...line, expenseId, netAmount: cents(5000) };
+    const netOf = (
+      netAmount: ReturnType<typeof cents> | null,
+      lines: (typeof timeLine | typeof costLine)[],
+    ) =>
+      Number(
+        readInvoiceTotals({
+          ...invoice,
+          netAmount,
+          lines,
+          timeEntries: [time],
+          expenses: [cost],
+        }).netAmountMinor,
+      );
+
+    expect({
+      "before lines, none stored": netOf(null, []),
+      "before lines, time stored": netOf(null, [timeLine]),
+      "before lines, cost stored": netOf(null, [costLine]),
+      "before lines, both stored": netOf(null, [timeLine, costLine]),
+      "with lines, only time stored": netOf(cents(10_000), [timeLine]),
+    }).toEqual({
+      "before lines, none stored": 15_000,
+      "before lines, time stored": 15_000,
+      "before lines, cost stored": 15_000,
+      "before lines, both stored": 15_000,
+      "with lines, only time stored": 10_000,
+    });
   });
 
   test("prints a stored total without lines as one line with no quantity or unit price", () => {

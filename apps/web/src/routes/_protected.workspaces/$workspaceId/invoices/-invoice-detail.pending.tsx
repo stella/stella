@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { Heading } from "@stll/ui/heading";
-import { ArrowLeftIcon } from "@stll/ui/icons";
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
@@ -12,32 +9,26 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TableSkeletonRows,
 } from "@stll/ui/table-shell";
+import { cn } from "@stll/ui/utils";
 
+import { BillingCard } from "@/components/billing/billing-card.pending";
+import { PageBackBarFace } from "@/components/page-back.pending";
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
-
-export const InvoiceDetailBackIcon = () => (
-  <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
-);
+import { BillingLeadPending } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/billing-page.pending";
 
 export const InvoiceDetailShell = ({
-  back,
+  bar,
   children,
 }: {
-  back: ReactNode;
+  bar: ReactNode;
   children: ReactNode;
 }) => (
   <div className="flex h-full flex-col">
-    <header className="flex items-center gap-3 border-b px-4 py-3">
-      {back}
-      <Heading level={1} variant="label">
-        <PendingText id="billing.invoices.invoiceDetail" />
-      </Heading>
-    </header>
+    {bar}
     <ScrollArea className="flex-1">
-      <div className="p-6">{children}</div>
+      <div className="p-4 tabular-nums sm:p-6">{children}</div>
     </ScrollArea>
   </div>
 );
@@ -72,15 +63,12 @@ export const InvoiceEntrySection = ({
   summary: ReactNode;
   children: ReactNode;
 }) => (
-  <section className="rounded-lg border">
-    <div className="flex items-center justify-between border-b px-4 py-3">
-      <Heading level={3} variant="label">
-        <PendingText id="billing.invoices.linkedTimeEntries" />
-      </Heading>
-      <div className="text-muted-foreground text-xs">{summary}</div>
-    </div>
+  <BillingCard
+    aside={summary}
+    title={<PendingText id="billing.invoices.linkedTimeEntries" />}
+  >
     {children}
-  </section>
+  </BillingCard>
 );
 
 const ENTRY_COLUMNS = [
@@ -88,17 +76,15 @@ const ENTRY_COLUMNS = [
     id: "context",
     header: "chat.composerMenu.context",
     align: "start",
-    bar: "h-5 w-24",
   },
-  { id: "date", header: "common.date", align: "start", bar: "h-5 w-20" },
+  { id: "date", header: "common.date", align: "start" },
   {
     id: "narrative",
     header: "billing.narrative",
     align: "start",
-    bar: "h-5 w-36",
   },
-  { id: "hours", header: "billing.hours", align: "end", bar: "h-5 w-12" },
-  { id: "amount", header: "billing.amount", align: "end", bar: "h-5 w-12" },
+  { id: "hours", header: "billing.hours", align: "end" },
+  { id: "amount", header: "billing.amount", align: "end" },
 ] as const;
 
 export const InvoiceEntryTable = ({
@@ -125,23 +111,71 @@ export const InvoiceEntryTable = ({
   </ScrollArea>
 );
 
+type InvoiceLineHeadProps = {
+  /** The name of the last column, which says what its amounts include. */
+  children: ReactNode;
+  editable?: boolean;
+};
+
+/** The names over an invoice's lines; a phone keeps the first and the last. */
+export const InvoiceLineHead = ({
+  children,
+  editable = false,
+}: InvoiceLineHeadProps) => (
+  <div
+    className={cn(
+      "text-muted-foreground grid grid-cols-[1fr_auto] px-4 pt-3 text-xs sm:grid-cols-[1fr_7rem_9rem_9rem]",
+      editable ? "gap-2" : "gap-4",
+    )}
+  >
+    <span>
+      <PendingText id="common.description" />
+    </span>
+    <span className={cn("max-sm:hidden", !editable && "text-end")}>
+      <PendingText id="billing.invoices.lineOverrides.quantity" />
+    </span>
+    <span className={cn("max-sm:hidden", !editable && "text-end")}>
+      <PendingText id="billing.invoiceComposer.rate" />
+    </span>
+    <span className="text-end">{children}</span>
+  </div>
+);
+
+const LINE_BARS = [
+  { bar: "max-w-64" },
+  { bar: "max-w-52" },
+  { bar: "max-w-72" },
+];
+
+const InvoiceLinesSkeleton = () => (
+  <BillingCard title={<FaceLabelPending className="w-40" />}>
+    <InvoiceLineHead>
+      <PendingText id="billing.amount" />
+    </InvoiceLineHead>
+    {LINE_BARS.map(({ bar }) => (
+      <div
+        className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[1fr_7rem_9rem_9rem]"
+        key={bar}
+      >
+        <Skeleton className={cn("h-5 w-full max-sm:col-span-2", bar)} />
+        <Skeleton className="h-5 w-14 sm:justify-self-end" />
+        <Skeleton className="h-5 w-20 justify-self-end max-sm:hidden" />
+        <Skeleton className="h-5 w-24 justify-self-end" />
+      </div>
+    ))}
+  </BillingCard>
+);
+
 const INFO_LABELS = [
   { id: "billing.invoices.invoiceDate" },
   { id: "billing.invoices.dueDate" },
-  { id: "billing.invoices.totalAmount" },
 ] as const;
 
 export const InvoiceDetailSkeleton = () => (
   <InvoiceDetailBody>
-    <div className="flex items-start justify-between">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-7 w-40" />
-          <Skeleton className="h-5 w-16 rounded-md" />
-        </div>
-        <Skeleton className="h-5 w-28" />
-      </div>
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <BillingLeadPending detail />
+      <div className="ms-auto flex items-center gap-2">
         <Skeleton className="h-8 w-24 rounded-md" />
         <Skeleton className="h-8 w-24 rounded-md" />
       </div>
@@ -155,21 +189,13 @@ export const InvoiceDetailSkeleton = () => (
         />
       ))}
     </InvoiceDetailInfo>
-    <InvoiceEntrySection summary={<Skeleton className="h-4 w-16" />}>
-      <InvoiceEntryTable>
-        <TableSkeletonRows columns={ENTRY_COLUMNS} />
-      </InvoiceEntryTable>
-    </InvoiceEntrySection>
+    <InvoiceLinesSkeleton />
   </InvoiceDetailBody>
 );
 
 export const InvoiceDetailPending = framePendingView(() => (
   <InvoiceDetailShell
-    back={
-      <ButtonFace size="icon" variant="ghost">
-        <InvoiceDetailBackIcon />
-      </ButtonFace>
-    }
+    bar={<PageBackBarFace title={<FaceLabelPending className="w-24" />} />}
   >
     <InvoiceDetailSkeleton />
   </InvoiceDetailShell>

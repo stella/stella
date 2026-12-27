@@ -42,6 +42,7 @@ export const PROMPT_SECTION_LEAST_CHARS = {
   openFile: { consult_answer: 1400, local_run: 3600 },
   openTemplate: { consult_answer: 1950, local_run: 1950 },
   memories: { consult_answer: 150, local_run: 150 },
+  deliveredFiles: { consult_answer: 0, local_run: 900 },
   acceptedEdits: { consult_answer: 200, local_run: 200 },
   connectors: { consult_answer: 0, local_run: 250 },
   connectableConnectors: { consult_answer: 0, local_run: 400 },

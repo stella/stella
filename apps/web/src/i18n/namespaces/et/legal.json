@@ -27,7 +27,6 @@
       "generate": "Koosta AI lühikokkuvõtted",
       "invitation": "Tasuta kontoga koostab AI selle lahendi kohta töömärkmed.",
       "noCurrentSection": "Praegu pole jaotist, kuhu liikuda.",
-      "topics": "Teemad",
       "treatment": "Hilisem käsitlus"
     },
     "analyzing": "Analüüsin…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Kokkuvõte",
+      "abstractAndTopics": "Kokkuvõte ja teemad",
+      "aiWordsDetail": "Need ei ole kohtu sõnad ja kohus ei ole neid heaks kiitnud. Määrav on lahendi tekst.",
+      "aiWordsTitle": "AI kirjutatud selle lahendi põhjal",
       "appealReviews": {
         "conflict": "Läbivaatamise andmed on puudulikud või vastuolulised. Läbivaatamise tulemust tuleb kontrollida.",
         "overturned": "Tühistatud või muudetud",
@@ -400,8 +402,14 @@
       "citedBy": "Viidatud",
       "citedDecisionPassage": "Lõik lahendis",
       "cites": "Viitab",
+      "courtWordsNotPart": "Kohtu sõnul on see tekst üksnes teavitav ega ole lahendi osa.",
+      "courtWordsPublished": "Allikas: <bdi>{court}</bdi>. Avaldatud koos lahendiga.",
+      "courtWordsTitle": "Kohtu kirjutatud",
       "dissentByline": "Eriarvamus: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Mine lõigu juurde} other {Mine lõikude juurde}}",
+      "headnoteByAi": "<section>{label}</section>, <author>AI kirjutatud</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autor: <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>, <author>allikas: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Kohtujurist",
         "dissenting": "Eriarvamus",
@@ -412,6 +420,8 @@
       "judges": "Kohtunikud",
       "legalArea": "Õigusvaldkond",
       "legalSentence": "Õiguslause",
+      "legalSentenceAbstractAndTopics": "Õiguslause, kokkuvõte ja teemad",
+      "legalSentenceAndAbstract": "Õiguslause ja kokkuvõte",
       "metadataOmitted": "Välja jäetud või lühendatud kirjete arv: {count, number}",
       "paragraphReference": "Lõik {number}",
       "popularName": "Rahvanimi",
@@ -1763,7 +1773,8 @@
       "citationWithQuote": "Viide tsitaadiga",
       "quoteWithCitation": "Tsitaat viitega",
       "textOnly": "Ainult tekst"
-    }
+    },
+    "textSize": "Teksti suurus"
   },
   "publicTools": {
     "addSkill": "Lisa oskus",

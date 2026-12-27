@@ -8,6 +8,8 @@ import { APIError } from "@/lib/errors/api";
 import { readThreadScopeRedirect } from "./-thread-scope-redirect";
 import { loadThreadOrRedirect } from "./-thread-scope-redirect-boundary";
 
+const LINKED = { commentId: "comment-789", threadId: "thread-456" };
+
 describe("global chat thread scope redirect", () => {
   test("targets the matter-scoped chat route from the typed API error", () => {
     const target = readThreadScopeRedirect(
@@ -17,12 +19,13 @@ describe("global chat thread scope redirect", () => {
         details: { workspaceId: "matter-123" },
         message: "Chat thread scope does not match request",
       }),
-      "thread-456",
+      LINKED,
     );
 
     expect(target).toEqual({
       to: "/chat/workspaces/$workspaceId/$threadId",
       params: { workspaceId: "matter-123", threadId: "thread-456" },
+      search: { comment: "comment-789" },
     });
   });
 
@@ -32,11 +35,11 @@ describe("global chat thread scope redirect", () => {
       message: "Chat thread not found",
     });
 
-    expect(readThreadScopeRedirect(notFound, "thread-456")).toBeNull();
+    expect(readThreadScopeRedirect(notFound, LINKED)).toBeNull();
     const rejection = await rejectionOf(
       loadThreadOrRedirect(async () => {
         throw notFound;
-      }, "thread-456"),
+      }, LINKED),
     );
     expect(rejection).toBe(notFound);
   });
@@ -51,14 +54,21 @@ describe("global chat thread scope redirect", () => {
     const rejection = await rejectionOf(
       loadThreadOrRedirect(async () => {
         throw mismatch;
-      }, "thread-456"),
+      }, LINKED),
     );
-    expect(rejection).toEqual(expect.objectContaining({ status: 307 }));
+    expect(rejection).toEqual(
+      expect.objectContaining({
+        status: 307,
+        options: expect.objectContaining({
+          search: { comment: "comment-789" },
+        }),
+      }),
+    );
   });
 
   test("resolves when the thread loads", async () => {
     const outcome = await Promise.allSettled([
-      loadThreadOrRedirect(async () => "loaded", "thread-456"),
+      loadThreadOrRedirect(async () => "loaded", LINKED),
     ]).then(([settlement]) =>
       settlement.status === "fulfilled" ? "resolved" : "rejected",
     );

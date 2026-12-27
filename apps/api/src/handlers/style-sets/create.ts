@@ -6,6 +6,7 @@ import { createStoredStyleSet } from "@/api/handlers/style-sets/storage";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { displayNameSchema, fileSchema } from "@/api/lib/custom-schema";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   extractStyleSetFile,
@@ -22,6 +23,8 @@ const bodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  // Storing the package is too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -64,13 +67,20 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    user,
+    body,
+    recordAuditEvent,
+    requestReceipt,
+  }) {
     const name = yield* normalizeStyleSetName(body.name);
     const file = yield* Result.await(
       extractStyleSetFile(body.styleSource, name),
     );
 
-    const row = yield* Result.await(
+    const created = yield* Result.await(
       createStoredStyleSet({
         safeDb,
         organizationId: session.activeOrganizationId,
@@ -78,8 +88,10 @@ export default createSafeRootHandler(
         name,
         file,
         recordAuditEvent,
+        requestReceipt,
       }),
     );
-    return Result.ok({ id: row.id, name: row.name, updatedAt: row.updatedAt });
+    return Result.ok(created);
   },
+  { authorize: authorizeOrganizationReplay },
 );

@@ -1,5 +1,5 @@
 /**
- * The AI wiring every REST template-fill route hands to the fill service: a
+ * The AI wiring every template-fill entry point hands to the fill service: a
  * usage preflight and a collaborator builder over one lazily-loaded org AI
  * config. The service invokes both only when the manifest declares an AI
  * field, so a deterministic fill neither reads the config nor spends quota.
@@ -8,13 +8,26 @@
  * endpoint-module-to-endpoint-module import.
  */
 
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
+
+import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import {
+  type MemberCalls,
+  type MemberCallsDeps,
+  openMemberCalls,
+} from "@/api/lib/ai-execution/member-action";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
+import {
+  authorizeHandlerUsage,
+  ownedActionMetering,
+} from "@/api/lib/api-handlers";
+import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   buildAiConditionDecider,
@@ -32,56 +45,12 @@ import {
   type ModelActionAdmitter,
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
 
 import type {
   AiFillAdmission,
   AiFillCollaborators,
 } from "./template-fill-service";
-
-type TemplateFillUsageArgs = {
-  /** Org AI (BYOK) config; null when the org has no usable AI config, in which
-   *  case the generators are no-ops and no model call (or quota) occurs. */
-  orgAIConfig: OrgAIConfig | null;
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  safeDb: SafeDb;
-};
-
-/**
- * Usage preflight for the template-fill routes. The fill service runs it only
- * once the manifest is known to declare an AI field, so the static
- * `requiresUsage` config is omitted and this runs in-handler instead. Returns
- * the framework's 402/500 `HandlerError` (the caller returns it as
- * `Result.err`) or `null` to proceed.
- */
-const assertTemplateFillUsage = async ({
-  orgAIConfig,
-  organizationId,
-  userId,
-  safeDb,
-}: TemplateFillUsageArgs): Promise<HandlerError<402 | 500> | null> => {
-  // Skip only when no provider could run a model at all. With an instance
-  // provider but no org BYOK, the fill still calls the fast model (the
-  // instance provider resolves it), so the quota check must apply — a null
-  // org config is not "no model call". The metering layer prices the
-  // instance-provider call (non-BYOK rate).
-  if (!orgAIConfig && !hasTanStackInstanceProvider()) {
-    return null;
-  }
-  const authorization = await authorizeHandlerUsage({
-    metering: { actionType: "chat", modelTask: "short-text" },
-    organizationId,
-    orgAIConfig,
-    workspaceId: null,
-    userId,
-    safeDb,
-  });
-  if (Result.isError(authorization)) {
-    return authorization.error;
-  }
-  return await authorization.value.execute(() => null);
-};
 
 type RunAdmittedAiFillOptions<TRejection, T> = {
   admitModelAction: ModelActionAdmitter;
@@ -145,29 +114,47 @@ type TemplateFillAiWiringArgs = {
   userId: SafeId<"user">;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
+  /** The matter the document is filled for; null for a fill outside any. */
+  workspaceId?: SafeId<"workspace"> | null | undefined;
   /** Analytics feature label: the download/upload fill routes bill as
    *  `templates.fill`, the live preview as `templates.fill_preview`. */
   feature: "templates.fill" | "templates.fill_preview";
   /** The template's declared languages, so the aiAdapt rewriter conjugates in
    *  them. Absent for a raw upload, which has no stored template row. */
   documentLanguages?: readonly string[] | undefined;
+  /** Whether a skill an instruction links is applied; it stays plain text in
+   *  an entry point that offers none. */
+  linkedSkills?: "applied" | "plain-text" | undefined;
+  /** The caller's own cancellation or deadline for the whole fill. */
+  operationSignal?: AbortSignal | undefined;
+  /** What the model work has of its request, for a fill that answers one. */
+  modelTime?: FillModelTimeOf | undefined;
+  /** The request's own settings read, where it has one. */
+  getOrgAISettings?: MemberCaller["getOrgAISettings"] | undefined;
   /** Admission seam; ordinary callers draw a `templates.fill` action. */
   admitModelAction?: ModelActionAdmitter | undefined;
+  /** The AI action owner's collaborators; the running service's when omitted. */
+  completionDeps?: ((safeDb: SafeDb) => MemberCallsDeps) | undefined;
 };
 
 type TemplateFillAiWiring = {
-  aiFill: AiFillAdmission<HandlerError<402 | 403 | 429 | 500 | 503>>;
+  aiFill: AiFillAdmission<HandlerError>;
+  /** Where the fill's AI work ran; null before any of it, or with none. */
+  ranOn: MemberCalls["ranOn"];
 };
 
+/** What a member needs in a matter whose data a fill reads for a model. */
+const FILL_READS_PERMISSIONS = {
+  workspace: ["read"],
+  template: ["use"],
+} as const satisfies PermissionInput;
+
 /**
- * Build the AI admission the fill service takes: the usage preflight, then the
- * fill's model work inside one admitted `templates.fill` action, held until
- * that work settles. The service calls it only when the template declares an
- * AI field.
- *
- * The routes are root-scoped (a raw upload, or a template chosen by id with no
- * matter binding), so there is no workspace scope to redact tenant ids
- * against.
+ * Build the AI admission the fill service takes: whether anything can write
+ * its fields (the member's computer or a cloud model), the usage preflight of
+ * what the cloud may spend, then the fill's model work inside one admitted
+ * `templates.fill` action, held until that work settles. The service calls it
+ * only when the template declares an AI field.
  */
 export const buildTemplateFillAiWiring = (
   options: TemplateFillAiWiringArgs,
@@ -177,56 +164,95 @@ export const buildTemplateFillAiWiring = (
     userId,
     safeDb,
     scopedDb,
+    workspaceId = null,
     feature,
     documentLanguages,
+    linkedSkills = "applied",
+    operationSignal: callerSignal,
+    modelTime,
+    getOrgAISettings = async () =>
+      await scopedDb(
+        async (tx) =>
+          await loadOrgSettingsForAuth(tx, { organizationId, userId }),
+      ),
     admitModelAction = createModelActionAdmitter({
       organizationId,
       userId,
       organizationStateDb: scopedDb,
       actionKind: "templates.fill",
     }),
+    completionDeps = customerCompletionDeps,
   } = snapshotOperationInput(options);
-  let configPromise: ReturnType<typeof loadOrgAISettings> | undefined;
-  const orgAISettings = async () => {
-    configPromise ??= scopedDb(
-      async (tx) => await loadOrgAISettings(tx, { organizationId, userId }),
-    ).then((result) =>
-      result.map((settings) => snapshotOperationInput(settings)),
-    );
-    return await configPromise;
-  };
-  const settings = async () => {
-    const config = await orgAISettings();
-    // The preflight read the same config and refused on its failure.
-    return Result.isError(config)
-      ? panic("template fill AI collaborators built past a refusal")
-      : config.value;
-  };
+  const opened: { calls: MemberCalls | null } = { calls: null };
   return {
-    aiFill: async (fill) =>
-      await runAdmittedAiFill({
+    ranOn: () => opened.calls?.ranOn() ?? null,
+    aiFill: async (fill, weigh) => {
+      const time =
+        modelTime === undefined ? undefined : modelTime(await weigh());
+      const signals = [callerSignal, time?.operationSignal].filter(
+        (signal) => signal !== undefined,
+      );
+      const settings = snapshotOperationInput(
+        aiWorkSettings(await getOrgAISettings()),
+      );
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } = settings;
+      const { calls, refusal } = await openMemberCalls({
+        actionKind: "templates.fill",
+        completionDeps,
+        mode: "request",
+        organizationId,
+        reads:
+          workspaceId === null
+            ? null
+            : {
+                workspaceIds: [workspaceId],
+                permissions: FILL_READS_PERMISSIONS,
+              },
+        requestMs: time?.requestMs,
+        safeDb,
+        settings,
+        task: "short-text",
+        userId,
+      });
+      opened.calls = calls;
+      // A deployment that runs without AI still fills everything else: each
+      // AI field is then named with this reason.
+      if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
+        return { type: "refused", rejection: refusal };
+      }
+      return await runAdmittedAiFill({
         admitModelAction,
         preflight: async () => {
-          const config = await orgAISettings();
-          if (Result.isError(config)) {
-            return config.error;
-          }
-          return await assertTemplateFillUsage({
-            orgAIConfig: config.value.orgAIConfig,
+          const authorization = await authorizeHandlerUsage({
+            metering: ownedActionMetering({
+              metering: { actionType: "chat", modelTask: "short-text" },
+              orgAIConfig,
+              orgAIConfigStatus,
+              storedChat: null,
+            }),
             organizationId,
+            orgAIConfig,
+            workspaceId,
             userId,
             safeDb,
           });
+          if (Result.isError(authorization)) {
+            return authorization.error;
+          }
+          return await authorization.value.execute(() => null);
         },
-        collaborators: async ({ signal, admission }) => {
-          const config = await settings();
+        collaborators: ({ signal, admission }) => {
           const shared = {
             admission,
-            operationSignal: signal,
-            orgAIConfig: config.orgAIConfig,
-            managedAIResidency: config.managedAIResidency,
+            calls,
+            operationSignal: AbortSignal.any([...signals, signal]),
+            orgAIConfig,
+            managedAIResidency,
             organizationId,
-            skillContext: { organizationId, safeDb, userId },
+            skillContext:
+              linkedSkills === "applied"
+                ? { organizationId, safeDb, userId }
+                : undefined,
             aiAnalytics: createTanStackAIAnalyticsCallbacks({
               dataClass: "customer",
               usageMetering: {
@@ -235,16 +261,16 @@ export const buildTemplateFillAiWiring = (
                 safeDb,
                 serviceTier: "standard",
                 userId,
-                workspaceId: null,
+                workspaceId,
               },
               feature,
               modelTask: "short-text",
-              orgAIConfig: config.orgAIConfig,
+              orgAIConfig,
               modelTier: admission.modelTier,
               properties: { organization_id: organizationId },
               traceId: Bun.randomUUIDv7(),
             }),
-            tenantWorkspaceIds: [],
+            tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
           };
           return {
             generateAiValue: buildAiFieldGenerator(shared),
@@ -257,6 +283,7 @@ export const buildTemplateFillAiWiring = (
           };
         },
         fill,
-      }),
+      });
+    },
   };
 };

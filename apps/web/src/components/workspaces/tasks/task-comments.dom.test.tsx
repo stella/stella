@@ -1,0 +1,174 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(async () => Response.json(null), {
+  preconnect: () => undefined,
+});
+
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { stellaToast } = await import("@stll/ui/toast");
+const { TaskComments } = await import("./task-comments");
+
+const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
+const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
+const TASK = "00000000-0000-7000-8000-00000000f003";
+const USER = "00000000-0000-7000-8000-0000000000ff";
+const COMMENTS = `/v1/tasks/${WORKSPACE}/${TASK}/comments`;
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(() => {
+  cleanup();
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+const stored = {
+  id: "00000000-0000-7000-8000-00000000f010",
+  authorId: USER,
+  authorImage: null,
+  authorName: "Owner",
+  body: "Ask @Eva Nova first",
+  createdAt: "2026-01-01T10:00:00.000Z",
+  editedAt: null,
+  mentions: [{ userId: "eva", start: 4, end: 13 }],
+  mine: true,
+};
+
+type Answer = (request: Request) => Response | undefined;
+
+const show = (answer: Answer) => {
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      // Reads outside the test stay pending.
+      answer(new Request(input, init)) ??
+      (await new Promise<Response>(() => {})),
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: USER },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: USER,
+      activeOrganizationId: ORGANIZATION,
+    },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: ORGANIZATION,
+              email: "owner@example.test",
+              id: USER,
+              image: null,
+              name: "Owner",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TaskComments taskId={TASK} workspaceId={WORKSPACE} />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return client;
+};
+
+const refused = () => Response.json({ message: "Refused" }, { status: 409 });
+
+test("comments that cannot be read are said to be missing, and come back on retry", async () => {
+  let readable = false;
+  show(({ method, url }) => {
+    if (method !== "GET" || new URL(url).pathname !== COMMENTS) {
+      return undefined;
+    }
+    return readable
+      ? Response.json({ items: [stored], nextCursor: null })
+      : refused();
+  });
+  await screen.findByText(messages.tasks.commentsLoadFailed);
+  readable = true;
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  await waitFor(() => expect(document.body.textContent).toContain("Eva Nova"));
+  expect(screen.queryByText(messages.tasks.commentsLoadFailed)).toBeNull();
+});
+
+test("a refused edit keeps the box and its words, and a saved one closes it", async () => {
+  let accepts = false;
+  show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    if (method === "PATCH" && pathname === `${COMMENTS}/${stored.id}`) {
+      return accepts ? Response.json({ id: stored.id }) : refused();
+    }
+    return undefined;
+  });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    const editLabel = messages.legalReader.annotations.editComment;
+    fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+    const save = await screen.findByRole("button", {
+      name: messages.common.save,
+    });
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+        true,
+      ),
+    );
+    expect(
+      screen.getByRole("textbox", { name: editLabel }).textContent,
+    ).toContain("Eva Nova");
+
+    accepts = true;
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: messages.common.save }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: editLabel }) === null).toBe(
+        true,
+      ),
+    );
+  } finally {
+    toasts.mockRestore();
+  }
+});

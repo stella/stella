@@ -14,6 +14,7 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
 } from "@stll/api-contract/transcription";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
@@ -86,9 +87,13 @@ export const DictationCustomWords = ({
     }
     inFlight.current = true;
     setSaving(true);
-    const saved = await onChange(next);
-    inFlight.current = false;
-    setSaving(false);
+    const saved = await withCleanup(
+      async () => await onChange(next),
+      () => {
+        inFlight.current = false;
+        setSaving(false);
+      },
+    );
     setProblem(saved ? null : "failed");
     return saved ? "saved" : "failed";
   };

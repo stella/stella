@@ -19,6 +19,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import { LIMITS } from "@/api/lib/limits";
@@ -514,6 +515,28 @@ const catchUp = async (indexDirectly: () => Promise<unknown>) => {
   }
   return { taken, unfinished: report.unfinished };
 };
+
+test.each([
+  { lockTimeoutMs: 750, setting: "750ms" },
+  { lockTimeoutMs: undefined, setting: "0" },
+])(
+  "a rebuild given $lockTimeoutMs ms for its locks waits $setting",
+  async ({ lockTimeoutMs, setting }) => {
+    const settings: unknown[] = [];
+    await index({
+      ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
+      syncActivity: async (_workspaceId, tx) => {
+        const [row] = executedRows(
+          await tx?.execute(
+            sql`SELECT current_setting('lock_timeout') AS setting`,
+          ),
+        );
+        settings.push(row);
+      },
+    });
+    expect(settings).toEqual([{ setting }]);
+  },
+);
 
 test("the catch-up run finds a published document whose job never ran", async () => {
   const { indexDirectly, indexDocument } = citationWorker();

@@ -26,7 +26,7 @@ const forms = [
   { ...signIn, providers: "all", invitation: "oauth" },
   {
     path: "/auth/two-factor",
-    title: '[data-slot="frame-panel-title"]',
+    title: "[data-auth-heading]",
     control: '[data-slot="input-otp-group"]',
     loaded: "input[data-input-otp]",
   },

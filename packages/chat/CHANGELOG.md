@@ -1,5 +1,17 @@
 # @stll/chat
 
+## 0.7.0
+
+### Minor Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `createDurableChatTransport` returns its connection as the SDK's `ResumableConnectConnectionAdapter`, so the published declarations import only declared dependencies. Code that named the previous inferred type, whose `connect` and `joinRun` returned async generators, should use the SDK type. Model test sources are no longer published.
+
+### Patch Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh icon, chat link parsing and fuzzy matching dependencies.
+- Updated dependencies [[`93a6811`](https://github.com/stella/stella/commit/93a6811e9de25b5563ac3bd5aabc66b5cac4d45d), [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`0065988`](https://github.com/stella/stella/commit/0065988b33a4384cf912b53e2333dcdb38a82649), [`b5b7f12`](https://github.com/stella/stella/commit/b5b7f122ecb5c543a8dfc2083df941d74d81a6e8), [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63), [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae)]:
+  - @stll/ui@0.134.0
+
 ## 0.6.73
 
 ### Patch Changes

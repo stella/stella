@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -33,7 +34,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
-const { InvoiceRemovalAction } =
+const { InvoiceRemovalDialogs } =
   await import("@/features/billing/invoice-removal-action");
 const { CreditNoteDialog } = await import("./credit-note-dialog");
 
@@ -96,16 +97,26 @@ const CreditNote = () => {
   );
 };
 
-const Correction = () => (
-  <InvoiceRemovalAction
-    invoice={{
-      id: INVOICE,
-      invoiceNumber: "2026-1",
-      removal: { type: "correct-only" },
-    }}
-    workspaceId={WORKSPACE}
-  />
-);
+const Correction = () => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>
+        {messages.billing.invoices.removal.correctInvoice}
+      </Button>
+      <InvoiceRemovalDialogs
+        invoice={{
+          id: INVOICE,
+          invoiceNumber: "2026-1",
+          removal: { type: "correct-only" },
+        }}
+        onClose={() => setOpen(false)}
+        open={open ? "correct" : null}
+        workspaceId={WORKSPACE}
+      />
+    </>
+  );
+};
 
 const FORMS = {
   credit: {
@@ -212,8 +223,10 @@ const openForm = async (
       </IntlProvider>
     </QueryClientProvider>,
   );
-  const press = async (label: string) =>
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+  const press = async (label: string) => {
+    const button = await screen.findByRole("button", { name: label });
+    await act(async () => fireEvent.click(button));
+  };
   await press(openLabel);
   const formGone = async () =>
     await waitFor(() =>
@@ -240,15 +253,19 @@ const openForm = async (
       await press(openLabel);
     },
     leaveOut: async (line: string) => {
-      fireEvent.mouseDown(
-        screen.getByRole("combobox", { name: new RegExp(line, "u") }),
-        { button: 0 },
+      await act(async () =>
+        fireEvent.mouseDown(
+          screen.getByRole("combobox", { name: new RegExp(line, "u") }),
+          { button: 0 },
+        ),
       );
       const option = await screen.findByRole("option", {
         name: messages.billing.invoices.credit.none,
       });
-      fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
-      fireEvent.click(option);
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+        fireEvent.click(option);
+      });
       await waitFor(() =>
         expect(screen.queryAllByRole("option").length).toBe(0),
       );
@@ -356,7 +373,7 @@ test.each([
 
     await act(async () => answer.reject(new TypeError("The answer was lost")));
     await waitFor(async () =>
-      expect((await form.sendButton()).hasAttribute("disabled")).toBe(false),
+      expect(isDisabledControl(await form.sendButton())).toBe(false),
     );
     await form.send();
     await waitFor(() =>

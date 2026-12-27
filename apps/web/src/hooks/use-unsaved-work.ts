@@ -6,7 +6,11 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { isOpenWorkLeft, registerOpenWork } from "@/hooks/open-work";
+import {
+  isOpenWorkLeft,
+  leavePhase,
+  registerOpenWork,
+} from "@/hooks/open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
@@ -29,11 +33,13 @@ type UnsavedWorkSurface =
   | "ai-provider-settings"
   | "chat-draft"
   | "chat-message-edit"
+  | "contact-field"
   | "contact-notes"
   | "contact-person-details"
   | "docx-edit-session"
   | "document-docx-editor"
   | "file-upload"
+  | "import-report"
   | "markdown-file"
   | "pdf-page-organizer"
   | "playbook-editor"
@@ -45,8 +51,11 @@ type UnsavedWorkSurface =
 const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
   surface !== "file-upload";
 
+/** An upload goes on until the server has changed the session; after that it
+ *  has nothing left to be saved to, like everything else on the page. */
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
-  isAskedBeforeSessionChange(surface) && isOpenWorkLeft();
+  leavePhase() === "page-ends" ||
+  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft());
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */
@@ -61,6 +70,7 @@ const HOLDS_TYPED_TEXT = {
   "ai-provider-settings": true,
   "chat-draft": true,
   "chat-message-edit": true,
+  "contact-field": true,
   "contact-notes": true,
   "contact-person-details": true,
   "docx-edit-session": true,
@@ -68,6 +78,7 @@ const HOLDS_TYPED_TEXT = {
   // the edits.
   "document-docx-editor": false,
   "file-upload": false,
+  "import-report": false,
   "markdown-file": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,

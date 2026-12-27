@@ -25,7 +25,7 @@ import {
   type ChatThreadShareRefusalCode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
-import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
+import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box-codes";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   API_VALIDATION_ERROR_CODE,
@@ -79,8 +79,12 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
+import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
 import {
   SELLER_LOGO_INVALID_CODE,
   SELLER_LOGO_REFUSAL_CODE,
@@ -310,6 +314,34 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
   }
   return response.data;
 }
+
+/** The record changed since the person read it, and nothing was written. */
+export const isVersionConflict = (error: unknown): error is APIError =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
+/**
+ * An edit refused because its record is no longer as it was read: it has
+ * another version, or left the place it was read from.
+ */
+export const isRecordChanged = (error: unknown): error is APIError =>
+  isVersionConflict(error) || (APIError.is(error) && error.status === 404);
+
+/**
+ * Runs a write decided on what a dialog showed. A record that changed since
+ * ends the question without the write; every other failure is thrown on.
+ */
+export const writtenUnlessChanged = async (
+  run: () => Promise<unknown>,
+): Promise<"written" | "changed"> =>
+  await run().then(
+    () => "written" as const,
+    (error: unknown) => {
+      if (isVersionConflict(error)) {
+        return "changed" as const;
+      }
+      throw error;
+    },
+  );
 
 /**
  * Runs a delete. An answer that the item itself is gone is the outcome the
@@ -578,6 +610,7 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.nameTaken]: "errors.apiCodes.sharepointNameTaken",
   [SHAREPOINT_REFUSAL_CODE.destinationDenied]:
     "errors.apiCodes.sharepointDestinationDenied",
+  [SHAREPOINT_REFUSAL_CODE.writeRunNotFound]: "errors.api.notFound",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**
@@ -674,6 +707,12 @@ const CODE_ERROR_KEYS = {
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
   ...CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS,
+  [MEMBER_AI_REFUSAL_CODE.seatRequired]: "ai.keyRequired.seatRequired",
+  [MEMBER_AI_REFUSAL_CODE.settingsUnreadable]:
+    "ai.keyRequired.configUnreadable",
+  [MEMBER_ACCESS_LOST_CODE.matter]: "errors.apiCodes.accessDenied",
+  [MEMBER_ACCESS_LOST_CODE.role]: "errors.apiCodes.forbidden",
+  [REQUEST_OUT_OF_TIME_CODE]: "transportErrors.timeout",
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
   ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
@@ -724,6 +763,12 @@ const CODE_ERROR_KEYS = {
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
+  comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
+  chat_comment_mention_not_reader:
+    "errors.apiCodes.chatCommentMentionNotReader",
+  chat_message_not_found: "errors.apiCodes.chatMessageNotFound",
+  comment_mention_document_closed:
+    "errors.apiCodes.commentMentionDocumentClosed",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:
@@ -745,6 +790,9 @@ const CODE_ERROR_KEYS = {
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
+  entity_transfer_folder_holds_list_items:
+    "workspaces.copyToMatter.sourceFolderHoldsListItems",
+  entity_transfer_list_item: "workspaces.copyToMatter.sourceListItem",
   [PREVIEW_UNAVAILABLE_ERROR_CODE]: "search.previewUnavailable",
   [API_FILE_SECURITY_REJECTED_ERROR_CODE]:
     "errors.apiCodes.fileSecurityRejected",
@@ -805,7 +853,8 @@ const CODE_ERROR_KEYS = {
     "settings.organization.knowhowGroupNameTaken",
   [ORGANIZATION_GROUP_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
   [SAVED_SEARCH_NOT_FOUND_ERROR_CODE]: STATUS_ERROR_KEYS.notFound,
-} as const satisfies Record<string, TranslationKey>;
+} as const satisfies Record<string, TranslationKey> &
+  Record<ReportExportErrorCode, TranslationKey>;
 
 const USAGE_REJECTION_REASON_KEYS = {
   entitlement_inactive: CODE_ERROR_KEYS.usage_limit_exceeded,

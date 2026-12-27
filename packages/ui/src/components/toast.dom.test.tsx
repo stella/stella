@@ -21,6 +21,7 @@ globalThis.ResizeObserver = class ResizeObserver {
 const { act, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ToastProvider, stellaToast } = await import("./toast");
+const { Dialog, DialogPopup, DialogTitle } = await import("./dialog");
 const { useMountEffect } = await import("../effects/effects");
 type Root = ReturnType<typeof createRoot>;
 
@@ -274,6 +275,48 @@ test("raising a toast again under its id with no action clears the action", asyn
 
   expect(openToastTitles()).toEqual(["Signed in again"]);
   expect(document.querySelector('[data-slot="toast-action"]')).toBeNull();
+});
+
+test("notices stand at the top while a dialog is open, and at the bottom again after", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(root);
+  const show = async (dialog: "open" | "closed") => {
+    await act(async () => {
+      root.render(
+        <ToastProvider closeLabel="Close notification">
+          <Dialog open={dialog === "open"}>
+            <DialogPopup>
+              <DialogTitle>Rename</DialogTitle>
+            </DialogPopup>
+          </Dialog>
+        </ToastProvider>,
+      );
+    });
+    await settle();
+  };
+  const position = () =>
+    document.querySelector<HTMLElement>('[data-slot="toast-viewport"]')
+      ?.dataset["position"];
+  const room = () =>
+    document.documentElement.style.getPropertyValue("--stella-notice-room");
+
+  await show("closed");
+  await act(async () => {
+    stellaToast.error("Not saved", { timeout: 0 });
+  });
+  await settle();
+  expect(position()).toBe("bottom-right");
+  expect(room()).toBe("");
+
+  await show("open");
+  expect(position()).toBe("top-right");
+  expect(room()).not.toBe("");
+
+  await show("closed");
+  expect(position()).toBe("bottom-right");
+  expect(room()).toBe("");
 });
 
 const alternativeButton = () =>

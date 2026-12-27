@@ -38,6 +38,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { releaseRefusalOfPassedMessageOnTx } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
@@ -64,7 +65,7 @@ export const CHAT_THREAD_SHARE_EVENT = {
 type ChatThreadShareEvent =
   (typeof CHAT_THREAD_SHARE_EVENT)[keyof typeof CHAT_THREAD_SHARE_EVENT];
 
-type OwnedThread = {
+export type OwnedThread = {
   workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: SafeId<"workspace">[];
   /** Matters the owner pinned; a reader through a share must reach them. */
@@ -80,7 +81,7 @@ type ThreadOwnerScope = {
   userId: SafeId<"user">;
 };
 
-const chatThreadNotFoundError = () =>
+export const chatThreadNotFoundError = () =>
   new HandlerError({
     status: 404,
     code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
@@ -298,7 +299,7 @@ export const endInFlightCoworkOnTx = async ({
       )
       .limit(1)
   ).at(0);
-  // The queue keeps positions 1..n.
+  // The queue keeps positions 1..n, and no hold that names a removed message.
   if (removed.length > 0) {
     await tx.execute(sql`
       UPDATE ${chatQueuedMessages} q
@@ -310,6 +311,7 @@ export const endInFlightCoworkOnTx = async ({
       ) ordered
       WHERE q.id = ordered.id AND q.position <> ordered.position
     `);
+    await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
   }
   const queuedMessageIds = removed.map(({ id }) => id);
   if (turn === undefined) {

@@ -22,12 +22,6 @@ import type { TableRowHost } from "@/components/workspaces/table/row-host";
 import type { DecisionRowData } from "@/components/workspaces/table/types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
-// The app's stylesheet makes the table's scroll element scroll; without it the
-// drag auto-scroller warns that it was attached to one that does not.
-const scrollStyle = document.createElement("style");
-scrollStyle.textContent =
-  '[data-slot="workspace-table-scroll"] { overflow-x: auto; overflow-y: auto; }';
-document.head.append(scrollStyle);
 
 const { cleanup, render } = await import("@testing-library/react");
 const { useTable } = await import("@tanstack/react-table");

@@ -74,7 +74,7 @@ export function PublicToolsIndexShell({
   toolbar,
 }: PublicToolsIndexShellProps) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
         <section className="pb-4">
           <div className="max-w-3xl">
@@ -93,7 +93,7 @@ export function PublicToolsIndexShell({
           </div>
           <div className="mt-6 max-w-3xl">{search}</div>
           <div className="mt-5">
-            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            <p className="text-muted-foreground text-xs font-medium">
               <PendingText id="publicTools.discovery.tasksTitle" />
             </p>
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,7 +139,7 @@ export function PublicToolsIndexShell({
           {children}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

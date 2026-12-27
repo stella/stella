@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import type {
+  DocumentCommentRef,
   NotificationEntityType,
   NotificationKind,
   NotificationMetadataValue,
@@ -30,6 +31,11 @@ const UNPROJECTED_NOTIFICATION_COLUMNS = [
   "organizationId",
   // Producer-only dedup key for replay-safe inserts; never read back.
   "idempotencyKey",
+  // Row security's record of whether the comment's own item may be seen.
+  "entityFeatureGate",
+  "entityFeatureWorkspaceIds",
+  // Bookkeeping of the email about the row.
+  "emailClaimedAt",
   // The list returns only rows in the inbox, so every row it returns is one.
   "inInbox",
 ] as const satisfies readonly (keyof NotificationRow)[];
@@ -49,6 +55,10 @@ export type NotificationListItem = {
   metadata: NotificationMetadataValue;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment it tells of, where the chat it points at opens. */
+  commentId: SafeId<"comment"> | null;
+  /** The comment in the document pointed at. */
+  documentComment: DocumentCommentRef | null;
   /**
    * The matter the pointer lives in, or null for a kind that points at nothing
    * and for a pointer whose matter has since been deleted. The client renders a
@@ -66,6 +76,8 @@ export const toNotificationListItem = (row: {
   metadata: NotificationMetadataValue;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  commentId: SafeId<"comment"> | null;
+  documentComment: DocumentCommentRef | null;
   workspaceId: SafeId<"workspace"> | null;
   readAt: Date | null;
   createdAt: Date;
@@ -75,6 +87,8 @@ export const toNotificationListItem = (row: {
   metadata: row.metadata,
   entityType: row.entityType,
   entityId: row.entityId,
+  commentId: row.commentId,
+  documentComment: row.documentComment,
   workspaceId: row.workspaceId,
   readAt: row.readAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),

@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Nõustu muudatusega",
     "accessDenied": "Juurdepääs keelatud. Teil ei pruugi olla õigust sellele failile juurde pääseda.",
+    "adjustZoom": "Muuda suumi",
     "alignCenter": "Keskele",
     "alignLeft": "Joonda vasakule",
     "alignRight": "Joonda paremale",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Lisa kommentaar…",
       "cancel": "Tühista",
+      "gone": "Seda kommentaari ei ole enam dokumendis.",
       "hideAll": "Peida kommentaarid",
+      "mentionsNotSent": "Kommentaaris mainitud inimesi ei õnnestunud teavitada.",
       "moreReplies": "{count, plural, one {veel # vastus} other {veel # vastust}}",
       "noComments": "Kommentaare veel pole.",
       "reply": "Vasta",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Topeltklõpsa jaluse lisamiseks",
     "doubleClickHeader": "Topeltklõpsa päise lisamiseks",
     "downloadCheckpoint": "Laadi kontrollpunkt alla",
+    "downloadCopyFailedDescription": "Teie tekst on endiselt selles aknas. Proovige uuesti.",
+    "downloadCopyFailedTitle": "Koopiat ei saanud alla laadida",
     "editAuthRequired": "Värskenda rakendust stella ja logi enne dokumendi muutmist uuesti sisse.",
     "editDownloadFailed": "Dokumenti ei saanud muutmiseks alla laadida.",
     "editLink": "Muuda linki",
@@ -403,12 +408,6 @@
     "editSessionReleased": "See dokument avati mujal muutmiseks, seega on see kaart ainult lugemiseks.",
     "editSessionReleasedUnsaved": "Teie salvestamata muudatused säilivad siin.",
     "editSessionReopen": "Ava uuesti muutmiseks",
-    "editor": {
-      "outlineDepthAll": "Kõik tasemed",
-      "outlineDepthLabel": "Pealkirjade sügavus",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "See viide kuulub teise toimikusse.",
     "evidenceReferences": "Tõendiviited",
     "evidenceUnavailable": "Seda tõendiviidet ei saa selles toimikus avada.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Veel vormindust",
     "nextChange": "Järgmine muudatus",
     "numberedList": "Nummerdatud loend",
+    "openCurrentVersion": "Ava praegune versioon",
     "parseError": "Dokumenti ei õnnestunud sõeluda. See võib olla rikutud või toetamata vormingus.",
     "paste": "Kleebi",
     "pasteUnformatted": "Kleebi vorminduseta",
@@ -495,6 +495,9 @@
     "undoShortcut": "Võta tagasi (Ctrl+Z)",
     "unlockFile": "Ava fail",
     "unlockForEditing": "Ava muutmiseks",
+    "unsentKeepCopy": "Enne jätkamist laadige koopia alla, muidu võivad need kaotsi minna.",
+    "unsentNewerVersion": "Sellel dokumendil on nüüd uuem versioon, milles teie viimaseid muudatusi ei ole.",
+    "unsentStopped": "Ühine muutmine peatus ja teie viimased muudatused võisid jääda saatmata.",
     "unsupportedDocxEditDescription": "See DOCX sisaldab struktuure, mida Folio ei suuda turvaliselt ümber kirjutada. Faili rikkumise vältimiseks laadi see alla ja muuda Wordis.",
     "unsupportedDocxEditTitle": "Muutmine on blokeeritud",
     "versionConflictDescription": "Väljaspool seda koostööruumi on uuem versioon. Teie kontrollpunkt on alles ja selle saab alla laadida.",
@@ -529,15 +532,12 @@
       "description": "Vali uute dokumentide stiilid, kirjaplangid ja alustekst.",
       "designName": "Kujunduse nimi",
       "duplicate": "See nimi on juba kasutusel. Vali teine nimi.",
-      "empty": "Salvesta kombinatsioon uue dokumendi loomisel.",
       "example": "Näita näidisteksti ainult eelvaates",
       "heading": "Jaotise pealkiri",
       "inUse": "Eemalda esmalt salvestatud kujundus, mis seda üksust kasutab.",
-      "letterhead": "Kirjaplank",
       "letterheadName": "Kirjaplangi nimi",
       "letterheads": "Kirjaplangid",
       "library": "Dokumendi kujundus",
-      "manageDefault": "Halda organisatsiooni kirjaplanki",
       "missing": "Stiil või kirjaplank pole enam saadaval. Vali muu variant.",
       "none": "Kirjaplangita",
       "organizationDefault": "Kasuta selle organisatsiooni uute dokumentide vaikevalikuna",
@@ -563,7 +563,6 @@
     "description": "Korduskasutatav dokumendivorming mallidele ja uutele dokumentidele",
     "editor": {
       "bodyText": "Põhitekst",
-      "createFromStella": "Loo stella Style’i põhjal variant",
       "createTitle": "Loo stiilikomplekt",
       "description": "Kohandage dokumendi vormingusüsteemi ja vaadake tulemus enne salvestamist üle.",
       "double": "Kahekordne",
@@ -637,7 +636,6 @@
     "sourceDocument": "Lähte-DOCX",
     "stellaDescription": "stella täielik neutraalne juriidiliste dokumentide vorming",
     "stellaStyle": "stella Style",
-    "title": "Stiilikomplektid",
     "untitledDocument": "Pealkirjata dokument"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Tingimused",
     "configureFields": "Seadista väljad",
     "confirmDelete": "See kustutab malli jäädavalt.",
-    "copyCompanySpecification": "Kopeeri ettevõtte andmed",
-    "copyRegistryResult": "Kopeeri registritulemus",
     "correctFormErrors": "Parandage esmalt märgistatud väljad.",
     "createDocument": "Loo dokument",
     "createDocumentAnyway": "Loo ikkagi",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Sisesta silt ja vajuta Enter",
     "tags": "Sildid",
     "templateDeleted": "Mall kustutatud",
+    "templateLoadFailed": "Malli ei õnnestunud avada.",
     "templateName": "Malli nimi",
     "templateNamePlaceholder": "nt Tööleping",
     "templateRenamed": "Mall ümber nimetatud",
@@ -1037,13 +1034,10 @@
       "title": "Tõlkimine ebaõnnestus"
     },
     "settings": {
-      "apiKeyLabel": "API-võti",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Salvestatud võti",
-      "description": "Seadistage DeepL-i API-võti, et lubada dokumentide tõlkimine. Toetatud on nii Free- kui ka Pro-võtmed.",
+      "description": "Tõlgib dokumente. Sobivad nii Free- kui ka Pro-võtmed.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-i tõlge"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvestatud kui „{fileName}“",

@@ -1,8 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const connectedAppsKeys = {
   all: ["settings", "connections", "connected-apps"] as const,
@@ -32,8 +35,15 @@ const fetchConnectedApps = async ({
 // Keyed by the session user; see `sessionsOptions` in
 // `apps/web/src/lib/account/queries.ts` for the same shape.
 export const connectedAppsOptions = (userId: string) =>
-  queryOptions({
-    queryKey: connectedAppsKeys.list(userId),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    queryFn: fetchConnectedApps,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: connectedAppsKeys.list(userId),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      queryFn: fetchConnectedApps,
+    }),
+    {
+      // A connection names the organization it was granted for.
+      resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "user", userId },
+    },
+  );

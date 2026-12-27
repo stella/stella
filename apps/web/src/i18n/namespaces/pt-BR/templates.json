@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Aceitar alteração",
     "accessDenied": "Acesso negado. Você pode não ter permissão para acessar este arquivo.",
+    "adjustZoom": "Ajustar zoom",
     "alignCenter": "Centro",
     "alignLeft": "Alinhar à esquerda",
     "alignRight": "Alinhar à direita",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Adicione um comentário…",
       "cancel": "Cancelar",
+      "gone": "Este comentário não está mais no documento.",
       "hideAll": "Ocultar comentários",
+      "mentionsNotSent": "Não foi possível avisar as pessoas mencionadas no comentário.",
       "moreReplies": "{count, plural, one {mais # resposta} many {mais # respostas} other {mais # respostas}}",
       "noComments": "Nenhum comentário ainda.",
       "reply": "Responder",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Clique duas vezes para adicionar rodapé",
     "doubleClickHeader": "Clique duas vezes para adicionar cabeçalho",
     "downloadCheckpoint": "Baixar ponto de controle",
+    "downloadCopyFailedDescription": "Seu texto continua nesta janela. Tente novamente.",
+    "downloadCopyFailedTitle": "Não foi possível baixar a cópia",
     "editAuthRequired": "Atualize stella e faça login novamente antes de editar este documento.",
     "editDownloadFailed": "Não foi possível fazer download do documento para edição.",
     "editLink": "Editar link",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Este documento foi aberto para edição em outro lugar, portanto esta aba é somente leitura.",
     "editSessionReleasedUnsaved": "Suas alterações não salvas são mantidas aqui.",
     "editSessionReopen": "Reabrir para edição",
-    "editor": {
-      "outlineDepthAll": "Todos os níveis",
-      "outlineDepthLabel": "Profundidade do sumário",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Esta referência pertence a outro caso.",
     "evidenceReferences": "Referências de prova",
     "evidenceUnavailable": "Não é possível abrir esta referência de prova neste caso.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Mais formatação",
     "nextChange": "Próxima alteração",
     "numberedList": "Lista numerada",
+    "openCurrentVersion": "Abrir a versão atual",
     "parseError": "O documento não pôde ser analisado. Ele pode estar corrompido ou em um formato não compatível.",
     "paste": "Colar",
     "pasteUnformatted": "Colar sem formatar",
@@ -495,6 +495,9 @@
     "undoShortcut": "Desfazer (Ctrl+Z)",
     "unlockFile": "Desbloquear arquivo",
     "unlockForEditing": "Desbloquear para editar",
+    "unsentKeepCopy": "Baixe uma cópia antes de continuar, ou você poderá perdê-las.",
+    "unsentNewerVersion": "Este documento agora tem uma versão mais recente, sem suas últimas alterações.",
+    "unsentStopped": "A edição compartilhada foi interrompida, e suas últimas alterações podem não ter sido enviadas.",
     "unsupportedDocxEditDescription": "Este DOCX contém estruturas que o Folio não pode reescrever com segurança. Para evitar corromper o arquivo, baixe-o e edite-o no Word.",
     "unsupportedDocxEditTitle": "Edição bloqueada",
     "versionConflictDescription": "Existe uma versão mais recente fora desta sala de colaboração. Seu ponto de controle está intacto e pode ser baixado.",
@@ -529,15 +532,12 @@
       "description": "Escolha estilos, papéis timbrados e texto inicial para novos documentos.",
       "designName": "Nome do layout",
       "duplicate": "Este nome já está em uso. Escolha outro nome.",
-      "empty": "Salve uma combinação ao criar um novo documento.",
       "example": "Mostrar texto de exemplo apenas na pré-visualização",
       "heading": "Título da seção",
       "inUse": "Remova primeiro o layout salvo que usa este item.",
-      "letterhead": "Papel timbrado",
       "letterheadName": "Nome do papel timbrado",
       "letterheads": "Papéis timbrados",
       "library": "Layout do documento",
-      "manageDefault": "Gerenciar o papel timbrado da organização",
       "missing": "Um estilo ou papel timbrado não está mais disponível. Escolha outra opção.",
       "none": "Sem papel timbrado",
       "organizationDefault": "Usar como padrão para novos documentos nesta organização",
@@ -563,7 +563,6 @@
     "description": "Formatação reutilizável para modelos e novos documentos",
     "editor": {
       "bodyText": "Corpo do texto",
-      "createFromStella": "Criar uma variante do stella Style",
       "createTitle": "Criar conjunto de estilos",
       "description": "Ajuste o sistema de formatação do documento e confira o resultado antes de salvar.",
       "double": "Duplo",
@@ -637,7 +636,6 @@
     "sourceDocument": "DOCX de origem",
     "stellaDescription": "Formatação jurídica completa e neutra da stella",
     "stellaStyle": "stella Style",
-    "title": "Conjuntos de estilos",
     "untitledDocument": "Documento sem título"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Condições",
     "configureFields": "Configurar campos",
     "confirmDelete": "Isso excluirá permanentemente o modelo.",
-    "copyCompanySpecification": "Copiar a identificação da empresa",
-    "copyRegistryResult": "Copiar resultado do registro",
     "correctFormErrors": "Primeiro, corrija os campos destacados.",
     "createDocument": "Criar documento",
     "createDocumentAnyway": "Criar mesmo assim",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Digite uma etiqueta e pressione Enter",
     "tags": "Etiquetas",
     "templateDeleted": "Modelo excluído",
+    "templateLoadFailed": "Não foi possível abrir o modelo.",
     "templateName": "Nome do modelo",
     "templateNamePlaceholder": "ex.: Contrato de trabalho",
     "templateRenamed": "Modelo renomeado",
@@ -1037,13 +1034,10 @@
       "title": "Falha na tradução"
     },
     "settings": {
-      "apiKeyLabel": "Chave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Chave armazenada",
-      "description": "Configure uma chave de API do DeepL para habilitar a tradução de documentos. As chaves Free e Pro são compatíveis.",
+      "description": "Traduz documentos. As chaves Free e Pro funcionam.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tradução DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvo como “{fileName}”",

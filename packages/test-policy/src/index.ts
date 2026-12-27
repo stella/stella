@@ -15,6 +15,16 @@ export const NUM_RUNS_FACTOR_ENV = "PROPERTY_TEST_NUM_RUNS_FACTOR";
 export const PROPERTY_TEST_MARKERS = ["fc.assert", "assertProperty"] as const;
 export const REPLAY_PATH_PATTERN = /^\d+(:\d+)*$/u;
 
+const replayPathSchema = v.pipe(
+  v.string(),
+  v.regex(REPLAY_PATH_PATTERN),
+  v.transform((path) => path.split(":")),
+  v.array(seedSchema),
+);
+
+/** The value a path starts from, then its steps through that value's shrinks. */
+export const readReplayPath = (path: string) => v.parse(replayPathSchema, path);
+
 export const readNumRunsFactor = (raw: string | undefined): number => {
   if (raw === undefined) {
     return 1;

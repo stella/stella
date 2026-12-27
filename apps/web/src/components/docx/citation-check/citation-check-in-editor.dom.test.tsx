@@ -291,7 +291,10 @@ const openDocument = async (
   const askAbout = async (text: string, through = text) => {
     const range = { from: rangeOf(text).from, to: rangeOf(through).to };
     await select(range);
-    await act(async () => menu.current?.("stella.check-citation", range));
+    const check = await waitFor(
+      () => menu.current ?? panic("The editor has no menu entry"),
+    );
+    await act(async () => check("stella.check-citation", range));
   };
   /** Types the words in at the caret, as the browser hands them over. */
   const typeBefore = async (text: string, typed: string) => {

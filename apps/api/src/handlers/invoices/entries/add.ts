@@ -414,7 +414,6 @@ const addEntries = createSafeHandler(
             .set({
               invoiceId: params.invoiceId,
               status: BILLING_STATUS.BILLED,
-              updatedAt: now,
             })
             .where(
               and(
@@ -458,7 +457,6 @@ const addEntries = createSafeHandler(
             invoiceId: params.invoiceId,
             expenseIds,
             currency: invoiceCheck.currency,
-            now,
           });
 
           if (attachedExpenses.length !== expenseIds.length) {

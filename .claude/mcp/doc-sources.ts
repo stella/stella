@@ -909,11 +909,11 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-30T00:00:00.000Z",
+    checkedAt: "2026-12-26T00:00:00.000Z",
     dependency: "samlify",
     explanation:
       "https://samlify.js.org/llms.txt and https://raw.githubusercontent.com/tngan/samlify/master/llms.txt return 404. Use the documentation at https://samlify.js.org and the type declarations in the package directly.",
-    expiresAt: "2026-12-30T00:00:00.000Z",
+    expiresAt: "2027-01-25T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -1018,6 +1018,14 @@ export const DOC_SOURCE_EXCLUSIONS = [
     explanation:
       "https://raw.githubusercontent.com/web-platform-dx/baseline-browser-mapping/HEAD/llms.txt and https://web-platform-dx.github.io/baseline-browser-mapping/llms.txt return 404. The package ships data only (Baseline browser versions, read at build time to derive the browser floor); use the README at https://github.com/web-platform-dx/baseline-browser-mapping directly.",
     expiresAt: "2027-01-07T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-26T00:00:00.000Z",
+    dependency: "cldr-core",
+    explanation:
+      "https://cldr.unicode.org/llms.txt and https://raw.githubusercontent.com/unicode-org/cldr-json/HEAD/llms.txt return 404. The package ships data only (Unicode CLDR as JSON); use the README at https://github.com/unicode-org/cldr-json and the specification at https://www.unicode.org/reports/tr35/ directly.",
+    expiresAt: "2027-01-25T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

@@ -24,10 +24,18 @@ const MAX_DICTATION_SAMPLES = MAX_TRANSCRIPTION_AUDIO_SECONDS * SAMPLE_RATE;
 /** Recording stops itself a second short of the most audio one transcription takes. */
 const DICTATION_MAX_MS = (MAX_TRANSCRIPTION_AUDIO_SECONDS - 1) * 1000;
 
+/** A headset or a call can mute the microphone for a moment; that is not told. */
+const MICROPHONE_MUTED_GRACE_MS = 1000;
+
+/** Why a recording stopped hearing the speaker. */
+export type MicrophoneProblem = "muted" | "ended";
+
 export type DictationRecording = {
   recorder: MediaRecorder;
   stream: MediaStream;
   timer: ReturnType<typeof setTimeout>;
+  /** Aborted once the recording is released: nothing is told after that. */
+  watch: AbortController;
 };
 
 type DictationTranscribeOutcome =
@@ -91,8 +99,10 @@ const stopTracks = (stream: MediaStream) => {
 export const releaseDictationRecording = ({
   stream,
   timer,
+  watch,
 }: DictationRecording) => {
   clearTimeout(timer);
+  watch.abort();
   stopTracks(stream);
 };
 
@@ -250,11 +260,59 @@ export const transcribeDictationAudio = async ({
   };
 };
 
+/**
+ * Tells of a microphone that hears nothing while `recorder` records: muted
+ * past the grace period, once per mute, or gone for good. A microphone that is
+ * gone ends the recording, which hands over what it holds.
+ */
+const watchMicrophone = ({
+  onProblem,
+  recorder,
+  signal,
+  track,
+}: {
+  onProblem: (problem: MicrophoneProblem) => void;
+  recorder: MediaRecorder;
+  signal: AbortSignal;
+  track: MediaStreamTrack;
+}) => {
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(grace);
+    grace = undefined;
+  };
+  const muted = () => {
+    grace ??= setTimeout(() => {
+      // Pressing Done stops the recorder before its audio arrives.
+      if (recorder.state === "recording") {
+        onProblem("muted");
+      }
+    }, MICROPHONE_MUTED_GRACE_MS);
+  };
+  const ended = () => {
+    heard();
+    onProblem("ended");
+    if (recorder.state !== "inactive") {
+      recorder.stop();
+    }
+  };
+  track.addEventListener("mute", muted, { signal });
+  track.addEventListener("unmute", heard, { signal });
+  track.addEventListener("ended", ended, { signal });
+  signal.addEventListener("abort", heard, { once: true });
+  // A microphone muted before the recording fires no event.
+  if (track.muted) {
+    muted();
+  }
+};
+
 export const acquireAndStartRecording = async ({
   isStillValid,
+  onMicrophoneProblem,
   onStop,
 }: {
   isStillValid: () => boolean;
+  onMicrophoneProblem: (problem: MicrophoneProblem) => void;
   onStop: (audio: Blob, recorder: MediaRecorder) => void;
 }): Promise<DictationStartOutcome> => {
   const streamResult = await Result.tryPromise(
@@ -297,7 +355,16 @@ export const acquireAndStartRecording = async ({
     const timer = setTimeout(() => {
       recorder.stop();
     }, DICTATION_MAX_MS);
-    return { recorder, stream, timer };
+    const watch = new AbortController();
+    for (const track of stream.getAudioTracks()) {
+      watchMicrophone({
+        onProblem: onMicrophoneProblem,
+        recorder,
+        signal: watch.signal,
+        track,
+      });
+    }
+    return { recorder, stream, timer, watch };
   });
 
   if (Result.isError(startResult)) {

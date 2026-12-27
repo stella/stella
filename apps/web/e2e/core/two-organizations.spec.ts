@@ -52,6 +52,17 @@ const REFUSED_SETTINGS =
 const REFUSED_UPLOAD =
   /status of 412 \(Precondition Failed\).*\/v1\/uploads\/[^/]+\/[^/]+\/finalize\/?\)$/u;
 
+/**
+ * An upload that ends makes the page read the matter's lists again. The server
+ * refuses these reads too while another organization is open; the page reads
+ * everything anew once its own is open again.
+ */
+const refusedListReads = ({ id }: TestWorkspace) =>
+  new RegExp(
+    String.raw`status of 412 \(Precondition Failed\).*/v1/(?:entities/${id}/(?:filesystem-tree|folders|files)|workspaces/${id}/activity)/?\)$`,
+    "u",
+  );
+
 const instructionsOf = async (api: APIRequestContext) =>
   (
     await apiGet<ApiOk<"v1/organization-settings", "get">>(
@@ -89,7 +100,7 @@ const typeWhileAnotherTabSwitches = async ({
   organizations: { email, first, outside, second },
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
-  await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+  await page.goto("/settings/organization/models", { waitUntil: "commit" });
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
@@ -287,6 +298,7 @@ test(
   }) => {
     browserErrors.expectCaptured(REFUSED_UPLOAD);
     const matter = await createTestWorkspace(request, "upload-elsewhere");
+    browserErrors.expectCaptured(refusedListReads(matter));
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;

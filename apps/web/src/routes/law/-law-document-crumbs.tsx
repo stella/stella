@@ -29,15 +29,16 @@ import { caseLawCountryName } from "@/lib/case-law-route";
 import { formatYear } from "@/lib/decision-date";
 
 import { CaseFileSwitcher } from "./-components/public-decision-case-file";
+import { LawCourtCrumb, LawCrumbRow } from "./-law-crumb-row";
 import type { LawCrumbTrail } from "./-law-crumb-trail.logic";
 
 /*
  * The trail folds by the width of its bar (the `law-crumbs` container the
  * shell's breadcrumb declares), not the window's: a reader beside an open
  * inspector has a narrow bar on a wide screen. Above the document, crumbs
- * keep their width and fold away whole into the ellipsis; only the
- * document's own crumb (and a court's long name) shrinks, and it truncates,
- * so no crumb is ever drawn over its neighbour. The fold and the ellipsis
+ * keep their width and fold away whole into the ellipsis; only a court's
+ * long name and the document's own title and section shrink, never its number
+ * (`LawCrumbRow`), so no crumb is ever drawn over its neighbour. The fold and the ellipsis
  * standing in for it live here together, so they cannot disagree about the
  * width.
  */
@@ -91,6 +92,22 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
           : STATUTE_STATUS_LABEL_KEYS[displayStatus]);
       const statusLabel =
         statusLabelKey === null ? trail.status : t(statusLabelKey);
+      const details = (
+        <span>
+          {trail.citation !== null &&
+            !trail.fullTitle.startsWith(trail.citation) && (
+              <>
+                <BidiText>{trail.citation}</BidiText>
+                <br />
+              </>
+            )}
+          <BidiText>{trail.fullTitle}</BidiText>
+          {/* The status dot's own hover hint: it sits inside the trigger, so it
+              shares this popup instead of opening a second one over it. */}
+          <br />
+          <span className="text-muted-foreground">{statusLabel}</span>
+        </span>
+      );
       return (
         <>
           <BreadcrumbSeparator className={LAW_ANCESTOR_CRUMB_CLASS} />
@@ -113,16 +130,19 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
             <BreadcrumbEllipsis />
           </BreadcrumbItem>
           <BreadcrumbSeparator className="shrink-0" />
-          <BreadcrumbItem className="min-w-0 flex-1">
-            <BreadcrumbPage className="min-w-0 flex-1">
+          <LawCrumbRow
+            document="act"
+            number={
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <span className="flex min-w-0 items-center gap-1.5" />
                   }
                 >
+                  {/* Off a narrow bar, whose every pixel is the number's; the
+                      name it gives the status stays. */}
                   <span
-                    className="shrink-0"
+                    className="shrink-0 @max-lg/law-crumbs:sr-only"
                     role="img"
                     aria-label={statusLabel}
                   >
@@ -134,36 +154,33 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
                   </span>
                   <DocumentIdentityBadge identity={trail.identity} />
                   {trail.citation !== null && (
-                    <BidiText as="span" className="shrink-0 whitespace-normal">
+                    <TruncatedText
+                      className={cn(
+                        // The badge before it states the same number whole.
+                        trail.identity.number !== null && LAW_CRUMB_FOLD_CLASS,
+                      )}
+                      render={<BidiText as="span" />}
+                    >
                       {trail.citation}
-                    </BidiText>
-                  )}
-                  {trail.shortTitle !== null && (
-                    <TruncatedText hint={false} render={<BidiText as="span" />}>
-                      {trail.shortTitle}
                     </TruncatedText>
                   )}
                 </TooltipTrigger>
-                <TooltipPopup>
-                  <span>
-                    {trail.citation !== null &&
-                      !trail.fullTitle.startsWith(trail.citation) && (
-                        <>
-                          <BidiText>{trail.citation}</BidiText>
-                          <br />
-                        </>
-                      )}
-                    <BidiText>{trail.fullTitle}</BidiText>
-                    {/* The status dot's own hover hint: it sits inside this
-                        trigger, so it shares this popup instead of opening a
-                        second one over it. */}
-                    <br />
-                    <span className="text-muted-foreground">{statusLabel}</span>
-                  </span>
-                </TooltipPopup>
+                <TooltipPopup>{details}</TooltipPopup>
               </Tooltip>
-            </BreadcrumbPage>
-          </BreadcrumbItem>
+            }
+            title={
+              trail.shortTitle === null ? null : (
+                <Tooltip>
+                  <TooltipTrigger render={<span className="flex min-w-0" />}>
+                    <TruncatedText hint={false} render={<BidiText as="span" />}>
+                      {trail.shortTitle}
+                    </TruncatedText>
+                  </TooltipTrigger>
+                  <TooltipPopup>{details}</TooltipPopup>
+                </Tooltip>
+              )
+            }
+          />
         </>
       );
     }
@@ -177,9 +194,10 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
             </Link>
           </BreadcrumbItem>
           <BreadcrumbSeparator className={LAW_ANCESTOR_CRUMB_CLASS} />
-          {/* A court's name can outgrow the bar on its own, so this crumb
-              shrinks and truncates the name rather than keeping its width. */}
-          <BreadcrumbItem className={cn("min-w-0", LAW_CRUMB_FOLD_CLASS)}>
+          <LawCourtCrumb
+            className={LAW_CRUMB_FOLD_CLASS}
+            namedBy={trail.court.abbreviation ? "badge" : "name"}
+          >
             <Link {...trail.court.link} className="flex min-w-0">
               <CourtName
                 court={trail.court.name}
@@ -187,7 +205,7 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
                 tier={trail.court.tier}
               />
             </Link>
-          </BreadcrumbItem>
+          </LawCourtCrumb>
           {trail.yearLink !== null && (
             <>
               <BreadcrumbSeparator className={LAW_ANCESTOR_CRUMB_CLASS} />
@@ -202,24 +220,33 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
             <BreadcrumbEllipsis />
           </BreadcrumbItem>
           <BreadcrumbSeparator className="shrink-0" />
-          <BreadcrumbItem className="min-w-0 flex-1">
-            <BreadcrumbPage className="min-w-0">
-              <TruncatedText render={<BidiText as="span" />}>
-                {trail.caseNumber}
-              </TruncatedText>
-            </BreadcrumbPage>
-            {trail.caseFile !== null && (
-              <CaseFileSwitcher
-                caseFile={trail.caseFile}
-                caseNumber={trail.caseNumber}
-              />
-            )}
-            {trail.legalArea !== null && (
-              <TruncatedText className="text-muted-foreground">
-                {DECISION_TITLE_SEPARATOR} {trail.legalArea}
-              </TruncatedText>
-            )}
-          </BreadcrumbItem>
+          <LawCrumbRow
+            document="decision"
+            number={
+              <>
+                {/* Cut only where the row itself is narrower than the number;
+                    the text then opens whole on hover, focus and tap. */}
+                <BreadcrumbPage className="flex min-w-0">
+                  <TruncatedText render={<BidiText as="span" />}>
+                    {trail.caseNumber}
+                  </TruncatedText>
+                </BreadcrumbPage>
+                {trail.caseFile !== null && (
+                  <CaseFileSwitcher
+                    caseFile={trail.caseFile}
+                    caseNumber={trail.caseNumber}
+                  />
+                )}
+              </>
+            }
+            title={
+              trail.legalArea === null ? null : (
+                <TruncatedText className="text-muted-foreground">
+                  {DECISION_TITLE_SEPARATOR} {trail.legalArea}
+                </TruncatedText>
+              )
+            }
+          />
         </>
       );
     default:

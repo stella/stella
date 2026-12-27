@@ -223,6 +223,30 @@ describe("runner cycle and loop wiring", () => {
     }
   });
 
+  test("a walk that starts over reaches the runner's cadence", async () => {
+    const { cycle } = await executeIngestionCycle({
+      runPipeline: async () => ({
+        ...emptyPipelineCounts,
+        inserted: 2,
+        skipped: 98,
+        pagesProcessed: 3,
+        outcome: CYCLE_OUTCOME.COMPLETED,
+        haltReason: null,
+        nextCursor: "recent:0",
+        restartedWalk: "recent",
+      }),
+      cursorBefore: "recent:200",
+      recordPages: () => undefined,
+      describeFailure: () => {
+        throw new Error("Resolved pipeline must not classify a failure");
+      },
+    });
+
+    expect(stepCadence(INITIAL_CADENCE_STREAKS, cycle).cadence).toBe(
+      CYCLE_CADENCE.WALK_RESTART,
+    );
+  });
+
   test("two held checkpoints wait for scheduled cycles and the third failure continues their stall", async () => {
     const stalledAdapters = new Map<string, IngestionStopKind>();
     let stallAlert: StallAlertState = INITIAL_STALL_ALERT;

@@ -83,6 +83,7 @@ const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
   createdAt: updatedAt,
   decision: null,
   id,
+  hasSentMessages: true,
   origin: "original",
   pinState: "unpinned",
   readState: "read",

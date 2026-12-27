@@ -34,11 +34,10 @@ test("a message archive keeps the original and every member together with unchan
   }
   const plan = buildDroppedFolderUploadPlan(result.tree);
   const folder = `e-Doręczenia · ${message}`;
-  expect(plan.directories).toEqual([
-    { name: folder, key: folder, parentKey: null },
-  ]);
-  expect(plan.files.map((file) => file.parentKey)).toEqual(
-    Array.from({ length: 4 }, () => folder),
+  expect(plan.directories).toMatchObject([{ name: folder, parentKey: null }]);
+  expect(plan.files).toHaveLength(4);
+  expect([...new Set(plan.files.map(({ parentKey }) => parentKey))]).toEqual(
+    plan.directories.map(({ key }) => key),
   );
   expect(plan.files.at(0)?.file).toBe(source);
   expect(

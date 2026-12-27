@@ -290,7 +290,13 @@ pub(crate) fn follow_decisions(app: &AppHandle, turned: AgentsTurned) {
     let app = computer.app.clone();
     let control = app.state::<DesktopRunnerControl>();
     let agents = &control.agents;
-    lifecycle::follow(&computer, agents.orders.subscribe(), &agents.phase).await;
+    lifecycle::follow(
+      &computer,
+      agents.orders.subscribe(),
+      &agents.phase,
+      lifecycle::TOLD_LIMIT,
+    )
+    .await;
   });
 }
 

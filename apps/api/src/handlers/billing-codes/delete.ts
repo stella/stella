@@ -16,8 +16,8 @@ import type { BillingCodeOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockBillingCode } from "@/api/lib/db/aggregate-lock";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 
 export const deleteBillingCodeBodySchema = v.object({
   id: resourceIdSchema("billingCode"),
@@ -48,9 +48,7 @@ const REFERENCED_CODE_ERROR = {
 export const billingCodeDeleteFailure = <T>(
   result: Result<T, HandlerError | SafeDbError>,
 ) =>
-  result.isErr() &&
-  DatabaseError.is(result.error) &&
-  result.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
+  result.isErr() && isRowStillReferenced(result.error)
     ? Result.err(new HandlerError(REFERENCED_CODE_ERROR))
     : result;
 

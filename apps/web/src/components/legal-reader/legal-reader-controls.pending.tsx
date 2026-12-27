@@ -7,18 +7,23 @@ import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
 
 /**
  * `--reader-margin-width` is the width of a notes column the reader draws at
- * the layout's inline start, zero where it draws none. The controls bar
- * starts past it: the bar belongs to the text, and its glass must not cover
- * the notes beside it.
+ * the layout's inline start, zero where it draws none. The docked composer
+ * starts past it: it belongs to the text, not to the notes beside it.
  */
 export const LEGAL_READER_LAYOUT_CLASS_NAME =
   "relative [--reader-margin-width:0px] [--reader-controls-inset:--spacing(2)] [--reader-controls-height:--spacing(12)] [--reader-controls-clearance:calc(var(--reader-controls-inset)+var(--reader-controls-height)+var(--reader-controls-inset))]";
 export const LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME =
   "pt-(--reader-controls-clearance)";
 
-/** Where the controls bar floats: past the notes column, along the top. */
+/**
+ * The space above a full-page reader's text. No bar floats there: its
+ * settings are in the page's top row (`ReaderTextMenu`).
+ */
+export const LEGAL_READER_PAGE_TOP_CLASS_NAME = "pt-9 max-sm:pt-6";
+
+/** Where a side panel's controls bar floats: along the top. */
 export const LEGAL_READER_CONTROLS_BAR_CLASS_NAME =
-  "reader-chrome start-[calc(var(--reader-margin-width)+var(--reader-controls-inset))] top-(--reader-controls-inset) h-(--reader-controls-height) min-w-0 gap-0 text-xs";
+  "reader-chrome start-(--reader-controls-inset) top-(--reader-controls-inset) h-(--reader-controls-height) min-w-0 gap-0 text-xs";
 
 /**
  * The page canvas a full-page reader's document column takes: the width,
@@ -27,7 +32,7 @@ export const LEGAL_READER_CONTROLS_BAR_CLASS_NAME =
  * already stands in the column the text will fill.
  */
 export const READER_PAGE_COLUMN_CLASS_NAME =
-  "mx-auto w-full max-w-7xl px-4 max-sm:px-3";
+  "mx-auto w-full max-w-7xl px-4 max-sm:ps-3 max-sm:pe-5";
 
 /**
  * The reader's scroll container. The document is a canvas that scrolls

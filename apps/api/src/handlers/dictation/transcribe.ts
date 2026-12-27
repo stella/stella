@@ -64,6 +64,11 @@ import {
   isFeatureEnabled,
 } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitTranscriptionDurationMismatchMetric } from "@/api/lib/observability/request-metrics";
@@ -145,7 +150,7 @@ const config = {
       reason: "Use POST /v1/dictation/transcribe with a multipart audio file.",
     },
   },
-  requestTimeoutMs: 65_000,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   requestBodyMaxBytes: MAX_TRANSCRIPTION_MULTIPART_BYTES,
   body: dictationBodySchema,
   response: safeHandlerResponseSchemas(transcriptionResultSchema),
@@ -313,7 +318,7 @@ type DictationDependencies = {
 
 type DictationContext = DictationCaller & {
   body: v.InferOutput<typeof dictationBodySchema>;
-  request: Request;
+  request: Pick<Request, "signal">;
   modelAdmission?: ModelDispatchAdmission;
   usageKey?: DictationUsageKey;
 };
@@ -596,13 +601,21 @@ export const createDictationTranscribeEndpoint = ({
   createSafeRootHandler(
     config,
     async function* (ctx) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: ctx.request.signal,
+      });
       // A client that showed the models list's labels where the model was
       // chosen may name a model outside the region, or one whose provider
       // keeps the audio when the member is granted such models. Any other
       // request gets the region's models only.
       const labelsShown =
         ctx.body[TRANSCRIPTION_LABELS_SHOWN_FIELD] !== undefined;
-      const caller = { ...ctx, ...(await ctx.getOrgAISettings()) };
+      const caller = {
+        ...ctx,
+        ...(await ctx.getOrgAISettings()),
+        request: { signal: budget.signal },
+      };
       const result = yield* Result.await(
         executeDictation(
           labelsShown

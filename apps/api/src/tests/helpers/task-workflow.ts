@@ -57,7 +57,8 @@ const seedTask = async (
 };
 
 const taskWorkflow = async (documents: EntityWorkflow) => {
-  const { scopedDb, workspaceId, userId, context, target } = documents;
+  const { database, scopedDb, workspaceId, userId, context, target } =
+    documents;
   const writable = await seedTask(documents, false);
   const locked = await seedTask(documents, true);
   const read = async () => ({
@@ -105,6 +106,7 @@ const taskWorkflow = async (documents: EntityWorkflow) => {
     workspaceId,
     userId,
     context,
+    database,
     scopedDb,
     documentId: target.id,
     writable,

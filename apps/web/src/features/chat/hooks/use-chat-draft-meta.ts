@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { chatDraftMetaOptions } from "@/features/chat/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type UseChatDraftMetaArgs = {
@@ -27,5 +28,10 @@ export const useChatDraftMeta = ({
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "useChatDraftMeta:query");
 
-  return { draftMetaView: dataView, draftMetaQueryKey: options.queryKey };
+  return {
+    draftMetaView: dataView,
+    draftMetaQueryKey: options.queryKey,
+    holdDraftMeta: (queryClient: QueryClient) =>
+      holdQueryRead(options, queryClient),
+  };
 };

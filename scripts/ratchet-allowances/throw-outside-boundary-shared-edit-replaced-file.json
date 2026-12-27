@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "Creating a version from a buffer reports every failure by throwing, and all its callers catch it there. A failed read of the document's shared edits, taken before the file is stored, takes the same path as the failed write beside it."
+}

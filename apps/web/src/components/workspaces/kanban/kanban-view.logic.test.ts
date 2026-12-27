@@ -187,18 +187,20 @@ describe("kanban column lists", () => {
     ]);
   });
 
-  test("status columns carry the palette colour their tier is defined with", () => {
+  test("done is green, cancelled is quiet and open is empty", () => {
     const options = resolveKanbanGroupOptions(
       groupingFor(getInternalPropertyId("status")),
     );
 
-    expect(options.map((option) => option.optionColor)).toEqual([
-      "gray",
-      "blue",
-      "amber",
-      "green",
-      "red",
-    ]);
+    const colorOf = (status: string) =>
+      options.find((option) => option.value === status)?.color;
+    expect(colorOf("done")).toBe("var(--success)");
+    expect(colorOf("cancelled")).toBe("var(--option-gray)");
+    expect(colorOf("open")).toBe("var(--option-empty)");
+    // One dot a stage, so no two columns look the same.
+    expect(new Set(options.map((option) => option.color)).size).toBe(
+      options.length,
+    );
   });
 
   test("a kind board draws every entity kind", () => {

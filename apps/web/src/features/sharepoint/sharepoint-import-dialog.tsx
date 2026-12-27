@@ -92,13 +92,6 @@ import {
   type SharepointChildItem,
 } from "./sharepoint-queries";
 
-/**
- * One import request stops starting files once its time budget is spent and
- * defers the rest, so it lasts at most that budget plus the file in flight.
- * This covers both, above the client's 30-second default.
- */
-const SHAREPOINT_IMPORT_TIMEOUT_MS = 90_000;
-
 type SharepointImportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -286,15 +279,12 @@ const postImportRound = async ({
     "sharepoint.imports.create",
     async () =>
       unwrapApiResponse(
-        await api.sharepoint.imports({ workspaceId }).post(
-          {
-            items: files.map(({ driveId, itemId }) => ({ driveId, itemId })),
-            parentId,
-            mode,
-            ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
-          },
-          { fetch: { timeoutMs: SHAREPOINT_IMPORT_TIMEOUT_MS } },
-        ),
+        await api.sharepoint.imports({ workspaceId }).post({
+          items: files.map(({ driveId, itemId }) => ({ driveId, itemId })),
+          parentId,
+          mode,
+          ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
+        }),
       ),
   );
   return results;

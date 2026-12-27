@@ -19,12 +19,7 @@ export function ToolsShell({ children }: { children: ReactNode }) {
             id="admin.toolsDescription"
           />
         }
-        title={
-          <PendingText
-            barClassName="w-24"
-            id="knowledge.sections.tools.title"
-          />
-        }
+        page="/settings/organization/tools"
       />
       {children}
     </>

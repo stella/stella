@@ -44,6 +44,15 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The matter layout owns the selected view title.",
       fields: ["title"],
     },
+    "/_protected/settings/account/beta": {
+      reason: "Redirects to the previews on the profile page.",
+    },
+    "/_protected/settings/organization/connections": {
+      reason: "Redirects to the SharePoint settings page.",
+    },
+    "/_protected/settings/organization/number-series": {
+      reason: "Redirects to the number series on the billing page.",
+    },
     "/_protected/settings/organization/catalogue": {
       reason: "Redirects to Knowledge tools.",
     },
@@ -166,8 +175,8 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The correspondence viewer owns its dynamic presentation.",
     },
     "/_protected/workspaces/$workspaceId/expenses": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
+      reason: "The matter layout owns the document title.",
+      fields: ["title"],
     },
     "/_protected/workspaces/$workspaceId/invoices/$invoiceId": {
       reason: "The invoice editor owns its dynamic presentation.",
@@ -183,15 +192,16 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The report viewer owns its dynamic presentation.",
     },
     "/_protected/workspaces/$workspaceId/timesheets": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
+      reason: "The matter layout owns the document title.",
+      fields: ["title"],
     },
     "/_protected/workspaces/$workspaceId/workflows": {
       reason:
         "The matter view shell owns this legacy nested screen's presentation.",
     },
     "/knowledge/company-formats/$registry/$companyId": {
-      reason: "The embedded company-format preview does not render app chrome.",
+      reason: "The company's register supplies its name, once it answers.",
+      fields: ["title"],
     },
     "/knowledge/": {
       reason: "The Knowledge layout owns the landing title.",
@@ -339,7 +349,9 @@ function findMissingRoutePresentation({
     if (
       !exemptsAll &&
       !exemptFields?.includes("breadcrumb") &&
-      !/presentation: routePresentation(?:WithSearchView)?\(/u.test(source)
+      !/presentation: (?:settingsPresentation|routePresentation(?:WithSearch(?:Origin|View))?)\(/u.test(
+        source,
+      )
     ) {
       absent.push("breadcrumb");
     }

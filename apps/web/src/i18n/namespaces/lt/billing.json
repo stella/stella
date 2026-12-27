@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Patvirtinti # įrašą} few {Patvirtinti visus # įrašus} many {Patvirtinti visus # įrašo} other {Patvirtinti visus # įrašų}}",
       "approveSelected": "Patvirtinti {count, plural, one {# pasirinktą įrašą} few {# pasirinktus įrašus} many {# pasirinkto įrašo} other {# pasirinktų įrašų}}",
       "billedTotal": "Apmokestinta {duration}",
-      "empty": "Šioje byloje nieko nelaukia patvirtinimo.",
+      "changedFrom": "{field}, anksčiau: <bdi>{value}</bdi>",
+      "choiceLeft": "Pasirinktų įrašų šiame sąraše nebėra.",
+      "empty": "Šioje byloje nieko nelaukia patvirtinimo",
       "emptyWeek": "Šią savaitę nieko nelaukia patvirtinimo. Pateiktas laikas rodomas čia.",
       "everyone": "Visi",
       "failed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
+      "goOnWithChange": "Tęsti su nauja versija",
+      "loggedDuration": "Užregistruota {duration}",
       "myTime": "Mano laikas",
       "pending": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
       "refusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir patvirtinkite jį iš naujo.",
         "invalidEntry": "Pridėkite aprašymą ir patikrinkite darbo datą, tada patvirtinkite įrašą.",
         "notApprover": "Šį įrašą gali patvirtinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra. Atnaujinkite sąrašą.",
@@ -39,6 +44,7 @@
       "returnComment": "Grąžinimo priežastis",
       "returnCommentRequired": "Įveskite darbo laiko įrašo grąžinimo priežastį.",
       "returnRefusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir grąžinkite jį iš naujo.",
         "invalidEntry": "Patikrinkite įrašo darbo datą ir tada jį grąžinkite.",
         "notApprover": "Šį įrašą gali grąžinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra, todėl jo grąžinti negalima. Atnaujinkite sąrašą.",
@@ -48,6 +54,7 @@
         "wrongStatus": "Laiko, už kurį išrašyta sąskaita arba kuris nurašytas, grąžinti autoriui negalima."
       },
       "returnSelected": "Grąžinti {count, plural, one {# pasirinktą įrašą} few {# pasirinktus įrašus} many {# pasirinkto įrašo} other {# pasirinktų įrašų}}",
+      "roundedUpFrom": "Suapvalinta iš {duration}",
       "selectEntry": "Pasirinkti įrašą",
       "timeEntries": "Laiko įrašai",
       "title": "Patvirtinimai"
@@ -95,7 +102,6 @@
       "teamCodes": "Komandos atsiskaitymo kodai",
       "teamCodesDescription": "Siūlomi kiekvienoje byloje šalia jos pačios kodų."
     },
-    "decimalHours": "({hours}val.)",
     "deleteSelected": "Ištrinti pasirinktus",
     "duration": "Trukmė",
     "editEntry": "Redaguoti įrašą",
@@ -103,6 +109,7 @@
     "enterNarrative": "Pirmiausia įveskite aprašymą.",
     "enterNarrativeName": "Įveskite šio aprašymo pavadinimą.",
     "expenses": {
+      "addExpense": "Pridėti išlaidas",
       "categories": {
         "courier": "Kurjeris",
         "expert_witness": "Ekspertas liudytojas",
@@ -115,9 +122,9 @@
       "deleteConsequence": "{amount} išlaidos bus ištrintos. Šio veiksmo negalima atšaukti.",
       "deleteExpense": "Ištrinti išlaidas",
       "descriptionPlaceholder": "Apibūdinkite išlaidą…",
+      "editExpense": "Redaguoti išlaidas",
       "invoiceDescription": "Sąskaitos aprašymas",
-      "markup": "Antkainodaras (%)",
-      "noExpenses": "Nėra išlaidų šiam laikotarpiui"
+      "markup": "Antkainodaras (%)"
     },
     "exportLEDES": "Eksportuoti LEDES",
     "exportPDF": "Eksportuoti PDF",
@@ -135,6 +142,7 @@
       "durationSummary": "Dirbta {elapsed} · apmokestinama {billedMinutes} min.",
       "matterInaccessible": "Pasirinkite bylą, prie kurios turite prieigą.",
       "narrativeRequired": "Prieš patvirtindami laiką pridėkite aprašymą.",
+      "originalEntryChanged": "Su šiuo laikmačiu susietas laiko įrašas pasikeitė. Peržiūrėkite tą įrašą, tada atmeskite laikmatį.",
       "pause": "Pristabdyti",
       "periodLocked": "Šis mėnuo užrakintas. Paprašykite administratoriaus jį atrakinti.",
       "resume": "Tęsti",
@@ -164,11 +172,9 @@
       "issuedTitle": "Sąskaita {number} išrašyta",
       "issuedWithoutNumberTitle": "Sąskaita išrašyta",
       "lines": "Sąskaitos eilutės",
-      "loggedHours": "užregistruota {hours} val.",
+      "loggedHours": "užregistruota {hours}",
       "noCharge": "Be mokesčio",
       "noClient": "Ši byla neturi kliento, todėl sąskaita dar neturi pirkėjo.",
-      "noExpenses": "Šioje byloje nėra patvirtintų ir neapmokestintų išlaidų.",
-      "noTime": "Šioje byloje nėra patvirtinto ir neapmokestinto laiko.",
       "noVat": "Be PVM",
       "notReadyDescription": "Juodraštį galite išsaugoti dabar ir išrašyti, kai tai bus nustatyta.",
       "notReadyTitle": "Dar negalima išrašyti",
@@ -176,7 +182,7 @@
       "openInvoice": "Atidaryti sąskaitą",
       "otherCurrency": "{count, plural, one {# eilutė užregistruota} few {# eilutės užregistruotos} many {# eilutės užregistruota} other {# eilučių užregistruota}} kita valiuta nei {currency} ir lieka atskirai sąskaitai.",
       "outsideScope": "Nepatenka į PVM taikymo sritį, 0 %",
-      "pendingApprovals": "{count, plural, one {# elementas laukia} few {# elementai laukia} many {# elemento laukia} other {# elementų laukia}} patvirtinimo. Peržiūrėti patvirtinimus.",
+      "pendingApprovals": "Peržiūrėti {count, plural, one {# laukiantį elementą} few {# laukiančius elementus} many {# laukiančio elemento} other {# laukiančių elementų}}",
       "rate": "Įkainis",
       "readyDescription": "Išrašant sąskaitai suteikiamas kitas jūsų numerių serijos numeris ir ji užrakinama. Juodraštį galima toliau redaguoti.",
       "readyTitle": "Paruošta išrašyti",
@@ -197,9 +203,8 @@
       "tax": "Mokestis ir valiuta",
       "taxableSupplyDate": "Paslaugų suteikimo data",
       "timeEntries": "Laiko įrašai",
-      "timeSummary": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}} · {hours} val.",
+      "timeSummary": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}} · {hours}",
       "title": "Nauja sąskaita",
-      "totalsSummary": "Be PVM {net} · PVM {vat} · Iš viso {total}",
       "vat": "PVM režimas",
       "vatRate": "PVM {rate} %",
       "vatReasons": {
@@ -211,7 +216,8 @@
         "outsideScope": "Kliento PVM kodas įregistruotas ne ES, todėl paslaugų teikimo vieta yra užsienyje",
         "reverseCharge": "Kliento PVM mokėtojo kodas įregistruotas kitoje šalyje",
         "sellerNotVatPayer": "Pardavėjas nėra PVM mokėtojas"
-      }
+      },
+      "vatSummary": "Be PVM {net} · PVM {vat}"
     },
     "invoiceNarrative": "Sąskaitos aprašas",
     "invoiceNarrativePlaceholder": "Klientui skirtas aprašymas (neprivaloma)",
@@ -223,6 +229,7 @@
         "fillIn": "Įveskite aprašymą ir sumą"
       },
       "allDocuments": "Visi dokumentų tipai",
+      "amountInclVat": "Suma su PVM",
       "confirmDelete": "Tai visam laikui ištrins šią sąskaitos juodraštį ir atsies visus įrašus. Šio veiksmo negalima atšaukti.",
       "confirmVoid": "Panaikinus šią sąskaitą, bus atsieti visi laiko įrašai ir išlaidos, grąžinant juos į ankstesnę būseną.",
       "createInvoice": "Sukurti sąskaitą",
@@ -273,8 +280,8 @@
         "xlsxLines": "Sąskaitų eilutės (XLSX)"
       },
       "finalize": "Užbaigti",
+      "finalizedHere": "Sąskaita {number} užbaigta. Jei grąžinsite ją į juodraštį, numeris liks tas pats.",
       "invoiceDate": "Sąskaitos data",
-      "invoiceDetail": "Sąskaitos detalės",
       "invoiceNumber": "Sąskaitos numeris",
       "issueCreditNote": "Išrašyti kreditinę sąskaitą",
       "lineOverrides": {
@@ -285,14 +292,19 @@
       "linkedExpenses": "Susietos išlaidos",
       "linkedTimeEntries": "Susieti laiko įrašai",
       "markSent": "Pažymėti kaip išsiųstą",
+      "markSentConsequence": "stella nieko neišsiunčia. Po to sąskaitos nebebus galima grąžinti į juodraštį.",
+      "markSentTitle": "Pažymėti šią sąskaitą kaip išsiųstą?",
       "newAdvance": "Nauja išankstinė sąskaita",
       "noEntries": "Nėra įrašų, susietų su šia sąskaita",
+      "noNumberYet": "Dar be numerio",
+      "nothingOutstanding": "Neapmokėtų sumų nėra",
+      "overdue": "Pradelsta",
+      "overdueCount": "{count, plural, one {# pradelsta sąskaita} few {# pradelstos sąskaitos} many {# pradelstos sąskaitos} other {# pradelstų sąskaitų}}",
       "paidAt": "Apmokėta",
       "payments": {
         "amountTooHigh": "Suma viršija likusią mokėti sumą {amount}.",
         "confirmVoid": "Mokėjimas liks užregistruotas kaip anuliuotas ir nebebus įskaitomas į šios sąskaitos apmokėjimą.",
         "credited": "Kredituota",
-        "empty": "Mokėjimų dar neužregistruota",
         "method": "Mokėjimo būdas",
         "methods": {
           "bank_transfer": "Banko pavedimas",
@@ -301,12 +313,13 @@
           "other": "Kitas būdas"
         },
         "outstandingAmount": "Liko sumokėti {amount}",
+        "outstandingOf": "Liko sumokėti {amount} iš {total}",
+        "paidAmount": "Sumokėta {amount}",
         "paidOn": "Mokėjimo data",
         "partiallyPaid": "Iš dalies apmokėta",
         "record": "Užregistruoti mokėjimą",
         "refundAmount": "Grąžintina {amount}",
         "refundDue": "Grąžintina",
-        "summary": "Sumokėta {paid}, liko sumokėti {outstanding}",
         "title": "Mokėjimai",
         "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
         "void": "Anuliuoti mokėjimą",
@@ -342,7 +355,6 @@
       "sendByEmail": "Siųsti el. paštu",
       "sending": {
         "failed": "Sąskaitos išsiųsti nepavyko",
-        "historyEmpty": "Ši sąskaita dar nebuvo išsiųsta el. paštu.",
         "historyTitle": "Išsiųsta el. paštu",
         "linkInfo": "Gavėjai gauna saugią nuorodą sąskaitai peržiūrėti ir atsisiųsti. Prie laiško nieko neprisegama.",
         "linkStatus": {
@@ -370,7 +382,6 @@
         "revokeConfirm": "Gavėjai nebegalės atidaryti sąskaitos šia nuoroda. Norėdami suteikti naują nuorodą, išsiųskite sąskaitą dar kartą.",
         "revokeTitle": "Atšaukti šią nuorodą?",
         "revoked": "Nuoroda buvo atšaukta",
-        "sendAgain": "Siųsti dar kartą",
         "sent": "Sąskaita išsiųsta",
         "sentBy": "{date}, siuntėjas: {name}",
         "sentPartial": "Sąskaita išsiųsta, bet šiais adresais jos pristatyti nepavyko: {addresses}",
@@ -397,11 +408,25 @@
     "markNonBillableSelected": "Pažymėti kaip neapmokestinamus",
     "matterRequired": "Pasirinkite bylą",
     "minutes": "Minutės",
+    "month": {
+      "addExpenseOn": "Pridėti išlaidas: {date}",
+      "closed": "Uždarytas mėnuo",
+      "expensesDescription": "Įrašykite, už ką mokate šioje byloje, pavyzdžiui, žyminį mokestį ar keliones, ir perkelkite tai klientui",
+      "lastExpense": "Paskutinės išlaidos: {date}",
+      "lastLogged": "Paskutinis įrašas: {date}",
+      "logTimeOn": "Registruoti laiką: {date}",
+      "loggedByYou": "Jūsų užregistruotas laikas",
+      "noExpenses": "Šį mėnesį išlaidų nėra",
+      "noTime": "Šį mėnesį laiko neužregistruota",
+      "notBillable": "{amount} neapmokama",
+      "timeDescription": "Registruokite šiai bylai skirtą laiką, kad sąskaitoje nieko netrūktų",
+      "tooOld": "Per senas keisti"
+    },
     "moveEntryHint": "Išsaugojus įrašas perkeliamas į šią bylą ir įkainojamas pagal jos tarifus.",
     "narrative": "Aprašas",
     "narrativePlaceholder": "Aprašykite atliktą darbą…",
     "noActiveTimer": "Nėra aktyvaus laikmačio",
-    "noEntries": "Šiam laikotarpiui laiko įrašų nėra",
+    "noEntries": "Šią dieną laiko neregistruota",
     "nonBillable": "Neapmokamas",
     "numberSeries": {
       "add": "Pridėti numerių seriją",
@@ -431,15 +456,19 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "changed": "Įrašas pasikeitė. Peržiūrėkite ir bandykite dar kartą.",
       "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",
       "expenseTitle": "Pridėti išlaidą",
       "futureDate": "Pasirinkite šiandieną arba ankstesnę datą.",
+      "gone": "Šis įrašas ištrintas arba perkeltas kitur. Jūsų įvestas tekstas liko čia, galite jį nukopijuoti.",
       "invalidDate": "Pasirinkite galiojančią darbo datą.",
       "lockedThroughLimit": "Laikas užrakintas iki {date} imtinai. Pasirinkite vėlesnę datą.",
       "minimumUnit": "Laikas apvalinamas į didesnę pusę iki mažiausio atsiskaitymo vieneto.",
       "narrativeRequired": "Prieš išsaugodami laiką pridėkite aprašymą.",
+      "noLongerDraft": "Šio įrašo keisti nebegalima. Tai, ką įvedėte, lieka čia nukopijuoti.",
+      "notReadAgain": "Pakeisto įrašo nepavyko nuskaityti. Jūsų įvestas tekstas liko čia. Įrašykite dar kartą.",
       "outsideEditWindow": "Ši data nepatenka į redagavimo terminą. Paprašykite administratoriaus atlikti pakeitimą.",
       "periodLocked": "Šis mėnuo užrakintas.",
       "positiveDurationRequired": "Įveskite trukmę, didesnę už nulį.",
@@ -448,6 +477,9 @@
       "recordedOutsideWindow": "Šis įrašas senesnis nei {days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}, todėl negalite jo keisti ar perkelti į kitą dieną. Paprašykite tai padaryti administratoriaus.",
       "saveAndAddExpense": "Išsaugoti ir pridėti išlaidą",
       "saveAndNew": "Išsaugoti ir pridėti kitą įrašą",
+      "storedNow": "Per tą laiką pakeista: <bdi>{value}</bdi>",
+      "unopenedItem": "elementas, kurio negalite atidaryti",
+      "useStored": "Naudoti šią reikšmę",
       "viewDay": "Peržiūrėti dieną"
     },
     "rates": {
@@ -502,7 +534,6 @@
     "refunds": {
       "confirmVoid": "Suma vėl bus rodoma kaip negrąžinta.",
       "date": "Grąžinimo data",
-      "empty": "Nėra registruotų grąžinimų",
       "record": "Registruoti grąžinimą",
       "summary": "Grąžinta {amount}",
       "title": "Grąžinimai",
@@ -585,13 +616,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# veiksmas} few {# veiksmai} many {# veiksmų} other {# veiksmo}}",
       "activeVsLogged": "Veikla: {active} · Užregistruota: {logged}",
+      "activityTitle": "Pasiūlymai pagal <detail>jūsų veiklą</detail>",
       "alreadyCovered": "Jau padengta užregistruotu laiku",
       "engagedTime": "{duration} aktyvaus darbo",
       "keyboardHint": "Enter priima, E leidžia redaguoti prieš priimant, Delete atmeta",
+      "noneThisDay": "Šiai dienai pasiūlymų nėra.",
+      "nothingRecorded": "Niekas neįrašoma, kol pasiūlymo nepriimate.",
+      "onlyYou": "Šiuos pasiūlymus matote tik jūs",
       "privacyNote": "Šiuos pasiūlymus matote tik jūs. Niekas neįrašoma, kol pasiūlymo nepriimate.",
       "title": "Pasiūlymai pagal jūsų veiklą",
       "unnamedRecord": "Bylos įrašas"
     },
+    "timeAndExpenses": "Laikas ir išlaidos",
     "timeEntry": {
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."
     },
@@ -661,6 +697,8 @@
     "writeOff": "Nurašyti"
   },
   "contacts": {
+    "addDetails": "Pridėti duomenų",
+    "addNote": "Pridėti pastabą",
     "alsoPartyIn": "Taip pat dalyvauja kaip šalis {count, plural, one {# kitoje byloje} few {# kitose bylose} other {# kitų bylų} many {# kitų bylų}}",
     "attorneys": {
       "none": "Nepriskirtas",
@@ -671,10 +709,12 @@
     "billing": {
       "addBankAccount": "Pridėti banko sąskaitą",
       "noBillingData": "Atsiskaitymo duomenų nėra.",
+      "ratePerHour": "{amount} per valandą",
       "removeBankAccount": "Pašalinti banko sąskaitą",
       "selectCurrencyForRate": "Norėdami nustatyti valandinį įkainį, pasirinkite valiutą.",
       "title": "Atsiskaitymo duomenys"
     },
+    "changedMeanwhile": "Šie duomenys pasikeitė jums redaguojant, todėl jūsų versija neišsaugota. Patikrinkite, ką puslapis rodo dabar, ir bandykite dar kartą.",
     "columns": {
       "phone": "Telefonas"
     },
@@ -686,13 +726,10 @@
       "addresses": "Adresai",
       "alreadyExists": "Šis kontaktinis būdas jau yra.",
       "dataBoxPlaceholder": "Duomenų dėžutės ID",
-      "dataBoxes": "Duomenų dėžutės",
       "emailPlaceholder": "vardas@example.com",
-      "emails": "El. paštai",
       "invalidDataBox": "Duomenų dėžutės ID turi būti 7 raidės arba skaitmenys.",
       "invalidEmail": "Įveskite galiojantį el. pašto adresą.",
       "phonePlaceholder": "+370…",
-      "phones": "Telefonai",
       "title": "Komunikacija"
     },
     "create": {
@@ -712,7 +749,6 @@
     "createPerson": "Sukurti \"{name}\" kaip asmenį",
     "customFields": {
       "addField": "Pridėti lauką",
-      "empty": "Pasirinktinių laukų dar nėra.",
       "label": "Lauko pavadinimas",
       "labelPlaceholder": "Lauko pavadinimas",
       "labelRequired": "Lauko pavadinimas privalomas.",
@@ -802,7 +838,6 @@
         "semicolon": "Atskirta kabliataškiais",
         "tab": "Atskirta tabuliacija"
       },
-      "description": "Susiekite stulpelius su „stella“ laukais, peržiūrėkite kiekvieną eilutę ir importuokite visus tinkamus kontaktus.",
       "dropFile": "Nuvilkite kontaktų failą čia",
       "fields": {
         "address_line_1": "Adreso 1 eilutė",
@@ -874,10 +909,9 @@
     },
     "invalidDateOfBirth": "Įveskite tinkamą gimimo datą.",
     "invalidNationalityCodes": "Įveskite galiojančius pilietybės kodus.",
-    "mattersAsClient": "Bylos kaip klientas",
     "newContact": "Naujas klientas",
+    "noActiveMatters": "Aktyvių bylų nėra",
     "noContactsFound": "Klientų nerasta",
-    "noMattersAsClient": "Šis kontaktas nėra klientas jokioje byloje.",
     "personalDetails": "Asmens duomenys",
     "phoneTypes": {
       "fax": "Faksas",
@@ -902,7 +936,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ši sąskaita visiškai kredituota; mokėti nieko nereikia.",
+    "credited": "Ši sąskaita visiškai kredituota",
+    "creditedDescription": "Mokėti nieko nereikia.",
     "downloadEInvoice": {
       "isdoc": "Atsisiųsti ISDOC",
       "peppol_sk": "Atsisiųsti e. sąskaitą (Peppol)",
@@ -923,8 +958,9 @@
         "title": "Ši nuoroda nebepasiekiama"
       }
     },
-    "overpaid": "Sumokėjote {amount} daugiau nei reikėjo; siuntėjas jums skolingas šią sumą.",
-    "paid": "Ši sąskaita apmokėta.",
+    "overpaid": "Sumokėjote {amount} daugiau nei reikėjo",
+    "overpaidDescription": "Siuntėjas jums skolingas šią sumą.",
+    "paid": "Ši sąskaita apmokėta",
     "paymentQr": "Mokėjimo QR kodas",
     "validUntil": "Ši nuoroda galioja iki {date}."
   }

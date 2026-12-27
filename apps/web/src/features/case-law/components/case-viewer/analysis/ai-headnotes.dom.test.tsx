@@ -101,6 +101,7 @@ test("holding cites sorted source paragraphs inline with numbered and position l
       <FormattingProvider locale="en" timeZone="UTC">
         <WebReaderPresentationProvider>
           <AiHeadnotes
+            placement="lead"
             analysis={analysis}
             blocks={blocks}
             language="en"
@@ -167,12 +168,54 @@ test("holding cites sorted source paragraphs inline with numbered and position l
   ).toBeUndefined();
 });
 
+test("the model's sentence is set by its length and keeps a section sign with its number", () => {
+  const cited = "Liability under § 159 lasts. ";
+  const leadOf = (sentence: string) => {
+    const view = render(
+      <IntlProvider locale="en" messages={english} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <WebReaderPresentationProvider>
+            <AiHeadnotes
+              placement="lead"
+              analysis={{
+                ...analysis,
+                holding: {
+                  spans: [{ text: sentence, anchors: [] }],
+                  language: "en",
+                },
+              }}
+              blocks={blocks}
+              language="en"
+              onAnchorClick={() => undefined}
+            />
+          </WebReaderPresentationProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const lead = view.container.querySelector<HTMLElement>(
+      '[data-slot="headnote-lead-text"]',
+    );
+    const result = {
+      kept: lead?.querySelector(".whitespace-nowrap")?.textContent,
+      size: lead?.dataset["size"],
+      text: lead?.textContent,
+    };
+    view.unmount();
+    return result;
+  };
+  const short = cited.trim();
+  const long = cited.repeat(12).trim();
+  expect(leadOf(short)).toEqual({ kept: "§ 159", size: "large", text: short });
+  expect(leadOf(long)).toEqual({ kept: "§ 159", size: "reading", text: long });
+});
+
 test("paragraph references use the configured numbering system", () => {
   const view = render(
     <IntlProvider locale="en" messages={english} timeZone="UTC">
       <FormattingProvider locale="ar-u-nu-arab" timeZone="UTC">
         <WebReaderPresentationProvider>
           <AiHeadnotes
+            placement="lead"
             analysis={analysis}
             blocks={blocks}
             language="en"
@@ -201,6 +244,7 @@ test("the abstract cites each claim, after its last word and before the space", 
       <FormattingProvider locale="en" timeZone="UTC">
         <WebReaderPresentationProvider>
           <AiHeadnotes
+            placement="lead"
             analysis={analysis}
             blocks={blocks}
             language="en"
@@ -211,6 +255,11 @@ test("the abstract cites each claim, after its last word and before the space", 
     </IntlProvider>,
   );
 
+  fireEvent.click(
+    view.getByRole("button", {
+      name: `${english.caseLaw.viewer.abstract} written by AI`,
+    }),
+  );
   expect(passageOf(view.getByRole("button", { name: "Paragraph 9" }))).toBe(
     "The parties signed an agreement [9] that the court held invalid. [57]",
   );
@@ -238,6 +287,7 @@ test("a range listed twice around another range from the same start shows once",
       <FormattingProvider locale="en" timeZone="UTC">
         <WebReaderPresentationProvider>
           <AiHeadnotes
+            placement="lead"
             analysis={interleaved}
             blocks={blocks}
             language="en"

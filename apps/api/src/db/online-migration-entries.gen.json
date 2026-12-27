@@ -130,6 +130,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-turn-placed-approvals-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -142,6 +152,11 @@
   {
     "id": "constraints-client-invoice-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-comments-owed-work",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -390,6 +405,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-notification-comment",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -505,6 +525,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-thread-comments",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-time-entry-submitted-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -569,6 +594,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-proposals-law-signal-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_proposals_law_signal_uidx",
+        "tableName": "agent_skill_proposals",
+        "isUnique": true,
+        "definitionBody": "ON public.agent_skill_proposals USING btree (organization_id, law_signal_id) WHERE ((law_signal_id IS NOT NULL) AND (created_at >= to_timestamp((1799020800)::double precision)))"
       }
     ]
   },
@@ -2395,6 +2433,19 @@
     ]
   },
   {
+    "id": "indexes-notifications-comment-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_comment_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (comment_id) WHERE (comment_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2815,6 +2866,19 @@
     ]
   },
   {
+    "id": "indexes-thread-comments",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "comments_thread_id_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (thread_id, id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-time-entries-approval-queue-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -3133,12 +3197,22 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-chat-run-text-boundaries",
     "lifecycle": "finalized",
     "type": "repairs"
   },
   {
     "id": "repairs-chat-turn-ordinal-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turn-placed-approvals-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3170,6 +3244,11 @@
   {
     "id": "repairs-client-invoice-tenant-key",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-comments-owed-work",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -3443,6 +3522,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-list-comment-move",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-list-generation-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3479,6 +3563,11 @@
   },
   {
     "id": "repairs-mcp-connection-write-policy-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-notification-comment",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3609,6 +3698,11 @@
   },
   {
     "id": "repairs-system-audit-changed-ids-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-thread-comments",
     "lifecycle": "pending",
     "type": "repairs"
   },

@@ -6,6 +6,13 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const { cleanup, render, screen } = await import("@testing-library/react");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { default: floor } =
@@ -40,22 +47,36 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const renderRouteError = (error: unknown) =>
+/** Shows `/page`, whose loader failed with `failure`. */
+const renderRouteError = async (failure: Error) => {
+  const root = createRootRoute();
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/page",
+    loader: () => {
+      throw failure;
+    },
+    errorComponent: DefaultErrorComponent,
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/page"] }),
+    isServer: false,
+    routeTree: root.addChildren([page]),
+  });
   render(
     <IntlProvider locale="en" messages={messages}>
-      <DefaultErrorComponent
-        error={error instanceof Error ? error : new Error(String(error))}
-        reset={() => undefined}
-      />
+      <RouterProvider router={router} />
     </IntlProvider>,
   );
+  await screen.findByRole("status");
+};
 
-test("a route that needs a gated feature says how to update the detected browser", () => {
+test("a route that needs a gated feature says how to update the detected browser", async () => {
   Reflect.set(globalThis, DETECTED_BROWSER_GLOBAL, {
     id: "firefox",
     label: "Firefox 128",
   });
-  renderRouteError(
+  await renderRouteError(
     new BrowserFeatureUnsupportedError({
       message: "missing",
       missing: ["Iterator.prototype.toArray"],
@@ -80,12 +101,12 @@ test("a route that needs a gated feature says how to update the detected browser
   expect(screen.getByText(text.details)).toBeDefined();
 });
 
-test("Safari on iOS is pointed at the system update", () => {
+test("Safari on iOS is pointed at the system update", async () => {
   Reflect.set(globalThis, DETECTED_BROWSER_GLOBAL, {
     id: "ios",
     label: "Safari 17.5",
   });
-  renderRouteError(
+  await renderRouteError(
     new BrowserFeatureUnsupportedError({ message: "missing", missing: [] }),
   );
   expect(screen.getByRole("status").querySelector("p")?.textContent).toBe(
@@ -100,8 +121,8 @@ test("Safari on iOS is pointed at the system update", () => {
   expect(screen.queryByText(text.details)).toBeNull();
 });
 
-test("an unknown browser gets the generic title and every vendor's help", () => {
-  renderRouteError(
+test("an unknown browser gets the generic title and every vendor's help", async () => {
+  await renderRouteError(
     new BrowserFeatureUnsupportedError({ message: "missing", missing: [] }),
   );
   expect(screen.getByRole("status").querySelector("p")?.textContent).toBe(

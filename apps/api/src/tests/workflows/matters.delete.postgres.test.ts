@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { SHAREPOINT_WRITE_RUN_KIND } from "@stll/api-contract/sharepoint";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import { member } from "@/api/db/auth-schema";
@@ -12,6 +13,7 @@ import {
   chatThreads,
   entities,
   expenses,
+  sharepointWriteRuns,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -46,9 +48,15 @@ testPostgresWriteWorkflow(
       try {
         const matter = (name: string) => {
           const id = createSafeId<"workspace">();
+          const documentId = createSafeId<"entity">();
           return {
             workspace: { id, name, status: WORKSPACE_STATUS.active },
-            document: { id: createSafeId<"entity">(), workspaceId: id, name },
+            document: { id: documentId, workspaceId: id, name },
+            sharepointWrite: {
+              id: createSafeId<"sharepointWriteRun">(),
+              workspaceId: id,
+              entityId: documentId,
+            },
             thread: {
               id: createSafeId<"chatThread">(),
               workspaceId: id,
@@ -89,6 +97,15 @@ testPostgresWriteWorkflow(
           pair.map(({ document }) => ({
             ...document,
             kind: "document" as const,
+          })),
+        );
+        await db.insert(sharepointWriteRuns).values(
+          pair.map(({ sharepointWrite }) => ({
+            ...sharepointWrite,
+            organizationId,
+            entityVersionId: createSafeId<"entityVersion">(),
+            kind: SHAREPOINT_WRITE_RUN_KIND.update,
+            requestedBy: userId,
           })),
         );
         const expense = {
@@ -174,6 +191,16 @@ testPostgresWriteWorkflow(
               .from(entities)
               .where(inArray(entities.workspaceId, ids)),
           ),
+          sharepointWrites: new Set(
+            await db
+              .select({
+                id: sharepointWriteRuns.id,
+                workspaceId: sharepointWriteRuns.workspaceId,
+                entityId: sharepointWriteRuns.entityId,
+              })
+              .from(sharepointWriteRuns)
+              .where(eq(sharepointWriteRuns.organizationId, organizationId)),
+          ),
           active: await db
             .select({ id: member.lastActiveWorkspaceId })
             .from(member)
@@ -224,6 +251,10 @@ testPostgresWriteWorkflow(
         const before = {
           matters: new Set([target.workspace, retained.workspace]),
           documents: new Set([target.document, retained.document]),
+          sharepointWrites: new Set([
+            target.sharepointWrite,
+            retained.sharepointWrite,
+          ]),
           active: [{ id: target.workspace.id }],
           expenses: [expense],
           chats: new Set(threads),
@@ -233,6 +264,7 @@ testPostgresWriteWorkflow(
         const after = {
           matters: new Set([retained.workspace]),
           documents: new Set([retained.document]),
+          sharepointWrites: new Set([retained.sharepointWrite]),
           active: [{ id: null }],
           expenses: [expense],
           chats: new Set([

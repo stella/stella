@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/folio-collab-rooms.ts",
+  "delta": 2,
+  "reason": "The edit locks of a document are taken one after another in column order, the order in which withdrawing a version takes them; one statement would guarantee no order. Before that, each shared edit is compared with its own stored snapshot, one held in memory at a time, and a document has at most one per file column."
+}

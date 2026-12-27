@@ -121,7 +121,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 63,
+    "memos": 62,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -173,12 +173,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
-    "memos": 1,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
     "memos": 18,
     "reasons": ["Use of incompatible library"]
@@ -191,12 +185,6 @@
     "memos": 0,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
-  "apps/web/src/routes/_protected.workspaces/-components/pdf-viewer-controls.tsx::PdfViewerControls": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
     ]
   },
   "apps/web/src/routes/auth/-organization.page.tsx::OrganizationList": {
@@ -220,10 +208,6 @@
     ]
   },
   "packages/ui/src/components/combobox.tsx::ComboboxChips": {
-    "memos": 0,
-    "reasons": ["Cannot access refs during render"]
-  },
-  "packages/ui/src/components/hex-color-picker.tsx::InteractiveArea": {
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },

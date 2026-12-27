@@ -89,7 +89,9 @@ export const readOwnFiles = async (
     try: async () => {
       const { ZipArchive } = await import("@stll/docx-core/zip");
       const zip = new ZipArchive();
-      for (const { file, path } of entries) {
+      // In one order, so the same folder brought again is the same pack.
+      const ordered = entries.toSorted((a, b) => (a.path < b.path ? -1 : 1));
+      for (const { file, path } of ordered) {
         zip.set(path, await file.arrayBuffer());
       }
       return await zip.generate();

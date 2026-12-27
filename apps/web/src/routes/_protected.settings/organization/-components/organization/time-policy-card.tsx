@@ -39,11 +39,14 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { schemaFormOptions } from "@/lib/schema";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
 import { MonthLockPicker } from "@/routes/_protected.settings/organization/-components/organization/month-lock-picker";
 import { TimePolicyCardPending } from "@/routes/_protected.settings/organization/-components/organization/time-policy-card.pending";
 import {
@@ -54,8 +57,6 @@ import {
   timePolicyPatch,
   type TimePolicySettings,
 } from "@/routes/_protected.settings/organization/-components/organization/time-policy.logic";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const TimePolicyCard = () => {
   const t = useTranslations();
@@ -347,6 +348,7 @@ const TimePolicyForm = ({
           <form.Field name="timeMinimumUnitMinutes">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.minimumUnitHelp",
                 )}
@@ -396,6 +398,7 @@ const TimePolicyForm = ({
           <form.Field name="timeEditWindowDays">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.editWindowHelp",
                 )}
@@ -427,6 +430,7 @@ const TimePolicyForm = ({
           <form.Field name="timeLockedThroughMonth">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.lockedThroughHelp",
                 )}
@@ -507,19 +511,18 @@ const TimePolicyForm = ({
         {conflict && !submission.pending && (
           <TimePolicyConflict onReload={release} />
         )}
-        {canEdit && !conflict && (
-          <Button
-            className="self-start"
-            disabled={!dirty || mutation.isPending}
-            disabledReason={
-              mutation.isPending
-                ? t("common.saving")
-                : t("common.noChangesToSave")
-            }
-            type="submit"
-          >
-            {t("common.saveChanges")}
-          </Button>
+        {canEdit && !conflict && dirty && (
+          <SettingsSaveBar status={t("common.unsavedChanges")}>
+            <Button
+              disabled={mutation.isPending}
+              disabledReason={t("common.saving")}
+              loading={mutation.isPending}
+              size="sm"
+              type="submit"
+            >
+              {t("common.saveChanges")}
+            </Button>
+          </SettingsSaveBar>
         )}
       </BlockingFields>
     </Form>

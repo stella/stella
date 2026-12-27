@@ -80,11 +80,7 @@ export const machineApiKeyColumns = {
   metadata: apikey.metadata,
   name: apikey.name,
   permissions: apikey.permissions,
-  /**
-   * The key's owner. Needed because the plugin's `updateApiKey` still checks
-   * `referenceId === body.userId` when called server-side, so revoking another
-   * member's key means telling it who that member is.
-   */
+  /** The member who minted the key. */
   referenceId: apikey.referenceId,
   start: apikey.start,
 } as const;
@@ -191,30 +187,4 @@ export const listOrganizationMachineApiKeys = async (
     },
   );
   return rows;
-};
-
-/**
- * A single machine key, scoped to the organization in the same query.
- *
- * Returning `null` for "not in this organization" is deliberate: callers turn
- * it into a 404, so probing ids cannot distinguish a key that belongs to
- * another organization from one that does not exist.
- */
-export const findOrganizationMachineApiKey = async ({
-  keyId,
-  organizationId,
-}: {
-  keyId: string;
-  organizationId: SafeId<"organization">;
-}): Promise<MachineApiKeyRow | null> => {
-  let row: MachineApiKeyRow | null = null;
-  await withOwnerOrganizationScope(rootDb, organizationId, async (tx) => {
-    const rows = await tx
-      .select(machineApiKeyColumns)
-      .from(apikey)
-      .where(and(organizationScope(organizationId), eq(apikey.id, keyId)))
-      .limit(1);
-    row = rows.at(0) ?? null;
-  });
-  return row;
 };

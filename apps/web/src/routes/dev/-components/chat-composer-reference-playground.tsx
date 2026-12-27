@@ -182,7 +182,10 @@ const DraftComposer = ({ state, variant }: DraftComposerProps) => {
       models={null}
       // The playground sends nowhere, so the draft stays for the next look.
       onSubmit={() => CHAT_SEND_KEPT}
-      reservedCommands={{ hasPersistedThread: false }}
+      reservedCommands={{
+        hasSentMessages: false,
+        hasSentOrQueuedMessages: false,
+      }}
       sendGate={OPEN_CHAT_SEND_GATE}
       variant={variant}
     />

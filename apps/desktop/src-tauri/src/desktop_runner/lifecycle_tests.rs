@@ -11,9 +11,64 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::lifecycle::{Agents, Computer, Phase, StartedRunner, follow};
+use super::journal::{Decision, Journal, JournalBacking, SharedJournal};
+use super::lifecycle::{
+  Agents, Computer, Phase, StartedRunner, TOLD_LIMIT, follow, telling,
+};
+use super::state::RunnerState;
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::Shutdown;
+
+/// Only an API that took the socket is waited for, so a computer without a
+/// network ends its agents as fast as one with nothing to tell.
+#[test]
+fn an_ending_waits_only_while_the_api_holds_the_socket() {
+  let idle = SharedJournal::default();
+  let holding = SharedJournal::default();
+  holding.replace("a".to_owned(), Journal::open(JournalBacking::Memory, 0));
+  holding
+    .insert("run-1".to_owned(), Decision::Accepted, 0)
+    .unwrap();
+  let states = [
+    (RunnerState::Off, false),
+    (RunnerState::SignedOut, false),
+    (RunnerState::Connecting { attempt: 1 }, false),
+    (RunnerState::Resuming, true),
+    (RunnerState::Connected, true),
+    (
+      RunnerState::Retrying {
+        attempt: 1,
+        retry_in_ms: 1000,
+      },
+      false,
+    ),
+    (
+      RunnerState::UpgradeRequired {
+        minimum_protocol: None,
+        current_protocol: None,
+      },
+      false,
+    ),
+    (RunnerState::Replaced, false),
+  ];
+  for (state, waits) in states {
+    assert_eq!(telling(&state, &holding), waits, "{state:?}");
+    assert!(!telling(&state, &idle), "{state:?} with no run held");
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ending_goes_on_without_an_api_that_never_stores_it() {
+  let owned = Owned::new(None, &[]);
+  owned.computer.world.lock().unwrap().untold = true;
+  owned.decide(&on("a"));
+  go_by(Duration::from_secs(1)).await;
+  owned.decide(&AgentAccess::Off);
+  go_by(TOLD_LIMIT.mul_f32(0.9)).await;
+  assert_eq!(owned.stands().1, 1, "the runner may still tell it");
+  go_by(TOLD_LIMIT).await;
+  owned.agrees_with(&AgentAccess::Off, "after the limit");
+}
 
 /// Longer than any ending with its retries below.
 pub(super) const SETTLES_WITHIN: Duration = Duration::from_secs(300);
@@ -36,6 +91,8 @@ struct World {
   /// How the next endings go: how long each takes, and how it ends. Without
   /// one left, an ending takes no time and works.
   endings: VecDeque<(Duration, Shutdown)>,
+  /// The API never stores how a run ended.
+  untold: bool,
 }
 
 impl World {
@@ -110,7 +167,7 @@ impl Computer for Arc<Fake> {
   }
 
   fn telling(&self) -> bool {
-    false
+    self.world.lock().unwrap().untold
   }
 
   fn decided(&self, _on: bool) {}
@@ -146,7 +203,7 @@ impl Owned {
     let owned = (Arc::clone(&computer), Arc::clone(&agents));
     let orders = agents.orders.subscribe();
     let owner = tokio::spawn(async move {
-      follow(&owned.0, orders, &owned.1.phase).await;
+      follow(&owned.0, orders, &owned.1.phase, TOLD_LIMIT).await;
     });
     Self {
       computer,

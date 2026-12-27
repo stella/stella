@@ -24,6 +24,7 @@ import {
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { oauthCallbackFailureReason } from "@/api/lib/errors/oauth-callback-failure";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
@@ -427,7 +428,7 @@ type SaveOAuthConnectionOptions = {
   token: TokenResponse;
 };
 
-const saveOAuthConnection = async ({
+export const saveOAuthConnection = async ({
   safeDb,
   recordAuditEvent,
   pending,
@@ -455,6 +456,14 @@ const saveOAuthConnection = async ({
 
   // The safeDb transaction is the only boundary; a failure rolls back every write.
   return await safeDb(async (tx) => {
+    // The connector before what goes with it, the order of its removal.
+    // A connector of the catalogue is never removed and takes no lock.
+    await withAggregateLock({
+      aggregate: "mcpConnector",
+      id: { id: pending.connectorId, organizationId: pending.organizationId },
+      mode: "key share",
+      tx,
+    });
     const consumed = await tx
       .delete(mcpOAuthState)
       .where(eq(mcpOAuthState.state, state))

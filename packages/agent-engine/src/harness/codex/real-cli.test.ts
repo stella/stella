@@ -15,6 +15,7 @@ import * as v from "valibot";
 
 import { deferred, settledWithin, withFakeServer } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import { FAKE_FUTURE_RESET } from "../../../scripts/fake-codex-app-server";
 import {
   FAKE_STELLA_SERVER,
@@ -34,7 +35,11 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
-import type { HarnessTurn, HarnessTurnInput } from "../adapter";
+import type {
+  HarnessLiveSession,
+  HarnessTurn,
+  HarnessTurnInput,
+} from "../adapter";
 import {
   approvalMessage,
   type HarnessApprovalRequest,
@@ -106,11 +111,15 @@ const DONE = {
 } as const satisfies ProviderReply;
 
 const running: HarnessTurn[] = [];
+const kept: HarnessLiveSession[] = [];
 const roots: string[] = [];
 const backgroundErrors: unknown[] = [];
 afterEach(async () => {
   for (const turn of running.splice(0)) {
     await turn.dispose();
+  }
+  for (const session of kept.splice(0)) {
+    await session.end();
   }
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
@@ -227,7 +236,10 @@ const steerWatch = () => {
 const onComputer = async (
   script: Script,
   body: (computer: Computer) => Promise<void>,
-  nextTry: Promise<void> = Promise.resolve(),
+  {
+    nextTry = Promise.resolve(),
+    features = [],
+  }: { nextTry?: Promise<void>; features?: readonly string[] } = {},
 ) => {
   const { executable } =
     pinnedCodex.status === "installed"
@@ -256,7 +268,7 @@ const onComputer = async (
     await withLocalProvider(
       typeof script === "function" ? script({ otherChatDir }) : script,
       async (provider) => {
-        writeLocalCodexConfig(codexHome, provider.baseUrl);
+        writeLocalCodexConfig(codexHome, provider.baseUrl, features);
         const adapter = createCodexHarnessAdapter({
           launch: { executable, args: ["app-server"] },
           protocolLog: {
@@ -418,6 +430,21 @@ const raiseRent = command(
     "PATCH",
   ].join("\n"),
 );
+
+const ANNEX_REPORT = "The annex ends the lease on 31 March.";
+/** How each version of Codex's subagent tools starts an agent. */
+const SPAWN_V1 = {
+  tool: { namespace: "multi_agent_v1", name: "spawn_agent" },
+  input: { message: "Read the annex." },
+} as const;
+const SPAWN_V2 = {
+  tool: { namespace: "collaboration", name: "spawn_agent" },
+  input: {
+    task_name: "annex",
+    message: "Read the annex.",
+    fork_turns: "none",
+  },
+} as const;
 
 const FULL_AUTO = {
   policy: { network: "open", fs: "workspace", approvals: "full_auto" },
@@ -818,7 +845,7 @@ describe.skipIf(skipReason !== null)(
           expect(textsOf(provider.requests.at(-1))).not.toContain(ANNEX.text);
           expect(events.at(-1)).toEqual(COMPLETED);
         },
-        nextTry.promise,
+        { nextTry: nextTry.promise },
       );
     });
 
@@ -857,5 +884,61 @@ describe.skipIf(skipReason !== null)(
         },
       );
     });
+
+    test.each([
+      { version: "v1", features: [], tool: SPAWN_V1 },
+      { version: "v2", features: ["multi_agent_v2"], tool: SPAWN_V2 },
+    ])(
+      "a subagent ($version) left at work goes on after the turn, and the next turn reads its report",
+      async ({ features, tool }) => {
+        const rest = deferred();
+        // Only the parent's requests hold the member's message.
+        const answering = "Find the leases.";
+        await onComputer(
+          [
+            { type: "call", ...tool, answering },
+            { type: "answer", text: "An agent reads the annex.", answering },
+            { type: "answer", text: ANNEX_REPORT, heldUntil: rest.promise },
+            // Codex may hand the report over only after the first reply.
+            {
+              type: "call",
+              tool: { namespace: STELLA_NAMESPACE, name: listMatters.tool },
+              input: listMatters.arguments,
+              answering,
+            },
+            { ...DONE, answering },
+          ],
+          async ({ provider, startTurn }) => {
+            const turn = await startTurn();
+            const events: HarnessEvent[] = [];
+            for await (const event of turn.events) {
+              events.push(event);
+            }
+            expect(events.at(-1)).toEqual(COMPLETED);
+            const live =
+              (await turn.release()) ?? panic("The turn kept no process");
+            kept.push(live);
+            expect(live.backgroundTasks).toBe(1);
+
+            rest.resolve();
+            await backgroundTasksReach(live, 0);
+            // Its report is in the process alone, so the process stays.
+            expect(live.status).toBe("open");
+
+            const next = await eventsOf(
+              await startTurn({
+                transcript: [{ role: "user", content: "What did it find?" }],
+                continuation: { type: "live", session: live },
+              }),
+            );
+            expect(next.at(-1)).toEqual(COMPLETED);
+            expect(JSON.stringify(provider.requests.at(-1)?.input)).toContain(
+              ANNEX_REPORT,
+            );
+          },
+          { features },
+        );
+      },
+    );
   },
 );

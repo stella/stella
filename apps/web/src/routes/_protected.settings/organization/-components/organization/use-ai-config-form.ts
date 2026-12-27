@@ -4,12 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { UNREADABLE_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
   getProviderValues,
-  providerDraftsFromStoredProviders,
-  roleOverridesFromStoredModels,
   serializeDecisionModel,
   serializeProviderDrafts,
   serializeRoleOverrides,
@@ -21,20 +20,26 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
+import {
+  isAIConfigConflict,
+  readAIConfigAgain,
+} from "@/lib/organization/ai-config-cache";
 import {
   aiAvailabilityOptions,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-keys";
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
+  aiSaveBarState,
   canSaveAIConfig,
   hasAIConfigEdits,
   savedEverySection,
@@ -43,6 +48,7 @@ import type { AIConfigFeedback } from "./ai-config-form.logic";
 import type { SectionSaveOutcome } from "./ai-settings-section";
 import { useAIConfigDefaults } from "./use-ai-config-defaults";
 import { useAIConfigDrafts } from "./use-ai-config-drafts";
+import type { SavedAIConfigChange } from "./use-ai-config-drafts";
 
 export type AIConfigReadState =
   | { status: "ready"; config: OrganizationAIConfig }
@@ -59,7 +65,8 @@ type SaveAIConfigBody = Parameters<
 >[0];
 
 type AIConfigChange =
-  { type: "remove" } | { type: "save"; body: SaveAIConfigBody };
+  | { type: "remove"; revision: string }
+  | { type: "save"; body: SaveAIConfigBody };
 
 const AI_CONFIG_MUTATION_OPTIONS = {
   exceptionScope: {
@@ -70,6 +77,7 @@ const AI_CONFIG_MUTATION_OPTIONS = {
 } as const;
 
 type AIConfigChangeOptions = {
+  revision: string;
   providers: ProviderCredentialDraft[];
   roleModels: RoleModelOverrides;
   decisionState: DecisionModelState;
@@ -78,14 +86,22 @@ type AIConfigChangeOptions = {
 };
 
 const aiConfigChange = ({
+  revision,
   providers,
   roleModels,
   decisionState,
   recoveryAction,
   invalidModelMessage,
 }: AIConfigChangeOptions): Result<AIConfigChange, APIError> => {
-  if (providers.length === 0 || recoveryAction === "remove") {
-    return Result.ok({ type: "remove" });
+  // Recovery removes a configuration that could not be read.
+  if (recoveryAction === "remove") {
+    return Result.ok({
+      type: "remove",
+      revision: UNREADABLE_AI_CONFIG_REVISION,
+    });
+  }
+  if (providers.length === 0) {
+    return Result.ok({ type: "remove", revision });
   }
   const serialized = serializeRoleOverrides({
     providers,
@@ -104,6 +120,7 @@ const aiConfigChange = ({
   return Result.ok({
     type: "save",
     body: {
+      revision,
       providers: serializeProviderDrafts(providers),
       overrideModels: serialized.overrides,
       ...(decision === undefined ? {} : { decision }),
@@ -111,27 +128,31 @@ const aiConfigChange = ({
   });
 };
 
-const sendAIConfigChange = async (change: AIConfigChange) => {
+const sendAIConfigChange = async (
+  change: AIConfigChange,
+): Promise<SavedAIConfigChange> => {
   switch (change.type) {
     case "remove":
-      unwrapApiResponse(
-        await api["organization-settings"]["ai-config"].delete({}),
-      );
-      return { type: "removed" } as const;
+      return {
+        type: "removed",
+        revision: unwrapApiResponse(
+          await api["organization-settings"]["ai-config"].delete({
+            revision: change.revision,
+          }),
+        ).revision,
+      };
     case "save":
       return {
         type: "saved",
         config: unwrapApiResponse(
           await api["organization-settings"]["ai-config"].post(change.body),
         ),
-      } as const;
+      };
     default:
       change satisfies never;
       return panic("Unhandled AI configuration change");
   }
 };
-
-type SentAIConfigChange = Awaited<ReturnType<typeof sendAIConfigChange>>;
 
 /** What a failed save shows: the API's message where it gave one. */
 const saveFailureFeedback = (
@@ -165,19 +186,15 @@ export const useAIConfigForm = ({
   const [saveState, setSaveState] = useState<"idle" | "saving">("idle");
   const {
     recoveryAction,
-    setRecoveryAction,
+    baseRevision,
+    rebaseOnto,
+    takeSaved,
     storedProviders,
-    setStoredProviders,
     providers,
-    setProviders,
     roleModels,
-    setRoleModels,
     savedRoles,
-    setSavedRoles,
     decisionState,
-    setDecisionState,
     storedDecision,
-    setStoredDecision,
     feedback,
     setFeedback,
     ...handlers
@@ -199,10 +216,19 @@ export const useAIConfigForm = ({
   });
   const isAIDirty =
     recoveryAction === "remove" || (readState.status === "ready" && hasAIEdits);
-  const dirtyAuxiliarySections = [
-    ...Object.values(keySections),
-    ...Object.values(toggleSections),
-  ].filter((section) => section.isDirty);
+  const auxiliarySections = { ...keySections, ...toggleSections };
+  const dirtyAuxiliaryNames = keysOf(auxiliarySections).filter(
+    (name) => auxiliarySections[name].isDirty,
+  );
+  const dirtyAuxiliarySections = dirtyAuxiliaryNames.map(
+    (name) => auxiliarySections[name],
+  );
+  // A refused save keeps its reason beside the setting until that is edited.
+  const saveRefused =
+    feedback.status === "error" ||
+    dirtyAuxiliarySections.some(
+      (section) => section.feedback.status === "error",
+    );
   const hasChangesToSave = isAIDirty || dirtyAuxiliarySections.length > 0;
   const blocker = useUnsavedWork({
     surface: "ai-provider-settings",
@@ -234,36 +260,6 @@ export const useAIConfigForm = ({
     }
   };
 
-  const showSavedConfig = (sent: SentAIConfigChange) => {
-    setDecisionState({ kind: "untouched" });
-    switch (sent.type) {
-      case "removed":
-        setStoredProviders([]);
-        setProviders([]);
-        setRecoveryAction("keep");
-        setRoleModels({});
-        setSavedRoles({});
-        setStoredDecision(null);
-        return;
-      case "saved": {
-        const saved = providerDraftsFromStoredProviders(sent.config.providers);
-        const savedOverrides = roleOverridesFromStoredModels({
-          overrideModels: sent.config.overrideModels,
-          providers: saved,
-        });
-        setStoredProviders(saved);
-        setProviders(saved);
-        setRoleModels(savedOverrides);
-        setSavedRoles(savedOverrides);
-        setStoredDecision(sent.config.decision);
-        return;
-      }
-      default:
-        sent satisfies never;
-        panic("Unhandled AI configuration result");
-    }
-  };
-
   const saveAIConfig = resourceMutation({
     mutation: "changeOrganizationAIConfig",
     queryClient,
@@ -281,6 +277,7 @@ export const useAIConfigForm = ({
         await aiMutation.mutateAsync(
           readQueryResult(
             aiConfigChange({
+              revision: baseRevision,
               providers,
               roleModels,
               decisionState,
@@ -293,12 +290,23 @@ export const useAIConfigForm = ({
     });
 
     if (Result.isError(sent)) {
-      setFeedback(
-        saveFailureFeedback(sent.error, common("somethingWentWrong")),
-      );
+      let failure = sent.error;
+      if (isAIConfigConflict(failure)) {
+        const latest = await readAIConfigAgain(queryClient, organizationId);
+        if (latest.isOk()) {
+          rebaseOnto(latest.value);
+          setFeedback({
+            status: "error",
+            message: t("aiConfig.changedMeanwhile"),
+          });
+          return "failed";
+        }
+        failure = latest.error;
+      }
+      setFeedback(saveFailureFeedback(failure, common("somethingWentWrong")));
       return "failed";
     }
-    showSavedConfig(sent.value);
+    takeSaved(sent.value);
     showAvailability(sent.value.type === "saved");
     setFeedback({ status: "idle" });
     return "saved";
@@ -321,7 +329,16 @@ export const useAIConfigForm = ({
     toggleSections,
     blocker,
     saving: saveState === "saving",
-    hasChangesToSave,
+    /** What the page's one save would write; the page's other texts have
+     *  saves of their own. */
+    saveBar: aiSaveBarState({
+      refused: saveRefused,
+      saving: saveState === "saving",
+      unsavedSections: [
+        ...(isAIDirty ? (["providers"] as const) : []),
+        ...dirtyAuxiliaryNames,
+      ],
+    }),
     canClickSave: hasChangesToSave && canSaveSettings,
     saveSettings,
     feedback,

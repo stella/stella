@@ -118,6 +118,7 @@ const createStyleSet = async (
     file: packageFile("první styl"),
     recordAuditEvent: faulty?.insideWrite ?? (async () => undefined),
     enqueueCleanup,
+    requestReceipt: undefined,
   });
 };
 
@@ -156,6 +157,7 @@ describe("style set package and row", () => {
         file: packageFile("první styl"),
         recordAuditEvent: async () => undefined,
         enqueueCleanup: watchClaim,
+        requestReceipt: undefined,
       })
     ).unwrap();
     const claimedForCreate = (await storedRows()).map(({ s3Key }) => s3Key);

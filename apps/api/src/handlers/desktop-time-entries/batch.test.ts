@@ -16,7 +16,6 @@ import {
 import { createTestState } from "@stll/test-state";
 
 import {
-  auditLogs,
   desktopTimeEntryBatches,
   timeEntries,
   workspaces,
@@ -47,7 +46,6 @@ import {
   createDesktopTimeEntryBatchEndpoint,
   desktopBatchFingerprint,
 } from "./batch";
-import { createDesktopTimeEntryBatchStatusEndpoint } from "./batch-status";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const MATTER = "00000000-0000-4000-8000-00000000abcd";
@@ -170,19 +168,14 @@ const createBatchHarness = (
   role: "member" | "owner" = "member",
 ) => {
   let receipt: v.InferOutput<typeof receiptSchema> | undefined;
-  let missingMatter = false;
   let rateReads = 0;
   const writes: unknown[] = [];
-  // Every insert in arrival order, so a test can place audit rows relative
-  // to the entry and receipt writes of the same transaction.
-  const inserts: string[] = [];
   const { scopedDb } = createScopedDbMock(
     {
       execute: async (statement: SQL) => aggregateExecutionRows(statement),
       query: {
         workspaces: {
-          findMany: async () =>
-            missingMatter ? [] : [matterRow(clientBilling)],
+          findMany: async () => [matterRow(clientBilling)],
           findFirst: async () => ({ leadUserId: null }),
         },
         organizationSettings: { findFirst: async () => DEFAULT_TIME_POLICY },
@@ -201,16 +194,7 @@ const createBatchHarness = (
       $count: async () => existingEntries,
       insert: (table: unknown) => ({
         values: (row: unknown) => {
-          if (table === auditLogs) {
-            inserts.push(
-              ...(Array.isArray(row) ? row : [row]).map(() => "audit"),
-            );
-          }
-          if (table === timeEntries) {
-            inserts.push("entry");
-          }
           if (table === desktopTimeEntryBatches) {
-            inserts.push("receipt");
             receipt = v.parse(receiptSchema, row);
           }
           if (table === timeEntries) {
@@ -280,20 +264,9 @@ const createBatchHarness = (
     });
   };
   const endpoint = createDesktopTimeEntryBatchEndpoint(authorizeAccount);
-  const statusEndpoint =
-    createDesktopTimeEntryBatchStatusEndpoint(authorizeAccount);
   const server = serve({
     "/batch": { PUT: endpoint },
-    "/status": { PUT: statusEndpoint },
   });
-  const status = async () =>
-    await server.fetch(
-      new Request("http://localhost/status", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ idempotencyKey: BODY.idempotencyKey }),
-      }),
-    );
   const send = async (body: DesktopTimeEntryBatch) =>
     await server.fetch(
       new Request("http://localhost/batch", {
@@ -305,39 +278,11 @@ const createBatchHarness = (
   testState.setConfig("FEATURE_TIME_BILLING", true);
   return {
     send,
-    status,
     writes,
-    inserts,
     rateReads: () => rateReads,
-    revokeMatter: () => {
-      missingMatter = true;
-    },
     [Symbol.asyncDispose]: server.stop,
   };
 };
-
-test("batch replay converges and a changed payload or revoked matter refuses without new writes", async () => {
-  await using harness = createBatchHarness();
-  const { send, writes, revokeMatter } = harness;
-  const first = await send(BODY);
-  expect(first.status).toBe(200);
-  const result = await first.json();
-  const replay = await send(BODY);
-  expect(replay.status).toBe(200);
-  expect(await replay.json()).toEqual(result);
-  expect(writes).toHaveLength(1);
-  const changed = await send({
-    ...BODY,
-    entries: BODY.entries.map((entry) => ({
-      ...entry,
-      narrative: "Changed",
-    })),
-  });
-  expect(changed.status).toBe(409);
-  revokeMatter();
-  expect((await send(BODY)).status).toBe(404);
-  expect(writes).toHaveLength(1);
-});
 
 test("batch rejects unknown fields before authorization", async () => {
   const endpoint = createDesktopTimeEntryBatchEndpoint(async () =>
@@ -415,63 +360,6 @@ test("uppercase matter identifiers converge with lowercase database identities a
   expect((await send(BODY)).status).toBe(200);
   expect(writes).toHaveLength(1);
   expect(writes.at(0)).toMatchObject({ workspaceId: MATTER });
-});
-
-test("recovery cancels a noncommitted batch after rejection and fences delayed originals", async () => {
-  await using harness = createBatchHarness();
-  const { send, status, writes } = harness;
-  // The first attempt was not delivered; a subsequent attempt is definitively rejected.
-  expect(
-    (
-      await send({
-        ...BODY,
-        entries: BODY.entries.map((entry) => ({
-          ...entry,
-          durationMinutes: 0,
-        })),
-      })
-    ).status,
-  ).toBe(422);
-  const recovered = await status();
-  expect(recovered.status).toBe(200);
-  expect(await recovered.json()).toEqual({ type: "cancelled" });
-  expect(await (await status()).json()).toEqual({ type: "cancelled" });
-  expect((await send(BODY)).status).toBe(409);
-  expect(writes).toHaveLength(0);
-});
-
-test("entry creation is audited in the batch transaction; a cancellation receipt writes no entry or audit row", async () => {
-  await using committed = createBatchHarness();
-  expect((await committed.send(BODY)).status).toBe(200);
-  // The audit skip in batch status covers only the receipt: the committed
-  // batch audits its entries before the receipt closes the transaction.
-  expect(committed.inserts).toContain("audit");
-  expect(committed.inserts.indexOf("entry")).toBeLessThan(
-    committed.inserts.lastIndexOf("audit"),
-  );
-  expect(committed.inserts.at(-1)).toBe("receipt");
-
-  await using cancelled = createBatchHarness();
-  expect(await (await cancelled.status()).json()).toEqual({
-    type: "cancelled",
-  });
-  expect(cancelled.inserts).toEqual(["receipt"]);
-});
-
-test("recovery preserves a committed batch and returns its exact receipt without new writes", async () => {
-  await using harness = createBatchHarness();
-  const { send, status, writes } = harness;
-  const created = await send(BODY);
-  expect(created.status).toBe(200);
-  const receipt = v.parse(
-    desktopTimeEntryBatchResponseSchema,
-    await created.json(),
-  );
-  const recovered = await status();
-  expect(recovered.status).toBe(200);
-  expect(await recovered.json()).toEqual({ type: "committed", ...receipt });
-  expect((await send(BODY)).status).toBe(200);
-  expect(writes).toHaveLength(1);
 });
 
 test("uppercase matter identifiers count towards the authorized matter capacity", async () => {

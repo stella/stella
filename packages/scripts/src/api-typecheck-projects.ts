@@ -10,6 +10,7 @@ import {
   usesGeneratedApiConfig,
 } from "./api-typecheck-config";
 import { apiTestPartitionIssues } from "./api-typecheck-partition";
+import { withGeneratedOutputsAtRest } from "./generated-output-cache";
 
 type ProjectMembership = {
   project: string;
@@ -92,6 +93,15 @@ export const validateApiTypecheckProjects = async (
         ]
       : [];
   }
+  // Ownership follows imports into the generated MCP sources, which another
+  // check may be generating anew.
+  return await withGeneratedOutputsAtRest(
+    { root: rootDir, name: "capability-runtime" },
+    async () => await preparedApiTypecheckIssues(rootDir, apiDir),
+  );
+};
+
+const preparedApiTypecheckIssues = async (rootDir: string, apiDir: string) => {
   const manifest = JSON.parse(
     readFileSync(path.join(apiDir, "package.json"), "utf-8"),
   );

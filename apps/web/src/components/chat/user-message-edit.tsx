@@ -20,6 +20,7 @@ import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
+  useMountLayoutEffect,
 } from "@stll/ui/effects";
 import { PencilIcon, TextIcon, XIcon } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
@@ -657,7 +658,7 @@ const useUserMessageEditSubmit = ({
         session.run(() => {
           inFlight.current = false;
           setPhase({ type: "editing" });
-          setFailure(outcome);
+          setFailure(outcome.type === "choice-unsettled" ? null : outcome);
         });
       }
     },
@@ -840,10 +841,19 @@ const UserMessageEditForm = ({
     },
   }));
   const editor = useEditor({
-    autofocus: "end",
     content: draft.content,
     editorProps,
     extensions,
+  });
+  // In the commit that shows the field: tiptap's `autofocus` moves the caret
+  // two tasks later, into a selection the user may have made by then.
+  useMountLayoutEffect(() => {
+    editor
+      .chain()
+      .setTextSelection(editor.state.doc.content.size)
+      .scrollIntoView()
+      .run();
+    editor.view.focus();
   });
   const html = useEditorState({
     editor,
@@ -958,6 +968,7 @@ const UserMessageEditForm = ({
           <Button
             disabled={!canSend}
             disabledReason={t(sendDisabledKey({ sending, isGenerating }))}
+            enterSends
             onClick={() => {
               submitFrom(editor);
             }}

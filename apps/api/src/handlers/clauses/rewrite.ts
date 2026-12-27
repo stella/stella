@@ -39,6 +39,8 @@ import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -117,6 +119,7 @@ const config = {
     "formatting. Consumes AI usage.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REWRITE_TIMEOUT_MS),
   realtime: noResourceSetUpdates(
     "The revised body goes back to the caller and nothing is stored until the clause is saved.",
   ),
@@ -151,10 +154,15 @@ export const createRewriteClause = (
       modelAdmission,
       session,
       body,
+      request,
       safeDb,
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REWRITE_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -192,6 +200,7 @@ export const createRewriteClause = (
         traceId: Bun.randomUUIDv7(),
       });
 
+      const deadlineMs = yield* budget.remaining();
       const output = yield* Result.await(
         Result.tryPromise({
           try: async () =>
@@ -223,7 +232,7 @@ export const createRewriteClause = (
                 }),
                 outputSchema: rewriteOutputSchema,
                 serviceTier: "standard",
-                deadlineMs: REWRITE_TIMEOUT_MS,
+                deadlineMs,
               },
               {
                 generateObject: async (cloud) =>

@@ -381,6 +381,9 @@ const addExtensionTarget = (
       ...Object.fromEntries(
         Object.entries(settings).map(([key, value]) => [key, `"${value}"`]),
       ),
+      // Only where nothing but the system's frameworks is imported: Swift holds
+      // imported headers to it too, and those of Expo's prebuilt framework warn.
+      SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: `"1,2"`,
     };

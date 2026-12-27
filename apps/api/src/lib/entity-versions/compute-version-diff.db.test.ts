@@ -1,35 +1,55 @@
-import { Result } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { entityVersions, fields } from "@/api/db/schema";
+import { entityVersions, fields, owedWork } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import * as storedFiles from "@/api/lib/file-scan/stored-file";
+import { drainOwedWork } from "@/api/lib/idempotency/owed-work";
+import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 
-const versionId = createSafeId<"entityVersion">();
-const revisedFileId = Bun.randomUUIDv7();
+let versionId: SafeId<"entityVersion">;
+let revisedFileId: string;
 let testDb: TestDatabase;
 let ids: TestIds;
 
 beforeAll(async () => {
-  ({ testDb, ids } = await getRlsFixture());
+  testDb = await getTestDb();
+});
+
+beforeEach(async () => {
+  // Organizations, people and matters of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(testDb, ids);
+  versionId = createSafeId<"entityVersion">();
+  revisedFileId = Bun.randomUUIDv7();
   await testDb.insert(entityVersions).values({
     id: versionId,
     workspaceId: ids.wsA1,
@@ -55,9 +75,13 @@ beforeAll(async () => {
   });
 });
 
+// A run of the queue takes any organization's work, so none is left behind.
+afterEach(async () => {
+  await testDb.delete(owedWork);
+});
+
 afterAll(async () => {
-  await testDb.delete(entityVersions).where(eq(entityVersions.id, versionId));
-  await releaseRlsFixture();
+  await releaseTestDb();
 });
 
 const storedCount = async () =>
@@ -71,7 +95,30 @@ const storedCount = async () =>
       .where(eq(entityVersions.id, versionId))
   ).at(0);
 
-test("the count is stored although a file read and the write fail once", async () => {
+const waiting = async () =>
+  await testDb
+    .select({ attempts: owedWork.attempts })
+    .from(owedWork)
+    .where(eq(owedWork.sourceId, versionId));
+
+/** One later run of the queue, once the row is due again. */
+const runDue = async (scopedDb: ScopedDb) => {
+  await testDb
+    .update(owedWork)
+    .set({ runAt: sql`now()` })
+    .where(eq(owedWork.sourceId, versionId));
+  return await drainOwedWork({
+    db: executeRowsDatabase(testDb),
+    works: {
+      ...OWED_WORKS,
+      version_diff: createVersionDiffWork(() => scopedDb),
+    },
+    limit: 1,
+    signal: new AbortController().signal,
+  });
+};
+
+test("a count that fails stays owed until a later run stores it", async () => {
   const base = testDocxFile(await minimalDocx(paragraph("Rent is due")));
   const revised = testDocxFile(
     await minimalDocx(paragraph("Rent is due every month")),
@@ -106,19 +153,34 @@ test("the count is stored although a file read and the write fail once", async (
     return await scopedDb(run);
   };
   try {
-    expect(await storedCount()).toEqual({ added: null, removed: null });
-    const counted = await computeVersionDiffStats({
-      versionId,
-      entityId: ids.entityA1,
-      scopedDb: interrupted,
-      workspaceId: ids.wsA1,
+    await testDb.insert(owedWork).values({
+      kind: "version_diff",
+      sourceId: versionId,
       organizationId: ids.orgA,
+      payload: {
+        entityId: ids.entityA1,
+        versionId,
+        workspaceId: ids.wsA1,
+        userId: ids.userA1,
+      },
+      runAt: sql`now()`,
     });
-    expect(Result.isOk(counted)).toBe(true);
+
+    expect(await runDue(interrupted)).toMatchObject({ done: 0, retried: 1 });
+    expect(failures).toEqual({ read: 1, write: 0 });
+    expect(await waiting()).toEqual([{ attempts: 1 }]);
+
+    filesRead = 0;
+    expect(await runDue(interrupted)).toMatchObject({ done: 0, retried: 1 });
+    expect(failures).toEqual({ read: 1, write: 1 });
+    expect(await waiting()).toEqual([{ attempts: 2 }]);
+    expect(await storedCount()).toEqual({ added: null, removed: null });
+
+    expect(await runDue(interrupted)).toMatchObject({ done: 1, retried: 0 });
   } finally {
     readFile.mockRestore();
   }
 
-  expect(failures).toEqual({ read: 1, write: 1 });
+  expect(await waiting()).toEqual([]);
   expect(await storedCount()).toEqual({ added: 2, removed: 0 });
 });

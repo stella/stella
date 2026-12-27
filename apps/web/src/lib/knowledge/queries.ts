@@ -967,15 +967,22 @@ const readPlaybooks = async (
 };
 
 export const playbooksOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.list(organizationId, {
-      limit: PLAYBOOKS_LIMIT,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.list(organizationId, {
+        limit: PLAYBOOKS_LIMIT,
+      }),
+      // Every playbook: the page searches them all, and the pickers that launch
+      // one (review facet, files-table run menu) offer them all.
+      queryFn: async ({ signal }) => ({ items: await readPlaybooks(signal) }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
     }),
-    // Every playbook: the page searches them all, and the pickers that launch
-    // one (review facet, files-table run menu) offer them all.
-    queryFn: async ({ signal }) => ({ items: await readPlaybooks(signal) }),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+    {
+      // The list names who changed each playbook last.
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.USER],
+      scope: { type: "organization", organizationId },
+    },
+  );
 
 export const recentPlaybooksOptions = (
   organizationId: string,
@@ -998,7 +1005,7 @@ export const recentPlaybooksOptions = (
     }),
     {
       resources: [RESOURCE_TYPE.PLAYBOOK],
-      scope: { type: "organization", organizationId },
+      scope: { type: "organization", organizationId, userId },
     },
   );
 
@@ -1026,15 +1033,20 @@ export const documentTypesOptions = (organizationId: string) =>
 // their org in one click. Minimal metadata only — the gallery does not need
 // the full position bodies.
 export const playbookStartersOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbookStarters.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.starters.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbookStarters.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.starters.get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const playbookDetailOptions = (
   organizationId: string,
@@ -1068,17 +1080,23 @@ export const playbookVersionsOptions = (
   organizationId: string,
   playbookId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
-        .versions.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
+          .versions.get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.PLAYBOOK_VERSION],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // ── Flow (Workflows) queries ────────────────────────
 
@@ -1113,17 +1131,23 @@ export const flowsOptions = (
   );
 
 export const flowDetailOptions = (organizationId: string, flowId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.flows.detail(organizationId, flowId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .flows({ flowId: toSafeId<"flowDefinition">(flowId) })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.flows.detail(organizationId, flowId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .flows({ flowId: toSafeId<"flowDefinition">(flowId) })
+          .get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.FLOW_DEFINITION],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // ── Skills queries ───────────────────────────────────
 

@@ -7,11 +7,11 @@ import {
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   CHUNK_COALESCE_WINDOW_MS,
-  type CoalesceSchedule,
   createChunkCoalescer,
 } from "./chunk-coalescer";
 import type { HarnessEvent, HarnessToolCall } from "./events";
@@ -21,7 +21,7 @@ import { harnessEventsToChunks } from "./stream-chunks";
 const manualTimers = () => {
   const state = { now: 0 };
   const pending: { at: number; flush: () => void; live: boolean }[] = [];
-  const schedule: CoalesceSchedule = (flush, delayMs) => {
+  const schedule: ScheduleTimeout = (flush, delayMs) => {
     const timer = { at: state.now + delayMs, flush, live: true };
     pending.push(timer);
     return () => {

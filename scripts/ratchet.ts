@@ -124,6 +124,7 @@ import {
   isExcludedSkipSource,
   UNSIGNALLED_SKIP_SOURCE_GLOBS,
 } from "./unsignalled-skip";
+import { countWaitsInsideAct } from "./waits-inside-act";
 
 const SCRIPTS_DIR = import.meta.dir;
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "..");
@@ -4706,6 +4707,22 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     growth: "shrink-only",
     count: ((content, { file }) =>
       countUnboundedScalingAssertions(content, file)) satisfies FileCounter,
+  },
+  {
+    scope: "file",
+    id: "waits-inside-act",
+    description:
+      "Testing Library waits (`waitFor`, `waitForElementToBeRemoved`, `findBy*`) inside a React `act()` scope: React logs a warning for every update the wait is waiting for, which buries the failing test. Close the `act()` first, then wait: `const button = await view.findByRole(...); await act(async () => fireEvent.click(button)); await waitFor(...)`; each file's count can only shrink",
+    include: [
+      "apps/desktop/src/**/*.test.{ts,tsx}",
+      "apps/web/src/**/*.test.{ts,tsx}",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    exclude: isExcludedTestInclusiveSource,
+    perFile: true,
+    growth: "shrink-only",
+    count: ((content, { file }) =>
+      countWaitsInsideAct(content, file)) satisfies FileCounter,
   },
   {
     scope: "file",

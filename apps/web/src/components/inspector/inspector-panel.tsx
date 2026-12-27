@@ -309,12 +309,6 @@ export const InspectorPanel = ({
           });
         }
       }
-      // The edit session lives in the document route now. Drop the
-      // sidepeek-local "this tab is being edited" flag so when the
-      // inspector returns to sidepeek (matter overview, etc.) it
-      // doesn't keep the facet row hidden by my "no facets while
-      // editing" rule.
-      setEditingDocxTabId(null);
     }
     try {
       const openAnonymizeSidebar =
@@ -327,6 +321,16 @@ export const InspectorPanel = ({
       });
       documentOpenTiming.requested(openingTab.id, "full-view");
       await openFullView(openingTab, { carryEditing });
+      if (carryEditing) {
+        // The edit session lives in the document route now. Drop the
+        // sidepeek-local "this tab is being edited" flag so when the
+        // inspector returns to sidepeek (matter overview, etc.) it
+        // doesn't keep the facet row hidden by the "no facets while
+        // editing" rule. A refused navigation leaves the edit here.
+        setEditingDocxTabId((current) =>
+          current === openingTab.id ? null : current,
+        );
+      }
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
       // visually intact on rejected or aborted transitions.

@@ -1,8 +1,22 @@
+import { paletteColorOf } from "../lib/option-color";
+
 export type MatterIdentity = { id: string; color: string | null; name: string };
 
 export type MatterIconContract =
   | { matter: MatterIdentity; locale?: string | undefined }
   | { variant: "none" | "all" };
+
+/**
+ * The soft step of a palette colour from `resolveMatterColor`
+ * (`var(--option-blue)` is `--option-blue-soft`), or null for a colour picked
+ * before the palette existed, which is mixed with a neutral ground instead.
+ */
+export const matterSoftStep = (swatch: string): string | null => {
+  const name = /^var\(--option-([a-z]+)\)$/u.exec(swatch)?.[1];
+  return name !== undefined && paletteColorOf(name) !== null
+    ? `--option-${name}-soft`
+    : null;
+};
 
 // These neutral grounds mute the swatch and keep even custom black (light
 // mode) or white (dark mode) above AA at the tile's small size.

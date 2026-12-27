@@ -1,0 +1,19 @@
+{
+  "id": "no-direct-ai-config-write",
+  "rules": ["no-direct-ai-config-write/no-direct-ai-config-write"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-direct-ai-config-write/no-direct-ai-config-write",
+    "apps/api/src"
+  ]
+}

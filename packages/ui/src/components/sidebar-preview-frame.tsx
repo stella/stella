@@ -66,7 +66,7 @@ export const SidebarPreviewFrame = ({
       ))}
     </div>
     <div className="px-3 py-2">
-      <div className="text-muted-foreground text-2xs px-2 pb-1.5 font-medium tracking-wide uppercase">
+      <div className="text-muted-foreground text-2xs px-2 pb-1.5 font-medium">
         {mattersHeading}
       </div>
       {matters ?? (

@@ -4,6 +4,7 @@
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: a page names the rolling walk it read to its end; cursors and parsed decisions are unchanged.
 import { panic, Result } from "better-result";
 // parser-output-unchanged: Retry exhaustion holds the cursor; successful pages produce unchanged parsed decisions.
 /**
@@ -1093,6 +1094,7 @@ export const createPagePaginatedFetch = <TResponse>(
         // over only here is what makes the switch a fact about the crawl
         // rather than a guess: the collection has demonstrably been seen.
         const successor = walk === null ? null : walk.mode.followedBy;
+        let restartedWalk: string | undefined;
         if (
           walk !== null &&
           successor !== null &&
@@ -1110,6 +1112,9 @@ export const createPagePaginatedFetch = <TResponse>(
             },
           );
           nextCursor = encodeTraversalCursor(successor, 0);
+          if (successor === walk.mode.name) {
+            restartedWalk = successor;
+          }
         }
 
         return Result.ok({
@@ -1119,6 +1124,7 @@ export const createPagePaginatedFetch = <TResponse>(
           ...(unreadItems.length === 0 ? {} : { unreadItems }),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor,
+          ...(restartedWalk === undefined ? {} : { restartedWalk }),
           sourceUrl: url,
         });
       },

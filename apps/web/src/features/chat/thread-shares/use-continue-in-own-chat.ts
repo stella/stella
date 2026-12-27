@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -9,7 +9,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
 
@@ -41,8 +40,7 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
       await forkChatThread({ newThreadId, threadRef }),
   });
 
-  const fork = useIdempotentMutation({
-    idempotencyScope: `chat.${threadRef.threadId}.continue-in-own-chat`,
+  const fork = useMutation({
     mutationFn: continueInOwnChat,
     onSuccess: async ({ threadId }) => {
       pendingCopy.current = null;

@@ -19,12 +19,18 @@ import {
   markNetworkGlobalsTestStarted,
   reportLeftNetworkGlobals,
 } from "@/testing/network-globals-guard";
+import { installScrollStyles } from "@/testing/scroll-styles";
 import {
   installTimerGuard,
   markTimerTestEnded,
   markTimerTestStarted,
   reportLeakedTimers,
 } from "@/testing/timer-guard";
+
+declare global {
+  /** Whether React expects updates inside `act()`; React reads it by name. */
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
 
 // This is a hang guard, not a speed assertion. Testing Library binds `screen`
 // to the document present when it is first loaded, so it is loaded only once
@@ -38,6 +44,18 @@ const configureWaitTimeout = async () => {
   waitTimeoutConfigured = true;
   const { configure } = await import("@testing-library/dom");
   configure({ asyncUtilTimeout: DEFAULT_WAIT_TIMEOUT_MS });
+};
+
+// React asks for this flag in the shared setup of tests that use `act()`.
+// Testing Library sets it for the files that load it; the others drive React
+// directly. A file that sets the flag itself keeps its value.
+const configureActEnvironment = () => {
+  if (
+    typeof document !== "undefined" &&
+    globalThis.IS_REACT_ACT_ENVIRONMENT === undefined
+  ) {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  }
 };
 
 // Tests run components with the same memoization as the Vite build.
@@ -162,6 +180,8 @@ beforeEach(async () => {
   markNetworkGlobalsTestStarted(Bun.main);
   markTestStarted();
   markTimerTestStarted();
+  configureActEnvironment();
+  installScrollStyles();
   await configureWaitTimeout();
   await startFromReadyEnglishCatalog();
 });

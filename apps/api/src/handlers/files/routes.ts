@@ -39,6 +39,11 @@ import {
   readFileHandler,
   readFilePartUrlHandler,
 } from "@/api/lib/files/read-file";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 
@@ -425,6 +430,7 @@ export const markedDownloadEndpoint = createSafeHandler(
     responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
+    requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: { type: "audited" },
     permissions: { workspace: ["read"] },
@@ -444,9 +450,14 @@ export const markedDownloadEndpoint = createSafeHandler(
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     // The plain Download of a PDF, so the same refusal as the uploaded bytes.
     yield* checkDemoAccountOperation(user.email);
     return yield* readMarkedDownload({
+      budget,
       fieldId,
       mode,
       organizationId: session.activeOrganizationId,

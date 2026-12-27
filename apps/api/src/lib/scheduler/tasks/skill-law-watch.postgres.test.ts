@@ -23,6 +23,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { signalListConditions } from "@/api/lib/signals/read";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -43,6 +44,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const owner = await seedSkillMonitorScaling(db, 1);
             const other = await seedSkillMonitorScaling(db, 1);
             const { organizationId, skillId } = owner;
+            await takeLawSuggestions(db, organizationId);
             const history = await seedSkillLawHistory(db, kind);
             try {
               await db.insert(member).values({
@@ -216,6 +218,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const { db } = openClient();
           const owner = await seedSkillMonitorScaling(db, 1);
           const { organizationId, skillId, userId } = owner;
+          await takeLawSuggestions(db, organizationId);
           const history = await seedSkillLawHistory(db);
           try {
             const legislationDb = transactionScopedDb(db);

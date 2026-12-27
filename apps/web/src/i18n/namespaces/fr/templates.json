@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Accepter la modification",
     "accessDenied": "Accès refusé. Vous n’avez peut-être pas l’autorisation d’accéder à ce fichier.",
+    "adjustZoom": "Ajuster le zoom",
     "alignCenter": "Centrer",
     "alignLeft": "Aligner à gauche",
     "alignRight": "Aligner à droite",
@@ -364,7 +365,9 @@
     "comments": {
       "addPlaceholder": "Ajouter un commentaire…",
       "cancel": "Annuler",
+      "gone": "Ce commentaire n’est plus dans le document.",
       "hideAll": "Masquer les commentaires",
+      "mentionsNotSent": "Les personnes mentionnées dans le commentaire n’ont pas pu être prévenues.",
       "moreReplies": "{count, plural, one {# réponse de plus} many {# réponses de plus} other {# réponses de plus}}",
       "noComments": "Aucun commentaire pour le moment.",
       "reply": "Répondre",
@@ -393,6 +396,8 @@
     "doubleClickFooter": "Double-cliquez pour ajouter un pied de page",
     "doubleClickHeader": "Double-cliquez pour ajouter un en-tête",
     "downloadCheckpoint": "Télécharger le point de contrôle",
+    "downloadCopyFailedDescription": "Votre texte est toujours dans cette fenêtre. Réessayez.",
+    "downloadCopyFailedTitle": "Impossible de télécharger la copie",
     "editAuthRequired": "Actualisez stella et reconnectez-vous avant de modifier ce document.",
     "editDownloadFailed": "Impossible de télécharger le document pour modification.",
     "editLink": "Modifier le lien",
@@ -403,12 +408,6 @@
     "editSessionReleased": "Ce document a été ouvert pour modification ailleurs ; cet onglet est donc en lecture seule.",
     "editSessionReleasedUnsaved": "Vos modifications non enregistrées sont conservées ici.",
     "editSessionReopen": "Rouvrir pour modification",
-    "editor": {
-      "outlineDepthAll": "Tous les niveaux",
-      "outlineDepthLabel": "Profondeur du plan",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Cette référence appartient à un autre dossier.",
     "evidenceReferences": "Références aux éléments de preuve",
     "evidenceUnavailable": "Cette référence à un élément de preuve ne peut pas être ouverte dans cette affaire.",
@@ -459,6 +458,7 @@
     "moreFormatting": "Plus de mise en forme",
     "nextChange": "Modification suivante",
     "numberedList": "Liste numérotée",
+    "openCurrentVersion": "Ouvrir la version actuelle",
     "parseError": "Le document n’a pas pu être analysé. Il est peut-être corrompu ou dans un format non pris en charge.",
     "paste": "Coller",
     "pasteUnformatted": "Coller sans mise en forme",
@@ -495,6 +495,9 @@
     "undoShortcut": "Annuler (Ctrl+Z)",
     "unlockFile": "Déverrouiller le fichier",
     "unlockForEditing": "Déverrouiller pour modifier",
+    "unsentKeepCopy": "Téléchargez une copie avant de continuer, sinon vous risquez de les perdre.",
+    "unsentNewerVersion": "Ce document a désormais une version plus récente, sans vos dernières modifications.",
+    "unsentStopped": "L’édition partagée s’est arrêtée et vos dernières modifications n’ont peut-être pas été envoyées.",
     "unsupportedDocxEditDescription": "Ce fichier DOCX contient des structures que Folio ne peut pas réécrire sans risque. Pour éviter de corrompre le fichier, téléchargez-le et modifiez-le dans Word.",
     "unsupportedDocxEditTitle": "Modification bloquée",
     "versionConflictDescription": "Une version plus récente existe en dehors de cet espace de collaboration. Votre point de contrôle est intact et peut être téléchargé.",
@@ -529,15 +532,12 @@
       "description": "Choisissez les styles, papiers à en-tête et textes initiaux pour les nouveaux documents.",
       "designName": "Nom de la mise en page",
       "duplicate": "Ce nom est déjà utilisé. Choisissez un autre nom.",
-      "empty": "Enregistrez une combinaison lors de la création d’un document.",
       "example": "Afficher le texte d’exemple dans l’aperçu uniquement",
       "heading": "Titre de section",
       "inUse": "Supprimez d’abord la mise en page enregistrée qui utilise cet élément.",
-      "letterhead": "Papier à en-tête",
       "letterheadName": "Nom du papier à en-tête",
       "letterheads": "Papiers à en-tête",
       "library": "Mise en page du document",
-      "manageDefault": "Gérer le papier à en-tête de l’organisation",
       "missing": "Un style ou un papier à en-tête n’est plus disponible. Choisissez une autre option.",
       "none": "Aucun papier à en-tête",
       "organizationDefault": "Utiliser par défaut pour les nouveaux documents de l’organisation",
@@ -563,7 +563,6 @@
     "description": "Mise en forme réutilisable pour les modèles et les nouveaux documents",
     "editor": {
       "bodyText": "Corps de texte",
-      "createFromStella": "Créer une variante de stella Style",
       "createTitle": "Créer un jeu de styles",
       "description": "Ajustez le système du document et vérifiez le résultat avant l’enregistrement.",
       "double": "Interligne double",
@@ -637,7 +636,6 @@
     "sourceDocument": "DOCX source",
     "stellaDescription": "Mise en forme juridique complète et neutre de stella",
     "stellaStyle": "stella Style",
-    "title": "Jeux de styles",
     "untitledDocument": "Document sans titre"
   },
   "templates": {
@@ -720,8 +718,6 @@
     "conditionsTitle": "Conditions",
     "configureFields": "Configurer les champs",
     "confirmDelete": "Cela supprimera définitivement le modèle.",
-    "copyCompanySpecification": "Copier l’identification de la société",
-    "copyRegistryResult": "Copier le résultat du registre",
     "correctFormErrors": "Corrigez d’abord les champs signalés.",
     "createDocument": "Créer le document",
     "createDocumentAnyway": "Créer quand même",
@@ -972,6 +968,7 @@
     "tagPlaceholder": "Saisissez une étiquette et appuyez sur Entrée",
     "tags": "Étiquettes",
     "templateDeleted": "Modèle supprimé",
+    "templateLoadFailed": "Impossible d’ouvrir le modèle.",
     "templateName": "Nom du modèle",
     "templateNamePlaceholder": "ex. Contrat de travail",
     "templateRenamed": "Modèle renommé",
@@ -1037,13 +1034,10 @@
       "title": "Échec de la traduction"
     },
     "settings": {
-      "apiKeyLabel": "Clé API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clé enregistrée",
-      "description": "Configurez une clé API DeepL pour activer la traduction de documents. Les clés Free et Pro sont toutes deux prises en charge.",
+      "description": "Traduit les documents. Les clés Free et Pro conviennent.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traduction DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Enregistré sous « {fileName} »",

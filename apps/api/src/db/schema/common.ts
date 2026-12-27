@@ -22,7 +22,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { bytea, jsonb, timestamptz } from "@/api/db/columns";
+import { bytea, jsonb, rowVersion, timestamptz } from "@/api/db/columns";
 import {
   agentSkillChildPolicies,
   agentSkillPolicies,
@@ -56,6 +56,8 @@ import {
   chatToolGrantPolicies,
   chatTurnPolicies,
   citationHostReopenOwnerReadPolicy,
+  commentAuthorPolicies,
+  commentMentionAuthorPolicies,
   corpusSampleReaderDecisionPolicies,
   corpusSampleReaderPolicies,
   fileChatThreadPolicies,
@@ -82,6 +84,8 @@ import {
   stella,
   stellaPublicLawReader,
   templateChatThreadPolicies,
+  threadCommentMentionPolicies,
+  threadCommentPolicies,
   userFilePolicies,
   userOrganizationPolicies,
   userPolicies,
@@ -547,6 +551,7 @@ export {
   jsonb,
   member,
   organization,
+  rowVersion,
   sql,
   timestamptz,
   unsafeCents,
@@ -572,6 +577,8 @@ export {
   chatThreadPreviewPassagePolicies,
   chatThreadReaderStatePolicies,
   chatThreadSharePolicies,
+  commentAuthorPolicies,
+  commentMentionAuthorPolicies,
   chatThreadPolicies,
   chatThreadSearchDocumentPolicies,
   caseLawAnalysisReaderDecisionPolicies,
@@ -611,6 +618,8 @@ export {
   stella,
   stellaPublicLawReader,
   templateChatThreadPolicies,
+  threadCommentMentionPolicies,
+  threadCommentPolicies,
   userFilePolicies,
   notificationPolicies,
   userOrganizationPolicies,

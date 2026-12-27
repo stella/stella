@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -294,23 +295,20 @@ const renderTransfer = async (ids: string[]) => {
   );
   const submit = (name: string) =>
     view.getByRole("button", { name, hidden: true });
-  const isDisabled = (button: HTMLElement) =>
-    button.hasAttribute("disabled") ||
-    button.getAttribute("aria-disabled") === "true";
   const click = (name: string) => {
     fireEvent.click(view.getByRole("button", { name, hidden: true }));
   };
 
-  return { view, queryClient, click, submit, isDisabled };
+  return { view, queryClient, click, submit };
 };
 
 test("every opening starts over from the preset target matter", async () => {
-  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
-    ["first-item"],
-  );
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+  ]);
   // The preset is a target, so the transfer can go; Move changes the button.
   await waitFor(() => {
-    expect(isDisabled(submit(messages.common.copy))).toBe(false);
+    expect(isDisabledControl(submit(messages.common.copy))).toBe(false);
   });
   click(messages.workspaces.copyToMatter.moveOption);
   expect(submit(messages.workspaces.copyToMatter.moveButton)).toBeDefined();
@@ -324,13 +322,13 @@ test("every opening starts over from the preset target matter", async () => {
   });
   fireEvent.click(view.getByTestId("open-with-preset"));
   await waitFor(() => {
-    expect(isDisabled(submit(messages.common.copy))).toBe(false);
+    expect(isDisabledControl(submit(messages.common.copy))).toBe(false);
   });
 
   // A drop without a preset, while open, starts with no target at all.
   fireEvent.click(view.getByTestId("open-without-preset"));
   await waitFor(() => {
-    expect(isDisabled(submit(messages.common.copy))).toBe(true);
+    expect(isDisabledControl(submit(messages.common.copy))).toBe(true);
   });
 
   view.unmount();
@@ -340,10 +338,9 @@ test("every opening starts over from the preset target matter", async () => {
 test.each([false, true])(
   "transfer leaves the next opening intact (partial=%s)",
   async (partial) => {
-    const { view, queryClient, click, submit, isDisabled } =
-      await renderTransfer(
-        partial ? ["first-item", "second-item"] : ["first-item"],
-      );
+    const { view, queryClient, click, submit } = await renderTransfer(
+      partial ? ["first-item", "second-item"] : ["first-item"],
+    );
     const response = Promise.withResolvers<Response>();
     transferResponse = async () => {
       if (partial && transfers.length === 1) {
@@ -354,7 +351,7 @@ test.each([false, true])(
     const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
     try {
       await waitFor(() => {
-        expect(isDisabled(submit(messages.common.copy))).toBe(false);
+        expect(isDisabledControl(submit(messages.common.copy))).toBe(false);
       });
       click(messages.common.copy);
       await waitFor(() => expect(transfers).toHaveLength(partial ? 2 : 1));
@@ -366,7 +363,7 @@ test.each([false, true])(
       });
       fireEvent.click(view.getByTestId("open-with-preset"));
       await waitFor(() => {
-        expect(isDisabled(submit(messages.common.loading))).toBe(true);
+        expect(isDisabledControl(submit(messages.common.loading))).toBe(true);
       });
       click(messages.workspaces.copyToMatter.moveOption);
       click(messages.common.loading);
@@ -382,7 +379,9 @@ test.each([false, true])(
       });
       await waitFor(() => {
         expect(
-          isDisabled(submit(messages.workspaces.copyToMatter.moveButton)),
+          isDisabledControl(
+            submit(messages.workspaces.copyToMatter.moveButton),
+          ),
         ).toBe(false);
       });
       expect(transfers).toHaveLength(partial ? 2 : 1);
@@ -398,9 +397,9 @@ test.each([false, true])(
 );
 
 test("a move locks the pending folder and mode through refusal and retries the same folder", async () => {
-  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
-    ["first-item"],
-  );
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+  ]);
   const labels = messages.workspaces.copyToMatter;
   const folder = Promise.withResolvers<Response>();
   let created = 0;
@@ -426,8 +425,8 @@ test("a move locks the pending folder and mode through refusal and retries the s
     await waitFor(() => expect(created).toBe(1));
 
     const locked = () => {
-      expect(isDisabled(submit(labels.copyOption))).toBe(true);
-      expect(isDisabled(submit(messages.common.cancel))).toBe(true);
+      expect(isDisabledControl(submit(labels.copyOption))).toBe(true);
+      expect(isDisabledControl(submit(messages.common.cancel))).toBe(true);
       expect(submit(labels.rootFolder).closest("[inert]")).not.toBeNull();
       click(labels.copyOption);
       click(labels.rootFolder);
@@ -435,7 +434,7 @@ test("a move locks the pending folder and mode through refusal and retries the s
       const dialog = view.getByRole("dialog");
       fireEvent.keyDown(dialog, { key: "Escape" });
       fireEvent.keyDown(dialog, { key: "Escape" });
-      expect(isDisabled(submit(messages.common.loading))).toBe(true);
+      expect(isDisabledControl(submit(messages.common.loading))).toBe(true);
     };
     locked();
     expect(transfers).toEqual([]);
@@ -453,7 +452,7 @@ test("a move locks the pending folder and mode through refusal and retries the s
       );
     });
     await waitFor(() =>
-      expect(isDisabled(submit(labels.moveButton))).toBe(false),
+      expect(isDisabledControl(submit(labels.moveButton))).toBe(false),
     );
     expect(submit(labels.rootFolder).closest("[inert]")).toBeNull();
     transferResponse = async () => Response.json({ entityId: "moved-item" });
@@ -478,9 +477,10 @@ test("a move locks the pending folder and mode through refusal and retries the s
 });
 
 test("a replacement cannot resubmit a moved source but may transfer a refused sibling", async () => {
-  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
-    ["first-item", "second-item"],
-  );
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+    "second-item",
+  ]);
   const labels = messages.workspaces.copyToMatter;
   const folder = Promise.withResolvers<Response>();
   let created = 0;
@@ -515,22 +515,22 @@ test("a replacement cannot resubmit a moved source but may transfer a refused si
     // The sidebar can replace the whole dialog while the folder is being created.
     fireEvent.click(view.getByTestId("replace-dialog"));
     await waitFor(() => {
-      expect(isDisabled(submit(messages.common.loading))).toBe(true);
-      expect(isDisabled(submit(messages.common.cancel))).toBe(false);
+      expect(isDisabledControl(submit(messages.common.loading))).toBe(true);
+      expect(isDisabledControl(submit(messages.common.cancel))).toBe(false);
     });
     click(messages.common.loading);
     await act(async () => {
       folder.resolve(Response.json({ entityId: "filing-folder" }));
     });
     await waitFor(() => {
-      expect(isDisabled(submit(messages.common.copy))).toBe(true);
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(true);
     });
     expect(created).toBe(1);
     // Losing the completed mutation from the cache cannot revive a moved item.
     await act(async () => {
       queryClient.getMutationCache().clear();
     });
-    expect(isDisabled(submit(messages.common.copy))).toBe(true);
+    expect(isDisabledControl(submit(messages.common.copy))).toBe(true);
     expect(transfers).toHaveLength(2);
     for (const [index, entityId] of ["first-item", "second-item"].entries()) {
       expect(transfers.at(index)).toMatchObject({
@@ -542,7 +542,7 @@ test("a replacement cannot resubmit a moved source but may transfer a refused si
     click(messages.common.copy);
     fireEvent.click(view.getByTestId("select-second"));
     await waitFor(() =>
-      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
     );
     click(messages.common.copy);
     await waitFor(() =>
@@ -562,9 +562,7 @@ test("a replacement cannot resubmit a moved source but may transfer a refused si
 });
 
 test("a transfer that started before the subscription renders blocks a still-enabled submit", async () => {
-  const { view, queryClient, submit, isDisabled } = await renderTransfer([
-    "first-item",
-  ]);
+  const { view, queryClient, submit } = await renderTransfer(["first-item"]);
   const pending = Promise.withResolvers<string[]>();
   const cache = queryClient.getMutationCache();
   const competing = cache.build(queryClient, {
@@ -573,12 +571,12 @@ test("a transfer that started before the subscription renders blocks a still-ena
   });
   try {
     await waitFor(() =>
-      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
     );
     await act(async () => {
       const delivery = competing.execute(undefined);
       const button = submit(messages.common.copy);
-      expect(isDisabled(button)).toBe(false);
+      expect(isDisabledControl(button)).toBe(false);
       fireEvent.click(button);
       expect(queryClient.isMutating()).toBe(1);
       pending.resolve([]);
@@ -593,9 +591,10 @@ test("a transfer that started before the subscription renders blocks a still-ena
 });
 
 test("a repeated copy keeps the target id of every item, and another folder gets its own", async () => {
-  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
-    ["first-item", "second-item"],
-  );
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+    "second-item",
+  ]);
   const labels = messages.workspaces.copyToMatter;
   const targetIds = (from: number) =>
     transfers.slice(from, from + 2).map((body) => {
@@ -610,7 +609,7 @@ test("a repeated copy keeps the target id of every item, and another folder gets
     });
   const ready = async () => {
     await waitFor(() =>
-      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
     );
   };
   const copyBoth = async (attempt: number) => {

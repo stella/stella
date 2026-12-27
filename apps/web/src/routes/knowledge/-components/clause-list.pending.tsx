@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { FaceLabelPending, InputFace } from "@stll/ui/control-face";
+import { FaceLabelPending, SearchFieldFace } from "@stll/ui/control-face";
 import {
   DownloadIcon,
   PlusIcon,
@@ -8,11 +8,8 @@ import {
   UploadIcon,
 } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
-import {
-  ResponsiveActionToolbar,
-  ResponsiveActionToolbarItem,
-} from "@stll/workspace-ui/responsive-action-toolbar";
 
+import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
 import {
   CategoryMobileFilterBarPending,
@@ -58,16 +55,11 @@ export const ClauseListShell = ({
     <div className="hidden md:contents">{sidebar}</div>
     <div className="flex min-h-0 flex-1 flex-col md:border-s">
       {search !== null && (
-        <div className="border-b px-4 py-2" data-slot="clause-list-toolbar">
-          <ResponsiveActionToolbar>
-            <ResponsiveActionToolbarItem slot="primary">
-              {search}
-            </ResponsiveActionToolbarItem>
-            <ResponsiveActionToolbarItem slot="action">
-              <div className="flex gap-1">{actions}</div>
-            </ResponsiveActionToolbarItem>
-          </ResponsiveActionToolbar>
-        </div>
+        <CollectionToolbarShell
+          create={actions}
+          search={search}
+          slot="clause-list-toolbar"
+        />
       )}
       {filters}
       {children}
@@ -89,7 +81,7 @@ export const ClauseRowBody = ({
   trailing: ReactNode;
 }) => (
   <KnowledgeRowBody
-    className={cn("w-full px-4 py-3 text-start", className)}
+    className={cn("w-full px-2 py-3 text-start md:px-4", className)}
     icon={TextQuoteIcon}
     meta={meta}
     title={title}
@@ -112,6 +104,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => {
               icon={<UploadIcon />}
               label="common.import"
               labelFromSm
+              size="xs"
               variant="outline"
               width="w-12"
             />
@@ -120,6 +113,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => {
             icon={<DownloadIcon />}
             label="clauses.export"
             labelFromSm
+            size="xs"
             variant="outline"
             width="w-12"
           />
@@ -128,6 +122,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => {
               icon={<PlusIcon />}
               label="clauses.createClause"
               labelFromSm
+              size="xs"
               variant="default"
               width="w-20"
             />
@@ -142,13 +137,13 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => {
         />
       }
       search={
-        <InputFace
-          className="min-h-11 sm:min-h-0"
-          fieldClassName="max-sm:h-11"
+        <SearchFieldFace
+          // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
+          className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
           size="sm"
         >
           <PendingText barClassName="w-32" id="clauses.searchPlaceholder" />
-        </InputFace>
+        </SearchFieldFace>
       }
       sidebar={
         <CategorySidebarPending

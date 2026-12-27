@@ -269,6 +269,7 @@ export const SURFACE_ECHOES: Readonly<
 
 /** The tables a name may wait in for its first use. */
 const AWAITING_FIRST_USE_TABLES = [
+  "capabilityNonCalendarDateInputs",
   "idInputNames",
   "outputIdNames",
   "toolVerbs",

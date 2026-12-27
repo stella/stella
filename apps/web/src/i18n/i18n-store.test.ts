@@ -515,23 +515,21 @@ test("folio defaults preserve frozen app catalogs and app-owned messages", async
     ...en,
     folio: {
       ...en.folio,
-      editor: Object.freeze({
-        outlineDepthAll: "App outline depths",
-        outlineDepthLabel: en.folio.editor.outlineDepthLabel,
-        outlineDepthThree: en.folio.editor.outlineDepthThree,
-        outlineDepthTwo: en.folio.editor.outlineDepthTwo,
+      findReplace: Object.freeze({
+        ...en.folio.findReplace,
+        close: "App close",
       }),
     },
   };
   const before = structuredClone(appMessages);
   const folioCatalog = await folioMessageLoaders.lt();
-  const editorDefaults = folioCatalog.folio["editor"];
-  if (editorDefaults === undefined || typeof editorDefaults === "string") {
+  const searchDefaults = folioCatalog.folio["findReplace"];
+  if (searchDefaults === undefined || typeof searchDefaults === "string") {
     throw new TypeError("The editor catalog must contain message defaults");
   }
-  const accessibleName = editorDefaults["accessibleName"];
-  if (typeof accessibleName !== "string") {
-    throw new TypeError("The editor catalog must contain its accessible name");
+  const find = searchDefaults["find"];
+  if (typeof find !== "string") {
+    throw new TypeError("The editor catalog must name its search");
   }
   const catalogBefore = structuredClone(folioCatalog);
   const loader = spyOn(domainMessageLoaders.lt, "templates").mockResolvedValue({
@@ -540,11 +538,9 @@ test("folio defaults preserve frozen app catalogs and app-owned messages", async
   });
   try {
     const merged = await loadLocaleMessages("lt");
-    expect(merged.folio.editor).not.toBe(appMessages.folio.editor);
-    expect(merged.folio.editor.outlineDepthAll).toBe("App outline depths");
-    expect(merged.folio.editor).toMatchObject({
-      accessibleName,
-    });
+    expect(merged.folio.findReplace).not.toBe(appMessages.folio.findReplace);
+    expect(merged.folio.findReplace.close).toBe("App close");
+    expect(merged.folio.findReplace).toMatchObject({ find });
     expect(appMessages).toEqual(before);
     expect(folioCatalog).toEqual(catalogBefore);
   } finally {

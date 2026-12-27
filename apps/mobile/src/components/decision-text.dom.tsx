@@ -266,7 +266,7 @@ body{margin:0;background:var(--background);color:var(--foreground);-webkit-tap-h
 .caption{font-size:0.875rem;line-height:1.25rem;color:var(--muted-foreground);}
 .ecli{font-size:0.8125rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .headnote{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--card);}
-.headnote h2{font-size:0.75rem;line-height:1rem;font-weight:500;text-transform:uppercase;color:var(--muted-foreground);}
+.headnote h2{font-size:0.75rem;line-height:1rem;font-weight:500;color:var(--muted-foreground);}
 .reading{font-family:Georgia,"Times New Roman",serif;font-size:1.0625rem;line-height:1.6;white-space:pre-line;text-wrap:pretty;}
 .reader .text-heading{font-size:1.125rem;line-height:1.4;font-weight:600;text-wrap:balance;}
 .reader h3.text-heading{font-size:1rem;}

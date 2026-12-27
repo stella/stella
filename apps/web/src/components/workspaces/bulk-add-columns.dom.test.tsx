@@ -6,6 +6,7 @@ import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-avail
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -189,7 +190,7 @@ test("member can change a manual bulk draft's content type and save while AI dra
   const save = screen.getByRole("button", {
     name: messages.workspaces.properties.bulk.title,
   });
-  expect(save.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(save)).toBe(false);
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", {

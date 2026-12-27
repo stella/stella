@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Před vytvořením adresy nastavte příchozí korespondenci.",
     "addressTitle": "E-mailová adresa spisu",
-    "assertedOriginal": "Původní hlavičky (podle přeposílajícího)",
     "attachmentCountMismatch": "Přílohy v původní zprávě: {expected, number}. Zde uloženo: {linked, number}. Zkontrolujte původní zprávu.",
     "authResults": {
       "fail": "Neúspěšné",
+      "none": "Kontrola není k dispozici",
       "pass": "Úspěšné",
       "unknown": "Neurčeno"
     },
     "backToList": "Zpět na korespondenci",
+    "copyAddress": "Kopírovat e-mailovou adresu spisu",
     "courtPortal": {
       "details": "Vložte údaje o jednom doručení. Uloží se jako textový soubor spolu s vybraným potvrzením EPOK a přílohami.",
       "invalid": "Uveďte jeden údaj Identyfikator a jeden údaj Sygnatura na samostatných řádcích, celkem nejvýše {limit, number} znaků.",
@@ -56,7 +57,7 @@
       },
       "title": "Odmítnutá doručení"
     },
-    "empty": "Zatím žádná korespondence.",
+    "emptyDescription": "E-maily poslané do tohoto spisu zůstávají zde i s přílohami, takže je nikdo nemusí hledat ve schránce.",
     "filers": "Podavatelé",
     "forwardedBy": "Přeposlal <address>{sender}</address>",
     "forwardedByAuthenticated": "Přeposlal <address>{sender}</address> · ověřeno",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Vyberte čitelný ZIP z e-Doręczenia s jednou zprávou PPSA-E ve formátu PDF, nejvýše {size, number} MB a {entries, number} položek.",
     "markHandled": "Označit jako vyřízené",
     "markNew": "Označit jako nové",
+    "newMessages": "{count, plural, one {{shown} nová zpráva} few {{shown} nové zprávy} many {{shown} nové zprávy} other {{shown} nových zpráv}}",
     "noAddress": "Není aktivní žádná e-mailová adresa.",
     "openSourceFile": "Otevřít soubor e-mailu",
     "originalSender": "Původní odesílatel",
@@ -76,9 +78,11 @@
     "rotateAddress": "Změnit adresu",
     "rotateConsequence": "Spis dostane novou adresu. E-maily zaslané na původní adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
     "rotateTitle": "Změnit adresu {address}?",
+    "senderUnconfirmed": "Tato zpráva možná ve skutečnosti nepochází od <address>{sender}</address>.",
     "sentAt": "Odesláno dne",
+    "sentTo": "Komu: <name>{recipients}</name>",
+    "sentToWithCopies": "Komu: <name>{recipients}</name>, kopie: <name>{copies}</name>",
     "sharedMailboxFiler": "Sdílená schránka {address}, schválil(a) {approver}",
-    "statedInFile": "Hlavičky (jak jsou uvedeny v souboru)",
     "states": {
       "handled": "Vyřízené"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Smazat verzi",
     "descriptionPlaceholder": "Přidejte poznámku k této verzi…",
     "displayFailed": "Tento soubor se nepodařilo zobrazit.",
+    "documentActions": "Akce s dokumentem",
     "downloadRedline": "Stáhnout redline",
     "dropToUploadVersion": "Přetažením nahrajete jako novou verzi",
     "editLatestVersionDescription": "Tato verze není aktuální. Pokud ji chcete upravovat v prohlížeči, nejdřív z ní vytvořte nejnovější verzi a potom ji odemkněte pro úpravy.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "V této verzi není žádný soubor",
     "noFullScreenPreview": "Tento typ souboru nemá náhled na celou obrazovku.",
     "noLabel": "Bez označení",
+    "peopleInDocument": "{count, plural, one {V dokumentu je # člověk} few {V dokumentu jsou # lidé} many {V dokumentu je # člověka} other {V dokumentu je # lidí}}",
     "recoveryDraftExpiry": "Kopii si můžete stáhnout do {expiresAt}.",
     "recoveryDrafts": "Uložené koncepty",
     "recoveryDraftsFailed": "Uložené koncepty se nepodařilo načíst.",
@@ -252,6 +258,7 @@
     "showVersionList": "Zobrazit historii verzí",
     "uploadDate": "Datum nahrání",
     "uploadNewVersion": "Nahrát novou verzi",
+    "uploadedAs": "Nahráno jako {name}",
     "uploadedBy": "Nahrál/a",
     "versionHistory": "Historie verzí",
     "viewVersionHistory": "Zobrazit detail a historii",
@@ -343,7 +350,6 @@
         "assignedOnly": "Otevřít ho mohou pouze lidé přiřazení k tomuto spisu."
       },
       "description": "Soubory zde budou moci číst všichni, kdo mohou otevřít tento spis, i lidé, kterým je SharePoint otevřít nedovolí.",
-      "more": "a {count, plural, one {# další osoba} few {# další osoby} many {# další osoby} other {# dalších osob}}",
       "readers": "Kromě vás:",
       "title": "Kdo bude moci tyto soubory číst?"
     },
@@ -553,6 +559,9 @@
       "reviewer": "Revident"
     },
     "assignees": "Spolupracovníci",
+    "commentDeleteFailed": "Komentář se nesmazal. Zkuste to znovu.",
+    "commentSaveFailed": "Komentář se neuložil. Text tu zůstal, zkuste to znovu.",
+    "commentsLoadFailed": "Komentáře se nenačetly.",
     "completeWork": "Dokončit práci",
     "deadlines": "Lhůty",
     "delegationReason": "Důvod změny",
@@ -562,13 +571,16 @@
     "hardDeadlineOverdue": "Pevná lhůta překročena",
     "linkEntity": "Propojit položku",
     "linkedEntities": "Propojené položky",
+    "markDone": "Označit jako hotový",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
     "newDeadline": "Nová lhůta",
     "newTask": "Nový úkol",
+    "noAccess": "Bez přístupu",
     "noActivity": "Zatím žádná aktivita",
     "noAssignees": "Žádní spolupracovníci",
     "noLinks": "Žádné propojené položky",
+    "noPersonByName": "Nikdo takového jména",
     "noSubtasks": "Žádné podúkoly",
     "noTasksAssigned": "Nemáte přiřazené žádné úkoly",
     "noWorkInQueue": "V této frontě není žádná práce",
@@ -577,6 +589,7 @@
     "overdue": "Po termínu",
     "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
+    "peopleLoadFailed": "Seznam lidí se nenačetl.",
     "priority": "Priorita",
     "priorityValues": {
       "high": "Vysoká",
@@ -688,7 +701,9 @@
       "operation": "Operace",
       "rootFolder": "(Kořenová složka)",
       "sourceChanged": "Položka se během přesunu změnila. Zkuste to znovu.",
+      "sourceFolderHoldsListItems": "Tato složka obsahuje položky, které patří do seznamu. Vyjměte je ze složky a pak ji přesuňte znovu.",
       "sourceInUse": "Položka se právě používá. Dokončete zpracování, úpravy, spolupráci nebo podepisování a zkuste to znovu.",
+      "sourceListItem": "Tato položka patří do seznamu, proto ji nelze zkopírovat ani přesunout. Vytvořte ji v seznamu, kde ji potřebujete.",
       "sourceReferenced": "Tato položka je propojena s časovými záznamy nebo výdaji a nelze ji přesunout.",
       "sourceVersionLimit": "Tato položka má příliš mnoho verzí nebo hodnot polí a nelze ji přesunout.",
       "targetFolder": "Cílová složka (volitelné)",
@@ -937,8 +952,7 @@
       "fileCount": "{count, plural, one {# soubor} few {# soubory} other {# souborů} many {# souboru}}",
       "matchingFileCount": "{count, plural, one {# odpovídající soubor} few {# odpovídající soubory} other {# odpovídajících souborů} many {# odpovídajícího souboru}}",
       "moveToRoot": "Přetáhněte sem pro přesun do kořenové úrovně",
-      "newSubfolder": "Nová podsložka",
-      "noFilesYet": "Zatím žádné soubory"
+      "newSubfolder": "Nová podsložka"
     },
     "filters": {
       "chips": {
@@ -1100,6 +1114,7 @@
         "title": "Co chcete sledovat?"
       }
     },
+    "matterActions": "Akce se spisem",
     "matterInfo": "Informace o spisu",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisů} many {# spisu}}",
     "members": {
@@ -1135,7 +1150,18 @@
           "pending": "Schválení se vyřizuje",
           "rejected": "Schválení zamítnuto"
         },
+        "assignees": {
+          "added": "Přiřadil(a) {name} k úkolu",
+          "addedUnnamed": "Přiřadil(a) řešitele k úkolu",
+          "removed": "Odebral(a) {name} z úkolu",
+          "removedUnnamed": "Odebral(a) řešitele z úkolu"
+        },
         "automatedService": "Automatizovaná služba",
+        "comments": {
+          "added": "Okomentoval(a) úkol",
+          "deleted": "Smazal(a) komentář u úkolu",
+          "edited": "Upravil(a) komentář u úkolu"
+        },
         "deletedUser": "Odstraněný uživatel",
         "details": {
           "approval": "Schválení",
@@ -1153,8 +1179,12 @@
           "decided": "Rozhodl(a) o {count, plural, one {# zjištění} few {# zjištěních} other {# zjištěních} many {# zjištění}} v kontrole dokumentu",
           "started": "Spustil(a) kontrolu dokumentu"
         },
+        "documentTranslation": {
+          "started": "Spustil(a) překlad dokumentu"
+        },
         "empty": "V tomto spisu zatím není žádná aktivita.",
         "fields": {
+          "assignee": "řešitel",
           "dueDate": "termín",
           "name": "název",
           "parentFolder": "nadřazená složka",
@@ -1176,9 +1206,7 @@
           "team": "Tým"
         },
         "list": {
-          "actor": "Aktér",
-          "dateTime": "Datum a čas",
-          "provenance": "Původ"
+          "actor": "Aktér"
         },
         "loading": "Načítání…",
         "provenance": {
@@ -1197,6 +1225,7 @@
           "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
+        "targetDeleted": "odstraněno",
         "targets": {
           "automation": "automatizace",
           "correspondence": "korespondence",
@@ -1232,13 +1261,12 @@
       "askAboutMatter": "Zeptat se na spis",
       "matterDetails": "Podrobnosti spisu",
       "membersCount": "{count, plural, one {# člen} few {# členové} other {# členů} many {# člena}}",
-      "nextDeadline": "Další termín",
+      "noRecentDocuments": "V poslední době se nezměnil žádný dokument",
       "noUpcomingTasks": "Žádné nadcházející úkoly",
-      "openTasks": "Otevřená agenda",
       "recentActivity": "Nedávná aktivita",
+      "runningWorkflows": "{count, plural, one {# běžící pracovní postup} few {# běžící pracovní postupy} many {# běžícího pracovního postupu} other {# běžících pracovních postupů}}",
       "timeAndTeam": "Čas a tým",
       "timeThisWeek": "Čas tento týden",
-      "totalDocuments": "Celkem dokumentů",
       "totalItems": "Položky",
       "totalThisWeek": "Celkem tento týden",
       "upcomingTasks": "Nadcházející agenda"
@@ -1385,7 +1413,6 @@
         "discardDescription": "Úpravy stránek budou ztraceny.",
         "discardTitle": "Zahodit změny?",
         "documentLimit": "Organizér podporuje nejvýše {maxSources} souborů PDF nebo {maxPages} stránek.",
-        "downloadCopy": "Stáhnout kopii",
         "downloadSelectedPages": "Stáhnout vybrané stránky",
         "duplicate": "Duplikovat",
         "editPages": "Upravit stránky",
@@ -1635,6 +1662,14 @@
         "loadingTemplates": "Načítání vzorů…",
         "noTemplates": "Nejsou k dispozici žádné vzory zpráv.",
         "openReport": "Otevřít zprávu",
+        "page": {
+          "exportAgain": "Exportujte ji ze spisu znovu.",
+          "failed": "Zprávu se nepodařilo vytvořit",
+          "gone": "Tato zpráva už není k dispozici",
+          "preparing": "Připravuje se zpráva",
+          "preparingDetail": "Stránku můžete opustit. Zpráva se vytváří na pozadí.",
+          "title": "Export zprávy"
+        },
         "submit": "Uložit zprávu",
         "templateLabel": "Vzor zprávy",
         "title": "Uložit zprávu",

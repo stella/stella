@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 
 import {
   createSearchSummaryChatThread,
@@ -33,9 +38,18 @@ beforeEach(() => {
   clearRootDbMocks();
 });
 
+const ON_COMPUTER: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
 const emptySearchSummaryFilters = () => ({
   editedByUserIds: [],
   mimeTypes: [],
+  sendMode: CHAT_SEND_MODE.rawOverride,
   types: [],
   workspaceIds: [],
 });
@@ -169,6 +183,7 @@ describe("search summary chat", () => {
     );
 
     const result = await createSearchSummaryChatThread({
+      runTarget: ON_COMPUTER,
       accessibleWorkspaceIds: [workspaceId],
       grantedScopes: undefined,
       body: {
@@ -192,6 +207,8 @@ describe("search summary chat", () => {
     expect(result).toHaveProperty("threadId");
     expect(insertedValues.at(0)).toMatchObject({
       workspaceId: null,
+      // The chat goes on where a new chat would have started.
+      chatLocalRunTarget: ON_COMPUTER,
       // Regression: the data scope must include the contributing
       // workspace so the thread becomes invisible (RLS) the moment
       // the user loses access to it. An empty array would leak the
@@ -261,6 +278,7 @@ describe("search summary chat", () => {
     );
 
     await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: [workspaceId],
       grantedScopes: undefined,
       body: {
@@ -338,6 +356,7 @@ describe("search summary chat", () => {
     );
 
     const result = await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: [workspaceId],
       grantedScopes: undefined,
       body: {
@@ -440,6 +459,7 @@ describe("search summary chat", () => {
     );
 
     const result = await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: [firstWorkspaceId, secondWorkspaceId],
       grantedScopes: undefined,
       body: {
@@ -529,6 +549,7 @@ describe("search summary chat", () => {
     );
 
     await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: [workspaceId],
       grantedScopes: undefined,
       body: {
@@ -607,6 +628,7 @@ test("search summary refuses unreadable provenance before writing a chat thread"
   const write = mock();
   const { safeDb, scopedDb } = createScopedDbMock({ insert: write });
   const result = await createSearchSummaryChatThread({
+    runTarget: CHAT_CLOUD_RUN_TARGET,
     accessibleWorkspaceIds: [],
     grantedScopes: undefined,
     body: {

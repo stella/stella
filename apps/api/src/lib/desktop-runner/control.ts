@@ -2,6 +2,8 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunSteerOutcome } from "@stll/api-contract/chat-run-target";
 import {
@@ -36,6 +38,18 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { pairAppCall, recordAppCall } from "@/api/lib/desktop-runner/app-calls";
+import {
+  answerDocumentCall,
+  claimDocumentCall,
+  closeLeftBehindDocumentCall,
+  closeUnclaimedDocumentCall,
+  declineDocumentCall,
+  listOpenDocumentCalls,
+  openDocumentCall,
+  readDocumentCall,
+  readPlacedSuggestions,
+  readRunDocument,
+} from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import {
   type FolderRestoreView,
@@ -94,6 +108,7 @@ import {
   readStoredRunEvents,
   readThreadBackgroundTasks,
   recordChatReadSeq,
+  requestThreadBackgroundStop,
   type RunOwner,
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
@@ -205,6 +220,8 @@ export type StartLocalRunInput = {
   linkedFolderId: string | null;
   /** The chat turn that starts and reads the run, when one does. */
   chat?: ChatRunBinding | null;
+  /** The document the run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
 };
 
 export type StartLocalRunOutcome =
@@ -314,6 +331,8 @@ type ControlOptions = {
   timing?: Partial<DesktopRunnerTiming>;
   limits?: Partial<DesktopRunnerLimits>;
   requestFolderDiff?: RequestFolderDiff | undefined;
+  /** Tells an account that a stop of a chat's background work was asked for. */
+  announceBackgroundTasks?: ((owner: RunOwner) => void) | undefined;
 };
 
 /** What every control operation reads from. */
@@ -324,6 +343,7 @@ type ControlDeps = {
   readonly timing: DesktopRunnerTiming;
   readonly limits: DesktopRunnerLimits;
   readonly requestFolderDiff?: RequestFolderDiff | undefined;
+  readonly announceBackgroundTasks?: ((owner: RunOwner) => void) | undefined;
 };
 
 const toDatabaseError = (cause: unknown) =>
@@ -625,6 +645,7 @@ const startRun = async (
         workspaceIds: input.workspaceIds,
         linkedFolderId: input.linkedFolderId,
         chat,
+        openDocument: input.openDocument ?? null,
         payload: { plain: message, withNote },
         now: deps.now(),
         leaseMs: deps.timing.leaseMs,
@@ -1097,19 +1118,44 @@ type BackgroundTasksOptions = {
   threadId: SafeId<"chatThread">;
 };
 
-const readBackgroundTasks = async (
+const threadBackground = (
   deps: ControlDeps,
   { owner, threadId }: BackgroundTasksOptions,
-): Promise<Result<number, DatabaseError>> =>
+) => ({ owner, threadId, freshSince: seenSince(deps), now: deps.now() });
+
+const readBackgroundTasks = async (
+  deps: ControlDeps,
+  options: BackgroundTasksOptions,
+): Promise<Result<ChatBackgroundTasks, DatabaseError>> =>
   await Result.tryPromise({
     try: async () =>
-      await readThreadBackgroundTasks(deps.db, {
-        owner,
-        threadId,
-        freshSince: seenSince(deps),
-      }),
+      await readThreadBackgroundTasks(deps.db, threadBackground(deps, options)),
     catch: toDatabaseError,
   });
+
+const stopBackgroundTasks = async (
+  deps: ControlDeps,
+  options: BackgroundTasksOptions,
+): Promise<Result<ChatBackgroundTasks, DatabaseError>> => {
+  const asked = await Result.tryPromise({
+    try: async () =>
+      await requestThreadBackgroundStop(
+        deps.db,
+        threadBackground(deps, options),
+      ),
+    catch: toDatabaseError,
+  });
+  if (asked.isErr()) {
+    return asked;
+  }
+  for (const holder of asked.value) {
+    deps.doorbell.ring(holder);
+  }
+  if (asked.value.length > 0) {
+    deps.announceBackgroundTasks?.(options.owner);
+  }
+  return await readBackgroundTasks(deps, options);
+};
 
 type RunInputTextOptions = Parameters<typeof readRunInputText>[1];
 
@@ -1272,6 +1318,58 @@ const toolGrantMethods = (db: DesktopRunnerDb) => ({
     }),
 });
 
+type WithoutNow<TOptions> = Omit<TOptions, "now">;
+
+/** A run's changes to its open document, made by the page that shows it. */
+const documentCallMethods = (db: DesktopRunnerDb, now: () => Date) => {
+  const guarded = async <T>(run: () => Promise<T>) =>
+    await Result.tryPromise({ try: run, catch: toDatabaseError });
+  return {
+    readRunDocument: async (options: Parameters<typeof readRunDocument>[1]) =>
+      await guarded(async () => await readRunDocument(db, options)),
+    openDocumentCall: async (
+      options: WithoutNow<Parameters<typeof openDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await openDocumentCall(db, { ...options, now }),
+      ),
+    readDocumentCall: async (options: Parameters<typeof readDocumentCall>[1]) =>
+      await guarded(async () => await readDocumentCall(db, options)),
+    closeUnclaimedDocumentCall: async (callId: string) =>
+      await guarded(
+        async () =>
+          await closeUnclaimedDocumentCall(db, { callId, now: now() }),
+      ),
+    closeLeftBehindDocumentCall: async (callId: string) =>
+      await guarded(
+        async () =>
+          await closeLeftBehindDocumentCall(db, { callId, now: now() }),
+      ),
+    readPlacedSuggestions: async (
+      options: Parameters<typeof readPlacedSuggestions>[1],
+    ) => await guarded(async () => await readPlacedSuggestions(db, options)),
+    listOpenDocumentCalls: async (runId: string) =>
+      await guarded(
+        async () => await listOpenDocumentCalls(db, { runId, now: now() }),
+      ),
+    claimDocumentCall: async (
+      options: WithoutNow<Parameters<typeof claimDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await claimDocumentCall(db, { ...options, now }),
+      ),
+    declineDocumentCall: async (
+      options: Parameters<typeof declineDocumentCall>[1],
+    ) => await guarded(async () => await declineDocumentCall(db, options)),
+    answerDocumentCall: async (
+      options: WithoutNow<Parameters<typeof answerDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await answerDocumentCall(db, { ...options, now: now() }),
+      ),
+  };
+};
+
 export const createDesktopRunnerControl = ({
   db,
   doorbell,
@@ -1433,6 +1531,7 @@ export const createDesktopRunnerControl = ({
         catch: toDatabaseError,
       }),
     ...toolGrantMethods(db),
+    ...documentCallMethods(db, now),
     /** How many completion runs of the member are still open. */
     countOpenCompletionRuns: async ({
       owner,
@@ -1479,6 +1578,14 @@ export const createDesktopRunnerControl = ({
      */
     readBackgroundTasks: async (options: BackgroundTasksOptions) =>
       await readBackgroundTasks(deps, options),
+    /**
+     * End what the chat's runs left running in the background, on every
+     * computer that can be asked; idempotent while it is being ended. The
+     * answer is what `readBackgroundTasks` reads now: the count stays until
+     * the computer says the work is gone.
+     */
+    stopBackgroundTasks: async (options: BackgroundTasksOptions) =>
+      await stopBackgroundTasks(deps, options),
     /** How a thread's next turn on this computer continues its session. */
     readChatRunSession: async (
       options: Parameters<typeof readChatRunSession>[1],

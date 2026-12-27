@@ -1,0 +1,6 @@
+{
+  "add-column": "The nullable timestamp has no default, so organization_settings is not rewritten. Its ACCESS EXCLUSIVE lock is acquired within 1s and each statement is limited to 5s.",
+  "create-policy": "The worker policy attaches to a new empty table in its creating transaction under a 1s lock timeout.",
+  "create-table-references": "The new empty table references organization without scanning existing rows. Lock acquisition is limited to 1s and the statement to 5s.",
+  "row-level-security": "ENABLE and FORCE affect only the new table before it is visible to other transactions."
+}

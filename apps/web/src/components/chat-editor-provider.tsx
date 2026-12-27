@@ -10,6 +10,7 @@ import {
 import type React from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { generateJSON } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { closeHistory } from "@tiptap/pm/history";
 import type {
@@ -133,7 +134,7 @@ export type ChatDraftFileAttachment = {
  * the composer to be written again): shown like any file and sent again by
  * reference, never uploaded twice.
  */
-export type ChatDraftStoredFileAttachment = {
+type ChatDraftStoredFileAttachment = {
   type: "stored_file";
   filename: string;
   id: string;
@@ -278,20 +279,55 @@ type RegisteredExtension = {
   token: symbol;
 };
 
+export type ChatMessageDraftFile = Exclude<
+  ChatDraftAttachment,
+  PastedTextAttachment
+>;
+
 /**
  * A message the user wrote that has no other place on the page any more,
- * such as an edit of a message the server dropped: its composer markup, and
- * the texts it carried as pasted-text attachments.
+ * such as an edit of a message the server dropped: its composer markup, the
+ * texts it carried as pasted-text attachments, and its files.
  */
 export type ChatMessageDraftHandoff = {
+  files: readonly ChatMessageDraftFile[];
   html: string;
   pastedTexts: readonly string[];
-  storedFiles: readonly ChatDraftStoredFileAttachment[];
 };
 
 type UnsentDraft = {
   attachments: ChatDraftAttachment[];
   doc: JSONContent;
+};
+
+/** A message as the draft it was sent from, whether or not a composer is
+ *  mounted to read its markup. */
+const unsentDraftOfMessage = ({
+  files,
+  html,
+  pastedTexts,
+}: ChatMessageDraftHandoff): UnsentDraft => {
+  const content = userMessageComposerContent(html);
+  return {
+    attachments: [
+      ...pastedTexts.map((text) => ({
+        type: "pasted_text" as const,
+        id: createUuid(),
+        text,
+      })),
+      ...files,
+    ],
+    doc:
+      typeof content === "string"
+        ? generateJSON(
+            content,
+            createChatComposerSchemaExtensions({
+              onChip: () => undefined,
+              onCredential: () => undefined,
+            }),
+          )
+        : content,
+  };
 };
 
 // As with Edit on a queued message, put the unsent draft before what the
@@ -448,6 +484,13 @@ type ChatEditorManagerContextValue = {
     threadRef: ChatThreadRef,
     draft: ChatMessageDraftHandoff,
   ) => boolean;
+  /** Give a message that was not sent back to the thread: into its live
+   *  composer, ahead of whatever it holds, or into its stored draft, which
+   *  the thread's next composer takes. */
+  returnMessageToThread: (
+    threadRef: ChatThreadRef,
+    message: ChatMessageDraftHandoff,
+  ) => void;
   registerExtension: (
     id: string,
     registration: ChatInputExtensionRegistration,
@@ -690,6 +733,17 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
     )?.focus();
   }, []);
 
+  const returnMessageToThread = useCallback(
+    (threadRef: ChatThreadRef, message: ChatMessageDraftHandoff) => {
+      restoreUnsentDraftIntoThread(
+        getChatThreadKey(threadRef),
+        unsentDraftOfMessage(message),
+      );
+      focusThread(threadRef);
+    },
+    [focusThread, restoreUnsentDraftIntoThread],
+  );
+
   const hasLiveComposer = useCallback(
     (threadRef: ChatThreadRef) =>
       mountedEditorFor(
@@ -712,6 +766,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
       registerExtension,
       restoreMessageDraftIntoThread,
       restoreUnsentDraftIntoThread,
+      returnMessageToThread,
       searchMentionItems,
     }),
     [
@@ -726,6 +781,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
       registerExtension,
       restoreMessageDraftIntoThread,
       restoreUnsentDraftIntoThread,
+      returnMessageToThread,
       searchMentionItems,
     ],
   );
@@ -1211,7 +1267,7 @@ export const useChatEditor = ({
   // line breaks survive. What the composer already holds is kept, after it
   // and a paragraph between them.
   const restoreMessageDraft = useLatestCallback(
-    ({ html, pastedTexts, storedFiles }: ChatMessageDraftHandoff) => {
+    ({ files, html, pastedTexts }: ChatMessageDraftHandoff) => {
       const targetEditor = editorRef.current;
       if (!isUsableEditor(targetEditor)) {
         return false;
@@ -1236,7 +1292,7 @@ export const useChatEditor = ({
       }
       // Flush even a text-only handoff before the queue removes its copy.
       debouncedPersistEditorDraft.cancel();
-      const acceptedFiles = [...attachmentsRef.current, ...storedFiles];
+      const acceptedFiles = [...attachmentsRef.current, ...files];
       attachmentsRef.current = acceptedFiles;
       const doc = targetEditor.getJSON();
       getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);

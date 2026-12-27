@@ -42,6 +42,16 @@ const MODEL_BACKGROUND = {
   serviceCredentials: ORGANIZATION_MODEL,
 } as const satisfies ActionKindDefinition;
 
+/**
+ * Background work that reaches no model and no counted service. It takes a
+ * background concurrency slot, so one organization cannot hold every worker.
+ */
+const UNCOUNTED_BACKGROUND = {
+  consumesServices: false,
+  admission: "concurrency-only",
+  serviceCredentials: MANAGED_SERVICE,
+} as const satisfies ActionKindDefinition;
+
 export const ACTION_KINDS = {
   "billing.activity-drafts": MODEL_ACTION,
   "dictation.transcribe": MODEL_ACTION,
@@ -111,6 +121,7 @@ export const ACTION_KINDS = {
   "list-fact-extraction.background": MODEL_BACKGROUND,
   "report-export.start": MODEL_ACTION,
   "report-export.background": MODEL_BACKGROUND,
+  "sharepoint-write.background": UNCOUNTED_BACKGROUND,
   "mcp.services/call": {
     consumesServices: true,
     admission: "period",
@@ -140,9 +151,16 @@ export type ConcurrencyOnlyActionKind = Extract<
   { admission: "concurrency-only" }
 >["actionKind"];
 
+/** Background kinds whose work a period action pays for. */
+type CountedBackgroundKind = Extract<
+  RegisteredAction,
+  { admission: "concurrency-only"; consumesServices: true }
+>["actionKind"];
+
 /**
  * The period-admitted action that already drew each background kind's period
- * action. Total, so a new background kind cannot ship without its parent.
+ * action. Total, so a new background kind that consumes services cannot ship
+ * without its parent.
  */
 export const ACTION_KIND_COUNTED_BY = {
   "chat.background": "chat.send",
@@ -156,7 +174,7 @@ export const ACTION_KIND_COUNTED_BY = {
   "list-fact-extraction.background": "list-fact-extraction.start",
   "report-export.background": "report-export.start",
   "skill-blind-tests.background": "skill-blind-tests.start",
-} as const satisfies Record<ConcurrencyOnlyActionKind, PeriodActionKind>;
+} as const satisfies Record<CountedBackgroundKind, PeriodActionKind>;
 
 export const QUEUED_ACTION_KIND = {
   extraction: "workflow.start",

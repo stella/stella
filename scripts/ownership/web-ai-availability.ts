@@ -44,8 +44,9 @@ export default {
           "Asks an administrator to finish the organization's setup; starts nothing.",
       },
       {
-        path: "apps/web/src/routes/_protected.settings/organization/-components/organization/ai-config-card.tsx",
-        reason: "Shows the provider settings themselves.",
+        path: "apps/web/src/routes/_protected.settings/organization/-components/organization/use-organization-models-source.ts",
+        reason:
+          "Says whose models the organization runs on, for the provider settings and their row in the AI settings.",
       },
       {
         path: "apps/web/src/routes/_protected.settings/organization/-components/organization/ai-provider-settings-boundary.tsx",

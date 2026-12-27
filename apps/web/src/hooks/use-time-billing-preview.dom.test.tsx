@@ -3,6 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 Object.assign(import.meta.env, {
   VITE_API_URL: "http://localhost:3001",
@@ -38,8 +40,8 @@ const {
 const { browserStorage } = await import("@/lib/account/browser-storage");
 const { rememberTimeBillingAccess } =
   await import("@/lib/workspaces/time-billing-access-memory");
-const { Route: BetaRoute } =
-  await import("@/routes/_protected.settings/account.beta");
+const { BetaFeaturesSection } =
+  await import("@/routes/_protected.settings/-components/account/beta-features-section");
 
 // The caller the shell renders as (see renderShell).
 const CALLER = { userId: "member", organizationId: "org-a" };
@@ -167,11 +169,6 @@ const OfferProbe = () =>
     ),
   );
 
-const BetaPage = BetaRoute.options.component;
-if (BetaPage === undefined) {
-  throw new Error("The beta settings route has no component.");
-}
-
 const renderShell = (queryClient: InstanceType<typeof QueryClient>) =>
   render(
     React.createElement(
@@ -197,7 +194,7 @@ const renderShell = (queryClient: InstanceType<typeof QueryClient>) =>
             { locale: "en-GB", timeZone: "UTC" },
             React.createElement(OfferProbe),
             React.createElement(GlobalTimer),
-            React.createElement(BetaPage),
+            React.createElement(BetaFeaturesSection),
           ),
         )}
       </IntlProvider>,
@@ -358,10 +355,9 @@ describe("time billing access follows the caller's server decision", () => {
         view.getAllByText(messages.common.timeBilling).length,
       ).toBeGreaterThan(0),
     );
-    const billingSwitch = view.getByRole("switch", {
-      name: messages.common.timeBilling,
-    });
-    fireEvent.click(billingSwitch);
+    const billingSwitch = () =>
+      view.getByRole("switch", { name: messages.common.timeBilling });
+    fireEvent.click(billingSwitch());
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("true"),
     );
@@ -371,10 +367,7 @@ describe("time billing access follows the caller's server decision", () => {
         paths.filter((path) => path === WORKSPACES_NAVIGATION_PATH).length,
       ).toBeGreaterThan(1),
     );
-    await waitFor(() =>
-      expect(billingSwitch.hasAttribute("disabled")).toBe(false),
-    );
-    fireEvent.click(billingSwitch);
+    await pressWhenEnabled(billingSwitch);
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("false"),
     );

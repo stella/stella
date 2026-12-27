@@ -25,23 +25,30 @@ export const localRunApprovalCeilingOf = (
  * without asking, as stored now. An organization that never saved settings
  * allows every mode.
  */
+export const readLocalRunApprovalCeilingOnTx = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+): Promise<ChatLocalRunApprovalCeiling> =>
+  localRunApprovalCeilingOf(
+    (
+      await tx
+        .select({
+          localRunMaxApprovalMode: organizationSettings.localRunMaxApprovalMode,
+        })
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, organizationId))
+        .limit(1)
+    ).at(0),
+  );
+
+/** `readLocalRunApprovalCeilingOnTx` in a transaction of its own. */
 export const readLocalRunApprovalCeiling = async (
   safeDb: SafeDb,
   organizationId: SafeId<"organization">,
 ) =>
-  (
-    await safeDb(
-      async (tx) =>
-        await tx
-          .select({
-            localRunMaxApprovalMode:
-              organizationSettings.localRunMaxApprovalMode,
-          })
-          .from(organizationSettings)
-          .where(eq(organizationSettings.organizationId, organizationId))
-          .limit(1),
-    )
-  ).map((rows) => localRunApprovalCeilingOf(rows.at(0)));
+  await safeDb(
+    async (tx) => await readLocalRunApprovalCeilingOnTx(tx, organizationId),
+  );
 
 type UpdateLocalRunApprovalCeilingOptions = {
   organizationId: SafeId<"organization">;

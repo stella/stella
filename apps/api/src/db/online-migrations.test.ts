@@ -3570,6 +3570,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 AS pass_open FROM public.database_backfill_states",
   // No claim written before asserted dates is left to read.
   "SELECT 1 FROM public.legal_list_claims",
+  // The move of list comments into `comments`: none left to move.
+  "SELECT 1 FROM public.legal_list_item_comments",
   // No chat turn stored before positions is left to number.
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.

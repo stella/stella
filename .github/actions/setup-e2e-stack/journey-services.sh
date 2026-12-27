@@ -76,6 +76,18 @@ for service in "$@"; do
       bash "$workspace/scripts/ci/wait-for-collab-server.sh"
       ;;
 
+    # SharePoint, still off for every organization until it turns it on. The
+    # API asks a stand-in for Microsoft on port 4010, which the journey starts;
+    # see the action's API step.
+    compose:sharepoint | prepare:sharepoint | start:sharepoint) ;;
+    environment:sharepoint)
+      echo "FEATURE_SHAREPOINT=true"
+      echo "FEATURE_SHAREPOINT_SYNC=true"
+      echo "MICROSOFT_AUTH_CLIENT_ID=local-microsoft"
+      echo "MICROSOFT_AUTH_CLIENT_SECRET=local-microsoft"
+      echo "MICROSOFT_AUTH_TENANT_ID=00000000-0000-0000-0000-000000000000"
+      ;;
+
     # Decisions and statutes, searchable through Postgres. The seeds also write
     # the search rows, so nothing has to be indexed afterwards.
     compose:legal) ;;
@@ -95,7 +107,10 @@ for service in "$@"; do
     # The features that are off by default. The API also grants them to the
     # seeded organization; see the action's API step.
     compose:features | prepare:features) ;;
-    environment:features) api_script scripts/journey-feature-flags.ts ;;
+    environment:features)
+      api_script scripts/journey-feature-flags.ts
+      echo "MCP_WEB_HANDOFF_MINT_ENABLED=true"
+      ;;
     start:features) ;;
 
     *)

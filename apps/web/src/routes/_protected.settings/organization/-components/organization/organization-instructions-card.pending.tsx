@@ -1,18 +1,23 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
+import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 
 /*
  * The organization's AI instructions card, beside its pending phase: the
- * title and quiet line, the editor's bordered box (`min-h-40`, so the
- * editor that loads into it never changes the card's height), the
- * character count, then the card's lines and actions. The live card fills
- * the slots with the editor and its controls; the pending phase leaves the
- * box empty, a bar on the count's line and the actions' faces.
+ * title and quiet line, then the editor filling the surface: about four
+ * lines, growing with the text. The box keeps that height while the editor
+ * loads into it. A line with the character count and the actions joins under
+ * the editor once there is something to say or do. The pending phase leaves
+ * the editor empty.
  */
+
+/** The editor's text in line with the section's rows. Under
+ *  `markdown-host-inset` the Markdown editor takes the inset over. */
+const INSTRUCTIONS_TEXT_INSET_CLASS =
+  "markdown-host-inset [--markdown-inset-block-start:0px] [--markdown-inset-inline:1rem]";
 
 type OrganizationInstructionsCardFrameProps = {
   /** Ids that name the editor's group, in the live card. */
@@ -20,26 +25,29 @@ type OrganizationInstructionsCardFrameProps = {
   descriptionId?: string | undefined;
   /** The editor, inside its box. */
   editor?: ReactNode;
-  /** The line that counts the characters, formatted. */
-  lengthLine: ReactNode;
-  /** The lines and actions under the count (a too-long alert, save). */
+  /** The actions and the characters used, while either matters. */
+  footer?: ReactNode;
+  /** Why the text cannot be saved, under the editor. */
+  problem?: ReactNode;
+  /** A failed refetch's row. */
   children?: ReactNode;
 };
 
 /** The instructions card in both phases. */
 export const OrganizationInstructionsCardFrame = ({
-  lengthLine,
   children,
   descriptionId,
   editor,
+  footer,
   headingId,
+  problem,
 }: OrganizationInstructionsCardFrameProps) => (
   <SettingsSection
     description={
       <span id={descriptionId}>
         <PendingText
           barClassName="w-80 max-w-full"
-          id="organization.aiInstructions.description"
+          id="organization.aiInstructions.summary"
         />
       </span>
     }
@@ -52,46 +60,29 @@ export const OrganizationInstructionsCardFrame = ({
       </span>
     }
   >
-    <SettingsPanel>
-      <div className="flex flex-col gap-3">
-        <div
-          aria-describedby={descriptionId}
-          aria-labelledby={headingId}
-          // The editor loads lazily into this box and fills it, so its
-          // arrival never changes the card's height.
-          className="flex min-h-40 flex-col rounded-md border"
-          role={editor === undefined ? undefined : "group"}
-        >
-          {editor}
-        </div>
-        <p className="text-muted-foreground text-end text-xs tabular-nums">
-          {lengthLine}
-        </p>
-        {children}
+    <SettingsPanel inset="flush">
+      <div
+        aria-describedby={descriptionId}
+        aria-labelledby={headingId}
+        // The editor loads lazily into this box and fills it, so its
+        // arrival never changes the card's height.
+        className={cn("flex min-h-28 flex-col", INSTRUCTIONS_TEXT_INSET_CLASS)}
+        role={editor === undefined ? undefined : "group"}
+      >
+        {editor}
       </div>
+      {footer !== undefined && (
+        <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-4 pb-2">
+          {footer}
+        </div>
+      )}
+      {problem !== undefined && <div className="px-4 pb-3">{problem}</div>}
     </SettingsPanel>
+    {children}
   </SettingsSection>
 );
 
-/** The card's save and remove actions' row. */
-export const ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS =
-  "flex items-center gap-2";
-
-/**
- * The instructions card while the settings load: the editor's empty box,
- * the count's bar and the actions an organization manager has.
- */
+/** The instructions card while the settings load. */
 export const OrganizationInstructionsCardPending = () => (
-  <OrganizationInstructionsCardFrame
-    lengthLine={<FaceLabelPending className="w-20" />}
-  >
-    <div className={ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS}>
-      <ButtonFace size="sm" variant="default">
-        <PendingText barClassName="w-8" id="common.save" />
-      </ButtonFace>
-      <ButtonFace size="sm" variant="ghost">
-        <PendingText barClassName="w-12" id="common.remove" />
-      </ButtonFace>
-    </div>
-  </OrganizationInstructionsCardFrame>
+  <OrganizationInstructionsCardFrame />
 );

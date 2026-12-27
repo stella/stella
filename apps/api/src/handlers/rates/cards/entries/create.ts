@@ -13,7 +13,7 @@ import { rateCardRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
   effect: "write",
@@ -75,5 +75,17 @@ export default createSafeRootHandler(
     );
     return Result.ok(outcome);
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplayWith(
+      async ({ params, scopedDb, session }) =>
+        await scopedDb(
+          async (tx) =>
+            await loadRateCardOwner({
+              tx,
+              organizationId: session.activeOrganizationId,
+              rateTableId: params.rateTableId,
+            }),
+        ),
+    ),
+  },
 );

@@ -108,7 +108,7 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("common.caseLaw")}</h1>
       <QuerySuspenseBoundary
         area="case-law-index-error-search"
@@ -172,6 +172,6 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
           );
         }}
       />
-    </main>
+    </div>
   );
 };

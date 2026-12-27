@@ -5,12 +5,14 @@ import type { ComponentProps } from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
+import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
+import { POPOVER_SURFACE_CLASS_NAME } from "../lib/popover-surface";
 import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
@@ -24,19 +26,25 @@ const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
 const Popover = PopoverPrimitive.Root;
 
+const POPOVER_TRIGGER_CLASS_NAME = {
+  default: undefined,
+  caption: cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS),
+  field: FIELD_TRIGGER_CLASS_NAME,
+} as const;
+
+type PopoverTriggerAppearance = keyof typeof POPOVER_TRIGGER_CLASS_NAME;
+
 function PopoverTrigger({
   appearance = "default",
   className,
   tooltip,
   ...props
 }: PopoverPrimitive.Trigger.Props & {
-  appearance?: "default" | "caption";
+  /** `field`: the box of a form field that opens the popover. */
+  appearance?: PopoverTriggerAppearance;
   tooltip?: React.ReactNode;
 }) {
-  const appearanceClassName =
-    appearance === "caption"
-      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS)
-      : undefined;
+  const appearanceClassName = POPOVER_TRIGGER_CLASS_NAME[appearance];
   return renderTooltipTrigger({
     tooltip,
     trigger: (
@@ -106,7 +114,8 @@ const PopoverPopup = ({
       <PopoverPrimitive.Popup
         className={cn(
           IN_FLOW_POPUP_CLASS_NAME,
-          "bg-popover text-popover-foreground flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg border shadow-lg/5 transition-[width,height,scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          POPOVER_SURFACE_CLASS_NAME,
+          "flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) transition-[width,height,scale,opacity] data-starting-style:opacity-0",
           ANCHORED_POPUP_MOTION.enter,
           tooltipStyle &&
             "w-fit rounded-md text-xs text-balance shadow-md/5 before:rounded-[calc(var(--radius-md)-1px)]",

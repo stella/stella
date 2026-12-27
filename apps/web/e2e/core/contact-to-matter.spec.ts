@@ -11,7 +11,7 @@ import {
   HOURLY_RATE,
   setUpBilling,
 } from "../helpers/billing";
-import { editContactRow } from "../helpers/contact-page";
+import { editContactRow, openDeleteContact } from "../helpers/contact-page";
 import { e2eEnv } from "../helpers/env";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -258,9 +258,7 @@ test(
 
     // Deletion is refused while the contact is still a client on the matter.
     await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
-    await page
-      .getByRole("button", { name: "Delete contact", exact: true })
-      .click(ready);
+    await openDeleteContact(page);
     await expect(
       page.getByText(
         "This contact is still assigned as a client on matters. Reassign or delete those matters before deleting the contact.",

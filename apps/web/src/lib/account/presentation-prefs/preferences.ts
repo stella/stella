@@ -42,7 +42,9 @@ export const parseLegacySidebarOpen = (
   }
 };
 
-export const corePresentationPrefsSchema = v.strictObject({
+// Not strict: a browser keeps its cookie for a long time, and a preference that
+// has since been removed must not cost the person all the others.
+export const corePresentationPrefsSchema = v.object({
   readerTextScale: v.fallback(
     v.picklist(READER_TEXT_SCALES),
     READER_TEXT_SCALE_DEFAULT,
@@ -54,7 +56,6 @@ export const corePresentationPrefsSchema = v.strictObject({
   visitorLocale: v.fallback(v.picklist(UI_LOCALES), "en"),
   sidebarOpen: v.fallback(v.boolean(), true),
   theme: v.fallback(v.picklist(["light", "dark", "system"]), "system"),
-  palette: v.fallback(v.picklist(["nord", "neutral", "flexoki"]), "neutral"),
   templateDensity: v.fallback(
     v.picklist(["compact", "comfortable"]),
     "compact",
@@ -127,7 +128,6 @@ export const presentationPrefsSchema = v.strictObject({
 });
 
 export const THEMES = presentationPrefsSchema.entries.theme.options;
-export const PALETTES = presentationPrefsSchema.entries.palette.options;
 
 export type PresentationPrefs = v.InferOutput<typeof presentationPrefsSchema>;
 export const defaultPresentationPrefs = v.parse(presentationPrefsSchema, {});

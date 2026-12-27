@@ -290,7 +290,7 @@ const tabStrip = (root: ParentNode) => {
         tab.getAttribute("aria-selected") === "true" ||
         tab.querySelector(":scope > span.absolute") !== null,
     ),
-    small: tabs.every((tab) => tab.className.split(/\s+/u).includes("h-7")),
+    small: tabs.every((tab) => tab.className.split(/\s+/u).includes("h-6")),
   };
 };
 

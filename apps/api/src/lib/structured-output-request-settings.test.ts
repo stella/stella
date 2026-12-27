@@ -28,6 +28,7 @@ describe("structured-output request settings", () => {
 
   test("titles run on the standard tier for admission and generation", () => {
     expect(TITLE_SERVICE_TIER).toBe("standard");
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a title request that shows the tier it is admitted on and the tier it asks the model for
     const handler = source("handlers/chat/generate-thread-title.ts");
     expect(handler.match(/serviceTier: TITLE_SERVICE_TIER,/gu)).toHaveLength(2);
     expect(handler).not.toMatch(/serviceTier:\s*"/u);

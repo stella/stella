@@ -80,6 +80,10 @@ export const visualRegistry = {
     label: "Synthetic appeal review evidence",
     layout: "plain",
   },
+  "kept-document": {
+    label: "Shared document kept with unsent text",
+    layout: "plain",
+  },
   "mcp-reconnect": { label: "MCP reconnect notice", layout: "plain" },
   "organization-letterhead": {
     label: "Organization letterhead before and after setup",
@@ -87,10 +91,6 @@ export const visualRegistry = {
   },
   "notification-panel": { label: "Notification panel", layout: "plain" },
   "task-metadata": { label: "Task metadata alignment", layout: "plain" },
-  "overview-stat-cards": {
-    label: "Matter overview stat cards",
-    layout: "plain",
-  },
   "column-composer": { label: "Column composer alignment", layout: "plain" },
   "handoff-confirmation": {
     label: "Connector sign-in confirmation",
@@ -112,6 +112,8 @@ export const visualRegistry = {
   "chat-status": { label: "Chat status motion", layout: "plain" },
   "chat-citation-chips": { label: "Chat citation chips", layout: "plain" },
   "button-label": { label: "Button labels", layout: "plain" },
+  "duration-input": { label: "Duration field languages", layout: "plain" },
+  "decision-button": { label: "Approval decisions", layout: "plain" },
   "sortable-head": { label: "Sortable table heads", layout: "plain" },
   "menu-commits": { label: "Menu commits", layout: "plain" },
   "storm-watch": { label: "Storm watch loops", layout: "plain" },

@@ -326,10 +326,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <RenderedI18nStoreProvider>
       <html
-        className={cn(
-          prefs.theme === "dark" && "dark",
-          prefs.palette !== "neutral" && `palette-${prefs.palette}`,
-        )}
+        className={cn(prefs.theme === "dark" && "dark")}
         data-theme={prefs.theme}
         lang={lang}
         dir={dir}

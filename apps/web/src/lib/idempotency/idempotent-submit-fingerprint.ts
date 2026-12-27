@@ -3,17 +3,11 @@ import { panic } from "better-result";
 import { stableStringify } from "@stll/stable-stringify";
 import type { StableStringifyInput } from "@stll/stable-stringify";
 
-/** A selected Blob belongs to one submit intent; selecting another starts a new intent. */
-export const createSubmitFingerprint = (createToken: () => string) => {
-  const blobTokens = new WeakMap<Blob, string>();
+/** `fileToken` stands for a file in the submission. */
+export const createSubmitFingerprint = (fileToken: (file: Blob) => string) => {
   const normalize = (value: unknown): StableStringifyInput => {
     if (value instanceof Blob) {
-      let token = blobTokens.get(value);
-      if (token === undefined) {
-        token = createToken();
-        blobTokens.set(value, token);
-      }
-      return { selectedBlob: token };
+      return { submittedFile: fileToken(value) };
     }
     if (value instanceof Date) {
       return value.toJSON();

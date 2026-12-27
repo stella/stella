@@ -46,6 +46,7 @@ import type { ReviewPage } from "@/state/scan-pages";
  */
 const ScanReviewScreen = () => {
   const t = useTranslations("scan");
+  const common = useTranslations("common");
   const tabs = useTranslations("tabs");
   const format = useFormatter();
   const router = useRouter();
@@ -210,7 +211,7 @@ const ScanReviewScreen = () => {
           <Stack.Toolbar.Label>{t("share")}</Stack.Toolbar.Label>
         </Stack.Toolbar.Button>
         <Stack.Toolbar.Button disabled={!ready} onPress={save} variant="done">
-          <Stack.Toolbar.Label>{t("save")}</Stack.Toolbar.Label>
+          <Stack.Toolbar.Label>{common("save")}</Stack.Toolbar.Label>
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <View className="bg-background flex-1">

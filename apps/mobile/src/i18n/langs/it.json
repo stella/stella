@@ -54,6 +54,23 @@
     "attachment": "Allegato",
     "attachmentReading": "Preparazione…",
     "attachmentUploading": "Caricamento in corso…",
+    "background": {
+      "running": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
+      "stopFailed": "{count, plural, one {Non è stato possibile interrompere # attività in background} many {Non è stato possibile interrompere # attività in background} other {Non è stato possibile interrompere # attività in background}}",
+      "stopping": "{count, plural, one {Interruzione di # attività in background…} many {Interruzione di # attività in background…} other {Interruzione di # attività in background…}}",
+      "undelivered": "Il tuo computer si è disconnesso prima di confermare l'interruzione. {count, plural, one {# attività in background potrebbe essere ancora in esecuzione lì.} many {# attività in background potrebbero essere ancora in esecuzione lì.} other {# attività in background potrebbero essere ancora in esecuzione lì.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "earlierVersion": "Commenti su una versione precedente della risposta",
+      "mentionNotReader": "Si può menzionare solo chi può già aprire questa chat. Rimuovi il nome e riprova.",
+      "messageGone": "Questo messaggio non è più nella chat.",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Lo vedono solo le persone.",
+      "reply": "Rispondi",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composerMenu": "Apri il menu di allegati e strumenti",
     "composerPlaceholder": "Chiedi a stella",
     "dictate": "Detta",
@@ -134,6 +151,7 @@
       "aiOutputModerated": "Il provider AI ha moderato l’output. Riformula la richiesta o scegli un altro modello.",
       "aiPromptBlocked": "Il provider AI ha bloccato questa richiesta. Riformulala o scegli un altro modello.",
       "aiUnknown": "La richiesta all’AI non è riuscita. Riprova.",
+      "errorAccessEnded": "Il tuo accesso a una pratica di questa chat o agli agenti sul tuo computer è terminato, quindi l’agente si è fermato. Rivolgiti a un amministratore se ti serve ancora.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
       "errorFailed": "L’agente sul tuo computer ha terminato questo turno senza indicarne il motivo. Riprova.",
       "errorFolderUnavailable": "La cartella collegata a questa chat non è disponibile sul tuo computer. Controllala in stella desktop, poi invia di nuovo.",
@@ -218,6 +236,7 @@
         "retrying": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando.",
         "retryingAttempt": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando (tentativo {attempt, number} di {maxAttempts, number}).",
         "signInEnding": "L’agente di programmazione sul tuo computer ti chiederà di accedere di nuovo tra il {from} e il {until}. Prima di allora, accedi tramite stella desktop.",
+        "silent": "L’agente di programmazione sul tuo computer non invia nulla da un po’. Potrebbe essere ancora al lavoro.",
         "skillsUnavailable": "Non è stato possibile caricare le tue skill per questo messaggio, quindi l’agente ha lavorato senza."
       },
       "output": {
@@ -246,6 +265,13 @@
         "withdrawn": "Non più necessario: l’agente è andato avanti senza questo passaggio."
       },
       "sessionNotResumed": "L’agente di programmazione sul tuo computer non è riuscito a riprendere da dove si era fermato, quindi è ripartito dai messaggi di questa chat.",
+      "stateLimitUntil": "Limite raggiunto fino alle {time}",
+      "stateNeedsLogin": "Accesso necessario",
+      "stateNotInstalled": "Non installato",
+      "stateOffline": "Computer non connesso",
+      "stateOrganizationOff": "Disattivato dalla tua organizzazione",
+      "stateUnavailable": "Non disponibile al momento",
+      "stateUnsupported": "Questa versione non è supportata",
       "status": {
         "failed": "Non riuscito",
         "interrupted": "Interrotto",
@@ -309,6 +335,7 @@
       "edit": "Modifica",
       "held": {
         "computer-away": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+        "computer_away_expired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
         "member": "Coda in pausa.",
         "send-refused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
         "turn-failed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
@@ -319,6 +346,7 @@
       "moveUp": "Sposta su",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "notice": "In coda: verrà inviato al termine della risposta corrente",
       "pause": "Metti in pausa la coda",
       "prompt": "Invia quando l’agente ha finito",
@@ -345,6 +373,14 @@
       "finished": "Completato",
       "needsYou": "In attesa di te",
       "openHint": "Apre la conversazione"
+    },
+    "runOn": {
+      "checkFailed": "Non è stato possibile controllare il tuo computer",
+      "chipLabel": "Esegui su: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Il tuo computer, {harness}",
+      "startedInCloud": "Questa nuova chat è stata avviata nel cloud perché {harness} sul tuo computer non è disponibile ({state})",
+      "startedInCloudCheckFailed": "Questa nuova chat è stata avviata nel cloud perché non è stato possibile controllare il tuo computer"
     },
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
@@ -377,7 +413,6 @@
       "coworkPlaceholder": "Scrivi qui il tuo messaggio",
       "description": "Scegli cosa può fare ogni persona: visualizzare la chat oppure collaborarvi e inviare messaggi a proprio nome. Solo tu puoi modificarne le impostazioni o condividerla con altri.",
       "everyoneInMatter": "Tutti i membri di questa pratica",
-      "formerMember": "Ex membro",
       "leave": "Esci dalla chat",
       "leaveDescription": "Non vedrai più questa chat, a meno che non venga di nuovo condivisa con te.",
       "leaveFailed": "Non è stato possibile uscire dalla chat. Riprova.",
@@ -468,6 +503,7 @@
       "compare_versions": "Confronto delle versioni",
       "configure_template_fields": "Configura i campi del modello",
       "connect_connector": "Richiesta di connessione di un connettore",
+      "copy_documents_to_folder": "Copia dei file originali",
       "counterparty_check": "Verifica della controparte",
       "create-document": "Preparazione del documento",
       "create_matter_document": "Creazione del documento",
@@ -577,7 +613,9 @@
     "uploadFailed": "Impossibile elaborare il file"
   },
   "common": {
-    "previewTruncated": "Il testo completo non è disponibile in questa anteprima."
+    "formerMember": "Ex membro",
+    "previewTruncated": "Il testo completo non è disponibile in questa anteprima.",
+    "save": "Salva"
   },
   "devicePrivacy": {
     "appLock": "Blocca con biometria o codice di accesso",
@@ -595,6 +633,10 @@
       "dark": "Aspetto: scuro",
       "light": "Aspetto: chiaro",
       "system": "Aspetto: automatico"
+    },
+    "comments": {
+      "gone": "Questo commento non è più nel documento.",
+      "notTold": "Non è stato possibile avvisare le persone menzionate nel commento."
     },
     "details": "Dettagli",
     "edit": {
@@ -1045,6 +1087,18 @@
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
         },
+        "chatComment": {
+          "description": "Quando qualcuno commenta nella tua chat o dopo un tuo commento in una chat condivisa.",
+          "title": "Commenti nelle chat"
+        },
+        "chatShared": {
+          "description": "Quando qualcuno condivide una chat con te per nome.",
+          "title": "Chat condivise con te"
+        },
+        "comment": {
+          "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
+          "title": "Commenti alle attività"
+        },
         "flowRunAwaitingApproval": {
           "description": "Quando un workflow attende la tua approvazione.",
           "title": "Approvazioni"
@@ -1154,7 +1208,6 @@
     "pdfFailed": "Non è stato possibile creare il PDF. Riprova.",
     "removePage": "Rimuovi la pagina {number}",
     "rotatePage": "Ruota la pagina {number}",
-    "save": "Salva",
     "saveTitle": "Salva in una pratica",
     "share": "Condividi",
     "shareFailed": "Non è stato possibile condividere il PDF. Riprova.",
@@ -1319,6 +1372,21 @@
     "assignFailed": "Non è stato possibile assegnare l’attività. Riprova.",
     "assignedTo": "Assegnata a",
     "cancel": "Annulla",
+    "comments": {
+      "add": "Aggiungi un commento…",
+      "cannotBeUndone": "Questa azione non può essere annullata.",
+      "comment": "Commento",
+      "delete": "Elimina commento",
+      "deleteFailed": "Il commento non è stato eliminato. Riprova.",
+      "deleteTitle": "Eliminare questo commento?",
+      "edit": "Modifica commento",
+      "edited": "Modificato",
+      "loadFailed": "I commenti non sono stati caricati.",
+      "noPerson": "Nessuno con questo nome",
+      "peopleFailed": "L'elenco delle persone non è stato caricato.",
+      "saveFailed": "Il commento non è stato salvato. Il testo è ancora qui. Riprova.",
+      "title": "Commenti"
+    },
     "delete": "Elimina attività",
     "deleteMessage": "Sei sicuro di voler eliminare «{name}»? Questa azione non può essere annullata.",
     "deleteTitle": "Vuoi eliminare l’attività?",
@@ -1356,9 +1424,9 @@
     "markedDone": "Attività completata",
     "matterTitle": "Pratica",
     "mattersFailed": "Non è stato possibile caricare le tue pratiche.",
-    "membersFailed": "Non è stato possibile caricare i membri della pratica.",
     "name": "Nome dell’attività",
     "newTask": "Nuova attività",
+    "noAccess": "Nessun accesso",
     "nobody": "Non assegnato",
     "openMatter": "Apri la pratica",
     "pickDescription": "Scegli un’attività dall’elenco per vederla qui.",
@@ -1406,7 +1474,6 @@
     "matterTitle": "Pratica",
     "newTimer": "Nuovo timer",
     "retry": "Riprova",
-    "save": "Salva",
     "start": "Avvia",
     "startFailed": "Non è stato possibile avviare il timer. Riprova.",
     "startTimer": "Avvia un timer",

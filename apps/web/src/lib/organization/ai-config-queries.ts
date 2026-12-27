@@ -49,6 +49,14 @@ export type OrganizationAIConfig = NonNullable<
   Awaited<ReturnType<GetAIConfig>>["data"]
 >;
 
+type SaveAIConfig = (typeof api)["organization-settings"]["ai-config"]["post"];
+
+/** What a save answers with: the stored configuration, always a configured
+ *  one, without the settings the page saves on their own. */
+export type SavedOrganizationAIConfig = NonNullable<
+  Awaited<ReturnType<SaveAIConfig>>["data"]
+>;
+
 export const aiConfigOptions = ({ organizationId }: AIConfigOptionsInput) =>
   resourceQueryOptions(
     queryOptions({

@@ -14,6 +14,7 @@ import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat-declined-call";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 
 import { declineToolCall } from "@/api/handlers/chat/chat-message-parts";
@@ -47,10 +48,14 @@ const collect = async (
 };
 
 test("denial restoration preserves reconciled results across repeated snapshot passes", async () => {
-  const approval = { approved: false, id: "approval-1", needsApproval: true };
+  const approval = {
+    approved: false,
+    id: engineApprovalId("call-1"),
+    needsApproval: true,
+  };
   const parts = [
     {
-      approval,
+      approval: { ...approval, id: engineApprovalId("call-1") },
       arguments: "{}",
       id: "call-1",
       input: {},
@@ -122,7 +127,7 @@ const callView = (part: unknown) => {
 
 test("a denied call rebuilt from the engine's snapshot carries the shape the thread stores", async () => {
   const pending = {
-    approval: { id: "approval_call-1", needsApproval: true },
+    approval: { id: engineApprovalId("call-1"), needsApproval: true },
     arguments: '{"name":"NDA"}',
     id: "call-1",
     input: { name: "NDA" },

@@ -2,6 +2,8 @@ import { Result, TaggedError } from "better-result";
 import { isbot } from "isbot";
 import * as v from "valibot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+
 import { isAnonymousRequest } from "./anonymous-request";
 import {
   SSR_BUSY_CAUSE,
@@ -132,17 +134,6 @@ export const readSsrAdmissionLimits = (
     );
   }
   return Result.ok(ssrAdmissionLimitsFor(parsed.output));
-};
-
-/** Runs `callback` after `delayMs`; the returned function cancels it. */
-export type ScheduleTimeout = (
-  callback: () => void,
-  delayMs: number,
-) => () => void;
-
-export const scheduleTimeout: ScheduleTimeout = (callback, delayMs) => {
-  const timer = setTimeout(callback, delayMs);
-  return () => clearTimeout(timer);
 };
 
 export type SsrRefusalReason = "queue-full" | "queue-deadline";

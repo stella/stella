@@ -25,9 +25,19 @@ export const searchTitles = async (
   return hits.map(({ title }) => title).toSorted();
 };
 
+const SEARCH_INPUT = '[data-slot="command-input"]';
+
+/** The open global search with its results and preview. */
+export const globalSearchDialog = (page: Page) =>
+  page.getByRole("dialog").filter({ has: page.locator(SEARCH_INPUT) });
+
 /** The field of the global search. A page's own pickers are comboboxes too. */
 export const globalSearchInput = (page: Page) =>
-  page.getByRole("dialog").locator('[data-slot="command-input"]');
+  globalSearchDialog(page).locator(SEARCH_INPUT);
+
+/** What the global search offers: results, recent files and actions. */
+export const globalSearchOptions = (page: Page) =>
+  globalSearchDialog(page).getByRole("option");
 
 /** Opens the global search from the keyboard and returns its input. */
 export const openGlobalSearch = async (page: Page) => {

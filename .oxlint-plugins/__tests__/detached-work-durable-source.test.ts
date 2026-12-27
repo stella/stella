@@ -91,6 +91,31 @@ describe.serial(RULE_NAME, () => {
     ).toEqual([1, 3, 5, 8, 10, 12]);
   });
 
+  test("outside the handlers only work behind a commit is held to it", async () => {
+    const source = [
+      CALL,
+      "afterCommit(() => {",
+      `  ${CALL}`,
+      "});",
+      "afterCommit(() => {",
+      "  if (changed) {",
+      "    // recovered-by: search.repairProjections",
+      `    ${CALL}`,
+      `    other(() => ${CALL.slice(0, -1)});`,
+      "  }",
+      "});",
+      `beforeCommit(() => { ${CALL} });`,
+      "",
+    ].join("\n");
+
+    expect(
+      await lintSingleRule(RULE_NAME, source, {
+        ruleOptions: { calls: "after-commit" },
+        sourcePath: "module.ts",
+      }),
+    ).toEqual([3, 9]);
+  });
+
   test("accepts a scheduler task or a specific reason", async () => {
     expect(
       await lint([

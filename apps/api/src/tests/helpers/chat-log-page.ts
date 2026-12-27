@@ -223,6 +223,7 @@ export const pageOf = (
 ) =>
   ({
     activeTurnId,
+    activeTurnApprovals: null,
     messages: stored.map((message) =>
       clientMessageFromPageRow(
         {

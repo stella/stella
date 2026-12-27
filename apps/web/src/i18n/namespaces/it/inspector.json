@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# affermazione si basa su questo fatto} many {# affermazioni si basano su questo fatto} other {# affermazioni si basano su questo fatto}}",
       "empty": "Questo elenco non contiene ancora fatti.",
-      "moreClaims": "{count, plural, one {# altra affermazione} many {# altre affermazioni} other {# altre affermazioni}}",
       "undated": "Senza data"
     },
     "claimDetail": {
@@ -423,7 +422,6 @@
       "unreadParts": "{count, plural, one {# parte del documento non è stata letta, quindi le sue affermazioni non sono state controllate.} many {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.} other {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.}}"
     },
     "save": {
-      "failed": "Non salvato",
       "failedTitle": "La modifica non è stata salvata"
     },
     "scope": {

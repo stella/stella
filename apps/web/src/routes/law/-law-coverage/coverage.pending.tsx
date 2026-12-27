@@ -87,7 +87,7 @@ export const CoverageLayout = ({
   children,
   pending = false,
 }: PropsWithChildren<{ pending?: boolean }>) => (
-  <main
+  <div
     aria-busy={pending || undefined}
     className="flex min-h-0 flex-1 flex-col"
     data-slot={pending ? "law-coverage-pending" : undefined}
@@ -97,7 +97,7 @@ export const CoverageLayout = ({
         {children}
       </div>
     </ScrollArea>
-  </main>
+  </div>
 );
 
 export const CoverageHeading = ({

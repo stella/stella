@@ -37,3 +37,22 @@ export const HOST_AI_DISCLOSURES = {
   HostAiDisclosureContext,
   Readonly<Record<UiLocale, string>>
 >;
+
+/** The bold line over a host disclosure, the reader catalogue's
+ *  `aiDisclosure.title` in every UI locale. */
+export const HOST_AI_DISCLOSURE_TITLES = {
+  en: "Written by AI",
+  cs: "Vytvořila AI",
+  sk: "Vytvorila AI",
+  de: "Von KI verfasst",
+  es: "Redactado por IA",
+  fr: "Rédigé par l’IA",
+  it: "Scritto dall’AI",
+  pl: "Tekst napisany przez AI",
+  hu: "AI által írt szöveg",
+  "pt-BR": "Escrito por IA",
+  et: "AI kirjutatud",
+  lt: "Parašė DI",
+  lv: "AI rakstīts teksts",
+  ar: "من كتابة الذكاء الاصطناعي",
+} as const satisfies Readonly<Record<UiLocale, string>>;

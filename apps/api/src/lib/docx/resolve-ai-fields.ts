@@ -43,7 +43,12 @@ export const AI_FIELD_GENERATION_FAILURE_MESSAGE =
  */
 export type AiFieldDraft =
   | { type: "drafted"; value: string }
-  | { type: "failed"; reason: AiFieldFailureReason; message: string };
+  | {
+      type: "failed";
+      reason: AiFieldFailureReason;
+      message: string;
+      code?: AiFieldError["code"];
+    };
 
 export type AiFieldGenerator = (input: {
   prompt: string;
@@ -167,6 +172,7 @@ export const resolveAiFields = async ({
       valuePath: field.path,
       reason: draft.reason,
       message: draft.message,
+      ...(draft.code === undefined ? {} : { code: draft.code }),
     });
   }
   return { values: resolved, errors };
@@ -346,6 +352,7 @@ const resolveArrayField = async ({
         valuePath: `${scopePath}[${String(task.index)}].${remainder}`,
         reason: draft.reason,
         message: draft.message,
+        ...(draft.code === undefined ? {} : { code: draft.code }),
       });
     }
   });

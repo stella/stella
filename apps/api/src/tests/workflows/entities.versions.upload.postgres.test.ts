@@ -6,7 +6,13 @@ import * as v from "valibot";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { auditLogs, fields, pendingUploads, properties } from "@/api/db/schema";
+import {
+  auditLogs,
+  entities,
+  fields,
+  pendingUploads,
+  properties,
+} from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import upload from "@/api/handlers/entities/versions/upload";
 import { readBody } from "@/api/http/input";
@@ -50,7 +56,8 @@ testPostgresWriteWorkflow(
         const replacement = new TextEncoder().encode(
           "Payment due within thirty days.",
         );
-        const name = "Terms.txt";
+        const name = "Payment terms.txt";
+        const uploadedName = "terms (2) final.txt";
         const metadata = (bytes: Uint8Array) => ({
           fileName: name,
           mimeType,
@@ -71,6 +78,10 @@ testPostgresWriteWorkflow(
             mimeType: storedType,
           });
         await scopedDb(async (tx) => {
+          await tx
+            .update(entities)
+            .set({ name })
+            .where(eq(entities.id, target.id));
           await tx.insert(properties).values({
             id: propertyId,
             workspaceId,
@@ -95,7 +106,9 @@ testPostgresWriteWorkflow(
           });
         });
         const input = async (entityId: typeof target.id) => {
-          const file = new File([replacement], name, { type: mimeType });
+          const file = new File([replacement], uploadedName, {
+            type: mimeType,
+          });
           const data = new FormData();
           data.set("file", file);
           data.set("entityId", entityId);

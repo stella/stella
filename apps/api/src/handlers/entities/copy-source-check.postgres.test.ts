@@ -364,6 +364,7 @@ if (!databaseUrl || !runPostgresTests) {
                       sizeBytes: 8,
                       sha256Hex: "b".repeat(64),
                       source: null,
+                      savedRooms: [],
                       writePolicy: { type: "replace-current-file" },
                     });
                     expect(written.status).toBe("ok");
@@ -613,6 +614,7 @@ if (!databaseUrl || !runPostgresTests) {
                     sizeBytes: 8,
                     sha256Hex: "b".repeat(64),
                     source: null,
+                    savedRooms: [],
                     writePolicy: { type: "replace-current-file" },
                   });
                   expect(outcome.status).toBe("entity-not-found");

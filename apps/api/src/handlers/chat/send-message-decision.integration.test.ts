@@ -77,6 +77,7 @@ const sendMessage = createSendMessage({
   caseLawDb: asyncCaseLawDb,
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({

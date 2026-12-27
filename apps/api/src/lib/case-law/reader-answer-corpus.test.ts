@@ -205,7 +205,7 @@ describe("private reader answer corpus excerpts", () => {
     ]);
   });
 
-  test("leaves out what the reader hides: related proceedings and the docket header", async () => {
+  test("reads what the reader shows: the printed case number, not related proceedings", async () => {
     const decisionId = createSafeId<"caseLawDecision">();
     const read = source({ decisionId, texts: ["Civil liability"] });
     const result = await readReaderAnswerDecision(decisionId, {
@@ -214,15 +214,6 @@ describe("private reader answer corpus excerpts", () => {
         ast: {
           ...read.ast,
           blocks: [
-            {
-              type: "paragraph",
-              id: "block-docket",
-              anchorId: "docket-1",
-              role: "case-number",
-              plainText: "1 Test 2026",
-              inlines: [{ type: "text", text: "1 Test 2026" }],
-            },
-            ...read.ast.blocks,
             {
               type: "table",
               id: "block-related",
@@ -238,6 +229,15 @@ describe("private reader answer corpus excerpts", () => {
                 ],
               ],
             },
+            {
+              type: "paragraph",
+              id: "block-docket",
+              anchorId: "docket-1",
+              role: "case-number",
+              plainText: "1 Test 2026",
+              inlines: [{ type: "text", text: "1 Test 2026" }],
+            },
+            ...read.ast.blocks,
             {
               type: "table",
               id: "block-table",
@@ -260,6 +260,7 @@ describe("private reader answer corpus excerpts", () => {
       throw result.error;
     }
     expect(result.value?.paragraphs).toEqual([
+      { paragraphId: "docket-1", text: "1 Test 2026" },
       { paragraphId: "paragraph-0", text: "Civil liability" },
       { paragraphId: "table:block-table:0:0", text: "Claim" },
     ]);

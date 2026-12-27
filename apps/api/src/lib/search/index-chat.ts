@@ -3,12 +3,18 @@ import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { rootDb } from "@/api/db/root";
-import { chatThreads, searchProjectionRepairQueue } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatThreadSearchDocuments,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockChatThreadForSearchOnTx,
   withAggregateLock,
+  withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -28,6 +34,18 @@ import {
 import type { SearchablePersistedChatMessageContent } from "./chat-search-text";
 
 const BACKFILL_BATCH_SIZE = 200;
+/**
+ * How much message text one step indexes, so an edit that waits for the step
+ * waits briefly. A native Postgres builds the vectors of this much text in
+ * under a tenth of a second. A longer message is a page of its own.
+ */
+export const CHAT_SEARCH_PAGE_TEXT_MAX = 100_000;
+/**
+ * How many stored bytes of message content, tool parts included, one step
+ * reads. Tool parts are read and dropped, which costs far less than indexing
+ * the same amount of text.
+ */
+export const CHAT_SEARCH_PAGE_STORED_MAX = 1_000_000;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 type ChatSearchMessageRow = {
@@ -35,34 +53,56 @@ type ChatSearchMessageRow = {
   createdAtToken: TimestampCasToken;
   id: SafeId<"chatMessage">;
   role: "assistant" | "system" | "user";
+  /** Messages the read found from the cursor on, before the size limit. */
+  windowRows: number;
 };
+
+/** Which of a thread's messages a rebuild writes. */
+type MessageSelection = "all" | "changed";
+
+type IndexedChatMessage = { message: ChatSearchMessageRow; text: string };
 
 type ChatIndexDatabase = Pick<typeof rootDb, "execute" | "select">;
 
 /**
- * How one rebuild reaches the database. A refresh writes as it goes and
- * yields to a document of a later thread time. A repair writes for one
- * revision of the thread's mark: each step runs in its own transaction, behind
- * every other repair of the thread, and only while the mark still holds that
- * revision. So the last edit's repair writes last, whatever the clocks of the
- * servers said. An edit takes no part in this order; one that deletes messages
- * waits only for a step that is writing those messages' documents.
+ * How one rebuild reaches the database. Each step runs in its own transaction
+ * and holds the thread's row against a deletion before it reads or writes, so
+ * it takes the row and the documents in the deletion's order. A refresh yields
+ * to a document of a later thread time. A repair writes for one revision of
+ * the thread's mark: behind every other repair of the thread, and only while
+ * the mark still holds that revision. So the last edit's repair writes last,
+ * whatever the clocks of the servers said. An edit takes no part in this
+ * order: a plain update of the thread never waits for a step, and one that
+ * locks the thread's row waits for the step under way, not for the rebuild or
+ * for another repair queued behind it.
  */
 type ChatIndexRun = {
   type: "refresh" | "repair";
   step: <T>(
+    threadId: SafeId<"chatThread">,
     work: (database: ChatIndexDatabase) => Promise<T>,
   ) => Promise<ChatIndexStep<T>>;
 };
 
-/** `superseded`: the mark is gone or names a newer edit, whose repair has
- *  the thread now. */
+/** `superseded`: the thread is gone, or the mark is gone or names a newer
+ *  edit, whose repair has the thread now. */
 type ChatIndexStep<T> = { status: "done"; value: T } | { status: "superseded" };
 
-/** For a thread the index holds nothing or an old form of. */
-export const refreshRun = (database: ChatIndexDatabase): ChatIndexRun => ({
+/**
+ * For a thread the index holds nothing or an old form of. Given a transaction,
+ * the steps are its savepoints and the thread's row stays held to its end, so
+ * that transaction must hold none of the thread's search documents before.
+ */
+export const refreshRun = (
+  database: Pick<typeof rootDb, "transaction">,
+): ChatIndexRun => ({
   type: "refresh",
-  step: async (work) => ({ status: "done", value: await work(database) }),
+  step: async (threadId, work) =>
+    await withAggregateSavepoint(database, async (tx) =>
+      (await lockChatThreadForSearchOnTx({ threadId, tx }))
+        ? { status: "done", value: await work(tx) }
+        : { status: "superseded" },
+    ),
 });
 
 const repairRun = (
@@ -70,13 +110,18 @@ const repairRun = (
   database: Pick<typeof rootDb, "transaction">,
 ): ChatIndexRun => ({
   type: "repair",
-  step: async (work) =>
+  step: async (threadId, work) =>
     await withAggregateTransaction(database, async (tx) => {
+      // The wait for another repair comes before the thread's row, so a
+      // waiting repair holds nothing an edit of the thread asks for.
       await withAggregateLock({
         aggregate: "chatThreadSearchRebuild",
-        id: toSafeId<"chatThread">(sourceId),
+        id: threadId,
         tx,
       });
+      if (!(await lockChatThreadForSearchOnTx({ threadId, tx }))) {
+        return { status: "superseded" };
+      }
       const current = await tx
         .select({ revision: searchProjectionRepairQueue.revision })
         .from(searchProjectionRepairQueue)
@@ -116,14 +161,20 @@ export const upsertChatThreadSearchDocument = async (
   run: ChatIndexRun = refreshRun(rootDb),
 ): Promise<void> => {
   const read = await run.step(
+    threadId,
     async (database) =>
       await database
         .select({
           id: chatThreads.id,
           title: chatThreads.title,
           updatedAtToken: timestampCasToken(chatThreads.updatedAt),
+          indexedGeneration: chatThreadSearchDocuments.previewGeneration,
         })
         .from(chatThreads)
+        .leftJoin(
+          chatThreadSearchDocuments,
+          eq(chatThreadSearchDocuments.threadId, chatThreads.id),
+        )
         .where(eq(chatThreads.id, threadId))
         .limit(1),
   );
@@ -131,9 +182,15 @@ export const upsertChatThreadSearchDocument = async (
   if (thread === undefined) {
     return;
   }
-  const { id, title, updatedAtToken } = thread;
+  const { id, indexedGeneration, title, updatedAtToken } = thread;
 
   const searchableText = await rollUpThreadText({
+    // While the thread's own document is not of the current form, its
+    // messages' documents may not be either.
+    messages:
+      indexedGeneration === CHAT_SEARCH_DISPLAY_METADATA_GENERATION
+        ? "changed"
+        : "all",
     run,
     threadId: id,
     threadUpdatedAtToken: updatedAtToken,
@@ -141,7 +198,24 @@ export const upsertChatThreadSearchDocument = async (
   if (searchableText === null) {
     return;
   }
-  await run.step(async (database) => {
+  await run.step(threadId, async (database) => {
+    // The vector is built only for a text that differs from the stored one: a
+    // chat past the text cap keeps its document through every further turn.
+    // audit: skip - derived search projection; the edit that moved the thread's time is audited
+    const kept = await database.execute(sql`
+      UPDATE chat_thread_search_documents
+      SET updated_at = ${updatedAtToken}::timestamptz
+      WHERE thread_id = ${id}
+        AND preview_generation = ${CHAT_SEARCH_DISPLAY_METADATA_GENERATION}::uuid
+        AND tsv IS NOT NULL
+        AND title = ${title}
+        AND searchable_text = ${searchableText}
+        ${onlyInRefresh(run, sql`AND updated_at <= ${updatedAtToken}::timestamptz`)}
+      RETURNING thread_id
+    `);
+    if (kept.length > 0) {
+      return;
+    }
     await database.execute(sql`
       INSERT INTO chat_thread_search_documents (
         thread_id, title, searchable_text, preview_generation, updated_at, tsv
@@ -205,8 +279,9 @@ export const repairChatThreadSearchDocument = async (
  *  `(created_at, id)` order and the same cap is applied. Once the cap is
  *  reached we stop accumulating thread text (further messages cannot
  *  change a `slice(0, cap)` result) but keep paging so every message
- *  still gets a per-message search document. `null` once a newer edit's
- *  repair has the thread.
+ *  still gets a per-message search document. A page ends at the row limit,
+ *  at `CHAT_SEARCH_PAGE_STORED_MAX` or at `CHAT_SEARCH_PAGE_TEXT_MAX`,
+ *  whichever comes first. `null` once a step is superseded.
  *
  *  Note: the previous build ordered messages by `created_at` only, with
  *  no tiebreaker, so the relative order of same-timestamp messages was
@@ -214,10 +289,12 @@ export const repairChatThreadSearchDocument = async (
  *  tiebreaker only makes that order stable; there is no defined prior
  *  order to diverge from. */
 const rollUpThreadText = async ({
+  messages: selection,
   run,
   threadId,
   threadUpdatedAtToken,
 }: {
+  messages: MessageSelection;
   run: ChatIndexRun;
   threadId: SafeId<"chatThread">;
   threadUpdatedAtToken: TimestampCasToken;
@@ -230,88 +307,137 @@ const rollUpThreadText = async ({
   // would truncate Postgres microseconds and could re-read or stall on a page
   // of same-millisecond rows.
   let cursor: SafeId<"chatMessage"> | undefined;
+  // Stored sizes are compressed, so repetitive messages can be far longer than
+  // the read expects. After a page cut by its text the next one reads as many
+  // messages as fitted, and one more to see whether it is cut again.
+  let windowLimit = BACKFILL_BATCH_SIZE;
 
   for (;;) {
+    const limit = windowLimit;
     const where = cursor
       ? sql`thread_id = ${threadId}
           AND (created_at, id) > (select created_at, id from chat_messages where id = ${cursor})`
       : sql`thread_id = ${threadId}`;
 
     // db-await-in-loop: one keyset page and its batched write per iteration
-    const step = await run.step(async (database) => {
+    const step = await run.step(threadId, async (database) => {
       const messages = await database.execute<ChatSearchMessageRow>(sql`
-        SELECT id, role, content, created_at::text AS "createdAtToken"
-        FROM chat_messages
-        WHERE ${where}
+        SELECT id, role, content, created_at::text AS "createdAtToken",
+          window_rows AS "windowRows"
+        FROM (
+          SELECT id, role, content, created_at,
+            count(*) OVER ()::int AS window_rows,
+            sum(pg_column_size(content)) OVER (
+              ORDER BY created_at, id
+              ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) AS stored_before
+          FROM (
+            SELECT id, role, content, created_at
+            FROM chat_messages
+            WHERE ${where}
+            ORDER BY created_at, id
+            LIMIT ${limit}
+          ) AS message_window
+        ) AS sized
+        WHERE coalesce(stored_before, 0) < ${CHAT_SEARCH_PAGE_STORED_MAX}
         ORDER BY created_at, id
-        LIMIT ${BACKFILL_BATCH_SIZE}
       `);
+      const page = takeIndexPage(messages);
       await upsertChatMessageSearchDocuments({
         database,
-        messages,
+        page,
         run,
+        selection,
         threadId,
         threadUpdatedAtToken,
       });
-      return messages;
+      return { page, cutByText: page.length < messages.length };
     });
     if (step.status === "superseded") {
       return null;
     }
-    const page = step.value;
-    if (page.length === 0) {
-      break;
-    }
+    const { cutByText, page } = step.value;
 
-    for (const message of page) {
+    for (const { text } of page) {
       if (threadTextFull) {
         break;
       }
-
-      const messageText = extractMessageSearchText(message.content);
-      if (!messageText) {
+      if (!text) {
         continue;
       }
 
-      textParts.push(messageText);
+      textParts.push(text);
       // +1 per part beyond the first accounts for the single-space join.
-      accumulatedLength += messageText.length + (textParts.length > 1 ? 1 : 0);
+      accumulatedLength += text.length + (textParts.length > 1 ? 1 : 0);
       if (accumulatedLength >= LIMITS.chatSearchTextMaxLength) {
         threadTextFull = true;
       }
     }
 
     const last = page.at(-1);
-    if (!last || page.length < BACKFILL_BATCH_SIZE) {
+    if (
+      !last ||
+      (last.message.windowRows < limit &&
+        page.length === last.message.windowRows)
+    ) {
       break;
     }
-    cursor = last.id;
+    cursor = last.message.id;
+    windowLimit = Math.min(
+      cutByText ? page.length + 1 : limit * 2,
+      BACKFILL_BATCH_SIZE,
+    );
   }
 
   return textParts.join(" ").slice(0, LIMITS.chatSearchTextMaxLength);
 };
 
+/** The leading messages whose text fits one step, and always the first. */
+const takeIndexPage = (
+  messages: readonly ChatSearchMessageRow[],
+): IndexedChatMessage[] => {
+  const page: IndexedChatMessage[] = [];
+  let length = 0;
+  for (const message of messages) {
+    const text = extractMessageSearchText(message.content);
+    length += text.length;
+    if (page.length > 0 && length > CHAT_SEARCH_PAGE_TEXT_MAX) {
+      break;
+    }
+    page.push({ message, text });
+  }
+  return page;
+};
+
+/**
+ * Writes the documents of a page's messages. For a selection of the changed
+ * ones every text is still sent and compared with the stored one; the vectors
+ * and index writes of the messages that stayed the same are saved. The vector
+ * itself is not compared: see `CHAT_SEARCH_DISPLAY_METADATA_GENERATION`.
+ */
 const upsertChatMessageSearchDocuments = async ({
   database,
-  messages,
+  page,
   run,
+  selection,
   threadId,
   threadUpdatedAtToken,
 }: {
   database: Pick<ChatIndexDatabase, "execute">;
-  messages: readonly ChatSearchMessageRow[];
+  page: readonly IndexedChatMessage[];
   run: ChatIndexRun;
+  selection: MessageSelection;
   threadId: SafeId<"chatThread">;
   threadUpdatedAtToken: TimestampCasToken;
 }): Promise<void> => {
-  if (messages.length === 0) {
+  if (page.length === 0) {
     return;
   }
 
-  const payload = messages.map((message) => ({
+  const payload = page.map(({ message, text }) => ({
     message_id: message.id,
     role: message.role,
-    searchable_text: extractMessageSearchText(message.content),
+    searchable_text: text,
     created_at: message.createdAtToken,
   }));
 
@@ -333,6 +459,15 @@ const upsertChatMessageSearchDocuments = async ({
       searchable_text text,
       created_at timestamptz
     )
+    LEFT JOIN chat_message_search_documents stored
+      ON stored.message_id = v.message_id
+    WHERE ${selection === "all"}
+      OR stored.message_id IS NULL
+      OR stored.tsv IS NULL
+      OR stored.thread_id <> ${threadId}::uuid
+      OR stored.role <> v.role
+      OR stored.created_at <> v.created_at
+      OR stored.searchable_text <> v.searchable_text
     ON CONFLICT (message_id) DO UPDATE SET
       thread_id = EXCLUDED.thread_id,
       role = EXCLUDED.role,
@@ -350,7 +485,7 @@ const upsertChatMessageSearchDocuments = async ({
  *  looping. */
 type BackfillChatThreadSearchIndexOptions = {
   signal?: AbortSignal;
-  database?: Pick<typeof rootDb, "execute" | "select">;
+  database?: Pick<typeof rootDb, "execute" | "transaction">;
 };
 
 // oxlint-disable-next-line require-search-scope/require-search-scope -- tenant-wide repair job, not a request path: it selects only the ids of threads whose projection row is missing or stale and returns no projection content to any caller

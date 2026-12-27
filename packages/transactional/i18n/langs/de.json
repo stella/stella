@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Angemeldete Geräte prüfen",
-    "actionNote": "Die Schaltfläche öffnet Einstellungen › Sicherheit direkt bei dieser Anmeldung.",
+    "actionNote": "Die Schaltfläche öffnet Einstellungen › Anmeldung direkt bei dieser Anmeldung.",
     "body": "Es gab eine neue Anmeldung in Ihrem Konto von einem neuen Gerät oder Standort.",
     "device": "Gerät",
     "deviceName": {
@@ -50,10 +50,12 @@
     "announcement": "Ankündigung",
     "assignedBy": "Zugewiesen von",
     "chat": "Chat",
+    "commentBy": "Kommentar von",
     "item": "Element",
     "matter": "Akte",
     "mentionedBy": "Erwähnt von",
     "report": "Bericht",
+    "sharedBy": "Geteilt von",
     "task": "Aufgabe",
     "workflow": "Arbeitsablauf"
   },
@@ -62,6 +64,7 @@
     "detailsNotice": "Ihre Organisation nimmt Details in Benachrichtigungs-E-Mails auf. Ein Admin kann sie in den Organisationseinstellungen ausschalten.",
     "line": {
       "announcement": "Öffnen Sie stella, um sie zu lesen.",
+      "chatShared": "Öffnen Sie stella, um den Chat zu lesen.",
       "flowRunAwaitingApproval": "Öffnen Sie stella, um den Schritt zu prüfen und freizugeben.",
       "flowRunCompleted": "Öffnen Sie stella, um das Ergebnis zu sehen.",
       "flowRunFailed": "Öffnen Sie stella, um zu sehen, was schiefgelaufen ist.",
@@ -92,6 +95,9 @@
   },
   "pushAlert": {
     "announcement": "Ihre Organisation hat eine Ankündigung veröffentlicht",
+    "chatComment": "Es gibt einen neuen Kommentar in einem Chat",
+    "chatShared": "Ein Chat wurde mit Ihnen geteilt",
+    "comment": "Es gibt einen neuen Kommentar zu einer Aufgabe",
     "flowRunAwaitingApproval": "Ein Workflow wartet auf Ihre Freigabe",
     "flowRunCompleted": "Ein Workflow wurde abgeschlossen",
     "flowRunFailed": "Ein Workflow ist fehlgeschlagen",
@@ -113,7 +119,7 @@
   },
   "securityAlert": {
     "action": "Sicherheitseinstellungen prüfen",
-    "actionNote": "Die Schaltfläche öffnet Einstellungen › Sicherheit.",
+    "actionNote": "Die Schaltfläche öffnet Einstellungen › Anmeldung.",
     "guidance": "Wenn Sie diese Änderung vorgenommen haben, müssen Sie nichts tun. Falls nicht, öffnen Sie stella und überprüfen Sie umgehend Ihre Sicherheitseinstellungen.",
     "organizationRoleElevated": {
       "body": "Ihre Rolle in {organizationName} wurde in {role, select, owner {Inhaber} other {Administrator}} geändert.",

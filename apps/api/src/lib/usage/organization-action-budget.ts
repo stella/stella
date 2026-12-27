@@ -158,6 +158,7 @@ export const FREE_WITHOUT_OWN_KEY = {
   "list-fact-extraction.background": "counts",
   "report-export.start": "counts",
   "report-export.background": "counts",
+  "sharepoint-write.background": "counts",
   "mcp.services/call": "counts",
   "mcp.data/call": "counts",
 } as const satisfies Record<ActionKind, "counts" | "off">;

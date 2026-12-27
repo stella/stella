@@ -116,6 +116,52 @@ describe("EntityActions", () => {
     expect(fromRightClick).toEqual(fromButton);
   });
 
+  test("while the object is busy neither way opens the actions or runs one", async () => {
+    const rename = mock(() => undefined);
+    const actions = actionsFor(rename);
+    const BusyRow = ({ busy }: { busy: boolean }) => (
+      <EntityActions
+        actions={actions}
+        disabledReason={busy ? "Saving" : undefined}
+        label="Actions"
+      >
+        <div>
+          <span data-testid="name">Smlouva o dílo</span>
+          <EntityActionsButton />
+        </div>
+      </EntityActions>
+    );
+    const view = render(<BusyRow busy={false} />);
+    rightClick(view.getByTestId("name"));
+    await waitFor(() => {
+      expect(openMenuLabels()).toContain("Rename");
+    });
+    const item = view.getByRole("menuitem", { name: "Rename" });
+
+    // The list was open when the object became busy.
+    view.rerender(<BusyRow busy />);
+    fireEvent.click(item);
+    expect(rename).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(openMenuLabels()).toEqual([]);
+    });
+
+    const button = view.getByRole("button", { name: "Actions" });
+    fireEvent.click(button);
+    rightClick(view.getByTestId("name"));
+    act(() => {
+      fireEvent.keyDown(button, { key: "F10", shiftKey: true });
+    });
+    expect(openMenuLabels()).toEqual([]);
+
+    view.rerender(<BusyRow busy={false} />);
+    expect(openMenuLabels()).toEqual([]);
+    rightClick(view.getByTestId("name"));
+    await waitFor(() => {
+      expect(openMenuLabels()).toContain("Rename");
+    });
+  });
+
   test("the heading shows above the actions in both menus", async () => {
     const view = render(
       <Row actions={actionsFor(() => undefined)} heading="Today 9:41" />,

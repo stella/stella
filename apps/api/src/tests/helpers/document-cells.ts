@@ -85,6 +85,7 @@ export const cellsOfEveryType = (seed: () => string): FieldContent[] => {
       type: "file",
       id: "00000000-0000-4000-8000-0000000f0001",
       fileName: seed(),
+      uploadedFileName: seed(),
       mimeType: "application/pdf",
       sizeBytes: 1,
       encrypted: false,

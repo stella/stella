@@ -104,6 +104,42 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId",
     },
   ],
+  importLinkedRecord: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/presign",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/:uploadId/abort",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/:uploadId/finalize",
+    },
+    { type: "handler-route", method: "PUT", route: "/contacts" },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/workspaces/:workspaceId/contacts",
+    },
+    { type: "handler-route", method: "PUT", route: "/tasks/:workspaceId" },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/time-entries/:workspaceId",
+    },
+    { type: "handler-route", method: "PUT", route: "/properties/:workspaceId" },
+    { type: "handler-route", method: "PUT", route: "/invoices/:workspaceId" },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/lines",
+    },
+  ],
   createContact: [
     {
       type: "handler-route",
@@ -210,6 +246,32 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/chat/threads/:threadId/shares/me",
+    },
+  ],
+  createThreadComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/messages/:messageId/comments",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/shares/messages/:messageId/comments",
+    },
+  ],
+  updateThreadComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
+  deleteThreadComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/comments/:commentId",
     },
   ],
   changeChatLimitReminder: [
@@ -354,6 +416,27 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/tasks/:workspaceId",
+    },
+  ],
+  createTaskComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/:taskId/comments",
+    },
+  ],
+  updateTaskComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
+    },
+  ],
+  deleteTaskComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
     },
   ],
   transferEntities: [
@@ -817,6 +900,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/organization-settings/auto-connect/issuers/:issuerId",
+    },
+  ],
+  updateLawSuggestions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/law-suggestions",
     },
   ],
   updateVerificationDecisionModel: [

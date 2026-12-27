@@ -95,30 +95,33 @@ export const openPackStage = <Staged = StagedCorpusWrite>({
       return;
     }
     flushing = true;
-    const taken = parked;
-    parked = [];
-    const staged = await Result.tryPromise({
-      try: async () => await flush(taken.map(({ entry }) => entry)),
-      catch: (cause) => cause,
-    });
-    // A stage that failed outright stages nothing: every decision it held
-    // takes the pending path, which writes its payload whatever went wrong
-    // here. The cause is reported, not swallowed.
-    if (Result.isError(staged)) {
-      observeFailure(staged.error, {
-        sink: packStageNotStaged,
-        ctx: { step: "openPackStage.flushParked" },
+    try {
+      const taken = parked;
+      parked = [];
+      const staged = await Result.tryPromise({
+        try: async () => await flush(taken.map(({ entry }) => entry)),
+        catch: (cause) => cause,
       });
+      // A stage that failed outright stages nothing: every decision it held
+      // takes the pending path, which writes its payload whatever went wrong
+      // here. The cause is reported, not swallowed.
+      if (Result.isError(staged)) {
+        observeFailure(staged.error, {
+          sink: packStageNotStaged,
+          ctx: { step: "openPackStage.flushParked" },
+        });
+      }
+      for (const { slot, entry, resolve } of taken) {
+        enter(slot, "past");
+        resolve(
+          Result.isOk(staged)
+            ? (staged.value.get(entry.decisionId) ?? null)
+            : null,
+        );
+      }
+    } finally {
+      flushing = false;
     }
-    for (const { slot, entry, resolve } of taken) {
-      enter(slot, "past");
-      resolve(
-        Result.isOk(staged)
-          ? (staged.value.get(entry.decisionId) ?? null)
-          : null,
-      );
-    }
-    flushing = false;
     check();
   };
 

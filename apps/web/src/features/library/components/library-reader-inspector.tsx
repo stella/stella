@@ -281,7 +281,7 @@ const BookDetailsTab = ({
       </ul>
 
       <div className="flex flex-col gap-2">
-        <span className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
+        <span className="text-muted-foreground text-2xs font-semibold">
           {t("internalLibrary.sourceFilesHeading")} (
           {format.number(parts.length > 0 ? parts.length : 1)})
         </span>
@@ -338,7 +338,7 @@ const CitationsTab = ({
 
       {statutes.length > 0 ? (
         <section className="flex flex-col gap-2">
-          <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-semibold tracking-wide uppercase">
+          <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-semibold">
             <BookTextIcon className="size-3" />
             {t("internalLibrary.statutesHeading")} (
             {format.number(statutes.length)})
@@ -405,7 +405,7 @@ const CitationsTab = ({
 
       {decisions.length > 0 ? (
         <section className="flex flex-col gap-2">
-          <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-semibold tracking-wide uppercase">
+          <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-semibold">
             <LandmarkIcon className="size-3" />
             {t("internalLibrary.caseLawHeading")} (
             {format.number(decisions.length)})

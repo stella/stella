@@ -25,9 +25,11 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import {
   adoptedSource,
   askingComputer,
@@ -138,7 +140,14 @@ const ask = async (
     seq: eventSeq,
     type: "run.approval_request",
     requestId,
-    message: { type: "run.approval_request", runId, seq: eventSeq, requestId },
+    message: maskRunMessage({
+      type: "run.approval_request",
+      runId,
+      seq: eventSeq,
+      requestId,
+      kind: "mcp_tool",
+      summary: "Allow the call?",
+    }),
   });
   return requestId;
 };
@@ -201,6 +210,20 @@ describe("the member's approval of a stella call", () => {
     // An answer sent again after the call gives nothing back.
     expect(await answer(runId, requestId)).toBe("duplicate");
     expect(await call(runId)).toBe("not_approved");
+  });
+
+  test("holds for a call whose card shows a credential masked", async () => {
+    const runId = await seedRun();
+    const args = { ...ARGS, note: `Renew ${CREDENTIALS.gitlab} by Friday` };
+    const shownArguments = {
+      ...ARGS,
+      note: "Renew [redacted-secret] by Friday",
+    };
+    await answer(runId, await ask(runId, { toolName: TOOL, shownArguments }));
+    expect(await call(runId, { args: { ...args, title: "Other" } })).toBe(
+      "not_approved",
+    );
+    expect(await call(runId, { args })).toBe("approved");
   });
 
   test("counts each card on its own", async () => {

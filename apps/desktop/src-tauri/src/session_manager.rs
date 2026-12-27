@@ -32,6 +32,10 @@ use crate::session_store::{self, PersistedDesktopSession, StoreLoadIssue};
 use crate::types::*;
 use zip::ZipArchive;
 
+mod phase;
+
+use phase::SessionPhase;
+
 /// Per-dialog response senders, keyed by dialog label to avoid race conditions
 /// when multiple takeover requests arrive for different sessions.
 static TAKEOVER_SENDERS: std::sync::Mutex<
@@ -113,19 +117,14 @@ struct DesktopSession {
   last_checkpoint_sha: Option<String>,
   last_error: Option<String>,
   last_local_sha: String,
-  pending_finalize: bool,
+  phase: SessionPhase,
   property_id: String,
   session_token: String,
-  status: SessionStatus,
-  takeover_detected: bool,
   workspace_id: String,
   // Runtime-only
   generation: uuid::Uuid,
   last_observed_file: Option<FileFingerprint>,
-  changed_during_remote_save: bool,
-  checkpoint_in_flight: bool,
   upload_copy: Option<UploadCopy>,
-  finalize_in_flight: bool,
   pending_remote_close: Option<(uuid::Uuid, String)>,
   local_open_seen: bool,
   closed_recheck_count: u8,
@@ -201,12 +200,35 @@ struct SyncCheckpointInput {
 }
 
 impl DesktopSession {
+  /// Whether the last checkpoint holds the document as it was last read.
+  fn is_checkpointed(&self) -> bool {
+    self.last_checkpoint_sha.as_deref() == Some(self.last_local_sha.as_str())
+  }
+
   /// The save under the current token whose answer has not arrived, if any.
   fn unanswered_upload(&mut self, uploads: &mut UploadsInFlight) -> UnansweredUpload {
     self
       .upload_copy
       .get_or_insert_with(|| uploads.track(Path::new(&self.file_path)))
       .under(&self.session_token)
+  }
+
+  /// Starts over on the same copy with what the server says of the session;
+  /// answers to requests sent before no longer count.
+  fn reopen(&mut self, remote: &OpenFileRemoteSession) {
+    self.generation = uuid::Uuid::new_v4();
+    self.phase = SessionPhase::ready();
+    self.pending_remote_close = None;
+    self.base_version_number = remote.base_version_number;
+    self.file_type = remote.file_type;
+    self.upload_copy = None;
+    self.last_checkpoint_at = remote.last_checkpoint_at.clone();
+    self.last_error = None;
+    self.editor_state = EditorState::Unknown;
+    self.local_open_seen = false;
+    self.closed_recheck_count = 0;
+    self.retry_notice_shown = false;
+    self.session_token = remote.session_token.clone();
   }
 
   fn to_persisted(&self) -> PersistedDesktopSession {
@@ -226,10 +248,10 @@ impl DesktopSession {
       last_checkpoint_sha: self.last_checkpoint_sha.clone(),
       last_error: self.last_error.clone(),
       last_local_sha: self.last_local_sha.clone(),
-      pending_finalize: self.pending_finalize,
+      pending_finalize: self.phase.pending_finalize(),
       property_id: self.property_id.clone(),
-      status: self.status,
-      takeover_detected: self.takeover_detected,
+      status: self.phase.status(),
+      takeover_detected: self.phase.taken_over(),
       workspace_id: self.workspace_id.clone(),
     }
   }
@@ -244,10 +266,10 @@ impl DesktopSession {
       id: self.id.clone(),
       last_error: self.last_error.clone(),
       last_checkpoint_at: self.last_checkpoint_at.clone(),
-      pending_finalize: self.pending_finalize,
+      pending_finalize: self.phase.pending_finalize(),
       property_id: self.property_id.clone(),
-      status: self.status,
-      takeover_detected: self.takeover_detected,
+      status: self.phase.status(),
+      takeover_detected: self.phase.taken_over(),
       workspace_id: self.workspace_id.clone(),
     }
   }
@@ -1240,6 +1262,7 @@ impl SessionManager {
       };
 
       let session = DesktopSession {
+        phase: SessionPhase::restored(&persisted),
         editor_state: EditorState::Unknown,
         account_owner: owned.owner,
         download_sha: persisted.download_sha,
@@ -1255,18 +1278,12 @@ impl SessionManager {
         last_checkpoint_sha: persisted.last_checkpoint_sha,
         last_error: persisted.last_error,
         last_local_sha: persisted.last_local_sha,
-        pending_finalize: persisted.pending_finalize,
         property_id: persisted.property_id,
         session_token,
-        status: persisted.status,
-        takeover_detected: persisted.takeover_detected,
         workspace_id: persisted.workspace_id,
         generation: uuid::Uuid::new_v4(),
         last_observed_file: None,
-        changed_during_remote_save: false,
-        checkpoint_in_flight: false,
         upload_copy: None,
-        finalize_in_flight: false,
         pending_remote_close: None,
         local_open_seen: false,
         closed_recheck_count: 0,
@@ -1299,7 +1316,7 @@ impl SessionManager {
     self
       .sessions
       .values()
-      .filter(|s| !s.takeover_detected && s.watcher.is_none())
+      .filter(|s| !s.phase.taken_over() && s.watcher.is_none())
       .map(|s| s.id.clone())
       .collect()
   }
@@ -1414,27 +1431,10 @@ impl SessionManager {
       // Update session fields, then extract what we need before dropping the borrow
       let (file_path, session_id, file_name) = {
         let session = self.sessions.get_mut(&eid).unwrap();
-        session.generation = uuid::Uuid::new_v4();
-        session.checkpoint_in_flight = false;
-        session.finalize_in_flight = false;
-        session.pending_remote_close = None;
         session.api_base_url = normalize_api_base_url(&request.api_base_url);
-        session.base_version_number = remote.base_version_number;
-        session.file_type = file_type;
         session.file_name = managed_file_name;
         session.file_path = file_path;
-        session.upload_copy = None;
-        session.last_checkpoint_at = remote.last_checkpoint_at.clone();
-        session.last_error = None;
-        session.editor_state = EditorState::Unknown;
-        session.local_open_seen = false;
-        session.closed_recheck_count = 0;
-        session.changed_during_remote_save = false;
-        session.pending_finalize = false;
-        session.retry_notice_shown = false;
-        session.session_token = remote.session_token.clone();
-        session.status = SessionStatus::Ready;
-        session.takeover_detected = false;
+        session.reopen(remote);
         (
           session.file_path.clone(),
           session.id.clone(),
@@ -1521,16 +1521,11 @@ impl SessionManager {
       },
       last_error: None,
       last_local_sha: local_sha,
-      pending_finalize: false,
+      phase: SessionPhase::opening(),
       property_id: request.property_id,
       session_token: remote.session_token.clone(),
-      status: SessionStatus::Opening,
-      takeover_detected: false,
       workspace_id: request.workspace_id,
-      changed_during_remote_save: false,
-      checkpoint_in_flight: false,
       upload_copy: None,
-      finalize_in_flight: false,
       pending_remote_close: None,
       local_open_seen: false,
       closed_recheck_count: 0,
@@ -1569,7 +1564,7 @@ impl SessionManager {
     }
 
     let session = self.sessions.get_mut(&session_id).unwrap();
-    session.status = SessionStatus::Ready;
+    session.phase = SessionPhase::ready();
     let file_name = session.file_name.clone();
     self.persist_sessions().await;
     self.emit_state_change();
@@ -1619,19 +1614,12 @@ impl SessionManager {
 
   pub fn finish_session(&mut self, session_id: &str) -> bool {
     let session = match self.sessions.get_mut(session_id) {
-      Some(s) if !s.takeover_detected => s,
+      Some(s) if !s.phase.taken_over() => s,
       _ => return false,
     };
 
-    session.pending_finalize = true;
     session.last_error = None;
-    session.status = if session.last_local_sha
-      == session.last_checkpoint_sha.as_deref().unwrap_or("")
-    {
-      SessionStatus::Finalizing
-    } else {
-      SessionStatus::Syncing
-    };
+    session.phase.ask_to_finish(session.is_checkpointed());
 
     self.emit_state_change();
     true
@@ -1641,32 +1629,21 @@ impl SessionManager {
     let confirmed = self.sessions.get(session_id).is_some_and(|session| {
       session.local_open_seen
         && session.closed_recheck_count >= CLOSED_RECHECK_COUNT
-        && !session.pending_finalize
-        && !session.checkpoint_in_flight
-        && !session.finalize_in_flight
-        && !session.takeover_detected
+        && !session.phase.pending_finalize()
+        && session.phase.can_send()
     });
     confirmed && self.finish_session(session_id)
   }
 
   pub fn retry_session_now(&mut self, session_id: &str) -> bool {
     let session = match self.sessions.get_mut(session_id) {
-      Some(s) if !s.takeover_detected => s,
+      Some(s) if !s.phase.taken_over() => s,
       _ => return false,
     };
 
     session.last_error = None;
     session.retry_notice_shown = false;
-
-    if session.pending_finalize {
-      session.status = if session.last_local_sha
-        == session.last_checkpoint_sha.as_deref().unwrap_or("")
-      {
-        SessionStatus::Finalizing
-      } else {
-        SessionStatus::Syncing
-      };
-    }
+    session.phase.retry(session.is_checkpointed());
 
     self.emit_state_change();
     true
@@ -1859,7 +1836,7 @@ impl SessionManager {
     self
       .sessions
       .values()
-      .any(|session| !session.takeover_detected)
+      .any(|session| !session.phase.taken_over())
   }
 
   pub async fn mark_session_taken_over_public(
@@ -1882,7 +1859,7 @@ impl SessionManager {
   ) -> bool {
     if let Some(session) = self.sessions.get_mut(session_id)
       && (session.session_token != probed_token
-        || session.checkpoint_in_flight
+        || session.phase.checkpoint_in_flight()
         || session
           .unanswered_upload(&mut self.uploads_in_flight)
           .is_waiting()
@@ -1904,7 +1881,7 @@ impl SessionManager {
     if let Some(session) = self
       .sessions
       .get_mut(session_id)
-      .filter(|session| session.finalize_in_flight)
+      .filter(|session| session.phase.finalize_in_flight())
     {
       session.pending_remote_close = Some((session.generation, message.to_string()));
       return RemoteClose::AwaitingFinalize;
@@ -2049,10 +2026,7 @@ impl SessionManager {
     session_id: &str,
   ) -> Option<SyncCheckpointInput> {
     let session = self.sessions.get_mut(session_id)?;
-    if session.checkpoint_in_flight
-      || session.finalize_in_flight
-      || session.takeover_detected
-    {
+    if !session.phase.can_send() {
       return None;
     }
     let fingerprint = match self.file_system.fingerprint(Path::new(&session.file_path))
@@ -2062,7 +2036,7 @@ impl SessionManager {
         let message = format!("Failed to read file: {error}");
         if session.last_error.as_ref() != Some(&message) {
           session.last_error = Some(message);
-          session.status = SessionStatus::Error;
+          session.phase.failed();
           self.persist_sessions().await;
           self.emit_state_change();
         }
@@ -2071,15 +2045,9 @@ impl SessionManager {
     };
     if session.last_observed_file.as_ref() == Some(&fingerprint)
       && session.last_error.is_none()
-      && session.status
-        == (if session.pending_finalize {
-          SessionStatus::Finalizing
-        } else {
-          SessionStatus::Ready
-        })
-      && (session.last_checkpoint_sha.as_deref()
-        == Some(session.last_local_sha.as_str())
-        || (session.last_checkpoint_sha.is_none() && !session.pending_finalize))
+      && session.phase.is_settled()
+      && (session.is_checkpointed()
+        || (session.last_checkpoint_sha.is_none() && !session.phase.pending_finalize()))
       && !session
         .unanswered_upload(&mut self.uploads_in_flight)
         .is_waiting()
@@ -2087,8 +2055,7 @@ impl SessionManager {
     {
       return None;
     }
-    session.changed_during_remote_save = false;
-    session.checkpoint_in_flight = true;
+    session.phase.begin_checkpoint();
     Some(SyncCheckpointInput {
       generation: session.generation,
       session_id: session.id.clone(),
@@ -2100,7 +2067,7 @@ impl SessionManager {
       last_checkpoint_sha: session.last_checkpoint_sha.clone(),
       fingerprint,
       last_local_sha: session.last_local_sha.clone(),
-      pending_finalize: session.pending_finalize,
+      pending_finalize: session.phase.pending_finalize(),
       upload: session.unanswered_upload(&mut self.uploads_in_flight),
     })
   }
@@ -2115,10 +2082,10 @@ impl SessionManager {
     let Some(session) = self.sessions.get_mut(session_id) else {
       return false;
     };
-    if session.generation != generation || session.takeover_detected {
+    if session.generation != generation || session.phase.taken_over() {
       return false;
     }
-    session.checkpoint_in_flight = false;
+    let changed_during_save = session.phase.end_save();
 
     // Later edits may replace it. Only the current generation gets here, so an
     // earlier attempt never removes a newer one's copy.
@@ -2131,21 +2098,16 @@ impl SessionManager {
 
     match result {
       CheckpointResult::Unchanged { sha } => {
-        if session.changed_during_remote_save {
+        if changed_during_save {
           session.last_observed_file = None;
           return false;
         }
         session.last_observed_file = Some(fingerprint);
-        let status = if session.pending_finalize {
-          SessionStatus::Finalizing
-        } else {
-          SessionStatus::Ready
-        };
+        let status_changed = session.phase.settle();
         let state_changed = session.last_error.take().is_some()
           || session.last_local_sha != sha
-          || session.status != status;
+          || status_changed;
         session.last_local_sha = sha;
-        session.status = status;
         if state_changed {
           self.persist_sessions().await;
           self.emit_state_change();
@@ -2158,8 +2120,7 @@ impl SessionManager {
         checkpointed_at,
         rotated_token,
       } => {
-        let changed_during_upload =
-          session.changed_during_remote_save || current_sha != next_sha;
+        let changed_during_upload = changed_during_save || current_sha != next_sha;
 
         session.last_observed_file = if changed_during_upload {
           None
@@ -2193,14 +2154,7 @@ impl SessionManager {
         session.last_checkpoint_at = Some(checkpointed_at);
         session.last_error = None;
         session.retry_notice_shown = false;
-        session.changed_during_remote_save = false;
-        session.status = if changed_during_upload {
-          SessionStatus::Syncing
-        } else if session.pending_finalize {
-          SessionStatus::Finalizing
-        } else {
-          SessionStatus::Ready
-        };
+        session.phase.uploaded(changed_during_upload);
 
         self.persist_sessions().await;
         self.emit_state_change();
@@ -2218,7 +2172,7 @@ impl SessionManager {
       CheckpointResult::Refused(message) | CheckpointResult::Error(message) => {
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
-        session.status = SessionStatus::Error;
+        session.phase.failed();
         let file_name = session.file_name.clone();
         let show_notice = !session.retry_notice_shown;
         session.retry_notice_shown = true;
@@ -2390,13 +2344,7 @@ impl SessionManager {
   async fn prepare_finalize(&mut self, session_id: &str) -> Option<FinalizeInput> {
     let (file_path, checkpoint_sha, unanswered) = {
       let session = match self.sessions.get_mut(session_id) {
-        Some(s)
-          if !s.checkpoint_in_flight
-            && !s.finalize_in_flight
-            && !s.takeover_detected =>
-        {
-          s
-        }
+        Some(s) if s.phase.can_send() => s,
         _ => return None,
       };
 
@@ -2415,7 +2363,7 @@ impl SessionManager {
       Err(e) => {
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(format!("Failed to read file before finalize: {e}"));
-        session.status = SessionStatus::Error;
+        session.phase.failed();
         self.persist_sessions().await;
         self.emit_state_change();
         return None;
@@ -2426,23 +2374,20 @@ impl SessionManager {
     if current_sha != checkpoint_sha || unanswered.is_waiting().await {
       let session = self.sessions.get_mut(session_id).unwrap();
       session.last_local_sha = current_sha;
-      session.pending_finalize = true;
-      session.status = SessionStatus::Syncing;
+      session.phase.ask_to_finish(false);
       self.persist_sessions().await;
       self.emit_state_change();
       return None;
     }
 
     let session = self.sessions.get_mut(session_id).unwrap();
-    session.changed_during_remote_save = false;
-    session.finalize_in_flight = true;
+    session.phase.begin_finalize();
     session.pending_remote_close = None;
     session.last_error = None;
-    session.status = SessionStatus::Finalizing;
     let api_base_url = session.api_base_url.clone();
     let sid = session.id.clone();
     let session_token = session.session_token.clone();
-    let pending_finalize = session.pending_finalize;
+    let pending_finalize = session.phase.pending_finalize();
 
     Some(FinalizeInput {
       generation: session.generation,
@@ -2463,10 +2408,10 @@ impl SessionManager {
     let Some(session) = self.sessions.get_mut(session_id) else {
       return false;
     };
-    if session.generation != generation || session.takeover_detected {
+    if session.generation != generation || session.phase.taken_over() {
       return false;
     }
-    session.finalize_in_flight = false;
+    let changed_during_save = session.phase.end_save();
     let pending_remote_close = session
       .pending_remote_close
       .take()
@@ -2475,18 +2420,16 @@ impl SessionManager {
 
     match result {
       FinalizeResult::Finalized { version_number } => {
-        if session.changed_during_remote_save {
+        if changed_during_save {
           if let Some(close_message) = pending_remote_close {
             self.close_remote_session(session_id, &close_message).await;
             return false;
           }
-          session.changed_during_remote_save = false;
           session.last_error = Some(
             "The file changed while stella desktop was finalizing. Your local copy was preserved."
               .to_string(),
           );
-          session.pending_finalize = false;
-          session.status = SessionStatus::Error;
+          session.phase.finalized_without_edit();
           self.persist_sessions().await;
           self.emit_state_change();
           return false;
@@ -2516,18 +2459,16 @@ impl SessionManager {
         }
       }
       FinalizeResult::NoChanges => {
-        if session.changed_during_remote_save {
+        if changed_during_save {
           if let Some(close_message) = pending_remote_close {
             self.close_remote_session(session_id, &close_message).await;
             return false;
           }
-          session.changed_during_remote_save = false;
           session.last_error = Some(
             "The file changed while stella desktop was finalizing. Your local copy was preserved."
               .to_string(),
           );
-          session.pending_finalize = false;
-          session.status = SessionStatus::Error;
+          session.phase.finalized_without_edit();
           self.persist_sessions().await;
           self.emit_state_change();
           return false;
@@ -2561,7 +2502,7 @@ impl SessionManager {
         }
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
-        session.status = SessionStatus::Error;
+        session.phase.failed();
         let file_name = session.file_name.clone();
         let show_notice = !session.retry_notice_shown;
         session.retry_notice_shown = true;
@@ -2663,7 +2604,7 @@ impl SessionManager {
     let (watch_dir, file_name, sid) = {
       let mgr = manager.lock().await;
       let session = match mgr.sessions.get(session_id) {
-        Some(s) if !s.takeover_detected => s,
+        Some(s) if !s.phase.taken_over() => s,
         _ => return,
       };
 
@@ -2739,14 +2680,10 @@ impl SessionManager {
 
     session.cancel_timers();
     session.generation = uuid::Uuid::new_v4();
-    session.checkpoint_in_flight = false;
-    session.finalize_in_flight = false;
+    session.phase.take_over();
     session.pending_remote_close = None;
     session.last_error = Some(message.to_string());
-    session.pending_finalize = false;
     session.retry_notice_shown = false;
-    session.status = SessionStatus::Error;
-    session.takeover_detected = true;
     let file_name = session.file_name.clone();
 
     self.persist_sessions().await;
@@ -2884,7 +2821,7 @@ impl SessionManager {
       .sse_listener
       .as_ref()
       .is_some_and(|h| !h.is_finished())
-      || session.takeover_detected
+      || session.phase.taken_over()
     {
       return;
     }
@@ -3056,11 +2993,11 @@ impl SessionManager {
         .sessions
         .values()
         .map(|session| DiagnosticSession {
-          status: session.status,
+          status: session.phase.status(),
           has_last_checkpoint: session.last_checkpoint_at.is_some(),
           has_last_error: session.last_error.is_some(),
-          pending_finalize: session.pending_finalize,
-          takeover_detected: session.takeover_detected,
+          pending_finalize: session.phase.pending_finalize(),
+          takeover_detected: session.phase.taken_over(),
         })
         .collect(),
       cleanup_paths_queued: self.cleanup_paths.len(),
@@ -3136,7 +3073,7 @@ async fn handle_filesystem_event(
   {
     let mut mgr = manager.lock().await;
     let session = match mgr.sessions.get_mut(session_id) {
-      Some(s) if !s.takeover_detected => s,
+      Some(s) if !s.phase.taken_over() => s,
       _ => return,
     };
 
@@ -3145,24 +3082,14 @@ async fn handle_filesystem_event(
       if is_managed {
         session.last_observed_file = None;
       }
-      if session.pending_finalize && !session.finalize_in_flight {
-        session.pending_finalize = false;
+      if session.phase.take_back_finish(session.is_checkpointed()) {
         session.local_open_seen = true;
         session.closed_recheck_count = 0;
-        session.status = if session
-          .last_checkpoint_sha
-          .as_deref()
-          .is_some_and(|sha| session.last_local_sha == sha)
-        {
-          SessionStatus::Ready
-        } else {
-          SessionStatus::Syncing
-        };
         state_changed = true;
       }
 
-      if is_managed && (session.checkpoint_in_flight || session.finalize_in_flight) {
-        session.changed_during_remote_save = true;
+      if is_managed {
+        session.phase.file_changed();
       }
       ensure_open_probe_loop(session, &manager, session_id);
     }
@@ -3266,7 +3193,7 @@ where
   let Some((file_path, file_name, generation)) = ({
     let mgr = manager.lock().await;
     let input = mgr.sessions.get(session_id).and_then(|session| {
-      (!session.pending_finalize && !session.takeover_detected).then(|| {
+      (!session.phase.pending_finalize() && !session.phase.taken_over()).then(|| {
         (
           session.file_path.clone(),
           session.file_name.clone(),
@@ -3286,8 +3213,8 @@ where
     return OpenProbeSchedule::Stopped;
   };
   if session.generation != generation
-    || session.pending_finalize
-    || session.takeover_detected
+    || session.phase.pending_finalize()
+    || session.phase.taken_over()
   {
     return OpenProbeSchedule::Stopped;
   }
@@ -3305,10 +3232,7 @@ where
     return OpenProbeSchedule::Watching;
   }
   session.closed_recheck_count = session.closed_recheck_count.saturating_add(1);
-  if session.closed_recheck_count < CLOSED_RECHECK_COUNT
-    || session.checkpoint_in_flight
-    || session.finalize_in_flight
-  {
+  if session.closed_recheck_count < CLOSED_RECHECK_COUNT || !session.phase.can_send() {
     return OpenProbeSchedule::ConfirmingClose;
   }
 
@@ -3384,11 +3308,7 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
         .sessions
         .get(session_id)
         .is_some_and(|s| {
-          !s.checkpoint_in_flight
-            && !s.finalize_in_flight
-            && !s.takeover_detected
-            && s.last_error.is_none()
-            && s.last_checkpoint_sha.as_deref() == Some(s.last_local_sha.as_str())
+          s.phase.can_send() && s.last_error.is_none() && s.is_checkpointed()
         }),
     };
     if checkpoint_ready {
@@ -3402,7 +3322,7 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
         if mgr
           .sessions
           .get(session_id)
-          .is_some_and(|s| s.pending_finalize)
+          .is_some_and(|s| s.phase.pending_finalize())
         {
           mgr.prepare_finalize(session_id).await
         } else {
@@ -3430,13 +3350,7 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
       .await
       .sessions
       .get(session_id)
-      .is_some_and(|s| {
-        !s.takeover_detected
-          && !s.checkpoint_in_flight
-          && !s.finalize_in_flight
-          && s.last_error.is_none()
-          && (s.status == SessionStatus::Syncing || s.changed_during_remote_save)
-      });
+      .is_some_and(|s| s.last_error.is_none() && s.phase.needs_another_save());
     if !should_retry {
       return;
     }
@@ -3461,7 +3375,9 @@ impl RetryClock for IntervalRetryClock {
 }
 
 pub async fn run_retry_loop(manager: Arc<Mutex<SessionManager>>) {
-  let mut clock = IntervalRetryClock(tokio::time::interval(RETRY_INTERVAL));
+  let mut interval = tokio::time::interval(RETRY_INTERVAL);
+  interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+  let mut clock = IntervalRetryClock(interval);
   run_retry_clock(manager, &mut clock).await;
 }
 
@@ -3651,6 +3567,8 @@ mod tests {
   use std::io::{Cursor, Write};
   use zip::write::SimpleFileOptions;
 
+  mod transitions;
+
   fn test_manager() -> SessionManager {
     let mut manager = SessionManager::new().expect("test data directory");
     manager.store_access = SessionStoreAccess::Ready;
@@ -3760,6 +3678,7 @@ mod tests {
     session_token: &str,
   ) -> DesktopSession {
     DesktopSession {
+      phase: SessionPhase::restored(&persisted),
       editor_state: persisted.editor_state,
       account_owner: persisted.account_owner.unwrap(),
       download_sha: persisted.download_sha,
@@ -3775,18 +3694,12 @@ mod tests {
       last_checkpoint_sha: persisted.last_checkpoint_sha,
       last_error: persisted.last_error,
       last_local_sha: persisted.last_local_sha,
-      pending_finalize: persisted.pending_finalize,
       property_id: persisted.property_id,
       session_token: session_token.to_string(),
-      status: persisted.status,
-      takeover_detected: persisted.takeover_detected,
       workspace_id: persisted.workspace_id,
       generation: uuid::Uuid::new_v4(),
       last_observed_file: None,
-      changed_during_remote_save: false,
-      checkpoint_in_flight: false,
       upload_copy: None,
-      finalize_in_flight: false,
       pending_remote_close: None,
       local_open_seen: false,
       closed_recheck_count: 0,
@@ -5295,14 +5208,13 @@ mod tests {
     session.last_local_sha = sha;
     session.last_observed_file = Some(input.fingerprint.clone());
     session.last_error = None;
-    session.status = SessionStatus::Ready;
+    session.phase.settle();
 
     assert!(mgr.prepare_finalize("idle-0").await.is_none());
-    assert!(mgr.sessions["idle-0"].pending_finalize);
+    assert!(mgr.sessions["idle-0"].phase.pending_finalize());
     // An idle session settles it as well, without a finish being asked for.
     let session = mgr.sessions.get_mut("idle-0").unwrap();
-    session.pending_finalize = false;
-    session.status = SessionStatus::Ready;
+    session.phase.take_back_finish(true);
     let next = mgr.prepare_checkpoint("idle-0").await.unwrap();
     let result =
       SessionManager::do_sync_checkpoint(&mgr.http_client.clone(), fs.as_ref(), &next)
@@ -5317,7 +5229,7 @@ mod tests {
     );
 
     let session = mgr.sessions.get_mut("idle-0").unwrap();
-    session.checkpoint_in_flight = false;
+    session.phase.end_save();
     session.session_token = "recovered".to_string();
     let finish = mgr.prepare_finalize("idle-0").await.unwrap();
     assert_eq!(finish.session_token, "recovered");
@@ -5343,17 +5255,22 @@ mod tests {
         .accept_probed_takeover("idle-1", "earlier", "moved")
         .await
     );
-    mgr.sessions.get_mut("idle-2").unwrap().checkpoint_in_flight = true;
+    mgr
+      .sessions
+      .get_mut("idle-2")
+      .unwrap()
+      .phase
+      .begin_checkpoint();
     assert!(!mgr.accept_probed_takeover("idle-2", token, "moved").await);
-    assert!(mgr.sessions.values().all(|s| !s.takeover_detected));
+    assert!(mgr.sessions.values().all(|s| !s.phase.taken_over()));
 
     // The live event says who holds the session, so it is always believed.
     mgr.mark_session_taken_over_public("idle-0", "moved").await;
-    assert!(mgr.sessions["idle-0"].takeover_detected);
+    assert!(mgr.sessions["idle-0"].phase.taken_over());
     // Its copy stays with the document until the session is retired.
     assert!(upload.is_waiting().await);
     assert!(mgr.accept_probed_takeover("idle-3", token, "moved").await);
-    assert!(mgr.sessions["idle-3"].takeover_detected);
+    assert!(mgr.sessions["idle-3"].phase.taken_over());
     let root = mgr.store_path.parent().unwrap().to_path_buf();
     drop(mgr);
     server.abort();
@@ -5394,8 +5311,7 @@ mod tests {
       for s in mgr.sessions.values_mut() {
         s.api_base_url = base_url.clone();
         s.last_checkpoint_sha = Some(s.last_local_sha.clone());
-        s.pending_finalize = true;
-        s.status = SessionStatus::Finalizing;
+        s.phase.ask_to_finish(true);
       }
       mgr.sessions.keys().cloned().collect::<Vec<_>>()
     };
@@ -5434,24 +5350,24 @@ mod tests {
         session.last_checkpoint_sha = Some(session.last_local_sha.clone());
         session.local_open_seen = true;
         session.closed_recheck_count = CLOSED_RECHECK_COUNT;
-        session.checkpoint_in_flight = true;
+        session.phase.begin_checkpoint();
       }
       mgr.sessions.keys().cloned().collect::<Vec<_>>()
     };
     for id in &ids {
       retry_session(Arc::clone(&manager), id).await;
-      assert!(!manager.lock().await.sessions[id].pending_finalize);
+      assert!(!manager.lock().await.sessions[id].phase.pending_finalize());
     }
     tokio::time::advance(OPEN_PROBE_INTERVAL * u32::from(CLOSED_RECHECK_COUNT)).await;
     {
       let mut mgr = manager.lock().await;
       for session in mgr.sessions.values_mut() {
-        session.checkpoint_in_flight = false;
+        session.phase.end_save();
       }
     }
     for id in &ids {
       retry_session(Arc::clone(&manager), id).await;
-      assert!(manager.lock().await.sessions[id].pending_finalize);
+      assert!(manager.lock().await.sessions[id].phase.pending_finalize());
     }
     server.abort();
     std::fs::remove_file(&manager.lock().await.store_path).unwrap();
@@ -5522,8 +5438,8 @@ mod tests {
     for id in &ids {
       let (fingerprint, generation, sha) = {
         let session = mgr.sessions.get_mut(id).unwrap();
-        session.changed_during_remote_save = true;
-        session.checkpoint_in_flight = true;
+        session.phase.begin_checkpoint();
+        session.phase.file_changed();
         (
           fs.fingerprint(Path::new(&session.file_path)).unwrap(),
           session.generation,
@@ -5554,7 +5470,7 @@ mod tests {
           )
           .await
       );
-      assert_eq!(mgr.sessions[id].status, SessionStatus::Ready);
+      assert_eq!(mgr.sessions[id].phase.status(), SessionStatus::Ready);
       assert!(mgr.prepare_checkpoint(id).await.is_none());
     }
     drop(mgr);
@@ -5613,7 +5529,7 @@ mod tests {
     let ids = {
       let mut mgr = manager.lock().await;
       for s in mgr.sessions.values_mut() {
-        s.status = SessionStatus::Syncing;
+        s.phase.uploaded(true);
       }
       mgr.sessions.keys().cloned().collect::<Vec<_>>()
     };
@@ -5627,7 +5543,7 @@ mod tests {
         .await
         .sessions
         .values()
-        .all(|s| s.status == SessionStatus::Ready)
+        .all(|s| s.phase.status() == SessionStatus::Ready)
     );
     assert_eq!(costs.writes.load(Ordering::Relaxed), ids.len());
     assert_eq!(costs.emits.load(Ordering::Relaxed), ids.len());
@@ -5935,6 +5851,57 @@ mod tests {
     std::fs::remove_dir_all(root).unwrap();
   }
 
+  /// The session has no such state any more; its document and record stay.
+  #[tokio::test]
+  async fn a_stored_takeover_counts_over_whatever_is_stored_beside_it() {
+    let root =
+      std::env::temp_dir().join(format!("stella-takeover-{}", uuid::Uuid::new_v4()));
+    let mut manager = test_manager();
+    manager.store_path = root.join("sessions.json");
+    manager.edit_root = root.join("editing");
+    let document = manager.edit_root.join("account/document.docx");
+    crate::local_store::create_private_dir(document.parent().unwrap()).unwrap();
+    crate::local_store::write_test_fixture(&document, b"unsaved edit").unwrap();
+    let mut ids = Vec::new();
+    for status in [
+      SessionStatus::Opening,
+      SessionStatus::Ready,
+      SessionStatus::Syncing,
+      SessionStatus::Finalizing,
+      SessionStatus::Error,
+    ] {
+      for pending_finalize in [false, true] {
+        let mut stored = persisted_session_for_test(&format!("stored-{}", ids.len()));
+        stored.file_path = document.to_string_lossy().into_owned();
+        stored.status = status;
+        stored.pending_finalize = pending_finalize;
+        stored.takeover_detected = true;
+        ids.push(stored.id.clone());
+        manager
+          .unconfirmed_sessions
+          .insert(stored.id.clone(), stored);
+      }
+    }
+    manager.persist_sessions_result().await.unwrap();
+    manager
+      .initialize_with_tokens(Some(AccountOwner::fixture("account")), |_| async {
+        Ok(Some("token".into()))
+      })
+      .await
+      .unwrap();
+    assert!(manager.retired_sessions.is_empty());
+    assert_eq!(manager.sessions.len(), ids.len());
+    for id in &ids {
+      let stored = manager.sessions[id].to_persisted();
+      assert!(stored.takeover_detected);
+      assert!(!stored.pending_finalize);
+      assert_eq!(stored.status, SessionStatus::Error);
+      assert_eq!(Path::new(&stored.file_path), document);
+    }
+    assert_eq!(std::fs::read(&document).unwrap(), b"unsaved edit");
+    std::fs::remove_dir_all(root).unwrap();
+  }
+
   #[tokio::test]
   async fn persist_sessions_keeps_unconfirmed_sessions() {
     let path = std::env::temp_dir()
@@ -6197,11 +6164,17 @@ mod tests {
       Some("upload failed for /Users/alice/Client Matter.docx".to_string());
     persisted.pending_finalize = true;
     persisted.status = SessionStatus::Error;
-    persisted.takeover_detected = true;
-    manager.sessions.insert(
-      persisted.id.clone(),
-      desktop_session_for_test(persisted, "private-session-token"),
-    );
+    let mut taken_over = persisted.clone();
+    taken_over.id = "private-session-id-taken-over".to_string();
+    taken_over.last_checkpoint_at = None;
+    taken_over.pending_finalize = false;
+    taken_over.takeover_detected = true;
+    for persisted in [persisted, taken_over] {
+      manager.sessions.insert(
+        persisted.id.clone(),
+        desktop_session_for_test(persisted, "private-session-token"),
+      );
+    }
     manager
       .cleanup_paths
       .insert("/Users/alice/Client Matter/orphan.docx".to_string());
@@ -6237,10 +6210,10 @@ mod tests {
       })
     );
     assert!(parsed["update"]["updater"]["status"].is_string());
-    assert_eq!(parsed["sessions"]["total"], 1);
-    assert_eq!(parsed["sessions"]["byStatus"]["error"], 1);
+    assert_eq!(parsed["sessions"]["total"], 2);
+    assert_eq!(parsed["sessions"]["byStatus"]["error"], 2);
     assert_eq!(parsed["sessions"]["withLastCheckpoint"], 1);
-    assert_eq!(parsed["sessions"]["withLastError"], 1);
+    assert_eq!(parsed["sessions"]["withLastError"], 2);
     assert_eq!(parsed["sessions"]["pendingFinalize"], 1);
     assert_eq!(parsed["sessions"]["takeoverDetected"], 1);
     assert_eq!(parsed["cleanupPathsQueued"], 1);

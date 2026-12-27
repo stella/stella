@@ -7,6 +7,7 @@ import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type {
@@ -25,6 +26,7 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
@@ -366,8 +368,7 @@ const SavesBesideComposer = () => {
             matterId: FIRST_MATTER_ID,
             dateIncurred: "2024-12-31",
             timezoneId: "UTC",
-            amount: 1000,
-            currency: "EUR",
+            money: { amount: 1000, currency: "EUR" },
             category: "other",
             description: "Court fee",
           })
@@ -417,10 +418,12 @@ const mount = async (client = newClient()) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={MEMBER}>
-            <RouterProvider router={router} />
-            <SavesBesideComposer />
-          </AuthenticatedUserProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <RouterProvider router={router} />
+              <SavesBesideComposer />
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -871,11 +874,9 @@ test("an invoice being saved stays on screen when its work is refreshed away", a
     screen.queryByText(messages.billing.invoiceComposer.nothingToBill),
   ).toBeNull();
   expect(
-    screen.getByText(
-      (text) =>
-        text.startsWith("Excl. VAT") &&
-        text.endsWith(`Total ${formatCurrencyAmount(24_600, "EUR")}`),
-    ),
+    screen.getByRole("heading", {
+      name: formatCurrencyAmount(24_600, "EUR"),
+    }),
   ).toBeDefined();
   await act(async () => reply.resolve(null));
   await screen.findByRole("heading", {
@@ -891,9 +892,7 @@ test("period and currency are locked while the invoice is being saved", async ()
   await screen.findByRole("heading", { name: FIRST_NAME });
   const period = () =>
     screen.getByLabelText(messages.billing.clientComposer.periodStart);
-  const isLocked = (control: HTMLElement) =>
-    control.hasAttribute("disabled") ||
-    control.getAttribute("aria-disabled") === "true";
+  const isLocked = (control: HTMLElement) => isDisabledControl(control);
   const currency = () =>
     screen.getByRole("combobox", { name: messages.common.currency });
   expect([period(), currency()].map(isLocked)).toEqual([false, false]);

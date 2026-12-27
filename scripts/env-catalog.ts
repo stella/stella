@@ -170,6 +170,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
+  "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS",
   "E2E_PDF_SIGNING_HANDOFF_SECONDS",
   "SCHEDULED_JOBS_MODE",
   "EXTENSION_ORIGIN",
@@ -975,6 +976,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   E2E_PDF_SIGNING_HANDOFF_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,
   EDGAR_USER_AGENT: ENV_CREDENTIAL_KIND.notCredential,
@@ -1487,6 +1489,8 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "DB_STATEMENT_TIMEOUT_MS",
   "DB_TRANSACTION_TIMEOUT_MS",
   "DISABLED_ADAPTERS",
+  // Loopback port for the iOS simulator share journey.
+  "EXPO_PUBLIC_STELLA_DRAFT_PORT",
   // Expo inlines it into the mobile bundle; apps/mobile/src/env.ts reads it.
   "EXPO_PUBLIC_STELLA_SERVER_URL",
   "HOME",
@@ -1647,6 +1651,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "SOFTHSM2_MODULE",
   // The desktop transcribe-window browser test saves its screenshots here when set.
   "TRANSCRIBE_SCREENSHOTS",
+  "MAESTRO_DRAFT_CLIENT",
+  "MAESTRO_DRAFT_QUESTION",
+  "MAESTRO_DRAFT_SHARE",
+  "MAESTRO_DRAFT_THREAD",
   "MOBILE_BUILD_NUMBER",
   "MOBILE_PROFILE_UUID",
   "MOBILE_WIDGETS_PROFILE_UUID",
@@ -1722,6 +1730,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOB_SERVICES",
   // Workflow lint resolves the checksum-verified actionlint executable.
   "ACTIONLINT_BIN",
+  // An installed Hadolint for local Dockerfile lint runs; CI refuses it.
+  "HADOLINT_BIN",
+  // Optional compiler project paths from the manual type cost workflow.
+  "TYPE_COST_PROJECTS",
   // CI verification steps set it; workspace hygiene then requires prepared
   // API typecheck configs instead of skipping their install-time absence.
   "STELLA_VERIFY",

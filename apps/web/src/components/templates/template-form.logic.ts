@@ -1,3 +1,4 @@
+import type { AIRanOnAcrossCalls } from "@stll/api-contract/ai-execution";
 import { isTemplateFormInput } from "@stll/api-contract/template-recipe";
 import { evaluateCondition } from "@stll/template-conditions";
 
@@ -5,6 +6,7 @@ import type {
   NamedCondition,
   ResolvedField,
 } from "@/components/templates/template-discover-types";
+import { type RanOnLine, ranOnLine } from "@/lib/ai-execution/ran-on-line";
 import { optionalArray } from "@/lib/arrays";
 
 /** How a warning names an undecided condition: its label, or its path when
@@ -17,22 +19,39 @@ const undecidedConditionName = ({
   path: string;
 }): string => (label === "" ? path : label);
 
+type AiFieldFailure = { fieldPath: string; code?: string };
+
+/**
+ * The code that says why AI left fields open, for the notice that lists them.
+ * The fields of one fill mostly share one reason, so the first speaks for all.
+ */
+export const aiFieldsFailureCode = (
+  failures: readonly AiFieldFailure[],
+): string | null =>
+  failures.find(({ code }) => code !== undefined)?.code ?? null;
+
+/** The line that says a fill's texts came from the member's computer. */
+export const fillRanOnLine = (
+  ranOn: AIRanOnAcrossCalls | null,
+): RanOnLine | null => (ranOn === null ? null : ranOnLine(ranOn));
+
 /** What a fill saved into a matter reports back, as far as the notices read
  *  it. */
 type SavedFill = {
   completionStatus: "complete" | "partial";
   unmatchedPlaceholders: readonly string[];
-  aiFieldErrors: readonly { fieldPath: string }[];
+  aiFieldErrors: readonly AiFieldFailure[];
   undecidedConditions: readonly { label: string; path: string }[];
   structureErrors: readonly unknown[];
+  ranOn: AIRanOnAcrossCalls | null;
 };
 
 /** One notice the save-to-matter flow shows, in display order. */
 export type SavedFillNotice =
-  | { kind: "created" }
-  | { kind: "createdIncomplete" }
+  | { kind: "created"; ranOn: RanOnLine | null }
+  | { kind: "createdIncomplete"; ranOn: RanOnLine | null }
   | { kind: "unmatchedPlaceholders"; list: string }
-  | { kind: "aiFieldsNotDrafted"; list: string }
+  | { kind: "aiFieldsNotDrafted"; list: string; code: string | null }
   | { kind: "aiConditionsUndecided"; list: string }
   | { kind: "structureErrors"; count: number };
 
@@ -42,9 +61,11 @@ export type SavedFillNotice =
  * reported as incomplete, followed by every reason it fell short.
  */
 export const savedFillNotices = (created: SavedFill): SavedFillNotice[] => [
-  created.completionStatus === "complete"
-    ? { kind: "created" }
-    : { kind: "createdIncomplete" },
+  {
+    kind:
+      created.completionStatus === "complete" ? "created" : "createdIncomplete",
+    ranOn: fillRanOnLine(created.ranOn),
+  },
   ...(created.unmatchedPlaceholders.length === 0
     ? []
     : [
@@ -64,6 +85,7 @@ export const savedFillNotices = (created: SavedFill): SavedFillNotice[] => [
           list: created.aiFieldErrors
             .map((fieldError) => fieldError.fieldPath)
             .join(", "),
+          code: aiFieldsFailureCode(created.aiFieldErrors),
         },
       ]),
   // A condition nothing decided rendered its sections as if it did not

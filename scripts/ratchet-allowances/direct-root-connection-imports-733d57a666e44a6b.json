@@ -1,0 +1,6 @@
+{
+  "metric": "direct-root-connection-imports",
+  "file": "apps/api/src/lib/desktop-runner/access-ended.ts",
+  "delta": 1,
+  "reason": "access-ended.ts is a declared owner door: ending runs writes runner rows, which only the owner connection may, and a module apart from the runtime door lets the auth server call it without an import cycle"
+}

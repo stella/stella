@@ -4,10 +4,12 @@ import { lstatSync } from "node:fs";
 import {
   constants,
   type FileHandle,
+  link,
   lstat,
   mkdir,
   open,
   realpath,
+  rename,
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
@@ -53,6 +55,9 @@ export const NO_FOLLOW_READ_FLAGS = READ_FLAGS + platformFlag("O_NOFOLLOW");
 /** A new file only: whatever is already there, a link included, refuses. */
 const CREATE_FLAGS =
   constants.O_WRONLY + platformFlag("O_CREAT") + platformFlag("O_EXCL");
+
+/** A folder made in a run's folder is the member's alone. */
+const FOLDER_MODE = 0o700;
 
 const FOLDER_FLAGS = platformFlag("O_DIRECTORY") + platformFlag("O_NOFOLLOW");
 
@@ -143,12 +148,31 @@ const segmentsOf = (relativePath: string): string[] | null => {
     : null;
 };
 
-/** The run's folder without links, as this process reaches it. */
-const resolvedRoot = async (workspaceDir: string) =>
-  await Result.tryPromise({
-    try: async () => await realpath(workspaceDir),
+type ResolvedRootOptions = {
+  guard?: LinkGuard;
+  resolve?: (folder: string) => Promise<string>;
+};
+
+/**
+ * The run's folder without links, as this process reaches it. Some Windows
+ * drives (network and substituted ones) cannot say; the folder is then taken
+ * as named, which `checked_first` can work with and the other guards cannot.
+ */
+export const resolvedRoot = async (
+  folder: string,
+  {
+    guard = linkGuardOf(process.platform),
+    resolve = realpath,
+  }: ResolvedRootOptions = {},
+) => {
+  const resolved = await Result.tryPromise({
+    try: async () => await resolve(folder),
     catch: () => ({ reason: "unreadable" as const }),
   });
+  return Result.isError(resolved) && guard === "checked_first"
+    ? Result.ok(path.resolve(folder))
+    : resolved;
+};
 
 /** A path to `name` inside the folder `folder` holds open (Linux). */
 const procPath = (folder: FileHandle, name: string) =>
@@ -277,36 +301,126 @@ export const openInWorkspace = async (
   }
 };
 
+/** Opens a folder below the resolved run's folder, refusing every link. */
+const openFolder = async (
+  root: string,
+  segments: readonly string[],
+  guard: Exclude<LinkGuard, "checked_first">,
+): Promise<Opened> =>
+  guard === "folder_walk"
+    ? await openParentLinux(root, segments)
+    : await tryOpen(
+        path.join(root, segments.join(path.sep)),
+        platformFlag("O_DIRECTORY") + DARWIN_NOFOLLOW_ANY,
+      );
+
+type Placed = Result<void, { reason: WorkspaceOpenRefusal }>;
+
+type MakeFolderOptions = {
+  root: string;
+  parents: readonly string[];
+  name: string;
+  guard: LinkGuard;
+};
+
+/** Makes a folder; `null` when it was made or something already stands there. */
+const tryMakeFolder = async (
+  target: string,
+): Promise<WorkspaceOpenRefusal | null> => {
+  const made = await Result.tryPromise({
+    try: async () => {
+      await mkdir(target, { mode: FOLDER_MODE });
+    },
+    catch: openRefusal,
+  });
+  return Result.isError(made) && made.error !== "exists" ? made.error : null;
+};
+
+type FolderRefusal = {
+  /** Why none could be made; `null` when that did not fail. */
+  notMade: WorkspaceOpenRefusal | null;
+  /** What is wrong with what stands there. */
+  found: WorkspaceOpenRefusal;
+};
+
+/** Nothing stands there because none could be made: that is the reason. */
+const folderRefused = ({ found, notMade }: FolderRefusal): Placed =>
+  Result.err({
+    reason: found === "missing" && notMade !== null ? notMade : found,
+  });
+
+/** Makes one folder where none is, then answers whether one stands there. */
+const makeFolder = async ({
+  guard,
+  name,
+  parents,
+  root,
+}: MakeFolderOptions): Promise<Placed> => {
+  const segments = [...parents, name];
+  if (guard === "checked_first") {
+    const unsafe = parentsAreFolders(root, parents);
+    if (unsafe !== null) {
+      return Result.err({ reason: unsafe });
+    }
+    const notMade = await tryMakeFolder(
+      path.join(root, segments.join(path.sep)),
+    );
+    const found = parentsAreFolders(root, segments);
+    return found === null
+      ? Result.ok(undefined)
+      : folderRefused({ found, notMade });
+  }
+  const parent = await openFolder(root, parents, guard);
+  if (Result.isError(parent)) {
+    return parent;
+  }
+  let notMade: WorkspaceOpenRefusal | null;
+  try {
+    if (guard === "no_follow_any") {
+      // The call says only that it failed, also where a folder already stands.
+      notMade =
+        darwinCalls()?.makeFolder(parent.value.fd, name) === true
+          ? null
+          : "unreadable";
+    } else {
+      notMade = await tryMakeFolder(procPath(parent.value, name));
+    }
+  } finally {
+    await parent.value.close();
+  }
+  const made = await openFolder(root, segments, guard);
+  if (Result.isError(made)) {
+    return folderRefused({ found: made.error.reason, notMade });
+  }
+  await made.value.close();
+  return Result.ok(undefined);
+};
+
 /**
- * Creates the folder `name` directly in the run's folder; one already
- * there counts only when it is a plain folder. The run's folder itself is
- * reached without links, and `mkdir` never follows one at the new name.
+ * Creates the folder `relativePath` (`/`-separated) in the run's folder, with
+ * the folders on the way; those already there count only when they are plain
+ * folders. Each is made in its parent as `openInWorkspace` reaches it, so
+ * none is made through a link.
  */
 export const createWorkspaceFolder = async (
   workspaceDir: string,
-  name: string,
-): Promise<Result<void, { reason: WorkspaceOpenRefusal }>> => {
+  relativePath: string,
+): Promise<Placed> => {
+  const segments = segmentsOf(relativePath);
   const root = await resolvedRoot(workspaceDir);
-  if (segmentsOf(name)?.length !== 1 || Result.isError(root)) {
+  if (segments === null || Result.isError(root)) {
     return Result.err({ reason: "unreadable" });
   }
-  const folder = path.join(root.value, name);
-  const made = await Result.tryPromise({
-    try: async () => {
-      await mkdir(folder, { mode: 0o700 });
-    },
-    catch: (cause) => ({ reason: openRefusal(cause) }),
-  });
-  if (Result.isOk(made) || made.error.reason !== "exists") {
-    return made;
+  const guard = linkGuardOf(process.platform);
+  for (const [index, name] of segments.entries()) {
+    const parents = segments.slice(0, index);
+    // await-in-loop: each folder is made in the one before it.
+    const made = await makeFolder({ guard, name, parents, root: root.value });
+    if (Result.isError(made)) {
+      return made;
+    }
   }
-  const entry = await Result.tryPromise(async () => await lstat(folder));
-  if (Result.isError(entry)) {
-    return Result.err({ reason: "unreadable" });
-  }
-  return entry.value.isDirectory()
-    ? Result.ok(undefined)
-    : Result.err({ reason: entry.value.isSymbolicLink() ? "link" : "exists" });
+  return Result.ok(undefined);
 };
 
 /** A file's identity: the same device and inode is the same file. */
@@ -328,37 +442,183 @@ const removalOf = (
 /** `AT_FDCWD` and `AT_SYMLINK_NOFOLLOW_ANY` in macOS's `sys/fcntl.h`. */
 const DARWIN_AT_FDCWD = -2;
 const DARWIN_AT_SYMLINK_NOFOLLOW_ANY = 0x08_00;
+/**
+ * `RENAME_EXCL` and `RENAME_NOFOLLOW_ANY` in macOS's `sys/stdio.h`. The second
+ * exists from macOS 12, below the 13 this process itself needs; a kernel
+ * without it refuses the call (`EINVAL`), so a link is never followed.
+ */
+const DARWIN_RENAME_EXCL = 0x04;
+const DARWIN_RENAME_NOFOLLOW_ANY = 0x10;
+
+type DarwinCalls = {
+  /** `unlinkat(2)`, failing when any segment of the path is a link. */
+  unlink: (target: string) => boolean;
+  /** `mkdirat(2)` in the folder a descriptor holds open. */
+  makeFolder: (parentFd: number, name: string) => boolean;
+  /**
+   * `renameatx_np(2)`, failing when any segment of either path is a link,
+   * and with `exclusive` also when something is at `to`.
+   */
+  move: (from: string, to: string, exclusive: boolean) => boolean;
+};
+
+const loadDarwinCalls = (): DarwinCalls | null => {
+  const opened = Result.try(() =>
+    dlopen("/usr/lib/libSystem.B.dylib", {
+      mkdirat: {
+        args: [FFIType.i32, FFIType.ptr, FFIType.u16],
+        returns: FFIType.i32,
+      },
+      renameatx_np: {
+        args: [FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.u32],
+        returns: FFIType.i32,
+      },
+      unlinkat: {
+        args: [FFIType.i32, FFIType.ptr, FFIType.i32],
+        returns: FFIType.i32,
+      },
+    }),
+  );
+  if (Result.isError(opened)) {
+    return null;
+  }
+  const { mkdirat, renameatx_np, unlinkat } = opened.value.symbols;
+  const isPath = (value: string) => !value.includes("\0");
+  const cString = (value: string) => Buffer.from(`${value}\0`);
+  return {
+    makeFolder: (parentFd, name) =>
+      isPath(name) && mkdirat(parentFd, cString(name), FOLDER_MODE) === 0,
+    move: (from, to, exclusive) =>
+      isPath(from) &&
+      isPath(to) &&
+      renameatx_np(
+        DARWIN_AT_FDCWD,
+        cString(from),
+        DARWIN_AT_FDCWD,
+        cString(to),
+        DARWIN_RENAME_NOFOLLOW_ANY + (exclusive ? DARWIN_RENAME_EXCL : 0),
+      ) === 0,
+    unlink: (target) =>
+      isPath(target) &&
+      unlinkat(
+        DARWIN_AT_FDCWD,
+        cString(target),
+        DARWIN_AT_SYMLINK_NOFOLLOW_ANY,
+      ) === 0,
+  };
+};
 
 /**
- * macOS `unlinkat(2)` that fails when any segment of the path is a link,
- * checked by the kernel during the removal; `null` when it cannot be
- * loaded, and then nothing is removed.
+ * The macOS calls whose refusal of links the kernel checks during the call
+ * itself; `null` when they cannot be loaded, and then nothing is changed.
  */
-const darwinUnlinkNoLinks = (() => {
-  const loaded: { unlink?: ((target: string) => boolean) | null } = {};
+const darwinCalls = (() => {
+  const loaded: { calls?: DarwinCalls | null } = {};
   return () => {
-    if (loaded.unlink === undefined) {
-      const opened = Result.try(() =>
-        dlopen("/usr/lib/libSystem.B.dylib", {
-          unlinkat: {
-            args: [FFIType.i32, FFIType.ptr, FFIType.i32],
-            returns: FFIType.i32,
-          },
-        }),
-      );
-      loaded.unlink = Result.isOk(opened)
-        ? (target) =>
-            !target.includes("\0") &&
-            opened.value.symbols.unlinkat(
-              DARWIN_AT_FDCWD,
-              Buffer.from(`${target}\0`),
-              DARWIN_AT_SYMLINK_NOFOLLOW_ANY,
-            ) === 0
-        : null;
+    if (loaded.calls === undefined) {
+      loaded.calls = loadDarwinCalls();
     }
-    return loaded.unlink;
+    return loaded.calls;
   };
 })();
+
+/** What stands where a file could not be put. */
+const refusalAt = async (
+  workspaceDir: string,
+  relativePath: string,
+): Promise<WorkspaceOpenRefusal> => {
+  const there = await openInWorkspace(workspaceDir, relativePath, "read");
+  if (Result.isError(there)) {
+    return there.error.reason;
+  }
+  await there.value.close();
+  return "exists";
+};
+
+/**
+ * Moves the finished file `staged`, which lies outside the run's folder on
+ * the same disk, to `relativePath` (`/`-separated) in it. It replaces nothing
+ * and follows no link at any segment, as `linkGuardOf` names for this
+ * platform: macOS and Linux refuse at the move itself; elsewhere
+ * (`checked_first`) the move follows the check.
+ */
+export const moveIntoWorkspace = async (
+  staged: string,
+  workspaceDir: string,
+  relativePath: string,
+): Promise<Placed> => {
+  const segments = segmentsOf(relativePath);
+  const root = await resolvedRoot(workspaceDir);
+  const from = await resolvedRoot(staged);
+  if (segments === null || Result.isError(root) || Result.isError(from)) {
+    return Result.err({ reason: "unreadable" });
+  }
+  const guard = linkGuardOf(process.platform);
+  const target = path.join(root.value, segments.join(path.sep));
+  const parents = segments.slice(0, -1);
+  const moved = (result: Result<void, unknown>): Placed =>
+    result.mapError((cause) => ({ reason: openRefusal(cause) }));
+  switch (guard) {
+    case "no_follow_any": {
+      if (darwinCalls()?.move(from.value, target, true) === true) {
+        return Result.ok(undefined);
+      }
+      const reason = await refusalAt(workspaceDir, relativePath);
+      // A disk that cannot move exclusively (some network and USB ones):
+      // nothing is there, and links are refused by the call all the same.
+      return reason === "missing" &&
+        darwinCalls()?.move(from.value, target, false) === true
+        ? Result.ok(undefined)
+        : Result.err({ reason });
+    }
+    case "folder_walk": {
+      const parent = await openParentLinux(root.value, parents);
+      if (Result.isError(parent)) {
+        return parent;
+      }
+      try {
+        // A second name, then the first removed: a link replaces nothing.
+        return moved(
+          await Result.tryPromise({
+            try: async () => {
+              await link(
+                from.value,
+                procPath(parent.value, segments.at(-1) ?? ""),
+              );
+              await unlink(from.value);
+            },
+            catch: (cause) => cause,
+          }),
+        );
+      } finally {
+        await parent.value.close();
+      }
+    }
+    case "checked_first": {
+      const unsafe = parentsAreFolders(root.value, parents);
+      if (unsafe !== null) {
+        return Result.err({ reason: unsafe });
+      }
+      const there = Result.try(() =>
+        lstatSync(target, { throwIfNoEntry: false }),
+      );
+      if (Result.isError(there) || there.value !== undefined) {
+        return Result.err({ reason: "exists" });
+      }
+      return moved(
+        await Result.tryPromise({
+          try: async () => {
+            await rename(from.value, target);
+          },
+          catch: (cause) => cause,
+        }),
+      );
+    }
+    default:
+      guard satisfies never;
+      return panic("Unhandled link guard");
+  }
+};
 
 /**
  * Removes the file at `target` below the resolved run's folder, once it was
@@ -371,9 +631,7 @@ const unlinkJudged = async (
 ): Promise<WorkspaceRemoval> => {
   switch (guard) {
     case "no_follow_any": {
-      return darwinUnlinkNoLinks()?.(target) === true
-        ? "removed"
-        : "unreachable";
+      return darwinCalls()?.unlink(target) === true ? "removed" : "unreachable";
     }
     case "checked_first": {
       await unlink(target);

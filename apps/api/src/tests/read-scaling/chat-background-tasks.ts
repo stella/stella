@@ -20,13 +20,13 @@ export const chatBackgroundTasksScalingScenario = {
   definition: readBackgroundTasks,
   measure: async ({ control, owner, threadId }: ChatBackgroundTasksFixture) =>
     await runWithMeasuredQueryCounter(async (counter) => {
-      const count = (
+      const tasks = (
         await control.readBackgroundTasks({ owner, threadId })
       ).unwrap();
       return {
         statements: counter.count,
         transactionRoundTrips: counter.transactions,
-        responseBytes: Buffer.byteLength(JSON.stringify({ count })),
+        responseBytes: Buffer.byteLength(JSON.stringify(tasks)),
         rows: 1,
       };
     }),

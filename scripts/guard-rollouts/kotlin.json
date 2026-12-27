@@ -1,0 +1,5 @@
+{
+  "id": "kotlin",
+  "type": "full",
+  "check": ["bash", "scripts/check-kotlin.sh"]
+}

@@ -53,6 +53,7 @@ import {
 } from "@/api/tests/helpers/sharepoint-documents";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -122,7 +123,7 @@ const commandSend = ({
       parts: [{ content: "What does the lease say?", type: "text" }],
       role: "user",
     },
-    runId: `run-${Bun.randomUUIDv7()}`,
+    runId: webChatRunId(),
     threadId,
   });
   Object.assign(ctx.headers, { [CHAT_COMMAND_ID_HEADER]: commandId });
@@ -624,7 +625,7 @@ describe("an answer retried under its command id", () => {
     });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
-    const runId = `run-${Bun.randomUUIDv7()}`;
+    const runId = webChatRunId();
     try {
       harness.script(threadId, [
         {

@@ -258,6 +258,7 @@ export const ChatComposer = ({
               appearance="composer"
               {...field.inputProps}
               placeholder={prompt}
+              testID="chat-draft-input"
               value={draft}
             />
           ) : (

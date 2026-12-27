@@ -27,7 +27,6 @@
       "generate": "AI jogi tételek elkészítése",
       "invitation": "Ingyenes fiókkal az AI munkajegyzeteket készít ehhez a határozathoz.",
       "noCurrentSection": "Nincs aktuális szakasz, amelyre ugorhatna.",
-      "topics": "Témák",
       "treatment": "Későbbi megítélés"
     },
     "analyzing": "Elemzés folyamatban…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Kivonat",
+      "abstractAndTopics": "Kivonat és témák",
+      "aiWordsDetail": "Ezek nem a bíróság szavai, és a bíróság nem hagyta jóvá őket. A határozat szövege az irányadó.",
+      "aiWordsTitle": "AI írta e határozat alapján",
       "appealReviews": {
         "conflict": "A felülvizsgálatra vonatkozó adatok hiányosak vagy ellentmondásosak. A felülvizsgálat eredményét ellenőrizni kell.",
         "overturned": "Hatályon kívül helyezve vagy megváltoztatva",
@@ -400,8 +402,14 @@
       "citedBy": "Hivatkozik rá",
       "citedDecisionPassage": "Részlet a határozatból",
       "cites": "Hivatkozásai",
+      "courtWordsNotPart": "A bíróság közlése szerint ez a szöveg csak tájékoztató jellegű, és nem része a határozatnak.",
+      "courtWordsPublished": "Forrás: <bdi>{court}</bdi>. A határozattal együtt közzétéve.",
+      "courtWordsTitle": "A bíróság írta",
       "dissentByline": "Különvélemény: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Ugrás a bekezdéshez} other {Ugrás a bekezdésekhez}}",
+      "headnoteByAi": "<section>{label}</section>, <author>AI által írva</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>szerző: <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>, <author>forrás: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Főtanácsnok",
         "dissenting": "Különvélemény",
@@ -412,6 +420,8 @@
       "judges": "Bírák",
       "legalArea": "Jogterület",
       "legalSentence": "Elvi bírósági határozat",
+      "legalSentenceAbstractAndTopics": "Elvi bírósági határozat, kivonat és témák",
+      "legalSentenceAndAbstract": "Elvi bírósági határozat és kivonat",
       "metadataOmitted": "Kihagyott vagy rövidített tételek száma: {count, number}",
       "paragraphReference": "{number}. bekezdés",
       "popularName": "Népszerű név",
@@ -1763,7 +1773,8 @@
       "citationWithQuote": "Hivatkozás idézettel",
       "quoteWithCitation": "Idézet hivatkozással",
       "textOnly": "Csak szöveg"
-    }
+    },
+    "textSize": "Szövegméret"
   },
   "publicTools": {
     "addSkill": "Készség hozzáadása",

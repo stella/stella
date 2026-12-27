@@ -1,5 +1,4 @@
-import { asc, eq, gt, ilike, inArray, or, sql } from "drizzle-orm";
-import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { asc, eq, gt, ilike, or, sql } from "drizzle-orm";
 
 import { user } from "@/api/db/auth-schema";
 import { allOf } from "@/api/db/predicates";
@@ -79,21 +78,3 @@ export const readOverviewActivityActorRows = async ({
       .orderBy(asc(historicalActors.id))
       .limit(limit + 1);
   });
-
-/** Names, emails and avatars for the actor ids of one activity page. */
-export const readActivityActorIdentities = async (
-  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "selectDistinct">,
-  actorIds: readonly string[],
-) =>
-  actorIds.length === 0
-    ? []
-    : await tx
-        .selectDistinct({
-          deletedAt: user.deletedAt,
-          email: user.email,
-          id: user.id,
-          image: user.image,
-          name: user.name,
-        })
-        .from(user)
-        .where(inArray(user.id, [...actorIds]));

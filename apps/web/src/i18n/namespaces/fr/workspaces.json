@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configurez la correspondance entrante avant de créer une adresse.",
     "addressTitle": "Adresse e-mail du dossier",
-    "assertedOriginal": "En-têtes d’origine (selon l’expéditeur du transfert)",
     "attachmentCountMismatch": "Pièces jointes au message original : {expected, number}. Pièces classées ici : {linked, number}. Vérifiez le message original.",
     "authResults": {
       "fail": "Échec",
+      "none": "Aucune vérification disponible",
       "pass": "Réussie",
       "unknown": "Indéterminé"
     },
     "backToList": "Retour à la correspondance",
+    "copyAddress": "Copier l’adresse e-mail du dossier",
     "courtPortal": {
       "details": "Collez les détails d’une notification. Ils seront enregistrés dans un fichier texte avec le reçu EPOK et les pièces jointes sélectionnées.",
       "invalid": "Indiquez une seule fois Identyfikator et Sygnatura sur deux lignes distinctes, dans la limite de {limit, number} caractères au total.",
@@ -56,7 +57,7 @@
       },
       "title": "Messages rejetés"
     },
-    "empty": "Aucune correspondance pour le moment.",
+    "emptyDescription": "Les e-mails envoyés à ce dossier sont conservés ici avec leurs pièces jointes : plus besoin de chercher dans une messagerie.",
     "filers": "Déposants",
     "forwardedBy": "Transféré par <address>{sender}</address>",
     "forwardedByAuthenticated": "Transféré par <address>{sender}</address> · authentifié",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Choisissez une archive ZIP lisible d’e-Doręczenia avec un seul message PDF PPSA-E, limitée à {size, number} Mo et {entries, number} éléments.",
     "markHandled": "Marquer comme traité",
     "markNew": "Marquer comme nouveau",
+    "newMessages": "{count, plural, one {{shown} nouveau message} many {{shown} nouveaux messages} other {{shown} nouveaux messages}}",
     "noAddress": "Aucune adresse e-mail active.",
     "openSourceFile": "Ouvrir le fichier e-mail",
     "originalSender": "Expéditeur d’origine",
@@ -76,9 +78,11 @@
     "rotateAddress": "Renouveler l’adresse",
     "rotateConsequence": "Le dossier reçoit une nouvelle adresse. Les e-mails envoyés à l’ancienne adresse n’arriveront plus dans le dossier. Cette action est irréversible.",
     "rotateTitle": "Renouveler {address} ?",
+    "senderUnconfirmed": "Ce message ne provient peut-être pas de <address>{sender}</address>.",
     "sentAt": "Envoyé le",
+    "sentTo": "À <name>{recipients}</name>",
+    "sentToWithCopies": "À <name>{recipients}</name>, copie à <name>{copies}</name>",
     "sharedMailboxFiler": "Boîte partagée {address}, approuvée par {approver}",
-    "statedInFile": "En-têtes (selon le fichier)",
     "states": {
       "handled": "Traité"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Supprimer la version",
     "descriptionPlaceholder": "Ajouter une note sur cette version…",
     "displayFailed": "Impossible d’afficher ce fichier.",
+    "documentActions": "Actions sur le document",
     "downloadRedline": "Télécharger le redline",
     "dropToUploadVersion": "Déposer pour téléverser comme nouvelle version",
     "editLatestVersionDescription": "Ce n’est pas la version actuelle. Pour la modifier dans le navigateur, faites-en d’abord la dernière version, puis déverrouillez-la pour la modifier.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Aucun fichier dans cette version",
     "noFullScreenPreview": "Ce type de fichier n’a pas d’aperçu plein écran.",
     "noLabel": "Aucun libellé",
+    "peopleInDocument": "{count, plural, one {# personne dans le document} many {# de personnes dans le document} other {# personnes dans le document}}",
     "recoveryDraftExpiry": "Téléchargez une copie avant le {expiresAt}.",
     "recoveryDrafts": "Brouillons enregistrés",
     "recoveryDraftsFailed": "Impossible de charger les brouillons enregistrés.",
@@ -252,6 +258,7 @@
     "showVersionList": "Afficher l’historique des versions",
     "uploadDate": "Date d’import",
     "uploadNewVersion": "Téléverser une nouvelle version",
+    "uploadedAs": "Importé sous le nom {name}",
     "uploadedBy": "Importé par",
     "versionHistory": "Historique des versions",
     "viewVersionHistory": "Afficher les détails et l’historique",
@@ -343,7 +350,6 @@
         "assignedOnly": "Seules les personnes affectées à ce dossier peuvent l’ouvrir."
       },
       "description": "Toutes les personnes qui peuvent ouvrir ce dossier pourront y lire les fichiers, même celles que SharePoint n’autorise pas à les ouvrir.",
-      "more": "et {count, plural, one {# autre personne} many {# autres personnes} other {# autres personnes}}",
       "readers": "À part vous :",
       "title": "Qui pourra lire ces fichiers ?"
     },
@@ -553,6 +559,9 @@
       "reviewer": "Réviseur"
     },
     "assignees": "Collaborateurs",
+    "commentDeleteFailed": "Le commentaire n’a pas été supprimé. Réessayez.",
+    "commentSaveFailed": "Le commentaire n’a pas été enregistré. Votre texte est toujours là. Réessayez.",
+    "commentsLoadFailed": "Les commentaires n’ont pas été chargés.",
     "completeWork": "Terminer le travail",
     "deadlines": "Échéances",
     "delegationReason": "Motif de la modification",
@@ -562,13 +571,16 @@
     "hardDeadlineOverdue": "Échéance ferme dépassée",
     "linkEntity": "Lier un élément",
     "linkedEntities": "Éléments liés",
+    "markDone": "Marquer comme terminée",
     "myTasksTitle": "Mes tâches",
     "myWorkTitle": "Mon travail",
     "newDeadline": "Nouvelle échéance",
     "newTask": "Nouvelle tâche",
+    "noAccess": "Pas d’accès",
     "noActivity": "Aucune activité pour le moment",
     "noAssignees": "Aucun collaborateur",
     "noLinks": "Aucun élément lié",
+    "noPersonByName": "Personne de ce nom",
     "noSubtasks": "Aucune sous-tâche",
     "noTasksAssigned": "Aucune tâche ne vous est assignée",
     "noWorkInQueue": "Aucun travail dans cette file",
@@ -577,6 +589,7 @@
     "overdue": "En retard",
     "overdueDueDate": "<status>En retard</status> · {date}",
     "owner": "Pris en charge par",
+    "peopleLoadFailed": "La liste des personnes n’a pas été chargée.",
     "priority": "Priorité",
     "priorityValues": {
       "high": "Haute",
@@ -688,7 +701,9 @@
       "operation": "Opération",
       "rootFolder": "(Dossier racine)",
       "sourceChanged": "L’élément a été modifié pendant son déplacement. Réessayez.",
+      "sourceFolderHoldsListItems": "Ce dossier contient des éléments qui appartiennent à une liste. Retirez-les du dossier, puis déplacez-le à nouveau.",
       "sourceInUse": "L’élément est en cours d’utilisation. Terminez le traitement, la modification, la collaboration ou la signature, puis réessayez.",
+      "sourceListItem": "Cet élément appartient à une liste et ne peut être ni copié ni déplacé. Créez-le dans la liste où vous en avez besoin.",
       "sourceReferenced": "Cet élément est lié à des entrées de temps ou à des dépenses et ne peut pas être déplacé.",
       "sourceVersionLimit": "Cet élément a trop de versions ou de valeurs de champs et ne peut pas être déplacé.",
       "targetFolder": "Dossier cible (optionnel)",
@@ -937,8 +952,7 @@
       "fileCount": "{count, plural, one {# fichier} other {# fichiers} many {# fichiers}}",
       "matchingFileCount": "{count, plural, one {# fichier correspondant} other {# fichiers correspondants} many {# fichiers correspondants}}",
       "moveToRoot": "Déposez ici pour déplacer à la racine",
-      "newSubfolder": "Nouveau sous-dossier",
-      "noFilesYet": "Aucun fichier pour le moment"
+      "newSubfolder": "Nouveau sous-dossier"
     },
     "filters": {
       "chips": {
@@ -1100,6 +1114,7 @@
         "title": "Que souhaitez-vous suivre ?"
       }
     },
+    "matterActions": "Actions sur le dossier",
     "matterInfo": "Informations sur le dossier",
     "mattersCount": "{count, plural, one {# dossier} other {# dossiers} many {# dossiers}}",
     "members": {
@@ -1135,7 +1150,18 @@
           "pending": "Approbation en attente",
           "rejected": "Approbation rejetée"
         },
+        "assignees": {
+          "added": "A attribué à {name}",
+          "addedUnnamed": "A attribué à quelqu’un",
+          "removed": "A retiré l’attribution à {name} de",
+          "removedUnnamed": "A retiré une attribution de"
+        },
         "automatedService": "Service automatisé",
+        "comments": {
+          "added": "A commenté",
+          "deleted": "A supprimé un commentaire sur",
+          "edited": "A modifié un commentaire sur"
+        },
         "deletedUser": "Utilisateur supprimé",
         "details": {
           "approval": "Approbation",
@@ -1153,8 +1179,12 @@
           "decided": "A traité {count, plural, one {# constat} other {# constats} many {# constats}} dans la révision de",
           "started": "A lancé une révision de"
         },
+        "documentTranslation": {
+          "started": "A lancé une traduction de"
+        },
         "empty": "Aucune activité dans ce dossier pour le moment.",
         "fields": {
+          "assignee": "assigné",
           "dueDate": "échéance",
           "name": "nom",
           "parentFolder": "dossier parent",
@@ -1176,9 +1206,7 @@
           "team": "Équipe"
         },
         "list": {
-          "actor": "Acteur",
-          "dateTime": "Date et heure",
-          "provenance": "Origine"
+          "actor": "Acteur"
         },
         "loading": "Chargement…",
         "provenance": {
@@ -1197,6 +1225,7 @@
           "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
+        "targetDeleted": "supprimé",
         "targets": {
           "automation": "automatisation",
           "correspondence": "correspondance",
@@ -1232,13 +1261,12 @@
       "askAboutMatter": "Poser une question sur le dossier",
       "matterDetails": "Détails du dossier",
       "membersCount": "{count, plural, one {# membre} other {# membres} many {# membres}}",
-      "nextDeadline": "Prochain délai",
+      "noRecentDocuments": "Aucun document n’a changé récemment",
       "noUpcomingTasks": "Aucune tâche à venir",
-      "openTasks": "Agenda ouvert",
       "recentActivity": "Activité récente",
+      "runningWorkflows": "{count, plural, one {# flux de travail en cours} many {# flux de travail en cours} other {# flux de travail en cours}}",
       "timeAndTeam": "Temps & Équipe",
       "timeThisWeek": "Temps cette semaine",
-      "totalDocuments": "Total des documents",
       "totalItems": "Éléments",
       "totalThisWeek": "Total cette semaine",
       "upcomingTasks": "Agenda à venir"
@@ -1385,7 +1413,6 @@
         "discardDescription": "Vos modifications de pages seront perdues.",
         "discardTitle": "Abandonner les modifications ?",
         "documentLimit": "L’organiseur prend en charge jusqu’à {maxSources} PDF ou {maxPages} pages.",
-        "downloadCopy": "Télécharger une copie",
         "downloadSelectedPages": "Télécharger les pages sélectionnées",
         "duplicate": "Dupliquer",
         "editPages": "Modifier les pages",
@@ -1635,6 +1662,14 @@
         "loadingTemplates": "Chargement des modèles…",
         "noTemplates": "Aucun modèle de rapport disponible.",
         "openReport": "Ouvrir le rapport",
+        "page": {
+          "exportAgain": "Exportez-le à nouveau depuis le dossier.",
+          "failed": "Le rapport n’a pas pu être créé",
+          "gone": "Ce rapport n’est plus disponible",
+          "preparing": "Préparation de votre rapport",
+          "preparingDetail": "Vous pouvez quitter cette page. Le rapport est créé en arrière-plan.",
+          "title": "Export du rapport"
+        },
         "submit": "Exporter le rapport",
         "templateLabel": "Modèle de rapport",
         "title": "Exporter le rapport",

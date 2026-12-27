@@ -13,6 +13,8 @@ import {
   caseLawPopulationSeedState,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
+  caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSitemapDrainProgress,
   chatSubagentRuns,
   chatThreadCompactions,
@@ -42,6 +44,7 @@ import {
   sharepointFileLinks,
   sharepointPushAttempts,
   sharepointSyncConflicts,
+  sharepointWriteRuns,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -76,6 +79,7 @@ import type {
   TransitionSpec,
 } from "@/api/lib/db/transitions";
 import {
+  DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS,
   DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS,
   DESKTOP_RUNNER_RUN_TRANSITIONS,
 } from "@/api/lib/desktop-runner/run-transitions";
@@ -167,6 +171,20 @@ const SHAREPOINT_SYNC_CONFLICT_TRANSITIONS = defineTransitions(
   sharepointSyncConflicts,
   { open: ["resolved"], resolved: [] },
   { terminal: ["resolved"] },
+);
+
+// One background write to SharePoint. It is claimed once and never sent again:
+// a run whose worker stopped without an answer ends as unknown.
+const SHAREPOINT_WRITE_RUN_TRANSITIONS = defineTransitions(
+  sharepointWriteRuns,
+  {
+    queued: ["running", "refused"],
+    running: ["completed", "refused", "unknown"],
+    completed: [],
+    refused: [],
+    unknown: [],
+  },
+  { terminal: ["completed", "refused", "unknown"] },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -702,6 +720,34 @@ const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
   initial: ["listing"],
 });
 
+const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
+  caseLawRereadRuns,
+  {
+    active: ["paused", "completed"],
+    paused: ["active", "completed"],
+    completed: [],
+  },
+  {
+    terminal: ["completed"],
+    stateIndependentColumns: ["stopAfter", "sealedAt"],
+  },
+);
+
+const CASE_LAW_REREAD_ITEM_TRANSITIONS = defineScopedTransitions({
+  table: caseLawRereadItems,
+  key: "seq",
+  scope: ["runId"],
+  stateColumn: "state",
+  edges: {
+    pending: ["done", "unchanged", "refused", "moved"],
+    done: [],
+    unchanged: [],
+    refused: [],
+    moved: [],
+  },
+  initial: ["pending"],
+});
+
 export const SKILL_PROPOSAL_TRANSITIONS = defineTransitions(
   agentSkillProposals,
   {
@@ -750,6 +796,8 @@ export const TRANSITIONS = {
   caseLawReconciliationItems: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawReconciliationWalks: CASE_LAW_RECONCILIATION_WALK_TRANSITIONS,
   caseLawReplayBatches: CASE_LAW_REPLAY_BATCH_TRANSITIONS,
+  caseLawRereadItems: CASE_LAW_REREAD_ITEM_TRANSITIONS,
+  caseLawRereadRuns: CASE_LAW_REREAD_RUN_TRANSITIONS,
   caseLawResearchAnswers: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSearchBackfillFailures: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSitemapDrainProgress: SITEMAP_DRAIN_TRANSITIONS,
@@ -766,6 +814,7 @@ export const TRANSITIONS = {
   corpusIndexProjectionStates: { unmanaged: UNMANAGED_REASONS.projection },
   correspondence: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   desktopEditSessions: DESKTOP_EDIT_SESSION_TRANSITIONS,
+  desktopRunnerDocumentCalls: DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS,
   desktopRunnerFolderRestores: DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS,
   desktopRunnerRuns: DESKTOP_RUNNER_RUN_TRANSITIONS,
   desktopTimeEntryBatches: DESKTOP_TIME_ENTRY_BATCH_RECEIPT_LIFECYCLE,
@@ -950,6 +999,7 @@ export const TRANSITIONS = {
   sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointPushAttempts: SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS,
   sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
+  sharepointWriteRuns: SHAREPOINT_WRITE_RUN_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   skillBlindTests: SKILL_BLIND_TEST_TRANSITIONS,

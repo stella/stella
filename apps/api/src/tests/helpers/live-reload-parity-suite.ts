@@ -69,6 +69,7 @@ import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { liveReloadParityShardOf } from "@/api/tests/helpers/live-reload-parity-shards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -107,10 +108,11 @@ let fixtureFile: string | undefined;
  * The live view's database fixture for the test file `file`: a test file
  * that runs the suite's conversations calls it once at module scope. The
  * fixture is the process's, so a second test file in the same process
- * fails at once instead of sharing it.
+ * fails at once instead of sharing it. A repeat of the same file sets the
+ * fixture up again after the previous pass has closed it.
  */
 export const registerLiveReloadParityFixture = (file: string) => {
-  if (fixtureFile !== undefined) {
+  if (fixtureFile !== undefined && fixtureFile !== file) {
     throw new Error(
       `The live view fixture already runs for ${fixtureFile}; run ${file} in a process of its own`,
     );
@@ -155,7 +157,7 @@ export const registerLiveReloadParityFixture = (file: string) => {
         if (seededThreadIds.length > 0) {
           await testDb
             .delete(chatThreads)
-            .where(inArray(chatThreads.id, seededThreadIds));
+            .where(inArray(chatThreads.id, seededThreadIds.splice(0)));
         }
         // Its grants go with it.
         await testDb
@@ -208,6 +210,8 @@ type StepShape = {
   cutOff: boolean;
   reasoning: boolean;
   text: boolean;
+  /** Read only on a step with calls: the model writes on after them. */
+  textAfterCalls: boolean;
 };
 /** How a provider call ends with no answer: it throws, it reports the error
  *  in the stream, or it stops normally having said nothing. */
@@ -315,7 +319,13 @@ const newLedger = (): Ledger => ({
 });
 
 const TEXT_ANSWER: RunShape = [
-  { calls: [], cutOff: false, reasoning: false, text: true },
+  {
+    calls: [],
+    cutOff: false,
+    reasoning: false,
+    text: true,
+    textAfterCalls: false,
+  },
 ];
 
 const scriptedCall = (kind: CallKind, toolCallId: string) => {
@@ -416,6 +426,9 @@ const planRun = (
       ...(step.reasoning ? { reasoning: `Thinking ${label}` } : {}),
       ...(step.text || answers ? { text: `Answer ${label}` } : {}),
       ...(answers && step.cutOff ? { finishReason: "length" } : {}),
+      ...(!answers && step.textAfterCalls
+        ? { textAfterCalls: `After ${label}` }
+        : {}),
       toolCalls,
     });
     if (step.calls.some(waitsOnUser)) {
@@ -841,7 +854,7 @@ class MessagePastCards implements fc.AsyncCommand<Model, Real> {
           parts: [{ content: this.text, type: "text" }],
           role: "user",
         },
-        runId: `run-${Bun.randomUUIDv7()}`,
+        runId: webChatRunId(),
         threadId: real.threadId,
       }),
     );
@@ -1411,6 +1424,7 @@ export const runsOf = (
     cutOff: fc.boolean(),
     reasoning: fc.boolean(),
     text: fc.boolean(),
+    textAfterCalls: fc.boolean(),
   });
   const stepsArb: fc.Arbitrary<StepShape[]> = fc.array(stepArb, {
     maxLength: 3,
@@ -1686,6 +1700,7 @@ const STEP: StepShape = {
   cutOff: false,
   reasoning: false,
   text: false,
+  textAfterCalls: false,
 };
 
 /** A table's test, called as bun's: no `.skip`, `.only` or other modifier. */
@@ -1739,8 +1754,212 @@ export const registerLiveReloadParity = ({
   registerLiveView(test);
 };
 
+/** The last answer's text, calls and results, in the order it holds them. */
+const partOrderOf = (messages: readonly UIMessage[]): string[] => {
+  const answer = messages.findLast(({ role }) => role === "assistant");
+  return (answer?.parts ?? []).flatMap((part) => {
+    if (part.type === "text") {
+      return [`text:${part.content}`];
+    }
+    if (part.type === "tool-call") {
+      return [`call:${part.id}`];
+    }
+    return part.type === "tool-result" ? [`result:${part.toolCallId}`] : [];
+  });
+};
+
+const expectPartOrder = async (real: Real, order: readonly string[]) => {
+  expect({
+    live: partOrderOf(real.client.messages()),
+    reloaded: partOrderOf(await real.harness.reloadView(real.threadId)),
+  }).toEqual({ live: [...order], reloaded: [...order] });
+};
+
+/** The model writes on after a call that waits: the text stays below the
+ *  card, before and after the user answers it. */
+const keepTextBelowWaitingCard = async ({
+  call,
+  decision,
+  reloadFirst,
+  text,
+}: {
+  call: CallKind;
+  decision: Decision;
+  /** Answer the card on a page that loaded it from the stored thread. */
+  reloadFirst: boolean;
+  text: boolean;
+}) => {
+  await inConversation(async (model, real) => {
+    const waiting = [
+      ...(text ? ["text:Answer call-1"] : []),
+      "call:call-2",
+      "text:After call-1",
+    ];
+    await new SendUserMessage(
+      [[{ ...STEP, calls: [call], text, textAfterCalls: true }]],
+      "Draft the NDA",
+    ).run(model, real);
+    await expectPartOrder(real, waiting);
+    if (reloadFirst) {
+      await new ReloadPage().run(model, real);
+    }
+    await new ResolveCards([decision], [TEXT_ANSWER]).run(model, real);
+    await expectPartOrder(real, [
+      ...waiting,
+      "result:call-2",
+      "text:Answer call-3",
+    ]);
+  });
+};
+
+/** Every mix of two calls, then text: answering the cards goes on with the
+ *  turn, and the next message's request can be built from it. */
+const continuePastTextAfterCalls = async (
+  calls: CallKind[],
+  decision: Decision,
+) => {
+  await inConversation(async (model, real) => {
+    await new SendUserMessage(
+      [[{ ...STEP, calls, textAfterCalls: true }]],
+      "Draft the NDA",
+    ).run(model, real);
+    // The fixture must reach the fault: the text follows calls that wait.
+    expect(partOrderOf(real.client.messages())).toContain("text:After call-1");
+    expect(real.ledger.pending.length).toBeGreaterThan(0);
+    await new ResolveCards([decision], [TEXT_ANSWER]).run(model, real);
+    await new SendUserMessage([TEXT_ANSWER], "Use the buyer's form").run(
+      model,
+      real,
+    );
+  });
+};
+
+/** A second tab that joins the run once the text after the call has streamed
+ *  shows the parts in the order the first tab does. */
+const joinAfterTextBelowCard = async () => {
+  await inConversation(async (_model, real) => {
+    const { harness, threadId } = real;
+    const joined = Promise.withResolvers<undefined>();
+    const hasTextBelow = (messages: readonly UIMessage[]) =>
+      partOrderOf(messages).some((part) => part.startsWith("text:Below"));
+    harness.streamLive(threadId);
+    let other: WebChatClient | undefined;
+    try {
+      harness.script(threadId, [
+        {
+          pause: {
+            at: "after-tool-end",
+            wait: async () => {
+              await joined.promise;
+            },
+          },
+          text: "Above",
+          // Enough chunks to flush the SDK batch before the pause.
+          textChunks: ["Above", ...Array.from({ length: 27 }, () => " ")],
+          textAfterCalls: "Below",
+          toolCalls: [scriptedCall("ask-user", "call-1")],
+          type: "step",
+        },
+      ]);
+      await real.client.startUserMessage(
+        Bun.randomUUIDv7(),
+        "Draft the NDA",
+        (messages) => toolCallIdsOf(messages).includes("call-1"),
+      );
+      other = await harness.openWebClient(threadId);
+      const joining = other;
+      await joining.waitForMessages((messages) =>
+        toolCallIdsOf(messages).includes("call-1"),
+      );
+      expect(joining.runtimeState().requestActive).toBe(true);
+      joined.resolve(undefined);
+      await Promise.all([
+        real.client.waitForMessages(hasTextBelow),
+        joining.waitForMessages(hasTextBelow),
+      ]);
+      await Promise.all([real.client.settle(), joining.settle()]);
+      const order = [
+        `text:Above${" ".repeat(27)}`,
+        "call:call-1",
+        "text:Below",
+      ];
+      await expectPartOrder(real, order);
+      expect(partOrderOf(joining.messages())).toEqual(order);
+    } finally {
+      joined.resolve(undefined);
+      other?.dispose();
+      harness.streamWhole(threadId);
+    }
+  });
+};
+
 const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
   describe("a conversation's live view", () => {
+    test.each([
+      ["an answered question", "ask-user", "approve"],
+      ["an approved call", "approval", "approve"],
+      ["a denied call", "approval", "deny"],
+    ] satisfies [string, CallKind, Decision][])(
+      "keeps text written after a waiting call below its card: %s",
+      async (_label, call, decision) => {
+        for (const text of [false, true]) {
+          await keepTextBelowWaitingCard({
+            call,
+            decision,
+            reloadFirst: false,
+            text,
+          });
+        }
+      },
+      API_TEST_TIMEOUT_MS,
+    );
+
+    test.each([
+      ["an answered question", "ask-user", "approve"],
+      ["an approved call", "approval", "approve"],
+      ["a denied call", "approval", "deny"],
+    ] satisfies [string, CallKind, Decision][])(
+      "keeps text below a card answered on a reloaded page: %s",
+      async (_label, call, decision) => {
+        await keepTextBelowWaitingCard({
+          call,
+          decision,
+          reloadFirst: true,
+          text: false,
+        });
+      },
+      API_TEST_TIMEOUT_MS,
+    );
+
+    test.each(
+      (
+        [
+          ["approval", "ask-user"],
+          ["ask-user", "approval"],
+          ["plain", "approval"],
+          ["approval", "plain"],
+          ["approval", "client"],
+          ["approval", "approval"],
+        ] satisfies [CallKind, CallKind][]
+      ).flatMap((calls) =>
+        (["approve", "deny"] as const).map(
+          (decision) => [calls.join(" and "), decision, calls] as const,
+        ),
+      ),
+    )(
+      "goes on after text follows two calls: %s, %s",
+      async (_label, decision, calls) => {
+        await continuePastTextAfterCalls(calls, decision);
+      },
+      API_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "shows text below a waiting card in a tab that joins the run",
+      joinAfterTextBelowCard,
+      API_TEST_TIMEOUT_MS,
+    );
+
     test.each([
       ["an approval", "approval", ["approve"]],
       ["a client call", "client", []],

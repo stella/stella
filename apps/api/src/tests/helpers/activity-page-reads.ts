@@ -7,6 +7,7 @@ import { auditLogs } from "@/api/db/schema";
 import { toMatterActivityFilters } from "@/api/handlers/workspaces/matter-activity-query";
 import { readOverviewActivityPage } from "@/api/handlers/workspaces/read-overview-activity.query";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readLinkedDecisionNames } from "@/api/lib/case-law/linked-decision-names";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -256,6 +257,7 @@ const readPage = async (
   database.statements.length = 0;
   const page = await readOverviewActivityPage({
     ...matter,
+    readDecisionNames: readLinkedDecisionNames,
     cursor,
     limit: PAGE_LIMIT,
     filters: toMatterActivityFilters(query),

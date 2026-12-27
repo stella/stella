@@ -11,7 +11,14 @@
  */
 
 import { panic, Result, type UnhandledException } from "better-result";
-import { and, eq, type SQL, sql, TransactionRollbackError } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNull,
+  type SQL,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
 
 import type {
   AnalysisGenerating,
@@ -339,6 +346,7 @@ const writeAnalysisRow = async (
     .where(
       allOf([
         eq(caseLawDecisions.id, write.save.decisionId),
+        isNull(caseLawDecisions.redactedAt),
         ...update.conditions,
       ]),
     )

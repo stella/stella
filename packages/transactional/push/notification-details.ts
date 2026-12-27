@@ -19,6 +19,8 @@ export const NOTIFICATION_DETAIL_FIELD = {
   ANNOUNCEMENT: "announcement",
   MENTIONED_BY: "mentionedBy",
   ASSIGNED_BY: "assignedBy",
+  COMMENT_BY: "commentBy",
+  SHARED_BY: "sharedBy",
   MATTER: "matter",
 } as const;
 export type NotificationDetailField =
@@ -45,6 +47,8 @@ const LABEL_KEYS = {
   [NOTIFICATION_DETAIL_FIELD.ANNOUNCEMENT]: "notificationDetails.announcement",
   [NOTIFICATION_DETAIL_FIELD.MENTIONED_BY]: "notificationDetails.mentionedBy",
   [NOTIFICATION_DETAIL_FIELD.ASSIGNED_BY]: "notificationDetails.assignedBy",
+  [NOTIFICATION_DETAIL_FIELD.COMMENT_BY]: "notificationDetails.commentBy",
+  [NOTIFICATION_DETAIL_FIELD.SHARED_BY]: "notificationDetails.sharedBy",
   [NOTIFICATION_DETAIL_FIELD.MATTER]: "notificationDetails.matter",
 } as const satisfies Record<
   NotificationDetailField,
@@ -59,7 +63,9 @@ export const notificationDetailLabel = (
 
 const isPerson = (field: NotificationDetailField) =>
   field === NOTIFICATION_DETAIL_FIELD.MENTIONED_BY ||
-  field === NOTIFICATION_DETAIL_FIELD.ASSIGNED_BY;
+  field === NOTIFICATION_DETAIL_FIELD.ASSIGNED_BY ||
+  field === NOTIFICATION_DETAIL_FIELD.COMMENT_BY ||
+  field === NOTIFICATION_DETAIL_FIELD.SHARED_BY;
 
 export type PushAlert = { title?: string; subtitle?: string; body: string };
 

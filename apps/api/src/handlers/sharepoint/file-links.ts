@@ -603,21 +603,43 @@ export const keepLinkUpToDate = async (
   return true;
 };
 
-/** The document's current version and the field holding its file. */
-export const readCurrentFile = async (
+/** A document's version as it stands now, or one a member chose earlier. */
+export type DocumentVersionRef =
+  { type: "current" } | { type: "chosen"; id: SafeId<"entityVersion"> };
+
+type ReadVersionFileFieldOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  version: DocumentVersionRef;
+};
+
+/**
+ * The version and the field holding its file; null when it holds none, or was
+ * deleted since it was chosen.
+ */
+export const readVersionFileField = async (
   tx: Transaction,
-  {
-    workspaceId,
-    entityId,
-  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+  { workspaceId, entityId, version }: ReadVersionFileFieldOptions,
 ) => {
   const rows = await tx
-    .select({ versionId: entities.currentVersionId, fieldId: fields.id })
+    .select({ versionId: entityVersions.id, fieldId: fields.id })
     .from(entities)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.entityId, entities.id),
+        eq(entityVersions.workspaceId, workspaceId),
+        eq(
+          entityVersions.id,
+          version.type === "current" ? entities.currentVersionId : version.id,
+        ),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
     .innerJoin(
       fields,
       and(
-        eq(fields.entityVersionId, entities.currentVersionId),
+        eq(fields.entityVersionId, entityVersions.id),
         eq(fields.workspaceId, workspaceId),
       ),
     )
@@ -629,12 +651,7 @@ export const readCurrentFile = async (
       ),
     )
     .limit(1);
-  const row = rows.at(0);
-  if (row === undefined) {
-    return null;
-  }
-  const { versionId, fieldId } = row;
-  return versionId === null ? null : { versionId, fieldId };
+  return rows.at(0) ?? null;
 };
 
 /** A document's link as the link API reads and returns it. */

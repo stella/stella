@@ -172,8 +172,6 @@ const styles = {
     fontSize: "13px",
     lineHeight: "18px",
     fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: "0.4px",
   },
   bodySection: {
     marginBottom: "16px",
@@ -200,8 +198,6 @@ const styles = {
     fontSize: "13px",
     lineHeight: "18px",
     fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: "0.4px",
   },
   reporterSection: {
     marginBottom: "16px",

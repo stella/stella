@@ -3,9 +3,34 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { formatKeys, Kbd, kbdPlatformOf } from "./kbd";
+import type { KbdNamedKey } from "./kbd";
 import { MenuShortcut } from "./menu";
 
 describe("Kbd", () => {
+  test("draws no key as an emoji", () => {
+    const named = {
+      mod: true,
+      ctrl: true,
+      alt: true,
+      shift: true,
+      enter: true,
+      escape: true,
+      backspace: true,
+      delete: true,
+      tab: true,
+      up: true,
+      down: true,
+      left: true,
+      right: true,
+    } as const satisfies Record<KbdNamedKey, true>;
+    for (const platform of ["apple", "other"] as const) {
+      for (const key of Object.keys(named)) {
+        // Digits are `Emoji` too; no key label holds one.
+        expect(formatKeys([key], platform)).not.toMatch(/\p{Emoji}/u);
+      }
+    }
+  });
+
   test("spells a combination per platform", () => {
     expect(formatKeys(["mod", "K"], "apple")).toBe("⌘K");
     expect(formatKeys(["mod", "K"], "other")).toBe("Ctrl+K");

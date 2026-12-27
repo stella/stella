@@ -8,6 +8,7 @@ import {
   NUM_RUNS_FACTOR_ENV,
   PROPERTY_TEST_SEED_ENV,
   readNumRunsFactor,
+  readReplayPath,
   replayForSeed,
   seedForRun,
 } from "@stll/test-policy";
@@ -337,6 +338,31 @@ const endReplayAfter =
     };
   };
 
+type FailedInput =
+  /** One of the test's own examples, counted from one. */
+  | { type: "example"; position: number }
+  /** A drawn value, or no value at all when the run was cut short. */
+  | { type: "drawn"; path: string };
+
+/**
+ * fast-check numbers a property's examples before the values it draws. A
+ * reported path counts the drawn values only, and a replay runs without the
+ * examples, so a path stays true when the test's examples change.
+ */
+const failedInputOf = <Ts>({
+  counterexamplePath,
+  runConfiguration: { examples = [] },
+}: fc.RunDetails<Ts>): FailedInput => {
+  if (counterexamplePath === null || counterexamplePath === "") {
+    return { type: "drawn", path: "" };
+  }
+  const [index = panic("A replay path is never empty"), ...shrinks] =
+    readReplayPath(counterexamplePath);
+  return index < examples.length
+    ? { type: "example", position: index + 1 }
+    : { type: "drawn", path: [index - examples.length, ...shrinks].join(":") };
+};
+
 type PropertyRunOptions<Ts> = {
   file: string;
   id: string;
@@ -377,7 +403,10 @@ export function runProperty<Ts>({
     const factorEnv =
       factor === 1 ? "" : ` PROPERTY_TEST_NUM_RUNS_FACTOR=${factor}`;
     const runner = propertyRunnerOf(file);
-    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(details.counterexamplePath ?? "")}${factorEnv} ${runnerCommand(runner)} ${shellQuote(runner.testFile)} -t ${shellQuote(testTitlePattern(id))}`;
+    const input = failedInputOf(details);
+    // Every run without a path starts with the examples.
+    const replayPath = input.type === "drawn" ? input.path : "";
+    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(replayPath)}${factorEnv} ${runnerCommand(runner)} ${shellQuote(runner.testFile)} -t ${shellQuote(testTitlePattern(id))}`;
     const error =
       details.errorInstance instanceof Error
         ? details.errorInstance.message
@@ -389,7 +418,7 @@ export function runProperty<Ts>({
           file,
           id,
           seed: details.seed,
-          path: details.counterexamplePath,
+          path: replayPath === "" ? null : replayPath,
           factor,
           fingerprint: failureFingerprint({ id, error }),
           replay,
@@ -403,18 +432,24 @@ export function runProperty<Ts>({
       [`${file}::${id}`]: [
         {
           seed: details.seed,
-          ...(details.counterexamplePath === null ||
-          details.counterexamplePath === ""
-            ? {}
-            : { path: details.counterexamplePath }),
+          ...(replayPath === "" ? {} : { path: replayPath }),
           note: "Regression coverage",
           date: "YYYY-MM-DD",
         },
       ],
     };
-    const message = fc.defaultReportMessage(details) ?? "Property failed";
+    const message =
+      fc.defaultReportMessage(
+        details.counterexamplePath === null
+          ? details
+          : { ...details, counterexamplePath: replayPath },
+      ) ?? "Property failed";
+    const lasting =
+      input.type === "example"
+        ? `Example ${input.position} of the test's own fails: every run starts with it, so there is nothing to pin`
+        : `Pin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`;
     throw new PropertyAssertionError(
-      `${message}\n\nReplay: ${replay}\nPin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`,
+      `${message}\n\nReplay: ${replay}\n${lasting}`,
       { cause: details.errorInstance },
     );
   };
@@ -422,7 +457,11 @@ export function runProperty<Ts>({
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
   const plugins = [...(params.plugins ?? []), reportPlugin];
-  const generated = propertyConfig({ ...params, plugins });
+  const config = propertyConfig({ ...params, plugins });
+  const generated =
+    config.path === undefined || config.path === ""
+      ? config
+      : { ...config, examples: [] };
   const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {

@@ -22,6 +22,8 @@ type UpdateExpenseCtx = Parameters<typeof updateExpense.handler>[0];
  * written: three decimals from none multiplies by a thousand.
  */
 
+const SEEN_AT = "2026-07-01T09:00:00.000Z";
+
 const existingExpense = (amountCents: number) => ({
   status: "draft",
   dateIncurred: "2026-07-01",
@@ -33,10 +35,15 @@ const existingExpense = (amountCents: number) => ({
   billable: true,
   markup: 0,
   matterId: toSafeId<"entity">("matter_test"),
+  updatedAt: new Date(SEEN_AT),
 });
 
-const runUpdate = async (amountCents: number) => {
+const runUpdate = async (
+  amountCents: number,
+  change?: Partial<UpdateExpenseCtx["body"]>,
+) => {
   const written: Record<string, unknown>[] = [];
+  let audited = 0;
   const { getCallCount, safeDb } = createScopedDbMock({
     select: () => createSelectQueryMock([existingExpense(amountCents)]),
     update: () => ({
@@ -53,7 +60,7 @@ const runUpdate = async (amountCents: number) => {
       asTestRaw<UpdateExpenseCtx>({
         body: {
           id: toSafeId<"expense">("expense_test"),
-          currency: "KWD",
+          ...(change ?? { currency: "KWD" }),
         },
         request: new Request(
           "https://example.test/v1/expenses/workspace_test",
@@ -69,11 +76,13 @@ const runUpdate = async (amountCents: number) => {
           activeOrganizationId: toSafeId<"organization">("org_test"),
         },
         user: { id: toSafeId<"user">("user_test") },
-        recordAuditEvent: async () => {},
+        recordAuditEvent: async () => {
+          audited += 1;
+        },
       }),
     ),
   );
-  return { getCallCount, result, written };
+  return { audited, getCallCount, result, written };
 };
 
 describe("updateExpense currency restatement range", () => {
@@ -111,5 +120,26 @@ describe("updateExpense currency restatement range", () => {
 
     expect(result).toEqual({ id: toSafeId<"expense">("expense_test") });
     expect(written.at(0)).toMatchObject({ amount: 7000, currency: "KWD" });
+  });
+});
+
+describe("an edit that names only the expense", () => {
+  test("changes nothing and succeeds", async () => {
+    const { audited, result, written } = await runUpdate(700, {
+      expectedUpdatedAt: SEEN_AT,
+    });
+
+    expect(result).toEqual({ id: toSafeId<"expense">("expense_test") });
+    expect(written).toEqual([]);
+    expect(audited).toBe(0);
+  });
+
+  test("is refused when the expense changed", async () => {
+    const { result, written } = await runUpdate(700, {
+      expectedUpdatedAt: "2026-07-01T08:00:00.000Z",
+    });
+
+    expect(result).toMatchObject({ code: 409 });
+    expect(written).toEqual([]);
   });
 });

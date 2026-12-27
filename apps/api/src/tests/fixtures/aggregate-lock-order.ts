@@ -65,6 +65,11 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"sharepointConnection">(), organizationId },
       mode: "share",
     },
+    mcpConnector: {
+      aggregate: "mcpConnector",
+      id: { id: createSafeId<"mcpConnector">(), organizationId },
+      mode: "update",
+    },
     organizationDataBoxes: {
       aggregate: "organizationDataBoxes",
       id: { organizationId },

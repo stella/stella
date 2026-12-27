@@ -76,6 +76,7 @@ import {
   caseLawDecisionIdentifiers,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
+  caseLawRereadItems,
   caseLawSources,
   chatRunLogs,
   chatThreads,
@@ -1558,6 +1559,7 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "contact"
       | "organizationSettings"
       | "sharepointConnection"
+      | "mcpConnector"
       | "correspondence"
       | "desktopMembership"
       | "memory"
@@ -1633,6 +1635,13 @@ const auxiliaryRowResource = (
         "organization_id",
         options.id,
       );
+    case "mcpConnector":
+      return byIdWithin(
+        "mcp_connectors",
+        options.id.id,
+        "organization_id",
+        options.id.organizationId,
+      );
     case "sharepointConnection":
       return byIdWithin(
         "sharepoint_connections",
@@ -1705,6 +1714,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "contact":
     case "organizationSettings":
     case "sharepointConnection":
+    case "mcpConnector":
     case "correspondence":
     case "desktopMembership":
     case "memory":
@@ -5385,6 +5395,42 @@ export const lockMonitoredContacts = async ({
     .limit(contactIds.length)
     .for("no key update");
 
+const contactRowsSchema = v.array(v.object({ id: v.string() }));
+
+type ContactsForSearchLockOptions = {
+  /** Distinct, and bounded by the caller's batch. */
+  contactIds: readonly SafeId<"contact">[];
+  organizationId: SafeId<"organization">;
+  /** Runs inside `withOwnerOrganizationScope` with `organizationId`. */
+  tx: Pick<Transaction, "execute">;
+};
+
+/**
+ * Keep the contacts of a batch while their search documents are written, in
+ * the ID order a bulk deletion takes them. A deletion holds the contact before
+ * its cascade reaches those documents, so a writer that starts here meets it
+ * at the contact and never at a document. Answers the contacts that remain.
+ */
+export const lockContactsForSearchOnTx = async ({
+  contactIds,
+  organizationId,
+  tx,
+}: ContactsForSearchLockOptions): Promise<ReadonlySet<string>> => {
+  const rows = v.parse(
+    contactRowsSchema,
+    executedRows(
+      await tx.execute(sql`
+        SELECT id FROM ${contacts}
+        WHERE ${contacts.organizationId} = ${organizationId}
+          AND ${inArray(contacts.id, [...contactIds])}
+        ORDER BY ${contacts.id}
+        FOR KEY SHARE
+      `),
+    ),
+  );
+  return new Set(rows.map(({ id }) => id));
+};
+
 type MatterCreationClientLockOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -5440,6 +5486,38 @@ export const lockMatterCreationMembers = async ({
     .orderBy(member.userId)
     .limit(userIds.length)
     .for("update");
+
+type HoldOrganizationMembersOptions = {
+  tx: Transaction;
+  organizationIds: readonly SafeId<"organization">[];
+  userIds: readonly string[];
+  /** Fail with a lock error instead of waiting for a membership being changed. */
+  noWait?: boolean;
+};
+
+/**
+ * Keep these memberships from ending until the transaction commits, without
+ * blocking other writes that refer to them. Taken after the matter, before
+ * its own memberships, in the order removal locks them.
+ */
+export const holdOrganizationMembers = async ({
+  tx,
+  organizationIds,
+  userIds,
+  noWait = false,
+}: HoldOrganizationMembersOptions) =>
+  await tx
+    .select({ userId: member.userId })
+    .from(member)
+    .where(
+      and(
+        inArray(member.organizationId, [...organizationIds]),
+        inArray(member.userId, [...userIds]),
+      ),
+    )
+    .orderBy(member.userId, member.organizationId)
+    .limit(userIds.length * organizationIds.length)
+    .for("key share", noWait ? { noWait } : {});
 
 /** Capture the value the next settings change will replace, including after a wait. */
 export const lockChatThreadSettings = async (
@@ -5545,6 +5623,29 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+/**
+ * Keep a chat while its search documents are written. A deletion holds the
+ * chat's row before its cascade reaches those documents, and an edit that
+ * removes messages holds it too, so a writer that starts here meets them at
+ * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
+ * chat through. False when the chat is gone.
+ */
+export const lockChatThreadForSearchOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
+  const rows = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .for("key share");
+  return rows.length === 1;
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
@@ -8198,3 +8299,60 @@ export const lockDocxSuggestions = async (
     .orderBy(docxSuggestions.id)
     .limit(limit)
     .for("update");
+
+/**
+ * Lock re-read items holding a kept prior-row snapshot for the given decisions
+ * in deterministic `(run_id, seq)` order — matching the decision-mark trigger
+ * so concurrent erasures, withdrawals, and triggers never deadlock across runs.
+ */
+export const lockRereadItemsForClearTx = async (
+  tx: Pick<Transaction, "select">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  limit = 1000,
+) =>
+  decisionIds.length === 0
+    ? []
+    : await tx
+        .select({
+          runId: caseLawRereadItems.runId,
+          seq: caseLawRereadItems.seq,
+        })
+        .from(caseLawRereadItems)
+        .where(
+          and(
+            inArray(caseLawRereadItems.decisionId, decisionIds),
+            isNotNull(caseLawRereadItems.priorSnapshot),
+          ),
+        )
+        .orderBy(asc(caseLawRereadItems.runId), asc(caseLawRereadItems.seq))
+        .limit(limit)
+        .for("update");
+
+/**
+ * Lock one bounded batch of expired re-read item snapshots for background
+ * cleanup using `FOR UPDATE SKIP LOCKED` so expiration never blocks or
+ * deadlocks against concurrent erasure, withdrawal, or decision-mark triggers.
+ */
+export const lockExpiredRereadItemsForClearTx = async (
+  tx: Pick<Transaction, "select">,
+  limit: number,
+) =>
+  await tx
+    .select({
+      runId: caseLawRereadItems.runId,
+      seq: caseLawRereadItems.seq,
+    })
+    .from(caseLawRereadItems)
+    .where(
+      and(
+        isNotNull(caseLawRereadItems.priorSnapshot),
+        sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
+      ),
+    )
+    .orderBy(
+      asc(caseLawRereadItems.priorExpiresAt),
+      asc(caseLawRereadItems.runId),
+      asc(caseLawRereadItems.seq),
+    )
+    .limit(limit)
+    .for("update", { skipLocked: true });

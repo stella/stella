@@ -21,6 +21,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { patchContactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -34,6 +35,7 @@ import {
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateContactParamsSchema = v.object({
   contactId: resourceIdSchema("contact"),
@@ -113,40 +115,74 @@ const contactRateUpdates = async ({
   });
 };
 
-/** Lock the contact row and read what the update validates against. */
-const lockExistingContact = async ({
+const personDetailUpdates = ({
+  dateOfBirth,
+  nationalityCodes,
+}: Pick<
+  UpdateContactHandlerProps["body"],
+  "dateOfBirth" | "nationalityCodes"
+>) => ({
+  ...(dateOfBirth === undefined ? {} : dateOfBirthToColumns(dateOfBirth)),
+  ...(nationalityCodes === undefined
+    ? {}
+    : {
+        nationalityCodes: Array.isArray(nationalityCodes)
+          ? nationalityCodes
+          : [],
+      }),
+});
+
+type LockContactAtVersionOptions = Pick<
+  UpdateContactHandlerProps,
+  "contactId" | "organizationId"
+> & { tx: Transaction; expectedUpdatedAt: string };
+
+/** Lock the contact and read what the update validates against, refusing a
+ *  caller who read an older version. */
+const lockContactAtVersion = async ({
   tx,
   contactId,
   organizationId,
-}: {
-  tx: Transaction;
-  contactId: UpdateContactHandlerProps["contactId"];
-  organizationId: UpdateContactHandlerProps["organizationId"];
-}) => {
-  const rows = await tx
-    .select({
-      id: contacts.id,
-      type: contacts.type,
-      metadata: contacts.metadata,
-      currency: contacts.currency,
-      defaultHourlyRate: contacts.defaultHourlyRate,
-      dateOfBirthYear: contacts.dateOfBirthYear,
-      dateOfBirthMonth: contacts.dateOfBirthMonth,
-      dateOfBirthDay: contacts.dateOfBirthDay,
-      nationalityCodes: contacts.nationalityCodes,
-      taxId: contacts.taxId,
-      vatId: contacts.vatId,
-    })
-    .from(contacts)
-    .where(
-      and(
-        eq(contacts.id, contactId),
-        eq(contacts.organizationId, organizationId),
-      ),
-    )
-    .limit(1)
-    .for("update");
-  return rows.at(0);
+  expectedUpdatedAt,
+}: LockContactAtVersionOptions) => {
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "contact",
+    id: { id: contactId, organizationId },
+    tx,
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          id: contacts.id,
+          organizationId: contacts.organizationId,
+          type: contacts.type,
+          metadata: contacts.metadata,
+          currency: contacts.currency,
+          defaultHourlyRate: contacts.defaultHourlyRate,
+          dateOfBirthYear: contacts.dateOfBirthYear,
+          dateOfBirthMonth: contacts.dateOfBirthMonth,
+          dateOfBirthDay: contacts.dateOfBirthDay,
+          nationalityCodes: contacts.nationalityCodes,
+          taxId: contacts.taxId,
+          vatId: contacts.vatId,
+          updatedAt: contacts.updatedAt,
+        })
+        .from(contacts),
+  });
+  const contact = rows.at(0);
+  if (!contact) {
+    return { kind: "not_found" as const };
+  }
+  const conflict = enforceWritePrecondition({
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
+    storedUpdatedAt: contact.updatedAt,
+    expectedUpdatedAt,
+    resource: "Contact",
+  });
+  return conflict
+    ? { kind: "invalid" as const, error: conflict }
+    : { kind: "locked" as const, contact };
 };
 
 // Shared contact-update logic reused by the HTTP handler and the
@@ -166,6 +202,7 @@ export const updateContactHandler = async function* ({
     .filter((id) => id.length > 0);
 
   const {
+    expectedUpdatedAt,
     defaultHourlyRate,
     metadata,
     dateOfBirth,
@@ -189,14 +226,16 @@ export const updateContactHandler = async function* ({
           }),
         };
       }
-      const existing = await lockExistingContact({
+      const locked = await lockContactAtVersion({
         tx,
         contactId,
         organizationId,
+        expectedUpdatedAt,
       });
-      if (!existing) {
-        return { kind: "not_found" as const };
+      if (locked.kind !== "locked") {
+        return locked;
       }
+      const existing = locked.contact;
 
       const error = validatePersonDetails({
         type: body.type ?? existing.type,
@@ -255,14 +294,7 @@ export const updateContactHandler = async function* ({
         ...(metadata === undefined
           ? {}
           : { metadata: mergeContactMetadata(existing.metadata, metadata) }),
-        ...(dateOfBirth === undefined ? {} : dateOfBirthToColumns(dateOfBirth)),
-        ...(nationalityCodes === undefined
-          ? {}
-          : {
-              nationalityCodes: Array.isArray(nationalityCodes)
-                ? nationalityCodes
-                : [],
-            }),
+        ...personDetailUpdates({ dateOfBirth, nationalityCodes }),
         ...pickDefined(rateUpdates.value, ["defaultHourlyRate"]),
         ...(rest.taxId === undefined && rest.vatId === undefined
           ? {}
@@ -275,7 +307,7 @@ export const updateContactHandler = async function* ({
       if (Object.keys(updates).length === 0) {
         return {
           kind: "updated" as const,
-          row: { id: existing.id },
+          row: { id: existing.id, updatedAt: existing.updatedAt },
           changed: false,
         };
       }
@@ -314,6 +346,9 @@ export const updateContactHandler = async function* ({
           dateOfBirthDay: updates.dateOfBirthDay,
           nationalityCodes: updates.nationalityCodes,
           defaultHourlyRate: updates.defaultHourlyRate,
+          // The wire token has millisecond precision; even writes in one
+          // clock tick must invalidate the version read before them.
+          updatedAt: sql`greatest(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', ${contacts.updatedAt}) + interval '1 millisecond')`,
         })
         .where(
           and(
@@ -321,7 +356,7 @@ export const updateContactHandler = async function* ({
             eq(contacts.organizationId, organizationId),
           ),
         )
-        .returning({ id: contacts.id });
+        .returning({ id: contacts.id, updatedAt: contacts.updatedAt });
       const row = rows.at(0);
       if (!row) {
         return { kind: "not_found" as const };
@@ -347,8 +382,12 @@ export const updateContactHandler = async function* ({
   if (outcome.kind === "invalid") {
     return Result.err(outcome.error);
   }
+  const saved = {
+    id: outcome.row.id,
+    updatedAt: outcome.row.updatedAt.toISOString(),
+  };
   if (!outcome.changed) {
-    return Result.ok(outcome.row);
+    return Result.ok(saved);
   }
 
   flushSearchRepairsAfterCommit({
@@ -358,7 +397,7 @@ export const updateContactHandler = async function* ({
   });
 
   announceContactSetChanged(organizationId);
-  return Result.ok(outcome.row);
+  return Result.ok(saved);
 };
 
 const updateContactById = createSafeRootHandler(
@@ -373,6 +412,8 @@ const updateContactById = createSafeRootHandler(
       "Change a contact in the organization address book, writing only the " +
       "fields you pass and clearing a nullable one when you pass null. " +
       "metadata is merged into the stored object rather than replacing it. " +
+      "Send the updatedAt read with the contact as expectedUpdatedAt; a " +
+      "contact changed since then is a 409 and nothing is written. " +
       "An attorney id that is not a member of the organization is refused, " +
       "and an unknown contact is a 404.",
     permissions: { contact: ["update"] },

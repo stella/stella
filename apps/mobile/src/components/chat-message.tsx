@@ -1,7 +1,8 @@
-import { use } from "react";
+import { Suspense, use } from "react";
 import type { PropsWithChildren } from "react";
 
 import { panic } from "better-result";
+import { useRouter } from "expo-router";
 import { Share, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -27,9 +28,18 @@ import {
 import { ChatThreadPersonLine } from "@/components/chat-thread-person";
 import { LocalRunRequestNotices } from "@/components/local-run-request-card";
 import { MarkdownView } from "@/components/markdown-view";
+import { useCan } from "@/components/role";
+import {
+  MessageCommentButton,
+  MessageComments,
+} from "@/components/thread-comments";
 import { ThreadMatter } from "@/components/thread-matter";
+import { ThreadSteps } from "@/components/thread-steps";
 import { APP_VARIANT } from "@/env";
+import { FileCheckIcon, SaveIcon } from "@/icons.gen";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { deliveredFileAction } from "@/state/chat-file-save";
+import type { ChatFileDocument } from "@/state/chat-file-save";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
 import {
   type LocalRunNoticeLine,
@@ -37,6 +47,7 @@ import {
 } from "@/state/local-run-notices";
 import { plainText } from "@/state/markdown";
 import { messageLongPressProps } from "@/state/message-long-press";
+import { useUiColors } from "@/theme";
 
 /**
  * One message. What the person wrote sits in a quiet bubble on the right,
@@ -124,6 +135,9 @@ export const ChatMessage = ({
             return panic("Unhandled answer block");
         }
       })}
+      {keyedFiles(entry.files).map(({ file, key }) => (
+        <DeliveredFile file={file} key={`file:${key}`} />
+      ))}
       {entry.failure === undefined ? null : (
         <FailedAnswer
           failure={entry.failure}
@@ -134,6 +148,7 @@ export const ChatMessage = ({
       {entry.localRunNotices === undefined ? null : (
         <LocalRunNotices live={live} notices={entry.localRunNotices} />
       )}
+      {entry.localRunSilent === undefined ? null : <LocalRunSilence />}
       {entry.unansweredRequests === undefined ? null : (
         <LocalRunRequestNotices reasons={entry.unansweredRequests} />
       )}
@@ -143,15 +158,136 @@ export const ChatMessage = ({
       {entry.author === undefined ? null : (
         <AnswerAttribution person={entry.author} />
       )}
-      {live || entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+      {live ? null : (
+        <View className="flex-row gap-4">
+          {entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+          <MessageCommentButton messageId={entry.id} />
+        </View>
+      )}
+      {live ? null : <MessageComments messageId={entry.id} />}
     </View>
   );
+};
+
+/**
+ * A file an answer delivered: it opens as a sent one does, and saves to a
+ * matter; once saved, it names the matter and opens the document there.
+ */
+const DeliveredFile = ({ file }: { file: ShownFile }) =>
+  file.fileId === null ? (
+    <DeliveredFileRow documents={null} file={file} />
+  ) : (
+    <Suspense fallback={<DeliveredFileRow documents={null} file={file} />}>
+      <StoredDeliveredFile file={file} />
+    </Suspense>
+  );
+
+const StoredDeliveredFile = ({ file }: { file: ShownFile }) => {
+  const thread = use(ThreadSteps) ?? panic("A delivered file needs its thread");
+  return (
+    <DeliveredFileRow
+      documents={use(thread.fileDocuments.read().documents)}
+      file={file}
+    />
+  );
+};
+
+const DeliveredFileRow = ({
+  documents,
+  file,
+}: {
+  documents: readonly ChatFileDocument[] | null;
+  file: ShownFile;
+}) => {
+  const matterId = use(ThreadMatter);
+  const action = deliveredFileAction({
+    canSave: useCan({ entity: ["create"] }),
+    documents,
+    fileId: file.fileId,
+  });
+  return (
+    <View className="self-start">
+      <View className="flex-row items-center gap-1">
+        <SentAttachment file={file} />
+        <DeliveredFileButton
+          action={action}
+          matterId={matterId}
+          name={file.name}
+        />
+      </View>
+      {action.type === "open" ? (
+        <Text variant="caption">{action.document.workspaceName}</Text>
+      ) : null}
+    </View>
+  );
+};
+
+const DeliveredFileButton = ({
+  action,
+  matterId,
+  name,
+}: {
+  action: ReturnType<typeof deliveredFileAction>;
+  matterId: string | undefined;
+  name: string;
+}) => {
+  const t = useTranslations("fileParts");
+  const documentText = useTranslations("document");
+  const ui = useUiColors();
+  const router = useRouter();
+  const thread = use(ThreadSteps) ?? panic("A delivered file needs its thread");
+  const fileName = name || t("unnamed");
+  switch (action.type) {
+    case "none":
+      return null;
+    case "open": {
+      const { entityId, workspaceId } = action.document;
+      return (
+        <Button
+          accessibilityLabel={documentText("openPart", { fileName })}
+          icon={<FileCheckIcon color={ui.mutedForeground} size={18} />}
+          onPress={() => {
+            router.push({
+              pathname: "/document/[workspaceId]/[entityId]",
+              params: { workspaceId, entityId },
+            });
+          }}
+          size="icon"
+          variant="ghost"
+        />
+      );
+    }
+    case "save":
+      return (
+        <Button
+          accessibilityLabel={t("saveNamed", { fileName })}
+          icon={<SaveIcon color={ui.mutedForeground} size={18} />}
+          onPress={() => {
+            router.push({
+              pathname: "/chat-file/save",
+              params: {
+                fileId: action.fileId,
+                name,
+                threadId: thread.threadId,
+                ...(matterId === undefined ? {} : { matterId }),
+              },
+            });
+          }}
+          size="icon"
+          variant="ghost"
+        />
+      );
+    default:
+      action satisfies never;
+      return panic("Unhandled delivered file action");
+  }
 };
 
 /** Under an answer in a shared chat: whom it answered. */
 const AnswerAttribution = ({ person }: { person: ChatThreadPerson }) => {
   const t = useTranslations("chat.share");
-  const name = threadPersonName(person) ?? t("formerMember");
+  const common = useTranslations("common");
+  const name = threadPersonName(person) ?? common("formerMember");
   return <Text variant="caption">{t("answering", { name })}</Text>;
 };
 
@@ -309,6 +445,16 @@ const LocalRunNotices = ({
         </Text>
       ))}
     </View>
+  );
+};
+
+/** The run's agent has not been heard from for a while, as the web says it. */
+const LocalRunSilence = () => {
+  const t = useTranslations("chat");
+  return (
+    <Text accessibilityLiveRegion="polite" variant="caption">
+      {t("localRun.notices.silent")}
+    </Text>
   );
 };
 

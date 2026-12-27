@@ -36,6 +36,8 @@ export const startChatQueueSender = (): (() => void) => {
         owner,
         target,
       }),
+    readMemberRunners: async (owner) =>
+      await getDesktopRunnerControl().control.readMemberRunners({ owner }),
     signal: stopping.signal,
   });
   const stopAnswering = answerChatQueueDoorbell((threadId) => {

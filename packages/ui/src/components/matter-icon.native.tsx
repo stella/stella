@@ -12,6 +12,7 @@ import {
   MATTER_TILE_LIGHT_GROUND,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
+  matterSoftStep,
   matterTileLetter,
   mixMatterTileBackground,
 } from "./matter-icon.shared";
@@ -22,22 +23,22 @@ import {
  * its colour resolvable from a matter's stored `var(--option-<name>)`.
  */
 const MATTER_OPTION_CLASS_NAMES = {
-  amber: "accent-option-amber",
-  blue: "accent-option-blue",
-  cyan: "accent-option-cyan",
-  emerald: "accent-option-emerald",
-  fuchsia: "accent-option-fuchsia",
-  gray: "accent-option-gray",
-  green: "accent-option-green",
-  indigo: "accent-option-indigo",
-  lime: "accent-option-lime",
-  orange: "accent-option-orange",
-  purple: "accent-option-purple",
-  red: "accent-option-red",
-  sky: "accent-option-sky",
-  teal: "accent-option-teal",
-  violet: "accent-option-violet",
-  yellow: "accent-option-yellow",
+  amber: "accent-option-amber accent-option-amber-soft",
+  blue: "accent-option-blue accent-option-blue-soft",
+  cyan: "accent-option-cyan accent-option-cyan-soft",
+  emerald: "accent-option-emerald accent-option-emerald-soft",
+  fuchsia: "accent-option-fuchsia accent-option-fuchsia-soft",
+  gray: "accent-option-gray accent-option-gray-soft",
+  green: "accent-option-green accent-option-green-soft",
+  indigo: "accent-option-indigo accent-option-indigo-soft",
+  lime: "accent-option-lime accent-option-lime-soft",
+  orange: "accent-option-orange accent-option-orange-soft",
+  purple: "accent-option-purple accent-option-purple-soft",
+  red: "accent-option-red accent-option-red-soft",
+  sky: "accent-option-sky accent-option-sky-soft",
+  teal: "accent-option-teal accent-option-teal-soft",
+  violet: "accent-option-violet accent-option-violet-soft",
+  yellow: "accent-option-yellow accent-option-yellow-soft",
 } as const;
 
 const MUTED = "--color-muted-foreground";
@@ -82,18 +83,22 @@ const MatterTile = ({
   const isDark = useColorScheme() === "dark";
   const swatch = resolveMatterColor(matter.id, matter.color);
   const variable = themeVariable(swatch);
-  const [resolved, lightGround, darkGround] = useCSSVariable([
+  const soft = matterSoftStep(swatch);
+  const [resolved, lightGround, darkGround, softStep] = useCSSVariable([
     variable ?? MUTED,
     MATTER_TILE_LIGHT_GROUND,
     MATTER_TILE_DARK_GROUND,
+    soft === null ? MUTED : `--color${soft.slice(1)}`,
   ]);
-  const backgroundColor = mixMatterTileBackground({
+  const mixed = mixMatterTileBackground({
     swatch: variable === null ? swatch : resolved,
     ground: isDark ? darkGround : lightGround,
     groundPercent: isDark
       ? MATTER_TILE_DARK_GROUND_PERCENT
       : MATTER_TILE_LIGHT_GROUND_PERCENT,
   });
+  const backgroundColor =
+    soft !== null && typeof softStep === "string" ? softStep : mixed;
   const foreground = isDark ? lightGround : darkGround;
   const segments =
     typeof Intl.Segmenter === "function"

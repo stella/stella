@@ -334,6 +334,11 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.backgroundTaskCounts(organizationId, userId),
   });
 
+  // Each open chat reads what people said beside it again.
+  const chatComments = (): UserEventRefresh => ({
+    queryKey: chatKeys.commentLists(organizationId, userId),
+  });
+
   // Each open chat reads its own queue again.
   const chatQueues = (): UserEventRefresh => ({
     queryKey: chatKeys.queues(organizationId, userId),
@@ -351,6 +356,7 @@ export const useUserEventRefreshes = ({
   const refreshes = {
     [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
+    [USER_EVENT_READ.CHAT_COMMENTS]: () => [chatComments()],
     [USER_EVENT_READ.CHAT_QUEUES]: () => [chatQueues()],
     [USER_EVENT_READ.CHAT_THREADS]: () => [
       chatThreadLists(),
@@ -369,12 +375,7 @@ export const useUserEventRefreshes = ({
       onEvent: ({ type }, owner) =>
         USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
       onResync: (owner) => [
-        notifications(),
-        activeChatRuns(),
-        chatThreadLists(),
-        ...sharedChatThreads(),
-        backgroundTasks(),
-        chatQueues(),
+        ...Object.values(refreshes).flatMap((refresh) => refresh(owner)),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

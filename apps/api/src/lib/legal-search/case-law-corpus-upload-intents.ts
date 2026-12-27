@@ -12,7 +12,6 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS } from "@stll/time";
 
 import { anyOf } from "@/api/db/predicates";
@@ -1597,12 +1596,6 @@ export const isCorpusObjectInUseTx = async (
   }
   return (await merged).length > 0;
 };
-
-export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
-  backoffDelay(Math.min(attemptCount, 11), {
-    baseMs: CLEANUP_RETRY_UNIT_MS,
-    maxMs: CLEANUP_RETRY_MAX_DELAY_MS,
-  });
 
 type ReconcileCaseLawCorpusUploadIntentsOptions = {
   limit: number;

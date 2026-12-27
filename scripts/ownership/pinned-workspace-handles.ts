@@ -23,10 +23,6 @@ export default {
           "A research run that outlives its request, pinned to no workspace.",
       },
       {
-        path: "apps/api/src/handlers/uploads/entity-version.ts",
-        reason: "Computes diff stats for the version the upload just wrote.",
-      },
-      {
         path: "apps/api/src/lib/business-registries/desktop/link-grants.ts",
         reason: "Scopes a claimed desktop connection to its stored grant.",
       },
@@ -44,8 +40,8 @@ export default {
           "Files an email file as its uploader, whose matter access the filing transaction rechecks.",
       },
       {
-        path: "apps/api/src/lib/entity-versions/create-entity-version-from-buffer.ts",
-        reason: "Writes a new version into a workspace its caller proved.",
+        path: "apps/api/src/lib/entity-versions/version-diff-work.ts",
+        reason: "Computes diff stats for a version its writer recorded.",
       },
       {
         path: "apps/api/src/lib/file-derivative-queue.ts",
@@ -54,6 +50,11 @@ export default {
       {
         path: "apps/api/src/lib/files/pdf-signing/sessions.ts",
         reason: "Scopes a signing session to its stored workspace.",
+      },
+      {
+        path: "apps/api/src/lib/mcp-upstream/token-revocation-work.ts",
+        reason:
+          "Reads the connector of a removed connection, pinned to no workspace.",
       },
       {
         path: "apps/api/src/lib/uploads/document-naming/document-naming.ts",

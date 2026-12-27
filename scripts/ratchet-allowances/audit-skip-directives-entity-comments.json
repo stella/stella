@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The helper stores whom a comment names inside the comment's own transaction, and each caller records that comment's audit event there."
+}

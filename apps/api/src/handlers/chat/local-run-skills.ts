@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
 import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
@@ -16,6 +17,7 @@ import {
   loadOfferedStaticMcpToolDefinitions,
   usableStaticMcpToolNames,
 } from "@/api/mcp/gateway/static-tool-visibility";
+import { plannedRunDocument } from "@/api/mcp/run-document-calls";
 
 /** One skill a run on the member's computer can load, as its prompt lists it. */
 export type LocalRunSkillTool = {
@@ -35,6 +37,8 @@ export type LocalRunMcpTools = {
 
 type LoadLocalRunMcpToolsOptions = {
   organizationId: SafeId<"organization">;
+  /** The document the turn's run may suggest changes to, once it starts. */
+  openDocument: ChatLocalRunDocument | null;
   /** The chat run the turn belongs to; it names the session, nothing is audited. */
   runId: string;
   userId: SafeId<"user">;
@@ -50,6 +54,7 @@ type LoadLocalRunMcpToolsOptions = {
  * tool or skill its MCP server would refuse.
  */
 export const loadLocalRunMcpTools = async ({
+  openDocument,
   organizationId,
   runId,
   userId,
@@ -68,11 +73,16 @@ export const loadLocalRunMcpTools = async ({
     try: async () => {
       // The session is the run's own, not the chat request's: a turn's run
       // outlives its request, and listing tools records nothing about it.
-      const context = await resolveMcpSessionContext(session, {
-        request: new Request(getMcpResourceUrl(LOCAL_RUN_MCP_MODE), {
-          method: "POST",
-        }),
-      });
+      const context = {
+        ...(await resolveMcpSessionContext(session, {
+          request: new Request(getMcpResourceUrl(LOCAL_RUN_MCP_MODE), {
+            method: "POST",
+          }),
+        })),
+        // The run has no row yet, and `runId` is the client's own id: what the
+        // run will be bound to is told here, never read by that id.
+        runDocumentCalls: plannedRunDocument(openDocument),
+      };
       const served = await loadServedSkillTools({
         context,
         mode: LOCAL_RUN_MCP_MODE,

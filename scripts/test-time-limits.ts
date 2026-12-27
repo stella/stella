@@ -1,4 +1,5 @@
 import type { JunitTestCase } from "@stll/scripts/src/junit-test-cases";
+import { regExpEscape } from "@stll/text-normalize";
 
 import {
   type CallExpression,
@@ -204,6 +205,8 @@ type DeclaredTest = {
   lastLine: number;
   /** The title, when the file writes the name the runner reports. */
   title: string | undefined;
+  /** Matches the names a table or template title stands for. */
+  titles: RegExp | undefined;
   limitMs: number | undefined;
   /** What the test does: its text without title, table, comments or layout. */
   body: string;
@@ -233,6 +236,28 @@ const literalTitle = (title: Node | undefined) =>
   !/[$%]/u.test(title.value)
     ? title.value
     : undefined;
+
+/** A placeholder of `test.each`: `%s`, `%#`, `$name`, `$a.b`, … */
+const TITLE_PLACEHOLDER = /%[#%a-zA-Z]|\$[\w.#]+/gu;
+
+/** Undefined when the title has no text of its own to know the test by. */
+const titlePattern = (title: Node | undefined): RegExp | undefined => {
+  let parts: string[];
+  if (title?.type === "Literal" && typeof title.value === "string") {
+    parts = [title.value];
+  } else if (title?.type === "TemplateLiteral") {
+    parts = title.quasis.map(({ value }) => value.cooked ?? value.raw);
+  } else {
+    return undefined;
+  }
+  const texts = parts.flatMap((part) => part.split(TITLE_PLACEHOLDER));
+  return texts.some((text) => /\w{3}/u.test(text))
+    ? new RegExp(
+        `^${texts.map((text) => regExpEscape(text)).join("[^]*")}$`,
+        "u",
+      )
+    : undefined;
+};
 
 const declaredTests = (
   file: string,
@@ -286,6 +311,7 @@ const declaredTests = (
       firstLine: parsed.locate(call.start).line,
       lastLine: parsed.locate(call.end).line,
       title: literalTitle(title),
+      titles: titlePattern(title),
       limitMs: limitOf(call, { constants, defaultMs }),
       body: plainText(parsed, { start: from, end: call.end }),
     };
@@ -303,6 +329,37 @@ const registeredBy = (
   return innermost?.title === undefined || innermost.title === name
     ? innermost
     : undefined;
+};
+
+type LimitByNameOptions = {
+  file: string;
+  source: string;
+  /** The test's own name, without its describe path. */
+  name: string;
+  /** The limit the runner sets for a test that names none. */
+  runnerMs: number;
+};
+
+/**
+ * The limit of the test a file declares under a name: what a log has to go by,
+ * as it holds no line. Undefined when no declaration, or declarations with more
+ * than one limit, answer to the name.
+ */
+export const limitByName = ({
+  file,
+  source,
+  name,
+  runnerMs,
+}: LimitByNameOptions): number | undefined => {
+  const tests = declaredTests(file, source, runnerMs);
+  const exact = tests.filter(({ title }) => title === name);
+  const named =
+    exact.length > 0
+      ? exact
+      : tests.filter(({ titles }) => titles?.test(name) === true);
+  const limits = new Set(named.map(({ limitMs }) => limitMs));
+  const [limit] = limits;
+  return limits.size === 1 ? limit : undefined;
 };
 
 /** A run may hold a test twice; its faster time counts. */

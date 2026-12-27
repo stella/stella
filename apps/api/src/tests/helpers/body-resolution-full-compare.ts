@@ -2,9 +2,10 @@ import * as v from "valibot";
 
 import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
 
-import { withCurrentDecisionFields } from "./body-resolution-ai-use";
-import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
-import type { readFullOutputReference } from "./body-resolution-full-reference";
+import {
+  type readFullOutputReference,
+  recordedInCurrentForm,
+} from "./body-resolution-full-reference";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -183,9 +184,7 @@ export const compareFullOutputRow = (
       continue;
     }
     const actual = current.fullOutput;
-    const recorded = withCurrentDecisionFields(
-      withCurrentAppealReviews(expected.value),
-    );
+    const recorded = recordedInCurrentForm(expected.value);
     if (expected.scope === "preserve" || withheld) {
       if (
         canonicalOracleJson(oracleComparableSurface(actual)) !==

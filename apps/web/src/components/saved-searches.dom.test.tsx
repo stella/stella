@@ -3,10 +3,14 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import en from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -92,6 +96,13 @@ const { ToastProvider } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toSafeId } = await import("@/lib/safe-id");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { SavedSearches } = await import("./saved-searches");
 const ORGANIZATION_ID = "00000000-0000-7000-8000-000000000041";
 const USER_ID = "00000000-0000-7000-8000-000000000042";
@@ -132,6 +143,7 @@ const otherSearch = {
 const listedSearches = {
   original: originalSearch,
   renamed: renamedSearch,
+  latest: currentSearch,
   other: otherSearch,
 };
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -214,6 +226,7 @@ const editName = async () => {
   }
   fireEvent.change(input, { target: { value: "My draft name" } });
   return {
+    client,
     dialog,
     input,
     save: within(dialog).getByRole("button", { name: en.common.save }),
@@ -223,6 +236,35 @@ const editName = async () => {
     },
   };
 };
+
+test("a changed search is listed anew beside the name being typed", async () => {
+  const { client, input } = await editName();
+  client.setQueryData(sessionOptions.queryKey, {
+    user: { ...MEMBER_SESSION.user, id: USER_ID },
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: ORGANIZATION_ID,
+    },
+  });
+  listVersion = "latest";
+  await act(async () => {
+    applyWorkspaceRealtimeQueryActions(
+      client,
+      organizationResourceQueryActions({
+        queryClient: client,
+        organizationId: ORGANIZATION_ID,
+        resources: [RESOURCE_TYPE.SAVED_SEARCH],
+        owner: captureSessionQueryOwner(client),
+      }).map((action) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        ...action,
+      })),
+    );
+  });
+  await screen.findByText(currentSearch.name);
+  expect(input.isConnected).toBe(true);
+  expect(input.value).toBe("My draft name");
+});
 
 test("keeps a conflicting draft until explicit exact-resource reload and deliberate save", async () => {
   const { dialog, input, save } = await editName();

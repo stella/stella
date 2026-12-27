@@ -147,6 +147,7 @@ const createApp = async (db: GatedTestDb) => {
           bytes: Buffer.from(`Halvorsen counterclaim draft ${versions.length}`),
         },
         now: at,
+        signal: null,
         recognise: recognisePushConservatively,
         writer: {
           ...matter,

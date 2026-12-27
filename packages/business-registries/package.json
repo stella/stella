@@ -1,6 +1,6 @@
 {
   "name": "@stll/business-registries",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Typed clients for national business / commercial registries (Czech ARES, Czech ERÚ energy licences, Norwegian Brreg, Mexican INEGI DENUE, US SEC EDGAR, Slovak ORSR, Taiwanese GCIS, Finnish PRH, Polish KRS, UK Companies House, French INSEE Sirene, ...)",
   "keywords": [
     "ares",
@@ -113,7 +113,7 @@
     "@stll/country-codes": "workspace:*",
     "@stll/fetch": "workspace:*",
     "@stll/html": "workspace:*",
-    "@stll/stdnum": "^2.3.2",
+    "@stll/stdnum": "^2.3.5",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
     "saxes": "catalog:",

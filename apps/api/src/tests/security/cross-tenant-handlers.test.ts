@@ -6,6 +6,7 @@ import {
   expect,
   mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -18,7 +19,10 @@ import {
 } from "@stll/api-contract";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { desktopBillingDraftSettingsResponseSchema } from "@stll/api-contract/desktop-billing-drafts";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
@@ -51,6 +55,7 @@ import {
   caseLawSources,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
+  chatFileDocuments,
   chatLimitReminders,
   chatMessageRevisions,
   chatMessageRewrites,
@@ -58,9 +63,12 @@ import {
   chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
+  chatThreadShares,
   chatToolGrants,
   chatTurns,
   clipboardPinEnvelopes,
+  commentMentions,
+  comments,
   conflictChecks,
   desktopPresence,
   desktopRunnerFolderRestores,
@@ -87,7 +95,9 @@ import {
   organizationDataExports,
   organizationSettings,
   outboundActions,
+  owedWork,
   playbookDefinitions,
+  properties,
   pushDevices,
   recordingTranscriptionRuns,
   reportExports,
@@ -127,8 +137,16 @@ import deleteBrowserSiteNote from "@/api/handlers/chat/browser-site-notes/delete
 import listBrowserSiteNotes from "@/api/handlers/chat/browser-site-notes/list";
 import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/sites/delete";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import createChatComment from "@/api/handlers/chat/comments/create";
+import createChatCommentSharing from "@/api/handlers/chat/comments/create-sharing";
+import deleteChatComment from "@/api/handlers/chat/comments/delete";
+import listChatComments from "@/api/handlers/chat/comments/list";
+import listChatCommentPeople from "@/api/handlers/chat/comments/people";
+import updateChatComment from "@/api/handlers/chat/comments/update";
 import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
 import exportChatMessage from "@/api/handlers/chat/export/create";
+import saveChatFileDocument from "@/api/handlers/chat/file-documents/create";
+import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import forkChatThread from "@/api/handlers/chat/fork/create";
 import readSuggestedChatPrompts from "@/api/handlers/chat/get-suggested-prompts";
 import readChatThreadRecap from "@/api/handlers/chat/get-thread-recap";
@@ -189,6 +207,7 @@ import listChatThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import updateChatThreadReadState from "@/api/handlers/chat/threads/read-state/update";
 import renameChatThread from "@/api/handlers/chat/threads/rename";
+import { createStopBackgroundTasks } from "@/api/handlers/chat/threads/stop-background-tasks";
 import updateChatThread from "@/api/handlers/chat/threads/update";
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
@@ -339,6 +358,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
@@ -779,6 +799,15 @@ const chatFilesZipMessageB = toSafeId<"chatMessage">(
 const chatUserFileB = toSafeId<"userFile">(
   "22222222-2222-4222-8222-2222222222f9",
 );
+// A file an answer delivered in thread B, saved in organization B's matter by
+// the cases that read where it went.
+const chatDeliveredFileB = toSafeId<"userFile">(
+  "22222222-2222-4222-8222-2222222222fa",
+);
+const chatDeliveredBytesB = new TextEncoder().encode("Delivered in thread B");
+const chatCommentB = toSafeId<"comment">(
+  "22222222-2222-4222-8222-2222222222fb",
+);
 const chatMessageRewriteB = toSafeId<"chatMessageRewrite">(
   "22222222-2222-4222-8222-2222222222e1",
 );
@@ -912,6 +941,7 @@ const streamChatStub = mock(
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
@@ -1202,6 +1232,7 @@ const undoControl = () =>
 const readLocalFilesUndo = createReadLocalFilesUndo({ control: undoControl });
 const undoLocalFiles = createUndoLocalFiles({ control: undoControl });
 const readBackgroundTasks = createReadBackgroundTasks({ control: undoControl });
+const stopBackgroundTasks = createStopBackgroundTasks({ control: undoControl });
 const readLocalRunStepContent = createLocalRunStepContent({
   control: undoControl,
 });
@@ -1698,6 +1729,8 @@ const isolationCases: IsolationCase[] = [
   ...desktopPresenceIsolationCases(),
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
+  ...chatFileDocumentIsolationCases(),
+  ...chatCommentIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -3942,7 +3975,25 @@ const isolationCases: IsolationCase[] = [
     expectDenied: (result) => {
       expect(getStatusCode(result)).toBe(404);
     },
-    expectPositive: (result) => expect(result).toEqual({ count: 0 }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
+  },
+  {
+    // Another member's chat reads as missing, so its work is not stopped.
+    name: "chat background tasks stop",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(stopBackgroundTasks, workspaceA, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(stopBackgroundTasks, sameUserWorkspaceB, {
+        params: { threadId: chatTurnThreadB },
+      }),
+    expectDenied: (result) => {
+      expect(getStatusCode(result)).toBe(404);
+    },
+    expectPositive: (result) =>
+      expect(result).toEqual({ count: 0, stop: "unavailable" }),
   },
   {
     // A step of another member's chat reads as missing with its chat; its
@@ -6372,6 +6423,332 @@ const runHandler = async <TContext>(
     return error;
   }
 };
+
+/** The owner of thread B, in organization B, with no matter open to them. */
+const threadOwnerWithoutMatters = () =>
+  createWorkspaceContext({
+    activeWorkspaceIds: [],
+    organizationId: ids.orgB,
+    userId: ids.userA1,
+    workspaceId: ids.wsB1,
+  });
+
+/**
+ * Thread B is user A1's, in organization B. Its file and the matter it goes to
+ * are checked apart: the thread stays closed to organization A and to B's
+ * other member, and a matter to whoever cannot open it.
+ */
+function chatFileDocumentIsolationCases(): IsolationCase[] {
+  const s3Key = () =>
+    createUserFileKey({
+      organizationId: ids.orgB,
+      fileId: chatDeliveredFileB,
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+    });
+  const deliver = async () => {
+    await testDb.insert(userFiles).values({
+      id: chatDeliveredFileB,
+      userId: ids.userA1,
+      threadId: chatThreadB,
+      fileName: "delivered.txt",
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+      sizeBytes: chatDeliveredBytesB.byteLength,
+      sha256Hex: sha256Hex(chatDeliveredBytesB),
+      s3Key: s3Key(),
+    });
+    await testDb.insert(properties).values(
+      [ids.wsA1, ids.wsB1].map((workspaceId) => ({
+        id: createSafeId<"property">(),
+        workspaceId,
+        name: "Delivered file",
+        status: "fresh" as const,
+        content: { version: 1 as const, type: "file" as const },
+        tool: { version: 1 as const, type: "manual-input" as const },
+      })),
+    );
+  };
+  const deliverAndSave = async () => {
+    await deliver();
+    await testDb.insert(chatFileDocuments).values({
+      userFileId: chatDeliveredFileB,
+      workspaceId: ids.wsB1,
+      entityId: ids.entityB1,
+    });
+  };
+  const list = async (context: TestHandlerContext) =>
+    await runHandler(listChatFileDocuments, context, {
+      params: { threadId: chatThreadB },
+    });
+  /** The answer, what the store was asked to write, and the stored links. */
+  const save = async (
+    context: TestHandlerContext,
+    workspaceId: SafeId<"workspace">,
+  ) => {
+    const store = startFakeS3();
+    try {
+      store.put(
+        env.S3_BUCKET,
+        s3Key(),
+        chatDeliveredBytesB,
+        PLAIN_TEXT_MIME_TYPE,
+      );
+      const response = await runHandler(saveChatFileDocument, context, {
+        params: { threadId: chatThreadB, fileId: chatDeliveredFileB },
+        body: { workspaceId, parentId: null },
+      });
+      return {
+        response,
+        writes: store.requests.filter(({ method }) => method === "PUT").length,
+        links: await testDb.$count(
+          chatFileDocuments,
+          eq(chatFileDocuments.userFileId, chatDeliveredFileB),
+        ),
+      };
+    } finally {
+      store.stop();
+    }
+  };
+  const listCase = {
+    arrange: deliverAndSave,
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await list(sameUserWorkspaceB),
+    expectDenied: (result) =>
+      expect(result).toEqual({ type: "complete", documents: [] }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        type: "complete",
+        documents: [
+          {
+            fileId: chatDeliveredFileB,
+            entityId: ids.entityB1,
+            workspaceId: ids.wsB1,
+          },
+        ],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  const saveCase = {
+    arrange: deliver,
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await save(sameUserWorkspaceB, ids.wsB1),
+    expectDenied: (result) => {
+      expectStatus(404)(recordField(result, "response"));
+      expect(result).toMatchObject({ links: 0, writes: 0 });
+    },
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        links: 1,
+        response: { workspaceId: ids.wsB1 },
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...listCase,
+      name: "chat file documents across organizations",
+      runAAgainstB: async ({ workspaceA }) => await list(workspaceA),
+    },
+    {
+      ...listCase,
+      name: "chat file documents to a member without access to the chat",
+      runAAgainstB: async ({ workspaceB }) => await list(workspaceB),
+    },
+    {
+      ...listCase,
+      name: "chat file documents in a matter the reader cannot open",
+      runAAgainstB: async () => await list(threadOwnerWithoutMatters()),
+    },
+    {
+      ...saveCase,
+      name: "chat file save across organizations",
+      runAAgainstB: async ({ workspaceA }) => await save(workspaceA, ids.wsA1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save by a member without access to the chat",
+      runAAgainstB: async ({ workspaceB }) => await save(workspaceB, ids.wsB1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save to a matter of another organization",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await save(sameUserWorkspaceB, ids.wsA1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save to a matter closed to the member",
+      runAAgainstB: async () =>
+        await save(threadOwnerWithoutMatters(), ids.wsB1),
+    },
+  ];
+}
+
+/** The chat comment routes' reads and work outside the caller's connection. */
+const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
+  const root = await import("@/api/db/root");
+  const spies = [
+    spyOn(root, "readChatThreadPeople").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await readChatThreadPeopleOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
+    spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    // What a write owes stays stored, for the case to count.
+    spyOn(root, "runOwnerOwedWork").mockImplementation(
+      asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),
+    ),
+  ];
+  try {
+    return await run();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+};
+
+/**
+ * Thread B is user A1's, in organization B, and shared with nobody. Each
+ * comment route answers someone who does not read it as it answers for a
+ * thread that does not exist, and writes nothing.
+ */
+function chatCommentIsolationCases(): IsolationCase[] {
+  const arrange = async () => {
+    await testDb.insert(comments).values({
+      id: chatCommentB,
+      authorId: ids.userA1,
+      body: "A note on the answer",
+      messageId: chatAssistantMessageB,
+      threadId: chatThreadB,
+    });
+  };
+  const written = async () => ({
+    comments: await testDb.select().from(comments),
+    mentions: await testDb.select().from(commentMentions),
+    notifications: await testDb.select().from(notifications),
+    owed: await testDb.select().from(owedWork),
+    shares: await testDb.select().from(chatThreadShares),
+  });
+  type Call = (
+    context: TestHandlerContext,
+    threadId: SafeId<"chatThread">,
+  ) => Promise<unknown>;
+  const content = () => ({
+    body: "@B1 please look",
+    mentions: [{ userId: ids.userB1, start: 0, end: 3 }],
+  });
+  const plain = { body: "Reworded", mentions: [] };
+  const commentRoutes: {
+    name: string;
+    call: Call;
+    expectPositive: IsolationCase["expectPositive"];
+  }[] = [
+    {
+      name: "chat comment list",
+      call: async (context, threadId) =>
+        await runHandler(listChatComments, context, {
+          params: { threadId },
+          query: {},
+        }),
+      expectPositive: (result) => expectPageContainsId(result, chatCommentB),
+    },
+    {
+      name: "chat comment people",
+      call: async (context, threadId) =>
+        await runHandler(listChatCommentPeople, context, {
+          params: { threadId },
+        }),
+      expectPositive: (result) =>
+        expect(result).toMatchObject({
+          people: expect.arrayContaining([
+            expect.objectContaining({ readsThread: true, userId: ids.userA1 }),
+          ]),
+          viewer: "owner",
+        }),
+    },
+    {
+      name: "chat comment create",
+      call: async (context, threadId) =>
+        await runHandler(createChatComment, context, {
+          params: { messageId: chatAssistantMessageB, threadId },
+          body: plain,
+        }),
+      expectPositive: (result) =>
+        expect(result).toEqual({ id: expect.any(String) }),
+    },
+    {
+      name: "chat comment create with a share",
+      call: async (context, threadId) =>
+        await runHandler(createChatCommentSharing, context, {
+          params: { messageId: chatAssistantMessageB, threadId },
+          body: { ...content(), shareWith: [ids.userB1] },
+        }),
+      expectPositive: (result) =>
+        expect(result).toEqual({ id: expect.any(String) }),
+    },
+    {
+      name: "chat comment update",
+      call: async (context, threadId) =>
+        await runHandler(updateChatComment, context, {
+          params: { commentId: chatCommentB, threadId },
+          body: plain,
+        }),
+      expectPositive: (result) => expect(result).toEqual({ id: chatCommentB }),
+    },
+    {
+      name: "chat comment delete",
+      call: async (context, threadId) =>
+        await runHandler(deleteChatComment, context, {
+          params: { commentId: chatCommentB, threadId },
+        }),
+      expectPositive: (result) => expect(result).toEqual({ id: chatCommentB }),
+    },
+  ];
+  return commentRoutes.flatMap(({ name, call, expectPositive }) => {
+    const probe = async (context: TestHandlerContext) =>
+      await withChatCommentRoot(async () => {
+        const before = await written();
+        const answer = await call(context, chatThreadB);
+        return {
+          answer,
+          ofMissingThread: await call(context, createSafeId<"chatThread">()),
+          before,
+          after: await written(),
+        };
+      });
+    const shared = {
+      arrange,
+      runBPositive: async ({ sameUserWorkspaceB }) =>
+        await withChatCommentRoot(
+          async () => await call(sameUserWorkspaceB, chatThreadB),
+        ),
+      expectDenied: (result) => {
+        const answer = recordField(result, "answer");
+        expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE)(answer);
+        expect(answer).toEqual(recordField(result, "ofMissingThread"));
+        expect(recordField(result, "after")).toEqual(
+          recordField(result, "before"),
+        );
+      },
+      expectPositive,
+    } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+    return [
+      {
+        ...shared,
+        name: `${name} across organizations`,
+        runAAgainstB: async ({ workspaceA }) => await probe(workspaceA),
+      },
+      {
+        ...shared,
+        name: `${name} by a member without access to the chat`,
+        runAAgainstB: async ({ workspaceB }) => await probe(workspaceB),
+      },
+    ];
+  });
+}
 
 function desktopPresenceIsolationCases(): IsolationCase[] {
   return [

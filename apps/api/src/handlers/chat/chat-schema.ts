@@ -43,6 +43,7 @@ import {
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import { createDocxEditSnapshotSchema } from "@stll/api-contract/chat-docx-suggestions";
+import { activeExternalFields } from "@stll/api-contract/chat-external";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -50,6 +51,7 @@ import {
 import { chatUserMessageContentSchema } from "@stll/api-contract/chat-message-content";
 import { CHAT_RESUME_LIMITS } from "@stll/api-contract/chat-response-headers";
 import {
+  chatRunPlaceSchema,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -227,15 +229,7 @@ export const activeLibraryEditionSchema = activeContextSchema({
   sectionId: v.exactOptional(resourceIdSchema("librarySection")),
 });
 
-export const activeExternalSchema = activeContextSchema({
-  connectorSlug: v.exactOptional(v.string()),
-  provider: v.exactOptional(v.string()),
-  snippet: v.exactOptional(v.string()),
-  sourceToolName: v.exactOptional(v.string()),
-  text: v.exactOptional(v.string()),
-  title: v.string(),
-  url: v.string(),
-});
+export const activeExternalSchema = activeContextSchema(activeExternalFields);
 
 // Accept version skew so chat can continue; the capability policy disables
 // browser tools and supplies recovery guidance. Unknown statuses stay invalid.
@@ -366,6 +360,12 @@ const sendMessageCommonProperties = {
    * take it.
    */
   runTarget: v.exactOptional(chatRunTargetSchema),
+  /**
+   * Where the client shows the chat runs. A chat that has a place of its own
+   * by now, and another one, refuses the message: nobody was shown where it
+   * would go. Absent, that is not checked.
+   */
+  shownPlace: v.exactOptional(chatRunPlaceSchema),
   /** One-shot multi-model consult; never persisted as the thread's sticky target. */
   consult: v.exactOptional(chatConsultRequestSchema),
   userContext: v.exactOptional(userContextSchema),
@@ -427,7 +427,9 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
  * A send as the member queues it: a new user message with everything the send
  * carries except its thread, its run (minted when it is sent) and the
  * history changes a queued message never makes (edit, regenerate, answering
- * a question again).
+ * a question again). `shownPlace` says where the member saw that it goes: once
+ * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
+ * for a chat that moved since, as a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [

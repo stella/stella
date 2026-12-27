@@ -153,6 +153,7 @@ type WebChatModules = {
   answerAskUserAgain: (args: {
     chat: WebChatRuntime;
     output: unknown;
+    runTarget: ChatRunTarget;
     sendMode: ChatSendMode | undefined;
     toolCallId: string;
   }) => Promise<AnsweredAgain>;
@@ -817,6 +818,7 @@ export const createWebChatClient = async ({
       await act(async () => {
         answered = await web.answerAskUserAgain({
           chat: runtime(),
+          runTarget: threadContext.getRunTarget(),
           output,
           sendMode: undefined,
           toolCallId,
@@ -903,6 +905,7 @@ export const createWebChatClient = async ({
         async () =>
           await web.answerAskUserAgain({
             chat: runtime(),
+            runTarget: threadContext.getRunTarget(),
             output,
             sendMode: undefined,
             toolCallId,

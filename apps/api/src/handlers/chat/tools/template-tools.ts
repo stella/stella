@@ -38,7 +38,10 @@ import {
 } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { brandPersistedTemplateId } from "@/api/lib/safe-id-boundaries";
 import { recordTemplateExecution } from "@/api/lib/templates/record-use";
-import { suggestTemplateFields } from "@/api/lib/templates/suggest-template-fields";
+import {
+  SUGGEST_TIMEOUT_MS,
+  suggestTemplateFields,
+} from "@/api/lib/templates/suggest-template-fields";
 import type { SuggestedTemplateField } from "@/api/lib/templates/suggest-template-fields";
 import {
   decideTemplateFillCompletion,
@@ -252,6 +255,7 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
     const admission = requireChatToolModelAdmission(modelAdmission);
     const shared = {
       admission,
+      calls: null,
       orgAIConfig: orgAIConfig ?? null,
       managedAIResidency,
       organizationId,
@@ -573,6 +577,7 @@ export const createTemplateAuthoringTools = ({
       // from the cloud without reading a runner.
       const { suggestions } = await dependencies.suggestTemplateFields({
         completion: customerCompletionDeps(safeDb),
+        deadlineMs: SUGGEST_TIMEOUT_MS,
         admission,
         documentText: documentText.value,
         instructions:

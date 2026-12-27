@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import type { InferOutput } from "valibot";
 
@@ -23,6 +24,11 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import {
+  createChatFileDocuments,
+  deliveredFileAction,
+  saveChatFile,
+} from "./chat-file-save";
 import {
   currentVersionFile,
   fileUrlPath,
@@ -86,6 +92,7 @@ const history = (
       fieldId: string;
       fileName?: string;
       mimeType?: string;
+      propertyId?: string;
       unscannedContent?: UnscannedContentReason[];
     } | null;
   }[],
@@ -284,6 +291,47 @@ describe("reading a document's file", () => {
       "/v1/entities/matter-1/entity/entity-1/versions",
       "/v1/files/matter-1/url/field-1?purpose=display",
     ]);
+  });
+
+  test("opens the file that was named, and the main one once that is gone", async () => {
+    const open = async (kept: boolean) => {
+      const { fetch, calls } = server((path) => {
+        if (path.endsWith("?filePropertyId=p%2F2")) {
+          return Response.json(
+            history("version-2", [
+              {
+                id: "version-2",
+                versionNumber: 2,
+                file: kept ? { fieldId: "other", propertyId: "p/2" } : null,
+              },
+              { id: "version-1", file: { fieldId: "old", propertyId: "p/2" } },
+            ]),
+          );
+        }
+        return path.endsWith("/versions")
+          ? Response.json(
+              history("version-2", [
+                { id: "version-2", file: { fieldId: "main" } },
+              ]),
+            )
+          : Response.json(delivered("application/pdf"));
+      });
+      const opened = await readDocumentFile({
+        fetch,
+        source: sourceFor(fetch),
+        workspaceId: "matter-1",
+        entityId: "entity-1",
+        propertyId: "p/2",
+      });
+      expect(opened.isOk()).toBe(true);
+      return calls.at(-1);
+    };
+    expect(await open(true)).toBe(
+      "/v1/files/matter-1/url/other?purpose=display",
+    );
+    expect(await open(false)).toBe(
+      "/v1/files/matter-1/url/main?purpose=display",
+    );
   });
 
   test("names the content the upload scan could not read", async () => {
@@ -1227,6 +1275,125 @@ describe("reading a document's file", () => {
         },
       },
     ]);
+  });
+
+  test("a chat's file is saved into the chosen matter at its top", async () => {
+    const sent: { path: string; method: string | undefined; body: unknown }[] =
+      [];
+    const fetch: Fetch = async (input, init) => {
+      sent.push({
+        path: input.replace(SESSION.serverUrl, ""),
+        method: init?.method,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      });
+      return Response.json({ entityId: "entity-9", workspaceId: "matter-2" });
+    };
+    const saved = await saveChatFile({
+      fetch,
+      source: sourceFor(fetch),
+      threadId: "thread-1",
+      fileId: "file-1",
+      destinationWorkspaceId: "matter-2",
+    });
+    expect(saved.unwrap()).toEqual({
+      entityId: "entity-9",
+      workspaceId: "matter-2",
+    });
+    expect(sent).toEqual([
+      {
+        path: "/v1/chat/threads/thread-1/files/file-1/document",
+        method: "POST",
+        body: { workspaceId: "matter-2", parentId: null },
+      },
+    ]);
+  });
+
+  test("a save the matter's changes overtook leaves its words to the sheet, any other refusal says why", async () => {
+    const refusedWith = async (body: { code?: string; message: string }) => {
+      const fetch: Fetch = async () => Response.json(body, { status: 409 });
+      const refused = await saveChatFile({
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "thread-1",
+        fileId: "file-1",
+        destinationWorkspaceId: "matter-2",
+      });
+      return Result.isError(refused) ? refused.error : undefined;
+    };
+    const overtaken = await refusedWith({ code: "conflict", message: "Busy" });
+    expect(overtaken).toMatchObject({ code: "conflict", status: 409 });
+    expect(overtaken).not.toHaveProperty("detail");
+    expect(await refusedWith({ message: "Archived" })).toMatchObject({
+      detail: "Archived",
+      status: 409,
+    });
+  });
+
+  test("a thread's answers share one read of where its files went, until something is saved", async () => {
+    const paths: string[] = [];
+    const saved = {
+      entityId: "entity-9",
+      fileId: "file-1",
+      workspaceId: "matter-2",
+      workspaceName: "Harbour lease",
+    };
+    const fetch: Fetch = async (input) => {
+      paths.push(input.replace(SESSION.serverUrl, ""));
+      return paths.length === 3
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : Response.json({
+            type: "complete",
+            documents: paths.length === 1 ? [] : [saved],
+          });
+    };
+    const start = () =>
+      createChatFileDocuments({
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "thread-1",
+      });
+
+    const files = start();
+    expect(paths).toEqual([]);
+    const first = files.read().documents;
+    expect(files.read().documents).toBe(first);
+    expect(await first).toEqual([]);
+    expect(await start().read().documents).toEqual([saved]);
+    expect(paths).toEqual([
+      "/v1/chat/threads/thread-1/file-documents",
+      "/v1/chat/threads/thread-1/file-documents",
+    ]);
+    expect(await start().read().documents).toBeNull();
+  });
+
+  test("a delivered file opens its document once saved, and offers a save only to who may add one", () => {
+    const inMatter = (workspaceId: string) => ({
+      entityId: `entity-${workspaceId}`,
+      fileId: "file-1",
+      workspaceId,
+      workspaceName: "Harbour lease",
+    });
+    // The server lists the last save first.
+    const documents = [inMatter("matter-2"), inMatter("matter-1")];
+    const file = { fileId: "file-1" };
+
+    for (const canSave of [true, false]) {
+      expect(deliveredFileAction({ ...file, canSave, documents })).toEqual({
+        type: "open",
+        document: inMatter("matter-2"),
+      });
+    }
+    for (const unsaved of [null, []]) {
+      expect(
+        deliveredFileAction({ ...file, canSave: true, documents: unsaved }),
+      ).toEqual({ type: "save", fileId: "file-1" });
+      expect(
+        deliveredFileAction({ ...file, canSave: false, documents: unsaved }),
+      ).toEqual({ type: "none" });
+    }
+    expect(
+      deliveredFileAction({ ...file, canSave: true, documents, fileId: null }),
+    ).toEqual({ type: "none" });
   });
 
   test("a mailbox's message is read as an email by its path", async () => {
