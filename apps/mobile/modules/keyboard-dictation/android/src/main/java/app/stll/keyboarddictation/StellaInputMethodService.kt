@@ -100,6 +100,9 @@ class StellaInputMethodService :
   private var activeJobInputSessionId: Long? = null
   private var lastText: String? = null
   private var lastTextAtMs: Long = 0L
+
+  /** Whether a piece of `lastText` is missing, which its paste says too. */
+  private var lastTextPartial = false
   private var lastInsertedText: String? = null
   private var lastInsertedSessionId: Long? = null
 
@@ -235,10 +238,10 @@ class StellaInputMethodService :
       ) {
         val text = validLastText()
         if (text != null) {
-          performHaptic(HapticKind.ACTION)
           currentInputConnection?.commitText(text, 1)
           lastInsertedText = text
           lastInsertedSessionId = inputSessionId
+          if (lastTextPartial) showTranscriptionFailure() else performHaptic(HapticKind.ACTION)
           refreshControls()
         }
       }.apply { visibility = View.GONE }
@@ -658,9 +661,13 @@ class StellaInputMethodService :
     activeJobInputSessionId = null
     when (outcome) {
       "text", "partial" -> {
+        lastTextPartial = outcome == "partial"
         val inserted = takeDictation(text?.trim().orEmpty(), canAutoInsert)
-        if (inserted && outcome == "text") performHaptic(HapticKind.SUCCESS)
-        if (outcome == "partial") showTranscriptionFailure()
+        if (lastTextPartial) {
+          showTranscriptionFailure()
+        } else if (inserted) {
+          performHaptic(HapticKind.SUCCESS)
+        }
       }
 
       "silent" -> {

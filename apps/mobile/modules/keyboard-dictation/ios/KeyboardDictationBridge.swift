@@ -183,6 +183,8 @@ struct KeyboardSnapshot: Codable {
 enum KeyboardOutcome: String, Codable {
   case cancelled
   case text
+  /// Text with a piece missing, which the keyboard inserts and says.
+  case partial
   case silent
   case failed
 }
@@ -194,7 +196,7 @@ struct KeyboardResult: Codable {
   let finishedAt: Int64
 
   func isOffered(at now: Int64) -> Bool {
-    outcome == .text && text?.isEmpty == false
+    (outcome == .text || outcome == .partial) && text?.isEmpty == false
       && now - finishedAt < KeyboardDictationBridge.resultLifetimeMs
   }
 }

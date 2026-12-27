@@ -231,7 +231,10 @@ final class KeyboardViewController: UIInputViewController {
 
   private func take(_ result: KeyboardResult, store: KeyboardDictationStore) {
     switch result.outcome {
-    case .text:
+    case .text, .partial:
+      if result.outcome == .partial {
+        showNotice(.failed)
+      }
       guard insertionTarget?.jobId == result.jobId,
         insertionTarget?.document == textDocumentProxy.documentIdentifier,
         let text = result.text, !text.isEmpty
@@ -567,6 +570,9 @@ final class KeyboardViewController: UIInputViewController {
         let text = result.text
       {
         insert(text)
+        if result.outcome == .partial {
+          showNotice(.failed)
+        }
         markTaken(result.jobId, store: store)
       }
     case .none, .cancel:

@@ -71,6 +71,8 @@ import {
   readDictationChoice,
 } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
+import { recordingLeaves, recordNext } from "@/state/dictation-recording";
+import type { StopMeaning } from "@/state/dictation-recording";
 import type {
   FinishedPiece,
   KeptDictations,
@@ -130,9 +132,6 @@ const releaseMicrophone = async () => {
   await setAudioModeAsync({ allowsRecording: false });
 };
 
-/** What the next stop of the recorder means. */
-type StopMeaning = "cut" | "finish" | "cancel";
-
 /** What every piece of one dictation is transcribed with. */
 type DictationSetup = {
   readonly source: AccessTokenSource;
@@ -172,7 +171,7 @@ type PieceOutcome =
       readonly uri: string;
       readonly error: PieceFailure;
     }
-  /** The system's audio restarted and took the recording with it. */
+  /** Something may have been said that no recording holds. */
   | { readonly type: "lost" };
 
 /**
@@ -286,17 +285,16 @@ export const useDictation = (
     const how = meaning.current;
     meaning.current = "cut";
     const current = run.current;
-    filePiece({ current, status, how });
+    const { goesOn } = filePiece({ current, status, how });
     if (current === null) {
       return;
     }
     const finishedMs = current.doneMs;
     setDoneMs(finishedMs);
-    const ended =
-      how !== "cut" || status.hasError || finishedMs >= DICTATION_TOTAL_MAX_MS;
-    const next = ended
-      ? conclude(current, how === "cancel" ? "cancel" : "finish")
-      : continueRecording({ recorder, current, meaning, run, live, conclude });
+    const next =
+      goesOn && finishedMs < DICTATION_TOTAL_MAX_MS
+        ? continueRecording({ recorder, current, meaning, run, live, conclude })
+        : conclude(current, how === "cancel" ? "cancel" : "finish");
     next
       .catch(() => {
         setNotice("failed");
@@ -644,27 +642,30 @@ const discardWhenSettled = (pieces: readonly Promise<PieceOutcome>[]) => {
 };
 
 /**
- * Files the piece the recorder just finished under the dictation: its
- * text to come, or, when the system's audio restarted and took it, its
- * loss, which the person hears of. A recording with no dictation to go to
- * is deleted.
+ * Files the piece the recorder just finished under the dictation: its text
+ * to come, and a gap where the recorder kept no audio, which the person
+ * hears of. A recording with no dictation to go to is deleted. Says whether
+ * the dictation goes on.
  */
 const filePiece = ({
   current,
-  status: { hasError, mediaServicesDidReset, url },
+  status,
   how,
 }: {
   current: Run | null;
   status: RecordingStatus;
   how: StopMeaning;
 }) => {
-  if (url !== null) {
-    if (current === null || hasError || how === "cancel") {
-      discardRecording(url);
-    } else {
-      current.pieces.push(pieceOutcome(current.setup, url, current.matterId));
-    }
-  } else if (current !== null && mediaServicesDidReset === true) {
+  const { audio, gap, goesOn } = recordingLeaves(status, {
+    meaning: how,
+    pieceMs: current?.pieceMs ?? 0,
+  });
+  if (current !== null && audio !== null) {
+    current.pieces.push(pieceOutcome(current.setup, audio, current.matterId));
+  } else if (status.url !== null) {
+    discardRecording(status.url);
+  }
+  if (current !== null && gap) {
     current.pieces.push(Promise.resolve({ type: "lost" }));
   }
   if (current !== null) {
@@ -672,6 +673,7 @@ const filePiece = ({
     current.pieceMs = 0;
     current.watch = NO_PAUSE;
   }
+  return { goesOn };
 };
 
 /** How opening the microphone for a dictation went. */
@@ -750,20 +752,24 @@ const continueRecording = async ({
   live: { current: boolean };
   conclude: (current: Run, how: "finish" | "cancel") => Promise<void>;
 }) => {
-  const prepared = await Result.tryPromise(async () => {
-    await recorder.prepareToRecordAsync();
-    routeForDictation(current.builtInMicrophone);
+  const next = await recordNext({
+    prepare: async () => {
+      await recorder.prepareToRecordAsync();
+      routeForDictation(current.builtInMicrophone);
+    },
+    record: () => {
+      recorder.record({ forDuration: DICTATION_MAX_SECONDS });
+    },
+    wanted: () => meaning.current === "cut" && run.current === current,
   });
-  if (
-    prepared.isErr() ||
-    meaning.current !== "cut" ||
-    run.current !== current
-  ) {
-    await conclude(current, meaning.current === "cancel" ? "cancel" : "finish");
+  if (next === "recording") {
+    live.current = true;
     return;
   }
-  recorder.record({ forDuration: DICTATION_MAX_SECONDS });
-  live.current = true;
+  if (next === "gap") {
+    current.pieces.push(Promise.resolve({ type: "lost" }));
+  }
+  await conclude(current, meaning.current === "cancel" ? "cancel" : "finish");
 };
 
 /**
