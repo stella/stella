@@ -36,6 +36,16 @@ beforeAll(async () => {
     body: "x".repeat(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS + 1),
     slug: "long",
   });
+  await insertTestSkill(testDb, {
+    ...mine,
+    body: `${"x".repeat(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS - 1)}📄`,
+    slug: "over-by-one",
+  });
+  await insertTestSkill(testDb, {
+    ...mine,
+    slug: "unpublished",
+    publication: "unpublished",
+  });
   await testDb.insert(agentSkillResources).values({
     content: "x",
     organizationId: ids.orgA,
@@ -91,6 +101,8 @@ describe("the skills the add-in lists", () => {
 
     expect(skills.get("plain")).toBeNull();
     expect(skills.get("long")).toBe("files");
+    expect(skills.get("over-by-one")).toBe("files");
+    expect(skills.has("unpublished")).toBe(false);
     expect(skills.get("with-files")).toBe("files");
     expect(skills.get("playbook-builder")).toBe("tools");
     expect(skills.has("of-a-colleague")).toBe(false);
@@ -183,7 +195,7 @@ test("the list costs the same reads however many skills there are", async () => 
     readScalingViolations({
       small,
       large,
-      // The skills, the long ones and the ones with files, each in one read,
+      // The menu and the skills with files, each in one read,
       // beside the RLS setup of their transactions.
       budget: { maxStatements: 6, maxTransactionRoundTrips: 3 },
     }),

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { SkillState } from "@stll/api-contract";
 import {
@@ -413,16 +413,27 @@ const resolveInstalledActiveSkill = async ({
   });
 };
 
-export const listAvailableChatSkillMetadata = async ({
+// JavaScript counts a supplementary character twice against the prompt
+// limit. PostgreSQL counts it once. Only inspect text near the limit.
+const supplementary = "[\u{10000}-\u{10ffff}]";
+const instructionsTooLong = sql<boolean>`case
+  when octet_length(${agentSkills.body}) <= ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS} then false
+  when char_length(${agentSkills.body}) > ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS} then true
+  else char_length(${agentSkills.body}) + regexp_count(${agentSkills.body} collate "C", ${supplementary}) > ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS}
+end`;
+
+const readChatSkillCatalog = async ({
+  forMenu,
   bindingScope,
   organizationId,
   safeDb,
   userId,
-}: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> => {
-  const rows = await safeDb((tx) =>
+}: ChatSkillContext & { forMenu: boolean }) =>
+  await safeDb((tx) =>
     tx
       .select({
         id: agentSkills.id,
+        long: forMenu ? instructionsTooLong : sql<boolean>`false`,
         scope: agentSkills.scope,
         name: agentSkills.name,
         slug: agentSkills.slug,
@@ -447,16 +458,19 @@ export const listAvailableChatSkillMetadata = async ({
       .limit(LIMITS.agentSkillsChatMetadataMax),
   );
 
-  if (Result.isError(rows)) {
-    return Result.err(rows.error);
-  }
-
-  return Result.ok(resolveSkillPrecedence(rows.value));
-};
+export const listAvailableChatSkillMetadata = async (
+  context: ChatSkillContext,
+): Promise<Result<AvailableChatSkill[], SafeDbError>> =>
+  (await readChatSkillCatalog({ ...context, forMenu: false })).map(
+    resolveSkillPrecedence,
+  );
 
 // A person can explicitly choose a manual skill. Give the picker just its
 // display and selection data, never a catalog for the model.
-const chatSkillChoice = (skill: AvailableChatSkill) => {
+const chatSkillChoice = (
+  skill: AvailableChatSkill,
+  long: ReadonlySet<string>,
+) => {
   const display = {
     name: skill.name,
     displayName: skill.displayName,
@@ -466,6 +480,7 @@ const chatSkillChoice = (skill: AvailableChatSkill) => {
   return skill.source === CHAT_SKILL_SOURCE.installed
     ? ({
         ...display,
+        long: long.has(skill.id),
         source: skill.source,
         id: skill.id,
         command: skill.command,
@@ -482,11 +497,16 @@ export const listChatSkillChoices = async ({
 }: ChatSkillContext & { forActiveSkill: boolean }): Promise<
   Result<ChatSkillChoice[], SafeDbError>
 > => {
-  const available = await listAvailableChatSkillMetadata(context);
+  const available = await readChatSkillCatalog({ ...context, forMenu: true });
   if (Result.isError(available)) {
     return Result.err(available.error);
   }
-  const skills = available.value.map(chatSkillChoice);
+  const long = new Set(
+    available.value.filter((row) => row.long).map((row) => row.id),
+  );
+  const skills = resolveSkillPrecedence(available.value).map((skill) =>
+    chatSkillChoice(skill, long),
+  );
   if (!forActiveSkill) {
     return Result.ok(skills);
   }

@@ -20,6 +20,7 @@ const installed = ({
   displayName: name.toUpperCase(),
   id: toSafeId<"agentSkill">(id),
   requiresTools: false,
+  long: false,
   name,
   scope,
   source: "installed",

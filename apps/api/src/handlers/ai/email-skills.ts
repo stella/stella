@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, gt, inArray, sql } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -14,11 +14,10 @@ import {
 import { sha256Hex } from "@stll/sha256/bun";
 import { listSkillResources } from "@stll/skills";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { agentSkillResources } from "@/api/db/schema";
 import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import {
-  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
   CHAT_SKILL_SOURCE,
   type ChatSkillChoice,
   listChatSkillChoices,
@@ -104,7 +103,11 @@ export const toEmailSkills = (
     }))
     .toSorted(compareSkillMenuPosition)
     .map(({ skill }) => ({
-      entry: toEmailSkill(skill, readingMore.has(skill.id), selection),
+      entry: toEmailSkill(
+        skill,
+        skill.long || readingMore.has(skill.id),
+        selection,
+      ),
       hasCommand: skill.command !== null,
     }));
   return joinSkillMenu({
@@ -175,35 +178,21 @@ const listEmailSkills = createSafeRootHandler(
     const installedIds = skills.flatMap((skill) =>
       skill.source === CHAT_SKILL_SOURCE.installed ? [skill.id] : [],
     );
-    // Two reads by id, not one with OR over a subquery, which could scan rows.
-    const readingMore =
+    const withFiles =
       installedIds.length === 0
         ? []
         : yield* Result.await(
-            safeDb(async (tx) => {
-              const long = await tx
-                .select({ id: agentSkills.id })
-                .from(agentSkills)
-                .where(
-                  and(
-                    inArray(agentSkills.id, installedIds),
-                    gt(
-                      sql`char_length(${agentSkills.body})`,
-                      ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
-                    ),
-                  ),
-                )
-                .limit(installedIds.length);
-              const withFiles = await tx
-                .selectDistinct({ id: agentSkillResources.skillId })
-                .from(agentSkillResources)
-                .where(inArray(agentSkillResources.skillId, installedIds))
-                .limit(installedIds.length);
-              return [...long, ...withFiles];
-            }),
+            safeDb(
+              async (tx) =>
+                await tx
+                  .selectDistinct({ id: agentSkillResources.skillId })
+                  .from(agentSkillResources)
+                  .where(inArray(agentSkillResources.skillId, installedIds))
+                  .limit(installedIds.length),
+            ),
           );
     return Result.ok({
-      skills: toEmailSkills(skills, new Set(readingMore.map(({ id }) => id)), {
+      skills: toEmailSkills(skills, new Set(withFiles.map(({ id }) => id)), {
         organizationId: session.activeOrganizationId,
         userId: user.id,
         workspaceId,
