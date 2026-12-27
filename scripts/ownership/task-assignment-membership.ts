@@ -32,6 +32,10 @@ export default {
         reason: "Read assignment filters.",
       },
       {
+        path: "apps/api/src/lib/signals/inbox/",
+        reason: "Read whose list a task is on.",
+      },
+      {
         path: "apps/api/src/lib/work-obligations/legacy-work-obligation.ts",
         reason: "Read legacy ownership projection.",
       },

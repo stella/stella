@@ -79,6 +79,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "folio_collab_contributions",
   "folio_collab_room_tokens",
   "folio_collab_rooms",
+  "inbox_item_marks",
   "infosoud_tracked_cases",
   "invitation",
   "invoice_sends",

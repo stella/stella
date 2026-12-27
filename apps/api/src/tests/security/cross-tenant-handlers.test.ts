@@ -266,6 +266,7 @@ import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
 import getFlowDefinition from "@/api/handlers/flows/get";
 import listFlowDefinitions from "@/api/handlers/flows/list";
+import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
 import readInvoiceById from "@/api/handlers/invoices/get";
@@ -2813,6 +2814,21 @@ const isolationCases: IsolationCase[] = [
       expectPageExcludesField(result, "id", visibleSignalB);
       // The unscoped (triage) row is the riskiest path: it carries no
       // workspace to filter on, so only the org boundary keeps it out.
+      expectPageExcludesField(result, "id", foreignSignalB);
+    },
+    expectPositive: (result) => {
+      expectPageContainsField(result, "id", visibleSignalB);
+      expectPageContainsField(result, "id", foreignSignalB);
+    },
+  },
+  {
+    name: "inbox of one person",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listInbox, workspaceA, { query: {} }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(listInbox, workspaceB, { query: {} }),
+    expectDenied: (result) => {
+      expectPageExcludesField(result, "id", visibleSignalB);
       expectPageExcludesField(result, "id", foreignSignalB);
     },
     expectPositive: (result) => {

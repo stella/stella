@@ -377,6 +377,7 @@ const TABLE_CLASSIFICATIONS = {
   hostedCheckoutClaims: FORMAT_SCOPE_EXCLUSION,
   hostedCustomerErasures: FORMAT_SCOPE_EXCLUSION,
   hostedUsageWebhookEvents: FORMAT_SCOPE_EXCLUSION,
+  inboxItemMarks: FORMAT_SCOPE_EXCLUSION,
   infoSoudTrackedCases: FORMAT_SCOPE_EXCLUSION,
   invoiceLines: "included",
   invoicePayments: "included",

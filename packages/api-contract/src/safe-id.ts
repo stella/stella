@@ -210,6 +210,7 @@ export type SafeIdType =
   | "comment"
   | "commentMention"
   | "documentCommentMention"
+  | "inboxItemMark"
   | "legalListItemComment"
   | "legalListItemReview"
   | "legalListItemSource"

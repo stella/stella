@@ -1,0 +1,248 @@
+import { Result } from "better-result";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+import { SIGNAL_KIND } from "@stll/api-contract/signals";
+
+import { inboxItemMarks } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  INBOX_ITEM_COLUMNS,
+  waitingInboxItems,
+} from "@/api/lib/signals/inbox/items";
+import type { InboxReader } from "@/api/lib/signals/inbox/items";
+
+/**
+ * One row of the Inbox. Each kind has its own key: the check that a request
+ * names only visible records reads the kind of an ID from its schema.
+ */
+export const inboxItemRefSchema = v.variant("type", [
+  v.strictObject({
+    type: v.literal(INBOX_ITEM_TYPE.TASK),
+    taskId: resourceIdSchema("entity"),
+  }),
+  v.strictObject({
+    type: v.literal(INBOX_ITEM_TYPE.SIGNAL),
+    signalId: resourceIdSchema("signal"),
+  }),
+]);
+export type InboxItemRef = v.InferOutput<typeof inboxItemRefSchema>;
+
+const itemId = (item: InboxItemRef) =>
+  item.type === INBOX_ITEM_TYPE.TASK ? item.taskId : item.signalId;
+
+const itemNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "inbox_item_not_found",
+    message: "Inbox item not found",
+  });
+
+/** The item, while it waits for the reader: on their list or put off. */
+const waitingItem = async (
+  tx: Pick<Transaction, "select">,
+  reader: InboxReader,
+  item: InboxItemRef,
+) => {
+  const [row] = await tx
+    .select({
+      workspaceId: INBOX_ITEM_COLUMNS.workspaceId,
+      signalKind: INBOX_ITEM_COLUMNS.signalKind,
+      finishable: INBOX_ITEM_COLUMNS.finishable,
+    })
+    .from(waitingInboxItems(reader))
+    .where(
+      sql`${INBOX_ITEM_COLUMNS.type} = ${item.type} AND ${INBOX_ITEM_COLUMNS.id} = ${itemId(item)}::uuid`,
+    )
+    .limit(1);
+  return row ?? null;
+};
+
+type MarkChange = Partial<
+  Pick<typeof inboxItemMarks.$inferInsert, "laterUntil" | "seenAt">
+>;
+
+type WriteMarkOptions = {
+  tx: Transaction;
+  reader: InboxReader;
+  item: InboxItemRef;
+  recordAuditEvent: AuditRecorder;
+};
+
+type MarkMetadata = { change: string; laterUntil?: string | null };
+
+type ItemMatter = (typeof inboxItemMarks.$inferSelect)["workspaceId"];
+
+/** Names the matter: who cannot open it must not read the event either. */
+const markEvent = (
+  item: InboxItemRef,
+  workspaceId: ItemMatter,
+  metadata: MarkMetadata,
+) => ({
+  workspaceId,
+  action: AUDIT_ACTION.UPDATE,
+  resourceType:
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? AUDIT_RESOURCE_TYPE.ENTITY
+      : AUDIT_RESOURCE_TYPE.SIGNAL,
+  resourceId: itemId(item),
+  metadata,
+});
+
+/** Stores a mark; storing the same one again changes and records nothing. */
+const upsertMark = async (
+  options: WriteMarkOptions,
+  workspaceId: ItemMatter,
+  change: MarkChange,
+  metadata: MarkMetadata,
+) => {
+  const { tx, reader, item, recordAuditEvent } = options;
+  const isTask = item.type === INBOX_ITEM_TYPE.TASK;
+  const written = await tx
+    .insert(inboxItemMarks)
+    .values({
+      id: createSafeId<"inboxItemMark">(),
+      organizationId: reader.organizationId,
+      workspaceId,
+      userId: reader.userId,
+      entityId: isTask ? item.taskId : null,
+      signalId: isTask ? null : item.signalId,
+      ...change,
+    })
+    .onConflictDoUpdate({
+      target: [
+        inboxItemMarks.userId,
+        isTask ? inboxItemMarks.entityId : inboxItemMarks.signalId,
+      ],
+      set: { ...change, updatedAt: new Date() },
+      setWhere:
+        change.laterUntil === undefined
+          ? isNull(inboxItemMarks.seenAt)
+          : sql`${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date`,
+    })
+    .returning({ id: inboxItemMarks.id });
+  if (written.length > 0) {
+    await recordAuditEvent(tx, markEvent(item, workspaceId, metadata));
+  }
+};
+
+/** The reader's own mark on the item. */
+const readersMark = (reader: InboxReader, item: InboxItemRef) =>
+  and(
+    eq(inboxItemMarks.organizationId, reader.organizationId),
+    eq(inboxItemMarks.userId, reader.userId),
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? eq(inboxItemMarks.entityId, item.taskId)
+      : eq(inboxItemMarks.signalId, item.signalId),
+  );
+
+/**
+ * Takes a mark back; the item is on the list again as its rules say. With no
+ * such mark there is nothing to do, so a repeated request ends the same way.
+ */
+const clearMark = async (
+  options: WriteMarkOptions,
+  mark: "laterUntil" | "seenAt",
+  metadata: MarkMetadata,
+) => {
+  const { tx, reader, item, recordAuditEvent } = options;
+  const [cleared] = await tx
+    .update(inboxItemMarks)
+    .set({ [mark]: null, updatedAt: new Date() })
+    .where(and(readersMark(reader, item), isNotNull(inboxItemMarks[mark])))
+    .returning({ workspaceId: inboxItemMarks.workspaceId });
+  if (cleared !== undefined) {
+    await recordAuditEvent(tx, markEvent(item, cleared.workspaceId, metadata));
+  }
+};
+
+/** Whether the reader has already ended the item by seeing it. */
+const alreadySeen = async (
+  tx: Pick<Transaction, "select">,
+  reader: InboxReader,
+  item: InboxItemRef,
+) => {
+  const [mark] = await tx
+    .select({ id: inboxItemMarks.id })
+    .from(inboxItemMarks)
+    .where(and(readersMark(reader, item), isNotNull(inboxItemMarks.seenAt)))
+    .limit(1);
+  return mark !== undefined;
+};
+
+/**
+ * Puts an item off until a day, or takes that back with null. The item's own
+ * day still wins: `inboxItems` shows it then, whatever is stored here.
+ */
+export const putInboxItemOff = async (
+  options: WriteMarkOptions & { laterUntil: string | null },
+) => {
+  const { tx, reader, item, laterUntil } = options;
+  const metadata = { change: "inbox-put-off", laterUntil };
+  if (laterUntil === null) {
+    await clearMark(options, "laterUntil", metadata);
+  } else {
+    if (laterUntil <= reader.asOf) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "inbox_day_not_ahead",
+          message: "Choose a day after today",
+        }),
+      );
+    }
+    const waiting = await waitingItem(tx, reader, item);
+    if (waiting === null) {
+      return Result.err(itemNotFound());
+    }
+    await upsertMark(options, waiting.workspaceId, { laterUntil }, metadata);
+  }
+  return Result.ok({ laterUntil });
+};
+
+/**
+ * Ends an item that has nothing to finish: a new hearing, or a task nobody
+ * can change any more. Anything else has to be finished or dismissed.
+ */
+export const markInboxItemSeen = async (
+  options: WriteMarkOptions & { seen: boolean },
+) => {
+  const { tx, reader, item, seen } = options;
+  const metadata = { change: seen ? "inbox-seen" : "inbox-unseen" };
+  if (seen) {
+    const waiting = await waitingItem(tx, reader, item);
+    if (waiting === null) {
+      return (await alreadySeen(tx, reader, item))
+        ? Result.ok({ seen })
+        : Result.err(itemNotFound());
+    }
+    const endsBySeeing =
+      item.type === INBOX_ITEM_TYPE.TASK
+        ? !waiting.finishable
+        : waiting.signalKind === SIGNAL_KIND.HEARING_CHANGED;
+    if (!endsBySeeing) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "inbox_item_needs_decision",
+          message: "This item has to be finished or dismissed",
+        }),
+      );
+    }
+    await upsertMark(
+      options,
+      waiting.workspaceId,
+      { seenAt: reader.now },
+      metadata,
+    );
+  } else {
+    await clearMark(options, "seenAt", metadata);
+  }
+  return Result.ok({ seen });
+};

@@ -82,6 +82,7 @@ import {
 } from "./global-search-split";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { hiddenTextScalingScenario } from "./hidden-text";
+import { inboxScalingScenarios } from "./inbox";
 import { internalLibraryScalingScenarios } from "./internal-library";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
 import { invoiceSendScalingScenarios } from "./invoice-sends";
@@ -256,6 +257,7 @@ const measuredApiScenarios = [
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
+  ...inboxScalingScenarios,
   memberCandidatesScalingScenario,
   taskCommentsScalingScenario,
   taskMuteStateScalingScenario,

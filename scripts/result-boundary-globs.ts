@@ -30,8 +30,10 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/entities/comments/**/*.ts",
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/signals/inbox/**/*.ts",
   "apps/api/src/lib/openai-compatible/**/*.ts",
   "apps/api/src/lib/skill-blind-tests/**/*.ts",
+  "apps/api/src/handlers/inbox/**/*.ts",
   "apps/api/src/handlers/skill-blind-tests/**/*.ts",
   "apps/api/src/lib/skill-builds/**/*.ts",
   "apps/api/src/handlers/skill-builds/**/*.ts",

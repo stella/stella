@@ -124,6 +124,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  "PUT /v1/inbox/later": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/seen": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/library/editions/:editionId/coverages": {
     type: "non-replay",
     reason: "current-state",
