@@ -116,6 +116,7 @@ describe("published rate histories", () => {
     expect(row("01.07.2024")).not.toBe("");
     const altered = [
       page.replace(`<tr>${row("01.07.2024")}`, ""),
+      page.replace(row("01.07.2002"), ""),
       page.replace("01.07.2024", "15.07.2024"),
       page.replace("01.07.2024", "01.01.2024"),
       page.replace("3,37", "siehe unten"),

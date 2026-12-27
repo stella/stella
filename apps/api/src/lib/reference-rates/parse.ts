@@ -3,7 +3,6 @@ import { Result, TaggedError } from "better-result";
 import { load } from "@stll/html";
 import { Temporal } from "@stll/time";
 
-import { halfYearStart } from "@/api/lib/reference-rates/half-year";
 import { REFERENCE_RATE_MAX_CHANGES } from "@/api/lib/reference-rates/series";
 import type { ReferenceRateSeriesDefinition } from "@/api/lib/reference-rates/series";
 
@@ -177,6 +176,9 @@ export const parseEcbSeriesCsv = (
 const cellText = (text: string): string =>
   text.replace(/[\s\u2060]/gu, "").replace("\u2212", "-");
 
+/** The first half-year the Bundesbank's table lists. */
+const BASE_RATE_FIRST_LISTED = "2002-07-01";
+
 /**
  * The Bundesbank's base-rate page: a table headed `aktueller Stand` and
  * `gültig ab`, newest first, one `1,27 %` and `01.07.2025` row per calendar
@@ -230,7 +232,7 @@ export const parseBundesbankBaseRate = (
     const previous = changes.at(-1);
     const expected =
       previous === undefined
-        ? halfYearStart(Temporal.PlainDate.from(effectiveFrom))
+        ? Temporal.PlainDate.from(BASE_RATE_FIRST_LISTED)
         : Temporal.PlainDate.from(previous.effectiveFrom).add({ months: 6 });
     if (effectiveFrom !== expected.toString()) {
       return fail(

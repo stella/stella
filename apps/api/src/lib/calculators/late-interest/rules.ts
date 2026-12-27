@@ -66,6 +66,12 @@ export type LateInterestRegime = {
    * answer states it as an assumption, since the input carries no such date.
    */
   obligationFrom: string;
+  /**
+   * Whether a year's rate is spread over 365 days in every year, or over the
+   * days of the calendar year. No German statute settles it; 366 days in a
+   * leap year is the usual count there.
+   */
+  yearBasis: "365-days" | "calendar-year";
   entitlement: readonly ProvisionSpec[];
   options: readonly [InterestOptionRule, ...InterestOptionRule[]];
   paymentOrder: (paymentDate: string) => {
@@ -127,6 +133,7 @@ const czRegime = (
   // the Civil Code (§ 3028 odst. 3 OZ keeps older obligations on older law).
   coveredFrom: "2014-01-01",
   obligationFrom: "2014-01-01",
+  yearBasis: "365-days",
   entitlement: [
     cz(
       CZ_CIVIL_CODE,
@@ -158,6 +165,7 @@ const SK_CIVIL_REGIME: LateInterestRegime = {
   // 1 February 2013 keeps the rules in force on 31 January 2013.
   coveredFrom: "2013-02-01",
   obligationFrom: "2013-02-01",
+  yearBasis: "365-days",
   entitlement: [
     sk(
       SK_CIVIL_CODE,
@@ -206,6 +214,7 @@ const SK_COMMERCIAL_REGIME: LateInterestRegime = {
   // obligations that arose before 1 February 2013 on the civil rules.
   coveredFrom: "2015-01-01",
   obligationFrom: "2013-02-01",
+  yearBasis: "365-days",
   entitlement: [SK_COMMERCIAL_ENTITLEMENT],
   options: [
     {
@@ -274,6 +283,7 @@ const deRegime = (
   ...(relationship === "commercial"
     ? { coveredFrom: "2014-07-29", obligationFrom: "2014-07-29" }
     : { coveredFrom: "2002-07-01", obligationFrom: "2002-01-01" }),
+  yearBasis: "calendar-year",
   entitlement: [de("§ 288 Abs. 1 Satz 1", "entitlement")],
   options: [
     {

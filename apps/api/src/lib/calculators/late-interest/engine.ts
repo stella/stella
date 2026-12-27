@@ -36,7 +36,7 @@ import type { ReferenceRateHistory } from "@/api/lib/reference-rates/store";
  *
  * Interest accrues on the unpaid principal for every calendar day from the
  * day after the due date through the end date, at the annual rate divided by
- * 365. A partial payment on a day counts after that day's interest and is
+ * 365, or in Germany by the days of the calendar year. A partial payment on a day counts after that day's interest and is
  * applied in the order the governing provision sets.
  */
 
@@ -60,6 +60,7 @@ const LATE_INTEREST_ASSUMPTION_CODES = [
   "obligation-arose-on-or-after",
   "due-date-as-given",
   "day-count-actual-365",
+  "day-count-calendar-year",
   "payments-not-designated",
   "not-minor-child-maintenance",
   "payment-for-goods-or-services",
@@ -163,7 +164,6 @@ const LATE_INTEREST_LIMITS = {
 } as const;
 
 const PERCENT_SCALE = 10_000n;
-const DAYS_PER_YEAR = 365n;
 
 const MONEY = /^(?<whole>\d{1,15})(?:\.(?<fraction>\d{1,2}))?$/u;
 
@@ -211,8 +211,17 @@ const formatPercent = (scaled: bigint): string => {
 const divideHalfUp = (numerator: bigint, denominator: bigint): bigint =>
   (numerator * 2n + denominator) / (denominator * 2n);
 
-/** Every period's exact interest shares this denominator. */
-const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
+/** Every period's exact interest shares this denominator, leap year or not. */
+const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * 365n * 366n;
+
+/**
+ * The days a year's rate is spread over, on `day`. Where the calendar year
+ * counts, a new rate each half-year keeps every period within one year.
+ */
+const daysInRateYear = (
+  basis: LateInterestRegime["yearBasis"],
+  day: Temporal.PlainDate,
+): 365 | 366 => (basis === "calendar-year" && day.inLeapYear ? 366 : 365);
 
 /**
  * Exact interest on `principal` minor units for `days` days at `rate`
@@ -221,12 +230,12 @@ const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
 const exactInterest = (
   principal: bigint,
   rate: bigint,
-  days: number,
+  { days, yearDays }: { days: number; yearDays: 365 | 366 },
 ): bigint => {
   if (rate < 0n) {
     return panic("Statutory late-payment rates are never negative");
   }
-  return principal * rate * BigInt(days);
+  return principal * rate * BigInt(days) * (yearDays === 366 ? 365n : 366n);
 };
 
 /** Interest rounded half up to the minor unit. */
@@ -525,7 +534,10 @@ const calculateOption = (
         return looked;
       }
       const rate = looked.value.referenceRate + margin;
-      exactAccrued += exactInterest(principal, rate, days);
+      exactAccrued += exactInterest(principal, rate, {
+        days,
+        yearDays: daysInRateYear(regime.yearBasis, start),
+      });
       const roundedTotal = roundedInterest(exactAccrued);
       const interest = roundedTotal - accrued;
       accrued = roundedTotal;
@@ -641,7 +653,12 @@ const assumptionsFor = (
   { code: "creditor-performed" },
   { code: "obligation-arose-on-or-after", date: regime.obligationFrom },
   { code: "due-date-as-given" },
-  { code: "day-count-actual-365" },
+  {
+    code:
+      regime.yearBasis === "calendar-year"
+        ? "day-count-calendar-year"
+        : "day-count-actual-365",
+  },
   ...(request.payments.length > 0
     ? [{ code: "payments-not-designated" } as const]
     : []),

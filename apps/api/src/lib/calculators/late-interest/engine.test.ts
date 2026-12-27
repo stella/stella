@@ -412,6 +412,35 @@ describe("German statutory interest (§§ 247, 288 BGB)", () => {
     expect(result.assumptions).toContainEqual({ code: "no-costs-owed" });
   });
 
+  test("a leap year spreads the rate over 366 days", () => {
+    // 31 days of December 2023 at 3.12 + 5: 10 000 × 8.12 % × 31 / 365 =
+    // 68.9644. 31 of January 2024 at 3.62 + 5: 10 000 × 8.62 % × 31 / 366 =
+    // 73.0109. The total 141.9753 rounds to 141.98.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2023-11-30",
+        endDate: "2024-01-31",
+      }),
+    );
+    expect(
+      result.options[0].periods.map(({ to, ratePercent, interest }) => [
+        to,
+        ratePercent,
+        interest,
+      ]),
+    ).toEqual([
+      ["2023-12-31", "8.12", "68.96"],
+      ["2024-01-31", "8.62", "73.02"],
+    ]);
+    expect(result.assumptions).toContainEqual({
+      code: "day-count-calendar-year",
+    });
+  });
+
   test("the nine-point rate is refused for defaults before 29 July 2014", () => {
     const early = {
       jurisdiction: "DE",
@@ -513,6 +542,6 @@ describe("input the calculator cannot use", () => {
 test("interest rounds half up to the minor unit", () => {
   // 10.00 at 18.25 % for one day is exactly half a minor unit and rounds
   // up; 9.99 falls just below the half and rounds down.
-  expect(roundedInterest(1000n * 182_500n)).toBe(1n);
-  expect(roundedInterest(999n * 182_500n)).toBe(0n);
+  expect(roundedInterest(1000n * 182_500n * 366n)).toBe(1n);
+  expect(roundedInterest(999n * 182_500n * 366n)).toBe(0n);
 });
