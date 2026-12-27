@@ -77,7 +77,10 @@ export const AuthFrameShell = ({
       </header>
       <main style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}>
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
-          <p className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
+          <p
+            data-auth-headline=""
+            className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight"
+          >
             <ClaimText />
           </p>
           <p className="text-muted-foreground mt-5 max-w-md text-base">
