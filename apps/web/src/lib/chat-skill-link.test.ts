@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { newChatSearch, resolveChatLink } from "./-skill-link";
+import { newChatSearch, resolveChatLink } from "./chat-skill-link";
 
 const matter = "10000000-0000-4000-8000-000000000001";
 const skill = "a".repeat(64);
@@ -10,10 +10,11 @@ const entry = {
   installedId: "20000000-0000-4000-8000-000000000002",
   needs: null,
   name: "Review",
+  description: "Review an agreement",
   slug: "review",
 };
 const link = { matter, skill };
-const refused = { type: "unavailable" };
+const refused = { type: "unavailable" } as const;
 
 test("the current menu supplies the selected skill and matter", async () => {
   expect(

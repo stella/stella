@@ -15,7 +15,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { listSkillResources, readSkillRequiredTools } from "@stll/skills";
 
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
-import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import {
   ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
@@ -150,14 +150,10 @@ const toEmailSkill = (
 const listEmailSkills = createSafeRootHandler(
   config,
   async function* ({ getWorkspaceAccess, query, safeDb, session, user }) {
-    const scope = yield* resolveChatScope({
-      admitted: "active-or-archived",
-      getWorkspaceAccess,
-      workspaceId: query.workspaceId,
-    });
+    const workspaceId = yield* resolveEmailWorkspace(query, getWorkspaceAccess);
     const bindingScope = yield* Result.await(
       resolveSkillBindingScope({
-        homeWorkspaceId: scope.scope === "workspace" ? scope.workspaceId : null,
+        homeWorkspaceId: workspaceId,
         otherWorkspaceIds: [],
         safeDb,
       }),
@@ -204,7 +200,7 @@ const listEmailSkills = createSafeRootHandler(
       skills: toEmailSkills(skills, new Set(readingMore.map(({ id }) => id)), {
         organizationId: session.activeOrganizationId,
         userId: user.id,
-        workspaceId: scope.scope === "workspace" ? scope.workspaceId : null,
+        workspaceId,
       }),
     } satisfies OutlookAISkillsResponse);
   },
