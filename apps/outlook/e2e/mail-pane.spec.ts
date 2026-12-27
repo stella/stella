@@ -111,13 +111,13 @@ const OPENINGS = {
   hover: async (page: Page) =>
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .hover(),
   keyboard: async (page: Page) => {
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .focus();
     await page.keyboard.press("Enter");
@@ -125,7 +125,7 @@ const OPENINGS = {
   press: async (page: Page) =>
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .click(),
 } as const;

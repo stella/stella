@@ -1351,6 +1351,7 @@
     "dictationTranslateHint": "Parandatud tekst kirjutatakse selles keeles, ükskõik mis keeles te dikteerite.",
     "dictationTranslateOff": "Ära tõlgi",
     "lockScreenTitle": "Lukustuskuva",
+    "manageProfile": "Halda profiili veebis",
     "server": "Server",
     "signOut": "Logi välja",
     "signOutFailed": "Väljalogimist ei saanud lõpule viia. Proovige uuesti.",

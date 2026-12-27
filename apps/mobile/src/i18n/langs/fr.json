@@ -1351,6 +1351,7 @@
     "dictationTranslateHint": "Le texte corrigé est écrit dans cette langue, quelle que soit la langue dans laquelle vous dictez.",
     "dictationTranslateOff": "Ne pas traduire",
     "lockScreenTitle": "Écran verrouillé",
+    "manageProfile": "Gérer mon profil sur le web",
     "server": "Serveur",
     "signOut": "Se déconnecter",
     "signOutFailed": "La déconnexion n’a pas pu aboutir. Réessayez.",

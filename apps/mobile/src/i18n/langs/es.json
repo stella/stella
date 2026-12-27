@@ -1351,6 +1351,7 @@
     "dictationTranslateHint": "El texto corregido se escribe en este idioma, dictes en el idioma que dictes.",
     "dictationTranslateOff": "No traducir",
     "lockScreenTitle": "Pantalla bloqueada",
+    "manageProfile": "Gestionar el perfil en la web",
     "server": "Servidor",
     "signOut": "Cerrar sesión",
     "signOutFailed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",

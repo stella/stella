@@ -287,7 +287,7 @@ export const AssistSection = ({
             detail={hasMatter ? t("answersNotice") : t("answersNoticeEmail")}
             title={t("answersNoticeTitle")}
           >
-            {hasMatter ? t("answersUse") : t("answersUseEmail")}
+            {hasMatter ? t("answersNoticeTitle") : t("answersUseEmail")}
           </DottedDetail>
         </p>
       </footer>

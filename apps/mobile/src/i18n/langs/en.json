@@ -1351,6 +1351,7 @@
     "dictationTranslateHint": "The cleaned-up text is written in this language, whatever language you dictate in.",
     "dictationTranslateOff": "Don’t translate",
     "lockScreenTitle": "Lock Screen",
+    "manageProfile": "Manage profile on the web",
     "server": "Server",
     "signOut": "Sign out",
     "signOutFailed": "Sign-out could not be completed. Try again.",

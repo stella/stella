@@ -1154,6 +1154,7 @@
   "settings.dictationTranslateHint": "The cleaned-up text is written in this language, whatever language you dictate in.",
   "settings.dictationTranslateOff": "Don’t translate",
   "settings.lockScreenTitle": "Lock Screen",
+  "settings.manageProfile": "Manage profile on the web",
   "settings.server": "Server",
   "settings.signOut": "Sign out",
   "settings.signOutFailed": "Sign-out could not be completed. Try again.",
