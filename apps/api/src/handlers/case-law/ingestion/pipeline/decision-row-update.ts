@@ -702,7 +702,7 @@ export const describeDecisionRow = ({
   };
 };
 
-const retainsCitations = ({ inputProvenance }: DecisionRowWrite) =>
+const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
   inputProvenance.type === "stored" && !!inputProvenance.replacement;
 
 export const describeRowUpdateTx = async (
@@ -757,7 +757,7 @@ export const describeRowUpdateTx = async (
   const { citationExtractionVersion: _version, ...parser } = provenance;
   const describedColumns = {
     ...statedColumns,
-    ...(retainsCitations(write) ? parser : provenance),
+    ...(retainsGraph(write) ? parser : provenance),
   };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
@@ -794,7 +794,12 @@ export const describeRowUpdateTx = async (
   )`;
   const set = {
     ...describedColumns,
-    ...(preservesExistingDetail ? {} : { docketFamilyKey }),
+    ...(preservesExistingDetail || retainsGraph(write)
+      ? {}
+      : { docketFamilyKey }),
+    ...(retainsGraph(write)
+      ? { citationKey: undefined, languageGroupKey: undefined }
+      : {}),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}
@@ -1021,12 +1026,14 @@ export const finishRefreshedRowTx = async ({
     shape: { incomingCarriesDocument },
     plan: { citations },
   } = write;
-  await writeDecisionReviews(tx, {
-    decisionId: existing.id,
-    country: write.result.country,
-    previousIdentity: replacedState,
-    reviews: write.plan.reviews,
-  });
+  if (!retainsGraph(write)) {
+    await writeDecisionReviews(tx, {
+      decisionId: existing.id,
+      country: write.result.country,
+      previousIdentity: replacedState,
+      reviews: write.plan.reviews,
+    });
+  }
 
   // Citations are read out of the document, so a refresh that
   // carries no document has nothing to say about them either.
@@ -1056,7 +1063,7 @@ export const finishRefreshedRowTx = async ({
   }
 
   // A checked re-read retains the reviewed graph attached to the same decision.
-  if (!retainsCitations(write)) {
+  if (!retainsGraph(write)) {
     await rewriteStoredDecisionCitationsTx(tx, {
       decisionId: existing.id,
       citations,

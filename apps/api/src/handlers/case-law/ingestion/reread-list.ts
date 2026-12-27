@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, count, eq, gt, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
 
@@ -20,6 +20,7 @@ import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
 import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
 
 import { czNsAdapter } from "./adapters/cz-ns";
+import { restoreDecision } from "./reread-restore";
 import {
   applyReread,
   prepareReread,
@@ -35,6 +36,24 @@ export const offlineGate = {
   publisherGateReserves: () => true,
 };
 
+export async function listHistory({ sourceId, scopedDb }: RereadContext) {
+  return await scopedDb(async (tx) => {
+    const [history] = await tx
+      .select({
+        changedLast30Days: sql<number>`count(distinct ${items.decisionId})::int`,
+        blocked: sql<
+          string | null
+        >`max(${runs.status}) filter(where ${runs.status} in ('active','paused'))`,
+      })
+      .from(runs)
+      .leftJoin(
+        items,
+        sql`${items.runId}=${runs.id} and ${items.state}='done' and ${items.completedAt}>=now()-interval '30 days'`,
+      )
+      .where(eq(runs.sourceId, sourceId));
+    return history ?? panic("Missing run history");
+  });
+}
 type RunId = SafeId<"caseLawRereadRun">;
 type ListOptions = {
   decisionIds: SafeId<"caseLawDecision">[];
@@ -84,7 +103,12 @@ export async function createList(
     const [active] = await tx
       .select({ id: runs.id })
       .from(runs)
-      .where(and(eq(runs.sourceId, sourceId), eq(runs.status, "active")))
+      .where(
+        and(
+          eq(runs.sourceId, sourceId),
+          inArray(runs.status, ["active", "paused"]),
+        ),
+      )
       .limit(1);
     signal?.throwIfAborted();
     if (active) {
@@ -257,6 +281,16 @@ export async function* restoreCheck(
   runId: RunId,
   signal?: AbortSignal,
 ) {
+  for await (const { id, until, readable } of savedItems(ctx, runId, signal)) {
+    yield { id, until, readable };
+  }
+}
+async function* savedItems(
+  ctx: RereadContext,
+  runId: RunId,
+  signal?: AbortSignal,
+  selection?: ListOptions["decisionIds"],
+) {
   let after = 0;
   for (;;) {
     if (signal?.aborted) {
@@ -270,6 +304,7 @@ export async function* restoreCheck(
             seq: items.seq,
             id: items.decisionId,
             prior: items.priorSnapshot,
+            reason: items.priorClearReason,
             until: items.priorExpiresAt,
             live: sql<boolean>`${items.priorExpiresAt}>now()`,
           })
@@ -278,6 +313,7 @@ export async function* restoreCheck(
             and(
               eq(items.runId, runId),
               gt(items.seq, cursor),
+              selection && inArray(items.decisionId, selection),
               eq(items.state, "done"),
             ),
           )
@@ -295,10 +331,78 @@ export async function* restoreCheck(
         !row.live ||
         JSON.parse(prior.decisionState).row.id !== id
       ) {
-        return false;
+        return null;
       }
-      return !!(await readPrior({ ...ctx, signal }, id, prior));
+      return (await readPrior({ ...ctx, signal }, id, prior))?.prior;
     });
-    yield { id, until, readable: check.isOk() ? check.value : "unknown" };
+    yield {
+      id,
+      until,
+      prior,
+      reason: row.reason,
+      payload: check.isOk() ? check.value : null,
+      readable: check.isOk() ? !!check.value : "unknown",
+    };
   }
+}
+
+export async function restoreList(
+  ctx: RereadContext,
+  runId: RunId,
+  controls: Controls & {
+    apply: boolean;
+    selection?: ListOptions["decisionIds"] | undefined;
+  },
+) {
+  const { signal, clock, progress, apply, selection } = controls;
+  const window: boolean[] = [];
+  let processed = 0;
+  let errors = 0;
+  let refused = 0;
+  const stop = (reason: string, code: number) => {
+    progress?.({ reason, processed, refused });
+    return code;
+  };
+  for await (const row of savedItems(ctx, runId, signal, selection)) {
+    const start = clock();
+    while (!signal.aborted && !(await controls.admitted())) {
+      if (clock() - start > 600_000) {
+        return stop("load", 75);
+      }
+      await controls.wait();
+    }
+    if (signal.aborted) {
+      return stop("signal", 75);
+    }
+    const attempt = await Result.tryPromise(
+      async () =>
+        await restoreDecision(
+          { ...ctx, scopedDb: controls.maintenance },
+          { ...row, decisionId: row.id, runId, apply },
+        ),
+    );
+    const reason = attempt.isOk() ? attempt.value : "technical";
+    progress?.({ id: row.id, reason });
+    processed++;
+    const rejected = !["eligible", "restored", "already_restored"].includes(
+      reason,
+    );
+    if (rejected) {
+      refused++;
+    }
+    window.push(rejected);
+    if (window.length > 100) {
+      window.shift();
+    }
+    if (window.length === 100 && window.filter(Boolean).length > 10) {
+      return stop("refusals", 1);
+    }
+    errors = attempt.isErr() || row.readable === "unknown" ? errors + 1 : 0;
+    if (errors === 3) {
+      return stop("technical", 1);
+    }
+  }
+  return signal.aborted
+    ? stop("signal", 75)
+    : stop("completed", refused ? 1 : 0);
 }

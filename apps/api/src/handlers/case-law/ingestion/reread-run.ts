@@ -32,7 +32,8 @@ import {
   planDecisionProjection,
 } from "./pipeline/decision-projection";
 import {
-  matchesRereadPayload,
+  payloadMismatch,
+  priorTextAgrees,
   readerContextColumns,
   replacementIdentity,
   settleReplacementTx,
@@ -182,6 +183,9 @@ export async function prepareReread(
     return "missing_object";
   }
   const { original, prior } = bytes;
+  if (!priorTextAgrees(prior)) {
+    return "prior_text_disagrees";
+  }
   const inputDigest = sha256Hex(JSON.stringify([stored, sha256Hex(original)]));
   if (sealedInput !== undefined && sealedInput !== inputDigest) {
     return "input_changed";
@@ -258,8 +262,11 @@ export async function prepareReread(
       sourceDocumentId: doc.sourceDocumentId ?? null,
     },
   });
-  if (gate.type === "allow" && !matchesRereadPayload(payload.value, gate)) {
-    return failure("payload_mismatch");
+  if (gate.type === "allow") {
+    const cause = payloadMismatch(payload.value, gate);
+    if (cause) {
+      return failure(`payload_mismatch.${cause}`);
+    }
   }
   const outputDigest = sha256Hex(JSON.stringify(gate.preconditions.newDoc));
   return {

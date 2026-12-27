@@ -44,6 +44,8 @@ import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
+import { recordRereadTx } from "../reread-restore";
+
 /** Everything one decision's row write reads, decided before it runs. */
 export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
   Pick<ObservedDecision, "persistedDecisionDate" | "storageIdentity"> & {
@@ -223,7 +225,7 @@ export const parseProofOf = ({
 };
 
 export const recordParsedGenerationTx = async (
-  tx: Pick<Transaction, "update">,
+  tx: Transaction,
   { write, phase }: RecordParsedGenerationOptions,
 ): Promise<void> => {
   const {
@@ -284,4 +286,12 @@ export const recordParsedGenerationTx = async (
         isNull(caseLawDecisions.redactedAt),
       ),
     );
+  const { inputProvenance: origin } = write;
+  if (origin.type === "stored" && origin.replacement) {
+    await recordRereadTx(
+      tx,
+      { decisionId, runId: origin.replacement.item.runId },
+      "written",
+    );
+  }
 };

@@ -87,6 +87,7 @@ export const verifyReplacementInput = (
     (input.sourceRaw !== undefined && sha256Hex(input.sourceRaw) !== rawHash) ||
     (input.sourceRawBytes !== undefined &&
       sha256Hex(input.sourceRawBytes) !== rawHash) ||
+    !priorTextAgrees(prior) ||
     prior.ast === null ||
     !hasDocumentBlocks(prior.ast) ||
     corpusContentHash(prior) !== oldRow.contentHash ||
@@ -132,14 +133,35 @@ export const finishPendingReplacement = async (
 type Update = Awaited<ReturnType<typeof describeRowUpdateTx>>;
 type Allowed = Extract<VerifiedReplacement["gate"], { type: "allow" }>;
 
-export const matchesRereadPayload = (
+export function priorTextAgrees({
+  ast,
+  text,
+  sections,
+}: ProtectedReplacement["prior"]) {
+  const body = text?.replace(Stream.gaps, "");
+  return (
+    !!body &&
+    !!ast &&
+    hasDocumentBlocks(ast) &&
+    ast.blocks
+      .map((b) => b.plainText)
+      .join("")
+      .replace(Stream.gaps, "") === body &&
+    sections
+      ?.map((s) => (s.title ?? "") + s.text)
+      .join("")
+      .replace(Stream.gaps, "") === body
+  );
+}
+
+export const payloadMismatch = (
   corpusPayload: ProtectedReplacement["prior"],
   gate: Allowed,
 ) => {
   const { newDoc } = gate.preconditions;
   const { ast, text, sections } = corpusPayload;
   if (text === null || !ast || !hasDocumentBlocks(ast)) {
-    return false;
+    return "text";
   }
   // Fulltext stores the bodies. Check the printed characters independently
   // with the number fields and punctuation witnessed on the retained page.
@@ -148,26 +170,36 @@ export const matchesRereadPayload = (
     const marker = gate.markers.get(index);
     const number = block.type === "paragraph" ? block.number : undefined;
     if (marker?.match(/\d+/u)?.at(0) !== number?.toString()) {
-      return false;
+      return "number";
     }
     visible += (marker ?? "") + block.plainText.replace(Stream.gaps, "");
   }
   const expectedSections = decisionSections({ fulltext: text });
-  return (
-    sha256Hex(visible) === gate.visibleHash &&
-    isDeepStrictEqual(ast.blocks, newDoc.blocks) &&
-    text ===
+  if (sha256Hex(visible) !== gate.visibleHash) {
+    return "marker";
+  }
+  if (
+    !isDeepStrictEqual(ast.blocks, newDoc.blocks) ||
+    text !==
       ast.blocks
         .map((block) => block.plainText)
         .join("\n\n")
         .replace(/\n{3,}/gu, "\n\n")
-        .trim() &&
-    isDeepStrictEqual(
+        .trim()
+  ) {
+    return "text";
+  }
+  if (
+    !isDeepStrictEqual(
       sections,
       expectedSections.length ? expectedSections : null,
-    ) &&
-    corpusContentHash(corpusPayload) === newDoc.contentHash
-  );
+    )
+  ) {
+    return "sections";
+  }
+  return corpusContentHash(corpusPayload) === newDoc.contentHash
+    ? null
+    : "hash";
 };
 const matchesCorpus = (
   plan: DecisionRowWrite["plan"],
@@ -176,7 +208,7 @@ const matchesCorpus = (
 ) => {
   const { ast, text, sections } = plan.corpusPayload;
   return (
-    matchesRereadPayload(plan.corpusPayload, gate) &&
+    payloadMismatch(plan.corpusPayload, gate) === null &&
     plan.pendingMirrorPayload === null &&
     (plan.storedPayloadUnchanged ||
       ("fulltext" in set &&

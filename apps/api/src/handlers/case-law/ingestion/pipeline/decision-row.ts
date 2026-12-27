@@ -424,6 +424,9 @@ const refreshDecisionRowTx = async (
     });
   }
 
+  if (inputProvenance.type === "stored" && inputProvenance.replacement) {
+    return null;
+  }
   const refreshedAliases = fallbackAliasRows(write, existing.id, existing);
   if (refreshedAliases.length > 0) {
     await tx
@@ -826,7 +829,9 @@ const writeDecisionRow = async (
             priorSnapshot: prior,
           });
         }
-        await clearOwnedUnreadDetail(tx, unread);
+        if (!replacement) {
+          await clearOwnedUnreadDetail(tx, unread);
+        }
       }
       return status;
     }

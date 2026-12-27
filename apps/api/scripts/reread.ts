@@ -1,5 +1,6 @@
 /**
  * create --source cz-ns --file ids.txt --stop-after N [--apply]
+ * restore --run UUID [--file ids.txt] [--apply]
  * run | report [--ids] | restore-check --run UUID
  */
 import { panic } from "better-result";
@@ -14,9 +15,11 @@ import { czNsAdapter } from "../src/handlers/case-law/ingestion/adapters/cz-ns";
 import { caseLawCorpusDependencies } from "../src/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   createList,
+  listHistory,
   offlineGate,
   reportList,
   restoreCheck,
+  restoreList,
   runList,
   sourceForList,
 } from "../src/handlers/case-law/ingestion/reread-list";
@@ -35,6 +38,11 @@ const stop = new AbortController();
 for (const name of ["SIGINT", "SIGTERM"]) {
   process.on(name, () => stop.abort());
 }
+const idsFromFile = async (file: string) =>
+  (await Bun.file(file).text())
+    .trim()
+    .split(/\s+/u)
+    .map((id) => toSafeId<"caseLawDecision">(id.toLowerCase()));
 async function main() {
   const {
     values,
@@ -51,7 +59,10 @@ async function main() {
       ids: { type: "boolean" },
     },
   });
-  if (extra.length || (values.apply && mode !== "create")) {
+  if (
+    extra.length ||
+    (values.apply && mode !== "create" && mode !== "restore")
+  ) {
     return 1;
   }
   const lane = new AbortController();
@@ -62,7 +73,7 @@ async function main() {
     ingestionDb: scopedDb,
   }: CaseLawScriptHandles) => {
     // After admission, let the current item commit and print the final counts.
-    if (mode === "run") {
+    if (mode === "run" || mode === "restore") {
       stop.signal.removeEventListener("abort", cancelLane);
     }
     const corpus = caseLawCorpusDependencies();
@@ -77,11 +88,13 @@ async function main() {
       ) {
         return 1;
       }
-      const decisionIds = (await Bun.file(values.file).text())
-        .trim()
-        .split(/\s+/u)
-        .map((id) => toSafeId<"caseLawDecision">(id.toLowerCase()));
+      const decisionIds = await idsFromFile(values.file);
       const sourceId = await sourceForList(scopedDb);
+      const history = await listHistory({ scopedDb, sourceId, corpus });
+      output(history);
+      if (history.blocked) {
+        return 1;
+      }
       output(
         await createList(
           { scopedDb, sourceId, corpus },
@@ -114,6 +127,7 @@ async function main() {
         }
         stop.signal.throwIfAborted();
         return 0;
+      case "restore":
       case "run": {
         const config = schedulerBackfillConfig();
         const read = createDatabaseLoadVerdictReader({
@@ -122,7 +136,7 @@ async function main() {
           tableName: "case_law_decisions",
           warn: () => output({ gate: "unavailable" }),
         });
-        return await runList(ctx, runId, {
+        const controls = {
           progress: output,
           maintenance: rootDb.transaction,
           signal: stop.signal,
@@ -131,7 +145,17 @@ async function main() {
           admitted: async () =>
             decideStart(await read(), "backfill_batch", config).decision ===
             "start",
-        });
+        };
+        return mode === "restore"
+          ? await restoreList(ctx, runId, {
+              ...controls,
+              apply: !!values.apply,
+              selection:
+                values.file === undefined
+                  ? undefined
+                  : await idsFromFile(values.file),
+            })
+          : await runList(ctx, runId, controls);
       }
       default:
         return 1;

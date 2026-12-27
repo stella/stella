@@ -17,9 +17,14 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitations,
   caseLawCorpusUploadIntents,
+  caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
+  caseLawDecisionJudges,
   caseLawDecisionMassime,
+  caseLawDecisionReviews,
   caseLawDecisions,
   caseLawDroppedCopies,
   caseLawRereadItems,
@@ -42,10 +47,7 @@ import {
   createSealedRereadRunTx,
   settleRereadItemTx,
 } from "@/api/lib/case-law/reread-store";
-import {
-  currentRowSql,
-  savedRows,
-} from "@/api/lib/case-law/saved-decision-state";
+import { currentRowSql } from "@/api/lib/case-law/saved-decision-state";
 import {
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
@@ -70,13 +72,19 @@ import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import {
   createList,
+  listHistory,
   offlineGate,
   reportList,
   restoreCheck,
+  restoreList,
   runList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
 import type { CaseLawCorpusDependencies } from "./dependencies";
+import {
+  allocateSourceObservationOrder,
+  BULK_LOAD_OBSERVATION,
+} from "./source-observation";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -210,8 +218,13 @@ if (!databaseUrl || !runPostgresTests) {
         "Offline reread",
       );
     });
-    const storedFixture = async () => {
-      const { row, base, gateInput } = replacementFixture(sourceId, scopedDb);
+    const storedFixture = async (extra = "") => {
+      const { row, base, gateInput } = replacementFixture(
+        sourceId,
+        scopedDb,
+        undefined,
+        extra,
+      );
       ids.push(row.id);
       const html = new TextDecoder()
         .decode(gateInput.rawBytes)
@@ -302,12 +315,17 @@ if (!databaseUrl || !runPostgresTests) {
         eligible: 1,
         not_in_source: 1,
       });
+      expect(await listHistory(ctx)).toEqual({
+        blocked: null,
+        changedLast30Days: 0,
+      });
       const apply = async () =>
         await createList(ctx, { ...options, apply: true });
       const race = await Promise.allSettled([apply(), apply()]);
       expect(
         race.filter((result) => result.status === "fulfilled"),
       ).toHaveLength(1);
+      expect((await listHistory(ctx)).blocked).toBe("active");
       const sealed = await db
         .select()
         .from(caseLawRereadRuns)
@@ -775,11 +793,243 @@ if (!databaseUrl || !runPostgresTests) {
       { timeout: 60_000 },
     );
 
+    test("restore selects only named decisions and a paused list keeps its source", async () => {
+      const { ctx, corpus, decisionIds, fixtures } = await storedBatch(3);
+      const worker = { ...ctx, corpus };
+      const { runId } = await seal(worker, decisionIds, 2);
+      const history = await listHistory(ctx);
+      expect(await runList(worker, runId, controls)).toBe(0);
+      expect((await listHistory(ctx)).changedLast30Days).toBe(
+        history.changedLast30Days + 2,
+      );
+      const [first, second, third] = fixtures;
+      if (!first || !second || !third) {
+        return panic("Missing fixtures");
+      }
+      expect(
+        await rejectionOf(
+          createList(third.ctx, {
+            apply: true,
+            decisionIds: [third.row.id],
+            stopAfter: 1,
+          }),
+        ),
+      ).toBeDefined();
+      const results: unknown[] = [];
+      const selected = {
+        ...controls,
+        apply: true,
+        selection: [first.row.id],
+        progress: (v: unknown) => results.push(v),
+      };
+      const stop = new AbortController();
+      stop.abort();
+      expect(
+        await restoreList(worker, runId, { ...selected, signal: stop.signal }),
+      ).toBe(75);
+      let clock = 0;
+      expect(
+        await restoreList(worker, runId, {
+          ...selected,
+          clock: () => clock,
+          admitted: async () => await Promise.resolve(false),
+          wait: async () => {
+            clock += 600_001;
+            await Promise.resolve();
+          },
+        }),
+      ).toBe(75);
+      expect(await restoreList(worker, runId, selected)).toBe(0);
+      expect(results).toContainEqual({ id: first.row.id, reason: "restored" });
+      const [live] = await db
+        .select({ hash: caseLawDecisions.contentHash })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, second.row.id));
+      expect(live).toBeDefined();
+      expect(live?.hash).not.toBe(second.row.contentHash);
+    });
+    test("a later reread must be restored before its predecessor", async () => {
+      const { ctx, row } = await storedFixture();
+      const first = await seal(ctx, [row.id]);
+      expect(await runList(ctx, first.runId, controls)).toBe(0);
+      const sourceRaw = new TextDecoder()
+        .decode((await ctx.raw()).unwrap())
+        .replaceAll("zamítl.", "zamítla.");
+      const sourceHash = sourceFingerprint({ sourceRaw });
+      const sourceRawS3Key = row.sourceRawS3Key.replace(
+        row.sourceHash,
+        () => sourceHash,
+      );
+      const order = await allocateSourceObservationOrder({
+        scopedDb,
+        sourceId,
+        leaseToken: BULK_LOAD_OBSERVATION,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          sourceHash,
+          sourceRawS3Key,
+          sourceObservationOrder: order,
+          parsedSourceRawS3Key: null,
+          parsedSourceHash: null,
+          parsedSourceHashVersion: null,
+        })
+        .where(eq(caseLawDecisions.id, row.id));
+      const next = {
+        ...ctx,
+        raw: async () =>
+          await Promise.resolve(Result.ok(new TextEncoder().encode(sourceRaw))),
+      };
+      const second = await seal(next, [row.id]);
+      expect(await runList(next, second.runId, controls)).toBe(0);
+      expect((await reportList(scopedDb, second.runId, false)).changed).toBe(1);
+      const results: unknown[] = [];
+      const apply = {
+        ...controls,
+        apply: true,
+        progress: (v: unknown) => results.push(v),
+      };
+      expect(await restoreList(ctx, first.runId, apply)).toBe(1);
+      expect(results).toContainEqual({ id: row.id, reason: "later_reread" });
+      expect(await restoreList(next, second.runId, apply)).toBe(0);
+      // The independent change of original between the two runs still wins.
+      expect(await restoreList(ctx, first.runId, apply)).toBe(1);
+      expect(results).toContainEqual({ id: row.id, reason: "newer_write" });
+    });
+    test("costs retained only in the prior fulltext exclude the decision", async () => {
+      const { row, ctx } = await storedFixture(" Náklady činí 5 000 Kč.");
+      expect(
+        await prepareReread(ctx, row.id).then((plan) =>
+          typeof plan === "string" ? plan : plan.gate.type,
+        ),
+      ).toBe("prior_text_disagrees");
+    });
+    // Each entry names the only columns omitted from the second comparison.
+    // Inserts can disappear from the picture only when every column is named.
+    const durable = {
+      // The ledger and source clock retain the completed work.
+      case_law_reread_items:
+        "attempts completed_at prior_ast_s3_key prior_expires_at prior_normalized_s3_key prior_state prior_text_s3_key settle_no state",
+      case_law_reread_runs: "settled_count status",
+      case_law_sources: "observation_order",
+      // Neither stale writers nor stale index jobs may regain ownership.
+      case_law_decisions:
+        "source_observation_order content_changed_at projection_epoch",
+      // Both writes leave immutable receipts.
+      system_audit_runs: "actor changed_ids counts created_at id subject",
+      // The collector checks references again before releasing displaced copies.
+      case_law_dropped_copies:
+        "address attempt_count decision_id host_source_id id kind next_attempt_at owed_since source_document_id source_id",
+      // Search revisions and sitemap invalidations advance on both writes.
+      corpus_index_projection_revisions:
+        "created_at family generation revision transaction_id",
+      corpus_index_projection_states: "desired_at desired_epoch updated_at",
+      case_law_sitemap_changes: "country id month xact year",
+      case_law_sitemap_touches: "decision_id id",
+      // The population trigger timestamps its recount even if totals agree.
+      case_law_population_projections: "updated_at",
+    };
+    const forward = {
+      ...durable,
+      // The parser replaces the payload, provenance and source description.
+      case_law_decisions: `${durable.case_law_decisions} ast_s3_key content_hash document_ast document_url fulltext fulltext_bytes metadata normalized_s3_key parsed_input_state parsed_source_hash parsed_source_hash_version parsed_source_raw_s3_key parser_version sections shared_text_rule_epoch shared_text_rule_evidence shared_text_rule_versions source_observation_hash source_observed_at source_url text_s3_key updated_at`,
+      // Moved anchors point into the new text until it is restored.
+      case_law_decision_anchor_redirects:
+        "created_at decision_id from_anchor to_anchor",
+      corpus_index_projection_states: `${durable.corpus_index_projection_states} desired_fingerprint`,
+    };
+    const picture = async () => {
+      const tables = await db
+        .select({ name: sql<string>`tablename` })
+        .from(sql`pg_tables`)
+        .where(sql`schemaname='public'`);
+      const snapshot = {
+        all: new Map<string, string[]>(),
+        forward: new Map<string, string[]>(),
+        durable: new Map<string, string[]>(),
+      };
+      for (const { name } of tables) {
+        // Keep microseconds and 64-bit values in PostgreSQL's representation.
+        const omit = (allowed: Record<string, string>) =>
+          sql<string>`(to_jsonb(t)-string_to_array(${allowed[name] ?? ""}::text,' '))::text`;
+        // db-await-in-loop: one isolated test database, every table including future ones.
+        const rows = await db
+          .select({
+            all: sql<string>`to_jsonb(t)::text`,
+            forward: omit(forward),
+            durable: omit(durable),
+          })
+          .from(sql`${sql.identifier(name)} t`);
+        for (const view of ["all", "forward", "durable"] as const) {
+          snapshot[view].set(
+            name,
+            rows
+              .map((row) => row[view])
+              .filter((value) => value !== "{}")
+              .toSorted(),
+          );
+        }
+      }
+      return snapshot;
+    };
+    // timeout: compare every public table over four complete snapshots.
+    test("schema picture bounds every reread and restore write", async () => {
+      const { row, ctx } = await storedFixture();
+      await db.insert(caseLawDecisionJudges).values({
+        decisionId: row.id,
+        nameAsPrinted: "předseda senátu",
+        nameKey: "predseda",
+        role: "presiding",
+        position: 1,
+      });
+      await db.insert(caseLawDecisionIdentifiers).values({
+        decisionId: row.id,
+        type: row.caseNumberType,
+        value: row.caseNumber,
+        normalizedValue: row.caseNumber,
+      });
+      await db.insert(caseLawDecisionReviews).values({
+        reviewingDecisionId: row.id,
+        reviewedCaseNumber: "25 A 20/2024",
+        reviewedCitationKey: "25a20/2024",
+        reviewedDocketFamilyKey: "25 A 20/2024",
+        reviewedCourt: row.court,
+        outcome: "upheld",
+        source: "metadata",
+        evidenceClassification: "metadata_only",
+        openingEvidence: [],
+        parserVersion: 1,
+      });
+      const { runId } = await seal(ctx, [row.id]);
+      const before = await picture();
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      const changed = await picture();
+      const results: unknown[] = [];
+      const restore = async (apply: boolean) =>
+        await restoreList(ctx, runId, {
+          ...controls,
+          apply,
+          progress: (v) => results.push(v),
+        });
+      expect(await restore(false)).toBe(0);
+      expect(await restore(true)).toBe(0);
+      expect(results).toContainEqual({ id: row.id, reason: "restored" });
+      const restored = await picture();
+      expect(await restore(true)).toBe(0);
+      expect(await picture()).toEqual(restored);
+      expect(changed.forward).toEqual(before.forward);
+      expect(restored.durable).toEqual(before.durable);
+    }, 60_000);
     test("restore the complete decision and its objects from a kept snapshot", async () => {
       const { row, ctx } = await storedFixture();
       // Projection epochs fence index workers and cannot move backwards.
-      const { projectionEpoch, contentChangedAt, ...columns } =
-        getColumns(caseLawDecisions);
+      const {
+        projectionEpoch,
+        contentChangedAt,
+        sourceObservationOrder: _order,
+        ...columns
+      } = getColumns(caseLawDecisions);
       const read = async () => {
         const [record] = await db
           .select({
@@ -813,23 +1063,9 @@ if (!databaseUrl || !runPostgresTests) {
       const { runId } = await seal(ctx, [row.id]);
       expect(await runList(ctx, runId, controls)).toBe(0);
       expect((await read()).corpus).not.toEqual(before.corpus);
-      const [item] = await db
-        .select()
-        .from(caseLawRereadItems)
-        .where(eq(caseLawRereadItems.runId, runId));
-      if (!item?.priorSnapshot) {
-        return panic("Missing prior state");
-      }
-      const prior = savedRows(
-        [{ decisionId: row.id, state: item.priorSnapshot.decisionState }],
-        columns,
+      expect(await restoreList(ctx, runId, { ...controls, apply: true })).toBe(
+        0,
       );
-      const assignments = Object.entries(columns).map(
-        ([field, column]) =>
-          sql`${sql.identifier(column.name)} = prior.${sql.identifier(field)}`,
-      );
-      await db.execute(sql`UPDATE ${caseLawDecisions} SET ${sql.join(assignments, sql`, `)}
-        FROM ${prior.relation} WHERE ${caseLawDecisions.id}=prior.id`);
       // Restoring different content fires the content-change timestamp trigger.
       const restored = await read();
       expect(restored.changed?.getTime()).toBeGreaterThan(
@@ -837,7 +1073,7 @@ if (!databaseUrl || !runPostgresTests) {
       );
       expect(restored).toEqual({
         ...before,
-        epoch: before.epoch + 1n,
+        epoch: before.epoch + 2n,
         changed: restored.changed,
       });
     });
@@ -1077,6 +1313,56 @@ if (!databaseUrl || !runPostgresTests) {
       sourceRaw: null,
       analysis: null,
     };
+    for (const reason of [
+      "erased",
+      "withdrawn",
+      "retired",
+      "newer_write",
+    ] as const) {
+      // timeout: compare all tables around a refused restore.
+      test(`restore rechecks ${reason} after preview`, async () => {
+        const { row, ctx } = await storedFixture();
+        const { runId } = await seal(ctx, [row.id]);
+        expect(await runList(ctx, runId, controls)).toBe(0);
+        const results: unknown[] = [];
+        const restore = async (apply: boolean) =>
+          await restoreList(ctx, runId, {
+            ...controls,
+            apply,
+            selection: [row.id],
+            progress: (v) => results.push(v),
+          });
+        expect(await restore(false)).toBe(0);
+        expect(results).toContainEqual({ id: row.id, reason: "eligible" });
+        if (reason === "retired") {
+          const canonical = await storedFixture();
+          await db.insert(caseLawDecisionAliases).values({
+            retiredDecisionId: row.id,
+            canonicalDecisionId: canonical.row.id,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+          });
+        } else {
+          const writes = {
+            erased,
+            withdrawn: { textWithdrawnAt: sql`now()` },
+            newer_write: { metadata: { appeal: { deadline: 5 } } },
+          };
+          await db
+            .update(caseLawDecisions)
+            .set(writes[reason])
+            .where(eq(caseLawDecisions.id, row.id));
+        }
+        const before = await picture();
+        expect(await restore(true)).toBe(1);
+        expect(results).toContainEqual({ id: row.id, reason });
+        expect(await picture()).toEqual(before);
+        if (reason === "retired") {
+          await db
+            .delete(caseLawDecisionAliases)
+            .where(eq(caseLawDecisionAliases.retiredDecisionId, row.id));
+        }
+      }, 60_000);
+    }
     for (const change of [
       "erased",
       "withdrawn",
