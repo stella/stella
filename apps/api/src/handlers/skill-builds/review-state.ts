@@ -1,10 +1,7 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import {
-  SKILL_BUILD_ENTRY_FILE,
-  SKILL_BUILD_LIMITS,
-} from "@stll/api-contract/skill-build";
+import { SKILL_BUILD_ENTRY_FILE } from "@stll/api-contract/skill-build";
 
 import { member, user } from "@/api/db/auth-schema";
 import { agentSkillCitations, skillBuilds } from "@/api/db/schema";
@@ -22,6 +19,7 @@ import {
   type SkillFolder,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type Access = { userId: SafeId<"user">; memberRole: AuthorizedMemberRole };
@@ -92,27 +90,35 @@ export const reviewState = async (
     // unrelated edit. A draft's pending positions remain inaccessible.
     const rows = citationRows(snapshot, texts);
     const passages = rows.flatMap((row) => (row.passage ? [row.passage] : []));
-    const pins = passages.length
-      ? await tx
-          .select({
-            passage: agentSkillCitations.passage,
-            documentId: agentSkillCitations.documentId,
-            anchor: agentSkillCitations.anchor,
-            eli: agentSkillCitations.eli,
-            country: agentSkillCitations.country,
-            versionValidFrom: agentSkillCitations.appliedVersion,
-          })
-          .from(agentSkillCitations)
-          .where(
-            and(
-              eq(agentSkillCitations.organizationId, organizationId),
-              eq(agentSkillCitations.skillId, skillId),
-              inArray(agentSkillCitations.passage, passages),
-            ),
-          )
-          .limit(SKILL_BUILD_LIMITS.checks)
-      : [];
-    const sources = new Map(pins.map((pin) => [pin.passage, pin]));
+    const read = passages.length
+      ? await readBounded(
+          tx
+            .selectDistinctOn([agentSkillCitations.passage], {
+              passage: agentSkillCitations.passage,
+              documentId: agentSkillCitations.documentId,
+              anchor: agentSkillCitations.anchor,
+              eli: agentSkillCitations.eli,
+              country: agentSkillCitations.country,
+              versionValidFrom: agentSkillCitations.appliedVersion,
+            })
+            .from(agentSkillCitations)
+            .where(
+              and(
+                eq(agentSkillCitations.organizationId, organizationId),
+                eq(agentSkillCitations.skillId, skillId),
+                inArray(agentSkillCitations.passage, passages),
+              ),
+            )
+            .orderBy(agentSkillCitations.passage, agentSkillCitations.id),
+          passages.length,
+        )
+      : null;
+    if (read?.type === "overflow") {
+      return panic(
+        "A distinct citation lookup returned more passages than requested",
+      );
+    }
+    const sources = new Map(read?.rows.map((pin) => [pin.passage, pin]));
     const [reviewer] = await tx
       .select({ name: user.name })
       .from(member)

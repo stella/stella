@@ -104,9 +104,12 @@ export const decideCitation = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const result = yield* Result.await(
-      safeDb(async (tx) =>
-        Result.gen(async function* () {
-          yield* Result.await(lockSkillFolder(tx, { skillId, organizationId }));
+      safeDb(async (tx) => {
+        const locked = await lockSkillFolder(tx, { skillId, organizationId });
+        if (Result.isError(locked)) {
+          return locked;
+        }
+        return Result.gen(async function* () {
           const folder = yield* Result.await(
             readSkillFolder(tx, {
               skillId,
@@ -158,8 +161,8 @@ export const decideCitation = createSafeRootHandler(
             recordAuditEvent,
           );
           return Result.ok({ checkedAt });
-        }),
-      ),
+        });
+      }),
     );
     return result;
   },
