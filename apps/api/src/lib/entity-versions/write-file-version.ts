@@ -68,6 +68,15 @@ export type FileVersionWritePolicy =
       sameBytes?: "new-version" | "keep-current" | undefined;
     }
   | {
+      /**
+       * An edit of a file someone opened. It replaces that file, in its own
+       * file column, and only while no newer one stands there; sending the
+       * stored bytes again makes no version.
+       */
+      type: "replace-opened-file";
+      openedFieldId: SafeId<"field">;
+    }
+  | {
       type: "replace-current-file-from-version";
       expectedCurrentVersionId: SafeId<"entityVersion">;
     }
@@ -256,6 +265,7 @@ export const hasOpenDocxEditSession = async ({
 
 const FILE_PROPERTY_LOCK = {
   "replace-current-file": "none",
+  "replace-opened-file": "none",
   "replace-current-file-from-version": "none",
   "append-derived-file-from-version": "source",
   "automatic-docx-edit": "update",
@@ -274,6 +284,7 @@ const FILE_PROPERTY_LOCK = {
  */
 export const REPLACES_OUTSIDE_SHARED_EDITS = {
   "replace-current-file": true,
+  "replace-opened-file": true,
   "replace-current-file-from-version": true,
   "append-derived-file-from-version": false,
   "automatic-docx-edit": true,
@@ -324,6 +335,7 @@ const isHeldOpen = async ({
 }: WriteTarget): Promise<boolean> => {
   switch (writePolicy.type) {
     case "replace-current-file":
+    case "replace-opened-file":
     case "replace-current-file-from-version":
     case "append-derived-file-from-version": {
       return false;
@@ -384,6 +396,7 @@ const keepsSameBytes = (
   metadata: WriteFileVersionInput["versionMetadata"],
 ) =>
   isAutomaticRoomPublication(writePolicy, metadata) ||
+  writePolicy.type === "replace-opened-file" ||
   keepsCurrentBytes(writePolicy);
 
 type ComparisonReplayResult =
@@ -525,11 +538,63 @@ const isTargetedFileField = (
   (writePolicy.type !== "append-derived-file-from-version" ||
     candidate.content.mimeType === DOCX_MIME_TYPE);
 
+/** A recovery upload may replace the main file only in its original column. */
+const mainFileMoved = (
+  writePolicy: FileVersionWritePolicy,
+  fileField: RevisionFileField | undefined,
+): boolean =>
+  writePolicy.type === "replace-current-file" &&
+  writePolicy.expectedPropertyId !== undefined &&
+  writePolicy.expectedPropertyId !== fileField?.propertyId;
+
 type FindDocumentFileFieldOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
   entityVersionId: SafeId<"entityVersion">;
 };
+
+type ReadOpenedFileOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  openedFieldId: SafeId<"field">;
+};
+
+/** The file someone opened, by its field in whichever version they read. */
+const readOpenedFile = async ({
+  tx,
+  workspaceId,
+  entityId,
+  openedFieldId,
+}: ReadOpenedFileOptions) =>
+  await tx
+    .select({ propertyId: fields.propertyId, content: fields.content })
+    .from(fields)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.id, fields.entityVersionId),
+        eq(entityVersions.workspaceId, fields.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(fields.id, openedFieldId),
+        eq(fields.workspaceId, workspaceId),
+        eq(entityVersions.entityId, entityId),
+      ),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+
+/**
+ * Whether two fields hold one stored file. A new version copies the files it
+ * does not replace under new field ids, so those cannot tell.
+ */
+const holdsSameFile = (
+  one: RevisionFileField["content"] | undefined,
+  other: RevisionFileField["content"] | undefined,
+) => one?.type === "file" && other?.type === "file" && one.id === other.id;
 
 /** The document's own file among the version's fields. */
 const findDocumentFileField = async <TField extends RevisionFileField>(
@@ -628,6 +693,7 @@ export const findKeptVersion = async ({
  */
 const BRINGS_FILE_NAME = {
   "replace-current-file": true,
+  "replace-opened-file": true,
   "replace-current-file-from-version": false,
   "append-derived-file-from-version": false,
   "automatic-docx-edit": false,
@@ -772,6 +838,7 @@ export const writeFileVersion = async ({
   const currentVersionId = lockedEntity.currentVersionId;
   if (
     writePolicy.type !== "replace-current-file" &&
+    writePolicy.type !== "replace-opened-file" &&
     currentVersionId !== writePolicy.expectedCurrentVersionId
   ) {
     return { status: "current-version-changed" };
@@ -801,21 +868,37 @@ export const writeFileVersion = async ({
     };
   }
 
-  const fileField = targetsFileProperty
-    ? fieldSourceVersion.fields.find((candidate) =>
+  const openedFile =
+    writePolicy.type === "replace-opened-file"
+      ? await readOpenedFile({
+          tx,
+          workspaceId,
+          entityId,
+          openedFieldId: writePolicy.openedFieldId,
+        })
+      : undefined;
+  const findReplacedFile = async () => {
+    if (targetsFileProperty) {
+      return fieldSourceVersion.fields.find((candidate) =>
         isTargetedFileField(candidate, writePolicy),
-      )
-    : await findDocumentFileField(fieldSourceVersion.fields, {
-        tx,
-        workspaceId,
-        entityVersionId: fieldSourceVersionId,
-      });
-  // The main file may have moved to another column during an upload.
+      );
+    }
+    return writePolicy.type === "replace-opened-file"
+      ? fieldSourceVersion.fields.find(
+          ({ content, propertyId }) =>
+            content.type === "file" && propertyId === openedFile?.propertyId,
+        )
+      : await findDocumentFileField(fieldSourceVersion.fields, {
+          tx,
+          workspaceId,
+          entityVersionId: fieldSourceVersionId,
+        });
+  };
+  const fileField = await findReplacedFile();
   if (
-    (targetsFileProperty && !fileField) ||
-    (writePolicy.type === "replace-current-file" &&
-      writePolicy.expectedPropertyId !== undefined &&
-      writePolicy.expectedPropertyId !== fileField?.propertyId)
+    ((targetsFileProperty || writePolicy.type === "replace-opened-file") &&
+      !fileField) ||
+    mainFileMoved(writePolicy, fileField)
   ) {
     return { status: "target-file-not-found" };
   }
@@ -835,6 +918,13 @@ export const writeFileVersion = async ({
       fileName: fileField.content.fileName,
       versionNumber: fieldSourceVersion.versionNumber,
     };
+  }
+  // After the repeated save above: its own first attempt moved the file on.
+  if (
+    writePolicy.type === "replace-opened-file" &&
+    !holdsSameFile(openedFile?.content, fileField?.content)
+  ) {
+    return { status: "current-version-changed" };
   }
   const systemFileProperty = fileField
     ? undefined

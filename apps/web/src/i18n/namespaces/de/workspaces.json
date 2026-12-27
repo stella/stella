@@ -780,6 +780,8 @@
         "title": "Word-Vorlagenverknüpfungen entfernen?",
         "unknownLocation": "Vorlagenspeicherort: eine Adresse, die stella nicht prüfen kann"
       },
+      "changedElsewhere": "Jemand anderes hat diese Datei während Ihrer Bearbeitung geändert. Ihr Text wurde nicht gespeichert, ist aber noch hier. Kopieren Sie ihn, bevor Sie die Datei schließen oder die Seite neu laden.",
+      "changedMeanwhile": "Jemand anderes hat diese Datei während Ihrer Bearbeitung gespeichert. Ihr Text bleibt erhalten und wird mit der neuen Version verglichen. Speichern Sie erneut, um sie zu ersetzen.",
       "checkingFiles": "Dateien werden geprüft…",
       "desktopEdit": {
         "accountRequiredTitle": "Verbinden Sie stella desktop mit Ihrem Konto",

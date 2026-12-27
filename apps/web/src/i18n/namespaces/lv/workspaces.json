@@ -780,6 +780,8 @@
         "title": "Noņemt Word veidņu saites?",
         "unknownLocation": "Veidnes atrašanās vieta: adrese, kuru stella nevar pārbaudīt"
       },
+      "changedElsewhere": "Kāds cits mainīja šo failu, kamēr jūs to rediģējāt. Jūsu teksts netika saglabāts, bet joprojām ir šeit. Nokopējiet to, pirms aizverat vai pārlādējat lapu.",
+      "changedMeanwhile": "Kāds cits saglabāja šo failu, kamēr jūs to rediģējāt. Jūsu teksts ir paturēts un salīdzināts ar jauno versiju. Lai to aizstātu, saglabājiet vēlreiz.",
       "checkingFiles": "Pārbauda failus…",
       "desktopEdit": {
         "accountRequiredTitle": "Savienojiet stella desktop ar savu kontu",

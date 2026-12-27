@@ -780,6 +780,8 @@
         "title": "Rimuovere i collegamenti ai modelli di Word?",
         "unknownLocation": "Posizione del modello: un indirizzo che stella non può verificare"
       },
+      "changedElsewhere": "Qualcun altro ha cambiato questo file durante la modifica. Il testo non è stato salvato, ma è ancora qui. Copiarlo prima di chiudere o ricaricare.",
+      "changedMeanwhile": "Qualcun altro ha salvato questo file durante la modifica. Il testo è stato conservato e viene confrontato con la nuova versione. Salvare di nuovo per sostituirla.",
       "checkingFiles": "Controllo dei file…",
       "desktopEdit": {
         "accountRequiredTitle": "Connetti stella desktop al tuo account",
