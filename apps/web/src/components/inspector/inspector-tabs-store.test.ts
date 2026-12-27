@@ -1175,6 +1175,31 @@ describe("revive suggestion", () => {
     expect(useInspectorTabsStore.getState().activeId).toBe("ordinary");
   });
 
+  test("a second window can open the same saved chat after the page opens it", () => {
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("same-chat");
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    store.openChat({
+      id,
+      focus,
+      started: true,
+      ownerRouteId: "/knowledge/tools_/skills/new",
+    });
+    const page = useInspectorTabsStore.getState();
+    store.closeAll();
+    store.openChat({ id, focus, started: true });
+    const shared = useInspectorTabsStore.getState().tabs;
+    useInspectorTabsStore.setState(reconcileSharedInspectorTabs(page, shared));
+    const synced = useInspectorTabsStore.getState();
+    expect(synced.tabs).toEqual(shared);
+    expect(synced.activeId).toBe(id);
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(
+      useInspectorTabsStore.getState().tabs.filter(isWindowLocalTab),
+    ).toEqual([]);
+  });
+
   test("a router resolution that leaves the owner route closes its tab", () => {
     const store = useInspectorTabsStore.getState();
     store.openView({

@@ -1728,8 +1728,17 @@ export const reconcileSharedInspectorTabs = (
   groups: InspectorTabsStore["groups"] = state.groups,
   groupAssignments: InspectorTabsStore["groupAssignments"] = state.groupAssignments,
 ): SharedInspectorTabsState => {
+  // Once another window opens the same conversation independently, it
+  // belongs to the shared tabs even after this window leaves its page.
+  const sharedChatIds = new Set(
+    sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
+  );
   const localTabs = [
-    ...state.tabs.filter(isWindowLocalTab),
+    ...state.tabs.filter(
+      (tab) =>
+        isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
+    ),
     ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
   ];
   // A file tab's lane follows the route of the window it lives in, so the
