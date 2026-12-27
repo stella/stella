@@ -382,6 +382,15 @@ export type RevokeOrganizationScimTokenResponse = v.InferOutput<
   typeof revokeOrganizationScimTokenResponseSchema
 >;
 
+/** The settings lists that show only their first entries when they are long. */
+export const ORGANIZATION_SSO_CAPPED_LISTS = [
+  "providers",
+  "domains",
+  "pendingMembers",
+] as const;
+export type OrganizationSsoCappedList =
+  (typeof ORGANIZATION_SSO_CAPPED_LISTS)[number];
+
 export const organizationSsoSettingsResponseSchema = v.object({
   requirement: v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS),
   provisioningMode: v.picklist(ORGANIZATION_SSO_PROVISIONING_MODES),
@@ -392,6 +401,8 @@ export const organizationSsoSettingsResponseSchema = v.object({
   providers: v.array(organizationSsoProviderSummarySchema),
   domains: v.array(organizationSsoDomainSummarySchema),
   pendingMembers: v.array(organizationSsoPendingMemberSummarySchema),
+  /** The lists above that have more entries than they show. */
+  truncatedLists: v.array(v.picklist(ORGANIZATION_SSO_CAPPED_LISTS)),
   scimTokens: v.array(organizationScimTokenSummarySchema),
 });
 

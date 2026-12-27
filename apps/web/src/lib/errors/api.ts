@@ -643,6 +643,12 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
   [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
     "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerInUseWhileRequired]:
+    "errors.apiCodes.ssoProviderInUseWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerLimitReached]:
+    "errors.apiCodes.ssoProviderLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.domainLimitReached]:
+    "errors.apiCodes.ssoDomainLimitReached",
   [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
     "errors.apiCodes.ssoProviderRequired",
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:

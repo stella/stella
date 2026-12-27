@@ -901,7 +901,6 @@
     "statedLinksImportHint": "Możesz zaimportować książkę w obecnej postaci. Nieznalezione odesłanie pozostanie takie, jak zapisał je autor.",
     "statedLinksNotStored": "Książka została zaimportowana i jej tekst jest zapisany, ale jej odesłania do prawa nie zostały zapisane.",
     "statedLinksSummary": "Odesłania: {stated}. Znalezione: {found}. Nieznalezione: {notFound}. Niesprawdzone: {notChecked}.",
-    "statedLinksTruncated": "Widać tylko pierwsze {count}.",
     "statedLinksUnavailable": "Nie udało się teraz sprawdzić odesłań. Import sprawdzi je ponownie.",
     "statusLinkingFailed": "Brakuje odnośników do przepisów",
     "statusLinkingLaw": "Łączenie z przepisami…",

@@ -16,6 +16,7 @@ export const mapSsoManagementError = (
   switch (error.reason) {
     case "invalid_config":
     case "last_provider_while_required":
+    case "sso_provider_in_use_while_required":
     case "sso_provider_required":
     case "sso_members_not_signed_in":
       return new HandlerError({
@@ -33,6 +34,8 @@ export const mapSsoManagementError = (
     case "provider_already_exists":
     case "domain_already_exists":
     case "domain_verified_elsewhere":
+    case "sso_provider_limit_reached":
+    case "sso_domain_limit_reached":
       return new HandlerError({
         status: 409,
         code: error.reason,
