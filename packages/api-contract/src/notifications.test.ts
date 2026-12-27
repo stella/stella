@@ -80,11 +80,11 @@ describe("notification kinds", () => {
     expect(new Set<string>(STORED_NOTIFICATION_KINDS).size).toBe(
       STORED_NOTIFICATION_KINDS.length,
     );
-    expect([...STORED_NOTIFICATION_ENTITY_TYPES].toSorted()).toEqual(
-      [
+    expect(new Set<string>(STORED_NOTIFICATION_ENTITY_TYPES)).toEqual(
+      new Set<string>([
         ...NOTIFICATION_ENTITY_TYPES,
         RETIRED_NOTIFICATION_ENTITY_TYPE,
-      ].toSorted(),
+      ]),
     );
   });
 

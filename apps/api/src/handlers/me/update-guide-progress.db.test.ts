@@ -113,6 +113,11 @@ describe("guide progress request schema", () => {
 
 describe("guide progress atomic patch", () => {
   test("initializes an empty map and returns the serialized result", async () => {
+    await testDb
+      .update(authUser)
+      .set({ guideProgress: null })
+      .where(eq(authUser.id, userId));
+
     const result = await updateProgress({
       tourId: "chat",
       status: "completed",

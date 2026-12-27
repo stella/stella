@@ -59,7 +59,6 @@
   "write:entities.versions.description": "documents",
   "write:entity-views": "documents",
   "write:fields.kanban-placement": "documents",
-  "write:flows": "matters",
   "write:invoices.entries": "money",
   "write:legislation.matter-links": "legal",
   "write:legislation.matter-links.batch": "legal",

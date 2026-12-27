@@ -5,11 +5,7 @@ import type {
 } from "@stll/api-contract";
 
 export { FLOW_RUN_STATUSES, FLOW_RUN_STEP_STATUSES } from "@stll/api-contract";
-export type {
-  FlowRunStatus,
-  FlowRunStepStatus,
-  FlowStepKind,
-} from "@stll/api-contract";
+export type { FlowStepKind } from "@stll/api-contract";
 
 /**
  * The shapes stored in `flow_definitions`, `flow_runs` and `flow_run_steps`.

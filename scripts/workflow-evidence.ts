@@ -438,12 +438,39 @@ export const missingEvidence = ({
   return failures;
 };
 
+type RetiredBrowserOutcome = {
+  tag: string;
+  /** The page the outcome was reached on; the change that retires it deletes it. */
+  page: string;
+  reason: string;
+};
+
+// An outcome is retired only together with the feature it proves. Once the
+// base revision no longer registers a tag, its entry can go.
+const RETIRED_BROWSER_OUTCOMES = [
+  {
+    tag: "@core-workflow-run",
+    page: "apps/web/src/routes/_protected.workspaces/$workspaceId/workflows.tsx",
+    reason: "The workflows preview was removed with its pages and routes.",
+  },
+] as const satisfies readonly RetiredBrowserOutcome[];
+
+type MissingBrowserOutcomesOptions = {
+  baseSources: readonly string[];
+  current: readonly string[];
+  retired: readonly RetiredBrowserOutcome[];
+  /** Whether the base revision has the page and this tree does not. */
+  pageRemoved: (page: string) => boolean;
+};
+
 // Compare with the previous contract even when a change removes both
 // a scenario and its required evidence. Renaming a title keeps the stable tag.
-export const missingBrowserOutcomes = (
-  baseSources: readonly string[],
-  current: readonly string[],
-) => {
+export const missingBrowserOutcomes = ({
+  baseSources,
+  current,
+  retired,
+  pageRemoved,
+}: MissingBrowserOutcomesOptions) => {
   const prior = new Set<string>();
   for (const baseSource of baseSources) {
     walk(parseSource("workflows.ts", baseSource).program, (node) => {
@@ -460,7 +487,11 @@ export const missingBrowserOutcomes = (
     panic("No core browser outcomes in the base revision");
   }
   return [...prior]
-    .filter((tag) => !current.includes(tag))
+    .filter(
+      (tag) =>
+        !current.includes(tag) &&
+        !retired.some((entry) => entry.tag === tag && pageRemoved(entry.page)),
+    )
     .map((tag) => `Restore browser outcome ${tag}`);
 };
 
@@ -478,7 +509,12 @@ if (import.meta.main) {
   const registrations = listCommitBlobs({
     repository,
     revision: base,
-    paths: [folder, "apps/api/scripts", browserAreas],
+    paths: [
+      folder,
+      "apps/api/scripts",
+      browserAreas,
+      ...RETIRED_BROWSER_OUTCOMES.map(({ page }) => page),
+    ],
   });
   if (registrations.type === "failed") {
     panic(registrations.detail);
@@ -534,10 +570,14 @@ if (import.meta.main) {
       guardEnforcesFile({ guard: "workflow-evidence", file, changedLines }),
   });
   for (const item of [
-    ...missingBrowserOutcomes(
-      [browser, ...areas].map(readBase),
-      Object.values(CORE_WORKFLOW),
-    ),
+    ...missingBrowserOutcomes({
+      baseSources: [browser, ...areas].map(readBase),
+      current: Object.values(CORE_WORKFLOW),
+      retired: RETIRED_BROWSER_OUTCOMES,
+      pageRemoved: (page) =>
+        registrations.blobs.some(({ file }) => file === page) &&
+        !existsSync(page),
+    }),
     ...missingMutationOutcomes(
       matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
       readMutationMatrix(),

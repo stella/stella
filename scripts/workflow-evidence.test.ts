@@ -246,13 +246,37 @@ test("removing an outcome together with its evidence cannot lower the browser fl
     '/* @core-comment */ const tags = { edit: "@core-edit" };',
     'const tags = { close: "@core-close" };',
   ];
-  expect(missingBrowserOutcomes(base, ["@core-edit", "@core-new"])).toEqual([
+  const check = (
+    current: readonly string[],
+    options: Partial<Parameters<typeof missingBrowserOutcomes>[0]> = {},
+  ) =>
+    missingBrowserOutcomes({
+      baseSources: base,
+      current,
+      retired: [],
+      pageRemoved: () => true,
+      ...options,
+    });
+  expect(check(["@core-edit", "@core-new"])).toEqual([
     "Restore browser outcome @core-close",
   ]);
+  expect(check(["@core-close", "@core-edit", "@core-new"])).toEqual([]);
+  expect(() => check([], { baseSources: [""] })).toThrow("No core");
+
+  // Retired with its page: that outcome alone, and only once the page is gone.
+  const retired = [
+    { tag: "@core-close", page: "close.tsx", reason: "Closing was removed." },
+  ];
+  expect(check(["@core-edit"], { retired })).toEqual([]);
+  expect(check([], { retired })).toEqual([
+    "Restore browser outcome @core-edit",
+  ]);
   expect(
-    missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
-  ).toEqual([]);
-  expect(() => missingBrowserOutcomes([""], [])).toThrow("No core");
+    check(["@core-edit"], {
+      retired,
+      pageRemoved: (page) => page !== "close.tsx",
+    }),
+  ).toEqual(["Restore browser outcome @core-close"]);
 });
 
 test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {

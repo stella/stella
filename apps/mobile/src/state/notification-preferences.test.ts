@@ -95,8 +95,15 @@ const phoneAnswering = (answer: unknown) => {
 describe("how each notification reaches the person", () => {
   test("reads every kind in the order the web lists them, with whether push can reach the phone", async () => {
     const emailOff = { ...ALL_ON, email: false };
+    const off = { in_app: false, push: false, email: false };
     const answer = {
-      preferences: matrix({ [NOTIFICATION_KIND.ANNOUNCEMENT]: emailOff }),
+      preferences: {
+        ...matrix({ [NOTIFICATION_KIND.ANNOUNCEMENT]: emailOff }),
+        // The server answers retired kinds too; no row shows them.
+        flow_run_completed: off,
+        flow_run_failed: off,
+        flow_run_awaiting_approval: off,
+      },
       pushDeviceRegistered: false,
     } satisfies NotificationPreferencesResponse;
     const { fetch, sent, source } = phoneAnswering(answer);
