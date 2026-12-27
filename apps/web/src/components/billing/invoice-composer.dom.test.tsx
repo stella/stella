@@ -1163,3 +1163,24 @@ test("returning to an earlier month does not restore an opted-in note", async ()
   await screen.findByRole("switch", { name: "Note about AI" });
   expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
 });
+
+test("the selected note cannot change while the draft is being saved", async () => {
+  await withActivity();
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("true");
+  const gate = Promise.withResolvers<undefined>();
+  holdDraft = gate.promise;
+  try {
+    await click(messages.billing.invoiceComposer.saveDraft);
+    await waitFor(() => expect(drafts).toHaveLength(1));
+    expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+    expect(drafts.at(0)).toMatchObject({
+      notes: "We used AI to help with document review on this matter.",
+    });
+  } finally {
+    gate.resolve(undefined);
+    await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
+  }
+});

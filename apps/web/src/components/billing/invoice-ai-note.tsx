@@ -54,6 +54,7 @@ export const useInvoiceNote = ({
     user.id,
     language,
     months,
+    rows.length > 0,
     suggestion,
   ]);
   const [selected, setNote] = useKeyedState<Note | null>(scope, null);
