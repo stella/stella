@@ -118,6 +118,7 @@ type LawyerFeeAssumption = {
     | "expenses-as-flat-rate"
     | "extensive-or-difficult-work"
     | "default-order-unopposed"
+    | "settlement-of-a-dispute"
     | "enforcement-value-includes-interest-and-expenses";
 };
 
@@ -220,6 +221,16 @@ const readFee = (
       path: `${path}.number`,
       code: "wrong_stage",
       message: `Nr. ${number} VV RVG is not earned in the stage ${stage.stage}`,
+    });
+  }
+  // Settling a claim nobody disputes is a payment agreement: Nr. 1000 has a
+  // lower rate for it and § 31b RVG a lower value, neither applied here.
+  if (rule.kind === "settlement" && stage.claim === "undisputed-collection") {
+    return Result.err({
+      path: `${path}.number`,
+      code: "payment_agreement_not_covered",
+      message:
+        "The fee for a payment agreement on an undisputed claim is not calculated",
     });
   }
   if (typeof rule.rate === "number") {
@@ -502,6 +513,9 @@ const assumptionsFor = (
     { code: "expenses-as-flat-rate" },
     ...(demanding ? [{ code: "extensive-or-difficult-work" } as const] : []),
     ...(earned("3308") ? [{ code: "default-order-unopposed" } as const] : []),
+    ...(stages.some(({ fees }) => fees.some((fee) => fee.kind === "settlement"))
+      ? [{ code: "settlement-of-a-dispute" } as const]
+      : []),
     ...(stages.some(({ stage }) => stage === "enforcement")
       ? [
           {

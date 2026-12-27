@@ -162,6 +162,19 @@ describe("collecting an undisputed claim", () => {
     expect(states("1.0")).toBe(true);
   });
 
+  test("a payment agreement is refused, a settled dispute is assumed", () => {
+    const fees = [{ number: "2300", rate: "0.9" }, { number: "1000" }] as const;
+    expect(issues([stage("pre-litigation", fees, collection)])).toEqual([
+      ["stages[0].fees[1].number", "payment_agreement_not_covered"],
+    ]);
+    const settled = answer([stage("pre-litigation", fees)]);
+    // 1.5 × 354.50 = 531.75.
+    expect(settled.stages[0]?.fees[1]?.amount).toBe("531.75");
+    expect(settled.assumptions).toContainEqual({
+      code: "settlement-of-a-dispute",
+    });
+  });
+
   test("mandates before 1 June 2025 are refused", () => {
     expect(
       refusal([letter({ ...collection, mandateDate: "2025-05-31" }, "0.9")]),
