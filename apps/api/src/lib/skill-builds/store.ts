@@ -20,7 +20,6 @@ import type { BuiltInSkillId } from "@stll/skills";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
-  agentSkills,
   chatThreads,
   organizationSettings,
   skillBuilds,
@@ -28,6 +27,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import { writeSkillCheckSummary } from "@/api/lib/agent-skills/skill-folder-write";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -422,7 +422,7 @@ export const createSkillBuild = async (
     if (created.checkedAt === null) {
       await recordAuditEvent(tx, createdBuildEvent(created));
     } else {
-      await rememberCheck(
+      await writeSkillCheckSummary(
         tx,
         created,
         { editor: owner, event: createdBuildEvent(created) },
@@ -595,42 +595,6 @@ const checkDate = (changes: SkillBuildChanges) =>
         checkedAt: changes.checks.length === 0 ? null : sql`clock_timestamp()`,
       };
 
-// A check and its summary are one audited change to the same skill.
-// The original timestamp stays in Postgres, including its microseconds.
-const rememberCheck = async (
-  tx: Transaction,
-  build: SkillBuildRow,
-  {
-    editor,
-    event,
-  }: { editor: SkillBuildOwner; event: Parameters<AuditRecorder>[1] },
-  recordAuditEvent: AuditRecorder,
-) => {
-  if (build.skillId !== null) {
-    const cleared = build.checkedAt === null;
-    await tx
-      .update(agentSkills)
-      .set({
-        updatedBy: editor.userId,
-        citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
-        citationsCheckedHash: cleared ? null : build.checkBasis,
-        citationsCheckedBuildId: cleared ? null : build.id,
-      })
-      .from(skillBuilds)
-      .where(
-        and(
-          eq(skillBuilds.id, build.id),
-          eq(agentSkills.id, build.skillId),
-          eq(agentSkills.organizationId, editor.organizationId),
-          cleared
-            ? eq(agentSkills.citationsCheckedBuildId, build.id)
-            : sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
-        ),
-      );
-  }
-  await recordAuditEvent(tx, event);
-};
-
 /** Store changes to a row the caller locked and compared with what it read. */
 export const writeLockedSkillBuild = async (
   tx: Transaction,
@@ -695,7 +659,7 @@ export const writeLockedSkillBuild = async (
   if (changes.checks === undefined || keepsEarlierChecks) {
     await recordAuditEvent(tx, event);
   } else {
-    await rememberCheck(
+    await writeSkillCheckSummary(
       tx,
       updated,
       { editor: owner, event },
@@ -771,7 +735,7 @@ export const linkSavedSkillToBuild = async ({
       if (build.checkedAt === null) {
         await recordAuditEvent(tx, createdBuildEvent(build));
       } else {
-        await rememberCheck(
+        await writeSkillCheckSummary(
           tx,
           build,
           { editor: owner, event: createdBuildEvent(build) },
