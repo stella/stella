@@ -7,9 +7,7 @@ import {
   findSetupFaults,
 } from "@stll/ui/setup-screen-checks";
 
-import { CATALOGS } from "@/i18n/catalogs";
-import { signInWindow } from "@/i18n/langs/cs.json";
-
+import { messagesIn } from "./messages";
 import { answerJson, openTaskPane } from "./task-pane";
 
 /** The narrowest pane Outlook opens, where a long translation shows first. */
@@ -46,7 +44,7 @@ const outsideThePane = async (page: Page): Promise<string[]> =>
   );
 
 for (const locale of UI_LOCALES) {
-  const words = CATALOGS[locale].outlook;
+  const words = messagesIn(locale).outlook;
 
   test(`the sign-in fits the narrowest pane in ${locale}`, async ({ page }) => {
     await openTaskPane(page, {
@@ -169,7 +167,7 @@ test("a date with a word between its day and month stays on one line", async ({
     width: WIDTH,
   });
   await page
-    .getByRole("button", { name: CATALOGS.pl.outlook.draftReply })
+    .getByRole("button", { name: messagesIn("pl").outlook.draftReply })
     .click();
   const date = page.locator("bdi", { hasText: /^8th\sof\sJanuary$/u });
   await expect(date).toBeVisible();
@@ -178,6 +176,8 @@ test("a date with a word between its day and month stays on one line", async ({
 });
 
 test.describe("the sign-in window", () => {
+  const { signInWindow } = messagesIn("cs");
+
   test.use({ locale: "cs-CZ" });
 
   test("hands the finished sign-in to the pane and keeps none of it", async ({
@@ -226,6 +226,6 @@ test.describe("the sign-in window", () => {
       );
     });
     expect(code.join("")).toContain(signInWindow.invalidLink);
-    expect(code.join("")).not.toContain(CATALOGS.cs.outlook.signInTitle);
+    expect(code.join("")).not.toContain(messagesIn("cs").outlook.signInTitle);
   });
 });

@@ -531,7 +531,6 @@
       },
       "devDependencies": {
         "@playwright/test": "^1.66.1",
-        "@stll/scripts": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/cli": "4.3.5",
         "@types/office-js": "^1.0.618",
