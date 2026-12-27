@@ -5,7 +5,7 @@ import type { ChatUserAction } from "@stll/api-contract/chat-user-actions";
  * server yet. The list only shrinks (`chat-page-action-gaps` in
  * `scripts/ratchet.ts`): a new action gets a command or a test instead.
  */
-export const CHAT_PAGE_ACTION_GAPS = [
+const CHAT_PAGE_ACTION_GAPS = [
   "allow-website-for-run",
   "answer-local-question",
   "check-saved-private-input",

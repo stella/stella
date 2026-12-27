@@ -3163,31 +3163,38 @@ const withoutTypeAssertion = (
     ? withoutTypeAssertion(node.expression)
     : node;
 
+/** What a module's top level declares as `name`, exported or not. */
+const declaredValueOf = (
+  { program }: ReturnType<typeof parseSyntax>,
+  name: string,
+) =>
+  withoutTypeAssertion(
+    program.body
+      .flatMap((statement) => {
+        const declaration =
+          statement.type === "ExportNamedDeclaration"
+            ? statement.declaration
+            : statement;
+        return declaration?.type === "VariableDeclaration"
+          ? declaration.declarations
+          : [];
+      })
+      .find(({ id }) => isIdentifierNamed(id, name))?.init,
+  );
+
 // The backlog names a source text declares. Anything but literal entries
 // fails: a list this cannot read must not pass for an empty one.
 const localRunBacklogNames = (
   content: string,
   role: MeasurementRole,
 ): readonly string[] => {
-  const { program } = parseSyntax({
+  const parsed = parseSyntax({
     fileName: LOCAL_RUN_BACKLOG_REL,
     text: content,
   });
-  const declarators = program.body.flatMap((statement) => {
-    const declaration =
-      statement.type === "ExportNamedDeclaration"
-        ? statement.declaration
-        : statement;
-    return declaration?.type === "VariableDeclaration"
-      ? declaration.declarations
-      : [];
-  });
   const unreadable = (name: string): never =>
     panic(`${LOCAL_RUN_BACKLOG_REL}: ${name} is not a list of literal entries`);
-  const listed = (name: string) =>
-    withoutTypeAssertion(
-      declarators.find(({ id }) => isIdentifierNamed(id, name))?.init,
-    );
+  const listed = (name: string) => declaredValueOf(parsed, name);
   const strings = (name: string): readonly string[] => {
     const list = listed(name);
     return list?.type === "ArrayExpression"
@@ -3283,21 +3290,18 @@ const countChatPageActionGaps: RepoCounter = (tree) => {
     return panic(`${CHAT_PAGE_ACTION_GAPS_REL} is missing`);
   }
   // A base older than the file has every gap this checkout lists.
-  const { program } = parseSyntax({
-    fileName: CHAT_PAGE_ACTION_GAPS_REL,
-    text: present
-      ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
-      : readFileSync(path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL), "utf-8"),
-  });
-  const list = program.body
-    .flatMap((statement) =>
-      statement.type === "ExportNamedDeclaration" &&
-      statement.declaration?.type === "VariableDeclaration"
-        ? statement.declaration.declarations
-        : [],
-    )
-    .map(({ init }) => withoutTypeAssertion(init))
-    .find((init) => init?.type === "ArrayExpression");
+  const list = declaredValueOf(
+    parseSyntax({
+      fileName: CHAT_PAGE_ACTION_GAPS_REL,
+      text: present
+        ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
+        : readFileSync(
+            path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL),
+            "utf-8",
+          ),
+    }),
+    "CHAT_PAGE_ACTION_GAPS",
+  );
   if (list?.type !== "ArrayExpression") {
     return panic(`${CHAT_PAGE_ACTION_GAPS_REL} holds no list`);
   }
@@ -8156,7 +8160,7 @@ const runSelfTest = (): number => {
     writeFixture(
       root,
       CHAT_PAGE_ACTION_GAPS_REL,
-      'export const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
+      'const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
     );
     writeFixture(
       root,
