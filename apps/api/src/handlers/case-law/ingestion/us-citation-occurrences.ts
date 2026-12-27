@@ -431,9 +431,12 @@ export const extractUsCitations = ({
     if (target.status === "identified" && target.bases.length > 1) {
       const keys = target.bases.map(({ key }) => key);
       for (const key of keys) {
-        const group = parallels.get(key) ?? [];
-        pushEach(group, keys);
-        parallels.set(key, group);
+        const group = parallels.get(key);
+        if (group === undefined) {
+          parallels.set(key, [...keys]);
+        } else {
+          pushEach(group, keys);
+        }
       }
     }
   }
@@ -520,8 +523,11 @@ const settle = (
         const keys = new Set([primary.key]);
         for (const key of keys) {
           seen.set(key, entity);
-          for (const alias of parallels.get(key) ?? []) {
-            keys.add(alias);
+          const aliases = parallels.get(key);
+          if (aliases !== undefined) {
+            for (const alias of aliases) {
+              keys.add(alias);
+            }
           }
         }
       } else if (!isPrimary && owner !== entity) {
