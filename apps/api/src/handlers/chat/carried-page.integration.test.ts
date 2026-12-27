@@ -470,53 +470,62 @@ describe("a page read of an anonymized turn", () => {
     }
   });
 
-  test("refuses a restored address when it goes on without anonymizing", async () => {
-    const chat = await open([WEB_SEARCH_TOOL_NAME, FETCH_URL_TOOL_NAME]);
-    const { harness, threadId } = chat;
-    try {
-      const runId = `run-${Bun.randomUUIDv7()}`;
-      harness.script(threadId, [
-        search("call-search", "aliased"),
-        {
-          arguments: approvalToolArguments("NDA"),
-          toolCallId: "call-waiting",
-          toolName: APPROVAL_TOOL_NAME,
-          type: "tool-call",
-        },
-      ]);
-      expect(
-        await harness.send(
-          harness.sendContext({
-            message: {
-              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-              parts: [{ content: "Search", type: "text" }],
-              role: "user",
-            },
-            runId,
-            sendMode: CHAT_SEND_MODE.anonymized,
-            threadId,
-          }),
-        ),
-      ).toEqual({ status: "streamed" });
-      expect(await chat.foundAddresses()).toEqual([ALIASED_STORED]);
+  test.each([
+    { message: "Search", when: "the message names nobody" },
+    {
+      message: "Search for jan.novak@example.com",
+      when: "the message already names someone",
+    },
+  ])(
+    "refuses a restored address in a raw request when $when",
+    async ({ message }) => {
+      const chat = await open([WEB_SEARCH_TOOL_NAME, FETCH_URL_TOOL_NAME]);
+      const { harness, threadId } = chat;
+      try {
+        const runId = `run-${Bun.randomUUIDv7()}`;
+        harness.script(threadId, [
+          search("call-search", "aliased"),
+          {
+            arguments: approvalToolArguments("NDA"),
+            toolCallId: "call-waiting",
+            toolName: APPROVAL_TOOL_NAME,
+            type: "tool-call",
+          },
+        ]);
+        expect(
+          await harness.send(
+            harness.sendContext({
+              message: {
+                id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+                parts: [{ content: message, type: "text" }],
+                role: "user",
+              },
+              runId,
+              sendMode: CHAT_SEND_MODE.anonymized,
+              threadId,
+            }),
+          ),
+        ).toEqual({ status: "streamed" });
+        expect(await chat.foundAddresses()).toEqual([ALIASED_STORED]);
 
-      const pending = await harness.lastAssistant(threadId);
-      harness.script(threadId, [read(ALIASED_STORED), DONE]);
-      expect(
-        await harness.send(
-          harness.approveContext({
-            call: pendingApprovalCallOf(pending.parts),
-            interruptedRunId: runId,
-            messageId: pending.id,
-            parts: pending.parts,
-            threadId,
-          }),
-        ),
-      ).toEqual({ status: "streamed" });
-      expect(chat.fetched).toEqual([]);
-      expect(await chat.refusedReads()).toEqual(["call-read"]);
-    } finally {
-      await chat.close();
-    }
-  });
+        const pending = await harness.lastAssistant(threadId);
+        harness.script(threadId, [read(ALIASED_STORED), DONE]);
+        expect(
+          await harness.send(
+            harness.approveContext({
+              call: pendingApprovalCallOf(pending.parts),
+              interruptedRunId: runId,
+              messageId: pending.id,
+              parts: pending.parts,
+              threadId,
+            }),
+          ),
+        ).toEqual({ status: "streamed" });
+        expect(chat.fetched).toEqual([]);
+        expect(await chat.refusedReads()).toEqual(["call-read"]);
+      } finally {
+        await chat.close();
+      }
+    },
+  );
 });
