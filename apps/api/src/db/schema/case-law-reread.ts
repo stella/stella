@@ -118,10 +118,10 @@ export const caseLawRereadRuns = p.pgTable(
     p.index("case_law_reread_runs_source_idx").on(t.sourceId, t.createdAt),
     p.check(
       "case_law_reread_runs_status_values",
-      inArray(
+      sql`${inArray(
         t.status,
         CASE_LAW_REREAD_RUN_STATUSES.map((status) => sql.raw(`'${status}'`)),
-      ),
+      )} AND (${t.status} = 'stopped') = (${t.stopReason} IS NOT NULL)`,
     ),
     p.check(
       "case_law_reread_runs_stop_after_positive",

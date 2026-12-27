@@ -4,12 +4,13 @@ SET LOCAL statement_timeout = '30s';--> statement-breakpoint
 -- stella-migration-safety: reviewed drop-constraint - widen the status check atomically before the first run
 ALTER TABLE "case_law_reread_runs"
   DROP CONSTRAINT "case_law_reread_runs_status_values",
-  ADD CONSTRAINT "case_law_reread_runs_status_values"
-    CHECK ("status" IN ('active', 'paused', 'completed', 'stopped')) NOT VALID,
   ADD COLUMN parser_version integer NOT NULL,
   ADD COLUMN settled_count integer NOT NULL DEFAULT 0,
   ADD COLUMN technical_streak integer NOT NULL DEFAULT 0,
-  ADD COLUMN stop_reason text;--> statement-breakpoint
+  ADD COLUMN stop_reason text,
+  ADD CONSTRAINT "case_law_reread_runs_status_values"
+    CHECK ("status" IN ('active', 'paused', 'completed', 'stopped')
+      AND ("status" = 'stopped') = ("stop_reason" IS NOT NULL)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "case_law_reread_items"
   ADD COLUMN input_digest text NOT NULL,
   ADD COLUMN output_digest text NOT NULL,
@@ -64,9 +65,8 @@ BEGIN
     END IF;
   END IF;
 
-  IF (NEW.status = 'stopped') <> (NEW.stop_reason IS NOT NULL)
-    OR (OLD.status = 'stopped' AND ROW(NEW.status, NEW.stop_reason)
-      IS DISTINCT FROM ROW(OLD.status, OLD.stop_reason)) THEN
+  IF OLD.status = 'stopped' AND ROW(NEW.status, NEW.stop_reason)
+      IS DISTINCT FROM ROW(OLD.status, OLD.stop_reason) THEN
     RAISE EXCEPTION 'Invalid reread stop' USING ERRCODE = '23514';
   END IF;
 

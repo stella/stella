@@ -730,7 +730,6 @@ const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
   },
   {
     terminal: ["completed", "stopped"],
-    stateIndependentColumns: ["sealedAt", "settledCount", "technicalStreak"],
   },
 );
 

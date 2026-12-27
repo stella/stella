@@ -21,6 +21,7 @@ import {
   caseLawMatterLinks,
   caseLawReconciliationItems,
   caseLawRereadItems,
+  caseLawRereadRuns,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -2103,14 +2104,16 @@ const SEEDS = {
       },
     },
   ),
-  case_law_reread_runs_status_values: noRowSeed(
-    "case_law_reread_runs",
+  case_law_reread_runs_status_values: typedNoRowSeed(
+    caseLawRereadRuns,
     "case_law_reread_runs_status_values",
-    async (writer) => {
-      await exec(writer, [
-        `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 0, 1)`,
-        `UPDATE case_law_reread_runs SET status = 'stopped', stop_reason = 'fixture' WHERE id = '${ID_2}'`,
-      ]);
+    {
+      id: toSafeId(ID_2),
+      sourceId: toSafeId(ID),
+      listedCount: 0,
+      parserVersion: 1,
+      status: "stopped",
+      stopReason: "technical",
     },
     {
       parents: async (client) => {
