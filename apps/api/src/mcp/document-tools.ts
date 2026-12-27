@@ -2743,10 +2743,12 @@ const setFieldValueArgsSchema = nullAsAbsent(
   v.strictObject({
     document_id: uuidInputSchema("Document ID whose cell to set"),
     expected_field_id: v.optional(
-      v.union([
-        uuidInputSchema("Copy the field id from read_document."),
-        v.literal("empty"),
-      ]),
+      v.pipe(
+        v.union([v.pipe(v.string(), v.uuid()), v.literal("empty")]),
+        v.description(
+          "Field ID from read_document or 'empty' for an unset cell.",
+        ),
+      ),
     ),
     property_id: uuidInputSchema("Property ID, as returned by list_properties"),
     content: v.pipe(
@@ -3052,7 +3054,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property. Empty clears the cell. Pass expected_field_id from read_document or 'empty' for an unset cell.",
+      "Set a document property with expected_field_id. Empty content clears the cell.",
     inputSchema: setFieldValueArgsSchema,
     // Not idempotent: writeFieldValue unconditionally deletes/reinserts and
     // reindexes the cell and records a fresh audit event + updatedAt bump on

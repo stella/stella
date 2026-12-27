@@ -626,7 +626,7 @@ const COPIED: CopiedTable[] = [
     table: properties,
     matter: "workspace_id",
     pairedBy: (row) => row["name"],
-    differs: { created_at: "time" },
+    differs: { created_at: "time", updated_at: "time" },
   },
   {
     table: propertyDependencies,

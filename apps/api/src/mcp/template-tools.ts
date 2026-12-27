@@ -378,7 +378,7 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   },
   description:
     "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. " +
-    `Use file (preferred, ${MAX_DOCX_MEGABYTES} MB) or docx_base64 (max ${MAX_INLINE_DOCX_BYTES} decoded bytes). Never retype or strip parts. Read ${TEMPLATE_MARKER_REFERENCE_URI} before authoring. ` +
+    `Use file (preferred, up to ${MAX_DOCX_MEGABYTES} MB) or docx_base64 (max ${MAX_INLINE_DOCX_BYTES} decoded bytes) and never retype the file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} before authoring. ` +
     "Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
   inputSchema: createTemplateArgsSchema,
   jsonSchemaProjectionWaiver: {

@@ -184,7 +184,7 @@
   {
     "access": "destructive",
     "command": ["document", "field", "set"],
-    "description": "Set a document property. Empty clears the cell. Pass expected_field_id from read_document or 'empty' for an unset cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "name": "set_field_value",
     "title": "Set field value"
   },
@@ -352,7 +352,7 @@
   {
     "access": "destructive",
     "command": ["template", "create"],
-    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, 200 MB) or docx_base64 (max 196608 decoded bytes). Never retype or strip parts. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "name": "create_template",
     "title": "Create template"
   },
