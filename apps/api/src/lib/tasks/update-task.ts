@@ -550,13 +550,20 @@ export type UpdateTaskHandlerProps = {
 // Shared task-update logic reused by the HTTP handler and the
 // `save_task` MCP tool, so both emit identical audit events.
 export const updateTaskHandler = async function* ({
+  features = deployedTaskFeatures(),
+  ...props
+}: UpdateTaskHandlerProps) {
+  return yield* applyTaskUpdate({ ...props, features });
+};
+
+const applyTaskUpdate = async function* ({
   safeDb,
   workspaceId,
   userId,
   recordAuditEvent,
   body,
-  features = deployedTaskFeatures(),
-}: UpdateTaskHandlerProps) {
+  features,
+}: Required<UpdateTaskHandlerProps>) {
   if (
     !features.legalLists &&
     body.listItemType !== undefined &&
