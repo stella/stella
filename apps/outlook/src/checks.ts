@@ -68,7 +68,7 @@ const ATTACHMENT_PATTERN = new RegExp(
 /** The Latin comma and the Arabic one. */
 const COMMA = "[,،]";
 const MAYBE_GAP = `${SPACE}{0,${MAX_GAP}}`;
-const DAY_SUFFIX = String.raw`(?:st|nd|rd|th|er)${WORD_END}|\.?[ºª°]|-\p{L}{1,4}${WORD_END}`;
+const DAY_SUFFIX = String.raw`(?:st|nd|rd|th|er)${WORD_END}|\.?[ºª°]|-[\p{L}\p{M}]{1,8}${WORD_END}`;
 /** "8", "8th", "1er", "1.º", Hungarian "8-án". */
 const BARE_DAY = String.raw`\p{Nd}{1,2}(?!\p{Nd})(?:${DAY_SUFFIX})?`;
 /** The same, and "8." where a month follows. */
@@ -84,9 +84,9 @@ const LAST_DAYS = daysOf(BARE_DAY);
 const YEAR = String.raw`\p{Nd}{4}(?!\p{Nd})`;
 const YEAR_FIRST = String.raw`${YEAR}(?:\.?${GAP}(?:m\.|gada)|\.)?`;
 const month = (languages: readonly (typeof LANGUAGES)[number][]): string =>
-  `(?:${anyOf(languages.flatMap(({ months }) => months))}${WORD_END}|${anyOf(
-    languages.flatMap(({ shortMonths }) => shortMonths),
-  )}${WORD_END}\\.?)`;
+  `(?:${anyOf(languages.flatMap(({ shortMonths }) => shortMonths))}${WORD_END}\\.?|${anyOf(
+    languages.flatMap(({ months }) => months),
+  )}${WORD_END})`;
 const ANY_MONTH = month(LANGUAGES);
 /** The languages that write the day after its month: "január 8". */
 const LEADING_MONTH = month([en, hu, lt]);
@@ -99,7 +99,7 @@ const NUMERIC_DATE = [
   String.raw`${DAY_NUMBER}\.${MAYBE_GAP}${MONTH_NUMBER}\.${MAYBE_GAP}(?:${YEAR}|\d{2})${WORD_END}`,
   String.raw`${DAY_NUMBER}\.${GAP}${MONTH_NUMBER}\.`,
   String.raw`\p{Nd}{4}-\p{Nd}{1,2}-\p{Nd}{1,2}${WORD_END}`,
-  String.raw`\p{Nd}{1,2}[./-]\p{Nd}{1,2}(?:[./-]\p{Nd}{2,4})?${WORD_END}`,
+  String.raw`\p{Nd}{1,2}\u200F?[./-]\p{Nd}{1,2}(?:\u200F?[./-]\p{Nd}{2,4})?${WORD_END}`,
 ].join("|");
 
 /**
@@ -115,6 +115,8 @@ const DATE_PATTERN = new RegExp(
       `${YEAR_FIRST}${GAP}(?:${DAYS}${GAP}${ANY_MONTH}|${LEADING_MONTH}${GAP}${LAST_DAYS}(?:${GAP}d\\.)?)`,
       `${DAYS}(?:${GAP}|(?<=\\.))(?:(?:of|de)${GAP})?${ANY_MONTH}(?:(?:${COMMA}|${GAP}de)?${GAP}${YEAR})?`,
       `${LEADING_MONTH}${GAP}${LAST_DAYS}(?:${GAP}d\\.|${COMMA}?${GAP}${YEAR})?`,
+      // Italian and Portuguese abbreviations that are also English verbs.
+      `${DAYS}${GAP}(?:de${GAP})?(?:set|out)\\.?${GAP}(?:de${GAP})?${YEAR}`,
       NUMERIC_DATE,
     ].join("|")})`,
     `${WORD_START}${ANY_MONTH}${GAP}(?:de${GAP})?${YEAR}`,

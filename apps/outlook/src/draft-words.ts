@@ -90,7 +90,7 @@ export const DRAFT_WORDS = {
       październik października październiku październikiem
       listopad listopada listopadzie listopadem
       grudzień grudnia grudniu grudniem`),
-    shortMonths: [],
+    shortMonths: words("sty lut mar kwi maj cze lip sie wrz paź lis gru"),
     weekdays: words(`
       poniedziałek poniedziałku poniedziałkiem wtorek wtorku wtorkiem
       środa środę środy środzie środą czwartek czwartku czwartkiem
@@ -138,7 +138,7 @@ export const DRAFT_WORDS = {
     months: words(
       "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre",
     ),
-    shortMonths: words("gen feb apr giu lug ago ott nov dic"),
+    shortMonths: words("gen feb mar apr mag giu lug ago ott nov dic"),
     weekdays: words("lunedì martedì mercoledì giovedì venerdì sabato domenica"),
     relativeDays: words("oggi domani dopodomani"),
   },
@@ -153,7 +153,7 @@ export const DRAFT_WORDS = {
     months: words(
       "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
     ),
-    shortMonths: words("jan fev abr jun jul ago nov dez"),
+    shortMonths: words("jan fev mar abr mai jun jul ago nov dez"),
     // "Segunda" alone is also "second".
     weekdays: words(
       "segunda-feira terça-feira quarta-feira quinta-feira sexta-feira sábado domingo",

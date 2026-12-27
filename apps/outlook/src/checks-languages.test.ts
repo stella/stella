@@ -267,3 +267,17 @@ test("keeps the spelling, marks and year of every date", () => {
     expect(datesIn(date)).toEqual([date]);
   }
 });
+
+test("keeps direction marks, date abbreviations and decomposed endings", () => {
+  for (const date of [
+    "٨\u200F/١\u200F/٢٠٢٧",
+    "8 sty 2027",
+    "8 mag 2027",
+    "8 set 2027",
+    "8 de jun. de 2027",
+    "8 de out. de 2027",
+    normalizeUnicode("2027. január 8-án", "NFD"),
+  ]) {
+    expect(datesIn(date)).toEqual([date]);
+  }
+});
