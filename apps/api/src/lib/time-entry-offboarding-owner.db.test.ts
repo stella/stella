@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
+import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import {
   REVIEW_RESET_CLEARED_TABLES,
   sweepReviewOrganization,
@@ -44,6 +45,7 @@ describe.skipIf(!enabled)(
           GRANT stella TO ${ownerRole} WITH INHERIT FALSE, SET TRUE;
           GRANT USAGE, CREATE ON SCHEMA ${schema} TO ${ownerRole};
           GRANT USAGE ON SCHEMA ${schema} TO stella;
+          GRANT SELECT, UPDATE ON public.organization_settings TO ${ownerRole};
           SET search_path TO ${schema}, public`);
           for (const table of ["time_entries", "time_timers", "audit_logs"]) {
             await client.unsafe(`CREATE TABLE ${table} (LIKE public.${table} INCLUDING ALL);
@@ -101,6 +103,11 @@ describe.skipIf(!enabled)(
               .from(sql`(SELECT 1) AS owner_posture`);
             expect(posture).toEqual({ superuser: false, bypass: false });
             expect(await tx.select().from(timeTimers)).toHaveLength(0);
+            await lockDepartingTimePolicies({
+              tx,
+              organizationIds: [organizationId],
+              wait: "block",
+            });
             const closed = await closeRemovedMemberActiveTimer({
               tx,
               organizationId,
@@ -231,7 +238,7 @@ describe.skipIf(!enabled)(
           ).toHaveLength(0);
         } finally {
           await client.unsafe(
-            `RESET ROLE; RESET search_path; DROP SCHEMA ${schema} CASCADE; DROP ROLE IF EXISTS ${ownerRole}`,
+            `RESET ROLE; RESET search_path; DROP SCHEMA ${schema} CASCADE; DROP OWNED BY ${ownerRole}; DROP ROLE IF EXISTS ${ownerRole}`,
           );
         }
       });

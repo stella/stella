@@ -37,6 +37,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import approveTimeEntries from "@/api/handlers/time-entries/approval-queue/approve";
@@ -47,6 +48,7 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import {
   removeOrganizationMemberInTransaction,
@@ -156,6 +158,20 @@ const deleteAccount = async ({ email, userId }: Person) => {
     return panic(code.error.message);
   }
   return await verifyAndDeleteUser(userId, email, code.value);
+};
+
+/** The timers' part of a removal, with the policy it takes before them. */
+const closeTimersOf = async (tx: Transaction, userId: SafeId<"user">) => {
+  await lockDepartingTimePolicies({
+    tx,
+    organizationIds: [ids.orgA],
+    wait: "block",
+  });
+  return await closeRemovedMemberActiveTimer({
+    organizationId: ids.orgA,
+    tx,
+    userId,
+  });
 };
 
 const startTimer = async ({
@@ -714,12 +730,7 @@ test("a second departure writes no second entry", async () => {
   });
   const close = async () =>
     await db.transaction(
-      async (tx) =>
-        await closeRemovedMemberActiveTimer({
-          organizationId: ids.orgA,
-          tx: testTransaction(tx),
-          userId: person.userId,
-        }),
+      async (tx) => await closeTimersOf(testTransaction(tx), person.userId),
     );
 
   expect(Result.isOk(await close())).toBe(true);
@@ -954,12 +965,7 @@ describe("account deletion ends what member removal ends", () => {
       .where(eq(organizationSettings.organizationId, ids.orgA));
     try {
       const closed = await db.transaction(
-        async (tx) =>
-          await closeRemovedMemberActiveTimer({
-            organizationId: ids.orgA,
-            tx: testTransaction(tx),
-            userId: person.userId,
-          }),
+        async (tx) => await closeTimersOf(testTransaction(tx), person.userId),
       );
       expect(Result.isError(closed) ? closed.error.body : null).toMatchObject({
         error: "time_period_locked",

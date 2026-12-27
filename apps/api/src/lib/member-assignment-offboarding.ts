@@ -99,6 +99,7 @@ import {
   desktopEditClosureColumns,
   holdOrganizationMembers,
   lockChatThreadsNoWaitOnTx,
+  lockDepartingTimePolicies,
   lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
@@ -1445,7 +1446,8 @@ export const tryLockDeletedAccountContent = async (
 };
 
 /**
- * Account erasure tries the account's chat egress fences, then holds the
+ * Account erasure tries the time policies of the account's organizations, then
+ * the account's chat egress fences, then holds the
  * user's organization memberships, then every matter it changes without
  * waiting: organization removal and grants take a matter before a membership,
  * so a busy fence or matter is a typed retryable refusal rather than an
@@ -1456,6 +1458,22 @@ export const tryLockAccountMemberCleanup = async (
   tx: Transaction,
   userId: SafeId<"user">,
 ) => {
+  const organizationIds = (
+    await tx
+      .selectDistinct({ organizationId: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, userId))
+  ).map((row) => brandPersistedOrganizationId(row.organizationId));
+  // Whoever records time holds the policy while it waits for the timers.
+  if (
+    (await lockDepartingTimePolicies({
+      tx,
+      organizationIds,
+      wait: "nowait",
+    })) === "busy"
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
   // Chat egress fences precede every membership row lock; a compaction in
   // flight for any of the account's organizations is a busy refusal.
   if (
@@ -1466,14 +1484,8 @@ export const tryLockAccountMemberCleanup = async (
   }
   // The account's timers precede its memberships and matters, as in timer
   // writes and organization removal.
-  const memberships = await tx
-    .selectDistinct({ organizationId: member.organizationId })
-    .from(member)
-    .where(eq(member.userId, userId));
   const timers = await tryLockDepartingTimerOwner(tx, {
-    organizationIds: memberships.map((row) =>
-      brandPersistedOrganizationId(row.organizationId),
-    ),
+    organizationIds,
     userId,
   });
   if (timers === "busy") {
@@ -2197,6 +2209,12 @@ export const removeOrganizationMemberInTransaction = async (
 ) => {
   // Before the first row lock: the signing sessions a hold retains stay.
   await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+  // The policy its timers are recorded under, before the timers themselves.
+  await lockDepartingTimePolicies({
+    tx,
+    organizationIds: [organizationId],
+    wait: "block",
+  });
   await lockChatOwnerStoredContentTransitionOnTx(tx, {
     organizationId,
     userId,

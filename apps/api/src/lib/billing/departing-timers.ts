@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
@@ -14,9 +15,11 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
-import { getTimePeriodLockError, lockTimePolicy } from "@/api/lib/billing-time";
+import {
+  getTimePeriodLockError,
+  readTimePolicyOnTx,
+} from "@/api/lib/billing-time";
 import type { TimePolicy } from "@/api/lib/billing-time";
-import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
 import { DEPARTING_TIMER_TEXT } from "@/api/lib/billing/departing-timer-text";
 import { invoiceLanguageForSeller } from "@/api/lib/billing/invoice-prefill";
 import { resolveRatesInTransaction } from "@/api/lib/billing/rates";
@@ -143,12 +146,12 @@ type RecordDepartingTimersOptions = {
 /**
  * Turns the unrecorded timers of a person who leaves the organization into
  * submitted time entries: they wait for the matter's lead, or for the owners
- * and admins where no approver can decide them. The caller holds the timer
- * owner's lock and the matters of the timers. Nothing about
- * the entry may stop the departure: a locked month moves it to the first open
- * day and says so, a missing text or rate has its default, and the entry
- * limits do not apply. Each timer is consumed with its entry, so a repeated
- * departure finds none.
+ * and admins where no approver can decide them; a billing cap counts them once
+ * approved. The caller holds the time policy, the timer owner's lock and the
+ * matters of the timers, taken in that order. Nothing about the entry may stop
+ * the departure: a locked month moves it to the first open day and says so, a
+ * missing text or rate has its default, and the entry limits do not apply.
+ * Each timer is consumed with its entry, so a repeated departure finds none.
  */
 export const recordDepartingTimers = async ({
   tx,
@@ -171,7 +174,7 @@ export const recordDepartingTimers = async ({
     return;
   }
   const { organizationId, userId } = owner;
-  const policy = await lockTimePolicy(tx, organizationId);
+  const policy = await readTimePolicyOnTx(tx, organizationId);
   const language = await readBillingLanguage(tx, organizationId);
   const [person] = await tx
     .select({ timezoneId: user.timezoneId })
@@ -185,7 +188,6 @@ export const recordDepartingTimers = async ({
     )
     .where(eq(user.id, userId))
     .limit(1);
-  const billedMatters = new Set<SafeId<"workspace">>();
 
   while (timers.length > 0) {
     for (const timer of timers) {
@@ -250,10 +252,9 @@ export const recordDepartingTimers = async ({
           },
           recordAuditEvent,
         });
-        billedMatters.add(workspaceId);
       }
       // db-await-in-loop: the receipt names the entry just written
-      await consumeTimer({
+      const consumed = await consumeTimer({
         tx,
         owner,
         timer,
@@ -261,12 +262,11 @@ export const recordDepartingTimers = async ({
         recordAuditEvent,
         metadata: { cause, ...(moved && { workedOn, recordedOn: dateWorked }) },
       });
+      if (!consumed) {
+        panic("A departing timer changed under its owner's lock");
+      }
     }
     // The next batch; the timers of this one are gone.
     timers = await nextTimers();
-  }
-  for (const workspaceId of billedMatters) {
-    // db-await-in-loop: once for each matter that got entries
-    await recordBillingCapCrossings(tx, { workspaceId, recordAuditEvent });
   }
 };

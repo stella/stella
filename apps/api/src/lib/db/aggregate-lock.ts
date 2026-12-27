@@ -854,6 +854,10 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
+  /** Organizations whose time policy a caller took, or found without a row. */
+  timePolicies: Set<SafeId<"organization">>;
+  /** Organizations in which a member's timers are locked. */
+  timerOwners: Set<SafeId<"organization">>;
   /** The role the level switched to; the parent's while it switched to none. */
   role: string | undefined;
   parent: LockHistory | undefined;
@@ -875,6 +879,8 @@ const lockHistory = (tx: object): LockHistory => {
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    timePolicies: new Set(),
+    timerOwners: new Set(),
     role: undefined,
     parent: undefined,
     children: new Set(),
@@ -1433,6 +1439,8 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    timePolicies: new Set(),
+    timerOwners: new Set(),
     role: undefined,
     parent,
     children: new Set(),
@@ -1453,6 +1461,8 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           aliases: history.aliases,
           matterKeys: history.matterKeys,
           chatRows: history.chatRows,
+          timePolicies: history.timePolicies,
+          timerOwners: history.timerOwners,
           role: history.role,
         };
       } finally {
@@ -1473,6 +1483,12 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const threadId of committed.chatRows) {
       parent.chatRows.add(threadId);
+    }
+    for (const organizationId of committed.timePolicies) {
+      parent.timePolicies.add(organizationId);
+    }
+    for (const organizationId of committed.timerOwners) {
+      parent.timerOwners.add(organizationId);
     }
     if (committed.role !== undefined) {
       parent.role = committed.role;
@@ -7562,19 +7578,123 @@ const timerOwnerKey = ({ organizationId, userId }: TimerOwner) =>
 const timerOwnerLock = (owner: TimerOwner) =>
   sql`pg_advisory_xact_lock(hashtext(${timerOwnerKey(owner)}))`;
 
-/** Serialize every change to a member's timers in one organization. */
-export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
-  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+const retainedInHistory = (
+  tx: object,
+  set: "timePolicies" | "timerOwners",
+  organizationId: SafeId<"organization">,
+): boolean => {
+  for (
+    let level = histories.get(tx);
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level[set].has(organizationId)) {
+      return true;
+    }
+  }
+  return false;
 };
 
-/** A departing member's timers, then the member: one statement, in that order. */
-export const lockDepartingTimerOwner = async (
-  tx: Transaction,
+/**
+ * One order for recorded time: the organization's time policy, then a member's
+ * timers. Whoever records time waits for the timers with the policy held, so a
+ * transaction that needs both may not ask for the policy second.
+ */
+const assertTimePolicyBeforeTimers = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  if (
+    !retainedInHistory(tx, "timePolicies", organizationId) &&
+    retainedInHistory(tx, "timerOwners", organizationId)
+  ) {
+    panic("Take the organization's time policy before a member's timers");
+  }
+};
+
+/** For the owner of the policy lock: refuses the order, then records the policy. */
+export const orderTimePolicyBeforeTimers = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  assertTimePolicyBeforeTimers(tx, organizationId);
+  lockHistory(tx).timePolicies.add(organizationId);
+};
+
+type DepartingTimePolicyOptions = Required<WaitingOptions> & {
+  organizationIds: readonly SafeId<"organization">[];
+};
+
+/**
+ * The time policies a departure records timers under, held until it ends. An
+ * organization without a settings row has the defaults and nothing to lock: a
+ * first row written meanwhile applies to the time recorded after this
+ * departure. No row is inserted here, as that would wait for another first one.
+ */
+export const lockDepartingTimePolicies = async ({
+  organizationIds,
+  ...waiting
+}: DepartingTimePolicyOptions): Promise<"busy" | "locked"> => {
+  const { tx } = waiting;
+  for (const organizationId of organizationIds.toSorted()) {
+    if (retainedInHistory(tx, "timePolicies", organizationId)) {
+      continue;
+    }
+    assertTimePolicyBeforeTimers(tx, organizationId);
+    // db-await-in-loop: one settings row per organization, in ascending order.
+    const lock = await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      ...waiting,
+    });
+    if (lock.status === "busy") {
+      return "busy";
+    }
+    lockHistory(tx).timePolicies.add(organizationId);
+  }
+  return "locked";
+};
+
+const assertDepartingTimePolicy = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  if (!retainedInHistory(tx, "timePolicies", organizationId)) {
+    panic("A departure takes the time policy before the member's timers");
+  }
+};
+
+/** Members' timers in the organization are locked: its policy is too late now. */
+export const retainTimerOwners = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  lockHistory(tx).timerOwners.add(organizationId);
+};
+
+/** Serialize every change to a member's timers in one organization. */
+export const lockTimerOwner = async (
+  tx: ExecuteTransaction,
   owner: TimerOwner,
 ) => {
+  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+  retainTimerOwners(tx, owner.organizationId);
+};
+
+/**
+ * A departing member's timers, then the member: one statement, in that order.
+ * The caller took the policy with `lockDepartingTimePolicies`.
+ */
+export const lockDepartingTimerOwner = async (
+  tx: ExecuteTransaction,
+  owner: TimerOwner,
+) => {
+  assertDepartingTimePolicy(tx, owner.organizationId);
   await tx.execute(
     sql`SELECT ${timerOwnerLock(owner)}, pg_advisory_xact_lock(hashtext(${owner.userId}))`,
   );
+  retainTimerOwners(tx, owner.organizationId);
 };
 
 /**
@@ -7588,6 +7708,9 @@ export const tryLockDepartingTimerOwner = async (
   if (organizationIds.length === 0) {
     return "locked";
   }
+  for (const organizationId of organizationIds) {
+    assertDepartingTimePolicy(tx, organizationId);
+  }
   const locks = [
     sql`pg_try_advisory_xact_lock(hashtext(${userId}))`,
     ...organizationIds
@@ -7599,6 +7722,9 @@ export const tryLockDepartingTimerOwner = async (
     .from(sql`(SELECT 1) AS timer_owner`);
   if (attempt?.locked !== true) {
     return "busy";
+  }
+  for (const organizationId of organizationIds) {
+    retainTimerOwners(tx, organizationId);
   }
   return "locked";
 };

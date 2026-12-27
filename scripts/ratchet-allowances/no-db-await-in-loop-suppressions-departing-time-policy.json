@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/db/aggregate-lock.ts",
+  "delta": 1,
+  "reason": "A departure locks one settings row per organization the person belongs to, in ascending order, and the first busy one ends it. A person belongs to a handful of organizations."
+}
