@@ -30,6 +30,7 @@ import {
 import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { rereadFixtureEntries } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -130,14 +131,16 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [decisionId],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([decisionId]),
           }),
       );
       const { runId: run2 } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [decisionId],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([decisionId]),
           }),
       );
 
@@ -289,7 +292,8 @@ if (!databaseUrl || !runPostgresTests) {
           async (tx) =>
             await createSealedRereadRunTx(tx, {
               sourceId,
-              decisionIds: [decisionId],
+              parserVersion: 1,
+              entries: rereadFixtureEntries([decisionId]),
             }),
         );
         try {
