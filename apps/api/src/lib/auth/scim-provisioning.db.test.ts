@@ -108,7 +108,7 @@ const scimListSchema = v.object({ Resources: v.array(scimUserSchema) });
 const createScimUser = async (
   directory: Directory,
   email: string,
-  options: { active?: boolean } = {},
+  options: { active?: boolean; externalId?: string } = {},
 ) => {
   const response = await scimRequest(
     directory.token,
@@ -273,6 +273,167 @@ const STAYS_ACTIVE: readonly AddressRequest[] = [
         `Users/${scimId}`,
         userResource(address),
       ),
+  },
+];
+
+type DirectoryPerson = {
+  scimId: string;
+  userId: string;
+  externalId: string;
+  email: string;
+};
+
+const provisionPerson = async (
+  directory: Directory,
+): Promise<DirectoryPerson> => {
+  const externalId = `ext-${unique()}`;
+  const email = `person-${unique()}@${directory.domain}`;
+  const created = await createScimUser(directory, email, { externalId });
+  return { ...created, externalId, email };
+};
+
+/** As signing in with an emailed code leaves the account. */
+const confirmAddress = async (userId: string) => {
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, userId));
+};
+
+const makeOwner = async ({ organizationId }: Directory, userId: string) => {
+  await db
+    .update(member)
+    .set({ role: "owner" })
+    .where(
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
+    );
+};
+
+/** Everything a directory's request may write about a person. */
+const storedPerson = async (userId: string) => ({
+  account: await db
+    .select({
+      email: user.email,
+      emailVerified: user.emailVerified,
+      name: user.name,
+    })
+    .from(user)
+    .where(eq(user.id, userId)),
+  resources: await db
+    .select()
+    .from(scimUser)
+    .where(eq(scimUser.userId, userId)),
+  memberships: await membershipsOf(userId),
+});
+
+/** The address changes the organization's log holds. */
+const addressAuditRows = async (organizationId: SafeId<"organization">) =>
+  (
+    await db
+      .select({
+        changes: auditLogs.changes,
+        metadata: auditLogs.metadata,
+        userId: auditLogs.userId,
+        performerType: auditLogs.performerType,
+        performerId: auditLogs.performerId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, organizationId),
+          eq(auditLogs.triggerSource, "directory_provisioning"),
+        ),
+      )
+  ).filter(({ changes }) => changes !== null);
+
+type AddressChange = {
+  form: string;
+  /** Leaves the person where the request finds them, a member again. */
+  prepare?: (directory: Directory, person: DirectoryPerson) => Promise<void>;
+  send: (
+    directory: Directory,
+    person: DirectoryPerson,
+    address: string,
+  ) => Promise<Response>;
+};
+
+const postAgain: AddressChange["send"] = async (
+  { token },
+  { externalId },
+  address,
+) =>
+  await scimRequest(
+    token,
+    "POST",
+    "Users",
+    userResource(address, { externalId }),
+  );
+
+/** Every request that can give a person another address. */
+const ADDRESS_CHANGES: readonly AddressChange[] = [
+  {
+    form: "a PATCH of emails",
+    send: async (directory, { scimId }, address) =>
+      await patchUser(directory, scimId, [replaceEmails(address)]),
+  },
+  {
+    form: "a PATCH of the primary address",
+    send: async (directory, { scimId }, address) =>
+      await patchUser(directory, scimId, [
+        {
+          op: "replace",
+          path: "emails[primary eq true].value",
+          value: address,
+        },
+      ]),
+  },
+  {
+    form: "a PATCH without a path",
+    send: async (directory, { scimId }, address) =>
+      await patchUser(directory, scimId, [
+        {
+          op: "replace",
+          value: { emails: [{ value: address, primary: true, type: "work" }] },
+        },
+      ]),
+  },
+  {
+    form: "a PUT with emails",
+    send: async (directory, { scimId, externalId }, address) =>
+      await scimRequest(
+        directory.token,
+        "PUT",
+        `Users/${scimId}`,
+        userResource(address, { externalId }),
+      ),
+  },
+  {
+    form: "a PUT with a user name alone",
+    send: async (directory, { scimId, externalId }, address) =>
+      await scimRequest(directory.token, "PUT", `Users/${scimId}`, {
+        schemas: [CORE_USER],
+        userName: address,
+        externalId,
+        active: true,
+      }),
+  },
+  {
+    form: "a POST for an inactive person",
+    prepare: async (directory, { scimId, userId }) => {
+      expect((await patchActive(directory, scimId, false)).status).toBe(200);
+      await addMember(db, directory.organizationId, userId);
+    },
+    send: postAgain,
+  },
+  {
+    form: "a POST after a DELETE",
+    prepare: async (directory, { scimId, userId }) => {
+      const deleted = await scimRequest(
+        directory.token,
+        "DELETE",
+        `Users/${scimId}`,
+      );
+      expect(deleted.status).toBe(204);
+      await addMember(db, directory.organizationId, userId);
+    },
+    send: postAgain,
   },
 ];
 
@@ -776,18 +937,72 @@ describe("SCIM provisioning boundaries", () => {
     );
   });
 
-  test("loses control of an email its owner confirmed while outside the organization", async () => {
+  test.each(ADDRESS_CHANGES)(
+    "$form corrects an address until the person confirms it, never an owner's",
+    async ({ prepare, send }) => {
+      const directory = await createDirectory("scim-address");
+      const { organizationId, domain } = directory;
+
+      const unconfirmed = await provisionPerson(directory);
+      await prepare?.(directory, unconfirmed);
+      const corrected = `corrected-${unique()}@${domain}`;
+      expect((await send(directory, unconfirmed, corrected)).ok).toBe(true);
+      expect((await storedPerson(unconfirmed.userId)).account).toMatchObject([
+        { email: corrected, emailVerified: false },
+      ]);
+      const recorded: Awaited<ReturnType<typeof addressAuditRows>> = [
+        {
+          changes: { email: { old: unconfirmed.email, new: corrected } },
+          metadata: {
+            change: "member-email-changed",
+            userId: unconfirmed.userId,
+          },
+          userId: TENANT_SYSTEM_ACTOR.scimDirectory,
+          performerType: "service",
+          performerId: directory.connectionId,
+        },
+      ];
+      expect(await addressAuditRows(organizationId)).toEqual(recorded);
+
+      for (const { decide, detail } of [
+        { decide: confirmAddress, detail: "has confirmed their email address" },
+        {
+          decide: async (userId: string) => await makeOwner(directory, userId),
+          detail: "is an owner of the organization",
+        },
+      ]) {
+        const person = await provisionPerson(directory);
+        await prepare?.(directory, person);
+        await decide(person.userId);
+        const before = await storedPerson(person.userId);
+
+        // A directory repeats what was refused on its next run.
+        for (let run = 0; run < 2; run++) {
+          const refused = await send(
+            directory,
+            person,
+            `other-${unique()}@${domain}`,
+          );
+          expect(refused.status).toBe(400);
+          expect(await refused.json()).toMatchObject({
+            scimType: "mutability",
+            detail: expect.stringContaining(detail),
+          });
+        }
+        expect(await storedPerson(person.userId)).toEqual(before);
+      }
+      expect(await addressAuditRows(organizationId)).toEqual(recorded);
+    },
+  );
+
+  test("a confirmed address stays when the person is not a member", async () => {
     const directory = await createDirectory("scim-proven");
     const email = `proven-${unique()}@${directory.domain}`;
     const { scimId, userId } = await createScimUser(directory, email, {
       active: false,
     });
     expect(await membershipsOf(userId)).toEqual([]);
-    // The person confirmed the address with an emailed code.
-    await db
-      .update(user)
-      .set({ emailVerified: true })
-      .where(eq(user.id, userId));
+    await confirmAddress(userId);
 
     await expectScimRefusal(
       await patchEmail(
@@ -798,6 +1013,56 @@ describe("SCIM provisioning boundaries", () => {
       "mutability",
     );
     expect(await emailOf(userId)).toBe(email);
+  });
+
+  test("a confirmed address in other capitals is no change, and the rest of the request applies", async () => {
+    const directory = await createDirectory("scim-spelling");
+    const person = await provisionPerson(directory);
+    await confirmAddress(person.userId);
+
+    for (const [index, spelling] of [
+      person.email.toUpperCase(),
+      person.email.replace("person-", "Person-"),
+    ].entries()) {
+      const name = `Renamed ${index}`;
+      const response = await patchUser(directory, person.scimId, [
+        replaceEmails(spelling),
+        { op: "replace", path: "displayName", value: name },
+      ]);
+      expect(response.status).toBe(200);
+      expect((await storedPerson(person.userId)).account).toEqual([
+        { email: person.email, emailVerified: true, name },
+      ]);
+    }
+    expect(await addressAuditRows(directory.organizationId)).toEqual([]);
+  });
+
+  test("a refused address holds up neither the person's removal nor other people", async () => {
+    const directory = await createDirectory("scim-refused");
+    const { domain } = directory;
+    const confirmed = await provisionPerson(directory);
+    const colleague = await provisionPerson(directory);
+    await confirmAddress(confirmed.userId);
+    const refused = `refused-${unique()}@${domain}`;
+    const corrected = `corrected-${unique()}@${domain}`;
+
+    const [kept, changed] = await Promise.all([
+      patchEmail(directory, confirmed.scimId, refused),
+      patchEmail(directory, colleague.scimId, corrected),
+    ]);
+    await expectScimRefusal(kept, "mutability");
+    expect(changed.status).toBe(200);
+    expect(await emailOf(colleague.userId)).toBe(corrected);
+
+    const removed = await patchUser(directory, confirmed.scimId, [
+      replaceEmails(refused),
+      { op: "replace", path: "active", value: false },
+    ]);
+    expect(removed.status).toBe(200);
+    expect(await membershipsOf(confirmed.userId)).toEqual([]);
+    expect((await storedPerson(confirmed.userId)).account).toMatchObject([
+      { email: confirmed.email, emailVerified: true },
+    ]);
   });
 
   test("a token reaches only its own organization's users", async () => {

@@ -18,10 +18,17 @@ import { and, eq, ne } from "drizzle-orm";
 
 import { member, scimUser, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { keepAddressInReplacement } from "@/api/lib/auth/scim-removal-address";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockAccountRow } from "@/api/lib/db/account-row";
+import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import {
   admitMember,
   lockAdmission,
@@ -37,6 +44,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { revokeUserSseAccess } from "@/api/lib/sse";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
@@ -177,7 +185,8 @@ type ScimRequestSubject = {
   userId: SafeId<"user">;
   email: string;
   emailVerified: boolean;
-  memberOfOrganization: boolean;
+  /** Their role in the directory's organization, null without a membership. */
+  role: string | null;
 };
 
 /**
@@ -195,7 +204,7 @@ const readScimRequestSubject = async (
       userId: scimUser.userId,
       email: user.email,
       emailVerified: user.emailVerified,
-      memberId: member.id,
+      role: member.role,
     })
     .from(scimUser)
     .innerJoin(user, eq(user.id, scimUser.userId))
@@ -220,7 +229,7 @@ const readScimRequestSubject = async (
     userId: brandPersistedUserId(subject.userId),
     email: subject.email,
     emailVerified: subject.emailVerified,
-    memberOfOrganization: subject.memberId !== null,
+    role: subject.role,
   };
 };
 
@@ -249,10 +258,9 @@ export const refuseScimUserOutsideVerifiedDomains = async (
 
 /**
  * Better Auth `user.update.before` policy for SCIM writes. A directory may
- * change a user's email only into one of the organization's verified domains,
- * and only while the organization alone holds that identity: the user belongs
- * to no other organization, and is a member of this one or has never proven
- * the address themselves.
+ * correct a user's email until the person confirms it, only into one of the
+ * organization's verified domains, and only while the user belongs to no other
+ * organization. The email of an owner of this organization never changes here.
  */
 export const refuseScimEmailChangeOutsideOrganization = async (
   update: { email?: string | undefined },
@@ -265,22 +273,46 @@ export const refuseScimEmailChangeOutsideOrganization = async (
   if (request === null) {
     return;
   }
-  const { organizationId } = request;
+  const { connectionId, organizationId } = request;
   const tx = requireAuthAdapterTransaction();
-  const current = await readScimRequestSubject(tx, ctx, request);
+  const { userId, email: storedEmail } = await readScimRequestSubject(
+    tx,
+    ctx,
+    request,
+  );
   const email = normalizeEmail(update.email);
-  if (current.email === email) {
+  if (storedEmail === email) {
     return;
+  }
+  // A confirmation or a promotion at the same time decides first or waits, so
+  // the rule reads both under their locks: the account, then the membership.
+  await lockAccountRow(tx, userId);
+  await lockMemberAccessRow({
+    tx,
+    organizationId,
+    userId,
+    purpose: "target",
+    mode: "share",
+  });
+  const current = await readScimRequestSubject(tx, ctx, request);
+  if (current.emailVerified) {
+    throw scimRefusal(
+      "mutability",
+      "This person has confirmed their email address, so stella keeps it. A directory can change an email address only until the person confirms it.",
+    );
+  }
+  if (current.role === "owner") {
+    throw scimRefusal(
+      "mutability",
+      "This person is an owner of the organization, so stella keeps their email address. A directory cannot change the email address of an owner.",
+    );
   }
   await requireVerifiedDomain(tx, organizationId, email);
   const [elsewhere] = await tx
     .select({ id: member.id })
     .from(member)
     .where(
-      and(
-        eq(member.userId, current.userId),
-        ne(member.organizationId, organizationId),
-      ),
+      and(eq(member.userId, userId), ne(member.organizationId, organizationId)),
     )
     .limit(1);
   if (elsewhere !== undefined) {
@@ -289,12 +321,21 @@ export const refuseScimEmailChangeOutsideOrganization = async (
       "This user belongs to another organization; their email cannot be changed by this directory.",
     );
   }
-  if (!current.memberOfOrganization && current.emailVerified) {
-    throw scimRefusal(
-      "mutability",
-      "This user has confirmed their email and is not a member of this organization; their email cannot be changed by this directory.",
-    );
-  }
+  await createBackgroundAuditRecorder({
+    organizationId,
+    workspaceId: null,
+    userId: TENANT_SYSTEM_ACTOR.scimDirectory,
+    execution: {
+      performer: { type: "service", id: connectionId, name: null },
+      trigger: { type: "system", source: "directory_provisioning" },
+    },
+  })(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: organizationId,
+    changes: { email: { old: current.email, new: email } },
+    metadata: { change: "member-email-changed", userId },
+  });
 };
 
 export type CreateScimProvisioningPluginOptions = {
