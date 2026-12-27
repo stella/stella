@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
-  "delta": 4,
-  "reason": "Lease, retry, settlement and run state bookkeeping on public corpus items has no workspace audit scope."
+  "delta": 6,
+  "reason": "Lease, retry, settlement and run state bookkeeping on public corpus items has no workspace audit scope. The restore path inserts the audit receipt itself and records the decision replay in that same transaction."
 }

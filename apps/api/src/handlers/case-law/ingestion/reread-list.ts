@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
 
@@ -197,7 +198,6 @@ export async function runList(
         await wait();
         continue;
       }
-      await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
       code = 1;
       reason = "technical";
       break;
@@ -213,6 +213,9 @@ export async function runList(
       reason = result.value;
     }
     break;
+  }
+  if (errors === 3) {
+    await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
   }
   const summary = await reportList(ctx.scopedDb, runId, false);
   const completion = summary.status === "paused" ? "cap" : summary.status;
@@ -333,7 +336,10 @@ async function* savedItems(
       if (
         !prior ||
         !row.live ||
-        JSON.parse(prior.decisionState).row.id !== id
+        v.parse(
+          v.object({ row: v.object({ id: v.string() }) }),
+          JSON.parse(prior.decisionState),
+        ).row.id !== id
       ) {
         return null;
       }

@@ -32,8 +32,9 @@ import {
 import { schedulerBackfillConfig } from "../src/lib/scheduler/backfill-config";
 
 registerPublisherRequestGate(offlineGate);
-const output = (value: unknown) =>
+const output = (value: unknown) => {
   process.stdout.write(`${JSON.stringify(value)}\n`);
+};
 const stop = new AbortController();
 for (const name of ["SIGINT", "SIGTERM"]) {
   process.on(name, () => stop.abort());
@@ -113,7 +114,7 @@ async function main() {
     );
     const sourceId = await sourceForList(scopedDb, runId);
     const ctx = { scopedDb, sourceId, corpus };
-    switch (mode) {
+    switch (mode ?? "") {
       case "report": {
         const report = await reportList(scopedDb, runId, !!values.ids);
         stop.signal.throwIfAborted();

@@ -10,6 +10,7 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 import { zstdCompressSync } from "node:zlib";
+import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -134,7 +135,7 @@ if (!databaseUrl || !runPostgresTests) {
           .from(caseLawSources)
           .where(eq(caseLawSources.id, sourceId));
         if (!initial) {
-          return panic("Missing source");
+          panic("Missing source");
         }
         const worker: ScopedDb = async (work) => {
           const value = await scopedDb(work);
@@ -567,7 +568,9 @@ if (!databaseUrl || !runPostgresTests) {
             await restoreList(fresh, runId, {
               ...controls,
               apply: true,
-              progress: (v) => lines.push(v),
+              progress: (value) => {
+                lines.push(value);
+              },
             }),
           ).toBe(0);
           expect(lines.at(0)).toEqual({
@@ -616,8 +619,7 @@ if (!databaseUrl || !runPostgresTests) {
             boundary();
             return result;
           };
-          const read =
-            ctx.corpus.readBytes?.readObject ?? panic("Missing reader");
+          const read = ctx.corpus.readBytes.readObject;
           const corpus: CaseLawCorpusDependencies = {
             ...ctx.corpus,
             mode: "off",
@@ -692,7 +694,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { row, ctx } = await storedFixture();
         const plan = await prepareReread(ctx, row.id);
         if (typeof plan === "string") {
-          return panic(plan);
+          panic(plan);
         }
         const { runId } = await scopedDb(
           async (tx) =>
@@ -736,7 +738,7 @@ if (!databaseUrl || !runPostgresTests) {
       const { runId } = options.item;
       const a = await claimNext(scopedDb, runId, 1);
       if (typeof a !== "object") {
-        return panic("Missing lease");
+        panic("Missing lease");
       }
       const original = await decision();
       await db
@@ -746,7 +748,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await claimNext(scopedDb, runId, 1)).toBe("retry");
       const b = await claimNext(scopedDb, runId, 1);
       if (typeof b !== "object") {
-        return panic("Missing takeover");
+        panic("Missing takeover");
       }
       (await processStoredDecision({ ...options, item: a }, contract)).unwrap();
       expect(await decision()).toEqual(original);
@@ -951,7 +953,9 @@ if (!databaseUrl || !runPostgresTests) {
         await restoreList(ctx, runId, {
           ...controls,
           apply: true,
-          progress: (v) => lines.push(v),
+          progress: (value) => {
+            lines.push(value);
+          },
         }),
       ).toBe(1);
       expect(lines.at(0)).toEqual({ id: row.id, reason: "newer_write" });
@@ -974,7 +978,12 @@ if (!databaseUrl || !runPostgresTests) {
             },
           },
           runId,
-          { ...controls, progress: (value) => lines.push(value) },
+          {
+            ...controls,
+            progress: (value) => {
+              lines.push(value);
+            },
+          },
         );
         expect(code).toBe(size === 3 ? 1 : 75);
         expect(lines.at(-1)).toMatchObject({
@@ -1005,7 +1014,9 @@ if (!databaseUrl || !runPostgresTests) {
       const options = {
         ...controls,
         apply: true,
-        progress: (value: unknown) => lines.push(value),
+        progress: (value: unknown) => {
+          lines.push(value);
+        },
       };
       expect(
         await restoreList(ctx, runId, {
@@ -1109,6 +1120,12 @@ if (!databaseUrl || !runPostgresTests) {
       { timeout: 60_000 },
     );
 
+    const anchoredAst = v.object({
+      blocks: v.tupleWithRest(
+        [v.object({ anchorId: v.string() })],
+        v.unknown(),
+      ),
+    });
     test("restore selects only named decisions and a paused list keeps its source", async () => {
       const { ctx, corpus, decisionIds, fixtures } = await storedBatch(3);
       const worker = { ...ctx, corpus };
@@ -1120,7 +1137,7 @@ if (!databaseUrl || !runPostgresTests) {
       );
       const [first, second, third] = fixtures;
       if (!first || !second || !third) {
-        return panic("Missing fixtures");
+        panic("Missing fixtures");
       }
       expect(
         await rejectionOf(
@@ -1136,7 +1153,9 @@ if (!databaseUrl || !runPostgresTests) {
         ...controls,
         apply: true,
         selection: [first.row.id],
-        progress: (v: unknown) => results.push(v),
+        progress: (value: unknown) => {
+          results.push(value);
+        },
       };
       const stop = new AbortController();
       stop.abort();
@@ -1218,8 +1237,9 @@ if (!databaseUrl || !runPostgresTests) {
           changed: 1,
         });
         expect(await state()).not.toEqual(intermediate);
-        const whole = JSON.parse(
-          intermediate.at(0)?.value ?? panic("Missing decision"),
+        const whole = v.parse(
+          v.object({ documentAst: anchoredAst }),
+          JSON.parse(intermediate.at(0)?.value ?? panic("Missing decision")),
         ).documentAst.blocks[0].anchorId;
         expect(await restoreList(ctx, first.runId, apply)).toBe(1);
         expect(await restoreList(ctx, second.runId, apply)).toBe(0);
@@ -1282,7 +1302,9 @@ if (!databaseUrl || !runPostgresTests) {
       const apply = {
         ...controls,
         apply: true,
-        progress: (v: unknown) => results.push(v),
+        progress: (value: unknown) => {
+          results.push(value);
+        },
       };
       expect(await restoreList(ctx, first.runId, apply)).toBe(1);
       expect(results).toContainEqual({ id: row.id, reason: "later_reread" });
@@ -1385,7 +1407,9 @@ if (!databaseUrl || !runPostgresTests) {
         await restoreList(ctx, runId, {
           ...controls,
           apply,
-          progress: (v) => results.push(v),
+          progress: (value) => {
+            results.push(value);
+          },
         });
       expect(await restore(false)).toBe(0);
       expect(await restore(true)).toBe(0);
@@ -1393,26 +1417,40 @@ if (!databaseUrl || !runPostgresTests) {
       const restored = await picture();
       expect(await restore(true)).toBe(0);
       expect(await picture()).toEqual(restored);
+      const parseRow = (text: string) =>
+        v.parse(v.record(v.string(), v.unknown()), JSON.parse(text));
       const records = (snapshot: typeof before, table: string) =>
-        (snapshot.all.get(table) ?? panic("Missing table")).map((value) =>
-          JSON.parse(value),
-        );
+        (snapshot.all.get(table) ?? panic("Missing table")).map(parseRow);
       const decision = (snapshot: typeof before) =>
-        records(snapshot, "case_law_decisions").find((r) => r.id === row.id);
+        v.parse(
+          v.object({
+            projection_epoch: v.number(),
+            ast_s3_key: v.string(),
+            normalized_s3_key: v.string(),
+            text_s3_key: v.string(),
+            source_document_id: v.string(),
+            document_ast: anchoredAst,
+          }),
+          records(snapshot, "case_law_decisions").find(
+            (r) => r["id"] === row.id,
+          ),
+        );
       const job = (snapshot: typeof before) =>
         records(snapshot, "corpus_index_projection_states").filter(
-          (r) => r.entity_id === row.id,
+          (r) => r["entity_id"] === row.id,
         );
+      const fingerprint = (snapshot: typeof before) =>
+        (job(snapshot).at(0) ?? panic("Missing projection"))[
+          "desired_fingerprint"
+        ];
       expect(job(restored)).toMatchObject([
         {
           desired_epoch: decision(before).projection_epoch + 2,
           desired_action: "upsert",
-          desired_fingerprint: job(before).at(0).desired_fingerprint,
+          desired_fingerprint: fingerprint(before),
         },
       ]);
-      expect(job(changed).at(0).desired_fingerprint).not.toBe(
-        job(before).at(0).desired_fingerprint,
-      );
+      expect(fingerprint(changed)).not.toBe(fingerprint(before));
       for (const [a, b, undo] of [
         [before, changed, false],
         [changed, restored, true],
@@ -1421,13 +1459,13 @@ if (!databaseUrl || !runPostgresTests) {
         const additions = (name: string) => {
           const old = new Set(a.all.get(name));
           const all = b.all.get(name) ?? panic("Missing table");
-          const added = all.filter((v) => !old.has(v));
+          const added = all.filter((value) => !old.has(value));
           expect(all.length).toBe(old.size + added.length);
           for (const snapshot of [before, changed, restored]) {
             snapshot.forward.delete(name);
             snapshot.durable.delete(name);
           }
-          return added.map((v) => JSON.parse(v));
+          return added.map(parseRow);
         };
         expect(additions("system_audit_runs")).toEqual([
           {
@@ -1497,8 +1535,8 @@ if (!databaseUrl || !runPostgresTests) {
             (r) =>
               !unrelated.some(
                 (prior) =>
-                  prior.decision_id === r.decision_id &&
-                  prior.from_anchor === r.from_anchor,
+                  prior["decision_id"] === r["decision_id"] &&
+                  prior["from_anchor"] === r["from_anchor"],
               ),
           ),
         ).toEqual([
@@ -1834,7 +1872,9 @@ if (!databaseUrl || !runPostgresTests) {
             ...controls,
             apply,
             selection: [row.id],
-            progress: (v) => results.push(v),
+            progress: (value) => {
+              results.push(value);
+            },
           });
         expect(await restore(false)).toBe(0);
         expect(results).toContainEqual({ id: row.id, reason: "eligible" });

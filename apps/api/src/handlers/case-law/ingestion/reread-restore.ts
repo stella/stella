@@ -75,8 +75,8 @@ export async function recordRereadTx(
     id: receipt(runId, decisionId, phase),
     changedIds: [decisionId],
     counts: {
-      written: Number(phase === "written"),
-      restored: Number(phase === "restored"),
+      written: phase === "written" ? 1 : 0,
+      restored: phase === "restored" ? 1 : 0,
     } satisfies SystemAuditCounts<typeof actor>,
     subject: sql`(select ${runId}::text || '/' || ${digest(state)} from ${d} where ${d.id}=${decisionId})`,
   });
