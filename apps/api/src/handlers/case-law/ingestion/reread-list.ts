@@ -306,7 +306,7 @@ async function* savedItems(
     if (next?.done) {
       return;
     }
-    // db-await-in-loop: a cursor walk over an unbounded run, one row per step under a stable read
+    // db-await-in-loop: a cursor walk over an unbounded run, one row per step
     const [row] = await ctx.scopedDb(
       async (tx) =>
         await tx
@@ -338,10 +338,10 @@ async function* savedItems(
       if (
         !prior ||
         !row.live ||
-        v.parse(
-          v.object({ row: v.object({ id: v.string() }) }),
+        !v.is(
+          v.object({ row: v.object({ id: v.literal(id) }) }),
           JSON.parse(prior.decisionState),
-        ).row.id !== id
+        )
       ) {
         return null;
       }
