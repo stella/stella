@@ -491,6 +491,15 @@ testState.beforeAll(async () => {
     .update(organizationSettings)
     .set({ aiConfigEncrypted: ownConfig.ciphertext, aiConfigIv: ownConfig.iv })
     .where(eq(organizationSettings.organizationId, ids.orgA));
+});
+
+beforeEach(async () => {
+  await testDb
+    .delete(organizationAccessStates)
+    .where(inArray(organizationAccessStates.organizationId, fixtureOrgIds));
+  await testDb
+    .delete(auditLogs)
+    .where(inArray(auditLogs.organizationId, fixtureOrgIds));
 
   const now = Date.now();
   // setupRlsTestData records orgA as self-managed; it has its own stored AI
@@ -582,9 +591,6 @@ describe("with FEATURE_ORG_ACCESS_STATE off", () => {
       origin: ORGANIZATION_ACCESS_STATE_ORIGIN.legacyReconcile,
     });
     expect(await readCreationAudits(unenforcedReconciledOrgId)).toHaveLength(0);
-    await testDb
-      .delete(organizationAccessStates)
-      .where(eq(organizationAccessStates.organizationId, createdOrgId));
   });
 });
 
@@ -874,7 +880,6 @@ describe("managed model tier", () => {
   });
 });
 
-// Last: it records a state for every organization still without one.
 describe("recording missing states", () => {
   test("fills only missing rows, and only while the state is not enforced", async () => {
     const evaluating = await readState(evaluatingOrgId);
