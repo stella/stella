@@ -62,8 +62,9 @@ const minutes = () => page().getByRole("status").dataset["minutes"];
 const type = (value: string) =>
   fireEvent.change(field(), { target: { value } });
 const note = () =>
-  document.querySelector(`[id="${field().getAttribute("aria-describedby")}"]`)
-    ?.textContent;
+  document.querySelector(
+    `[id="${field().getAttribute("aria-describedby") ?? ""}"]`,
+  )?.textContent;
 
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);

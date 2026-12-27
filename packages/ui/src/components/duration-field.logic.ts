@@ -114,7 +114,10 @@ const DIGITS = "0123456789";
 
 /** What a run of plain digits counts. The patterns below let nothing else in. */
 const valueOf = (digits = ""): number =>
-  [...digits].reduce((value, digit) => value * 10 + DIGITS.indexOf(digit), 0);
+  Array.from(digits).reduce(
+    (value, digit) => value * 10 + DIGITS.indexOf(digit),
+    0,
+  );
 
 type DurationLanguage = {
   digits: ReadonlyMap<string, string>;
@@ -264,14 +267,19 @@ type ReadDurationOptions = {
   storedMinutes?: number | undefined;
 };
 
+/** The text with the locale's own numerals as 0 to 9. */
+const withPlainDigits = (
+  text: string,
+  digits: DurationLanguage["digits"],
+): string =>
+  Array.from(text, (character) => digits.get(character) ?? character).join("");
+
 export const readDuration = (
   text: string,
   { locale, maxMinutes = MAX_DAY_MINUTES, storedMinutes }: ReadDurationOptions,
 ): DurationReading => {
   const { digits, words } = languageOf(locale);
-  const plain = [...text.replaceAll(DIRECTION_MARKS, "")]
-    .map((character) => digits.get(character) ?? character)
-    .join("")
+  const plain = withPlainDigits(text.replaceAll(DIRECTION_MARKS, ""), digits)
     .replaceAll(/\s+/gu, " ")
     .trim();
   if (plain === "") {
@@ -298,12 +306,8 @@ export type DurationParts = { hours: string; minutes: string };
 
 const PART = /^\d{0,4}$/u;
 
-const plainPart = (part: string, locale: string) => {
-  const { digits } = languageOf(locale);
-  return [...part]
-    .map((character) => digits.get(character) ?? character)
-    .join("");
-};
+const plainPart = (part: string, locale: string) =>
+  withPlainDigits(part, languageOf(locale).digits);
 
 /** Whether a box holds only digits, or nothing. */
 export const isDurationPart = (part: string, locale: string) =>
@@ -327,12 +331,12 @@ export const durationParts = (
   duration: number,
   locale: string,
 ): DurationParts => {
-  const { format } = new Intl.NumberFormat(locale, { useGrouping: false });
+  const count = new Intl.NumberFormat(locale, { useGrouping: false });
   const hours = Math.floor(duration / MINUTES_PER_HOUR);
   const minutes = duration % MINUTES_PER_HOUR;
   return {
-    hours: hours === 0 ? "" : format(hours),
-    minutes: minutes === 0 ? "" : format(minutes),
+    hours: hours === 0 ? "" : count.format(hours),
+    minutes: minutes === 0 ? "" : count.format(minutes),
   };
 };
 

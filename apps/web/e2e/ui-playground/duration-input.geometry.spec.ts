@@ -58,7 +58,7 @@ for (const viewport of VIEWPORTS) {
             startsRight: style.direction === "rtl",
             reading:
               document.querySelector(
-                `[id="${input.getAttribute("aria-describedby")}"]`,
+                `[id="${input.getAttribute("aria-describedby") ?? ""}"]`,
               )?.textContent ?? "",
             spare:
               input.clientWidth -
