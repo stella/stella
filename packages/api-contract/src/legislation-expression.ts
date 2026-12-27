@@ -1,3 +1,7 @@
+import * as v from "valibot";
+
+import { boundedDaySchema } from "./provision-wording-on-day";
+
 /**
  * What a stored legislation version is, and whether its publisher window can
  * answer a point-in-time read. One declaration for the database CHECKs, the
@@ -100,6 +104,12 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES = [
   ...LEGISLATION_WINDOW_DISPOSITION_BASES.withdrawn,
 ] as const satisfies readonly LegislationWindowDispositionBasis[];
 
+// The source vouches for the open wording only before this day.
+export const statedUntilSchema = v.strictObject({
+  type: v.literal("stated-until"),
+  on: boundedDaySchema,
+});
+
 /** What a version's window says of its end. */
 export type LegislationWindowEnd =
   /** Nothing ends it so far. */
@@ -107,7 +117,18 @@ export type LegislationWindowEnd =
   /** It ends before this day. */
   | { type: "ended"; on: string }
   /** It has ended, on a day its source does not state. */
-  | { type: "not-stated" };
+  | { type: "not-stated" }
+  | v.InferOutput<typeof statedUntilSchema>;
+
+type ClaimWindow = {
+  versionValidTo: string | null;
+  claimCutoff: string | null;
+};
+
+export const openClaimCutoff = ({
+  claimCutoff,
+  versionValidTo,
+}: ClaimWindow) => (versionValidTo === null ? claimCutoff : null);
 
 /**
  * The end of a version's window. A stored end of null alone never says that a
@@ -115,17 +136,44 @@ export type LegislationWindowEnd =
  */
 export const legislationWindowEnd = ({
   versionValidTo,
+  claimCutoff,
   windowDispositionBasis,
-}: {
-  versionValidTo: string | null;
+}: ClaimWindow & {
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
 }): LegislationWindowEnd => {
   if (versionValidTo !== null) {
     return { type: "ended", on: versionValidTo };
   }
-  return windowDispositionBasis === "missing-end"
-    ? { type: "not-stated" }
-    : { type: "open" };
+  if (windowDispositionBasis === "missing-end") {
+    return { type: "not-stated" };
+  }
+  return claimCutoff === null
+    ? { type: "open" }
+    : { type: "stated-until", on: claimCutoff };
+};
+
+export const statedUntilFields = ({
+  versionValidTo,
+  claimCutoff = null,
+  windowDispositionBasis = null,
+}: {
+  versionValidTo: string | null;
+  claimCutoff?: string | null | undefined;
+  windowDispositionBasis?: LegislationWindowDispositionBasis | null | undefined;
+}) => {
+  const windowEnd = legislationWindowEnd({
+    versionValidTo,
+    claimCutoff,
+    windowDispositionBasis,
+  });
+  return windowEnd.type === "stated-until" ? { windowEnd } : {};
+};
+
+export const claimFields = (
+  version: ClaimWindow,
+): { claimCutoff?: string | undefined } => {
+  const claimCutoff = openClaimCutoff(version);
+  return claimCutoff === null ? {} : { claimCutoff };
 };
 
 /**
@@ -195,5 +243,6 @@ export type LegislationInconsistentVersion = {
   /** The stored window, as the publisher stated it (half-open). */
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
   basis: LegislationWindowDispositionBasis | null;
 };

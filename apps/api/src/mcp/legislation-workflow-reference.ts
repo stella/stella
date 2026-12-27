@@ -93,7 +93,10 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "title, language, document type, publication status, effective date " +
       "and a matched snippet. `as_of` (ISO YYYY-MM-DD) searches stored wording " +
       "for that date; omit it to include historical wording. Each hit carries its " +
-      "`versionValidFrom` and exclusive `versionValidTo`. No facets come back and `total` is not " +
+      "`versionValidFrom` and exclusive `versionValidTo`. " +
+      "When `windowEnd.type` is `stated-until`, the source vouches for the wording " +
+      "only before `windowEnd.on`. The date does not establish repeal. " +
+      "No facets come back and `total` is not " +
       "counted, so page with the returned `nextCursor` rather than " +
       "reasoning about how many results exist. The `eli` is the handle " +
       "every later call takes: it addresses the act, not one consolidation " +

@@ -3,7 +3,10 @@ import * as v from "valibot";
 import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
 import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
-import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+import {
+  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
+  statedUntilSchema,
+} from "./legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "./legislation-status";
 
 export const WORDING_MISS = {
@@ -161,6 +164,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
      */
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
+    windowEnd: v.optional(statedUntilSchema),
     /**
      * The same window under its published name, for clients that list tools
      * from an earlier release. Remove it once output fields can be retired.
@@ -287,6 +291,18 @@ export const legalResolveResponseSchema = v.variant("status", [
     otherCourtCandidates: otherCourtCandidatesSchema,
   }),
   v.strictObject({ status: v.literal("country_unavailable") }),
+]);
+
+// Keep the published decision envelope stable. Only citation resolution
+// can return a provision with a publisher-stated wording limit.
+const [resolved, ...unresolved] = legalResolveResponseSchema.options;
+const [decision, provision] = legalResolveDocumentSchema.options;
+export const decisionResolveResponseSchema = v.variant("status", [
+  v.strictObject({
+    ...resolved.entries,
+    document: v.variant("kind", [decision, v.omit(provision, ["windowEnd"])]),
+  }),
+  ...unresolved,
 ]);
 
 export type LegalResolveResponse = v.InferOutput<

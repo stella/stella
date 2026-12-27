@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/case-law-body-source-shape";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
+import { statedUntilSchema } from "@stll/api-contract/legislation-expression";
 import {
   READER_PAGE_MAX_CHARS,
   READER_PROVISION_ANCHOR_MAX_CHARS,
@@ -183,6 +184,7 @@ export const provisionPreviewOutput = v.strictObject({
   citedAnchorId: v.nullable(v.string()),
   // Absent as `as_of` above can be; the wording is then shown without a date.
   wordingOnDay: v.optional(provisionWordingOnDaySchema),
+  windowEnd: v.optional(statedUntilSchema),
   headings: v.array(previewHeading),
   heading: v.nullable(
     v.strictObject({

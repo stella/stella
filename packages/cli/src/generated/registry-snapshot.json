@@ -3164,6 +3164,20 @@
           },
           "required": ["status"]
         },
+        "windowEnd": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "examples": ["stated-until"],
+              "type": "string"
+            },
+            "on": {
+              "type": "string",
+              "maxLength": 10
+            }
+          },
+          "required": ["type", "on"]
+        },
         "headings": {
           "type": "array",
           "items": {
@@ -3546,6 +3560,10 @@
                 "examples": ["dated_wording", "date_unchecked"],
                 "type": "string"
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "versionValidFrom": {
                 "type": ["string", "null"]
               },
@@ -3803,6 +3821,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "expressionKind": {
               "examples": [
@@ -4078,6 +4110,10 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4263,6 +4299,10 @@
                   "unknown"
                 ],
                 "type": "string"
+              },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
               },
               "expressionKind": {
                 "examples": [
@@ -5395,26 +5435,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "none_found",
-                    "not_read",
-                    "upheld",
-                    "overturned",
-                    "partly",
-                    "under_review",
-                    "unknown"
-                  ],
                   "type": "string"
                 },
                 "reason": {
-                  "examples": [
-                    "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register"
-                  ],
                   "type": "string"
                 },
                 "basis": {
-                  "examples": ["available_corpus"],
                   "type": "string"
                 },
                 "reviewedBy": {
@@ -5466,6 +5492,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "inForce": {
               "type": "object",

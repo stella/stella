@@ -2483,6 +2483,7 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
           documentType: v.nullable(v.string()),
           effectiveDate: v.nullable(v.string()),
           wordingCheck: wordingDateSchema,
+          windowEnd: statuteExpressionLabel.windowEnd,
           versionValidFrom: v.nullable(v.string()),
           versionValidTo: v.nullable(v.string()),
           eli: v.string(),

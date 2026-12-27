@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -44,12 +45,16 @@ import type {
   CaseLawProjectionInput,
   LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
-import { caseLawProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  caseLawProjectionInputFromCanonical,
+  legislationProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
   planCorpusProjectionAppendRequests,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { deriveCorpusProjectionRow } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -1219,13 +1224,46 @@ test("a statute in a language its country does not declare is refused where stem
   ).toBe(true);
 });
 
-test("legislation v4 writes each status of the vocabulary as stored and no other", () => {
+test("legislation v4 writes every indexed status and no other", () => {
   for (const status of LEGISLATION_DOCUMENT_STATUSES) {
-    const [document] = buildLegislationV4({
-      ...LEGISLATION_INPUT,
-      status,
-    }).unwrap();
-    expect(document?.["status"]).toBe(status);
+    const project = (
+      claimCutoff: string | null,
+      versionValidTo: string | null = null,
+    ) => {
+      const row = legislationProjectionRow({
+        ...LEGISLATION_INPUT,
+        documentId: toSafeId<"legislationDocument">(
+          LEGISLATION_INPUT.documentId,
+        ),
+        sourceId: toSafeId<"legislationSource">(LEGISLATION_INPUT.sourceId),
+        sourceDescriptor: null,
+        status,
+        claimCutoff,
+        versionValidTo,
+      });
+      const outcome = deriveCorpusProjectionRow(
+        CORPUS_INDEX_MANIFESTS.legislation_v4,
+        row,
+      );
+      if (outcome.type !== "upsert") {
+        return panic("Expected an indexed version");
+      }
+      const [document] = buildLegislationV4(outcome.input).unwrap();
+      expect(document?.["status"]).toBe(outcome.input.status);
+      if (claimCutoff === null || versionValidTo !== null) {
+        expect(document?.["status"]).toBe(status);
+      }
+      return outcome.descriptor.fingerprint;
+    };
+    const initial = project(null);
+    const limited = project("2026-03-01");
+    expect(limited === initial).toBe(
+      status !== "current" && status !== "historical",
+    );
+    expect(project("2026-04-01")).toBe(limited);
+    expect(project("2026-03-01", "2026-05-01")).toBe(
+      project(null, "2026-05-01"),
+    );
   }
   expect(() =>
     buildLegislationV4({ ...LEGISLATION_INPUT, status: "omitted" }),
