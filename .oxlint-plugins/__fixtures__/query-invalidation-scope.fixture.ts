@@ -22,3 +22,21 @@ export const invalidateEntityCollections = () =>
     queryKey: entitiesKeys.all(workspaceId),
     predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey),
   });
+
+export const answersPollOptions = {
+  queryKey: [...answersKeys.all(workspaceId), "poll"],
+  queryFn: async ({ client }) => {
+    // oxlint-disable-next-line query-invalidation-scope/no-self-refresh
+    await client.invalidateQueries({ queryKey: answersKeys.all(workspaceId) });
+    return true;
+  },
+};
+
+export const answersOwnKeyPollOptions = {
+  queryKey: ["answers-poll", workspaceId],
+  queryFn: async ({ client }) => {
+    // expect-clean: query-invalidation-scope/no-self-refresh
+    await client.invalidateQueries({ queryKey: answersKeys.all(workspaceId) });
+    return true;
+  },
+};
