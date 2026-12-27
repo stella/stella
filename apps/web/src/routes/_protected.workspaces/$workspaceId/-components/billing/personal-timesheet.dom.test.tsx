@@ -98,24 +98,25 @@ type MountOptions = Partial<Parameters<typeof serveTimeEntries>[0]> & {
   role?: "owner" | "member";
 };
 
-const mountTimesheet = (
+const mountWithClient = (
   entries: TimeEntry[],
   { canLog = true, date = today, role = "owner", ...serve }: MountOptions = {},
 ) => {
   const writes = serveTimeEntries({ entries, ...serve });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role },
+  );
   render(
-    <TimeEntryFormsHost
-      client={seedTimeEntryForms(
-        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
-        { role },
-      )}
-      messages={messages}
-    >
+    <TimeEntryFormsHost client={client} messages={messages}>
       <Timesheet canLog={canLog} date={date} />
     </TimeEntryFormsHost>,
   );
-  return writes;
+  return { client, writes };
 };
+
+const mountTimesheet = (...args: Parameters<typeof mountWithClient>) =>
+  mountWithClient(...args).writes;
 
 const press = async (element: HTMLElement) => {
   await act(async () => {
@@ -770,7 +771,50 @@ describe("the month", () => {
     await press(first ?? panic("The day has no suggestion to accept"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes.at(0)).toMatchObject({ method: "DECIDE", body: { date } });
-    expect(await findAccepts()).toHaveLength(2);
+    // The entry is there, so only the kept day can still show the other one.
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", {
+          name: new RegExp(`^${messages.common.accept}`, "u"),
+        }).length,
+      ).toBe(1),
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+  });
+
+  test("of a matter without any time stays a month in another month than today's", async () => {
+    mountTimesheet([], {
+      date: Temporal.PlainDate.from(today).subtract({ months: 1 }).toString(),
+    });
+    expect(await screen.findByText(messages.billing.month.noTime)).toBeTruthy();
+    expect(
+      screen.queryByText(messages.billing.month.timeDescription),
+    ).toBeNull();
+  });
+
+  test("says that earlier suggestions could not be read again", async () => {
+    const { client } = mountWithClient([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) =>
+        new Request(...args).url.includes("/me/suggestions")
+          ? new Response(null, { status: 503 })
+          : await answer(...args),
+      { preconnect: () => undefined },
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByRole("button", { name: messages.common.retry }),
+    ).toBeTruthy();
   });
 
   test("names the earlier day it opened on, not today", async () => {

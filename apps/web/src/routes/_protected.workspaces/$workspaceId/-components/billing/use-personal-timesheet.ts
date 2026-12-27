@@ -7,7 +7,7 @@ import { Temporal } from "@stll/time";
 import { isInMonth } from "@/components/billing/month.logic";
 import type { Month } from "@/components/billing/month.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
@@ -35,7 +35,7 @@ type RecentSuggestions =
   | { type: "pending" }
   | {
       type: "failed";
-      view: Extract<QueryView<MyTimeSuggestionRange, Error>, { type: "error" }>;
+      view: QueryView<MyTimeSuggestionRange, Error>;
     }
   /** The latest day with suggestions; null when the two weeks have none. */
   | { type: "known"; date: string | null };
@@ -70,12 +70,22 @@ const useRecentSuggestions = ({
   if (inLastWeek !== null) {
     return { type: "known", date: inLastWeek };
   }
-  const unread = lastWeek.type === "items" ? weekBeforeLast : lastWeek;
-  if (unread.type === "error") {
-    return { type: "failed", view: unread };
+  const inWeekBefore =
+    weekBeforeLast.type === "items"
+      ? latestSuggestedDay(weekBeforeLast.items, workspaceId)
+      : null;
+  if (inWeekBefore !== null) {
+    return { type: "known", date: inWeekBefore };
   }
-  return unread.type === "items"
-    ? { type: "known", date: latestSuggestedDay(unread.items, workspaceId) }
+  // A week read before says nothing about today once reading it again failed.
+  const failed = [lastWeek, weekBeforeLast].find(
+    (view) => queryViewError(view) !== undefined,
+  );
+  if (failed !== undefined) {
+    return { type: "failed", view: failed };
+  }
+  return lastWeek.type === "items" && weekBeforeLast.type === "items"
+    ? { type: "known", date: null }
     : { type: "pending" };
 };
 
@@ -96,7 +106,8 @@ type UsePersonalTimesheetOptions = {
  * holds today: today, until another is chosen. Before their first entry, a day
  * without suggestions gives way to the latest of the last two weeks that has
  * some. `isUnused` says that they may log time here, never did, and that none
- * of these days suggests any; `isDeciding` that this is not known yet.
+ * of these days suggests any, which only the month of today can say: another
+ * one was gone to, and is left the same way. `isDeciding` that this is not known yet.
  */
 export const usePersonalTimesheet = ({
   canLog,
@@ -129,6 +140,7 @@ export const usePersonalTimesheet = ({
   useQueryViewError(summary, "PersonalTimesheet:summary-query");
   const isFirstEntryAsked =
     canLog &&
+    isCurrent &&
     // Whoever looks through the days keeps the page they do it on.
     choice === null &&
     entries.type === "empty" &&
@@ -141,7 +153,7 @@ export const usePersonalTimesheet = ({
   const todays = queryView(useQuery(suggestionsOn(today)));
   const hasNoneToday =
     todays.type === "items" && todays.items.items.length === 0;
-  const looksBack = enabled && isCurrent && isFirstEntryAsked && hasNoneToday;
+  const looksBack = enabled && isFirstEntryAsked && hasNoneToday;
   const recent = useRecentSuggestions({
     enabled: looksBack,
     timezoneId,
@@ -160,7 +172,7 @@ export const usePersonalTimesheet = ({
     choice === null &&
     entries.type === "empty" &&
     (summary.type === "pending" ||
-      (isFirstEntryAsked && isCurrent && todays.type === "pending") ||
+      (isFirstEntryAsked && todays.type === "pending") ||
       (looksBack && recent.type === "pending"));
   return {
     entries,

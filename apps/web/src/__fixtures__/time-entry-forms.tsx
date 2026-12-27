@@ -65,6 +65,10 @@ export const draftTimeEntry = (overrides: Partial<TimeEntry> = {}): TimeEntry =>
 });
 
 const WRITE_BODY = v.record(v.string(), v.unknown());
+const ACCEPTED = v.object({
+  date: v.string(),
+  decision: v.object({ type: v.literal("accept") }),
+});
 
 type TimeEntryWrite = {
   method: string;
@@ -92,6 +96,9 @@ export const serveTimeEntries = ({
   suggestionsOf = () => [],
 }: ServeTimeEntriesOptions): TimeEntryWrite[] => {
   const writes: TimeEntryWrite[] = [];
+  const decided = new Set<unknown>();
+  const undecidedOn = (date: string) =>
+    suggestionsOf(date).filter(({ fingerprint }) => !decided.has(fingerprint));
   const answer = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname.replace(/^.*\/v1/u, "");
     if (path === "/organization-settings") {
@@ -124,7 +131,7 @@ export const serveTimeEntries = ({
         Temporal.PlainDate.compare(day, endDate) <= 0;
         day = day.add({ days: 1 })
       ) {
-        const items = suggestionsOf(day.toString());
+        const items = undecidedOn(day.toString());
         // The API leaves out what has nothing pending.
         if (items.length > 0) {
           days.push({
@@ -142,12 +149,22 @@ export const serveTimeEntries = ({
         date,
         activeMinutes: 0,
         loggedMinutes: 0,
-        items: suggestionsOf(date),
+        items: undecidedOn(date),
       });
     }
     if (/^\/time-entries\/[^/]+\/suggestions\/decisions$/u.test(path)) {
       const body = v.parse(WRITE_BODY, await request.json());
       writes.push({ method: "DECIDE", body });
+      decided.add(body["fingerprint"]);
+      const accepted = v.safeParse(ACCEPTED, body);
+      if (accepted.success) {
+        entries.push(
+          draftTimeEntry({
+            id: "entry-accepted",
+            dateWorked: accepted.output.date,
+          }),
+        );
+      }
       return Response.json({
         fingerprint: body["fingerprint"],
         status: "accepted",

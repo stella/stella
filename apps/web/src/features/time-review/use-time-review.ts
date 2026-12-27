@@ -17,6 +17,7 @@ import {
   isChosen,
   isChosenBefore,
   type ReviewChoice,
+  targetsOf,
   withChecked,
   withoutSettled,
 } from "@/features/time-review/review-choice.logic";
@@ -312,6 +313,13 @@ export const useTimeReview = () => {
         choice,
         returns: {
           ...returns,
+          /** An entry being returned is no longer one checked for the list. */
+          begin: (row: TimeReviewRowData) => {
+            choose(list, (current) =>
+              withChecked(current, { entry: row, value: false, rows }),
+            );
+            returns.begin(row);
+          },
           cancel: (id: string) => {
             itemErrors.show([id], {});
             returns.cancel(id);
@@ -325,6 +333,15 @@ export const useTimeReview = () => {
             actions.returnToDraft([row], comment);
           },
         },
+        /**
+         * What the list's main button acts on. An entry whose return is being
+         * written has its own decision, and what was typed for it stays.
+         */
+        targetsIn: (shown: readonly TimeEntryReviewTarget[]) =>
+          targetsOf(
+            choice,
+            shown.filter(({ id }) => returns.of(id) === undefined),
+          ),
         /**
          * Until the list is read again after an action on what is chosen, also
          * once those rows have left it: what the button acts on is changing.

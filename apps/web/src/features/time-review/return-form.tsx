@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -36,6 +36,19 @@ export const ReturnForm = ({ draft, review, row }: ReturnFormProps) => {
   const busy = review.isPending(row.id);
   // While a return is on its way, the version on screen is its own doing.
   const now = busy ? (draft.sent ?? draft.about) : row;
+  // The version on screen when the press began. An entry that changes before
+  // the press ends has not been seen: it shows its change and waits for the next.
+  const pressedOn = useRef<TimeReviewRowData | null>(null);
+  const beginPress = () => {
+    pressedOn.current = row;
+  };
+  const endPress = () => {
+    const seen = pressedOn.current;
+    pressedOn.current = null;
+    if (seen === null || seen.updatedAt === row.updatedAt) {
+      review.returns.send(row, draft.comment);
+    }
+  };
   return (
     <div className="flex flex-col gap-3 pt-1">
       {isOutdated(draft, now) && (
@@ -62,7 +75,9 @@ export const ReturnForm = ({ draft, review, row }: ReturnFormProps) => {
           disabled={draft.comment.trim() === ""}
           disabledReason={t("billing.approval.returnCommentRequired")}
           loading={busy}
-          onDecide={() => review.returns.send(row, draft.comment)}
+          onDecide={endPress}
+          onKeyDown={beginPress}
+          onPointerDown={beginPress}
           variant="outline"
         >
           {t("billing.approval.return")}

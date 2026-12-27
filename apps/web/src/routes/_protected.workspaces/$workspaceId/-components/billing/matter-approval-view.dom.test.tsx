@@ -23,6 +23,7 @@ GlobalRegistrator.register({
 
 const WORKSPACE = "matter-1";
 const USER = "approver-1";
+const ORGANIZATION = "organization-1";
 
 const entry = (id: string, overrides: Partial<TimeEntry> = {}): TimeEntry =>
   ({
@@ -362,6 +363,8 @@ const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
 const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { MatterTimeTabs } = await import("./matter-time-tabs");
@@ -445,6 +448,14 @@ const mount = async (
     },
   });
   client.setQueryData(rootKeys.role, role);
+  // Every row reads these; left unanswered, each of them would ask again.
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER,
+    }),
+    { timeMinimumUnitMinutes: null },
+  );
   seed(client);
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -474,7 +485,7 @@ const mount = async (
           <AuthenticatedUserProvider
             user={{
               id: USER,
-              activeOrganizationId: "organization-1",
+              activeOrganizationId: ORGANIZATION,
               email: "approver@example.test",
               image: null,
               name: "Approver",
@@ -1589,6 +1600,87 @@ describe("an entry that changes while its return is written", () => {
       inRow().getByRole("button", { name: messages.billing.approve }),
     ).toBeTruthy();
     expect(server.returnCalls).toEqual([]);
+  });
+
+  test("the list's button leaves an entry alone whose return is being written", async () => {
+    await beginReturn();
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", {
+          name: /^Approve(?: all)? \d+ entr/u,
+        }),
+      );
+    });
+    await testing.waitFor(() => expect(server.approveCalls).toHaveLength(1));
+    expect(server.approveCalls).toEqual([["entry-b"]]);
+    expect(testing.screen.getByDisplayValue("Name the hearing")).toBeTruthy();
+    // Nothing else waits, so the list offers no approval of its own.
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryByRole("button", {
+          name: /^Approve(?: all)? \d+ entr/u,
+        }) === null,
+      ).toBe(true),
+    );
+  });
+
+  test("beginning a return takes the entry out of the checked ones", async () => {
+    resetServer([entry("entry-a"), entry("entry-b")]);
+    await mount("owner", approvalPage);
+    await testing.screen.findByText("Narrative entry-a");
+    for (const id of ["entry-a", "entry-b"]) {
+      await testing.act(async () => {
+        testing.fireEvent.click(
+          testing.within(rowOf(`Narrative ${id}`)).getByRole("checkbox", {
+            name: SELECT_ENTRY,
+          }),
+        );
+      });
+    }
+    await chooseIn(
+      rowOf("Narrative entry-a"),
+      messages.billing.approval.return,
+    );
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: /^Approve 1 selected/u }),
+      );
+    });
+    await testing.waitFor(() =>
+      expect(server.approveCalls).toEqual([["entry-b"]]),
+    );
+  });
+
+  test("a press that began on another version sends nothing", async () => {
+    const client = await beginReturn();
+    const send = () =>
+      inRow().getByRole("button", { name: messages.billing.approval.return });
+    await testing.act(async () => {
+      testing.fireEvent.pointerDown(send());
+    });
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", { durationMinutes: 120, updatedAt: CHANGED_AT }),
+    );
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect(inRow().getByRole("status")).toBeTruthy(),
+    );
+    await testing.act(async () => {
+      testing.fireEvent.click(send());
+    });
+    expect(server.returnCalls).toEqual([]);
+
+    // The next press is about what the row shows now.
+    await testing.act(async () => {
+      testing.fireEvent.pointerDown(send());
+      testing.fireEvent.click(send());
+    });
+    await testing.waitFor(() =>
+      expect(server.returnCalls).toMatchObject([
+        { expectedVersions: [{ id: "entry-a", updatedAt: CHANGED_AT }] },
+      ]),
+    );
   });
 
   test("a change after the press is refused, and says what the entry was at first", async () => {

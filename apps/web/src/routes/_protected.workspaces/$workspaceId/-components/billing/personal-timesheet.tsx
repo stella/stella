@@ -33,6 +33,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isRecordChanged, writtenUnlessChanged } from "@/lib/errors/api";
 import type { DayReading } from "@/lib/organization/day-reading";
+import { queryViewError } from "@/lib/query-view.logic";
 import {
   useDeleteTimeEntry,
   useUpdateTimeEntry,
@@ -363,7 +364,7 @@ export const PersonalTimesheet = ({
             search={null}
           />
           {/* Nothing is suggested here; only a failed read has to say so. */}
-          {suggestions.type === "error" && suggestionsLane}
+          {queryViewError(suggestions) !== undefined && suggestionsLane}
           {timesheet.recentFailure !== null && (
             <SettledQueryViewFeedback view={timesheet.recentFailure} />
           )}
