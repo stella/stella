@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Solo tu puoi usarla",
         "audienceTeam": "Tutto lo studio può usarla",
         "byLine": "Confronta riga per riga",
-        "citationsAll": "Tutte le citazioni corrispondono alla fonte",
+        "citationsAtBuild": "Le citazioni sono state verificate alla creazione della skill",
         "citationsNone": "Le citazioni non sono state verificate",
         "citationsRead": "Leggi il testo",
         "citationsSome": "Alcune citazioni sono ancora aperte",

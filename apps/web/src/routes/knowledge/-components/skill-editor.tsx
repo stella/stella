@@ -288,6 +288,7 @@ type EditedSkillOverviewProps = Omit<
   ComponentProps<typeof SkillOverview>,
   | "boundClientId"
   | "boundWorkspaceId"
+  | "enabled"
   | "icon"
   | "name"
   | "onChangeIcon"
@@ -324,6 +325,7 @@ const EditedSkillOverview = ({
       {...overview}
       boundClientId={skill.boundClientId}
       boundWorkspaceId={skill.boundWorkspaceId}
+      enabled={skill.enabled}
       icon={icon}
       name={name}
       onChangeIcon={canEditContent ? onChangeIcon : null}
@@ -1587,6 +1589,7 @@ export function SkillEditor({
       instructions.replace(toStoredMarkdown(markdown, bodyContent)),
     onShow: (shown) => {
       setActiveTab("configure");
+      setTextOpen(true);
       if (shown === "live" && openPath !== undefined) {
         fileNavigation?.select(undefined, { replace: false });
       }

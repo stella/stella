@@ -6,6 +6,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SKILL_FILE_NAME } from "@stll/skills/format";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
@@ -16,9 +17,11 @@ import {
 } from "@stll/ui/review-out-of-date-notice";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { ChangedToArrow } from "@/components/changed-to-arrow";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { compareLines } from "@/components/skill-changes/compare-file.logic";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
+import { SkillFileChangeBadge } from "@/components/skill-publishing/skill-change-row";
 import {
   SKILL_FIELD_LABEL,
   skillFieldChanges,
@@ -236,9 +239,7 @@ const PlainChanges = ({
       : compareLines(instructions.before, instructions.after).filter(
           ({ change }) => change !== "none",
         );
-  const files = reviewedSkillFiles(changes).filter(
-    ({ key }) => key !== SKILL_FILE_NAME,
-  );
+  const { files } = changes;
   return (
     <ScrollArea axis="vertical" className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-10">
@@ -259,10 +260,24 @@ const PlainChanges = ({
                 </p>
               </ListItem>
             ))}
-            {files.map(({ key, path }) => (
-              <ListItem key={key}>
+            {files.map((file) => (
+              <ListItem key={file.id}>
                 <ListItemContent>
-                  <ListItemTitle>{readableName(path)}</ListItemTitle>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <ListItemTitle>
+                      <BidiText>{readableName(file.path)}</BidiText>
+                    </ListItemTitle>
+                    <SkillFileChangeBadge change={file.change} />
+                  </div>
+                  <p className="text-muted-foreground text-sm wrap-anywhere">
+                    {file.publishedPath !== null && (
+                      <>
+                        <BidiText>{file.publishedPath}</BidiText>
+                        <ChangedToArrow />
+                      </>
+                    )}
+                    <BidiText>{file.path}</BidiText>
+                  </p>
                 </ListItemContent>
               </ListItem>
             ))}

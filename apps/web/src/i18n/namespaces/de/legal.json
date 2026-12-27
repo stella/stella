@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Nur Sie können ihn nutzen",
         "audienceTeam": "Die ganze Kanzlei kann ihn nutzen",
         "byLine": "Zeile für Zeile vergleichen",
-        "citationsAll": "Alle Zitate stimmen mit der Quelle überein",
+        "citationsAtBuild": "Die Zitate wurden beim Erstellen des Skills geprüft",
         "citationsNone": "Zitate wurden nicht geprüft",
         "citationsRead": "Text lesen",
         "citationsSome": "Einige Zitate sind noch offen",

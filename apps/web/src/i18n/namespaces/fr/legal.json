@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Vous seul pouvez l’utiliser",
         "audienceTeam": "Tout le cabinet peut l’utiliser",
         "byLine": "Comparer ligne par ligne",
-        "citationsAll": "Toutes les citations correspondent à la source",
+        "citationsAtBuild": "Les citations ont été vérifiées à la création de la compétence",
         "citationsNone": "Les citations n’ont pas été vérifiées",
         "citationsRead": "Lire le texte",
         "citationsSome": "Certaines citations restent ouvertes",

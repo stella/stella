@@ -10,6 +10,31 @@ const userId = toSafeId<"user">("user-current");
 const teamSkillId = toSafeId<"agentSkill">("skill-team");
 
 describe("resolveCatalogueSkillHandleMaps", () => {
+  test("a private import keeps its publication state under a catalogue slug", () => {
+    const handles = resolveCatalogueSkillHandleMaps({
+      memberRole: sessionMemberRole("member"),
+      rows: [
+        {
+          ...UNBOUND,
+          enabled: false,
+          id: toSafeId<"agentSkill">("skill-upload"),
+          invocation: "auto",
+          origin: "upload",
+          icon: "lease",
+          publication: "unpublished",
+          scope: "private",
+          slug: "jurisrank",
+          userId,
+        },
+      ],
+      userId,
+    });
+    expect(handles.displayBySlug.get("jurisrank")).toEqual({
+      ownSkill: { published: false },
+      skillIcon: "lease",
+    });
+  });
+
   test("gives members a chat id for enabled team skills without an edit handle", () => {
     const handles = resolveCatalogueSkillHandleMaps({
       memberRole: sessionMemberRole("member"),

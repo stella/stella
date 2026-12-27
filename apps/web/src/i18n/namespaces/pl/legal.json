@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Tylko Ty możesz jej używać",
         "audienceTeam": "Może jej używać cała kancelaria",
         "byLine": "Porównaj wiersz po wierszu",
-        "citationsAll": "Wszystkie cytowania zgadzają się ze źródłem",
+        "citationsAtBuild": "Cytaty sprawdzono przy tworzeniu umiejętności",
         "citationsNone": "Cytowania nie zostały sprawdzone",
         "citationsRead": "Przeczytaj tekst",
         "citationsSome": "Niektóre cytowania są nadal otwarte",

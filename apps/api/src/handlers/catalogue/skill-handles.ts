@@ -75,6 +75,13 @@ type UnexpectedSkillHandleColumn = UnbackedProjectionKeys<
 true satisfies MissingSkillHandleColumn extends never ? true : never;
 true satisfies UnexpectedSkillHandleColumn extends never ? true : never;
 
+export const ownSkillOf = (
+  skill: Pick<CatalogueSkillHandleRow, "origin" | "publication">,
+) =>
+  skill.origin === "default" || skill.origin === "bundled"
+    ? null
+    : { published: skill.publication === "published" };
+
 type ResolveCatalogueSkillHandleMapsArgs = {
   memberRole: AuthorizedMemberRole;
   rows: readonly CatalogueSkillHandleRow[];
@@ -115,8 +122,11 @@ export const resolveCatalogueSkillHandleMaps = ({
   return {
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
-    iconBySlug: new Map(
-      [...visibleRowBySlug].map(([slug, row]) => [slug, skillIconOf(row)]),
+    displayBySlug: new Map(
+      [...visibleRowBySlug].map(([slug, row]) => [
+        slug,
+        { ownSkill: ownSkillOf(row), skillIcon: skillIconOf(row) },
+      ]),
     ),
     invocationBySlug: new Map(
       [...visibleRowBySlug].map(([slug, row]) => [slug, row.invocation]),

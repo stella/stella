@@ -922,6 +922,23 @@ test("a refused invocation change snaps back to the saved setting", async () => 
   });
 });
 
+test("switching off a published skill replaces its availability claim", async () => {
+  const { client } = mount();
+  const { overview, settingsPage } = messages.knowledge.agentSkills;
+  await screen.findByText(overview.audiencePrivate);
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  client.setQueryData(
+    key,
+    (current) => current && { ...current, enabled: false },
+  );
+  await screen.findByText(settingsPage.off);
+  expect(screen.queryByText(overview.audiencePrivate)).toBeNull();
+});
+
 test("the icon beside the name opens the set, finds one by its name and saves it at once", async () => {
   const { patches } = mount();
   const names = messages.knowledge.agentSkills.icons.names;

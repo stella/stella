@@ -44,7 +44,7 @@ import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
-import { resolveCatalogueSkillHandleMaps } from "./skill-handles";
+import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
 
 const CUSTOM_SKILL_LIST_LIMIT =
   LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
@@ -452,13 +452,12 @@ const listCatalogue = createSafeRootHandler(
         invocation,
         // Catalogue installs are never bound; only authored skills are.
         binding: null,
-        ownSkill: null,
-        // One already here shows what it was given, the others their own sign.
-        skillIcon:
-          entry.kind === "skill"
-            ? (skillHandles.iconBySlug.get(entry.slug) ??
-              catalogueSkillIcon(entry))
-            : null,
+        ...(entry.kind === "skill"
+          ? (skillHandles.displayBySlug.get(entry.slug) ?? {
+              ownSkill: null,
+              skillIcon: catalogueSkillIcon(entry),
+            })
+          : { ownSkill: null, skillIcon: null }),
       });
     }
 
@@ -739,10 +738,7 @@ const buildCustomSkillCatalogueEntry = ({
   invocation: skill.invocation,
   binding: catalogueSkillBinding(skill),
   // The starter skills stella adds to an organization can be edited there too.
-  ownSkill:
-    skill.origin === "default" || skill.origin === "bundled"
-      ? null
-      : { published: skill.publication === "published" },
+  ownSkill: ownSkillOf(skill),
   skillIcon: skillIconOf(skill),
 });
 

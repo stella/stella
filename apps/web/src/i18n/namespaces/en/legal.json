@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Only you can use it",
         "audienceTeam": "Everyone in the firm can use it",
         "byLine": "Compare line by line",
-        "citationsAll": "Every citation matches the source",
+        "citationsAtBuild": "Citations were checked when the skill was built",
         "citationsNone": "Citations were not checked",
         "citationsRead": "Read the text",
         "citationsSome": "Some citations are still open",

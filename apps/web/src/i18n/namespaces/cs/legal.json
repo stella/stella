@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Můžete ji používat jen vy",
         "audienceTeam": "Může ji používat celá kancelář",
         "byLine": "Porovnat řádek po řádku",
-        "citationsAll": "Všechny citace odpovídají zdroji",
+        "citationsAtBuild": "Citace byly zkontrolovány při vytvoření dovednosti",
         "citationsNone": "Citace nebyly ověřeny",
         "citationsRead": "Přečíst text",
         "citationsSome": "Některé citace zůstávají otevřené",

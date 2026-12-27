@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Csak Ön használhatja",
         "audienceTeam": "Az egész iroda használhatja",
         "byLine": "Összehasonlítás soronként",
-        "citationsAll": "Minden hivatkozás egyezik a forrással",
+        "citationsAtBuild": "Az idézeteket a készség létrehozásakor ellenőriztük",
         "citationsNone": "A hivatkozások nincsenek ellenőrizve",
         "citationsRead": "Szöveg elolvasása",
         "citationsSome": "Néhány hivatkozás még nyitott",

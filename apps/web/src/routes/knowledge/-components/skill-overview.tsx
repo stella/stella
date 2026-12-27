@@ -44,6 +44,7 @@ type SkillOverviewProps = {
   canViewRecord: boolean;
   description: string;
   detailsOpen: boolean;
+  enabled: boolean;
   icon: SkillIconName;
   name: string;
   /** Null where the reader may not change the skill. */
@@ -61,7 +62,7 @@ type SkillOverviewProps = {
 const CITATIONS = {
   not_checked: { key: "citationsNone", tone: "warning" },
   partly_checked: { key: "citationsSome", tone: "warning" },
-  checked: { key: "citationsAll", tone: "success" },
+  checked: { key: "citationsAtBuild", tone: "success" },
 } as const satisfies Record<
   SkillCitationCheckState,
   { key: string; tone: "success" | "warning" }
@@ -75,6 +76,7 @@ export const SkillOverview = ({
   canViewRecord,
   description,
   detailsOpen,
+  enabled,
   icon,
   name,
   onChangeIcon,
@@ -133,10 +135,19 @@ export const SkillOverview = ({
               {t("common.settings")}
             </Button>
           }
-          title={tOverview(
-            audienceKey({ boundClientId, boundWorkspaceId, published, scope }),
-          )}
-          tone={published ? "success" : "neutral"}
+          title={
+            published && !enabled
+              ? t("knowledge.agentSkills.settingsPage.off")
+              : tOverview(
+                  audienceKey({
+                    boundClientId,
+                    boundWorkspaceId,
+                    published,
+                    scope,
+                  }),
+                )
+          }
+          tone={published && enabled ? "success" : "neutral"}
         >
           {canViewRecord && published ? (
             <UsageLine onOpen={() => onOpen("monitor")} skillId={skillId} />
@@ -266,8 +277,11 @@ const CitationsRow = ({
     useQuery(skillCitationCheckOptions(activeOrganizationId, userId, skillId)),
   );
   useQueryViewError(view, "SkillOverview:citations");
-  if (view.type !== "items") {
-    return <QueryViewFeedback view={view} />;
+  const tCreate = useTranslations("knowledge.agentSkills.create");
+  if (view.type !== "items" || view.refetchError !== undefined) {
+    return (
+      <QueryViewFeedback message={tCreate("citationsLoadFailed")} view={view} />
+    );
   }
   if (view.items.state === null) {
     return null;

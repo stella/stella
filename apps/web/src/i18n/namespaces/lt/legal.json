@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Jį galite naudoti tik jūs",
         "audienceTeam": "Jį gali naudoti visa kontora",
         "byLine": "Palyginti eilutę po eilutės",
-        "citationsAll": "Visos citatos atitinka šaltinį",
+        "citationsAtBuild": "Citatos patikrintos kuriant įgūdį",
         "citationsNone": "Citatos nebuvo patikrintos",
         "citationsRead": "Skaityti tekstą",
         "citationsSome": "Kai kurios citatos dar neišspręstos",

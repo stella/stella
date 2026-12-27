@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Só você pode usá-la",
         "audienceTeam": "Todo o escritório pode usá-la",
         "byLine": "Comparar linha por linha",
-        "citationsAll": "Todas as citações conferem com a fonte",
+        "citationsAtBuild": "As citações foram verificadas na criação da habilidade",
         "citationsNone": "As citações não foram verificadas",
         "citationsRead": "Ler o texto",
         "citationsSome": "Algumas citações ainda estão em aberto",

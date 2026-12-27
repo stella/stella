@@ -5489,7 +5489,7 @@
   "knowledge.agentSkills.overview.audiencePrivate": "Only you can use it",
   "knowledge.agentSkills.overview.audienceTeam": "Everyone in the firm can use it",
   "knowledge.agentSkills.overview.byLine": "Compare line by line",
-  "knowledge.agentSkills.overview.citationsAll": "Every citation matches the source",
+  "knowledge.agentSkills.overview.citationsAtBuild": "Citations were checked when the skill was built",
   "knowledge.agentSkills.overview.citationsNone": "Citations were not checked",
   "knowledge.agentSkills.overview.citationsRead": "Read the text",
   "knowledge.agentSkills.overview.citationsSome": "Some citations are still open",

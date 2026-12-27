@@ -1284,7 +1284,7 @@
         "audiencePrivate": "Seda saate kasutada ainult teie",
         "audienceTeam": "Seda saab kasutada kogu büroo",
         "byLine": "Võrdle rida-realt",
-        "citationsAll": "Kõik viited vastavad allikale",
+        "citationsAtBuild": "Viiteid kontrolliti oskuse loomisel",
         "citationsNone": "Viiteid ei kontrollitud",
         "citationsRead": "Loe teksti",
         "citationsSome": "Mõned viited on veel lahtised",
