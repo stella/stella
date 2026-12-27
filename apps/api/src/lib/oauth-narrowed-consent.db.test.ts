@@ -444,7 +444,7 @@ const consentInfo = async (
   url.searchParams.set("client_id", client.clientId);
   const response = await sendAuthRequest(
     getAuth(),
-    new Request(url, { headers: { cookie: browser.cookieHeader() } }),
+    new Request(url.href, { headers: { cookie: browser.cookieHeader() } }),
   );
   return v.parse(
     v.looseObject({

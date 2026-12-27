@@ -164,7 +164,7 @@ const useConsentSwitches = ({
     organizationId: string | null;
   }>({ moved: new Map(), organizationId });
   // A switch moved for one organization says nothing about another.
-  const moved =
+  const moved: typeof choice.moved =
     choice.organizationId === organizationId ? choice.moved : new Map();
   if (!info) {
     return { keptScopes: [...scopes], nothingOn: false, switches: null };
