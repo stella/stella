@@ -26,6 +26,8 @@ const SETTINGS = "/settings/organization/general";
 const DATA_BOXES = "/organization-settings/correspondence/data-boxes";
 const OWN_BOX = "abc2def";
 const COURT_BOX = "xyz9876";
+const SENDER = "Advokátní kancelář Příklad";
+const RECIPIENT = "Okresní soud v Testově";
 const SUBJECT = "Statement of defence";
 const FILE_NAME = "statement-of-defence.zfo";
 
@@ -71,10 +73,32 @@ test(
         waitUntil: "commit",
       });
       await openSavedView(page, "Correspondence", ready);
-      await expect(message).toContainText(OWN_BOX, ready);
+      await expect(message).toBeVisible(ready);
     };
-    await openCorrespondence();
-    await expect(message).not.toContainText("Outgoing");
+    /** The list names the other side; the message names both boxes, and says
+     *  when the organization sent it. */
+    const showsDirection = async (direction: "sent" | "unknown") => {
+      await openCorrespondence();
+      await expect(message).toContainText(
+        direction === "sent" ? `To ${RECIPIENT}` : SENDER,
+        ready,
+      );
+      await message.click(ready);
+      const main = page.getByRole("main");
+      await main
+        .getByRole("button", { name: "Details", exact: true })
+        .click(ready);
+      for (const box of [OWN_BOX, COURT_BOX]) {
+        await expect(main.getByText(box, { exact: true })).toBeVisible(ready);
+      }
+      await expect(
+        main.getByText(
+          `Data-box message (as stated in the file)${direction === "sent" ? " · Outgoing" : ""}`,
+          { exact: true },
+        ),
+      ).toBeVisible(ready);
+    };
+    await showsDirection("unknown");
 
     const storedBoxes = async (reader = request) => {
       const { boxIds } = await apiGet<
@@ -142,8 +166,7 @@ test(
     await addBox();
     await expect(field).toHaveValue("", ready);
     await shows([OWN_BOX, COURT_BOX]);
-    await openCorrespondence();
-    await expect(message).not.toContainText("Outgoing");
+    await showsDirection("unknown");
 
     await page.goto(SETTINGS, { waitUntil: "commit" });
     await removeButton(COURT_BOX).click(ready);
@@ -151,11 +174,8 @@ test(
     await page.reload({ waitUntil: "commit" });
     await shows([OWN_BOX]);
 
-    await openCorrespondence();
-    await expect(
-      message,
-      "the message filed before is shown as sent",
-    ).toContainText("Outgoing", ready);
+    // The message filed before is shown as sent.
+    await showsDirection("sent");
     expect(
       await directions(colleague.api),
       "a colleague reads the same direction",

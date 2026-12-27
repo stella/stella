@@ -342,8 +342,15 @@ test(
     // One person's changes to one item, one after another, stand as one row.
     const settingsChanges = page.getByRole("button", { name: /\d+ times/u });
     await expect(settingsChanges).toHaveCount(1, ready);
-    await settingsChanges.click(ready);
-    await page.getByRole("button", { name: /^Show all \d+$/u }).click(ready);
+    // An entry of another kind in between starts a new row, so every row of
+    // changes is opened.
+    const changeRows = page.getByRole("button", {
+      name: /^Changed the organization settings/u,
+    });
+    for (const row of await changeRows.all()) {
+      await row.click(ready);
+      await expect(row).toHaveAttribute("aria-expanded", "true", ready);
+    }
     const changesOf = (field: string) =>
       page.getByRole("row").filter({
         has: page.getByRole("cell", { name: field, exact: true }),

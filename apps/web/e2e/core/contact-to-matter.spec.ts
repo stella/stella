@@ -146,6 +146,13 @@ test(
         value: UPDATED_VAT_ID,
         contactId,
       });
+      // The colleague's page read the contact before both changes.
+      browserErrors.expectCaptured(
+        new RegExp(
+          `status of 409 \\(Conflict\\).*/v1/contacts/${contactId}`,
+          "u",
+        ),
+      );
       await editContactRow({
         page: colleague,
         label: "Registration number",

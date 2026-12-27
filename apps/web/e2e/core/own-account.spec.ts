@@ -25,7 +25,7 @@ test(
     const person = await readOrganizationSession(request);
     const field = (name: string) =>
       page.getByRole("textbox", { name, exact: true });
-    const timeZone = page.getByLabel(/^Timezone: /u);
+    const timeZone = page.getByLabel(/^Time zone: /u);
     const openProfile = async () => {
       await page.goto("/settings/account/profile", { waitUntil: "commit" });
     };
