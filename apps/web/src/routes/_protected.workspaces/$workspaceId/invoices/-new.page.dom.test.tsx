@@ -125,6 +125,9 @@ globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
+    if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
+      return Response.json([]);
+    }
     if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/prefill`)) {
       reads += 1;
       await holdRead;

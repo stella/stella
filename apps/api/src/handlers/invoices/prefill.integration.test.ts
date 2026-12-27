@@ -20,6 +20,7 @@ import {
   organizationSettings,
   sellerProfiles,
   timeEntries,
+  usageEvents,
   vatRates,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -39,6 +40,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import invoiceAiActivity from "./ai-activity";
 import createInvoice from "./create";
 import addEntries from "./entries/add";
 import prefillInvoice from "./prefill";
@@ -962,4 +964,56 @@ describe("invoice create with expenses and billed-time changes", () => {
       await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
     ).toMatchObject({ status: "approved", invoiceId: null });
   });
+});
+
+test("a draft suggests only the drafter's own work on this matter in billed months", async () => {
+  await seedEntry("2026-09-15");
+  const event = {
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA2,
+    userId: ids.userA1,
+    periodStart: new Date("2026-09-01T00:00:00Z"),
+    periodEnd: new Date("2026-10-01T00:00:00Z"),
+    createdAt: new Date("2026-09-12T10:00:00Z"),
+    actionType: "chat",
+    modelRole: "chat",
+    serviceTier: "standard",
+    unitsConsumed: 0,
+    isByok: true,
+  } as const;
+  const phase = {
+    ...event,
+    actionType: "doc_review",
+    actionKind: "review",
+    logicalPhaseId: "review-1",
+  } as const;
+  const inserted = await db
+    .insert(usageEvents)
+    .values([
+      event,
+      event,
+      phase,
+      phase,
+      { ...event, workspaceId: null },
+      { ...event, workspaceId: ids.wsA1 },
+      { ...event, userId: ids.userA2 },
+      { ...event, createdAt: new Date("2026-10-10T00:00:00Z") },
+    ])
+    .returning({ id: usageEvents.id });
+  try {
+    const rows = await invoiceAiActivity.handler(
+      context(invoiceAiActivity.handler, {}, { query: { months: "2026-09" } }),
+    );
+    expect(rows).toEqual([
+      { month: "2026-09", purpose: "chat", uses: 2 },
+      { month: "2026-09", purpose: "doc_review", uses: 1 },
+    ]);
+  } finally {
+    await db.delete(usageEvents).where(
+      inArray(
+        usageEvents.id,
+        inserted.map((row) => row.id),
+      ),
+    );
+  }
 });

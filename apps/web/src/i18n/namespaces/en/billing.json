@@ -163,6 +163,19 @@
     "invoiceComposer": {
       "addItemsFirst": "Add at least one invoice item.",
       "addSellerProfile": "Add a seller profile in billing settings",
+      "aiNote": {
+        "anonymization": "anonymization",
+        "assistant": "assistant tasks",
+        "background": "background tasks",
+        "chat": "chat",
+        "count": "{kind} {count, plural, one {# time} other {# times}}",
+        "privateLine": "Only you see this: {details} in {month}",
+        "research": "research",
+        "review": "document review",
+        "subtotal": "Subtotal before tax",
+        "title": "Note about AI",
+        "transcription": "transcription"
+      },
       "billedHours": "Billed hours",
       "buyer": "Client (buyer)",
       "continueToDetails": "Continue to details",

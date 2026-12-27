@@ -163,6 +163,19 @@
     "invoiceComposer": {
       "addItemsFirst": "Lisage vähemalt üks arverida.",
       "addSellerProfile": "Lisage müüja profiil arvelduse seadetes",
+      "aiNote": {
+        "anonymization": "anonüümimine",
+        "assistant": "assistendi ülesanded",
+        "background": "taustülesanded",
+        "chat": "vestlus",
+        "count": "{kind} {count, plural, one {# kord} other {# korda}}",
+        "privateLine": "Ainult sulle nähtav: {details} ({month})",
+        "research": "uurimistöö",
+        "review": "dokumentide läbivaatus",
+        "subtotal": "Vahesumma enne makse",
+        "title": "Märkus tehisintellekti kohta",
+        "transcription": "transkriptsioon"
+      },
       "billedHours": "Arveldatavad tunnid",
       "buyer": "Klient (ostja)",
       "continueToDetails": "Jätka andmetega",

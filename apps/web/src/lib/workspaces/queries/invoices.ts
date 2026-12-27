@@ -295,3 +295,43 @@ export type ClientInvoicePrefill = Awaited<
     NonNullable<ReturnType<typeof clientInvoicePrefillOptions>["queryFn"]>
   >
 >;
+
+export const invoiceActivityOptions = (
+  grant: InvoicePrefillGrant | undefined,
+  {
+    workspaceId,
+    userId,
+    months,
+  }: { workspaceId: string; userId: string; months: string },
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...invoicesKeys.all(workspaceId),
+        "ai-activity",
+        userId,
+        months,
+      ],
+      enabled: grant !== undefined && months.length > 0,
+      gcTime: 0,
+      refetchOnWindowFocus: false,
+      queryFn: async ({ signal }) => {
+        if (!grant || !months) {
+          return [];
+        }
+        const invoices = api.invoices({ workspaceId });
+        return unwrapApiResponse(
+          await invoices["ai-activity"].get({
+            grant,
+            query: { months },
+            fetch: { signal },
+          }),
+        );
+      },
+    }),
+    { type: "no-live-refresh" },
+  );
+
+export type InvoiceActivity = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof invoiceActivityOptions>["queryFn"]>>
+>;

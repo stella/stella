@@ -34,6 +34,8 @@ const { resetUserErrorReportDedupeForTests } =
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
@@ -157,11 +159,20 @@ const loseReply = (): Response => {
   );
 };
 
+let activity: { month: string; purpose: string; uses: number }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
+      const months = new URL(request.url).searchParams
+        .get("months")
+        ?.split(",");
+      return Response.json(
+        activity.filter((row) => months?.includes(row.month)),
+      );
+    }
     requests.push(`${request.method} ${path}`);
     if (
       request.method === "PUT" &&
@@ -232,6 +243,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
+  activity = [];
   await act(async () => {
     stellaToast.dismiss();
     cleanup();
@@ -808,6 +820,7 @@ const mountRefreshable = async (initial: InvoicePrefill) => {
       <InvoiceComposer
         grant={GRANT}
         pendingApprovalCount={0}
+        activityGrant={ownerGrant(INVOICE_PREFILL_PERMISSION)}
         prefill={current}
         workspaceId={WORKSPACE_ID}
       />
@@ -1074,4 +1087,79 @@ test("the composer keeps its currency while work in it is offered", async () => 
     timeEntryIds: [ENTRY_ID],
     expenseIds: [],
   });
+});
+
+const withActivity = async () => {
+  activity = [
+    { month: "2026-10", purpose: "doc_review", uses: 20 },
+    { month: "2026-10", purpose: "chat", uses: 12 },
+  ];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+};
+const aiSwitch = () => screen.getByRole("switch", { name: "Note about AI" });
+const toggleAi = async () => {
+  await act(async () => {
+    fireEvent.click(aiSwitch());
+  });
+};
+
+test("the private line is limited to selected months and the draft starts without a note", async () => {
+  await withActivity();
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+  expect(
+    screen.getByText(
+      "Only you see this: document review 20 times, chat 12 times in October",
+    ),
+  ).toBeDefined();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("only the edited sentence goes on the draft and the amount stays the same", async () => {
+  await withActivity();
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with document review on this matter."),
+  ).toBeDefined();
+  await click(messages.common.edit);
+  const text = "We used AI to review the documents.";
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Note about AI" }), {
+      target: { value: text },
+    });
+  });
+  await click(messages.common.save);
+  expectTotal(20_000);
+  const draft = await savedDraft();
+  expect(draft).toMatchObject({ notes: text, expectedTotalAmount: 20_000 });
+  expect(JSON.stringify(draft)).not.toMatch(
+    /chat|aiActivity|Only you see this/u,
+  );
+});
+
+test("chat gives a general sentence which can be removed before saving", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with work on this matter."),
+  ).toBeDefined();
+  await toggleAi();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("returning to an earlier month does not restore an opted-in note", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  const refresh = await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), dateWorked: "2026-09-10" }],
+  });
+  expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+  await refresh(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
 });

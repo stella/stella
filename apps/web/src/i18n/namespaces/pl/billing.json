@@ -163,6 +163,19 @@
     "invoiceComposer": {
       "addItemsFirst": "Dodaj co najmniej jedną pozycję faktury.",
       "addSellerProfile": "Dodaj profil sprzedawcy w ustawieniach rozliczeń",
+      "aiNote": {
+        "anonymization": "anonimizacja",
+        "assistant": "zadania asystenta",
+        "background": "zadania w tle",
+        "chat": "czat",
+        "count": "{kind} {count, plural, one {# raz} other {# razy}}",
+        "privateLine": "Tylko Ty to widzisz: {details} ({month})",
+        "research": "analiza",
+        "review": "przegląd dokumentów",
+        "subtotal": "Suma częściowa netto",
+        "title": "Informacja o AI",
+        "transcription": "transkrypcja"
+      },
       "billedHours": "Rozliczane godziny",
       "buyer": "Klient (nabywca)",
       "continueToDetails": "Przejdź do danych",

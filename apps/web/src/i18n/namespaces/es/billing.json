@@ -163,6 +163,19 @@
     "invoiceComposer": {
       "addItemsFirst": "Añada al menos un concepto a la factura.",
       "addSellerProfile": "Añada un perfil de vendedor en la configuración de facturación",
+      "aiNote": {
+        "anonymization": "anonimización",
+        "assistant": "tareas del asistente",
+        "background": "tareas en segundo plano",
+        "chat": "chat",
+        "count": "{kind} {count, plural, one {# vez} other {# veces}}",
+        "privateLine": "Solo tú ves esto: {details} en {month}",
+        "research": "investigación",
+        "review": "revisión de documentos",
+        "subtotal": "Subtotal sin impuestos",
+        "title": "Nota sobre IA",
+        "transcription": "transcripción"
+      },
       "billedHours": "Horas facturadas",
       "buyer": "Cliente (comprador)",
       "continueToDetails": "Continuar con los datos",

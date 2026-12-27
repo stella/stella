@@ -50,6 +50,7 @@ import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
+import { useInvoiceNote } from "@/components/billing/invoice-ai-note";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { onSingleClick } from "@/components/billing/single-click";
 import { useListDate } from "@/components/billing/use-list-date";
@@ -73,7 +74,10 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import type {
+  BillingReadGrant,
+  InvoicePrefillGrant,
+} from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -300,6 +304,7 @@ export type SavedInvoice = {
 };
 
 type InvoiceComposerProps = {
+  activityGrant?: InvoicePrefillGrant;
   grant: BillingReadGrant;
   client?: ClientComposer;
   workspaceId: string;
@@ -428,6 +433,7 @@ export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
  * totals the invoice gets, computed by the same calculation the API runs.
  */
 export const InvoiceComposer = ({
+  activityGrant,
   grant,
   workspaceId,
   prefill,
@@ -485,6 +491,22 @@ export const InvoiceComposer = ({
 
   const includedEntryIdSet = new Set(includedEntryIds);
   const includedExpenseIdSet = new Set(includedExpenses);
+  const t = useTranslations("billing.invoiceComposer.aiNote");
+  const dates = [
+    ...entries
+      .filter((entry) => includedEntryIdSet.has(entry.id))
+      .map((entry) => entry.dateWorked),
+    ...expenses
+      .filter((expense) => includedExpenseIdSet.has(expense.id))
+      .map((expense) => expense.dateIncurred),
+  ];
+  const note = useInvoiceNote({
+    workspaceId,
+    language,
+    invoiceDate,
+    grant: client === undefined ? activityGrant : undefined,
+    dates: flatFee && dates.length === 0 ? [invoiceDate] : dates,
+  });
   const invoiceWorkspaceId =
     client?.matters.find(
       (matter) =>
@@ -548,6 +570,7 @@ export const InvoiceComposer = ({
           : { expectedTotalAmount: totals.grossAmountMinor }),
         currency,
         language,
+        ...(note.text ? { notes: note.text } : {}),
         // The seller the person reviewed, even if the default changes meanwhile.
         ...(prefill.seller === null
           ? {}
@@ -568,23 +591,27 @@ export const InvoiceComposer = ({
     <ComposerFrame
       lead={<TotalSoFar currency={currency} totals={totals} />}
       navigation={
-        <StepNav
-          hasItems={hasItems}
-          onStep={setStep}
-          step={step}
-          pending={submit.isPending}
-        />
+        note.editing ? null : (
+          <StepNav
+            hasItems={hasItems}
+            onStep={setStep}
+            step={step}
+            pending={submit.isPending}
+          />
+        )
       }
       footer={
-        <ComposerFooter
-          canSave={hasItems && vat.reason !== "no_vat_rate"}
-          issueBlocker={prefill.issueBlockers.at(0)}
-          hasItems={hasItems}
-          onSave={send}
-          onStep={setStep}
-          pending={submit.isPending}
-          step={step}
-        />
+        note.editing ? null : (
+          <ComposerFooter
+            canSave={hasItems && vat.reason !== "no_vat_rate"}
+            issueBlocker={prefill.issueBlockers.at(0)}
+            hasItems={hasItems}
+            onSave={send}
+            onStep={setStep}
+            pending={submit.isPending}
+            step={step}
+          />
+        )
       }
     >
       {step === "items" && (
@@ -632,6 +659,15 @@ export const InvoiceComposer = ({
           prefill={{ ...prefill, vat }}
         />
       )}
+      {step === "items" && note.editor && totals && (
+        <div className="flex items-center justify-between gap-4 px-1 py-1 text-sm font-medium">
+          <span>{t("subtotal")}</span>
+          <bdi className="text-lg tabular-nums">
+            {formatCurrencyAmount(totals.netAmountMinor, currency)}
+          </bdi>
+        </div>
+      )}
+      {step === "items" && note.editor}
       {step === "details" && (
         <DetailsStep
           vat={vat}
@@ -657,6 +693,7 @@ export const InvoiceComposer = ({
           lineCount={includedEntryIds.length + includedExpenses.length}
         />
       )}
+      {step === "issue" && !submit.isPending && note.editor}
     </ComposerFrame>
   );
 };

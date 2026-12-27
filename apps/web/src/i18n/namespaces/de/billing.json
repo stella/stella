@@ -163,6 +163,19 @@
     "invoiceComposer": {
       "addItemsFirst": "Fügen Sie mindestens eine Rechnungsposition hinzu.",
       "addSellerProfile": "Legen Sie in den Abrechnungseinstellungen ein Verkäuferprofil an",
+      "aiNote": {
+        "anonymization": "Anonymisierung",
+        "assistant": "Assistenzaufgaben",
+        "background": "Hintergrundaufgaben",
+        "chat": "Chat",
+        "count": "{kind} {count, number} Mal",
+        "privateLine": "Nur für Sie sichtbar: {details} im {month}",
+        "research": "Recherche",
+        "review": "Dokumentenprüfung",
+        "subtotal": "Zwischensumme ohne Steuer",
+        "title": "Hinweis zur KI",
+        "transcription": "Transkription"
+      },
       "billedHours": "Abgerechnete Stunden",
       "buyer": "Mandant (Käufer)",
       "continueToDetails": "Weiter zu den Angaben",
