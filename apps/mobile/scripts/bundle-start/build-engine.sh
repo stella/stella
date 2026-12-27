@@ -12,11 +12,13 @@ trap 'rm -rf "$work"' EXIT
 
 git -c advice.detachedHead=false clone --quiet --depth 1 \
   --branch "hermes-v$version" https://github.com/facebook/hermes.git "$work/hermes"
-cmake -S "$work/hermes" -B "$work/build" -G Ninja \
+if ! cmake -S "$work/hermes" -B "$work/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DHERMES_ENABLE_TEST_SUITE=OFF \
   -DHERMES_ENABLE_DEBUGGER=OFF \
-  -DHERMES_UNICODE_LITE="${HERMES_UNICODE_LITE:-OFF}" > "$work/configure.log" ||
-  { cat "$work/configure.log"; exit 1; }
+  -DHERMES_UNICODE_LITE="${HERMES_UNICODE_LITE:-OFF}" >"$work/configure.log"; then
+  cat "$work/configure.log"
+  exit 1
+fi
 cmake --build "$work/build" --target hermesvm
 
 # The engine and its interface library, wherever this platform puts them.
