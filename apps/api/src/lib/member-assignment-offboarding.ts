@@ -21,7 +21,6 @@ import { abortTransaction } from "@/api/db/safe-db";
 import {
   agentSkillGrants,
   agentSkillLawMemberSettings,
-  BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
@@ -86,6 +85,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import { removeOrganizationMemberWithAuthArtifacts } from "@/api/lib/auth-artifacts";
+import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-approval";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -921,22 +921,28 @@ const timeEntryApprovalScope = (tx: Transaction, scope: AssignmentScope) => {
   );
 };
 
+/** The statuses in which an entry waits for its approver's decision. */
+const STATUSES_BEFORE_APPROVAL = TIME_ENTRY_REVIEW_TRANSITIONS.approve.from;
+
 /**
- * Pending entries return to the approver pool. Approval locks an entry before
- * its matter, the reverse of offboarding, so a held entry is a typed busy
- * refusal instead of a wait.
+ * Entries that wait for a decision return to the approver pool. Approval locks
+ * an entry before its matter, the reverse of offboarding, so a held entry is a
+ * typed busy refusal instead of a wait.
  */
-const clearMemberTimeEntryApprovals = async ({
+const clearMemberApprovalsInStatus = async ({
   tx,
   scope,
   userId,
   actor,
   recordAuditEvent,
-}: ClearMemberAssignmentsOptions) => {
+  status,
+}: ClearMemberAssignmentsOptions & {
+  status: (typeof STATUSES_BEFORE_APPROVAL)[number];
+}) => {
   const approvalScope = and(
     timeEntryApprovalScope(tx, scope),
     eq(timeEntries.approverUserId, userId),
-    eq(timeEntries.status, BILLING_STATUS.DRAFT),
+    eq(timeEntries.status, status),
   );
   const rowCount = await tx.$count(timeEntries, approvalScope);
   for (
@@ -1001,6 +1007,15 @@ const clearMemberTimeEntryApprovals = async ({
     );
     // db-await-in-loop: audit the changed approval page before consuming the next counted batch.
     await recordAuditGroups({ tx, groups: auditGroups, recordAuditEvent });
+  }
+};
+
+const clearMemberTimeEntryApprovals = async (
+  options: ClearMemberAssignmentsOptions,
+) => {
+  // One status at a time: each has an index of its own.
+  for (const status of STATUSES_BEFORE_APPROVAL) {
+    await clearMemberApprovalsInStatus({ ...options, status });
   }
 };
 
@@ -1197,20 +1212,22 @@ export const selectMemberCleanupWorkspaceIds = async ({
               : undefined,
           ),
         ),
-    () =>
-      tx
-        .selectDistinct({ id: timeEntries.workspaceId })
-        .from(timeEntries)
-        .where(
-          and(
-            organizationId
-              ? eq(timeEntries.organizationId, organizationId)
-              : undefined,
-            eq(timeEntries.approverUserId, userId),
-            eq(timeEntries.status, BILLING_STATUS.DRAFT),
-            isNotNull(timeEntries.workspaceId),
+    ...STATUSES_BEFORE_APPROVAL.map(
+      (status) => () =>
+        tx
+          .selectDistinct({ id: timeEntries.workspaceId })
+          .from(timeEntries)
+          .where(
+            and(
+              organizationId
+                ? eq(timeEntries.organizationId, organizationId)
+                : undefined,
+              eq(timeEntries.approverUserId, userId),
+              eq(timeEntries.status, status),
+              isNotNull(timeEntries.workspaceId),
+            ),
           ),
-        ),
+    ),
     // The running timer offboarding closes locks its matter too.
     () =>
       tx

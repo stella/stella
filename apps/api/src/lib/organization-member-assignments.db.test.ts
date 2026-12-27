@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { createTestClock } from "@stll/test-kit";
 
 import { apikey, member, session } from "@/api/db/auth-schema";
@@ -16,8 +17,9 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
+import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { canApproveAssignedTimeEntry } from "@/api/lib/billing/time-entry-authorization";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { TASK_STATUS } from "@/api/lib/entity-constants";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { cents } from "@/api/lib/money";
@@ -396,6 +398,9 @@ test("a re-invited member returns without credentials, matters or approvals", as
   const openTaskId = createSafeId<"entity">();
   const doneTaskId = createSafeId<"entity">();
   const entryId = createSafeId<"timeEntry">();
+  const submittedEntryId = createSafeId<"timeEntry">();
+  const internalEntryId = createSafeId<"timeEntry">();
+  const approvedEntryId = createSafeId<"timeEntry">();
   const apiKeyId = Bun.randomUUIDv7();
   await db.insert(workspaces).values({
     id: workspaceId,
@@ -433,8 +438,7 @@ test("a re-invited member returns without credentials, matters or approvals", as
       role: "assignee" as const,
     })),
   );
-  await db.insert(timeEntries).values({
-    id: entryId,
+  const clientEntry = {
     organizationId,
     workspaceId,
     userId: owner.userId,
@@ -446,7 +450,23 @@ test("a re-invited member returns without credentials, matters or approvals", as
     rateAtEntry: cents(10_000),
     currency: "EUR",
     narrative: "Drafted the brief",
-  });
+  };
+  await db.insert(timeEntries).values([
+    { ...clientEntry, id: entryId },
+    { ...clientEntry, id: submittedEntryId, status: "submitted" },
+    { ...clientEntry, id: approvedEntryId, status: "approved" },
+    {
+      ...clientEntry,
+      id: internalEntryId,
+      status: "submitted",
+      workspaceId: null,
+      activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+      billable: false,
+      billedMinutes: 0,
+      rateAtEntry: cents(0),
+      currency: UNPRICED_TIME_ENTRY_CURRENCY,
+    },
+  ]);
   await db.insert(apikey).values({
     id: apiKeyId,
     configId: MACHINE_API_KEY_CONFIG_ID,
@@ -518,17 +538,27 @@ test("a re-invited member returns without credentials, matters or approvals", as
   );
   expect(authorization).toMatchObject({ role: "member", workspace: null });
 
-  // Pending approval went back to the approver pool, with history kept.
-  const [entry] = await db
-    .select({ approverUserId: timeEntries.approverUserId })
-    .from(timeEntries)
-    .where(eq(timeEntries.id, entryId));
+  // Undecided entries went back to the approver pool, with history kept.
+  const approverOf = async (id: SafeId<"timeEntry">) => {
+    const [row] = await db
+      .select({ approverUserId: timeEntries.approverUserId })
+      .from(timeEntries)
+      .where(eq(timeEntries.id, id));
+    return row;
+  };
+  const entry = await approverOf(entryId);
   expect(entry).toEqual({ approverUserId: null });
+  expect(await approverOf(submittedEntryId)).toEqual({ approverUserId: null });
+  expect(await approverOf(internalEntryId)).toEqual({ approverUserId: null });
+  expect(await approverOf(approvedEntryId)).toEqual({
+    approverUserId: leaver.userId,
+  });
   expect(
     canApproveAssignedTimeEntry({
       memberRole: sessionMemberRole("member"),
       currentUserId: leaverId,
       approverUserId: entry?.approverUserId ?? null,
+      approverDecides: true,
     }),
   ).toBe(false);
   expect(

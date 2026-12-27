@@ -1125,14 +1125,17 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/workspaces/queries/time-entries.ts"],
     keys: () => [timeEntriesKeys.list(WORKSPACE, USER, {})],
   },
+  "time-entries/approval-queue/count.ts": {
+    kind: "keyed",
+    calls: ['api["time-entries"]["approval-queue"].count.get'],
+    files: ["lib/workspaces/queries/time-approvals.ts"],
+    keys: () => [timeApprovalPendingOptions(ORG, USER).queryKey],
+  },
   "time-entries/approval-queue/list.ts": {
     kind: "keyed",
     calls: ['api["time-entries"]["approval-queue"].get'],
     files: ["lib/workspaces/queries/time-approvals.ts"],
-    keys: () => [
-      timeApprovalQueueOptions(ORG, USER, {}).queryKey,
-      timeApprovalPendingOptions(ORG, USER).queryKey,
-    ],
+    keys: () => [timeApprovalQueueOptions(ORG, USER, {}).queryKey],
   },
   "time-entries/report/get.ts": {
     kind: "keyed",
