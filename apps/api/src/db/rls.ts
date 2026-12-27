@@ -2813,7 +2813,17 @@ export const agentSkillRevisionPolicies = () => [
   p.pgPolicy("agent_skill_revision_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_revisions"),
+    // A suggestion anchors to the published body. Only editors may read
+    // history, and the revision routes also require edit access for metadata.
+    using: sql`(${organizationCheck} AND EXISTS (
+      SELECT 1 FROM agent_skills s
+      WHERE s.id = agent_skill_revisions.skill_id
+        AND s.organization_id = agent_skill_revisions.organization_id
+        AND (
+          ${agentSkillWriteRule("s", "edit")}
+          OR (s.publication = 'published' AND s.body = agent_skill_revisions.body AND ${agentSkillViewRule("s")})
+        )
+    ))`,
   }),
 ];
 
@@ -2821,7 +2831,26 @@ export const agentSkillChildPolicies = (
   tableName: string,
   policyPrefix: string,
 ) => {
-  const visible = agentSkillChildVisibleCheck(tableName);
+  // Check the parent once. Editors can review any suggestion. A reader's
+  // own suggestion also needs its base to remain visible under revision RLS.
+  const visible =
+    tableName === "agent_skill_proposals"
+      ? sql`(${organizationCheck} AND EXISTS (
+        SELECT 1 FROM agent_skills s
+        WHERE s.id = agent_skill_proposals.skill_id
+          AND s.organization_id = agent_skill_proposals.organization_id
+          AND CASE WHEN ${agentSkillWriteRule("s", "edit")} THEN true
+            ELSE agent_skill_proposals.author_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+              AND ${agentSkillViewRule("s")}
+              AND EXISTS (
+                SELECT 1 FROM agent_skill_revisions r
+                WHERE r.id = agent_skill_proposals.base_revision_id
+                  AND r.skill_id = s.id
+                  AND r.organization_id = s.organization_id
+              )
+          END
+      ))`
+      : agentSkillChildWriteCheck(tableName);
   return [
     p.pgPolicy(`${policyPrefix}_select`, {
       for: "select",

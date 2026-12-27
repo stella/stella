@@ -39,6 +39,8 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createCreateProposalFromComments } from "../proposals/from-comments/create";
+import getSkillRevision from "../revisions/get";
+import listSkillRevisions from "../revisions/list";
 import updateSkill from "../update";
 import createSkillComment from "./create";
 import listSkillComments from "./list";
@@ -76,6 +78,14 @@ const seedTeamSkill = async () => {
     organizationId: ids.orgA,
     scope: "team",
     userId: ids.userAdmin,
+  });
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgA,
+    skillId,
+    granteeType: "user",
+    granteeUserId: ids.userA2,
+    tier: "edit",
+    createdBy: ids.userAdmin,
   });
   created.push(skillId);
   return skillId;
@@ -115,7 +125,6 @@ const writeNote = async (
   body: string,
 ) => {
   const start = PUBLISHED.indexOf(passage);
-  // A colleague who may read the skill, not change it.
   const result = await createSkillComment.handler(
     asPerson<Parameters<typeof createSkillComment.handler>[0]>({
       body: {
@@ -189,7 +198,43 @@ const proposeFromNotes = async ({
   );
 };
 
-test("a colleague who reads the skill proposes from its notes, and one who lost access reaches none of them", async () => {
+test("a reader cannot open the notes or history of a published skill", async () => {
+  const skillId = await seedTeamSkill();
+  await writeNote(skillId, "lease", "Ask about the lease.");
+  const reader = {
+    userId: ids.userA1,
+    organizationId: ids.orgA,
+    role: "member",
+  } as const;
+  const revisionId = await latestTestSkillRevisionId(testDb, skillId);
+  const responses = [
+    await listNotes(skillId, reader),
+    await listSkillRevisions.handler(
+      asPerson<Parameters<typeof listSkillRevisions.handler>[0]>({
+        ...reader,
+        params: { skillId },
+      }),
+    ),
+    await getSkillRevision.handler(
+      asPerson<Parameters<typeof getSkillRevision.handler>[0]>({
+        ...reader,
+        params: { skillId, revisionId },
+      }),
+    ),
+    await createSkillComment.handler(
+      asPerson<Parameters<typeof createSkillComment.handler>[0]>({
+        ...reader,
+        params: { skillId },
+        body: { revisionId, body: "Which term?", rangeStart: 10, rangeEnd: 15 },
+      }),
+    ),
+  ];
+  expect(responses.map((response) => handlerFailure(response)?.code)).toEqual([
+    403, 403, 403, 403,
+  ]);
+});
+
+test("a colleague who edits the skill proposes from its notes, and one who lost access reaches none of them", async () => {
   const skillId = await seedTeamSkill();
   const note = await writeNote(skillId, "lease", "Which lease?");
   const colleague = { role: "member", userId: ids.userA2 } as const;
@@ -233,7 +278,7 @@ test("a colleague who reads the skill proposes from its notes, and one who lost 
   ).toEqual([{ resolvedAt: null }]);
 });
 
-test("a colleague without edit rights writes and settles notes, another organization sees none", async () => {
+test("a colleague with edit rights writes and settles notes, another organization sees none", async () => {
   const skillId = await seedTeamSkill();
   await writeNote(skillId, "lease", "Which lease?");
   const settled = await writeNote(skillId, "rent", "Say what rent covers.");

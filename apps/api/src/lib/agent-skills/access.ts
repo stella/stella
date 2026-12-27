@@ -82,13 +82,32 @@ export const loadVisibleSkill = async (
   return Result.ok(skill);
 };
 
+/** History and notes belong to the people who may edit this skill. */
+export const loadSkillForCollaboration = async (
+  tx: Transaction,
+  {
+    memberRole,
+    ...options
+  }: LoadVisibleSkillOptions & { memberRole: AuthorizedMemberRole },
+): Promise<Result<VisibleSkill, HandlerError>> => {
+  const skill = await loadVisibleSkill(tx, options);
+  if (skill.isErr()) {
+    return skill;
+  }
+  return mayWriteSkill({ memberRole, skill: skill.value, write: "edit" })
+    ? skill
+    : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
+};
+
 type SkillAccessOptions = {
   memberRole: AuthorizedMemberRole;
   skill: { origin: AgentSkillOrigin; tier: CallerSkillTier };
 };
 
-type LockManagedSkillOptions = LoadVisibleSkillOptions &
-  {memberRole: AuthorizedMemberRole; write: "edit" | "delete"};
+type LockManagedSkillOptions = LoadVisibleSkillOptions & {
+  memberRole: AuthorizedMemberRole;
+  write: "edit" | "delete";
+};
 
 /**
  * The skill, row-locked for the rest of the transaction, once the caller may
@@ -98,12 +117,7 @@ type LockManagedSkillOptions = LoadVisibleSkillOptions &
  */
 export const lockManagedSkill = async (
   tx: Transaction,
-  {
-    memberRole,
-    organizationId,
-    skillId,
-    write,
-  }: LockManagedSkillOptions,
+  { memberRole, organizationId, skillId, write }: LockManagedSkillOptions,
 ): Promise<Result<VisibleSkill, HandlerError>> => {
   const { rows } = await withAggregateRowQuery({
     aggregate: "agentSkill",
@@ -119,14 +133,13 @@ export const lockManagedSkill = async (
     tx,
   });
   const skill = rows.at(0);
-  if (skill && mayWriteSkill({skill, memberRole, write})) {
+  if (skill && mayWriteSkill({ skill, memberRole, write })) {
     return Result.ok(skill);
   }
   const visible = await loadVisibleSkill(tx, { skillId, organizationId });
   return visible.isErr()
     ? visible
     : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
-
 };
 
 /** The one answer the edit routes check and every read of a skill reports. */

@@ -9,6 +9,9 @@ import {
 
 import { member } from "@/api/db/auth-schema";
 import {
+  agentSkillComments,
+  agentSkillDraftFiles,
+  agentSkillDrafts,
   agentSkillGrants,
   agentSkillProposals,
   agentSkillResources,
@@ -376,6 +379,103 @@ test.each(["edit", "admin"] as const)(
     expect(proposal).toEqual({ status: decision, reviewerId: reviewer.userId });
   },
 );
+
+test("losing group edit access leaves only the published text and the reader's current suggestions", async () => {
+  const baseRevisionId = await latestTestSkillRevisionId(db, skillId);
+  await db.insert(agentSkillComments).values({
+    organizationId,
+    skillId,
+    revisionId: baseRevisionId,
+    authorId: owner.userId,
+    rangeStart: 0,
+    rangeEnd: 6,
+    anchorText: "Follow",
+    body: "Discuss wording.",
+  });
+  const published = "Read the notice.";
+  await db
+    .update(agentSkills)
+    .set({ body: published, contentHash: "a".repeat(64) })
+    .where(eq(agentSkills.id, skillId));
+  const current = await latestTestSkillRevisionId(db, skillId);
+  expect(current).not.toBe(baseRevisionId);
+  await db.insert(agentSkillDrafts).values({
+    organizationId,
+    skillId,
+    body: "Draft notice.",
+    baseBodySha256: "b".repeat(64),
+  });
+  await db.insert(agentSkillDraftFiles).values({
+    organizationId,
+    skillId,
+    path: "references/draft.md",
+    content: "Draft",
+    sizeBytes: 5,
+  });
+  await db.insert(agentSkillProposals).values([
+    {
+      organizationId,
+      skillId,
+      authorId: reviewer.userId,
+      baseRevisionId,
+      body: "Previous suggestion.",
+    },
+    {
+      organizationId,
+      skillId,
+      authorId: owner.userId,
+      baseRevisionId: current,
+      body: "Another suggestion.",
+    },
+    {
+      organizationId,
+      skillId,
+      authorId: reviewer.userId,
+      baseRevisionId: current,
+      body: "My suggestion.",
+    },
+  ]);
+  const target = { ...committee, skillId };
+  expect(
+    handlerFailure(await set(owner, { ...person, skillId }, "view")),
+  ).toBeNull();
+  expect(handlerFailure(await set(owner, target, "edit"))).toBeNull();
+  const read = async () =>
+    await reviewerDb()(async (tx) => ({
+      drafts: await tx.$count(
+        agentSkillDrafts,
+        eq(agentSkillDrafts.skillId, skillId),
+      ),
+      files: await tx.$count(
+        agentSkillDraftFiles,
+        eq(agentSkillDraftFiles.skillId, skillId),
+      ),
+      notes: await tx.$count(
+        agentSkillComments,
+        eq(agentSkillComments.skillId, skillId),
+      ),
+      history: await tx
+        .select({ body: agentSkillRevisions.body })
+        .from(agentSkillRevisions)
+        .where(eq(agentSkillRevisions.skillId, skillId)),
+      proposals: await tx
+        .select({ body: agentSkillProposals.body })
+        .from(agentSkillProposals)
+        .where(eq(agentSkillProposals.skillId, skillId)),
+    }));
+  const editor = await read();
+  expect(editor).toMatchObject({ drafts: 1, files: 1, notes: 1 });
+  expect(editor.history).toHaveLength(2);
+  expect(editor.proposals).toHaveLength(3);
+  expect(handlerFailure(await remove(owner, target))).toBeNull();
+  expect(await read()).toEqual({
+    drafts: 0,
+    files: 0,
+    notes: 0,
+    history: [{ body: published }],
+    proposals: [{ body: "My suggestion." }],
+  });
+});
 
 test("revoking the last grant hides the skill and its history but managers can restore access", async () => {
   const target = { ...organization, skillId };

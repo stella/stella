@@ -113,7 +113,18 @@ test(
     );
     await expect(field).toBeHidden(ready);
 
-    // 2. A colleague adds a second note; the owner settles it.
+    // 2. A colleague with edit access adds a second note; the owner settles it.
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/skills/access/set",
+      body: {
+        skillId,
+        granteeType: "user",
+        granteeUserId: colleague.userId,
+        granteeGroupId: null,
+        tier: "edit",
+      },
+    });
     const [ownNote] = await readNotes();
     const revisionId =
       ownNote?.revisionId ?? panic("The note names no published text");
