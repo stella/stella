@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import {
   useKeyedState,
@@ -69,10 +69,8 @@ export const useOpeningScrollTop = (
   // The host can move this same mounted editor into full view, where the
   // inspector no longer owns either the opening position or scroll reports.
   const bound = onScrollTopChange !== undefined;
-  const [initialScrollTop, setInitialScrollTop] = useKeyedState(
-    bound,
-    savedScrollTop,
-  );
+  // Moving the live editor between panes is not a new document load.
+  const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
   const lastScroll = useRef<number | null>(null);
   useLayoutSyncEffect(() => {
     if (!bound) {

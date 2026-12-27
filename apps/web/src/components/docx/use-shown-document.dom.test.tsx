@@ -152,6 +152,7 @@ test("a full-view load does not restore a position from the inspector", () => {
   act(() => result.current.noteDocumentLoaded());
   act(() => result.current.onScrollTopChange?.(815));
   rerender(false);
+  expect(result.current.initialScrollTop).toBe(420);
   act(() => result.current.noteDocumentLoaded());
   expect(result.current.initialScrollTop).toBeUndefined();
 });
