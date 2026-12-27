@@ -1272,6 +1272,44 @@ test("leaving a document edited elsewhere asks about a copy with all that was ty
   expect(hasUnsavedWork()).toBe(true);
 });
 
+test("text typed before the edit ended stays on screen, and leaving offers all of it as a copy", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  server.checkpointAnswers.push(
+    Response.json(
+      {
+        code: "desktop_edit_session_ended",
+        message: "Desktop edit session not found.",
+      },
+      { status: 404 },
+    ),
+  );
+  type(EARLIER);
+  await act(async () => await session().flushPendingChanges());
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(session().state.status).toBe("editing");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(asksBeforeClosing()).toBe(true);
+
+  type(LATE);
+  let finished = Promise.resolve(true);
+  act(() => {
+    finished = session().handleFinalize();
+  });
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  const { file, resolve } =
+    session().conflict ?? panic("The person was not asked");
+  expect(await file.text()).toBe(`${EARLIER}${LATE}`);
+  await act(async () => {
+    resolve(false);
+    expect(await finished).toBe(false);
+  });
+  expect(session().state.status).toBe("editing");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(await sentTexts()).toEqual([EARLIER]);
+  expect(server.releases).toEqual([]);
+  expect(server.onClose).not.toHaveBeenCalled();
+});
+
 test.each([
   { moment: "before the server answers", isAsking: false },
   { moment: "while it asks", isAsking: true },
