@@ -952,8 +952,7 @@ test("a suggestion rejected while its text was undone stays rejected", async () 
   });
 });
 
-test("a suggestion is accepted in the draft exactly while its text is in it", async () => {
-  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+const anyDraftSession = () => {
   // The two deletions are one change.
   const which = fc.integer({ min: 0, max: SUGGESTIONS.length });
   const answer = fc.constantFrom(
@@ -964,85 +963,109 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
     "lost",
     "unsent",
   );
-  const review = await mountReview();
-  await assertProperty(
-    "a suggestion is accepted in the draft exactly while its text is in it",
-    fc.asyncProperty(
-      fc.record({
-        mode: fc.constantFrom("direct", "tracked-changes"),
-        isStaged: fc.boolean(),
-      }),
-      fc.array(
-        fc.oneof(
-          {
-            weight: 3,
-            arbitrary: fc.record({
-              do: fc.constant("accept"),
-              which,
-              answer,
-              rest: answer,
-            }),
-          },
-          {
-            weight: 3,
-            arbitrary: fc.record({
-              do: fc.constantFrom("revert", "revert", "reject"),
-              which,
-            }),
-          },
-          {
-            weight: 7,
-            arbitrary: fc.record({
-              do: fc.constantFrom(
-                "undo",
-                "redo",
-                "undo",
-                "redo",
-                "begin save",
-                "save",
-                "wait",
-              ),
-            }),
-          },
-          {
-            weight: 1,
-            arbitrary: fc.record({
-              do: fc.constantFrom("accept all", "type"),
-            }),
-          },
-        ),
-        { minLength: 8, maxLength: 16 },
+  return fc.record({
+    isStaged: fc.boolean(),
+    steps: fc.array(
+      fc.oneof(
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            do: fc.constant("accept"),
+            which,
+            answer,
+            rest: answer,
+          }),
+        },
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            do: fc.constantFrom("revert", "revert", "reject"),
+            which,
+          }),
+        },
+        {
+          weight: 7,
+          arbitrary: fc.record({
+            do: fc.constantFrom(
+              "undo",
+              "redo",
+              "undo",
+              "redo",
+              "begin save",
+              "save",
+              "wait",
+            ),
+          }),
+        },
+        {
+          weight: 1,
+          arbitrary: fc.record({
+            do: fc.constantFrom("accept all", "type"),
+          }),
+        },
       ),
-      async (options, steps) => {
-        await review.start({ ...options, proposed: PROPOSED });
-        const check = () => {
-          for (const { status, isInText, isDrafted } of review.observe()) {
-            if (status === "rejected" || status === undefined) {
-              // Decided here or by a colleague; any text is the person's own.
-              expect(isDrafted).toBe(false);
-              continue;
-            }
-            expect(status === "accepted").toBe(isInText);
-            expect(isDrafted).toBe(isInText);
-          }
-        };
-        for (const next of steps) {
-          await review.step(next);
-          check();
-        }
-        await review.step({ do: "save" });
-        await review.settle();
-        await review.step({ do: "save" });
-        check();
-        const settled = review.observe();
-        expect(settled.filter(({ status }) => status === "applying")).toEqual(
-          [],
-        );
-        expect(review.held()).toEqual(
-          settled.flatMap(({ id, isDrafted }) => (isDrafted ? [id] : [])),
-        );
-      },
+      { minLength: 8, maxLength: 16 },
     ),
-    { numRuns: 25 },
+  });
+};
+
+type DraftMode = Extract<FolioAIEditApplyMode, "direct" | "tracked-changes">;
+
+/** Every run draws a session for each mode and plays its own, so the modes do
+ * not repeat each other's sessions although they share a seed. */
+const acceptedWhileInText = async (mode: DraftMode) => {
+  const review = await mountReview();
+  return fc.asyncProperty(
+    fc
+      .record({
+        direct: anyDraftSession(),
+        "tracked-changes": anyDraftSession(),
+      })
+      .map((sessions) => sessions[mode]),
+    async ({ isStaged, steps }) => {
+      await review.start({ mode, isStaged, proposed: PROPOSED });
+      const check = () => {
+        for (const { status, isInText, isDrafted } of review.observe()) {
+          if (status === "rejected" || status === undefined) {
+            // Decided here or by a colleague; any text is the person's own.
+            expect(isDrafted).toBe(false);
+            continue;
+          }
+          expect(status === "accepted").toBe(isInText);
+          expect(isDrafted).toBe(isInText);
+        }
+      };
+      for (const next of steps) {
+        await review.step(next);
+        check();
+      }
+      await review.step({ do: "save" });
+      await review.settle();
+      await review.step({ do: "save" });
+      check();
+      const settled = review.observe();
+      expect(settled.filter(({ status }) => status === "applying")).toEqual([]);
+      expect(review.held()).toEqual(
+        settled.flatMap(({ id, isDrafted }) => (isDrafted ? [id] : [])),
+      );
+    },
+  );
+};
+
+test("a suggestion applied directly is accepted in the draft exactly while its text is in it", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  await assertProperty(
+    "a suggestion applied directly is accepted in the draft exactly while its text is in it",
+    await acceptedWhileInText("direct"),
+    { numRuns: 13 },
+  );
+});
+
+test("a suggestion applied as a tracked change is accepted in the draft exactly while its text is in it", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  await assertProperty(
+    "a suggestion applied as a tracked change is accepted in the draft exactly while its text is in it",
+    await acceptedWhileInText("tracked-changes"),
+    { numRuns: 13 },
   );
 });
