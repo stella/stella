@@ -76,7 +76,8 @@ test("the dot of an unread row leaves every word where it was", () => {
         <ListItemContent title="Rent" trailing="Dec 26" unread={state} />,
       ),
     );
-    const dot = /<div class="absolute .*?<span> <\/span><\/div>/u;
+    const dot =
+      /<div class="absolute [^"]*"><div class="bg-info [^"]*"><\/div><span> <\/span><\/div>/u;
     expect(read).not.toMatch(dot);
     expect(unread).toMatch(dot);
     expect(unread?.replace(dot, "")).toBe(read);

@@ -305,7 +305,13 @@ const NotificationRow = ({
             ) : null}
           </ListItemContent>
         </ListItem>
-        <View className="absolute end-0.5 bottom-0">
+        {/* As high as the space under the time, so a press on the time is the
+            row's. It stays a view of its own on Android: while the switch
+            saves and answers nothing, it keeps presses from the row below. */}
+        <View
+          className="absolute end-0.5 bottom-0 h-8.5 justify-end overflow-hidden"
+          collapsable={false}
+        >
           <NotificationMute
             notification={notification}
             onMute={setMuteState}
