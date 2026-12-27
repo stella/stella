@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  createPieceClock,
   recordingLeaves,
   recordNext,
   SHORTEST_DICTATION_MS,
+  systemStop,
 } from "@/state/dictation-recording";
 
 const url = "file:///piece.m4a";
@@ -102,5 +104,58 @@ describe("recording the next piece", () => {
         await recordNext({ prepare, record: refuse, wanted: () => false }),
       ).toBe("ended");
     }
+  });
+});
+
+describe("how long a dictation ran", () => {
+  const setUp = () => {
+    let now = 5000;
+    return {
+      clock: createPieceClock(() => now),
+      wait: (ms: number) => {
+        now += ms;
+      },
+    };
+  };
+
+  test("a piece runs from its start to the first request to stop", () => {
+    const { clock, wait } = setUp();
+    wait(1000);
+    expect(clock.ranMs()).toBe(0);
+    clock.begin();
+    wait(200);
+    expect(clock.ranMs()).toBe(200);
+    clock.stop();
+    wait(900);
+    clock.stop();
+    expect(clock.end()).toBe(200);
+    expect(clock.ranMs()).toBe(0);
+    clock.begin();
+    wait(50);
+    expect(clock.end()).toBe(50);
+  });
+
+  test.each([
+    [SHORTEST_DICTATION_MS - 1, "cancel"],
+    [SHORTEST_DICTATION_MS, "finish"],
+  ] as const)(
+    "a dictation the system ends after %d ms, with nothing reported yet: %s",
+    (ranMs, meaning) => {
+      const { clock, wait } = setUp();
+      clock.begin();
+      wait(ranMs);
+      expect(systemStop({ doneMs: 0, ranMs: clock.ranMs() })).toBe(meaning);
+      // The same time decides whether the ended piece is a gap.
+      expect(
+        recordingLeaves(
+          { url: null, hasError: true },
+          { meaning: "finish", ranMs: clock.end() },
+        ).gap,
+      ).toBe(meaning === "finish");
+    },
+  );
+
+  test("finished pieces count when the system ends the next one early", () => {
+    expect(systemStop({ doneMs: 15_000, ranMs: 0 })).toBe("finish");
   });
 });

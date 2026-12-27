@@ -31,7 +31,7 @@ import {
   transcribePiece,
 } from "@/components/dictation-transcription";
 import { useKeptDictations } from "@/components/kept-dictations";
-import { epochMilliseconds } from "@/connection/clock";
+import { monotonicMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -73,11 +73,12 @@ import {
 } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
 import {
+  createPieceClock,
   recordingLeaves,
   recordNext,
-  SHORTEST_DICTATION_MS,
+  systemStop,
 } from "@/state/dictation-recording";
-import type { StopMeaning } from "@/state/dictation-recording";
+import type { PieceClock, StopMeaning } from "@/state/dictation-recording";
 import type {
   FinishedPiece,
   KeptDictations,
@@ -156,10 +157,8 @@ type Run = {
   readonly pieces: Promise<PieceOutcome>[];
   /** How long the current piece has run, as last reported. */
   pieceMs: number;
-  /** When the current piece began, by the phone's clock. */
-  startedAt: number;
-  /** When it was asked to stop; null while it records. */
-  stoppedAt: number | null;
+  /** Says how long the current piece ran, whatever was reported. */
+  readonly clock: PieceClock;
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
   signal: SignalWatch;
@@ -324,9 +323,7 @@ export const useDictation = (
       return;
     }
     stopping.current = true;
-    if (run.current !== null) {
-      run.current.stoppedAt = epochMilliseconds();
-    }
+    run.current?.clock.stop();
     await recorder.stop();
   };
 
@@ -339,10 +336,8 @@ export const useDictation = (
     if (current === null || meaning.current !== "cut") {
       return;
     }
-    // The recorder's own count, as the last reading may be 250 ms old.
-    const pieceMs = live.current ? recorder.getStatus().durationMillis : 0;
-    const heardMs = current.doneMs + Math.max(current.pieceMs, pieceMs);
-    stop(heardMs >= SHORTEST_DICTATION_MS ? "finish" : "cancel").catch(fail);
+    const { clock, doneMs: finishedMs } = current;
+    stop(systemStop({ doneMs: finishedMs, ranMs: clock.ranMs() })).catch(fail);
   });
 
   useCutAtPauses(reading, (latest) => {
@@ -378,7 +373,7 @@ export const useDictation = (
     meaning.current = "cut";
     setDoneMs(0);
     setNoSignal(false);
-    run.current = newRun({
+    const current = newRun({
       // Read while the person speaks, so the first piece waits for nothing.
       setup: readSetup(source, preferences, async () =>
         matterId === undefined ? [] : await matterTerms(source, matterId),
@@ -387,6 +382,8 @@ export const useDictation = (
       matterId,
       locale,
     });
+    run.current = current;
+    current.clock.begin();
     recorder.record({ forDuration: DICTATION_MAX_SECONDS });
     live.current = true;
     tapForDictation();
@@ -464,8 +461,7 @@ const newRun = ({
   doneMs: 0,
   pieces: [],
   pieceMs: 0,
-  startedAt: epochMilliseconds(),
-  stoppedAt: null,
+  clock: createPieceClock(monotonicMilliseconds),
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
 });
@@ -692,12 +688,10 @@ const filePiece = ({
   status: RecordingStatus;
   how: StopMeaning;
 }) => {
+  const ranMs = current?.clock.end() ?? 0;
   const { audio, gap, goesOn } = recordingLeaves(status, {
     meaning: how,
-    ranMs:
-      current === null
-        ? 0
-        : (current.stoppedAt ?? epochMilliseconds()) - current.startedAt,
+    ranMs,
   });
   if (current !== null && audio !== null) {
     current.pieces.push(pieceOutcome(current.setup, audio, current.matterId));
@@ -708,7 +702,7 @@ const filePiece = ({
     current.pieces.push(Promise.resolve({ type: "lost" }));
   }
   if (current !== null) {
-    current.doneMs += current.pieceMs;
+    current.doneMs += ranMs;
     current.pieceMs = 0;
     current.watch = NO_PAUSE;
   }
@@ -797,9 +791,8 @@ const continueRecording = async ({
       routeForDictation(current.builtInMicrophone);
     },
     record: () => {
+      current.clock.begin();
       recorder.record({ forDuration: DICTATION_MAX_SECONDS });
-      current.startedAt = epochMilliseconds();
-      current.stoppedAt = null;
     },
     wanted: () => meaning.current === "cut" && run.current === current,
   });

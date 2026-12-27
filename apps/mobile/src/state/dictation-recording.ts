@@ -3,6 +3,54 @@ import { Result } from "better-result";
 /** Anything shorter was no dictation, whoever ended it. */
 export const SHORTEST_DICTATION_MS = 300;
 
+/** Whether what ran for `ranMs` may hold words. */
+const ranLongEnough = (ranMs: number): boolean =>
+  ranMs >= SHORTEST_DICTATION_MS;
+
+export type PieceClock = ReturnType<typeof createPieceClock>;
+
+/**
+ * How long the current piece has run, by `now`, a clock that only moves
+ * forward: from the call that records it to the first that asks it to stop.
+ * The recorder's own reading comes late, or not at all.
+ */
+export const createPieceClock = (now: () => number) => {
+  let piece: { startedAt: number; stoppedAt: number | null } | null = null;
+  const ranMs = () =>
+    piece === null ? 0 : (piece.stoppedAt ?? now()) - piece.startedAt;
+  return {
+    begin: () => {
+      piece = { startedAt: now(), stoppedAt: null };
+    },
+    stop: () => {
+      if (piece !== null) {
+        piece.stoppedAt ??= now();
+      }
+    },
+    /** 0 between pieces. */
+    ranMs,
+    /** Closes the piece; how long it ran. */
+    end: () => {
+      const ran = ranMs();
+      piece = null;
+      return ran;
+    },
+  };
+};
+
+/**
+ * What it means that the system ends a dictation (a call, Siri, the
+ * microphone unplugged): it is transcribed when it ran long enough, its
+ * finished pieces (`doneMs`) counted.
+ */
+export const systemStop = ({
+  doneMs,
+  ranMs,
+}: {
+  doneMs: number;
+  ranMs: number;
+}): StopMeaning => (ranLongEnough(doneMs + ranMs) ? "finish" : "cancel");
+
 /** What the next stop of the recorder means. */
 export type StopMeaning = "cut" | "finish" | "cancel";
 
@@ -36,7 +84,7 @@ export const recordingLeaves = (
         audio: url,
         gap:
           mediaServicesDidReset ||
-          (hasError && (meaning === "cut" || ranMs >= SHORTEST_DICTATION_MS)),
+          (hasError && (meaning === "cut" || ranLongEnough(ranMs))),
         goesOn: meaning === "cut" && !hasError,
       };
 
