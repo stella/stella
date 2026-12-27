@@ -587,7 +587,7 @@ if (!databaseUrl || !runPostgres) {
       });
     });
 
-    test("whatever people saw or put off before, an item passed on is on the list of whoever got it", async () => {
+    test("an item passed on is on the list of whoever got it", async () => {
       await withInboxFirm(databaseUrl, async (firm) => {
         const person = fc.constantFrom("petra", "alice", "bob");
         const step = fc.oneof(
@@ -694,7 +694,7 @@ if (!databaseUrl || !runPostgres) {
       });
     });
 
-    test("however often a deadline is passed along, somebody who can open it has it on their list", async () => {
+    test("a deadline passed along is always on the list of somebody who can open it", async () => {
       await withInboxFirm(databaseUrl, async (firm) => {
         const person = fc.constantFrom(...FIRM_PEOPLE);
         await assertProperty(
