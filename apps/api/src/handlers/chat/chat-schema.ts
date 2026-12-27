@@ -1508,7 +1508,7 @@ const awaitedCallsReachable = ({
       awaitedInteractions.every(({ type }) => type !== "harness-question")));
 
 /** The id the SDK gives the interrupt a client tool's call waits on. */
-export const clientToolInterruptId = (callId: string): string =>
+const clientToolInterruptId = (callId: string): string =>
   `client_tool_${callId}`;
 
 const approvalResumePayloadSchema = v.strictObject({ approved: v.boolean() });

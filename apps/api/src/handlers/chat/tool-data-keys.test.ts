@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
 import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import { prepareResumeForThirdParty } from "@/api/handlers/chat/stream-chat";
@@ -523,7 +524,10 @@ describe("the keys of a tool call", () => {
         payload: { party: "buyer", values },
       },
       { interruptId: "client_tool_call-1", payload: { error: "party" } },
-      { interruptId: "approval_call-3", payload: { approved: true } },
+      {
+        interruptId: engineApprovalId("call-3"),
+        payload: { approved: true },
+      },
     ];
     const resumed = (payloads: readonly unknown[]) =>
       answers.map(({ interruptId }, index) => ({
@@ -543,7 +547,7 @@ describe("the keys of a tool call", () => {
             call("call-2", "read_template"),
             {
               ...call("call-3", "fill_template"),
-              approval: { id: "approval_call-3", needsApproval: true },
+              approval: { id: engineApprovalId("call-3"), needsApproval: true },
               state: "approval-requested",
             },
           ],
