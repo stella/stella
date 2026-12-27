@@ -253,7 +253,10 @@ const builds: unknown[] = [];
 // whether they pass.
 let logs: RecordingLogger;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The expiry sweep works across every source, oldest walk first, so a walk
+  // left by another test would take this test's sweep.
+  await db.delete(caseLawReconciliationWalks).where(sql`true`);
   logs = installRecordingLogger();
   listed.length = 0;
   builds.length = 0;
