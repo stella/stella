@@ -107,6 +107,35 @@ for (const locale of UI_LOCALES) {
     ).toBeVisible();
     expect(await outsideThePane(page)).toEqual([]);
   });
+
+  test(`a drafted date stays on one line in ${locale}`, async ({ page }) => {
+    await openTaskPane(page, {
+      dialogs: "supported",
+      language: locale,
+      session: {
+        answer: async (route, pathname) => {
+          await answerJson(
+            route,
+            pathname.endsWith("/ai/draft-email")
+              ? {
+                  draft: "You will have it by 8 January.",
+                  ranOn: { target: "cloud" },
+                }
+              : MATTERS,
+          );
+        },
+        messages: [EMAIL],
+      },
+      start: "later",
+      width: WIDTH,
+    });
+    await page.getByRole("button", { name: words.draftReply }).click();
+    const date = page.locator("bdi", { hasText: /^8\sJanuary$/u });
+    await expect(date).toBeVisible();
+    const lines = await date.evaluate((node) => node.getClientRects().length);
+    expect(lines).toBe(1);
+    expect(await outsideThePane(page)).toEqual([]);
+  });
 }
 
 test.describe("the sign-in window", () => {

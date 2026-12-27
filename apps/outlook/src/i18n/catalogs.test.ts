@@ -45,3 +45,8 @@ test.each(UI_LOCALES)(
     expect(failures).toEqual([]);
   },
 );
+
+test("French keeps its colon on the line of the word before it", () => {
+  const texts = Object.values(CATALOGS.fr.outlook);
+  expect(texts.filter((text) => / [:;?!»]/u.test(text))).toEqual([]);
+});
