@@ -26,6 +26,7 @@ import { prepareJustificationData } from "@/api/lib/bbox/generate-b-boxes-shared
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { mockAnswersForOrganization } from "@/api/lib/tanstack-ai-models";
+import { uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 const config = {
   effect: "write",
@@ -105,12 +106,14 @@ const generateBoundingBoxes = createSafeHandler(
       return Result.ok({ boxes });
     }
 
+    const admission = configuredModelAdmission({ modelAdmission });
+    const usageMetering = uncountedUsage(admission, safeDb, workspaceId);
     for (const pageNumber of preparedData.pageNumbers) {
       const pageBoxesResult = await generateFn({
         abortSignal: request.signal,
         deadlineMs: 60_000,
-        safeDb,
-        admission: configuredModelAdmission({ modelAdmission }),
+        usageMetering,
+        admission,
         justificationId,
         organizationId,
         orgAIConfig: orgAIConfig ?? null,

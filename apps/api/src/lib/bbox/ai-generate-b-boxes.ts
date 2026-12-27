@@ -2,7 +2,6 @@ import type { DocumentPart } from "@tanstack/ai";
 import type { AnthropicDocumentMetadata } from "@tanstack/ai-anthropic";
 import { Result } from "better-result";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -18,7 +17,7 @@ import type { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { markTanStackCacheBreakpoint } from "@/api/lib/tanstack-ai-caching";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { uncountedUsage } from "@/api/lib/usage/usage-attribution";
+import type { uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 type GenerateBBoxDataProps = {
   pdfData: ModelPdf;
@@ -28,7 +27,7 @@ type GenerateBBoxDataProps = {
   abortSignal: AbortSignal;
   deadlineMs: number;
   justificationId: string;
-  safeDb: SafeDb;
+  usageMetering: ReturnType<typeof uncountedUsage>;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   pageNumber: number;
@@ -48,7 +47,7 @@ export const generateBBoxData = async ({
   abortSignal,
   deadlineMs,
   justificationId,
-  safeDb,
+  usageMetering,
   organizationId,
   admission,
   pageNumber,
@@ -72,7 +71,7 @@ export const generateBBoxData = async ({
     organizationId,
     orgAIConfig: orgAIConfig ?? null,
     modelTier: admission.modelTier,
-    usageMetering: uncountedUsage(admission, safeDb, workspaceId),
+    usageMetering,
     properties: {
       justification_id: justificationId,
       organization_id: organizationId,
