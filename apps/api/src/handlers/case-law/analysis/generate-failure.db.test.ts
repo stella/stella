@@ -367,6 +367,7 @@ describe("a failed analysis run", () => {
     retry = false,
     deadlineMs,
     beforeClaim,
+    beforeAnswer,
     derivedAi = true,
   }: {
     decisionId: SafeId<"caseLawDecision">;
@@ -376,6 +377,7 @@ describe("a failed analysis run", () => {
     retry?: boolean;
     deadlineMs?: number;
     beforeClaim?: () => Promise<void>;
+    beforeAnswer?: () => Promise<void>;
     derivedAi?: boolean;
   }) => {
     const starts = { count: 0 };
@@ -393,7 +395,10 @@ describe("a failed analysis run", () => {
       retry,
       store: createDbAnalysisStore(db),
       derivedAi,
-      resolveTextModel: async () => await model,
+      resolveTextModel: async () => {
+        await beforeAnswer?.();
+        return await model;
+      },
       ...(deadlineMs === undefined ? {} : { deadlineMs }),
       ...(beforeClaim === undefined ? {} : { beforeClaim }),
     });
@@ -650,6 +655,28 @@ describe("a failed analysis run", () => {
     expect(model.requests).toHaveLength(0);
     // The claim is released, so the next read answers the withdrawal.
     expect(await storedValue(decisionId)).toBeNull();
+  });
+
+  test("a restored decision waits for explicit retry after a refused save", async () => {
+    const decisionId = await insertDecision();
+    const mark = async (textWithdrawnAt: Date | null) => {
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt })
+        .where(eq(caseLawDecisions.id, decisionId));
+    };
+    const request = { decisionId, model: fakeGoogle(["valid", "valid"]).model };
+    await read({
+      ...request,
+      beforeAnswer: async () => await mark(new Date("2026-01-01T00:00:00Z")),
+    });
+    expect(await storedValue(decisionId)).toBeNull();
+    await mark(null);
+    const poll = await read(request);
+    expect(poll.starts).toBe(0);
+    expect(poll.response.status).toBe("error");
+    expect((await read({ ...request, retry: true })).starts).toBe(1);
+    expect(await storedValue(decisionId)).toHaveProperty("tree");
   });
 
   test.each(["retired", "withdrawn"] as const)(

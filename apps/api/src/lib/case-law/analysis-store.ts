@@ -109,8 +109,14 @@ export const createMemoryAnalysisStore = (
     // The document behind a memory entry is a read-only row this process
     // never re-parses. Run ids fence claims; revisions compare the same
     // structural expected value as the JSONB writer.
-    save: async ({ analysis, decisionId, ownership }) => {
+    save: async ({ analysis, decisionId, ownership, onHidden }) => {
       if (!(await canSave(decisionId))) {
+        if (
+          ownership.type === "generation" &&
+          ownsGeneration(memoryAnalyses.get(decisionId), ownership.sentinel)
+        ) {
+          await onHidden?.();
+        }
         return false;
       }
       const stored = memoryAnalyses.get(decisionId);
@@ -135,8 +141,11 @@ export const createMemoryAnalysisStore = (
       }
       return await Promise.resolve(wrote);
     },
-    savePartial: async ({ decisionId, partialTree, sentinel }) => {
+    savePartial: async ({ decisionId, partialTree, sentinel, onHidden }) => {
       if (!(await canSave(decisionId))) {
+        if (ownsGeneration(memoryAnalyses.get(decisionId), sentinel)) {
+          await onHidden?.();
+        }
         return false;
       }
       const wrote = ownsGeneration(memoryAnalyses.get(decisionId), sentinel);

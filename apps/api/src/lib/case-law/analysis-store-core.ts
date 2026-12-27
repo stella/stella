@@ -87,6 +87,7 @@ type AnalysisOwnership =
   | { type: "revision"; expected: DecisionAnalysis };
 
 type AnalysisSave = {
+  onHidden?: () => Promise<void>;
   decisionId: SafeId<"caseLawDecision">;
   analysis: DecisionAnalysis;
   /** The row's content hash when the input was read. */
@@ -102,6 +103,7 @@ type AnalysisRelease = {
 };
 
 type AnalysisPartialSave = AnalysisRelease & {
+  onHidden?: () => Promise<void>;
   partialTree: DecisionAnalysis["tree"];
 };
 
@@ -204,13 +206,7 @@ const releaseRun = async (
       .update(caseLawDecisions)
       .set({ analysis: null })
       .where(
-        and(
-          eq(caseLawDecisions.id, decisionId),
-          // `::text::jsonb`, never a bare `::jsonb` (see `claimableAnalysisRow`).
-          sql`${caseLawDecisions.analysis}->>'status' = 'generating'`,
-          sql`${caseLawDecisions.analysis}->>'runId' = ${sentinel.runId}`,
-          sql`${storedAnalysisFingerprintFor(caseLawDecisions)} = ${sentinel.inputFingerprint}`,
-        ),
+        and(eq(caseLawDecisions.id, decisionId), ownedGenerationRow(sentinel)),
       );
     return;
   }
@@ -343,24 +339,34 @@ const writeAnalysisRow = async (
         return panic("Unknown analysis write phase");
     }
   })();
+  const visible =
+    writer === "restricted-script"
+      ? isNull(caseLawDecisions.redactedAt)
+      : sql<boolean>`(${decisionTextReadableSql(caseLawDecisions)} AND ${loadableDecisionSql()})`;
+  // Observe publication under the same row lock as ownership. Leave the
+  // sentinel for the fenced failure write when publication has ended.
+  const { onHidden } = write.save;
   // audit: skip - callers audit completed analyses; partial rows are ephemeral progress
-  const written = await db
+  const [written] = await db
     .update(caseLawDecisions)
-    .set({ analysis: update.analysis })
+    .set({
+      analysis: onHidden
+        ? sql`CASE WHEN ${visible} THEN ${JSON.stringify(update.analysis)}::text::jsonb ELSE ${caseLawDecisions.analysis} END`
+        : update.analysis,
+    })
     .where(
       allOf([
         eq(caseLawDecisions.id, write.save.decisionId),
-        writer === "restricted-script"
-          ? isNull(caseLawDecisions.redactedAt)
-          : and(
-              decisionTextReadableSql(caseLawDecisions),
-              loadableDecisionSql(),
-            ),
+        ...(onHidden ? [] : [visible]),
         ...update.conditions,
       ]),
     )
-    .returning({ id: caseLawDecisions.id });
-  return written.length > 0;
+    .returning({ id: caseLawDecisions.id, ...(onHidden && { visible }) });
+  if (written?.visible === false) {
+    await onHidden?.();
+    return false;
+  }
+  return written !== undefined;
 };
 
 /** The application rechecks publication on the same UPDATE as the result.

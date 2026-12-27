@@ -126,18 +126,22 @@ const recordingStore = (
 });
 
 describe("streamed case-law analysis generation", () => {
-  test("a shared decision hidden during generation accepts no memory update", async () => {
+  test("a refused partial releases its run even if visibility returns", async () => {
     let visible = true;
     const { sentinel, store } = await setup(async () => visible);
     await run(store, sentinel, {
-      nowMs: () => 0,
+      nowMs: () => (visible ? 0 : 1000),
       async *streamAnalysis() {
-        visible = false;
         yield partial([first, draft]);
+        visible = false;
+        yield partial([first, second, draft]);
+        visible = true;
         yield complete();
       },
     });
-    expect(store.peek(decisionId)).toEqual(sentinel);
+    expect(store.peek(decisionId)).toBeNull();
+    const failure = await store.readFailure({ decisionId, keyTag: "platform" });
+    expect(failure?.code).toBe("failed");
   });
 
   test("publishes valid sections in order while skipping an invalid heading", async () => {

@@ -70,6 +70,7 @@ import {
 } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createDetachedModelActionStarter,
   createModelActionAdmitter,
@@ -462,6 +463,14 @@ export const runGeneration = async ({
     organizationId,
   });
 
+  const run = { decisionId, reader, sentinel, store };
+  const onFailure = async (error: unknown) =>
+    await handleGenerationFailure({ ...run, aiAnalytics, error });
+  const publication = { hidden: false };
+  const onHidden = async () => {
+    publication.hidden = true;
+    await settleHiddenRun(run);
+  };
   let analysis: DecisionAnalysis;
   try {
     const { modelId } =
@@ -510,7 +519,9 @@ export const runGeneration = async ({
       // Attempts are paced too: a superseded run's refused writes must not
       // turn into a write per streamed token.
       lastPublishedAt = now;
-      if (await store.savePartial({ decisionId, partialTree, sentinel })) {
+      if (
+        await store.savePartial({ decisionId, partialTree, sentinel, onHidden })
+      ) {
         unpublished = false;
       }
     };
@@ -567,12 +578,18 @@ export const runGeneration = async ({
               }
               processedCount = Math.max(processedCount, completeCount);
               await publishIfDue();
+              if (publication.hidden) {
+                return undefined;
+              }
             }
             return undefined;
           },
         ),
       catch: (error) => error,
     });
+    if (publication.hidden) {
+      return;
+    }
     if (Result.isOk(streamed)) {
       result = streamed.value;
     } else {
@@ -618,14 +635,7 @@ export const runGeneration = async ({
         count: 1,
       });
     }
-    await handleGenerationFailure({
-      aiAnalytics,
-      decisionId,
-      error,
-      reader,
-      sentinel,
-      store,
-    });
+    await onFailure(error);
     return;
   }
 
@@ -634,16 +644,33 @@ export const runGeneration = async ({
     contentHash,
     decisionId,
     persistence: store,
+    onHidden,
     sentinel,
-    onFailure: async (error) =>
-      await handleGenerationFailure({
-        aiAnalytics,
-        decisionId,
-        error,
-        reader,
-        sentinel,
-        store,
-      }),
+    onFailure,
+  });
+};
+
+const settleHiddenRun = async (
+  run: Pick<
+    RunGenerationOptions,
+    "decisionId" | "reader" | "sentinel" | "store"
+  >,
+) => {
+  const { decisionId, reader, sentinel } = run;
+  logger.info("case_law.analysis.save_refused", {
+    decisionId,
+    runId: sentinel.runId,
+    reason: "decision_not_public",
+  });
+  await recordFailedRun({
+    ...run,
+    keyTag: analysisFailureKeyTag(reader, decisionId),
+    failure: analysisFailureRecord({
+      code: "failed",
+      fingerprint: sentinel.inputFingerprint,
+      now: new Date(),
+      reader,
+    }),
   });
 };
 
