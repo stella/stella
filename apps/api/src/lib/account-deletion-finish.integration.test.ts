@@ -432,6 +432,28 @@ test("what a released hold kept stays for a day, for a hold placed again", async
   expect(await remainders()).toEqual([]);
 });
 
+test("a run that waits out the day after a release did not fail", async () => {
+  await eraseWithContent();
+  await release(holds.a, 23.9);
+  const inOrganizationA = eq(
+    accountDeletionRemainders.organizationId,
+    ids.orgA,
+  );
+  await database
+    .update(accountDeletionRemainders)
+    .set({ failureReason: "an earlier run" })
+    .where(inOrganizationA);
+
+  await run();
+
+  expect(
+    await database
+      .select({ reason: accountDeletionRemainders.failureReason })
+      .from(accountDeletionRemainders)
+      .where(inOrganizationA),
+  ).toEqual([{ reason: null }]);
+});
+
 test("a colleague's content beside it stays, in chats the person took part in too", async () => {
   // Their document of the matter: a document has one room.
   const colleague = {

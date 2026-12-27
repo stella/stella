@@ -67,16 +67,16 @@ const remainderOf = ({ organizationId, userId }: AccountContentScope) =>
     eq(accountDeletionRemainders.organizationId, organizationId),
   );
 
-/** The account goes to the back of the line. */
+/** The account goes to the back of the line, with why this look failed, if it did. */
 const setChecked = async (
   tx: Transaction,
   account: AccountContentScope,
-  change: { failureReason?: string | null } = {},
+  failureReason: string | null,
 ) => {
   // audit: skip - marks when a deleted account was last checked; finishing it records the deletion.
   await tx
     .update(accountDeletionRemainders)
-    .set({ checkedAt: sql`now()`, ...change })
+    .set({ checkedAt: sql`now()`, failureReason })
     .where(remainderOf(account));
 };
 
@@ -111,7 +111,7 @@ const finishOneAccount = async (
       );
     }
     if (await releasedHoldWithinGrace(tx, organizationId)) {
-      await setChecked(tx, account);
+      await setChecked(tx, account, null);
       return { finished: false };
     }
     const swept = await tryLockDeletedAccountContent(tx, account);
@@ -172,7 +172,7 @@ const finishOneAccount = async (
       });
     }
     if (kept > 0) {
-      await setChecked(tx, account, { failureReason: null });
+      await setChecked(tx, account, null);
       return { finished: false };
     }
     // audit: skip - the work list of this sweep; the deletion above is audited.
@@ -219,7 +219,7 @@ const markFailed = async (
       .from(accountDeletionRemainders)
       .where(remainderOf(account));
     const known = before.at(0)?.failureReason ?? null;
-    await setChecked(tx, account, { failureReason: failureReason ?? known });
+    await setChecked(tx, account, failureReason ?? known);
     return failureReason !== null && failureReason !== known;
   });
 

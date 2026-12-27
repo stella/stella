@@ -38,6 +38,8 @@ const ACCOUNT_PREFIX = "account-deletion-measurement-";
 const NOW = new Date("2026-12-27T00:00:00Z");
 /** Accounts the run looks at: its whole batch, least recently checked. */
 const DUE_ACCOUNTS = 20;
+/** Of each account: its memory and its entry deleted, one audit record. */
+const WRITTEN_ROWS = DUE_ACCOUNTS * 3;
 const INSERT_CHUNK = 1000;
 /** People who are not deleted, each with one row in every table the sweep reads. */
 const COLLEAGUES = 500;
@@ -254,15 +256,18 @@ const measureHistory = async (
     await seedCheckedRemainders(db, { from: seeded, to: history });
     seeded = history;
     // db-await-in-loop: one measured sweep per independently seeded history size.
-    measurements.push({
-      history,
-      ...(await measureScheduledTaskReplay({
-        openClient,
-        label: "account deletion finish",
-        task: finishAccountDeletions,
-        now: NOW,
-      })),
+    const measured = await measureScheduledTaskReplay({
+      openClient,
+      label: "account deletion finish",
+      task: finishAccountDeletions,
+      now: NOW,
     });
+    if (measured.writtenRows !== WRITTEN_ROWS) {
+      panic(
+        `The measured run finishes ${String(DUE_ACCOUNTS)} accounts, ${String(WRITTEN_ROWS)} rows; it wrote ${String(measured.writtenRows)}`,
+      );
+    }
+    measurements.push({ history, ...measured });
   }
   return measurements;
 };
