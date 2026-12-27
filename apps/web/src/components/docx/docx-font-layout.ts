@@ -5,7 +5,7 @@ export const docxFontsLoading = (doc: Document) =>
 // next paint, without holding the first opening or relying on a timeout.
 export const afterDocxFontLayout = (
   container: HTMLElement,
-  settle: () => void,
+  settle: () => Element | undefined,
   dispose?: () => void,
 ) => {
   const doc = container.ownerDocument;
@@ -15,6 +15,7 @@ export const afterDocxFontLayout = (
     return undefined;
   }
   let frame: number | undefined;
+  let overlay: MutationObserver | undefined;
   // A new interaction anywhere in the document supersedes this opening.
   const inputs = [
     "wheel",
@@ -27,6 +28,7 @@ export const afterDocxFontLayout = (
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
     }
+    overlay?.disconnect();
     dispose?.();
     fonts.removeEventListener("loadingdone", done);
     for (const input of inputs) {
@@ -42,10 +44,23 @@ export const afterDocxFontLayout = (
       if (fonts.status === "loading") {
         return;
       }
-      cancel();
-      if (container.isConnected) {
-        settle();
+      const pending = container.isConnected ? settle() : undefined;
+      if (!pending) {
+        cancel();
+        return;
       }
+      // Projection is asynchronous. A new line is keyed by its page and
+      // coordinates, so observe just the overlay until that line is painted.
+      overlay?.disconnect();
+      overlay = new MutationObserver(() => {
+        if (
+          fonts.status !== "loading" &&
+          (!container.isConnected || !settle())
+        ) {
+          cancel();
+        }
+      });
+      overlay.observe(pending, { childList: true });
     });
   };
   fonts.addEventListener("loadingdone", done);
@@ -62,7 +77,12 @@ const markPosition = (root: HTMLElement) => {
   }
   const rect = mark.getBoundingClientRect();
   const top = rect.top - root.getBoundingClientRect().top - root.clientTop;
-  return { top, bottom: top + rect.height, contentTop: top + root.scrollTop };
+  return {
+    overlay: mark.parentElement,
+    top,
+    bottom: top + rect.height,
+    contentTop: top + root.scrollTop,
+  };
 };
 
 /** Preserve the location the initial jump gave the marked line. If reflow
@@ -92,28 +112,35 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   // Folio schedules the first scroll on a frame. A nearby jump may be smooth.
   const frame = requestAnimationFrame(() => capture());
   root.addEventListener("scrollend", capture);
+  // A lazy highlight can first appear after the jump's scrollend. Read it
+  // before Folio's loadingdone listener repaginates and clamps the viewport.
+  const fonts = root.ownerDocument.fonts;
+  const snapshot = (event: Event) => {
+    if (!before) {
+      capture(event);
+    }
+  };
+  fonts.addEventListener("loadingdone", snapshot, true);
   const cleanup = () => {
     cancelAnimationFrame(frame);
     root.removeEventListener("scrollend", capture);
+    fonts.removeEventListener("loadingdone", snapshot, true);
   };
   return afterDocxFontLayout(
     container,
     () => {
       if (!root.isConnected || root.clientHeight === 0) {
-        return;
+        return undefined;
       }
       const after = markPosition(root);
       if (!after || !before) {
         if (before || height !== root.scrollHeight) {
           reveal();
         }
-        return;
+        return undefined;
       }
-      if (
-        Math.abs(before.contentTop - after.contentTop) < 1 &&
-        height === root.scrollHeight
-      ) {
-        return;
+      if (Math.abs(before.contentTop - after.contentTop) < 1) {
+        return after.overlay ?? undefined;
       }
       // A smooth jump may still be under way. Until scrollend, keep
       // Folio's center target instead of an intermediate frame.
@@ -121,6 +148,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       if (Math.abs(after.top - top) > 1) {
         root.scrollTop += after.top - top;
       }
+      return undefined;
     },
     cleanup,
   );

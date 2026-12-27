@@ -165,6 +165,7 @@ export const restoreDocxPosition = (
   const keepPage = () =>
     afterDocxFontLayout(container, () => {
       restore();
+      return undefined;
     });
   if (restore()) {
     return keepPage();
