@@ -472,7 +472,7 @@
       "confirmDelete": "Confirmer la suppression du compte",
       "dangerZone": "Zone de danger",
       "deleteAccount": "Supprimer le compte",
-      "deleteAccountConfirmDescription": "Êtes-vous sûr de vouloir supprimer votre compte ? Vous perdrez définitivement l'accès.",
+      "deleteAccountConfirmDescription": "Vous perdrez définitivement l’accès. Les modifications non enregistrées des documents seront aussi supprimées, sauf en cas de conservation légale. Téléchargez d’abord ce que vous souhaitez garder.",
       "deleteAccountConfirmationLabel": "Saisissez cette phrase pour continuer",
       "deleteAccountConfirmationPhrase": "La suppression est irréversible.",
       "deleteAccountOtpDescription": "Nous avons envoyé un code de vérification à 6 chiffres à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la suppression.",

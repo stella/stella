@@ -472,7 +472,7 @@
       "confirmDelete": "Konto löschen bestätigen",
       "dangerZone": "Gefahrenbereich",
       "deleteAccount": "Konto löschen",
-      "deleteAccountConfirmDescription": "Sind Sie sicher, dass Sie Ihr Konto löschen möchten? Sie verlieren den Zugriff dauerhaft.",
+      "deleteAccountConfirmDescription": "Sie verlieren dauerhaft den Zugriff. Auch ungespeicherte Änderungen an Dokumenten werden gelöscht, sofern keine rechtliche Aufbewahrung angeordnet ist. Laden Sie zuerst herunter, was Sie behalten möchten.",
       "deleteAccountConfirmationLabel": "Geben Sie diesen Satz ein, um fortzufahren",
       "deleteAccountConfirmationPhrase": "Die Löschung ist endgültig.",
       "deleteAccountOtpDescription": "Wir haben einen 6-stelligen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Löschung zu bestätigen.",

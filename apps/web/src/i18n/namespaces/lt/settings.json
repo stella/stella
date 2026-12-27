@@ -472,7 +472,7 @@
       "confirmDelete": "Patvirtinti paskyros ištrynimą",
       "dangerZone": "Pavojinga zona",
       "deleteAccount": "Ištrinti paskyrą",
-      "deleteAccountConfirmDescription": "Ar tikrai norite ištrinti savo paskyrą? Prieigą prarasite visam laikui.",
+      "deleteAccountConfirmDescription": "Visam laikui prarasite prieigą. Neišsaugoti dokumentų pakeitimai taip pat bus ištrinti, nebent jiems taikoma teisinio saugojimo prievolė. Pirmiausia atsisiųskite tai, ką norite pasilikti.",
       "deleteAccountConfirmationLabel": "Norėdami tęsti, įveskite šią frazę",
       "deleteAccountConfirmationPhrase": "Ištrynimas yra negrįžtamas.",
       "deleteAccountOtpDescription": "Išsiuntėme 6 skaitmenų patvirtinimo kodą į jūsų el. paštą. Įveskite jį žemiau, kad patvirtintumėte ištrynimą.",

@@ -472,7 +472,7 @@
       "confirmDelete": "Conferma l’eliminazione dell’account",
       "dangerZone": "Zona pericolosa",
       "deleteAccount": "Elimina account",
-      "deleteAccountConfirmDescription": "Vuoi davvero eliminare il tuo account? Perderai l’accesso in modo permanente.",
+      "deleteAccountConfirmDescription": "Perderai definitivamente l’accesso. Verranno eliminate anche le modifiche non salvate ai documenti, salvo in caso di blocco a fini legali. Scarica prima ciò che vuoi conservare.",
       "deleteAccountConfirmationLabel": "Digita questa frase per continuare",
       "deleteAccountConfirmationPhrase": "L’eliminazione è irreversibile.",
       "deleteAccountOtpDescription": "Abbiamo inviato un codice di verifica a 6 cifre alla tua email. Inseriscilo qui sotto per confermare l’eliminazione.",

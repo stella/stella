@@ -472,7 +472,7 @@
       "confirmDelete": "Potvrdiť vymazanie účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Vymazať účet",
-      "deleteAccountConfirmDescription": "Naozaj chcete vymazať svoj účet? O prístup prídete natrvalo.",
+      "deleteAccountConfirmDescription": "Prístup stratíte natrvalo. Odstránia sa aj neuložené zmeny dokumentov, ak sa na ne nevzťahuje právne zadržanie. Najprv si stiahnite, čo si chcete ponechať.",
       "deleteAccountConfirmationLabel": "Ak chcete pokračovať, opíšte túto frázu",
       "deleteAccountConfirmationPhrase": "Vymazanie je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail sme odoslali 6-miestny overovací kód. Pre potvrdenie vymazania ho zadajte nižšie.",
