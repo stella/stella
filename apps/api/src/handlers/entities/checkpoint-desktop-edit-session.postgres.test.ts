@@ -124,6 +124,121 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
   const openBrowser = async () =>
     await fixture.open({ as: fixture.f.userId, onExpiry: "finalize" });
 
+  /** A colleague makes the first version current again, as a new version. */
+  const restoreFirstVersion = async () => {
+    const { colleagueId, document, f } = fixture;
+    const enqueue = spyOn(
+      queue,
+      "enqueueDocumentProcessingRun",
+    ).mockImplementation(
+      committedEnqueue("enqueueDocumentProcessingRun", async () => undefined),
+    );
+    try {
+      const restored = await restoreVersion.handler(
+        createTestHandlerContext<Parameters<typeof restoreVersion.handler>[0]>({
+          safeDb: f.safeDb,
+          scopedDb: f.scopedDb,
+          audit: f.recordAuditEvent,
+          workspaceId: f.workspaceId,
+          session: { activeOrganizationId: f.organizationId },
+          user: { id: colleagueId },
+          params: {
+            workspaceId: f.workspaceId,
+            entityId: document.entityId,
+            versionId: document.entityVersionId,
+          },
+        }),
+      );
+      return "versionId" in restored
+        ? restored.versionId
+        : panic("The older version was not restored");
+    } finally {
+      enqueue.mockRestore();
+    }
+  };
+
+  test.each([
+    { editor: "the browser", onExpiry: "finalize" },
+    { editor: "Word", onExpiry: "expire" },
+  ] as const)(
+    "reopening in $editor with nothing saved starts from the current version, and the edit can be stored",
+    async ({ onExpiry }) => {
+      const as = fixture.f.userId;
+      const opened = await fixture.open({ as, onExpiry });
+      const currentVersionId = await restoreFirstVersion();
+
+      const reopened = await fixture.open({ as, onExpiry });
+      expect(reopened).toMatchObject({
+        baseVersionNumber: opened.baseVersionNumber + 1,
+        newerVersionNumber: null,
+        resumedFromCheckpoint: false,
+      });
+      // A copy made from the older version must not continue under this edit.
+      expect(reopened.sessionId).not.toBe(opened.sessionId);
+      expect(await fixture.send(opened, second)).toMatchObject({ code: 404 });
+
+      const { rotatedSessionToken } = await fixture.save(reopened, first);
+      expect(await fixture.finish(reopened, rotatedSessionToken)).toMatchObject(
+        { outcome: "finalized" },
+      );
+      const sessions = await rootDb
+        .select({
+          id: desktopEditSessions.id,
+          baseVersionId: desktopEditSessions.baseVersionId,
+          status: desktopEditSessions.status,
+        })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.workspaceId, fixture.f.workspaceId))
+        .orderBy(desktopEditSessions.id);
+      expect(sessions).toEqual([
+        {
+          id: opened.sessionId,
+          baseVersionId: fixture.document.entityVersionId,
+          status: "cancelled",
+        },
+        {
+          id: reopened.sessionId,
+          baseVersionId: currentVersionId,
+          status: "finalized",
+        },
+      ]);
+    },
+  );
+
+  test.each([
+    { editor: "the browser", onExpiry: "finalize" },
+    { editor: "Word", onExpiry: "expire" },
+  ] as const)(
+    "reopening in $editor resumes what was saved and names the newer version",
+    async ({ onExpiry }) => {
+      const as = fixture.f.userId;
+      const opened = await fixture.open({ as, onExpiry });
+      await fixture.save(opened, first);
+      expect(await fixture.open({ as, onExpiry })).toMatchObject({
+        newerVersionNumber: null,
+        resumedFromCheckpoint: true,
+      });
+      await restoreFirstVersion();
+
+      expect(await fixture.open({ as, onExpiry })).toMatchObject({
+        baseVersionNumber: opened.baseVersionNumber,
+        newerVersionNumber: opened.baseVersionNumber + 1,
+        resumedFromCheckpoint: true,
+        sessionId: opened.sessionId,
+      });
+      expect((await fixture.read()).storedDraft).toEqual(first);
+    },
+  );
+
+  test("reopening with nothing saved and no newer version keeps the edit", async () => {
+    const opened = await openBrowser();
+    expect(await openBrowser()).toMatchObject({
+      baseVersionNumber: opened.baseVersionNumber,
+      newerVersionNumber: null,
+      sessionId: opened.sessionId,
+    });
+  });
+
   test("answers the stored draft and token again without writing", async () => {
     const opened = await openBrowser();
     const stored = await fixture.save(opened, first);
@@ -648,66 +763,35 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     "an older version restored during an edit in $editor stays current, and the edit is kept",
     async ({ onExpiry, refusal, session }) => {
       const { document, f } = fixture;
-      const enqueue = spyOn(
-        queue,
-        "enqueueDocumentProcessingRun",
-      ).mockImplementation(
-        committedEnqueue("enqueueDocumentProcessingRun", async () => undefined),
+      const opened = await fixture.open({ as: f.userId, onExpiry });
+      const early = await fixture.save(opened, first);
+      const restoredId = await restoreFirstVersion();
+      const late = await fixture.save(
+        opened,
+        second,
+        early.rotatedSessionToken,
       );
-      try {
-        const opened = await fixture.open({ as: f.userId, onExpiry });
-        const early = await fixture.save(opened, first);
 
-        const restored = await restoreVersion.handler(
-          createTestHandlerContext<
-            Parameters<typeof restoreVersion.handler>[0]
-          >({
-            safeDb: f.safeDb,
-            scopedDb: f.scopedDb,
-            audit: f.recordAuditEvent,
-            workspaceId: f.workspaceId,
-            session: { activeOrganizationId: f.organizationId },
-            user: { id: fixture.colleagueId },
-            params: {
-              workspaceId: f.workspaceId,
-              entityId: document.entityId,
-              versionId: document.entityVersionId,
-            },
-          }),
-        );
-        const restoredId =
-          "versionId" in restored
-            ? restored.versionId
-            : panic("The older version was not restored");
-        const late = await fixture.save(
-          opened,
-          second,
-          early.rotatedSessionToken,
-        );
+      expect(
+        await fixture.finish(opened, late.rotatedSessionToken),
+      ).toMatchObject({ code: 409, response: refusal });
 
-        expect(
-          await fixture.finish(opened, late.rotatedSessionToken),
-        ).toMatchObject({ code: 409, response: refusal });
-
-        const state = await fixture.read();
-        expect(state.session.status).toBe(session);
-        expect(state.storedDraft).toEqual(second);
-        expect(state.versions.map(({ id }) => id).toSorted()).toEqual(
-          [document.entityVersionId, restoredId].toSorted(),
-        );
-        const entity = await rootDb.query.entities.findFirst({
-          where: { id: { eq: document.entityId } },
-          columns: { currentVersionId: true },
+      const state = await fixture.read();
+      expect(state.session.status).toBe(session);
+      expect(state.storedDraft).toEqual(second);
+      expect(state.versions.map(({ id }) => id).toSorted()).toEqual(
+        [document.entityVersionId, restoredId].toSorted(),
+      );
+      const entity = await rootDb.query.entities.findFirst({
+        where: { id: { eq: document.entityId } },
+        columns: { currentVersionId: true },
+      });
+      expect(entity?.currentVersionId).toBe(restoredId);
+      if (session === "open") {
+        expect(await openBrowser()).toMatchObject({
+          resumedFromCheckpoint: true,
+          sessionId: opened.sessionId,
         });
-        expect(entity?.currentVersionId).toBe(restoredId);
-        if (session === "open") {
-          expect(await openBrowser()).toMatchObject({
-            resumedFromCheckpoint: true,
-            sessionId: opened.sessionId,
-          });
-        }
-      } finally {
-        enqueue.mockRestore();
       }
     },
   );
