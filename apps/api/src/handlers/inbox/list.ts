@@ -34,7 +34,7 @@ const config = {
     consumesServices: false,
   },
   access: "read",
-  query: v.object({
+  query: v.strictObject({
     view: v.optional(inboxViewSchema),
     asOf: inboxAsOfSchema,
     limit: v.exactOptional(

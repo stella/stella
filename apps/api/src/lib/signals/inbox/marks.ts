@@ -75,7 +75,7 @@ type WriteMarkOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
-type MarkMetadata = { change: string; until?: string | null };
+type MarkMetadata = { change: string; laterUntil?: string | null };
 
 type ItemMatter = (typeof inboxItemMarks.$inferSelect)["workspaceId"];
 
@@ -181,14 +181,14 @@ const alreadySeen = async (
  * day still wins: `inboxItems` shows it then, whatever is stored here.
  */
 export const putInboxItemOff = async (
-  options: WriteMarkOptions & { until: string | null },
+  options: WriteMarkOptions & { laterUntil: string | null },
 ) => {
-  const { tx, reader, item, until } = options;
-  const metadata = { change: "inbox-put-off", until };
-  if (until === null) {
+  const { tx, reader, item, laterUntil } = options;
+  const metadata = { change: "inbox-put-off", laterUntil };
+  if (laterUntil === null) {
     await clearMark(options, "laterUntil", metadata);
   } else {
-    if (until <= reader.asOf) {
+    if (laterUntil <= reader.asOf) {
       return Result.err(
         new HandlerError({
           status: 400,
@@ -201,14 +201,9 @@ export const putInboxItemOff = async (
     if (waiting === null) {
       return Result.err(itemNotFound());
     }
-    await upsertMark(
-      options,
-      waiting.workspaceId,
-      { laterUntil: until },
-      metadata,
-    );
+    await upsertMark(options, waiting.workspaceId, { laterUntil }, metadata);
   }
-  return Result.ok({ until });
+  return Result.ok({ laterUntil });
 };
 
 /**

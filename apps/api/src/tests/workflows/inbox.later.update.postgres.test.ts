@@ -66,7 +66,7 @@ testPostgresWriteWorkflow(
       const putOff = (taskId: typeof mine) =>
         input({
           item: { type: INBOX_ITEM_TYPE.TASK, taskId },
-          until: "2026-12-30",
+          laterUntil: "2026-12-30",
           asOf: TODAY,
         });
       await verify({
@@ -85,7 +85,7 @@ testPostgresWriteWorkflow(
           },
         },
         retry: putOff(mine),
-        success: { until: "2026-12-30" },
+        success: { laterUntil: "2026-12-30" },
         after: {
           alice: { needsYou: [], later: [mine], done: [] },
           bob,

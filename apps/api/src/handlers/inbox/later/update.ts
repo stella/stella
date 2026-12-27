@@ -35,7 +35,7 @@ const config = {
   ),
   body: v.strictObject({
     item: inboxItemRefSchema,
-    until: v.nullable(apiDateSchema),
+    laterUntil: v.nullable(apiDateSchema),
     asOf: inboxAsOfSchema,
   }),
   aggregateMutation: {
@@ -70,7 +70,7 @@ const putOffInboxItem = createSafeRootHandler(
             now: new Date(),
           },
           item: body.item,
-          until: body.until,
+          laterUntil: body.laterUntil,
           recordAuditEvent,
         }),
       ),

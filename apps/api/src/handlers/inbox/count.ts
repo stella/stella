@@ -17,7 +17,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "ui_navigation_state" },
   access: "read",
-  query: v.object({ asOf: inboxAsOfSchema }),
+  query: v.strictObject({ asOf: inboxAsOfSchema }),
 } satisfies HandlerConfig;
 
 const countInbox = createSafeRootHandler(

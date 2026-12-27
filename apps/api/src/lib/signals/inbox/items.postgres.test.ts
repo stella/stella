@@ -326,7 +326,7 @@ if (!databaseUrl || !runPostgres) {
         due: inDays(5),
       });
       const events: { workspaceId: unknown; metadata: unknown }[] = [];
-      const putOff = async (until: string | null) =>
+      const putOff = async (laterUntil: string | null) =>
         (
           await firm.write(
             "alice",
@@ -335,7 +335,7 @@ if (!databaseUrl || !runPostgres) {
                 tx,
                 reader: firm.reader("alice", TODAY),
                 item: { type: INBOX_ITEM_TYPE.TASK, taskId },
-                until,
+                laterUntil,
                 recordAuditEvent: async (_tx, event) => {
                   for (const { workspaceId, metadata } of [event].flat()) {
                     events.push({ workspaceId, metadata });
@@ -345,16 +345,19 @@ if (!databaseUrl || !runPostgres) {
               }),
           )
         ).unwrap();
-      const until = inDays(2);
-      expect((await putOff(until)).isOk()).toBe(true);
-      expect((await putOff(until)).isOk()).toBe(true);
+      const laterUntil = inDays(2);
+      expect((await putOff(laterUntil)).isOk()).toBe(true);
+      expect((await putOff(laterUntil)).isOk()).toBe(true);
       expect((await putOff(null)).isOk()).toBe(true);
       expect((await putOff(null)).isOk()).toBe(true);
       expect(events).toEqual([
-        { workspaceId: matter, metadata: { change: "inbox-put-off", until } },
         {
           workspaceId: matter,
-          metadata: { change: "inbox-put-off", until: null },
+          metadata: { change: "inbox-put-off", laterUntil },
+        },
+        {
+          workspaceId: matter,
+          metadata: { change: "inbox-put-off", laterUntil: null },
         },
       ]);
     });

@@ -1903,23 +1903,6 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   chatBrowserSiteNotes,
 ] as const satisfies readonly PgTable[];
 
-type OwnerErasedTable =
-  | typeof savedTimeNarratives
-  | typeof billingDraftUserSettings
-  | typeof chatRunOnUserChoices
-  | typeof citationStyleUserChoices
-  | typeof inboxItemMarks;
-
-/** Erases every row the person has in a table that names them as its owner. */
-const eraseOwnedRows = async (
-  tx: Transaction,
-  table: OwnerErasedTable,
-  currentUserId: SafeId<"user">,
-): Promise<void> => {
-  // audit: skip - the account deletion request records this erasure
-  await tx.delete(table).where(eq(table.userId, currentUserId));
-};
-
 /**
  * 17. Personal records including encrypted clipboard pins, private reader notes,
  * saved narratives and searches, skill builds, billing-draft, citation and template preferences, the
@@ -1946,13 +1929,26 @@ export const deletePersonalRecords = async (
         eq(legalReaderAnnotations.visibility, "private"),
       ),
     );
-  await eraseOwnedRows(tx, savedTimeNarratives, currentUserId);
-  await eraseOwnedRows(tx, billingDraftUserSettings, currentUserId);
-  await eraseOwnedRows(tx, chatRunOnUserChoices, currentUserId);
-  await eraseOwnedRows(tx, citationStyleUserChoices, currentUserId);
-  await eraseOwnedRows(tx, inboxItemMarks, currentUserId);
-  // A colleague's item stays with them; only whom they gave it to goes.
   // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(savedTimeNarratives)
+    .where(eq(savedTimeNarratives.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(billingDraftUserSettings)
+    .where(eq(billingDraftUserSettings.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatRunOnUserChoices)
+    .where(eq(chatRunOnUserChoices.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(citationStyleUserChoices)
+    .where(eq(citationStyleUserChoices.userId, currentUserId));
+  await tx
+    .delete(inboxItemMarks)
+    .where(eq(inboxItemMarks.userId, currentUserId));
+  // A colleague's item stays with them; only whom they gave it to goes.
   await tx
     .update(inboxItemMarks)
     .set({ passedOnTo: null })
