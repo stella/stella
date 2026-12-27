@@ -132,6 +132,11 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
     afterEach(async () => {
+      // An interrupted worker can leave an expired lease even on a finished run.
+      await db
+        .update(caseLawSources)
+        .set({ ingestionLeaseToken: null, ingestionLeaseExpiresAt: null })
+        .where(eq(caseLawSources.id, sourceId));
       await db
         .delete(caseLawRereadRuns)
         .where(eq(caseLawRereadRuns.sourceId, sourceId));
@@ -1641,8 +1646,15 @@ if (!databaseUrl || !runPostgresTests) {
           await isCorpusObjectInUseTx(tx, row.astS3Key),
         ]),
       ).toEqual([true, true, true]);
-      expect(changed.forward).toEqual(before.forward);
-      expect(restored.durable).toEqual(before.durable);
+      for (const [actual, expected] of [
+        [changed.forward, before.forward],
+        [restored.durable, before.durable],
+      ] as const) {
+        expect(actual.size).toBe(expected.size);
+        for (const [table, rows] of expected) {
+          expect(actual.get(table), table).toEqual(rows);
+        }
+      }
     }, 60_000);
     test("restore the complete decision and its objects from a kept snapshot", async () => {
       const { row, ctx } = await storedFixture();
