@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -341,6 +348,41 @@ test("the first API shard shows that every Tear model ran", () => {
   verify("", "api-2");
   verify("", "rest");
   assertApiModelsExecuted({ shard: "api-1", taskIds: [], output: "", models });
+});
+
+test("the shard check fails a job whose log lacks the Tear models", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "shard-output-"));
+  const verify = (output: string) => {
+    const plan = path.join(directory, "plan.json");
+    const log = path.join(directory, "output.log");
+    writeFileSync(
+      plan,
+      JSON.stringify({ tasks: [{ taskId: "@stll/api#test" }] }),
+    );
+    writeFileSync(log, output);
+    return Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(import.meta.dirname, "test-shards.ts"),
+        "--verify-output",
+        "api-1",
+        plan,
+        log,
+      ],
+      { env: { ...process.env, API_TEST_SHARD_COUNT: "12" }, stderr: "pipe" },
+    );
+  };
+  try {
+    const tests = "@stll/api:test: API test shard 1/12: 5/10 files";
+    const refused = verify(tests);
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr.toString()).toContain(
+      "did not run every API Tear model",
+    );
+    expect(verify(`${modelLog(apiTearModels())}\n${tests}`).exitCode).toBe(0);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });
 
 test("only a job beside api-1 leaves the Tear models to another shard", () => {

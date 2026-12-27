@@ -220,13 +220,20 @@ export const assertApiShardExecuted = ({
   }
 };
 
-/** The API's Tear models, relative to its package. */
-export const apiTearModels = (): readonly string[] =>
-  [
-    ...new Bun.Glob(
-      "apps/api/{src,scripts,evals}/**/*.{tear.ts,tear.tsx,system.ts}",
-    ).scanSync({ cwd: REPO_ROOT }),
-  ].map((file) => file.slice("apps/api/".length));
+const TEAR_RUNNER = "../../scripts/run-tear.ts";
+
+/**
+ * The Tear models the API's `test:tear` script names. The workspace test
+ * gating check fails when the script leaves out a model.
+ */
+export const apiTearModels = (): readonly string[] => {
+  const manifest: PackageManifest = JSON.parse(
+    readFileSync(path.join(REPO_ROOT, "apps/api/package.json"), "utf-8"),
+  );
+  const words = String(manifest.scripts?.["test:tear"]).split(/\s+/u);
+  const runner = words.indexOf(TEAR_RUNNER);
+  return runner === -1 ? [] : words.slice(runner + 1);
+};
 
 type AssertApiModelsExecutedOptions = Pick<
   AssertApiShardExecutedOptions,
