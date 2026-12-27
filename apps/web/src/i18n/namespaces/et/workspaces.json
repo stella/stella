@@ -779,6 +779,8 @@
         "title": "Kas eemaldada Wordi mallide lingid?",
         "unknownLocation": "Malli asukoht: aadress, mida stella ei saa kontrollida"
       },
+      "changedElsewhere": "Keegi teine muutis seda faili teie muutmise ajal. Teie teksti ei salvestatud, kuid see on siin alles. Kopeerige see enne sulgemist või uuesti laadimist.",
+      "changedMeanwhile": "Keegi teine salvestas selle faili teie muutmise ajal. Teie tekst on alles ja seda võrreldakse uue versiooniga. Selle asendamiseks salvestage uuesti.",
       "checkingFiles": "Faile kontrollitakse…",
       "desktopEdit": {
         "accountRequiredTitle": "Ühenda stella desktop oma kontoga",
