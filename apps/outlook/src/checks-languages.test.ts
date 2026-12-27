@@ -277,6 +277,8 @@ test("keeps direction marks, date abbreviations and decomposed endings", () => {
     "8 de jun. de 2027",
     "8 de out. de 2027",
     normalizeUnicode("2027. január 8-án", "NFD"),
+    normalizeUnicode("január 8-áig", "NFD"),
+    "február 5-éig",
   ]) {
     expect(datesIn(date)).toEqual([date]);
   }
