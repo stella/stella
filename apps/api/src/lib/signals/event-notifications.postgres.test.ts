@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import {
   NOTIFICATION_ENTITY_TYPE,
@@ -17,6 +17,7 @@ import {
   signals,
   workspaces,
 } from "@/api/db/schema";
+import { toNotificationListItem } from "@/api/handlers/notifications/read-model";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -59,12 +60,20 @@ const bell = async (firm: InboxFirm, person: FirmPerson) => {
       .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(20);
     const items = await readNotificationItems(tx, rows);
-    return rows.map(({ kind, metadata, entityType, entityId }, index) => ({
-      kind,
-      by: metadata["actorName"],
-      about: `${entityType}:${entityId}`,
-      opens: items[index]?.status === "available",
-    }));
+    return rows.map((row, index) => {
+      const { kind, metadata, entityType, entityId, item } =
+        toNotificationListItem(
+          row,
+          undefined,
+          items[index] ?? panic("A notification has no item"),
+        );
+      return {
+        kind,
+        by: metadata["actorName"],
+        about: [entityType, entityId],
+        opens: item.status === "available",
+      };
+    });
   });
   return read.unwrap();
 };
@@ -152,29 +161,30 @@ const change = async (
   return written.unwrap();
 };
 
-/** Runs the news of an item's newest event, as a start or a later run does. */
+/** Runs the news of an item's events, oldest first, as a late run does. */
 const tell = async (firm: InboxFirm, signalId: SafeId<"signal">) => {
-  const [event] = await firm.db
+  const events = await firm.db
     .select({ id: signalEvents.id, workspaceId: signals.workspaceId })
     .from(signalEvents)
     .innerJoin(signals, eq(signals.id, signalEvents.signalId))
     .where(eq(signalEvents.signalId, signalId))
-    .orderBy(desc(signalEvents.createdAt), desc(signalEvents.id))
-    .limit(1);
-  const { id, workspaceId } = event ?? panic("The item has no event");
-  const ran = await signalEventWork.attempt(
-    {
-      kind: "signal_event",
-      sourceId: id,
-      organizationId: firm.organizationId,
-      payload: { signalEventId: id, workspaceId },
-      attempts: 1,
-      runAt: NOW,
-      keepUntil: null,
-    },
-    firm.db,
-  );
-  ran.unwrap();
+    .orderBy(asc(signalEvents.createdAt), asc(signalEvents.id));
+  expect(events.length).toBeGreaterThan(0);
+  for (const { id, workspaceId } of events) {
+    const ran = await signalEventWork.attempt(
+      {
+        kind: "signal_event",
+        sourceId: id,
+        organizationId: firm.organizationId,
+        payload: { signalEventId: id, workspaceId },
+        attempts: 1,
+        runAt: NOW,
+        keepUntil: null,
+      },
+      firm.db,
+    );
+    ran.unwrap();
+  }
 };
 
 const recordPassedOn = async (
@@ -226,7 +236,7 @@ if (!databaseUrl || !runPostgres) {
             {
               kind: INBOX_ITEM_PASSED_ON,
               by: "Alice Johnson",
-              about: `${NOTIFICATION_ENTITY_TYPE.SIGNAL}:${item}`,
+              about: [NOTIFICATION_ENTITY_TYPE.SIGNAL, item],
               opens: true,
             },
           ],
@@ -239,7 +249,7 @@ if (!databaseUrl || !runPostgres) {
       { name: "accepted", decision: ACCEPTED, kind: REQUEST_ACCEPTED },
       { name: "dismissed", decision: DISMISSED, kind: REQUEST_DECLINED },
     ])(
-      "whoever asked hears that their request was $name, also when they cannot open it",
+      "whoever asked hears that their request was $name, also when they may not triage",
       async ({ decision, kind }) => {
         await withInboxFirm(databaseUrl, async (firm) => {
           const matter = await firm.matter({
@@ -263,17 +273,17 @@ if (!databaseUrl || !runPostgres) {
             await tell(firm, item);
           }
 
-          const heard = (item: string, opens: boolean) => ({
+          const heard = (item: string) => ({
             kind,
             by: "Alice Johnson",
-            about: `${NOTIFICATION_ENTITY_TYPE.SIGNAL}:${item}`,
-            opens,
+            about: [NOTIFICATION_ENTITY_TYPE.SIGNAL, item],
+            opens: true,
           });
           expect(await bells(firm)).toEqual({
             petra: [],
             alice: [],
             bob: [],
-            iva: [heard(outside, false), heard(inMatter, true)],
+            iva: [heard(outside), heard(inMatter)],
           });
         });
       },
@@ -370,6 +380,27 @@ if (!databaseUrl || !runPostgres) {
           .from(notifications)
           .where(eq(notifications.organizationId, firm.organizationId));
         expect(stored).toEqual([]);
+      });
+    });
+
+    test("an item passed on, back and on again is news once, from the last colleague", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice", "bob", "petra"],
+        });
+        const item = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please check clause 4."),
+          assignee: "bob",
+        });
+        await recordPassedOn(firm, item, { by: "alice", to: "bob" });
+        await recordPassedOn(firm, item, { by: "bob", to: "petra" });
+        await recordPassedOn(firm, item, { by: "petra", to: "bob" });
+        await tell(firm, item);
+        const heard = await bells(firm);
+        expect(heard["petra"]).toEqual([]);
+        expect(heard["bob"]?.map(({ by }) => by)).toEqual(["Petra Dvořáková"]);
       });
     });
 

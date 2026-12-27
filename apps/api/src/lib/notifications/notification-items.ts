@@ -198,7 +198,7 @@ const findItems = async (
         .where(inArray(reportExports.id, ids.map(brandPersistedReportExportId)))
         .limit(ids.length);
     // Unnamed: what it says stays in the Inbox. Outside a matter it opens for
-    // those who may triage; whoever only asked for it reads the news alone.
+    // those who may triage, and whoever asked for it may read its answer.
     case NOTIFICATION_ENTITY_TYPE.SIGNAL:
       return await tx
         .select({
@@ -213,6 +213,7 @@ const findItems = async (
             // sql-perf-allow: bounded by the ids of one page of notifications
             or(
               isNotNull(signals.workspaceId),
+              sql`${signals.createdByUserId} = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
               exists(
                 tx
                   .select({ id: member.id })

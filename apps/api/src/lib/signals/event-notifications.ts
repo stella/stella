@@ -64,13 +64,30 @@ export const oweSignalEvent = async (
   startOwedWork(signalEventWork, { sourceId: signalEventId });
 };
 
+const laterEvent = alias(signalEvents, "later_event");
+
+/** Whom an event is news for: the colleague it names, or whoever asked. */
+const recipient = sql`CASE ${signalEvents.type}
+  WHEN ${SIGNAL_EVENT_TYPE.ASSIGNED} THEN ${signals.assigneeUserId}
+  ELSE ${signals.createdByUserId}
+END`;
+
+// oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- two columns compared in Postgres at full precision, no Date involved
+const isLater = sql`(${laterEvent.createdAt}, ${laterEvent.id}) > (${signalEvents.createdAt}, ${signalEvents.id})`;
+
 const stillWith = and(
   eq(signalEvents.type, SIGNAL_EVENT_TYPE.ASSIGNED),
   inArray(signals.status, [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED]),
   // Its own list decides whom a law change concerns.
   ne(signals.kind, SIGNAL_KIND.LAW_CHANGE),
-  eq(member.userId, signals.assigneeUserId),
   sql`${signalEvents.payload} ->> 'assigneeUserId' = ${signals.assigneeUserId}`,
+  // Passed on and back again, only the last time is news.
+  sql`NOT EXISTS (
+    SELECT 1 FROM ${signalEvents} ${sql.identifier("later_event")}
+    WHERE ${laterEvent.signalId} = ${signalEvents.signalId}
+      AND ${laterEvent.type} = ${SIGNAL_EVENT_TYPE.ASSIGNED}
+      AND ${isLater}
+  )`,
 );
 
 const stillDecided = and(
@@ -85,7 +102,6 @@ const stillDecided = and(
     ),
   ),
   eq(signals.kind, SIGNAL_KIND.REQUEST_SUBMITTED),
-  eq(member.userId, signals.createdByUserId),
 );
 
 /**
@@ -93,7 +109,8 @@ const stillDecided = and(
  * it what was decided. Read when the work runs: an item passed on again,
  * decided or reopened since is no news, and neither is one whose matter the
  * person can no longer open. Outside a matter an item opens for those who may
- * triage, while the answer reaches whoever asked.
+ * triage, while the answer reaches whoever asked. News names who acted, so
+ * one who has left the organization since announces nothing.
  */
 export const signalEventWork = defineOwedWork(
   "signal_event",
@@ -128,7 +145,13 @@ export const signalEventWork = defineOwedWork(
           eq(actorMember.organizationId, signalEvents.organizationId),
         ),
       )
-      .innerJoin(member, eq(member.organizationId, signalEvents.organizationId))
+      .innerJoin(
+        member,
+        and(
+          eq(member.organizationId, signalEvents.organizationId),
+          eq(member.userId, recipient),
+        ),
+      )
       .innerJoin(user, eq(user.id, member.userId))
       .where(
         and(
@@ -136,6 +159,7 @@ export const signalEventWork = defineOwedWork(
           eq(signalEvents.organizationId, organizationId),
           isNull(user.deletedAt),
           ne(member.userId, actor.id),
+          // sql-perf-allow: bounded by one event, read by its id
           or(stillWith, stillDecided),
           sql`CASE WHEN ${signals.workspaceId} IS NULL
             THEN ${or(
