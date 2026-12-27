@@ -1539,9 +1539,11 @@ test("text a document cannot hold goes to a copy, which the next good save names
   repair();
   await act(async () => await session().flushPendingChanges());
   const saved = await server.checkpoints.at(0)?.formData();
-  expect(server.copies.at(0)?.url).toEndWith(
-    String(saved?.get("unsavedCopyId")),
-  );
+  const copyId = saved?.get("unsavedCopyId");
+  if (typeof copyId !== "string") {
+    panic("The checkpoint must name its copy");
+  }
+  expect(server.copies.at(0)?.url).toEndWith(copyId);
   expect(saved?.get("unsavedCopyRevision")).toBe(String(sent.length));
 });
 

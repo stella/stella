@@ -21,7 +21,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 const name = "Unwritable.docx";
 const typed = "KEPTTEXT";
 const copy = {
-  notice: messages.folio.unsavedCopyMayDiffer,
+  notice: messages.folio.unsavedCopySafe,
   status: messages.folio.unsavedCopyStatus,
 };
 
@@ -180,7 +180,7 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
     await page
       .getByRole("button", {
         exact: true,
-        name: messages.common.downloadCopy,
+        name: messages.common.download,
       })
       .click(ready);
     const file = await (await downloading).path();
@@ -190,7 +190,12 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
   });
   await test.step("it becomes a document of its own beside the original", async () => {
     await page
-      .getByRole("button", {
+      .getByRole("status")
+      .filter({ hasText: copy.notice })
+      .getByRole("button", { name: messages.common.actions, exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", {
         exact: true,
         name: messages.folio.unsavedCopySaveSeparately,
       })

@@ -305,7 +305,12 @@ export const useEditSession = ({
       entityId,
       held,
     });
-    const copies = createUnsavedCopyKeeper({ workspaceId, entityId, fileName });
+    const copies = createUnsavedCopyKeeper({
+      workspaceId,
+      entityId,
+      propertyId,
+      fileName,
+    });
     sessionRef.current = { copies, draft, fileName, sessionId, sessionToken };
     setCopyInHand(copies.id);
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
@@ -474,7 +479,7 @@ export const useEditSession = ({
         suggestions: JSON.stringify(upload.suggestions),
         ...(upload.held !== null && {
           unsavedCopyId: upload.held.id,
-          unsavedCopyRevision: String(upload.held.revision),
+          unsavedCopyRevision: upload.held.revision,
         }),
       });
       return answered.error

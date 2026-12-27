@@ -583,11 +583,8 @@ const leaveUnwritten = async (text: UnwrittenText) => {
     { current: changedEditor(async () => null) },
     async () => text,
   );
-  let left: boolean | null = null;
-  await act(async () => {
-    left = await result.current.handleFinalize();
-  });
-  const said = toast.mock.calls.map(([{ title }]) => title);
+  const left = await act(async () => await result.current.handleFinalize());
+  const said = toast.mock.calls.map(([{ title }]): unknown => title);
   toast.mockRestore();
   expect(saveCheckpoint).not.toHaveBeenCalled();
   return { finalize, left, said, setAutosaveStatus };

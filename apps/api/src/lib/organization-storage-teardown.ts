@@ -323,6 +323,7 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   "pending_uploads.purpose_data": "cleanup-request",
   "recording_transcription_runs.source_file_id": "field-file-alias",
   "report_exports.result_s3_key": "cleanup-request",
+  "unsaved_document_copies.file_id": "cleanup-request",
   "user_files.s3_key": "cleanup-request",
   "user_files.thumbnail_file_id": "cleanup-request",
 } as const;

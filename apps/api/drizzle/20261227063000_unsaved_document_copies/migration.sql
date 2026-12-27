@@ -7,6 +7,7 @@ CREATE TABLE "unsaved_document_copies" (
   "id" uuid PRIMARY KEY NOT NULL,
   "workspace_id" uuid NOT NULL,
   "entity_id" uuid NOT NULL,
+  "property_id" uuid NOT NULL,
   "created_by" text,
   "file_name" varchar(256) NOT NULL,
   "revision" integer NOT NULL,

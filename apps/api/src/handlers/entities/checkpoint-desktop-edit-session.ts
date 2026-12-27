@@ -632,6 +632,8 @@ export const checkpointDesktopEditSessionHandler = async ({
       body.unsavedCopyRevision !== undefined
     ) {
       await endUnsavedCopy(tx, {
+        recordAuditEvent,
+        reason: "checkpointed",
         copyId: body.unsavedCopyId,
         entityId: authorizedSession.value.entityId,
         organizationId: authorizedSession.value.organizationId,

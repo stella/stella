@@ -41,6 +41,8 @@ const user = {
 };
 const copy = {
   id: toSafeId<"unsavedDocumentCopy">("019a0000-0000-7000-8000-000000000103"),
+  isMainFile: true,
+  propertyId: toSafeId<"property">("019a0000-0000-7000-8000-000000000107"),
   fileName: "Lease.docx",
   format: "editor-state",
   keptAt: "2026-04-04T12:15:00Z",
@@ -61,6 +63,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 type MountOptions = {
+  isMainFile?: boolean;
   canEdit?: boolean;
   copyInHand?: UnsavedCopy["id"];
   finishEditing?: () => Promise<boolean>;
@@ -68,6 +71,7 @@ type MountOptions = {
 };
 
 const mount = ({
+  isMainFile = true,
   canEdit = true,
   copyInHand,
   finishEditing,
@@ -86,7 +90,7 @@ const mount = ({
         const { pathname } = new URL(request.url);
         calls.push(`${request.method} ${pathname}`);
         return request.method === "GET" && pathname === path
-          ? Response.json({ copies: [copy] })
+          ? Response.json({ copies: [{ ...copy, isMainFile }] })
           : reply(request);
       },
       { preconnect: globalThis.fetch.preconnect },
@@ -111,25 +115,34 @@ const mount = ({
   );
   const button = async (name: string) =>
     await view.findByRole("button", { name });
-  return { button, calls, view };
+  const menuItem = async (name: string) => {
+    fireEvent.click(await button(messages.common.actions));
+    return await view.findByRole("menuitem", { name });
+  };
+  return { button, calls, view, menuItem };
 };
 
+test("another file column offers recovery without replacing the main file", async () => {
+  const { button, view } = mount({ isMainFile: false });
+  await button(folio.unsavedCopySaveSeparately);
+  await button(messages.common.download);
+  expect(
+    view.queryByRole("button", { name: messages.clauses.saveAsVersion }),
+  ).toBeNull();
+});
+
 test("the author sees the copy and every way to use it", async () => {
-  const { button, view } = mount();
-  await view.findByText(folio.unsavedCopyMayDiffer);
-  for (const name of [
-    messages.clauses.saveAsVersion,
-    folio.unsavedCopySaveSeparately,
-    messages.common.downloadCopy,
-    folio.unsavedCopyDelete,
-  ]) {
-    await button(name);
-  }
+  const { button, view, menuItem } = mount();
+  await view.findByText(folio.unsavedCopySafe);
+  await button(messages.clauses.saveAsVersion);
+  await button(messages.common.download);
+  await menuItem(folio.unsavedCopySaveSeparately);
+  await view.findByRole("menuitem", { name: folio.unsavedCopyDelete });
 });
 
 test("somebody who may only read can take the copy out, not save it", async () => {
   const { button, view } = mount({ canEdit: false });
-  await button(messages.common.downloadCopy);
+  await button(messages.common.download);
   for (const name of [
     messages.clauses.saveAsVersion,
     folio.unsavedCopySaveSeparately,
@@ -141,20 +154,23 @@ test("somebody who may only read can take the copy out, not save it", async () =
 test("the text the open editor still shows is not offered as a copy", async () => {
   const { calls, view } = mount({ copyInHand: copy.id });
   await waitFor(() => expect(calls).toEqual([`GET ${path}`]));
-  expect(view.queryByText(folio.unsavedCopyMayDiffer)).toBeNull();
+  expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
 });
 
 test("a copy in the editor's own form is downloaded as a Word file", async () => {
   using downloads = observeDownloads();
   const warned = spyOn(stellaToast, "add").mockReturnValue("words");
   const { button, calls } = mount({
-    reply: () =>
-      Response.json({ version: 1, lines: ["Kept text"], document: null }),
+    reply: (request) =>
+      new URL(request.url).searchParams.get("revision") ===
+      String(copy.revision)
+        ? Response.json({ version: 1, lines: ["Kept text"], document: null })
+        : new Response(null, { status: 404 }),
   });
-  fireEvent.click(await button(messages.common.downloadCopy));
+  fireEvent.click(await button(messages.common.download));
   const file = await waitFor(() => downloads.singleBlob(copy.fileName));
   expect(file.type).toBe(DOCX_MIME_TYPE);
-  expect(warned.mock.calls.map(([{ title }]) => title)).toEqual([
+  expect(warned.mock.calls.map(([{ title }]): unknown => title)).toEqual([
     folio.unsavedCopyWordsOnly,
   ]);
   expect(calls).toContain(`GET ${path}/${copy.id}`);
@@ -163,13 +179,13 @@ test("a copy in the editor's own form is downloaded as a Word file", async () =>
 
 test("deleting asks first and names the state the person saw", async () => {
   const bodies: Promise<unknown>[] = [];
-  const { button, calls, view } = mount({
+  const { menuItem, calls, view } = mount({
     reply: (request) => {
       bodies.push(request.json());
       return Response.json({ ok: true });
     },
   });
-  fireEvent.click(await button(folio.unsavedCopyDelete));
+  fireEvent.click(await menuItem(folio.unsavedCopyDelete));
   await view.findByText(folio.unsavedCopyDeleteTitle);
   expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
   const confirm =
@@ -191,8 +207,9 @@ test.each([
     const finishEditing = mock(async () => finished);
     const { button, calls, view } = mount({
       finishEditing,
+      isMainFile: name === messages.clauses.saveAsVersion,
       reply: (request) =>
-        request.url.endsWith(copy.id)
+        new URL(request.url).pathname.endsWith(copy.id)
           ? Response.json({ version: 1, lines: ["Kept text"], document: null })
           : Response.json({ message: "Down" }, { status: 503 }),
     });
@@ -201,7 +218,7 @@ test.each([
     await waitFor(() => expect(calls).toContain(`GET ${path}/${copy.id}`));
     await waitFor(() => expect(isDisabledControl(action)).toBe(false));
     expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
-    await view.findByText(folio.unsavedCopyMayDiffer);
+    await view.findByText(folio.unsavedCopySafe);
   },
 );
 
@@ -251,7 +268,7 @@ test.each([
     });
     fireEvent.click(await button(messages.clauses.saveAsVersion));
     await waitFor(() =>
-      expect(toasts.mock.calls.map(([{ title }]) => title)).toContain(
+      expect(toasts.mock.calls.map(([{ title }]): unknown => title)).toContain(
         deleted
           ? messages.workspaces.files.versionUploaded
           : folio.unsavedCopyWordsOnly,

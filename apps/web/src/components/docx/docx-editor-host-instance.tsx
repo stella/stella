@@ -103,6 +103,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           ) : undefined
         }
         hostActionsRef={hostActionsRef}
+        zoomOverlay={bindings.zoomOverlay}
         actionsKey={bindings.actionsKey}
         actionsMapRef={bindings.actionsMapRef}
         actionsRef={bindings.actionsRef}

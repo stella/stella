@@ -12,13 +12,14 @@ A person's text that could not be written into their document, kept beside it un
 unsaved_document_copies.id            pUuid            pk,not null       unsaved-document-copies.ts:50  The run of the editor that holds the text, named by the browser.
 unsaved_document_copies.workspace_id  safeWorkspaceId  fk,not null       unsaved-document-copies.ts:51
 unsaved_document_copies.entity_id     safeUuid         fk,not null       unsaved-document-copies.ts:54
-unsaved_document_copies.created_by    text             fk,null           unsaved-document-copies.ts:59  The person who typed the text, and the only one who reads it.
-unsaved_document_copies.file_name     varchar          not null          unsaved-document-copies.ts:63  The document's file name when the text was kept.
-unsaved_document_copies.revision      integer          not null          unsaved-document-copies.ts:65  Counts the states of one run; a lower one never replaces a higher.
-unsaved_document_copies.format        text             not null          unsaved-document-copies.ts:66
-unsaved_document_copies.file_id       safeUuid         not null          unsaved-document-copies.ts:68  The stored object; every state gets a new one.
-unsaved_document_copies.size_bytes    integer          not null          unsaved-document-copies.ts:69
-unsaved_document_copies.sha256_hex    varchar          not null          unsaved-document-copies.ts:70
-unsaved_document_copies.created_at    timestamptz      default,not null  unsaved-document-copies.ts:71
-unsaved_document_copies.kept_at       timestamptz      default,not null  unsaved-document-copies.ts:73  When the kept text was last replaced by a newer state.
+unsaved_document_copies.property_id   safeUuid         not null          unsaved-document-copies.ts:56  Original file column, retained even if the column goes away.
+unsaved_document_copies.created_by    text             fk,null           unsaved-document-copies.ts:61  The person who typed the text, and the only one who reads it.
+unsaved_document_copies.file_name     varchar          not null          unsaved-document-copies.ts:65  The document's file name when the text was kept.
+unsaved_document_copies.revision      integer          not null          unsaved-document-copies.ts:67  Counts the states of one run; a lower one never replaces a higher.
+unsaved_document_copies.format        text             not null          unsaved-document-copies.ts:68
+unsaved_document_copies.file_id       safeUuid         not null          unsaved-document-copies.ts:70  The stored object; every state gets a new one.
+unsaved_document_copies.size_bytes    integer          not null          unsaved-document-copies.ts:71
+unsaved_document_copies.sha256_hex    varchar          not null          unsaved-document-copies.ts:72
+unsaved_document_copies.created_at    timestamptz      default,not null  unsaved-document-copies.ts:73
+unsaved_document_copies.kept_at       timestamptz      default,not null  unsaved-document-copies.ts:75  When the kept text was last replaced by a newer state.
 ```

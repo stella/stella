@@ -24,7 +24,7 @@ export type CopiedEditor = Pick<DocxEditorRef, "getDocument"> & {
   } | null;
 };
 
-export type UnsavedCopyFormat = "docx" | "editor-state";
+type UnsavedCopyFormat = "docx" | "editor-state";
 
 export type UnsavedCopyFile = {
   format: UnsavedCopyFormat;
@@ -103,7 +103,7 @@ const decodeTagged = (tag: unknown, value: unknown): unknown => {
     case "set":
       return new Set(Array.isArray(value) ? value.map(decodeState) : []);
     case "date":
-      return new Date(Number(value));
+      return typeof value === "number" ? new Date(value) : value;
     case "buffer":
       return decodeBase64(String(value)).buffer;
     case "bytes":
@@ -186,7 +186,7 @@ const buildStateCopy = (
         new UnsavedCopyError({ message: "The editor shows no document" }),
       );
     }
-    const lines = read ?? [];
+    const lines = read === null ? [] : read;
     const state = { version: STATE_VERSION, lines };
     const whole = Result.try(() =>
       JSON.stringify({ ...state, document: encodeState(document) }),

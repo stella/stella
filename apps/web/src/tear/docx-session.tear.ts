@@ -269,9 +269,12 @@ const open = () => {
       return;
     }
     const says = answerToLeaving(snapshot, hasSessionChanges);
-    if (snapshot.type === "unwritten" || says !== "finalize") {
+    if (says !== "finalize") {
       left = end(says);
       return;
+    }
+    if (snapshot.type === "unwritten") {
+      panic("An unwritten checkpoint cannot finalize");
     }
     finalizes = snapshot.buffer.byteLength;
     hasSessionChanges = false;

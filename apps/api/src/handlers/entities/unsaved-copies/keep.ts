@@ -6,13 +6,11 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { UNSAVED_COPY_FORMATS, UNSAVED_COPY_MIME_TYPES } from "@/api/db/schema";
 import type { UnsavedCopyFormat } from "@/api/db/schema";
-import { captureError } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -39,7 +37,8 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   S3_OBJECT_WRITE_CERTAINTY,
@@ -73,6 +72,7 @@ const config = {
   }),
   body: v.strictObject({
     file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
+    propertyId: resourceIdSchema("property"),
     format: v.picklist(UNSAVED_COPY_FORMATS),
     revision: unsavedCopyRevisionFieldSchema,
   }),
@@ -137,18 +137,18 @@ type CopyObject = {
   intentId: SafeId<"pendingUpload">;
 };
 
+const cleanupFailure = failureSink({
+  event: "unsaved_copy.cleanup_failed",
+  expected: [],
+});
+
 /** Deletes an object no row took over; one that a row names stays. */
 const discardCopyObject = async (
-  { safeDb, key, intentId }: CopyObject,
+  { safeDb, key, intentId, organizationId }: CopyObject,
   writeState: S3ObjectWriteCertainty,
 ): Promise<void> => {
   const report = (error: unknown) => {
-    captureError(
-      error,
-      handlerErrorContext("entities.unsavedCopies.discard", {
-        storageKey: key,
-      }),
-    );
+    observeFailure(error, { sink: cleanupFailure, ctx: { organizationId } });
   };
   const settled = await cleanupObjectAfterWriter({
     deleteObject: async () => {
@@ -192,14 +192,14 @@ const writeCopyObject = async ({
 }: WriteCopyOptions): Promise<
   Result<S3ObjectWriteCertainty, HandlerError | UnhandledException>
 > => {
-  const write = async (data: Uint8Array, objectKey: string) =>
-    await writeS3ObjectWithRetry(
-      { contentType, data, key: objectKey },
-      { type: "cleanup-intent", intent: intentId },
-    );
+  const ownership = { type: "cleanup-intent", intent: intentId } as const;
   if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
     return await Result.tryPromise({
-      try: async () => await write(bytes, key),
+      try: async () =>
+        await writeS3ObjectWithRetry(
+          { contentType, data: bytes, key },
+          ownership,
+        ),
       catch: (cause) => new UnhandledException({ cause }),
     });
   }
@@ -212,7 +212,11 @@ const writeCopyObject = async ({
       sizeBytes: bytes.byteLength,
       contentSha256Hex: sha256Hex,
       content: bytes,
-      write: async ({ content, objectKey }) => await write(content, objectKey),
+      write: async ({ content, objectKey }) =>
+        await writeS3ObjectWithRetry(
+          { contentType, data: content, key: objectKey },
+          ownership,
+        ),
     }),
     organizationFileUsageHandlerError,
   );
@@ -224,7 +228,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
     safeDb,
     workspaceId,
     params: { copyId, entityId },
-    body: { file, format, revision },
+    body: { file, format, revision, propertyId },
     user,
     session,
     recordAuditEvent,
@@ -263,33 +267,27 @@ const keepUnsavedCopyHandler = createSafeHandler(
       return Result.err(written.error);
     }
 
-    const stored = await safeDb(async (tx) => {
-      const outcome = await keepUnsavedCopy(tx, {
-        organizationId,
-        workspaceId,
-        entityId,
-        copyId,
-        userId: user.id,
-        cleanupIntentId: intentId,
-        copy: {
-          fileName,
-          revision,
-          format,
-          fileId,
-          sizeBytes: bytes.byteLength,
-          sha256Hex,
-        },
-      });
-      if (outcome === KEEP_COPY_OUTCOME.kept) {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-          resourceId: entityId,
-          metadata: { unsavedCopyId: copyId, unsavedCopy: "kept" },
-        });
-      }
-      return outcome;
-    });
+    const stored = await safeDb(
+      async (tx) =>
+        await keepUnsavedCopy(tx, {
+          recordAuditEvent,
+          organizationId,
+          workspaceId,
+          entityId,
+          copyId,
+          userId: user.id,
+          cleanupIntentId: intentId,
+          copy: {
+            fileName,
+            propertyId,
+            revision,
+            format,
+            fileId,
+            sizeBytes: bytes.byteLength,
+            sha256Hex,
+          },
+        }),
+    );
     if (Result.isError(stored)) {
       await discardCopyObject(object, written.value);
       return Result.err(stored.error);

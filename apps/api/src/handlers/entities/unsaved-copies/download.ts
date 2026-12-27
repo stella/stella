@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
@@ -22,6 +23,8 @@ import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
 
+import { unsavedCopyRevisionFieldSchema } from "./schema";
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -42,6 +45,7 @@ const config = {
       reason: "Only the editor that kept the text turns it back into a file.",
     },
   },
+  query: v.strictObject({ revision: unsavedCopyRevisionFieldSchema }),
   params: workspaceParams({
     entityId: resourceIdSchema("entity"),
     copyId: resourceIdSchema("unsavedDocumentCopy"),
@@ -57,13 +61,14 @@ const missingCopy = () =>
     }),
   );
 
-export const createUnsavedCopyDownload = (read = readTenantStoredFile) =>
+const createUnsavedCopyDownload = (read = readTenantStoredFile) =>
   createSafeHandler(
     config,
     async function* ({
       safeDb,
       workspaceId,
       params: { copyId, entityId },
+      query: { revision },
       session,
       user,
       recordAuditEvent,
@@ -77,7 +82,7 @@ export const createUnsavedCopyDownload = (read = readTenantStoredFile) =>
       const copy = yield* Result.await(
         safeDb(async (tx) => await readOwnUnsavedCopy(tx, scope)),
       );
-      if (copy === undefined) {
+      if (copy?.revision !== revision) {
         return missingCopy();
       }
       const mimeType = UNSAVED_COPY_MIME_TYPES[copy.format];

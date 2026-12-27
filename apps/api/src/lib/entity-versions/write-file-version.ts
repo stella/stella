@@ -59,6 +59,7 @@ import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
 export type FileVersionWritePolicy =
   | {
       type: "replace-current-file";
+      expectedPropertyId?: SafeId<"property"> | undefined;
       /**
        * `keep-current`: a file with the current version's bytes makes no
        * version, and the answer names the current one. For a write that may
@@ -809,7 +810,13 @@ export const writeFileVersion = async ({
         workspaceId,
         entityVersionId: fieldSourceVersionId,
       });
-  if (targetsFileProperty && !fileField) {
+  // The main file may have moved to another column during an upload.
+  if (
+    (targetsFileProperty && !fileField) ||
+    (writePolicy.type === "replace-current-file" &&
+      writePolicy.expectedPropertyId !== undefined &&
+      writePolicy.expectedPropertyId !== fileField?.propertyId)
+  ) {
     return { status: "target-file-not-found" };
   }
   // Two collaborators can leave the same room in succession, and a save can

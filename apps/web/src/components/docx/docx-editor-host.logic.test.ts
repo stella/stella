@@ -1,11 +1,14 @@
 import { panic } from "better-result";
 import { describe, expect, jest, test } from "bun:test";
 import fc from "fast-check";
+import { createStore } from "zustand";
 
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
+import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
+import { createInspectorTabsSlice } from "@/components/inspector/inspector-tabs-slice";
 
 import {
   finishReleasedDocxEditors,
@@ -596,6 +599,48 @@ describe("every last DOCX slot finishes through the mounted editor", () => {
 });
 
 describe("closing the tab of a document", () => {
+  test("closing follows a new version published while leaving", async () => {
+    const store = createStore<InspectorTabsStore>()((set, get) =>
+      createInspectorTabsSlice(set, get),
+    );
+    store.setState({
+      activeId: document.fileFieldId,
+      tabs: [
+        {
+          ...document,
+          type: "pdf",
+          id: document.fileFieldId,
+          label: "Lease",
+          fileName: "Lease.docx",
+          pdfFileId: "file-1",
+        },
+      ],
+    });
+    try {
+      useDocxEditorHostStore.getState().claimSlot(hostKey, inspectorClaim(1));
+      const entry =
+        useDocxEditorHostStore.getState().registry[hostKey] ??
+        panic("missing editor");
+      entry.hostActionsRef.current = {
+        leave: async () => {
+          store.getState().replaceFileFieldId(document.fileFieldId, "field-2");
+          return await Promise.resolve(true);
+        },
+        flushPendingChanges: async () => await Promise.resolve(),
+        holdsUnsavedWork: () => true,
+        print: () => undefined,
+        unlock: () => undefined,
+      };
+      store.getState().closeTab(document.fileFieldId);
+      expect(store.getState().activeId).toBe("field-2");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(store.getState().tabs).toHaveLength(0);
+    } finally {
+      useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+    }
+  });
+
   const closeWith = async ({
     slots,
     unsaved,

@@ -109,6 +109,7 @@ const noop = () => undefined;
 const LOADING_TRACKING_MODE = { isSuggesting: false, onSuggestingChange: noop };
 
 type DocxBrowserEditorBaseProps = {
+  zoomOverlay?: ReactNode;
   workspaceId: string;
   entityId: string;
   fieldId: string;
@@ -472,6 +473,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
+      {props.zoomOverlay && (
+        <div className="relative z-10 h-0 shrink-0">{props.zoomOverlay}</div>
+      )}
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { SafeId } from "@stll/api-contract/safe-id";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import type { APIError } from "@/lib/errors/api";
 import { toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -33,6 +34,7 @@ const isRefusedForm = (error: APIError): boolean =>
 type UnsavedCopyKeeperOptions = {
   workspaceId: string;
   entityId: string;
+  propertyId: string;
   fileName: string;
 };
 
@@ -44,6 +46,7 @@ type UnsavedCopyKeeperOptions = {
 export const createUnsavedCopyKeeper = ({
   workspaceId,
   entityId,
+  propertyId,
   fileName,
 }: UnsavedCopyKeeperOptions) => {
   const id = toSafeId<"unsavedDocumentCopy">(createUuid());
@@ -53,18 +56,25 @@ export const createUnsavedCopyKeeper = ({
 
   const send = async (copy: UnsavedCopyFile): Promise<KeepOutcome> => {
     revision += 1;
-    const document = api
-      .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-      .entity({ entityId: toSafeId<"entity">(entityId) });
-    const response = await document["unsaved-copies"]({ copyId: id }).put({
-      file: copy.file,
-      format: copy.format,
-      revision: String(revision),
-    });
-    if (!response.error) {
+    const failure = await invokeAppOnlyWrite(
+      "documents.unsaved-copies.keep",
+      async () => {
+        const document = api
+          .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .entity({ entityId: toSafeId<"entity">(entityId) });
+        const response = await document["unsaved-copies"]({ copyId: id }).put({
+          file: copy.file,
+          propertyId: toSafeId<"property">(propertyId),
+          format: copy.format,
+          revision,
+        });
+        return response.error;
+      },
+    );
+    if (!failure) {
       return { type: "kept" };
     }
-    const error = toAPIError(response.error);
+    const error = toAPIError(failure);
     return error.status === 0 || error.status === 429 || error.status >= 500
       ? { type: "unreachable", error }
       : { type: "refused", error, copy };

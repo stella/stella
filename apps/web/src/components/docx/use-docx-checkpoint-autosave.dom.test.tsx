@@ -126,6 +126,7 @@ test("moving to full view while opening cannot checkpoint the preview over a res
         isCollaborativeEditing: false,
         isUnlocked: editing,
         draft: editing ? DRAFT : null,
+        keepUnwritten: neverUnwritten,
         record: UNWATCHED,
         saveCheckpoint,
         setAutosaveStatus,

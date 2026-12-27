@@ -1,18 +1,28 @@
+import { useState } from "react";
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { CircleCheckIcon, MoreHorizontalIcon } from "@stll/ui/icons";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { stellaToast } from "@stll/ui/toast";
 
-import { ViewerOverlayBarCorner } from "@/components/inspector/viewer-overlay-bar";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { apiUrl } from "@/lib/api-url";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
@@ -20,7 +30,6 @@ import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { ENTITY_VERSION_UPLOAD_RESULT } from "@/lib/files/upload-entity-version";
 import { useSendEntityVersion } from "@/lib/files/use-entity-version-upload";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
-import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
@@ -53,7 +62,7 @@ const fetchCopy = async (
 ): Promise<Result<RestoredCopy, unknown>> => {
   const fetched = await fetchAuthenticatedDownload({
     url: apiUrl(
-      `/entities/${encodeURIComponent(workspaceId)}/entity/${encodeURIComponent(entityId)}/unsaved-copies/${encodeURIComponent(copy.id)}`,
+      `/entities/${encodeURIComponent(workspaceId)}/entity/${encodeURIComponent(entityId)}/unsaved-copies/${encodeURIComponent(copy.id)}?revision=${copy.revision}`,
     ),
   });
   if (Result.isError(fetched)) {
@@ -135,14 +144,16 @@ const useCopyActions = ({
 
   /** Deletes exactly the text the person saw; a newer one stays. */
   const remove = async () => {
-    const document = api
-      .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-      .entity({ entityId: toSafeId<"entity">(entityId) });
-    const response = await document["unsaved-copies"]({
-      copyId: copy.id,
-    }).delete({ revision: copy.revision });
-    await listAgain();
-    unwrapApiResponse(response);
+    await invokeAppOnlyWrite("documents.unsaved-copies.delete", async () => {
+      const document = api
+        .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+        .entity({ entityId: toSafeId<"entity">(entityId) });
+      const response = await document["unsaved-copies"]({
+        copyId: copy.id,
+      }).delete({ revision: copy.revision });
+      await listAgain();
+      unwrapApiResponse(response);
+    });
   };
 
   /** The text has a place of its own now, so its copy may go. */
@@ -158,15 +169,18 @@ const useCopyActions = ({
     }
   };
 
+  const actionFailed = (error: unknown) =>
+    notifyUserError(error, t("folio.unsavedCopyActionFailedTitle"), {
+      description: t("folio.unsavedCopyActionFailedDescription"),
+    });
+
   const withFile = async (use: (restored: RestoredCopy) => Promise<void>) => {
     const done = await Result.tryPromise(async () => {
       const restored = (await fetchCopy(target, copy)).unwrap();
       await use(restored);
     });
     if (Result.isError(done)) {
-      notifyUserError(done.error, t("folio.unsavedCopyActionFailedTitle"), {
-        description: t("folio.unsavedCopyActionFailedDescription"),
-      });
+      actionFailed(done.error);
     }
   };
 
@@ -192,15 +206,17 @@ const useCopyActions = ({
         if (finishEditing !== null && !(await finishEditing())) {
           return;
         }
-        const sent = await sendVersion({ ...target, file: restored.file });
+        const sent = await sendVersion({
+          ...target,
+          expectedPropertyId: copy.propertyId,
+          file: restored.file,
+        });
         switch (sent.type) {
           case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
             return;
           case ENTITY_VERSION_UPLOAD_RESULT.failed:
-            throw new UnsavedCopyActionError({
-              message: "The copy did not become a version",
-              cause: sent.error,
-            });
+            actionFailed(sent.error);
+            return;
           case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
             stellaToast.add({
               title: t("workspaces.files.versionUploaded"),
@@ -215,16 +231,19 @@ const useCopyActions = ({
       }),
     saveSeparately: async () =>
       await withFile(async (restored) => {
-        const properties = await queryClient.fetchQuery(
+        const properties = await queryClient.query(
           propertiesOptions(workspaceId),
         );
         const propertyId = properties.find(
           ({ content }) => content.type === "file",
         )?.id;
         if (propertyId === undefined) {
-          throw new UnsavedCopyActionError({
-            message: "The matter has no column for files",
-          });
+          actionFailed(
+            new UnsavedCopyActionError({
+              message: "The matter has no column for files",
+            }),
+          );
+          return;
         }
         // The upload tells of its own progress, failure and retry.
         const uploaded = await uploadFileEntitiesBatched({
@@ -250,75 +269,117 @@ const CopyNotice = (props: CopyNoticeProps) => {
   const actions = useCopyActions(props);
   const run = (action: () => Promise<void>) =>
     detached(flight.run(action), "unsaved-copies-notice.action");
-  const secondary = { disabled: flight.pending, size: "xs" } as const;
+  const confirmDelete = async () => {
+    await actions.remove();
+    return "done" as const;
+  };
+  const [deleting, setDeleting] = useState(false);
+  const primary = copy.isMainFile
+    ? actions.saveAsVersion
+    : actions.saveSeparately;
+  const time = format.dateTime(new Date(copy.keptAt), {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
   return (
     <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
       <ReviewOutOfDateNotice
+        tone="muted"
         reasons={[
           {
             id: "kept",
             label: (
-              <>
-                <ViewerOverlayBarCorner />
-                {t("folio.unsavedCopyNotice", {
-                  time: format.dateTime(
-                    new Date(copy.keptAt),
-                    MEDIUM_DATE_SHORT_TIME_FORMAT,
-                  ),
-                })}
-              </>
+              <div className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+                <CircleCheckIcon
+                  aria-hidden
+                  className="text-success size-4 shrink-0"
+                />
+                {t("folio.unsavedCopySafe")}
+              </div>
             ),
           },
-          { id: "check", label: t("folio.unsavedCopyMayDiffer") },
+          {
+            id: "details",
+            label: (
+              <span className="wrap-anywhere">
+                {t("folio.unsavedCopyDetails", {
+                  target: copy.isMainFile ? "main" : "other",
+                  file: `\u2068${copy.fileName}\u2069`,
+                  time,
+                })}
+              </span>
+            ),
+          },
         ]}
         secondaryAction={
           <>
             {canEdit && (
-              <>
-                <Button
-                  loading={flight.pending}
-                  onClick={() => run(actions.saveAsVersion)}
-                  size="xs"
-                  variant="outline"
-                >
-                  {t("clauses.saveAsVersion")}
-                </Button>
-                <Button
-                  {...secondary}
-                  onClick={() => run(actions.saveSeparately)}
-                  variant="outline"
-                >
-                  {t("folio.unsavedCopySaveSeparately")}
-                </Button>
-              </>
+              <Button
+                loading={flight.pending}
+                onClick={() => run(primary)}
+                size="xs"
+              >
+                {copy.isMainFile
+                  ? t("clauses.saveAsVersion")
+                  : t("folio.unsavedCopySaveSeparately")}
+              </Button>
             )}
             <Button
-              {...secondary}
+              disabled={flight.pending}
+              disabledReason={t("common.loading")}
               onClick={() => run(actions.download)}
-              variant="outline"
+              size="xs"
+              variant={canEdit ? "outline" : "default"}
             >
-              {t("common.downloadCopy")}
+              {t("common.download")}
             </Button>
-            <DestructiveConfirm
-              cancelLabel={t("common.cancel")}
-              confirmLabel={t("folio.unsavedCopyDelete")}
-              describeFailure={(error) =>
-                describeUserError(error, t("folio.unsavedCopyNotDeleted"))
-              }
-              description={t("folio.unsavedCopyDeleteDescription")}
-              onConfirm={async () => {
-                await actions.remove();
-                return "done";
-              }}
-              title={t("folio.unsavedCopyDeleteTitle")}
-              trigger={
-                <Button {...secondary} variant="ghost">
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    disabled={flight.pending}
+                    disabledReason={t("common.loading")}
+                    aria-label={t("common.actions")}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {canEdit && copy.isMainFile && (
+                  <>
+                    <MenuItem onClick={() => run(actions.saveSeparately)}>
+                      {t("folio.unsavedCopySaveSeparately")}
+                    </MenuItem>
+                    <MenuSeparator />
+                  </>
+                )}
+                <MenuItem
+                  onClick={() => setDeleting(true)}
+                  variant="destructive"
+                >
                   {t("folio.unsavedCopyDelete")}
-                </Button>
-              }
-            />
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </>
         }
+      />
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("folio.unsavedCopyDelete")}
+        describeFailure={(error) =>
+          describeUserError(error, t("folio.unsavedCopyNotDeleted"))
+        }
+        description={t("folio.unsavedCopyDeleteDescription")}
+        onConfirm={confirmDelete}
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={t("folio.unsavedCopyDeleteTitle")}
       />
     </div>
   );

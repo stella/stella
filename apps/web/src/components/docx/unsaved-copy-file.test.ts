@@ -75,7 +75,7 @@ describe("the state of a document as JSON", () => {
       ),
     }));
     assertProperty(
-      "a stored state holds the value it was made from",
+      "gives every value back as it was",
       fc.property(value, (original) => {
         const stored = JSON.stringify(encodeState(original));
         expect(decodeState(JSON.parse(stored))).toEqual(original);

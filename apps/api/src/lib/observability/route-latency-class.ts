@@ -287,6 +287,10 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":
     "download",
+  "DELETE /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
+    "crud",
+  "PUT /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
+    "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/unsaved-copies": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/unsaved-copies/:copyId":
     "download",

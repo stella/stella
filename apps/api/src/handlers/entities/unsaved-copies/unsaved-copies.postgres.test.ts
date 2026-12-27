@@ -90,6 +90,12 @@ const prepare = async () => {
     mimeType: DOCX_MIME_TYPE,
   });
   const { entityId } = document;
+  const propertyId =
+    (
+      await rootDb.query.properties.findFirst({
+        where: { workspaceId: { eq: f.workspaceId } },
+      })
+    )?.id ?? panic("The matter has no file column");
   const base = await docx("Original terms.");
   store.put(envBase.S3_BUCKET, document.key, base, DOCX_MIME_TYPE);
 
@@ -116,10 +122,11 @@ const prepare = async () => {
       ...context(as),
       params: { workspaceId: f.workspaceId, entityId },
     });
-  const downloadInput = (as: Author, copyId: CopyId) =>
-    createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>(
-      copyInput(as, copyId),
-    );
+  const downloadInput = (as: Author, copyId: CopyId, revision = 1) =>
+    createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>({
+      ...copyInput(as, copyId),
+      query: { revision },
+    });
   const keepInput = (
     as: Author,
     copyId: CopyId,
@@ -130,6 +137,7 @@ const prepare = async () => {
     createTestHandlerContext<Parameters<typeof keepCopy.handler>[0]>({
       ...copyInput(as, copyId),
       body: {
+        propertyId,
         file: new File([new Uint8Array(bytes)], "Retainer.docx"),
         format,
         revision,
@@ -190,8 +198,10 @@ const prepare = async () => {
         ? panic(`The list was refused with ${answer.code}`)
         : answer.copies.map(({ id, revision }) => ({ id, revision }));
     },
-    download: async (as: Author, copyId: CopyId) => {
-      const answer = await downloadCopy.handler(downloadInput(as, copyId));
+    download: async (as: Author, copyId: CopyId, revision = 1) => {
+      const answer = await downloadCopy.handler(
+        downloadInput(as, copyId, revision),
+      );
       return answer instanceof Response
         ? new Uint8Array(await answer.arrayBuffer())
         : answer.code;
@@ -211,12 +221,7 @@ const prepare = async () => {
           ...context(as),
           body: {
             entityId,
-            propertyId:
-              (
-                await rootDb.query.properties.findFirst({
-                  where: { workspaceId: { eq: f.workspaceId } },
-                })
-              )?.id ?? panic("The matter has no file column"),
+            propertyId,
             onExpiry: "finalize",
             force: true,
           },
@@ -274,8 +279,8 @@ const prepare = async () => {
 
 describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
   let fixture: Awaited<ReturnType<typeof prepare>>;
-  let first: Uint8Array;
-  let second: Uint8Array;
+  let first: Awaited<ReturnType<typeof docx>>;
+  let second: Awaited<ReturnType<typeof docx>>;
   const copyId = () => createSafeId<"unsavedDocumentCopy">();
 
   beforeEach(async () => {
@@ -331,16 +336,40 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await rows()).toEqual(before);
   });
 
+  test("only the main file column offers a version", async () => {
+    const { author, keep, keepInput, listInput } = fixture;
+    const main = copyId();
+    const other = copyId();
+    expect(await keep(author, main, 1, first)).toBe(200);
+    const input = keepInput(author, other, 1, second);
+    const propertyId = createSafeId<"property">();
+    const saved = await keepCopy.handler({
+      ...input,
+      body: { ...input.body, propertyId },
+    });
+    expect(isHttpStatusResponse(saved)).toBe(false);
+    const answer = await listCopies.handler(listInput(author));
+    if (isHttpStatusResponse(answer)) {
+      panic("The list was refused");
+    }
+    expect(answer.copies.find(({ id }) => id === main)?.isMainFile).toBe(true);
+    expect(answer.copies.find(({ id }) => id === other)).toMatchObject({
+      propertyId,
+      isMainFile: false,
+    });
+  });
+
   test("a newer state of the same run replaces it, an older one does not", async () => {
     const { author, keep, download, rows, keyOf, seen, stored } = fixture;
     const id = copyId();
     expect(await keep(author, id, 2, first)).toBe(200);
     const replaced = (await rows()).map(keyOf);
     expect(await keep(author, id, 1, second)).toBe(200);
-    expect(await download(author, id)).toEqual(first);
+    expect(await download(author, id, 2)).toEqual(first);
     expect(await keep(author, id, 3, second)).toBe(200);
     expect(await seen(author)).toEqual([{ id, revision: 3 }]);
-    expect(await download(author, id)).toEqual(second);
+    expect(await download(author, id, 2)).toBe(404);
+    expect(await download(author, id, 3)).toEqual(second);
     // The old object is recorded for removal, the current one is not.
     const doomed = await rootDb
       .select({ key: bufferObjectCleanupIntents.objectKey })
@@ -364,7 +393,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       states.map(async (bytes, at) => await keep(author, id, at + 1, bytes)),
     );
     expect(answers).toEqual([200, 200, 200, 200, 200]);
-    expect(await download(author, id)).toEqual(
+    expect(await download(author, id, 5)).toEqual(
       states.at(-1) ?? panic("No state was sent"),
     );
     expect((await rows()).map(keyOf).every(stored)).toBe(true);
@@ -602,6 +631,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
           id: copyId(),
           workspaceId: f.workspaceId,
           entityId,
+          propertyId: createSafeId<"property">(),
           createdBy: author,
           fileName: "Retainer.docx",
           revision: 1,

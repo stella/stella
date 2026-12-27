@@ -6,7 +6,6 @@ import {
   createSafeHandler,
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import {
   endUnsavedCopy,
@@ -86,6 +85,8 @@ const deleteUnsavedCopy = createSafeHandler(
         const ended = await endUnsavedCopy(tx, {
           ...scope,
           throughRevision: revision,
+          recordAuditEvent,
+          reason: "deleted",
         });
         if (!ended) {
           return Result.err(
@@ -97,12 +98,6 @@ const deleteUnsavedCopy = createSafeHandler(
             }),
           );
         }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-          resourceId: entityId,
-          metadata: { unsavedCopyId: copyId, unsavedCopy: "deleted" },
-        });
         return Result.ok({ ok: true as const });
       }),
     );

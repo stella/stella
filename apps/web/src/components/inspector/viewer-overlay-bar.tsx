@@ -46,12 +46,3 @@ export const VIEWER_OVERLAY_BAR_TOP_CLEARANCE = "pt-12";
  * a row above the pages that starts at the same edge as the bar.
  */
 export const VIEWER_OVERLAY_BAR_END_CLEARANCE = "pe-34";
-
-/**
- * Room for the bar with the zoom controls in the corner of a notice above the
- * pages. Placed before the notice's first words: its first lines end before
- * the bar, the rest runs full width.
- */
-export const ViewerOverlayBarCorner = () => (
-  <span aria-hidden className="float-end h-7 w-20" />
-);

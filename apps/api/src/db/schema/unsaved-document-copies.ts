@@ -52,6 +52,8 @@ export const unsavedDocumentCopies = p.pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** Original file column, retained even if the column goes away. */
+    propertyId: safeUuid<"property">("property_id").notNull(),
     /**
      * The person who typed the text, and the only one who reads it. Null once
      * their account is gone: like the document, the text stays in the matter.

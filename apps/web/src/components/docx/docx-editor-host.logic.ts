@@ -19,7 +19,7 @@
  * entry waits out a grace window and is swept only if nothing claimed it.
  */
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { DocxCompatibility } from "@stll/folio-react";
 
@@ -72,6 +72,7 @@ export const docxEditorHostKey = ({
  * release drops both, and there is no second structure to keep in step.
  */
 export type DocxEditorSlotBindings = {
+  zoomOverlay?: ReactNode;
   onBlockedUnlock?: (() => void) | undefined;
   onClose: () => void;
   onCompatibilityChange?:

@@ -12,6 +12,8 @@ import {
 } from "@/api/db/schema";
 import type { UnsavedCopyFormat } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -21,13 +23,14 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import { readDocumentFile } from "@/api/lib/entities/document-file-name";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 
 /**
  * A bound against abuse, far above what a person meets: every copy is one run
  * of an editor that could not save and that nobody decided about since.
  */
-export const MAX_UNSAVED_COPIES_PER_DOCUMENT = 100;
+const MAX_UNSAVED_COPIES_PER_DOCUMENT = 100;
 
 /** A request that started reading the old object may finish first. */
 const REPLACED_OBJECT_GRACE_MS = 60_000;
@@ -42,29 +45,16 @@ type StoredObject = CopyScope & {
   format: UnsavedCopyFormat;
 };
 
-/** Ends a stored object in the transaction that ends its row. */
-const orphanCopyObjects = async (
-  tx: Transaction,
-  objects: readonly StoredObject[],
-): Promise<void> => {
-  if (objects.length === 0) {
-    return;
-  }
-  const nextAttemptAt = new Date(
+const orphanedObject = (object: StoredObject) => ({
+  id: createSafeId<"pendingUpload">(),
+  nextAttemptAt: new Date(
     Temporal.Now.instant().epochMilliseconds + REPLACED_OBJECT_GRACE_MS,
-  );
-  // audit: skip: bookkeeping for the change the caller audits.
-  await tx.insert(bufferObjectCleanupIntents).values(
-    objects.map((object) => ({
-      id: createSafeId<"pendingUpload">(),
-      nextAttemptAt,
-      objectKey: unsavedCopyObjectKey(object),
-      organizationId: object.organizationId,
-      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
-      workspaceId: object.workspaceId,
-    })),
-  );
-};
+  ),
+  objectKey: unsavedCopyObjectKey(object),
+  organizationId: object.organizationId,
+  status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+  workspaceId: object.workspaceId,
+});
 
 type AuthorScope = CopyScope & {
   entityId: SafeId<"entity">;
@@ -107,28 +97,40 @@ const ownCopies = ({ workspaceId, entityId, userId }: AuthorScope) => [
 export const listOwnUnsavedCopies = async (
   tx: Transaction,
   scope: AuthorScope,
-) =>
-  (await authorMayOpen(tx, scope))
-    ? await tx
-        .select({
-          id: unsavedDocumentCopies.id,
-          fileName: unsavedDocumentCopies.fileName,
-          format: unsavedDocumentCopies.format,
-          revision: unsavedDocumentCopies.revision,
-          sizeBytes: unsavedDocumentCopies.sizeBytes,
-          keptAt: unsavedDocumentCopies.keptAt,
-          /** Where the document is, for a copy saved beside it. */
-          parentId: entities.parentId,
-        })
-        .from(unsavedDocumentCopies)
-        .innerJoin(entities, eq(entities.id, unsavedDocumentCopies.entityId))
-        .where(allOf(ownCopies(scope)))
-        .orderBy(
-          desc(unsavedDocumentCopies.keptAt),
-          desc(unsavedDocumentCopies.id),
-        )
-        .limit(MAX_UNSAVED_COPIES_PER_DOCUMENT)
-    : [];
+) => {
+  if (!(await authorMayOpen(tx, scope))) {
+    return [];
+  }
+  const copies = await tx
+    .select({
+      id: unsavedDocumentCopies.id,
+      propertyId: unsavedDocumentCopies.propertyId,
+      currentVersionId: entities.currentVersionId,
+      fileName: unsavedDocumentCopies.fileName,
+      format: unsavedDocumentCopies.format,
+      revision: unsavedDocumentCopies.revision,
+      sizeBytes: unsavedDocumentCopies.sizeBytes,
+      keptAt: unsavedDocumentCopies.keptAt,
+      /** Where the document is, for a copy saved beside it. */
+      parentId: entities.parentId,
+    })
+    .from(unsavedDocumentCopies)
+    .innerJoin(entities, eq(entities.id, unsavedDocumentCopies.entityId))
+    .where(allOf(ownCopies(scope)))
+    .orderBy(desc(unsavedDocumentCopies.keptAt), desc(unsavedDocumentCopies.id))
+    .limit(MAX_UNSAVED_COPIES_PER_DOCUMENT);
+  const entityVersionId = copies.at(0)?.currentVersionId;
+  const main = entityVersionId
+    ? await readDocumentFile(tx, {
+        workspaceId: scope.workspaceId,
+        entityVersionId,
+      })
+    : null;
+  return copies.map(({ currentVersionId: _, ...copy }) => ({
+    ...copy,
+    isMainFile: main?.propertyId === copy.propertyId,
+  }));
+};
 
 type OwnCopy = AuthorScope & { copyId: SafeId<"unsavedDocumentCopy"> };
 
@@ -171,9 +173,16 @@ export type KeepCopyOutcome =
   (typeof KEEP_COPY_OUTCOME)[keyof typeof KEEP_COPY_OUTCOME];
 
 type KeepUnsavedCopyOptions = OwnCopy & {
+  recordAuditEvent: AuditRecorder;
   copy: Pick<
     typeof unsavedDocumentCopies.$inferSelect,
-    "fileName" | "revision" | "format" | "fileId" | "sizeBytes" | "sha256Hex"
+    | "propertyId"
+    | "fileName"
+    | "revision"
+    | "format"
+    | "fileId"
+    | "sizeBytes"
+    | "sha256Hex"
   >;
   /** The intent that deletes the new object unless this row takes it over. */
   cleanupIntentId: SafeId<"pendingUpload">;
@@ -184,10 +193,20 @@ const MAX_ROUNDS = 10;
 
 const putCopyRow = async (
   tx: Transaction,
-  { copy, ...scope }: Omit<KeepUnsavedCopyOptions, "cleanupIntentId">,
+  {
+    copy,
+    recordAuditEvent,
+    ...scope
+  }: Omit<KeepUnsavedCopyOptions, "cleanupIntentId">,
 ): Promise<KeepCopyOutcome> => {
   const { copyId, entityId, organizationId, userId, workspaceId } = scope;
   const keptAt = new Date();
+  const event = {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+    resourceId: entityId,
+    metadata: { unsavedCopyId: copyId, unsavedCopy: "kept" },
+  } as const;
   const ownRow = [...ownCopies(scope), eq(unsavedDocumentCopies.id, copyId)];
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const held = await tx
@@ -198,7 +217,6 @@ const putCopyRow = async (
       (held.at(0)?.total ?? panic("A count answered no row")) >=
       MAX_UNSAVED_COPIES_PER_DOCUMENT;
     if (!isFull) {
-      // audit: skip - the handler records the keeping in this transaction.
       const inserted = await tx
         .insert(unsavedDocumentCopies)
         .values({
@@ -213,6 +231,7 @@ const putCopyRow = async (
         .onConflictDoNothing({ target: unsavedDocumentCopies.id })
         .returning({ id: unsavedDocumentCopies.id });
       if (inserted.length > 0) {
+        await recordAuditEvent(tx, event);
         return KEEP_COPY_OUTCOME.kept;
       }
     }
@@ -254,9 +273,10 @@ const putCopyRow = async (
       )
       .returning({ id: unsavedDocumentCopies.id });
     if (replaced.length > 0) {
-      await orphanCopyObjects(tx, [
-        { ...current, organizationId, workspaceId },
-      ]);
+      await tx
+        .insert(bufferObjectCleanupIntents)
+        .values(orphanedObject({ ...current, organizationId, workspaceId }));
+      await recordAuditEvent(tx, event);
       return KEEP_COPY_OUTCOME.kept;
     }
   }
@@ -303,6 +323,8 @@ export const keepUnsavedCopy = async (
 };
 
 type EndUnsavedCopyOptions = OwnCopy & {
+  recordAuditEvent: AuditRecorder;
+  reason: "deleted" | "checkpointed";
   /** The copy ends only at this state or an earlier one. */
   throughRevision: number;
 };
@@ -314,9 +336,13 @@ type EndUnsavedCopyOptions = OwnCopy & {
  */
 export const endUnsavedCopy = async (
   tx: Transaction,
-  { throughRevision, ...scope }: EndUnsavedCopyOptions,
+  {
+    throughRevision,
+    recordAuditEvent,
+    reason,
+    ...scope
+  }: EndUnsavedCopyOptions,
 ): Promise<boolean> => {
-  // audit: skip - the caller records what made the copy needless.
   const ended = await tx
     .delete(unsavedDocumentCopies)
     .where(
@@ -330,14 +356,23 @@ export const endUnsavedCopy = async (
       fileId: unsavedDocumentCopies.fileId,
       format: unsavedDocumentCopies.format,
     });
-  await orphanCopyObjects(
-    tx,
-    ended.map((object) => ({
-      ...object,
-      organizationId: scope.organizationId,
-      workspaceId: scope.workspaceId,
-    })),
-  );
+  if (ended.length > 0) {
+    await tx.insert(bufferObjectCleanupIntents).values(
+      ended.map((object) =>
+        orphanedObject({
+          ...object,
+          organizationId: scope.organizationId,
+          workspaceId: scope.workspaceId,
+        }),
+      ),
+    );
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+      resourceId: scope.entityId,
+      metadata: { unsavedCopyId: scope.copyId, unsavedCopy: reason },
+    });
+  }
   return ended.length > 0;
 };
 

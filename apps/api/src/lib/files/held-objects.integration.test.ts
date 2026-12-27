@@ -215,6 +215,7 @@ const NAMED_OBJECTS: [name: string, name: () => Promise<Named>][] = [
         id,
         workspaceId: ids.wsA1,
         entityId: ids.entityA1,
+        propertyId: createSafeId<"property">(),
         createdBy: ids.userA1,
         fileName: "Lease",
         revision: 1,

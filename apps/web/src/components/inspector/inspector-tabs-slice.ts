@@ -398,6 +398,10 @@ const openTabs = (
   });
 };
 
+// Only an explicit field replacement continues a pending close. Opening
+// another file of the same entity must never inherit it.
+const fileReplacements = new WeakMap<FileTab, FileTab>();
+
 /**
  * Whether the tab a leave asked about is still the one to close. A renamed
  * file is a new object under the same id; a view answers for its payload.
@@ -1230,6 +1234,14 @@ export const createInspectorTabsSlice = (
         ? getInspectorView(existing.viewType)
         : undefined;
     const proceed = () => {
+      if (existing?.type === "pdf") {
+        const replacement = fileReplacements.get(existing);
+        if (replacement && get().tabs.includes(replacement)) {
+          // A new editor may already have work of its own.
+          get().closeTab(replacement.id, options);
+          return;
+        }
+      }
       if (
         !isSameTab(
           existing,
@@ -1497,6 +1509,9 @@ export const createInspectorTabsSlice = (
           next.pdfFileId !== undefined ? next.pdfFileId : tab.pdfFileId,
         propertyId: next.propertyId ?? tab.propertyId,
       });
+      if (idChanged && updated.propertyId === tab.propertyId) {
+        fileReplacements.set(tab, updated);
+      }
       const tabs: InspectorTab[] = [];
       for (const candidate of state.tabs) {
         if (candidate === tab) {
