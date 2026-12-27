@@ -8,13 +8,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import * as v from "valibot";
 
+import { mapWithConcurrency } from "@stll/concurrency";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
@@ -1394,18 +1395,19 @@ test("thin groups require queued code checks regardless of normal PR completion"
       ]),
     );
     dependencies["ci-plan"] = { result: "success" };
-    const runAggregation = (needs: typeof dependencies, plan = allScopes) =>
-      Bun.spawnSync(
+    const script = readOutcomeScript(aggregation.run);
+    const plan = JSON.stringify(allScopes);
+    const runAggregation = async (needs: typeof dependencies) => {
+      const child = Bun.spawn(
         [
           "bash",
           "-e",
           "-c",
-          renderResultInputs(readOutcomeScript(aggregation.run), {
-            needs: JSON.stringify(needs),
-            plan: JSON.stringify(plan),
-          }),
+          renderResultInputs(script, { needs: JSON.stringify(needs), plan }),
         ],
         {
+          stdout: "pipe",
+          stderr: "pipe",
           env: {
             ...process.env,
             ...env,
@@ -1430,35 +1432,49 @@ test("thin groups require queued code checks regardless of normal PR completion"
           },
         },
       );
-    const successfulAggregation = runAggregation(dependencies);
-    expect(
-      successfulAggregation.exitCode,
-      successfulAggregation.stdout.toString() +
-        successfulAggregation.stderr.toString(),
-    ).toBe(0);
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        child.stdout.text(),
+        child.stderr.text(),
+      ]);
+      return { exitCode, stdout, stderr };
+    };
+    const success = await runAggregation(dependencies);
+    expect(success.exitCode, success.stdout + success.stderr).toBe(0);
     expect(evaluate(jobs["desktop-rust-tests"]?.if ?? "false", context)).toBe(
       true,
     );
-    for (const outcome of ["skipped", "failure", "cancelled"]) {
-      expect(
-        runAggregation({
-          ...dependencies,
-          "desktop-rust-tests": { result: outcome },
-        }).exitCode,
-        `desktop-rust-tests/${completion}/${outcome}`,
-      ).toBe(1);
-    }
+    const failures = ["skipped", "failure", "cancelled"].map((outcome) => ({
+      job: "desktop-rust-tests",
+      outcome,
+    }));
     for (const job of admitted) {
       const scheduled = evaluate(jobs[job]?.if ?? "true", context);
       expect(typeof scheduled, job).toBe("boolean");
       expect(scheduled, job).toBe(true);
       for (const outcome of ["skipped", "failure"]) {
-        expect(
-          runAggregation({ ...dependencies, [job]: { result: outcome } })
-            .exitCode,
-          `${job}/${outcome}`,
-        ).toBe(1);
+        failures.push({ job, outcome });
       }
+    }
+    // Each invocation has its own RUNNER_TEMP and runs the real aggregator.
+    // Finish the whole batch before asserting so no child outlives a failure.
+    const results = await mapWithConcurrency({
+      items: failures,
+      limit: Math.min(4, availableParallelism()),
+      operation: async ({ job, outcome }) => ({
+        job,
+        outcome,
+        verdict: await runAggregation({
+          ...dependencies,
+          [job]: { result: outcome },
+        }),
+      }),
+    });
+    for (const { job, outcome, verdict } of results) {
+      expect(
+        verdict.exitCode,
+        `${job}/${completion}/${outcome}: ${verdict.stderr}`,
+      ).toBe(1);
     }
   }
 }, 70_000);
