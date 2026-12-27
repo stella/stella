@@ -1,5 +1,5 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -62,6 +62,7 @@ import {
   showOlderChatMessages,
   showReadChatMessages,
   showSavedChatMessages,
+  showStoredChatThread,
 } from "@/features/chat/chat-runtime-registry";
 import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
 import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
@@ -1280,6 +1281,71 @@ describe.each(MEMBER_WAITS)("a runtime waiting on $kind", (wait) => {
       { type: "text", content: "Answered on another device." },
     ]);
   });
+});
+
+describe.each(Object.values(USER_INPUT_WAITS))(
+  "a run that called $toolName and ended early",
+  (wait: MemberWait) => {
+    /** The page after the run, and the read that set out when the page
+     *  showed the error, which holds the turn with its call closed. */
+    const endEarly = async (ending: "failed" | "lost") => {
+      const page = await streamMemberWait(
+        wait,
+        new QueryClient(),
+        installMemberWaitStream(),
+        ending,
+      );
+      const { localRunQuestion, messages } = page.runtime.getSnapshot();
+      expect(openMemberWaitKeys({ localRunQuestion, messages })).not.toEqual(
+        [],
+      );
+      return page;
+    };
+
+    test("shows what the server stored once the run failed", async () => {
+      const { acquire, erroredReadAt, runtime } = await endEarly("failed");
+      const stored = answeredThread();
+      const replaced = acquire({
+        ...stored,
+        readAt: erroredReadAt() ?? panic("The page showed no error"),
+      });
+      expect(replaced).not.toBe(runtime);
+      expect<PersistedChatMessage[]>(replaced.getSnapshot().messages).toEqual(
+        stored.messages,
+      );
+    });
+
+    test("keeps the card over that read when only the connection was lost", async () => {
+      const { acquire, runtime, streamingReadAt } = await endEarly("lost");
+      expect(acquire({ ...answeredThread(), readAt: streamingReadAt })).toBe(
+        runtime,
+      );
+    });
+  },
+);
+
+test("a question still takes its answer after a thread read failed", async () => {
+  const { acquire, previousReadAt, runtime } = await pauseOn(
+    USER_INPUT_WAITS[ASK_USER_TOOL_NAME],
+  );
+  globalThis.fetch = Object.assign(
+    async () =>
+      await Promise.resolve(new Response("Unavailable", { status: 503 })),
+    { preconnect: previousFetch.preconnect },
+  );
+  await showStoredChatThread(runtime, runtime.getSnapshot().messages);
+  expect(acquire(buildThreadData({ readAt: previousReadAt }))).toBe(runtime);
+
+  const answered = installMemberWaitStream();
+  const settled = runtime.addToolResult({
+    tool: ASK_USER_TOOL_NAME,
+    toolCallId: TOOL_CALL_ID,
+    output: { answers: [{ answer: "Buyer", question: "Which side?" }] },
+  });
+  await answered.writable.close();
+  await settled;
+  expect(answered.requests).toHaveLength(1);
+  expect(answered.requests.at(0)).toContain("Buyer");
 });
 
 describe("a local run's question", () => {

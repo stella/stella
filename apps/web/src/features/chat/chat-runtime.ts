@@ -1,4 +1,9 @@
-import type { InterruptSubmissionError, ModelMessage } from "@tanstack/ai";
+import { EventType } from "@tanstack/ai";
+import type {
+  InterruptSubmissionError,
+  ModelMessage,
+  StreamChunk,
+} from "@tanstack/ai";
 import { ChatClient } from "@tanstack/ai-client";
 import type {
   ChatClientState,
@@ -1217,6 +1222,22 @@ export const createChatRuntime = ({
     emit();
   };
 
+  /**
+   * The run the page follows ended in an error of its own. Read from the
+   * connection: the SDK reports a lost connection as a run error too.
+   */
+  let runFailed = false;
+  const observeRunFailure = async function* (
+    source: AsyncIterable<StreamChunk>,
+  ): AsyncIterable<StreamChunk> {
+    runFailed = false;
+    for await (const chunk of source) {
+      if (chunk.type === EventType.RUN_ERROR) {
+        runFailed = true;
+      }
+      yield chunk;
+    }
+  };
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
@@ -1706,7 +1727,7 @@ export const createChatRuntime = ({
     joinRun: (runId, signal) =>
       keepPostedMessagesInSnapshots(
         snapshot.messages,
-        upstreamConnection.joinRun(runId, signal),
+        observeRunFailure(upstreamConnection.joinRun(runId, signal)),
       ),
     connect: (messages, data, abortSignal, runContext) => {
       if (!messages.every(isChatUiMessage)) {
@@ -1819,23 +1840,25 @@ export const createChatRuntime = ({
         return observeChatProviderDiagnostic(
           keepPostedMessagesInSnapshots(
             messages,
-            upstreamConnection.connect(
-              // The envelope names only the message this request posts: the
-              // server reads the thread's history from its own store and
-              // checks just that the envelope carries the posted message, so
-              // a long thread is never uploaded again with every send
-              // (`chat-runtime-send-budget.test.ts`).
-              messages.slice(-1),
-              requestBody,
-              abortSignal,
-              {
-                ...runContext,
-                // The API owns tool schemas and derives browser availability
-                // from browserExtension. Keep local executors registered
-                // without uploading their schemas on every send and
-                // continuation.
-                clientTools: [],
-              },
+            observeRunFailure(
+              upstreamConnection.connect(
+                // The envelope names only the message this request posts: the
+                // server reads the thread's history from its own store and
+                // checks just that the envelope carries the posted message, so
+                // a long thread is never uploaded again with every send
+                // (`chat-runtime-send-budget.test.ts`).
+                messages.slice(-1),
+                requestBody,
+                abortSignal,
+                {
+                  ...runContext,
+                  // The API owns tool schemas and derives browser availability
+                  // from browserExtension. Keep local executors registered
+                  // without uploading their schemas on every send and
+                  // continuation.
+                  clientTools: [],
+                },
+              ),
             ),
           ),
           {
@@ -2082,7 +2105,15 @@ export const createChatRuntime = ({
         requestAnswered = Promise.withResolvers<undefined>();
         onTurnActivity?.();
       } else {
-        if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
+        // The server closes a failed run's open calls, so nothing waits: the
+        // reload the failure began shows them as stored. How a stopped turn
+        // ends is the server's to say.
+        const waitEnded = runFailed && !isStoppedTurn();
+        if (
+          snapshot.isLoading &&
+          !waitEnded &&
+          openMemberWaitKeys(snapshot).length > 0
+        ) {
           onMemberWait?.();
         }
         requestAnswered.resolve(undefined);
