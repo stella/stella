@@ -1394,6 +1394,7 @@ const CONTRACT_CORPUS = {
           [
             {
               createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
               id: uid(24),
               name: "Counterparty",
               content: { type: "text" },
@@ -1456,6 +1457,7 @@ const CONTRACT_CORPUS = {
               id: uid(26),
               workspaceId: WS,
               kind: "task",
+              updatedAt: new Date("2026-01-01"),
               name: "File the brief",
               status: "open",
               priority: "high",
@@ -2912,6 +2914,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],
@@ -2931,6 +2934,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],
