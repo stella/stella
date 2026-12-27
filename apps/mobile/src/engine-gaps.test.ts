@@ -5,12 +5,25 @@ import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import * as v from "valibot";
 
-const FILE = path.join(import.meta.dir, "array-to-sorted.ts");
+const FILE = path.join(import.meta.dir, "engine-gaps.ts");
 
-/** A fresh engine without the method, as Hermes is, after the script ran. */
+const HERMES_GAPS = `
+  delete Array.prototype.toSorted;
+  const matchAll = RegExp.prototype[Symbol.matchAll];
+  Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
+    configurable: true,
+    value(text) {
+      return Array.from(matchAll.call(this, text), (match) =>
+        Object.assign(match, { groups: undefined }),
+      ).values();
+    },
+  });
+`;
+
+/** A fresh engine with the gaps Hermes has, after the script ran. */
 const engine = () => {
   const context = createContext({});
-  runInContext("delete Array.prototype.toSorted", context);
+  runInContext(HERMES_GAPS, context);
   runInContext(
     new Bun.Transpiler({ loader: "ts" }).transformSync(
       readFileSync(FILE, "utf-8"),
@@ -21,7 +34,7 @@ const engine = () => {
     JSON.parse(String(runInContext(`JSON.stringify(${code})`, context)));
 };
 
-describe("sorting into a new array on the phone's engine", () => {
+describe("the language on the phone's engine", () => {
   test.each([
     ["[3, 1, 2].toSorted()", [1, 2, 3]],
     ["[10, 9, 1].toSorted()", [1, 10, 9]],
@@ -37,6 +50,31 @@ describe("sorting into a new array on the phone's engine", () => {
       "(() => { try { [].toSorted(null); } catch (e) { return e.name; } })()",
       "TypeError",
     ],
+  ])("%s", (code, expected) => {
+    expect(engine()(code)).toEqual(expected);
+  });
+
+  test.each([
+    [
+      `[..."a1b2".matchAll(/(?<digit>\\d)/gu)].map((m) => m.groups.digit)`,
+      ["1", "2"],
+    ],
+    [
+      `[..."a1b2".matchAll(/\\d/gu)].map((m) => [m[0], m.index])`,
+      [
+        ["1", 1],
+        ["2", 3],
+      ],
+    ],
+    [`[..."ab".matchAll(/(?:)/g)].map((m) => m.index)`, [0, 1, 2]],
+    [`[..."\u{1F600}b".matchAll(/(?:)/gu)].map((m) => m.index)`, [0, 2, 3]],
+    [`[..."\u{1F600}b".matchAll(/(?:)/g)].map((m) => m.index)`, [0, 1, 2, 3]],
+    [
+      `(() => { const p = /a/g; p.lastIndex = 1; return [[..."aaa".matchAll(p)].length, p.lastIndex]; })()`,
+      [2, 1],
+    ],
+    [`[.../a/[Symbol.matchAll]("aaa")].length`, 1],
+    [`[..."abc".matchAll(/x/g)]`, []],
   ])("%s", (code, expected) => {
     expect(engine()(code)).toEqual(expected);
   });

@@ -70,7 +70,7 @@ if (!config.resolver.assetExts.includes("wasm")) {
 const { getPolyfills } = config.serializer;
 config.serializer.getPolyfills = (options) => [
   ...getPolyfills(options),
-  path.join(__dirname, "src/array-to-sorted.ts"),
+  path.join(__dirname, "src/engine-gaps.ts"),
 ];
 
 // Tailwind classes, compiled to native styles, over the web's tokens.
