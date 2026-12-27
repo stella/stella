@@ -45,6 +45,7 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
+import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -97,11 +98,11 @@ const SYSTEM_PROMPT =
 const buildPrompt = (
   targets: readonly PrefillTarget[],
   sources: readonly PrefillSource[],
-): string => {
+): DocumentPrompt => {
   const sourceBlocks = sources
     .map((source) => `--- Source: ${source.label} ---\n${source.text}`)
     .join("\n\n");
-  return `Fields to prefill (answer by id):
+  return documentPrompt`Fields to prefill (answer by id):
 ${renderPrefillTargets(targets)}
 
 Sources:
@@ -487,7 +488,10 @@ export const createPrefillTemplate = (
                         },
                   cacheScopeKey: null,
                   system: `${SYSTEM_PROMPT}\nToday is ${today}.`,
-                  prompt: buildPrompt(targets, boundedSources),
+                  prompt: buildPrompt(
+                    targets,
+                    boundedSources,
+                  ) satisfies DocumentPrompt,
                   outputSchema: prefillOutputSchema,
                   serviceTier: "standard",
                   fallback: {

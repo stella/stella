@@ -38,6 +38,7 @@ import {
   isCurrentDeadlineSource,
   loadCurrentDeadlineSourceReader,
 } from "@/api/lib/document-content-provenance";
+import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
@@ -367,7 +368,7 @@ type ExtractDeadlinesOptions = {
   ) => ReturnType<typeof createTanStackAIAnalyticsCallbacks>;
   managedAIResidency: ManagedAIResidency;
   orgAIConfig: OrgAIConfig | null;
-  prompt: string;
+  prompt: DocumentPrompt;
   run: ClaimedRun;
   scopedDb: ScopedDb;
   userId: SafeId<"user">;
@@ -410,7 +411,7 @@ const extractDeadlines = async ({
         managedAIResidency,
         analytics: createAnalytics(admission.modelTier),
         system: DEADLINE_SYSTEM_PROMPT,
-        prompt,
+        prompt: prompt satisfies DocumentPrompt,
         maxOutputTokens: DEADLINE_MAX_OUTPUT_TOKENS,
         caching: resolveCaching({
           promptCachingEnabled: false,
@@ -715,7 +716,7 @@ export const runDocumentDeadlineScout = async ({
                 }),
               managedAIResidency,
               orgAIConfig,
-              prompt: `Document "${source.entityName}":\n\n${text}`,
+              prompt: documentPrompt`Document name:\n${source.entityName}\nDocument:\n\n${text}`,
               run,
               scopedDb: actor.writeDb,
               userId: actorUserId,

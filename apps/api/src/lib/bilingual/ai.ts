@@ -1,4 +1,4 @@
-import type { ModelMessage, TextPart } from "@tanstack/ai";
+import type { TextPart } from "@tanstack/ai";
 // Model calls of the bilingual pipeline. Every call takes the compact row
 // manifest (never the DOCX), addresses rows by ordinal, and is validated
 // against the known ordinals before anything is trusted.
@@ -32,6 +32,13 @@ import type {
 } from "@/api/lib/bilingual/rows";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import {
+  documentJson,
+  type DocumentMessages,
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { markTanStackCacheBreakpoint } from "@/api/lib/tanstack-ai-caching";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -148,17 +155,20 @@ const serializeSourceDocument = (units: readonly BilingualUnit[]): string => {
 export const buildBilingualDocumentRequest = (
   context: BilingualAIDocumentContext,
   task: ModelTask,
-  request: string,
-): { caching: ReturnType<typeof resolveCaching>; messages: ModelMessage[] } => {
+  request: DocumentPrompt,
+): {
+  caching: ReturnType<typeof resolveCaching>;
+  messages: DocumentMessages;
+} => {
   const caching = resolveCaching({
     promptCachingEnabled: context.promptCachingEnabled,
     task,
     scopeKey: context.scopeKey,
   });
-  const source: TextPart<AnthropicTextMetadata> = {
+  const source = {
     type: "text",
-    content: `Input document:\n${serializeSourceDocument(context.sourceDocument)}`,
-  };
+    content: documentPrompt`Input document:\n${serializeSourceDocument(context.sourceDocument)}`,
+  } satisfies TextPart<AnthropicTextMetadata>;
   return {
     caching,
     messages: [
@@ -246,7 +256,7 @@ export const decideDispositions = async (
         const request = buildBilingualDocumentRequest(
           context,
           DISPOSITION_TASK,
-          `${translationLanguageInstruction(languages)}\n\n${formatDispositionRows(slice, decided)}`,
+          documentPrompt`${promptDirective(translationLanguageInstruction(languages))}\n\n${formatDispositionRows(slice, decided)}`,
         );
         const output = await (
           context.generateObjectForTask ?? generateTanStackObjectForTask
@@ -264,7 +274,7 @@ export const decideDispositions = async (
           tenantWorkspaceIds: [context.workspaceId],
           system: DISPOSITION_SYSTEM,
           systemPromptOrigin: "embeds-untrusted",
-          messages: request.messages,
+          messages: request.messages satisfies DocumentMessages,
           abortSignal: context.abortSignal,
           deadlineMs: CALL_TIMEOUT_MS,
           outputMode: "generative",
@@ -363,7 +373,7 @@ export const proposeGlossary = async (
   const request = buildBilingualDocumentRequest(
     context,
     GLOSSARY_TASK,
-    `${translationLanguageInstruction(languages)}\n\nDefined terms found:\n${candidates.map((term) => `- ${term}`).join("\n") || "(none)"}\n\nDocument sample:\n${sample}`,
+    documentPrompt`${promptDirective(translationLanguageInstruction(languages))}\n\nDefined terms found:\n${candidates.map((term) => `- ${term}`).join("\n") || "(none)"}\n\nDocument sample:\n${sample}`,
   );
   const output = await (
     context.generateObjectForTask ?? generateTanStackObjectForTask
@@ -381,7 +391,7 @@ export const proposeGlossary = async (
     tenantWorkspaceIds: [context.workspaceId],
     system: GLOSSARY_SYSTEM,
     systemPromptOrigin: "embeds-untrusted",
-    messages: request.messages,
+    messages: request.messages satisfies DocumentMessages,
     abortSignal: context.abortSignal,
     deadlineMs: CALL_TIMEOUT_MS,
     outputSchema: glossarySchema,
@@ -489,7 +499,7 @@ export const translateBatch = async (
   const request = buildBilingualDocumentRequest(
     context,
     TRANSLATION_TASK,
-    `${translationLanguageInstruction(languages)}\n\nGlossary:\n${glossaryLines || "(none)"}\n\nPreceding rows (context only):\n${contextLines || "(start of document)"}\n\nRows to translate:\n${rowLines}`,
+    documentPrompt`${promptDirective(translationLanguageInstruction(languages))}\n\nGlossary:\n${glossaryLines || "(none)"}\n\nPreceding rows (context only):\n${contextLines || "(start of document)"}\n\nRows to translate:\n${rowLines}`,
   );
   const output = await (
     context.generateObjectForTask ?? generateTanStackObjectForTask
@@ -507,7 +517,7 @@ export const translateBatch = async (
     tenantWorkspaceIds: [context.workspaceId],
     system: TRANSLATION_SYSTEM,
     systemPromptOrigin: "embeds-untrusted",
-    messages: request.messages,
+    messages: request.messages satisfies DocumentMessages,
     abortSignal: context.abortSignal,
     deadlineMs: CALL_TIMEOUT_MS,
     outputSchema: translationSchema,
@@ -565,7 +575,7 @@ const serializeFormattedRows = (
         }),
       );
     }
-    const serialized = JSON.stringify(unit.inline);
+    const serialized = documentJson(unit.inline);
     serializedChars += serialized.length;
     if (serializedChars > FORMATTED_ROWS_SERIALIZED_CHARS_MAX) {
       return Result.err(
@@ -648,7 +658,7 @@ export const translateFormattedBatch = async (
     const request = buildBilingualDocumentRequest(
       context,
       TRANSLATION_TASK,
-      `${translationLanguageInstruction(languages)}\n\nGlossary:\n${glossaryLines || "(none)"}\n\nPreceding rows (context only):\n${contextLines || "(start of document)"}\n\nFormatted rows to translate:\n${serialized.value}${repairInstruction}`,
+      documentPrompt`${promptDirective(translationLanguageInstruction(languages))}\n\nGlossary:\n${glossaryLines || "(none)"}\n\nPreceding rows (context only):\n${contextLines || "(start of document)"}\n\nFormatted rows to translate:\n${serialized.value}${promptDirective(repairInstruction)}`,
     );
     const output = await (
       context.generateObjectForTask ?? generateTanStackObjectForTask
@@ -666,7 +676,7 @@ export const translateFormattedBatch = async (
       tenantWorkspaceIds: [context.workspaceId],
       system: FORMATTED_TRANSLATION_SYSTEM,
       systemPromptOrigin: "embeds-untrusted",
-      messages: request.messages,
+      messages: request.messages satisfies DocumentMessages,
       abortSignal: context.abortSignal,
       deadlineMs: CALL_TIMEOUT_MS,
       outputSchema: formattedTranslationSchema,

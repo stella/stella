@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import type {
   AIUsageMetering,
@@ -15,6 +17,7 @@ import {
 } from "@/api/lib/bilingual/ai";
 import type { FormattedBilingualUnit } from "@/api/lib/bilingual/formatting";
 import { toSafeId } from "@/api/lib/branded-types";
+import { documentPrompt } from "@/api/lib/prompt-safety";
 import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { openTestSend } from "@/api/tests/helpers/provider-send";
@@ -145,7 +148,7 @@ describe("formatted bilingual AI boundary", () => {
     const request = buildBilingualDocumentRequest(
       { ...context, promptCachingEnabled: true },
       "chat",
-      "Translate rows 1 through 8",
+      documentPrompt`Translate rows ${"1 through 8"}`,
     );
     const message = request.messages.at(0);
     if (!message || !Array.isArray(message.content)) {
@@ -157,11 +160,15 @@ describe("formatted bilingual AI boundary", () => {
       throw new Error("expected text message parts");
     }
 
-    expect(source.content).toContain("Input document:\n#99 [paragraph]");
+    expect(unwrapUntrustedContentFence(source.content)?.trim()).toStartWith(
+      "#99 [paragraph]",
+    );
     expect(source.metadata).toEqual({
       cache_control: { type: "ephemeral", ttl: "5m" },
     });
-    expect(variable.content).toBe("Translate rows 1 through 8");
+    expect(unwrapUntrustedContentFence(variable.content)?.trim()).toBe(
+      "1 through 8",
+    );
     expect(request.caching).toEqual({
       enabled: true,
       ttl: "5m",
@@ -182,7 +189,7 @@ describe("formatted bilingual AI boundary", () => {
     const request = buildBilingualDocumentRequest(
       { ...context, sourceDocument },
       "chat",
-      "Translate one batch",
+      documentPrompt`Translate ${"one batch"}`,
     );
     const message = request.messages.at(0);
     if (!message || !Array.isArray(message.content)) {
@@ -193,10 +200,11 @@ describe("formatted bilingual AI boundary", () => {
       throw new Error("expected a text source part");
     }
 
-    expect(source.content.length).toBeLessThanOrEqual(
-      "Input document:\n".length + SOURCE_DOCUMENT_CACHE_CHARS_MAX,
+    const excerpt = unwrapUntrustedContentFence(source.content)?.trim();
+    expect(excerpt?.length).toBeLessThanOrEqual(
+      SOURCE_DOCUMENT_CACHE_CHARS_MAX,
     );
-    expect(source.content).toEndWith("[Cached input prefix truncated]");
+    expect(excerpt).toEndWith("[Cached input prefix truncated]");
   });
 
   test("retries only rows whose ordered span contract is invalid", async () => {

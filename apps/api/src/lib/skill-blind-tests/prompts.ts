@@ -1,5 +1,10 @@
 import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import type {
   LabelledAnswer,
   SkillFileText,
@@ -31,13 +36,8 @@ export const answerSystemPrompt = (
         "Load it with load-skill before anything else, follow it, and read the files it points to with read-skill-resource when they bear on the matter.",
       ].join("\n");
 
-const block = (tag: string, text: string): string =>
-  `<${tag}>\n${text}\n</${tag}>`;
-
-export const documentsText = (documents: readonly string[]): string =>
-  documents
-    .map((text, index) => block(`document-${String(index + 1)}`, text))
-    .join("\n\n");
+export const documentsText = (documents: readonly string[]): DocumentPrompt =>
+  documentPrompt`Documents:\n${documentJson(documents)}`;
 
 export const LIST_POINTS_PROMPT = [
   "List the points the legal document in the message decides or asserts.",
@@ -47,8 +47,8 @@ export const LIST_POINTS_PROMPT = [
   QUOTE_RULE,
 ].join("\n");
 
-export const outcomeText = (outcome: string): string =>
-  block("outcome", outcome);
+export const outcomeText = (outcome: string): DocumentPrompt =>
+  documentPrompt`Outcome:\n${outcome}`;
 
 export const MATCHING_PROMPT = [
   "Compare legal answers with the document the matter ended in.",
@@ -76,12 +76,10 @@ export const matchingText = ({
   answers: readonly LabelledAnswer[];
   outcome: string;
   points: readonly SkillBlindTestPoint[];
-}): string =>
-  [
-    outcomeText(outcome),
-    block("points", pointLines(points)),
-    ...answers.map(({ label, text }) => block(`answer-${label}`, text)),
-  ].join("\n\n");
+}): DocumentPrompt =>
+  documentPrompt`Outcome:\n${outcome}
+Points:\n${pointLines(points)}
+Answers:\n${documentJson(answers.map(({ label, text }) => ({ label, text })))}`;
 
 export const CAUSES_PROMPT = [
   "A legal answer was prepared from documents with the help of a skill (written instructions in files). It missed the points below or answered them differently.",
@@ -99,9 +97,7 @@ export const causesText = ({
   documents: readonly string[];
   files: readonly SkillFileText[];
   points: readonly SkillBlindTestPoint[];
-}): string =>
-  [
-    documentsText(documents),
-    ...files.map(({ content, path }) => block(`skill-file ${path}`, content)),
-    block("points", pointLines(points)),
-  ].join("\n\n");
+}): DocumentPrompt =>
+  documentPrompt`Documents:\n${documentJson(documents)}
+Skill files:\n${documentJson(files.map(({ path, content }) => ({ path, content })))}
+Points:\n${pointLines(points)}`;

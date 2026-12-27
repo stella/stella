@@ -42,6 +42,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AnnotationAuthorScope } from "@/api/lib/legal-search/reader-annotations/target";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { DocumentPrompt } from "@/api/lib/prompt-safety";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -387,7 +388,11 @@ export const streamReaderAnswer = ({
                               paragraphId: prepared.anchor[0].paragraphId,
                               system: prompt.system,
                               messages: [
-                                { role: "user", content: prompt.context },
+                                {
+                                  role: "user",
+                                  content:
+                                    prompt.context satisfies DocumentPrompt,
+                                },
                                 ...prepared.history
                                   .filter(({ status }) => status === "complete")
                                   .toSorted(
