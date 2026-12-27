@@ -13,6 +13,7 @@ import {
   BILLING_STATUS,
   TIME_ENTRY_SOURCE,
   timeEntries,
+  timeTimerConfirmations,
   timeTimers,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -284,6 +285,51 @@ export const pauseRunningTimers = async ({
       changes: { state: { old: "running", new: "paused" } },
     })),
   );
+};
+
+type ConsumeTimerOptions = {
+  tx: Transaction;
+  owner: TimerOwner;
+  timer: Pick<typeof timeTimers.$inferSelect, "id" | "workspaceId">;
+  entryId: SafeId<"timeEntry">;
+  recordAuditEvent: AuditRecorder;
+  /** What the event says besides the entry. */
+  changes?: Record<string, { old: unknown; new: unknown }>;
+  metadata?: Record<string, unknown>;
+};
+
+/**
+ * Ends a timer whose time is in an entry now, unless it is gone already. The
+ * receipt has the timer's id as its key, so one timer becomes one entry.
+ */
+export const consumeTimer = async ({
+  tx,
+  owner,
+  timer,
+  entryId,
+  recordAuditEvent,
+  changes,
+  metadata,
+}: ConsumeTimerOptions): Promise<boolean> => {
+  await tx
+    .insert(timeTimerConfirmations)
+    .values({ ...owner, timerId: timer.id, timeEntryId: entryId });
+  const deleted = await tx
+    .delete(timeTimers)
+    .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)))
+    .returning({ id: timeTimers.id });
+  if (deleted.length !== 1) {
+    return false;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
+    resourceId: timer.id,
+    workspaceId: timer.workspaceId,
+    changes: { confirmedEntryId: { old: null, new: entryId }, ...changes },
+    ...(metadata && { metadata }),
+  });
+  return true;
 };
 
 type DeleteLegacyTimerDraftOptions = {

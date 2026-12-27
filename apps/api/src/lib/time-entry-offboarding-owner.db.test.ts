@@ -81,6 +81,8 @@ describe.skipIf(!enabled)(
                 id: timerId,
                 organizationId,
                 userId,
+                // On an entry of its own, so it stays and is paused.
+                legacyTimeEntryId: createSafeId<"timeEntry">(),
                 state: "running",
                 startedAt: new Date(Date.now() - 120_000),
                 lastResumedAt: new Date(Date.now() - 120_000),

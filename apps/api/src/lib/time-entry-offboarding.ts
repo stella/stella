@@ -22,10 +22,15 @@ import {
 } from "@/api/lib/billing-time";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
 import {
+  draftDepartingTimers,
+  unrecordedTimers,
+} from "@/api/lib/billing/departing-timers";
+import {
   ownedTimers,
   pauseRunningTimers,
   timerSeconds,
 } from "@/api/lib/billing/time-timers";
+import type { TimerOwner } from "@/api/lib/billing/time-timers";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockDepartingTimerOwner,
@@ -94,9 +99,29 @@ const lockedEntryKeptAuditEvent = ({
     },
   }) satisfies AuditEvent;
 
+/** The matters of the timers, also of those the person no longer reaches. */
+const timerMatters = async (
+  tx: Transaction,
+  owner: TimerOwner,
+  activeTimer: { workspaceId: SafeId<"workspace"> | null } | undefined,
+): Promise<SafeId<"workspace">[]> => {
+  const rows = await tx
+    .selectDistinct({ workspaceId: timeTimers.workspaceId })
+    .from(timeTimers)
+    .where(and(unrecordedTimers(owner), isNotNull(timeTimers.workspaceId)));
+  return [
+    ...new Set(
+      [activeTimer, ...rows].flatMap((row) =>
+        row?.workspaceId ? [row.workspaceId] : [],
+      ),
+    ),
+  ];
+};
+
 /**
- * Close the departing member's single active timer while the caller's
- * offboarding transaction owns the user/workspace locks.
+ * End every timer of a departing member while the caller's offboarding
+ * transaction owns the user/workspace locks: one that runs on an entry stops
+ * there, and the time of the others becomes draft entries.
  */
 export const closeRemovedMemberActiveTimer = async ({
   cause = "organization_member_removed",
@@ -139,7 +164,7 @@ export const closeRemovedMemberActiveTimer = async ({
     userId,
     workspaceScope: {
       type: WORKSPACE_ACCESS_MODE.explicit,
-      workspaceIds: activeTimer?.workspaceId ? [activeTimer.workspaceId] : [],
+      workspaceIds: await timerMatters(ownerTx, owner, activeTimer),
     },
     fn: async (tx) => {
       const recordAuditEvent = createBackgroundAuditRecorder({
@@ -281,12 +306,10 @@ export const closeRemovedMemberActiveTimer = async ({
           }
         }
       }
-      await pauseRunningTimers({
-        tx,
-        owner,
-        now: new Date(),
-        recordAuditEvent,
-      });
+      const now = new Date();
+      await draftDepartingTimers({ tx, owner, now, cause, recordAuditEvent });
+      // What is left runs on an entry of its own.
+      await pauseRunningTimers({ tx, owner, now, recordAuditEvent });
       const [remaining] = await tx
         .select({ id: timeTimers.id })
         .from(timeTimers)

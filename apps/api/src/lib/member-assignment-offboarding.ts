@@ -63,6 +63,7 @@ import {
   taskAssignees,
   timeEntries,
   timerActivityDevices,
+  timeTimers,
   WORK_OBLIGATION_EVENT_TYPE,
   WORK_OBLIGATION_STATUS,
   workObligationEvents,
@@ -1134,6 +1135,49 @@ const roomClaimSources = ({
       ]
     : [];
 
+/** Offboarding stops a timer on its entry, or makes an entry of its time. */
+const departingTimerMatters = ({
+  tx,
+  userId,
+  organizationId,
+}: Pick<MemberCleanupWorkspaceOptions, "tx" | "userId" | "organizationId">) => [
+  () =>
+    tx
+      .selectDistinct({ id: timeEntries.workspaceId })
+      .from(timeEntries)
+      .where(
+        and(
+          organizationId
+            ? eq(timeEntries.organizationId, organizationId)
+            : undefined,
+          eq(timeEntries.userId, userId),
+          isNotNull(timeEntries.timerStartedAt),
+          isNull(timeEntries.timerStoppedAt),
+          isNotNull(timeEntries.workspaceId),
+        ),
+      ),
+  () =>
+    tx
+      .selectDistinct({ id: timeTimers.workspaceId })
+      .from(timeTimers)
+      .where(
+        and(
+          // The index starts with the organization.
+          organizationId
+            ? eq(timeTimers.organizationId, organizationId)
+            : inArray(
+                timeTimers.organizationId,
+                tx
+                  .select({ id: member.organizationId })
+                  .from(member)
+                  .where(eq(member.userId, userId)),
+              ),
+          eq(timeTimers.userId, userId),
+          isNotNull(timeTimers.workspaceId),
+        ),
+      ),
+];
+
 /**
  * Every matter in which removal changes a row of this user: memberships,
  * assignments, owned obligations, lead, pending approvals, runs they started
@@ -1230,22 +1274,7 @@ export const selectMemberCleanupWorkspaceIds = async ({
             isNotNull(timeEntries.workspaceId),
           ),
         ),
-    // The running timer offboarding closes locks its matter too.
-    () =>
-      tx
-        .selectDistinct({ id: timeEntries.workspaceId })
-        .from(timeEntries)
-        .where(
-          and(
-            organizationId
-              ? eq(timeEntries.organizationId, organizationId)
-              : undefined,
-            eq(timeEntries.userId, userId),
-            isNotNull(timeEntries.timerStartedAt),
-            isNull(timeEntries.timerStoppedAt),
-            isNotNull(timeEntries.workspaceId),
-          ),
-        ),
+    ...departingTimerMatters({ tx, userId, organizationId }),
     () =>
       tx
         .selectDistinct({ id: flowRuns.workspaceId })
