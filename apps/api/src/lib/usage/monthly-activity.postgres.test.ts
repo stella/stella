@@ -243,14 +243,36 @@ if (!databaseUrl || !runPostgres) {
               ],
             });
             const beforeDelete = await readMonthlyActivity(tx, firm);
+            const beforeModels = await readMonthlyModels(tx, firm);
+            for (const month of ["2026-02", "2026-03"]) {
+              for (const activeWorkspaceIds of [[base], [base, workspaceId]]) {
+                const selection = {
+                  ...firm,
+                  month: Temporal.PlainYearMonth.from(month),
+                  activeWorkspaceIds,
+                };
+                const shifted = { ...selection, zone: "Europe/Prague" };
+                expect(await readMonthlyActivity(tx, shifted)).toEqual(
+                  await readMonthlyActivity(tx, selection),
+                );
+                expect(await readMonthlyModels(tx, shifted)).toEqual(
+                  await readMonthlyModels(tx, selection),
+                );
+              }
+            }
             await tx.delete(workspaces).where(eq(workspaces.id, workspaceId));
             expect(beforeDelete).toMatchObject({
               type: "activity",
               otherUses: 5,
             });
-            expect(await readMonthlyActivity(tx, firm)).toMatchObject({
-              type: "activity",
-              uses: 9,
+            expect(await readMonthlyActivity(tx, firm)).toEqual(beforeDelete);
+            expect(await readMonthlyModels(tx, firm)).toEqual(beforeModels);
+            expect(await readMonthlyActivity(tx, visible)).toEqual(
+              beforeDelete,
+            );
+            expect(await readMonthlyActivity(tx, open)).toMatchObject({
+              uses: 14,
+              otherUses: 5,
             });
             await tx
               .insert(usageEvents)

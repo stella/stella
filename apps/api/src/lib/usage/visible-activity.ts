@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
@@ -36,9 +36,13 @@ export const visibleActivity = ({
   activeWorkspaceIds,
   month,
   today,
-  zone,
+  zone: organizationZone,
   audience,
 }: ActivityReader) => {
+  const zone =
+    audience.type === "organization" && audience.protectIndividuals
+      ? "UTC"
+      : organizationZone;
   const events = usageEvents;
   const startOfMonth = (period: Temporal.PlainYearMonth) =>
     period.toPlainDate({ day: 1 }).toZonedDateTime(zone).toInstant();
@@ -57,7 +61,7 @@ export const visibleActivity = ({
       // A firm counts linked work even when the matter itself is not visible.
       // Only a successful authorized join can supply a name. Personal reads
       // still require a visible matter as well as the caller's own user id.
-      isNotNull(events.workspaceId),
+      or(isNotNull(events.workspaceId), eq(events.formerMatterUse, true)),
       audience.type === "self"
         ? and(eq(events.userId, audience.userId), isNotNull(workspaces.id))
         : undefined,

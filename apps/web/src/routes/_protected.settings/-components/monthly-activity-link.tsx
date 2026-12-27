@@ -25,12 +25,13 @@ function ActivityTotal({
   const a = useTranslations("settings.organization.activity");
   const f = useFormatter();
   const firm = audience === "organization";
-  const month = Temporal.PlainDate.from(useDayReading(zone).today)
+  const monthZone = firm && protectedMode ? "UTC" : zone;
+  const month = Temporal.PlainDate.from(useDayReading(monthZone).today)
     .toPlainYearMonth()
     .subtract({ months: firm ? 1 : 0 });
   const label = f.dateTime(
-    month.toPlainDate({ day: 1 }).toZonedDateTime(zone).epochMilliseconds,
-    { month: "long", year: "numeric", timeZone: zone },
+    month.toPlainDate({ day: 1 }).toZonedDateTime(monthZone).epochMilliseconds,
+    { month: "long", year: "numeric", timeZone: monthZone },
   );
   const report = useQuery(
     monthlyActivityOptions({

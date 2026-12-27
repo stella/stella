@@ -13,6 +13,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   effectiveOrganizationTimeZone,
   organizationTimeZoneColumns,
+  UTC_ZONE,
 } from "@/api/lib/organization-time-zone";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import { readMonthlyActivity } from "@/api/lib/usage/monthly-activity";
@@ -70,10 +71,13 @@ const readActivity = (audience: "organization" | "self") =>
             ),
           )
           .limit(1);
-        const zone = effectiveOrganizationTimeZone(
-          settings ?? { timeZone: null, practiceJurisdictions: [] },
-        );
         const protectIndividuals = settings?.protectIndividuals ?? false;
+        const zone =
+          audience === "organization" && protectIndividuals
+            ? UTC_ZONE
+            : effectiveOrganizationTimeZone(
+                settings ?? { timeZone: null, practiceJurisdictions: [] },
+              );
         const reader = {
           organizationId: session.activeOrganizationId,
           activeWorkspaceIds,

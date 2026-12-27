@@ -86,7 +86,7 @@ function History({ points }: { points: Point[] }) {
                 <Withheld />
               ) : (
                 <>
-                  <span className="text-xs font-medium tabular-nums">
+                  <span className="max-w-full text-xs font-medium wrap-anywhere tabular-nums">
                     {f.number(value)}
                   </span>
                   <span
@@ -137,23 +137,24 @@ function MonthReport({
   const [choice, setChoice] = useState<string | null>(null);
   const personalScope = protectedMode ? a("protectedScope") : a("visible");
   const firm = audience === "organization";
-  const latest = Temporal.PlainDate.from(useDayReading(zone).today)
+  const monthZone = firm && protectedMode ? "UTC" : zone;
+  const latest = Temporal.PlainDate.from(useDayReading(monthZone).today)
     .toPlainYearMonth()
     .subtract({ months: firm ? 1 : 0 });
   const periodAt = (index: number) => {
     const month = latest.subtract({ months: index });
     const instant = month
       .toPlainDate({ day: 1 })
-      .toZonedDateTime(zone).epochMilliseconds;
+      .toZonedDateTime(monthZone).epochMilliseconds;
     return {
       value: month.toString(),
       label: f.dateTime(instant, {
         month: "long",
         year: "numeric",
-        timeZone: zone,
+        timeZone: monthZone,
       }),
-      short: f.dateTime(instant, { month: "short", timeZone: zone }),
-      name: f.dateTime(instant, { month: "long", timeZone: zone }),
+      short: f.dateTime(instant, { month: "short", timeZone: monthZone }),
+      name: f.dateTime(instant, { month: "long", timeZone: monthZone }),
     };
   };
   const options = Array.from({ length: 24 }, (_, index) => periodAt(index));

@@ -30,7 +30,9 @@ export const monthlyActivityQuery = (
     .select({
       contributor: events.userId,
       // Never pick a matter for a phase spanning multiple work contexts.
-      matter: sql<string | null>`case when ${oneMatter}
+      matter: sql<string | null>`case
+        when count(${events.workspaceId}) = 0 and bool_and(${events.formerMatterUse}) then 'deleted'
+        when ${oneMatter}
         then min(${events.workspaceId}::text) end`.as("matter_id"),
       name: sql<string | null>`case when ${oneMatter}
         then min(${workspaces.name}) end`.as("matter_name"),
