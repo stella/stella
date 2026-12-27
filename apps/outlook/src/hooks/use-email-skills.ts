@@ -7,7 +7,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { readEmailSkills } from "@/api";
 
-export type EmailSkillsState =
+type EmailSkillsState =
   | { type: "loading" }
   | { type: "failed" }
   | { skills: OutlookAISkill[]; type: "ready" };
