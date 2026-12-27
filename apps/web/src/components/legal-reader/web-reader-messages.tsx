@@ -86,6 +86,8 @@ export const useWebReaderMessages = (): ReaderMessages => {
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>
       t("statutes.provisionEffectiveFrom", { date }),
+    wordingStatedUntil: (dates) => t("statutes.wordingStatedUntil", dates),
+    statedUntil: (date) => t("statutes.statedUntil", { date }),
     textGapPage: (page) => t("statutes.textGap.page", { page: String(page) }),
     openWithQuote: (label, quote) =>
       t("legalReader.annotations.openWithQuote", { label, quote }),

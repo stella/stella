@@ -396,6 +396,10 @@
     "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
+    "scripts/legislation-window-readers.test.ts": [
+      "apps/*/src/**",
+      "packages/*/src/**"
+    ],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": [
       "apps/api/scripts/**",

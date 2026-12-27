@@ -800,7 +800,9 @@ describe("decision reader tool contracts", () => {
     if (result.status !== "success") {
       throw new Error("Expected a provision preview");
     }
-    expect(v.safeParse(provisionPreviewOutput, result.data).success).toBe(true);
+    const previous = v.omit(provisionPreviewOutput, ["windowEnd"]);
+    const recorded = v.parse(previous, result.data);
+    expect(v.parse(provisionPreviewOutput, recorded)).toEqual(result.data);
     expect(result.data.url).toBe(
       "https://example.test/law/cze/statutes/fixture/v/2026-01-01#par_1-odst_1",
     );

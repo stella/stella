@@ -2105,6 +2105,7 @@
     "showFullProvision": "Rodyti visą nuostatą",
     "showInText": "Rodyti tekste",
     "sortNeedsYear": "Norėdami rūšiuoti pagal šį stulpelį, filtruose pasirinkite metus.",
+    "statedUntil": "nurodyta iki {date}",
     "statedWindow": "Leidėjo nurodytos datos: {range}",
     "status": {
       "current": "Galiojantis",
@@ -2143,6 +2144,7 @@
     "versionChangesNone": "Formuluotė nepakeista",
     "versionChangesRemoved": "{count, plural, one {# išbraukta nuostata} few {# išbrauktos nuostatos} many {# išbrauktos nuostatos} other {# išbrauktų nuostatų}}",
     "versionChangesWords": "{inserted, plural, one {# įterptas žodis} few {# įterpti žodžiai} many {# įterpto žodžio} other {# įterptų žodžių}}, {deleted, plural, one {# išbrauktas žodis} few {# išbraukti žodžiai} many {# išbraukto žodžio} other {# išbrauktų žodžių}}",
+    "wordingStatedUntil": "nuo {from}, nurodyta iki {date}",
     "wordingVersionUnknown": "Redakcijos versijos data nežinoma"
   }
 }

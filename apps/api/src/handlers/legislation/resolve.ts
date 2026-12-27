@@ -51,6 +51,7 @@ const resolvedStatuteColumns = {
   language: legislationDocuments.language,
   status: legislationDocumentStatusToday,
   versionValidFrom: legislationDocuments.versionValidFrom,
+  claimCutoff: legislationDocuments.claimCutoff,
   versionValidTo: legislationDocuments.versionValidTo,
   expressionKind: legislationDocuments.expressionKind,
   windowDisposition: legislationDocuments.windowDisposition,

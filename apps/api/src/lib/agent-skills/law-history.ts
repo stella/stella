@@ -26,7 +26,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { isCurrentVersionOfWork } from "@/api/lib/legal-search/legislation-current-version";
 import { redistributableLegislationVersionFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
-  eligibleExpression,
+  eligibleAtOpening,
   inForceToday,
   legalDayAt,
   legislationVersionRef,
@@ -355,7 +355,7 @@ export const readSkillLawChanges = async (
         .where(
           allOf([
             ...workKeyConditions(work, "search"),
-            eligibleExpression(version),
+            eligibleAtOpening(version),
             opensAfter(version, sql`${appliedVersion}::date`),
             or(
               and(inForceToday(version), isCurrentVersionOfWork),

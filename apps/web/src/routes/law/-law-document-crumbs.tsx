@@ -147,6 +147,7 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
                     aria-label={statusLabel}
                   >
                     <StatuteStatusDot
+                      end={trail.end}
                       expression={trail.expression}
                       status={trail.status}
                       validFrom={trail.validFrom}

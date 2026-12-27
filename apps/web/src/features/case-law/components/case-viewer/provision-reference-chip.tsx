@@ -38,6 +38,7 @@ import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format
 
 type ProvisionDocument = Pick<
   ResolvedCitedStatute,
+  | "claimCutoff"
   | "country"
   | "eli"
   | "id"
@@ -87,8 +88,11 @@ const referencePreviewKey = ({
 });
 
 /** The preview's text, each wording under its date where none is settled. */
-const previewText = (wording: ProvisionPreviewData): ReactNode => {
-  const dates = printedWordingDates(wording);
+const previewText = (
+  wording: ProvisionPreviewData,
+  document: ProvisionDocument,
+): ReactNode => {
+  const dates = printedWordingDates(wording, legislationWindowEnd(document));
   return dates.size === 0
     ? wording.blocks
         .map(({ gaps = [], text }) => textWithGapEllipsis({ gaps, text }))
@@ -146,14 +150,14 @@ const ProvisionReferenceBody = ({
           </Button>
         </div>
       )}
-      {wording !== undefined && wording !== null && (
+      {document !== null && wording !== undefined && wording !== null && (
         <TruncatedText
           className="text-xs leading-relaxed"
           lang={wording.language}
           lines={6}
           render={<BidiText as="span" />}
         >
-          {previewText(wording)}
+          {previewText(wording, document)}
         </TruncatedText>
       )}
       {wording !== undefined && wording !== null && lacksCitedPart(wording) && (
