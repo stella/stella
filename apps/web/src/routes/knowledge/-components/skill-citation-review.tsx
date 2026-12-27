@@ -209,7 +209,7 @@ export const SkillCitationReview = ({
           aria-expanded={history}
           onClick={() => showHistory(!history)}
         >
-          {t("total", { count: review.checked + review.stella })}
+          {t("total", { count: format.number(review.checked + review.stella) })}
           {history ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </Button>
         <p className="text-muted-foreground text-sm">

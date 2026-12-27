@@ -1050,7 +1050,7 @@
         "pending": "{count, plural, one {# citazione da verificare} other {# citazioni da verificare}}",
         "source": "Nella fonte",
         "title": "Verifica le citazioni",
-        "total": "{count, plural, one {# verificata} other {# verificate}}",
+        "total": "Citazioni verificate: {count}",
         "unmatched": "Alcune citazioni non corrispondono a una sola frase. Verificale nel testo."
       },
       "contextEmpty": "Allega documenti di riferimento, checklist o modelli che l’assistente può consultare.",

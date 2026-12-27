@@ -86,7 +86,7 @@ export const SkillCitationText = ({
   useExternalSyncEffect(() => {
     const root = paper.current;
     if (!root) {
-      return;
+      return undefined;
     }
     const reveal = () => {
       const marked = root.querySelector("[data-skill-sentence]");

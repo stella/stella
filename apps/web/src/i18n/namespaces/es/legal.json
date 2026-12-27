@@ -1050,7 +1050,7 @@
         "pending": "{count, plural, one {# cita por comprobar} other {# citas por comprobar}}",
         "source": "En la fuente",
         "title": "Revisar las citas",
-        "total": "{count, plural, one {# comprobada} other {# comprobadas}}",
+        "total": "Citas comprobadas: {count}",
         "unmatched": "Algunas citas no corresponden a una sola frase. Compruébelas en el texto."
       },
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
