@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   and,
   eq,
@@ -21,6 +21,7 @@ import {
   caseLawCitations,
   caseLawCorpusUploadIntents,
   caseLawDecisionAliases,
+  caseLawDecisionAnchorRedirects,
   caseLawDecisionIdentifiers,
   caseLawDecisionJudges,
   caseLawDecisionMassime,
@@ -41,7 +42,7 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
   createSealedRereadRunTx,
@@ -57,6 +58,7 @@ import {
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { configureS3ForTesting } from "@/api/lib/s3";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   guardPostgresSuiteSeeding,
@@ -70,6 +72,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
+import { czNsAdapter } from "../adapters/cz-ns";
 import {
   createList,
   listHistory,
@@ -80,6 +83,7 @@ import {
   runList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
+import { hasPreparedUsableAst } from "./decision-projection";
 import type { CaseLawCorpusDependencies } from "./dependencies";
 import {
   allocateSourceObservationOrder,
@@ -98,9 +102,131 @@ if (!databaseUrl || !runPostgresTests) {
 } else {
   describe("replacement interleavings", () => {
     const database = openGatedTestDatabase(databaseUrl);
-    guardPostgresSuiteSeeding(database, { generations: ["case_law_v10"] });
     const { db, cleanUp } = database;
     const scopedDb = transactionScopedDb(db);
+    const controls = {
+      maintenance: scopedDb,
+      signal: new AbortController().signal,
+      clock: () => 0,
+      admitted: async () => await Promise.resolve(true),
+      wait: async () => await Promise.resolve(),
+    };
+    const exitPoint = process.env["REREAD_TEST_CUT"];
+    const lost = 86;
+    if (exitPoint) {
+      test("interrupt a committed reread", async () => {
+        const endpoint =
+          process.env["REREAD_TEST_STORE"] ?? panic("Missing store");
+        configureS3ForTesting({ endpoint });
+        const sourceId = toSafeId<"caseLawSource">(
+          process.env["REREAD_TEST_SOURCE"] ?? "",
+        );
+        const runId = toSafeId<"caseLawRereadRun">(
+          process.env["REREAD_TEST_RUN"] ?? "",
+        );
+        const stop = (step: string) => {
+          if (step === exitPoint) {
+            process.exit(lost);
+          }
+        };
+        const [initial] = await db
+          .select({ order: caseLawSources.observationOrder })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId));
+        if (!initial) {
+          return panic("Missing source");
+        }
+        const worker: ScopedDb = async (work) => {
+          const value = await scopedDb(work);
+          const [current] = await db
+            .select({
+              state: caseLawRereadItems.state,
+              attempts: caseLawRereadItems.attempts,
+              status: caseLawRereadRuns.status,
+              lease: caseLawSources.ingestionLeaseToken,
+              order: caseLawSources.observationOrder,
+              mirror: caseLawDecisions.corpusMirrorStatus,
+            })
+            .from(caseLawRereadItems)
+            .innerJoin(
+              caseLawRereadRuns,
+              eq(caseLawRereadRuns.id, caseLawRereadItems.runId),
+            )
+            .innerJoin(
+              caseLawSources,
+              eq(caseLawSources.id, caseLawRereadRuns.sourceId),
+            )
+            .innerJoin(
+              caseLawDecisions,
+              eq(caseLawDecisions.id, caseLawRereadItems.decisionId),
+            )
+            .where(eq(caseLawRereadItems.runId, runId));
+          if (!current) {
+            return panic("Missing item");
+          }
+          if (current.state === "done") {
+            if (current.status === "completed") {
+              stop("completion");
+            } else if (!current.lease) {
+              stop("lease release");
+            } else {
+              stop(current.mirror === "pending" ? "replacement" : "mirror");
+            }
+          } else if (current.lease) {
+            stop(
+              current.order !== initial.order ? "observation" : "source lease",
+            );
+          } else if (current.attempts) {
+            stop("claim");
+          }
+          return value;
+        };
+        const ctx = {
+          sourceId,
+          scopedDb: worker,
+          raw: async () =>
+            await Promise.resolve(
+              Result.ok(
+                new TextEncoder().encode(process.env["REREAD_TEST_RAW"]),
+              ),
+            ),
+          corpus: {
+            mode: "dual-write",
+            transfer: {
+              layout: "objects",
+              writeObjects: async (...args) => {
+                stop("reservation");
+                const written = await writeCorpusDocument(...args);
+                if (written.isOk()) {
+                  stop("transfer");
+                }
+                return written;
+              },
+            },
+          } satisfies CaseLawCorpusDependencies,
+        };
+        await runList(ctx, runId, { ...controls, maintenance: worker });
+        if (exitPoint === "restore") {
+          await restoreList(ctx, runId, {
+            ...controls,
+            apply: true,
+            progress: (value) => {
+              if (
+                typeof value === "object" &&
+                value !== null &&
+                "reason" in value &&
+                value.reason === "restored"
+              ) {
+                stop("restore");
+              }
+            },
+          });
+        }
+        panic("Boundary not reached");
+      });
+      return;
+    }
+    guardPostgresSuiteSeeding(database, { generations: ["case_law_v10"] });
     const sourceId = createSafeId<"caseLawSource">();
     const ids: SafeId<"caseLawDecision">[] = [];
     const contract = async () =>
@@ -156,13 +282,6 @@ if (!databaseUrl || !runPostgresTests) {
       return { options, item, decision, row: fixture.row };
     };
 
-    const controls = {
-      maintenance: scopedDb,
-      signal: new AbortController().signal,
-      clock: () => 0,
-      admitted: async () => await Promise.resolve(true),
-      wait: async () => await Promise.resolve(),
-    };
     const parserVersion = PARSER_VERSIONS["cz-ns"];
     const seal = async (
       ctx: RereadContext,
@@ -350,6 +469,126 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await runList(ctx, runId, controls)).toBe(0);
     });
 
+    for (const step of [
+      "claim",
+      "source lease",
+      "observation",
+      "replacement",
+      "reservation",
+      "transfer",
+      "mirror",
+      "lease release",
+      "completion",
+      "restore",
+    ]) {
+      // timeout: start an isolated worker and reopen the same committed data after its exit.
+      test(`restart after ${step}`, async () => {
+        const { row, ctx } = await storedFixture();
+        const { runId } = await seal(ctx, [row.id]);
+        const storage = startFakeS3();
+        try {
+          (
+            await writeCorpusDocument({
+              documentId: row.id,
+              jurisdiction: row.country,
+              text: row.fulltext,
+              sections: row.sections,
+              ast: row.documentAst,
+              stored: null,
+            })
+          ).unwrap();
+          const child = Bun.spawn(
+            [
+              process.execPath,
+              "test",
+              import.meta.path,
+              "-t",
+              "interrupt a committed reread",
+            ],
+            {
+              env: {
+                ...process.env,
+                REREAD_TEST_CUT: step,
+                REREAD_TEST_RUN: runId,
+                REREAD_TEST_SOURCE: sourceId,
+                REREAD_TEST_STORE: storage.endpoint,
+                REREAD_TEST_RAW: new TextDecoder().decode(
+                  (await ctx.raw()).unwrap(),
+                ),
+              },
+              stdout: "ignore",
+              stderr: "pipe",
+              timeout: 20_000,
+            },
+          );
+          const [code, errors] = await Promise.all([
+            child.exited,
+            child.stderr.text(),
+          ]);
+          expect(code, errors).toBe(lost);
+          await db
+            .update(caseLawSources)
+            .set({ ingestionLeaseExpiresAt: new Date(0) })
+            .where(
+              and(
+                eq(caseLawSources.id, sourceId),
+                isNotNull(caseLawSources.ingestionLeaseToken),
+              ),
+            );
+          await db
+            .update(caseLawRereadItems)
+            .set({ leaseUntil: new Date(0) })
+            .where(
+              and(
+                eq(caseLawRereadItems.runId, runId),
+                eq(caseLawRereadItems.state, "pending"),
+              ),
+            );
+          const fresh = {
+            ...ctx,
+            corpus: {
+              mode: "dual-write",
+              transfer: {
+                layout: "objects",
+                writeObjects: writeCorpusDocument,
+              },
+            } satisfies CaseLawCorpusDependencies,
+          };
+          const pending = ["replacement", "reservation", "transfer"].includes(
+            step,
+          );
+          expect(await runList(fresh, runId, controls)).toBe(pending ? 75 : 0);
+          expect(await reportList(scopedDb, runId, false)).toMatchObject({
+            changed: 1,
+            openMirrors: Number(pending),
+          });
+          const lines: unknown[] = [];
+          expect(
+            await restoreList(fresh, runId, {
+              ...controls,
+              apply: true,
+              progress: (v) => lines.push(v),
+            }),
+          ).toBe(0);
+          expect(lines.at(0)).toEqual({
+            id: row.id,
+            reason: step === "restore" ? "already_restored" : "restored",
+          });
+          const [live] = await db
+            .select()
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id));
+          expect(live).toMatchObject({
+            fulltext: row.fulltext,
+            documentAst: row.documentAst,
+            contentHash: row.contentHash,
+            corpusMirrorStatus: "settled",
+          });
+        } finally {
+          storage.stop();
+        }
+      }, 30_000);
+    }
     // timeout: repeat a complete database write for every interrupted operation.
     test(
       "a fresh worker recovers after every committed transaction and object read",
@@ -688,6 +927,34 @@ if (!databaseUrl || !runPostgresTests) {
       const decisionIds = fixtures.map(({ row }) => row.id);
       return { ctx, corpus, decisionIds, fixtures };
     };
+    test("mirror settlement cannot certify a later edit", async () => {
+      const { ctx, row } = await storedFixture();
+      const { runId } = await seal(ctx, [row.id]);
+      const corpus = {
+        ...ctx.corpus,
+        transfer: {
+          layout: "objects",
+          writeObjects: async (input) => {
+            const result = await ctx.corpus.transfer.writeObjects(input);
+            await db
+              .update(caseLawDecisions)
+              .set({ documentUrl: "https://example.invalid/revised" })
+              .where(eq(caseLawDecisions.id, row.id));
+            return result;
+          },
+        },
+      } satisfies CaseLawCorpusDependencies;
+      expect(await runList({ ...ctx, corpus }, runId, controls)).toBe(75);
+      const lines: unknown[] = [];
+      expect(
+        await restoreList(ctx, runId, {
+          ...controls,
+          apply: true,
+          progress: (v) => lines.push(v),
+        }),
+      ).toBe(1);
+      expect(lines.at(0)).toEqual({ id: row.id, reason: "newer_write" });
+    });
     for (const size of [1, 3]) {
       test(`unsettled mirrors remain visible after ${size} replacements`, async () => {
         const { ctx, corpus, decisionIds } = await storedBatch(size);
@@ -715,8 +982,56 @@ if (!databaseUrl || !runPostgresTests) {
           reason: "mirrors",
           status: size === 3 ? "stopped" : "completed",
         });
+        expect(
+          await restoreList(worker, runId, { ...controls, apply: true }),
+        ).toBe(0);
       });
     }
+    test("restore accounts for each distinct selection including absent and unchanged IDs", async () => {
+      const { ctx, row } = await storedFixture();
+      const absent = createSafeId<"caseLawDecision">();
+      const moved = createSafeId<"caseLawDecision">();
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion,
+            entries: rereadFixtureEntries([moved]),
+          }),
+      );
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      const lines: unknown[] = [];
+      const options = {
+        ...controls,
+        apply: true,
+        progress: (value: unknown) => lines.push(value),
+      };
+      expect(
+        await restoreList(ctx, runId, {
+          ...options,
+          selection: [absent, moved, absent],
+        }),
+      ).toBe(1);
+      expect(lines).toEqual([
+        { id: moved, reason: "not_changed" },
+        { id: absent, reason: "not_in_run" },
+        { processed: 2, refused: 2, reason: "completed" },
+      ]);
+      expect(await restoreList(ctx, runId, options)).toBe(1);
+      const next = await seal(ctx, [row.id]);
+      expect(await runList(ctx, next.runId, controls)).toBe(0);
+      expect(
+        await restoreList(ctx, next.runId, {
+          ...options,
+          selection: [absent, row.id],
+        }),
+      ).toBe(1);
+      expect(lines.slice(-3)).toEqual([
+        { id: absent, reason: "not_in_run" },
+        { id: row.id, reason: "restored" },
+        { processed: 2, refused: 1, reason: "completed" },
+      ]);
+    });
     test("cancelled screening leaves no sealed membership", async () => {
       const { ctx, row } = await storedFixture();
       const controller = new AbortController();
@@ -848,6 +1163,84 @@ if (!databaseUrl || !runPostgresTests) {
       expect(live).toBeDefined();
       expect(live?.hash).not.toBe(second.row.contentHash);
     });
+    test("reversing two consecutive reader revisions returns the first state", async () => {
+      const { ctx, row } = await storedFixture();
+      const {
+        projectionEpoch: _epoch,
+        contentChangedAt: _clock,
+        sourceObservationOrder: _order,
+        ...columns
+      } = getColumns(caseLawDecisions);
+      const state = async () =>
+        await db
+          .select({ value: sql<string>`${currentRowSql(columns)}::text` })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, row.id));
+      const original = await state();
+      const first = await seal(ctx, [row.id]);
+      expect(await runList(ctx, first.runId, controls)).toBe(0);
+      const intermediate = await state();
+      const read = czNsAdapter.reparseStoredRaw ?? panic("Missing parser");
+      const revision = spyOn(
+        czNsAdapter,
+        "reparseStoredRaw",
+      ).mockImplementation(async (input) => {
+        const parsed = await read(input);
+        if (parsed.type !== "parsed") {
+          return parsed;
+        }
+        const ast = parsed.result.documentAst;
+        if (!hasPreparedUsableAst(ast)) {
+          return panic("Missing tree");
+        }
+        const block = ast.blocks.at(0);
+        if (block?.type !== "paragraph") {
+          return panic("Missing paragraph");
+        }
+        return {
+          ...parsed,
+          result: {
+            ...parsed.result,
+            parserVersion: parserVersion + 1,
+            documentAst: {
+              ...ast,
+              blocks: [{ ...block, anchorId: "published-paragraph" }],
+            },
+          },
+        };
+      });
+      const apply = { ...controls, apply: true };
+      try {
+        const second = await seal(ctx, [row.id]);
+        expect(await runList(ctx, second.runId, controls)).toBe(0);
+        expect(await reportList(scopedDb, second.runId, false)).toMatchObject({
+          changed: 1,
+        });
+        expect(await state()).not.toEqual(intermediate);
+        const whole = JSON.parse(
+          intermediate.at(0)?.value ?? panic("Missing decision"),
+        ).documentAst.blocks[0].anchorId;
+        expect(await restoreList(ctx, first.runId, apply)).toBe(1);
+        expect(await restoreList(ctx, second.runId, apply)).toBe(0);
+        expect(await state()).toEqual(intermediate);
+        const redirects = await db
+          .select({
+            from: caseLawDecisionAnchorRedirects.fromAnchor,
+            to: caseLawDecisionAnchorRedirects.toAnchor,
+          })
+          .from(caseLawDecisionAnchorRedirects)
+          .where(eq(caseLawDecisionAnchorRedirects.decisionId, row.id));
+        expect(whole).not.toBe("published-paragraph");
+        expect(redirects).toContainEqual({
+          from: "published-paragraph",
+          to: whole,
+        });
+      } finally {
+        revision.mockRestore();
+      }
+      expect(await restoreList(ctx, first.runId, apply)).toBe(0);
+      expect(await state()).toEqual(original);
+    });
     test("a later reread must be restored before its predecessor", async () => {
       const { ctx, row } = await storedFixture();
       const first = await seal(ctx, [row.id]);
@@ -906,7 +1299,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toBe("prior_text_disagrees");
     });
     // Each entry names the only columns omitted from the second comparison.
-    // Inserts can disappear from the picture only when every column is named.
+    // Append-only changes and redirects are compared as exact deltas.
     const durable = {
       // The ledger and source clock retain the completed work.
       case_law_reread_items:
@@ -916,17 +1309,7 @@ if (!databaseUrl || !runPostgresTests) {
       // Neither stale writers nor stale index jobs may regain ownership.
       case_law_decisions:
         "source_observation_order content_changed_at projection_epoch",
-      // Both writes leave immutable receipts.
-      system_audit_runs: "actor changed_ids counts created_at id subject",
-      // The collector checks references again before releasing displaced copies.
-      case_law_dropped_copies:
-        "address attempt_count decision_id host_source_id id kind next_attempt_at owed_since source_document_id source_id",
-      // Search revisions and sitemap invalidations advance on both writes.
-      corpus_index_projection_revisions:
-        "created_at family generation revision transaction_id",
       corpus_index_projection_states: "desired_at desired_epoch updated_at",
-      case_law_sitemap_changes: "country id month xact year",
-      case_law_sitemap_touches: "decision_id id",
       // The population trigger timestamps its recount even if totals agree.
       case_law_population_projections: "updated_at",
     };
@@ -934,9 +1317,6 @@ if (!databaseUrl || !runPostgresTests) {
       ...durable,
       // The parser replaces the payload, provenance and source description.
       case_law_decisions: `${durable.case_law_decisions} ast_s3_key content_hash document_ast document_url fulltext fulltext_bytes metadata normalized_s3_key parsed_input_state parsed_source_hash parsed_source_hash_version parsed_source_raw_s3_key parser_version sections shared_text_rule_epoch shared_text_rule_evidence shared_text_rule_versions source_observation_hash source_observed_at source_url text_s3_key updated_at`,
-      // Moved anchors point into the new text until it is restored.
-      case_law_decision_anchor_redirects:
-        "created_at decision_id from_anchor to_anchor",
       corpus_index_projection_states: `${durable.corpus_index_projection_states} desired_fingerprint`,
     };
     const picture = async () => {
@@ -962,13 +1342,7 @@ if (!databaseUrl || !runPostgresTests) {
           })
           .from(sql`${sql.identifier(name)} t`);
         for (const view of ["all", "forward", "durable"] as const) {
-          snapshot[view].set(
-            name,
-            rows
-              .map((row) => row[view])
-              .filter((value) => value !== "{}")
-              .toSorted(),
-          );
+          snapshot[view].set(name, rows.map((row) => row[view]).toSorted());
         }
       }
       return snapshot;
@@ -1018,6 +1392,135 @@ if (!databaseUrl || !runPostgresTests) {
       const restored = await picture();
       expect(await restore(true)).toBe(0);
       expect(await picture()).toEqual(restored);
+      const records = (snapshot: typeof before, table: string) =>
+        (snapshot.all.get(table) ?? panic("Missing table")).map((value) =>
+          JSON.parse(value),
+        );
+      const decision = (snapshot: typeof before) =>
+        records(snapshot, "case_law_decisions").find((r) => r.id === row.id);
+      const job = (snapshot: typeof before) =>
+        records(snapshot, "corpus_index_projection_states").filter(
+          (r) => r.entity_id === row.id,
+        );
+      expect(job(restored)).toMatchObject([
+        {
+          desired_epoch: decision(before).projection_epoch + 2,
+          desired_action: "upsert",
+          desired_fingerprint: job(before).at(0).desired_fingerprint,
+        },
+      ]);
+      expect(job(changed).at(0).desired_fingerprint).not.toBe(
+        job(before).at(0).desired_fingerprint,
+      );
+      for (const [a, b, undo] of [
+        [before, changed, false],
+        [changed, restored, true],
+      ] as const) {
+        // Append-only deltas must preserve every earlier row byte for byte.
+        const additions = (name: string) => {
+          const old = new Set(a.all.get(name));
+          const all = b.all.get(name) ?? panic("Missing table");
+          const added = all.filter((v) => !old.has(v));
+          expect(all.length).toBe(old.size + added.length);
+          for (const snapshot of [before, changed, restored]) {
+            snapshot.forward.delete(name);
+            snapshot.durable.delete(name);
+          }
+          return added.map((v) => JSON.parse(v));
+        };
+        expect(additions("system_audit_runs")).toEqual([
+          {
+            id: expect.any(String),
+            created_at: expect.any(String),
+            actor: "system:case-law-reread",
+            subject: expect.stringMatching(
+              new RegExp(`^${runId}/[0-9a-f]{64}$`, "u"),
+            ),
+            counts: { written: Number(!undo), restored: Number(undo) },
+            changed_ids: [row.id],
+          },
+        ]);
+        const old = decision(a);
+        const copies = additions("case_law_dropped_copies");
+        expect(copies).toHaveLength(3);
+        for (const [kind, address] of [
+          ["ast", old.ast_s3_key],
+          ["sections", old.normalized_s3_key],
+          ["text", old.text_s3_key],
+        ]) {
+          expect(copies).toContainEqual({
+            id: expect.any(Number),
+            kind,
+            address,
+            decision_id: row.id,
+            source_id: sourceId,
+            source_document_id: old.source_document_id,
+            attempt_count: 0,
+            host_source_id: null,
+            next_attempt_at: null,
+            owed_since: null,
+          });
+        }
+        expect(additions("case_law_sitemap_changes")).toEqual(
+          undo
+            ? [
+                {
+                  id: expect.any(Number),
+                  xact: expect.any(String),
+                  country: "CZE",
+                  year: "2021",
+                  month: "06",
+                },
+              ]
+            : [],
+        );
+        expect(additions("case_law_sitemap_touches")).toEqual(
+          undo ? [] : [{ id: expect.any(Number), decision_id: row.id }],
+        );
+        expect(additions("corpus_index_projection_revisions")).toEqual([
+          {
+            created_at: expect.any(String),
+            family: "case_law",
+            generation: "case_law_v10",
+            revision: expect.any(Number),
+            transaction_id: expect.any(Number),
+          },
+        ]);
+        const redirects = "case_law_decision_anchor_redirects";
+        const unrelated = records(before, redirects);
+        expect(records(b, redirects)).toEqual(
+          expect.arrayContaining(unrelated),
+        );
+        expect(
+          records(b, redirects).filter(
+            (r) =>
+              !unrelated.some(
+                (prior) =>
+                  prior.decision_id === r.decision_id &&
+                  prior.from_anchor === r.from_anchor,
+              ),
+          ),
+        ).toEqual([
+          {
+            created_at: expect.any(String),
+            decision_id: row.id,
+            from_anchor: old.document_ast.blocks[0].anchorId,
+            to_anchor: null,
+          },
+        ]);
+        expect(records(b, redirects)).toHaveLength(unrelated.length + 1);
+        b.forward.delete(redirects);
+        b.durable.delete(redirects);
+        before.forward.delete(redirects);
+        before.durable.delete(redirects);
+      }
+      expect(
+        await scopedDb(async (tx) => [
+          await isCorpusObjectInUseTx(tx, row.textS3Key),
+          await isCorpusObjectInUseTx(tx, row.normalizedS3Key),
+          await isCorpusObjectInUseTx(tx, row.astS3Key),
+        ]),
+      ).toEqual([true, true, true]);
       expect(changed.forward).toEqual(before.forward);
       expect(restored.durable).toEqual(before.durable);
     }, 60_000);

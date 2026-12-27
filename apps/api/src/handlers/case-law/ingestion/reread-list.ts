@@ -18,6 +18,7 @@ import {
 } from "@/api/lib/case-law/reread-ledger";
 import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
 import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 
 import { czNsAdapter } from "./adapters/cz-ns";
 import { restoreDecision } from "./reread-restore";
@@ -289,7 +290,7 @@ async function* savedItems(
   ctx: RereadContext,
   runId: RunId,
   signal?: AbortSignal,
-  selection?: ListOptions["decisionIds"],
+  selected?: IterableIterator<number>,
 ) {
   let after = 0;
   for (;;) {
@@ -297,6 +298,10 @@ async function* savedItems(
       return;
     }
     const cursor = after;
+    const next = selected?.next();
+    if (next?.done) {
+      return;
+    }
     const [row] = await ctx.scopedDb(
       async (tx) =>
         await tx
@@ -312,8 +317,7 @@ async function* savedItems(
           .where(
             and(
               eq(items.runId, runId),
-              gt(items.seq, cursor),
-              selection && inArray(items.decisionId, selection),
+              next ? eq(items.seq, next.value) : gt(items.seq, cursor),
               eq(items.state, "done"),
             ),
           )
@@ -355,15 +359,56 @@ export async function restoreList(
   },
 ) {
   const { signal, clock, progress, apply, selection } = controls;
+  const selected = new Map<SafeId<"caseLawDecision">, number>();
   const window: boolean[] = [];
   let processed = 0;
   let errors = 0;
   let refused = 0;
   const stop = (reason: string, code: number) => {
+    for (const id of selected.keys()) {
+      progress?.({ id, reason: "not_processed" });
+    }
     progress?.({ reason, processed, refused });
     return code;
   };
-  for await (const row of savedItems(ctx, runId, signal, selection)) {
+  if (selection) {
+    // Resolve membership once, before a stop rule can cut the list short.
+    const missing = new Set(selection);
+    const members = await ctx.scopedDb(
+      async (tx) =>
+        await tx
+          .select({ id: items.decisionId, seq: items.seq, state: items.state })
+          .from(items)
+          .where(
+            and(
+              eq(items.runId, runId),
+              sql`${items.decisionId} in (select value::uuid from jsonb_array_elements_text(${jsonbParameter([...missing])}))`,
+            ),
+          )
+          .orderBy(items.seq)
+          .limit(missing.size),
+    );
+    for (const { id, seq, state } of members) {
+      missing.delete(id);
+      if (state === "done") {
+        selected.set(id, seq);
+      } else {
+        progress?.({ id, reason: "not_changed" });
+        refused++;
+      }
+    }
+    for (const id of missing) {
+      progress?.({ id, reason: "not_in_run" });
+    }
+    refused += missing.size;
+    processed = refused;
+  }
+  for await (const row of savedItems(
+    ctx,
+    runId,
+    signal,
+    selection ? selected.values() : undefined,
+  )) {
     const start = clock();
     while (!signal.aborted && !(await controls.admitted())) {
       if (clock() - start > 600_000) {
@@ -374,6 +419,7 @@ export async function restoreList(
     if (signal.aborted) {
       return stop("signal", 75);
     }
+    selected.delete(row.id);
     const attempt = await Result.tryPromise(
       async () =>
         await restoreDecision(
@@ -402,7 +448,8 @@ export async function restoreList(
       return stop("technical", 1);
     }
   }
-  return signal.aborted
-    ? stop("signal", 75)
-    : stop("completed", refused ? 1 : 0);
+  if (signal.aborted) {
+    return stop("signal", 75);
+  }
+  return stop("completed", refused || !processed || selected.size ? 1 : 0);
 }

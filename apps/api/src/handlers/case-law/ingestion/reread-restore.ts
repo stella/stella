@@ -1,5 +1,8 @@
 import { and, eq, getColumns, sql, type SQLWrapper } from "drizzle-orm";
 
+import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
+import { CitationDocument } from "@stll/legal-ast/document-ast";
+
 import {
   caseLawDecisions as d,
   caseLawRereadItems as items,
@@ -7,6 +10,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
+import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -17,11 +21,15 @@ import {
   lockCaseLawDecisionRowsForRemoval,
   lockCaseLawSourceRows,
 } from "@/api/lib/db/aggregate-lock";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-holds";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 
+import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
+import { storedScopeState } from "./pipeline/decision-plan";
+import { hasPreparedUsableAst } from "./pipeline/decision-projection";
 import { PRIOR_ROW_COLUMNS } from "./pipeline/prior-decision-state";
 import { restoreSettledDecisions } from "./pipeline/settled-decision-restorer";
 import {
@@ -39,7 +47,16 @@ type Phase = "written" | "restored";
 // One indexed receipt per transaction. Bind every column and satellite
 // without keeping a second copy of the decision in the audit history.
 const digest = (value: SQLWrapper) =>
-  sql`encode(sha256(convert_to(${value},'UTF8')),'hex')`;
+  sql<string>`encode(sha256(convert_to(${value},'UTF8')),'hex')`;
+const proofKey = "writtenDigest";
+export const replacementProof = { [proofKey]: digest(state) };
+const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
+
+// Settlement may only certify the exact replacement that reserved the upload.
+export const ownsPendingReread = ({ runId, decisionId }: Item) =>
+  sql`${replacementProof.writtenDigest} = (select ${savedProof} from ${items}
+    where ${items.runId}=${runId} and ${items.decisionId}=${decisionId})`;
+
 const receipt = (
   runId: string | SQLWrapper,
   decisionId: string,
@@ -71,13 +88,30 @@ type RestoreOptions = Item & {
   payload: CorpusPayload | null | undefined;
 };
 export async function restoreDecision(
-  { sourceId, scopedDb }: RereadContext,
+  { sourceId, scopedDb, corpus }: RereadContext,
   item: RestoreOptions,
 ) {
   const { decisionId, runId, apply, prior, payload } = item;
   if (!prior) {
     return item.reason ?? "missing";
   }
+  const stored = await storedScopeState({ decisionId, scopedDb, corpus });
+  const move =
+    stored.type === "read" &&
+    stored.row &&
+    stored.ast &&
+    hasPreparedUsableAst(stored.ast) &&
+    payload &&
+    hasPreparedUsableAst(payload.ast)
+      ? {
+          token: stored.row.updateToken,
+          anchors: planDecisionAnchorMove({
+            decisionId,
+            replaced: replacedBlockAnchorsOf(new CitationDocument(stored.ast)),
+            current: new CitationDocument(payload.ast),
+          }),
+        }
+      : null;
   const decisionIds = [decisionId];
   return await runExclusiveCitationGraphTransactionAfter(
     scopedDb,
@@ -104,6 +138,10 @@ export async function restoreDecision(
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${actor})`;
       const [row] = await tx
         .select({
+          mirror: d.corpusMirrorStatus,
+          persistedSourceHash: d.sourceHash,
+          observationOrder: d.sourceObservationOrder,
+          fulltextBytes: d.fulltextBytes,
           reason: sql<string | null>`(
    with later as (
      select i.run_id, i.prior_state->>'decisionState' as before, a.subject, ${order} as position
@@ -120,7 +158,8 @@ export async function restoreDecision(
      when ${proof("restored")} is not null then 'already_restored'
      when exists(select from later where subject is null) then 'later_reread'
      when exists(select from successor where subject <> run_id::text || '/' || ${digest(state)}) then 'newer_write'
-     when ${proof("written")} is distinct from ${runId}::text || '/' || ${digest(sql`coalesce((select before from successor),${state})`)} then 'newer_write'
+     when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || ${digest(sql`coalesce((select before from successor),${state})`)} then 'newer_write'
+     when ${move ? sql`not (${timestampMatchesCasToken(d.updatedAt, move.token)})` : false} then 'newer_write'
    end)`,
         })
         .from(d)
@@ -135,7 +174,7 @@ export async function restoreDecision(
       if (!row || row.reason) {
         return row?.reason ?? "missing";
       }
-      if (!payload || !prior.contentHash) {
+      if (!payload || !prior.contentHash || !move) {
         return "unreadable";
       }
       if (!apply) {
@@ -150,6 +189,25 @@ export async function restoreDecision(
         sourceId,
         leaseToken: BULK_LOAD_OBSERVATION,
       });
+      // Close the interrupted upload as inline-only. The same transaction
+      // replaces it with the saved files under a newer observation fence.
+      if (
+        row.mirror === "pending" &&
+        (row.observationOrder === null ||
+          !(await settleCaseLawCorpusMirrorTx({
+            tx,
+            decisionId,
+            sourceId,
+            persistedSourceHash: row.persistedSourceHash,
+            observationOrder: row.observationOrder,
+            mirrorCarriesDocument: true,
+            mode: corpus.mode,
+            written: null,
+            fulltextBytes: row.fulltextBytes,
+          })))
+      ) {
+        return tx.rollback();
+      }
       const save = { decisionId, state: prior.decisionState };
       const result = await restoreSettledDecisions({
         tx,
@@ -160,7 +218,7 @@ export async function restoreDecision(
           {
             ...save,
             payload: { ...payload, contentHash: prior.contentHash },
-            redirects: { type: "restored", move: null },
+            redirects: { type: "restored", move: move.anchors },
           },
         ],
       });

@@ -109,7 +109,7 @@ async function main() {
       return 0;
     }
     const runId = toSafeId<"caseLawRereadRun">(
-      values.run ?? panic("Missing run"),
+      values.run?.toLowerCase() ?? panic("Missing run"),
     );
     const sourceId = await sourceForList(scopedDb, runId);
     const ctx = { scopedDb, sourceId, corpus };
