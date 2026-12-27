@@ -264,11 +264,10 @@ describe("a skill picked for an email", () => {
         getWorkspaceAccess: async (id) =>
           id === workspaceId ? { id, status: "active" } : null,
       });
-      if (!("skills" in menu)) {
-        return panic("expected the original menu");
-      }
+      const choices =
+        "skills" in menu ? menu.skills : panic("expected the original menu");
       const selectionId =
-        menu.skills.find((item) => item.slug === slug)?.chat.id ??
+        choices.find((item) => item.slug === slug)?.chat.id ??
         panic("expected a real selection");
       const events: AuditEvent[] = [];
       const { recordAuditEvent, safeDb } = context(events);

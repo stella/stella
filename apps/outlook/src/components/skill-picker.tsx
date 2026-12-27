@@ -79,7 +79,7 @@ export const SkillPicker = ({
     }
     const choices =
       rows.current?.querySelectorAll<HTMLButtonElement>("[data-skill]");
-    if (!choices?.length) {
+    if (choices === undefined || choices.length === 0) {
       return;
     }
     if (input && event.key === "Enter") {
