@@ -222,6 +222,7 @@ export type ProtectedReplacement = {
     runId: SafeId<"caseLawRereadRun">;
     seq: number;
     leaseUntil?: Date;
+    readerContext?: string;
   };
   readonly gate: RereadGateDecision;
   /** Payload already read from the prior corpus addresses. Never persisted in the ledger. */

@@ -48,10 +48,12 @@ export async function createList(
 ) {
   const { sourceId, scopedDb } = ctx;
   const counts = new Map<string, number>();
-  const entries = [];
+  const entries: Parameters<
+    typeof createSealedRereadRunTx
+  >[1]["entries"][number][] = [];
   for (const id of new Set(decisionIds)) {
     signal?.throwIfAborted();
-    const plan = await prepareReread(ctx, id);
+    const plan = await prepareReread({ ...ctx, signal }, id);
     let reason = "eligible";
     if (typeof plan === "string") {
       reason = plan;
@@ -188,8 +190,8 @@ export async function runList(
     break;
   }
   const summary = await reportList(ctx.scopedDb, runId, false);
-  const finalReason =
-    summary.stopReason ?? (code === 0 ? summary.status : reason);
+  const completion = summary.status === "paused" ? "cap" : summary.status;
+  const finalReason = summary.stopReason ?? (code === 0 ? completion : reason);
   progress?.({
     ...summary,
     reason: summary.openMirrors && code === 0 ? "mirrors" : finalReason,
@@ -295,7 +297,7 @@ export async function* restoreCheck(
       ) {
         return false;
       }
-      return !!(await readPrior(ctx, id, prior));
+      return !!(await readPrior({ ...ctx, signal }, id, prior));
     });
     yield { id, until, readable: check.isOk() ? check.value : "unknown" };
   }

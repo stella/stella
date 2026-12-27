@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -26,13 +26,14 @@ import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage
 import { czNsAdapter } from "./adapters/cz-ns";
 import { caseLawCanonicalPayload } from "./pipeline/corpus-mirror";
 import { processStoredDecision } from "./pipeline/decision";
-import { observeDecision } from "./pipeline/decision-identity";
+import { readObservedDecision } from "./pipeline/decision-identity";
 import {
   hasPreparedUsableAst,
   planDecisionProjection,
 } from "./pipeline/decision-projection";
 import {
   matchesRereadPayload,
+  readerContextColumns,
   replacementIdentity,
   settleReplacementTx,
 } from "./pipeline/decision-reread";
@@ -47,6 +48,7 @@ export type RereadContext = {
   sourceId: SafeId<"caseLawSource">;
   corpus: CaseLawCorpusDependencies;
   raw?: typeof readAdmittedCaseLawStoredRaw;
+  signal?: AbortSignal | undefined;
 };
 type Address = Pick<
   typeof d.$inferSelect,
@@ -57,7 +59,12 @@ type Address = Pick<
   | "contentHash"
 >;
 export async function readPrior(
-  { sourceId, corpus, raw = readAdmittedCaseLawStoredRaw }: RereadContext,
+  {
+    sourceId,
+    corpus,
+    signal,
+    raw = readAdmittedCaseLawStoredRaw,
+  }: RereadContext,
   decisionId: string,
   {
     sourceRawS3Key: key,
@@ -75,11 +82,12 @@ export async function readPrior(
     generation: contentHash,
   });
   const original = (
-    await raw(owner, key, undefined, undefined, {
+    await raw(owner, key, undefined, signal, {
       mode: "replay-strict",
       timeoutMs: 30_000,
     })
   ).unwrap();
+  signal?.throwIfAborted();
   if (
     !original ||
     key !==
@@ -94,7 +102,7 @@ export async function readPrior(
   ) {
     return null;
   }
-  const read = corpus.readBytes;
+  const read = signal ? { ...corpus.readBytes, signal } : corpus.readBytes;
   const prior = {
     text: await readAdmittedCaseLawText(owner, textS3Key, read),
     sections: await readAdmittedCaseLawSections(owner, normalizedS3Key, read),
@@ -119,10 +127,7 @@ async function readInput(
       await tx
         .select({
           identity: replacementIdentity,
-          separate: sql<boolean>`${d.parsedSourceRawS3Key} IS NOT NULL AND ${d.parsedSourceRawS3Key} IS DISTINCT FROM ${d.sourceRawS3Key}`,
-          sourceUrl: d.sourceUrl,
-          documentUrl: d.documentUrl,
-          contentType: d.sourceRawContentType,
+          reader: readerContextColumns,
           mirror: d.corpusMirrorStatus,
           hash: d.sourceHash,
           uploading: activeCaseLawCorpusUploadExistsSql(d.id),
@@ -145,7 +150,10 @@ async function readInput(
   if (!sourceRawS3Key || !textS3Key || !normalizedS3Key || !astS3Key) {
     return "missing_old_corpus_keys";
   }
-  if (stored.separate) {
+  if (
+    stored.reader.parsedOriginal !== null &&
+    stored.reader.parsedOriginal !== sourceRawS3Key
+  ) {
     return "separate_parsed_original";
   }
   return { stored, sourceRawS3Key };
@@ -161,7 +169,10 @@ export async function prepareReread(
     return available;
   }
   const { stored, sourceRawS3Key } = available;
-  const { identity: row, sourceUrl, documentUrl, contentType } = stored;
+  const {
+    identity: row,
+    reader: { sourceUrl, documentUrl, contentType },
+  } = stored;
   const bytes = await readPrior(ctx, decisionId, row);
   if (
     !bytes ||
@@ -192,7 +203,7 @@ export async function prepareReread(
   const source = czNsAdapter.key;
   const { languageIdentity, metadataUrlSchema } =
     sourceContractForAdapter(source);
-  const observed = observeDecision({ input, sourceId, metadataUrlSchema });
+  const observed = readObservedDecision({ input, metadataUrlSchema });
   if (observed.isErr()) {
     return failure("invalid_identity");
   }
@@ -261,6 +272,7 @@ export async function prepareReread(
     gate,
     inputDigest,
     outputDigest,
+    readerContext: JSON.stringify(stored.reader),
   };
 }
 
@@ -277,7 +289,6 @@ export async function applyReread(
   const plan = await prepareReread(ctx, decisionId, item.inputDigest);
   if (
     typeof plan === "string" ||
-    plan.inputDigest !== item.inputDigest ||
     plan.outputDigest !== item.outputDigest ||
     plan.gate.type !== "allow"
   ) {
@@ -305,7 +316,7 @@ export async function applyReread(
       });
       const result = await processStoredDecision({
         ...plan,
-        item,
+        item: { ...item, readerContext: plan.readerContext },
         mode: "reread",
         corpus,
         signal,

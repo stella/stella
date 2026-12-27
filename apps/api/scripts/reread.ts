@@ -54,10 +54,17 @@ async function main() {
   if (extra.length || (values.apply && mode !== "create")) {
     return 1;
   }
+  const lane = new AbortController();
+  const cancelLane = () => lane.abort();
+  stop.signal.addEventListener("abort", cancelLane, { once: true });
   const work = async ({
     rootDb,
     ingestionDb: scopedDb,
   }: CaseLawScriptHandles) => {
+    // After admission, let the current item commit and print the final counts.
+    if (mode === "run") {
+      stop.signal.removeEventListener("abort", cancelLane);
+    }
     const corpus = caseLawCorpusDependencies();
     if (mode === "create") {
       const stopAfter = Number(values["stop-after"]);
@@ -105,6 +112,7 @@ async function main() {
           stop.signal.throwIfAborted();
           output(row);
         }
+        stop.signal.throwIfAborted();
         return 0;
       case "run": {
         const config = schedulerBackfillConfig();
@@ -140,14 +148,15 @@ async function main() {
     workTimeoutMs: 86_400_000,
     statementTimeout: 30_000,
     lockTimeout: 2000,
-    signal: stop.signal,
+    signal: lane.signal,
     work,
   });
   if (result.status === "ran") {
     return result.value;
   }
+  const reason = result.status === "busy" ? "lane_busy" : "timeout";
   output({
-    reason: stop.signal.aborted ? "signal" : "lane_busy",
+    reason: stop.signal.aborted ? "signal" : reason,
     processed: 0,
   });
   return 75;
@@ -156,6 +165,10 @@ try {
   const code = await main();
   process.exitCode = stop.signal.aborted && code === 0 ? 75 : code;
 } catch {
-  output({ reason: stop.signal.aborted ? "signal" : "command_failed" });
+  output({
+    reason: stop.signal.aborted ? "signal" : "command_failed",
+    processed: null,
+    openMirrors: null,
+  });
   process.exitCode = stop.signal.aborted ? 75 : 1;
 }

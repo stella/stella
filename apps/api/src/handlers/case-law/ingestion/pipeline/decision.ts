@@ -26,6 +26,7 @@ import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
+  readObservedDecision,
   resolveDecisionIdentityTx,
   resolveStoredDecisionIdentityTx,
   storedInputMatchesRow,
@@ -1320,7 +1321,12 @@ const processDecisionAttempt = async <
   ) {
     return await parkUnstatedCourt(options, UNREAD_COURT_PARK);
   }
-  const observed = observeDecision(options);
+  const reread =
+    options.inputProvenance.type === "stored" &&
+    options.inputProvenance.replacement !== undefined;
+  const observed = reread
+    ? readObservedDecision(options)
+    : observeDecision(options);
   if (observed.isErr()) {
     const error = observed.error;
     if (
@@ -1348,10 +1354,7 @@ const processDecisionAttempt = async <
     return fallbackFailure;
   }
   const attempted =
-    (options.inputProvenance.type === "stored" &&
-    options.inputProvenance.replacement !== undefined
-      ? null
-      : await settleHeldDecisionRecord(options, observation)) ??
+    (reread ? null : await settleHeldDecisionRecord(options, observation)) ??
     (await runDecisionAttempt(options, observation, resolveIdentity));
   if (attempted.isErr()) {
     return attempted;

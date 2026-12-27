@@ -161,7 +161,9 @@ if (!databaseUrl || !runPostgresTests) {
       decisionIds: SafeId<"caseLawDecision">[],
       stopAfter = decisionIds.length,
     ) => {
-      const entries = [];
+      const entries: Parameters<
+        typeof createSealedRereadRunTx
+      >[1]["entries"][number][] = [];
       for (const decisionId of decisionIds) {
         const plan = await prepareReread(ctx, decisionId);
         if (typeof plan === "string") {
@@ -641,40 +643,96 @@ if (!databaseUrl || !runPostgresTests) {
       { timeout: 30_000 },
     );
 
+    const storedBatch = async (size: number) => {
+      const fixtures = [];
+      const readers = new Map<
+        string,
+        Awaited<ReturnType<typeof storedFixture>>["ctx"]["corpus"]["readBytes"]
+      >();
+      for (let index = 0; index < size; index++) {
+        const fixture = await storedFixture();
+        fixtures.push(fixture);
+        const { row, ctx } = fixture;
+        for (const key of [row.textS3Key, row.astS3Key, row.normalizedS3Key]) {
+          readers.set(key, ctx.corpus.readBytes);
+        }
+      }
+      const { ctx } = fixtures.at(0) ?? panic("Missing fixture");
+      const corpus = {
+        ...ctx.corpus,
+        readBytes: {
+          readObject: async (options) =>
+            await (
+              readers.get(options.key) ?? panic("Unexpected address")
+            ).readObject(options),
+        },
+      } satisfies CaseLawCorpusDependencies;
+      const decisionIds = fixtures.map(({ row }) => row.id);
+      return { ctx, corpus, decisionIds, fixtures };
+    };
+    for (const size of [1, 3]) {
+      test(`unsettled mirrors remain visible after ${size} replacements`, async () => {
+        const { ctx, corpus, decisionIds } = await storedBatch(size);
+        const worker = { ...ctx, corpus };
+        const { runId } = await seal(worker, decisionIds);
+        const lines: unknown[] = [];
+        const code = await runList(
+          {
+            ...worker,
+            corpus: {
+              ...corpus,
+              transfer: {
+                layout: "objects",
+                writeObjects: () => panic("Interrupted mirror"),
+              },
+            },
+          },
+          runId,
+          { ...controls, progress: (value) => lines.push(value) },
+        );
+        expect(code).toBe(size === 3 ? 1 : 75);
+        expect(lines.at(-1)).toMatchObject({
+          changed: size,
+          openMirrors: size,
+          reason: "mirrors",
+          status: size === 3 ? "stopped" : "completed",
+        });
+      });
+    }
+    test("cancelled screening leaves no sealed membership", async () => {
+      const { ctx, row } = await storedFixture();
+      const controller = new AbortController();
+      const raw = async () => {
+        controller.abort();
+        return await ctx.raw();
+      };
+      const read = async () =>
+        await db
+          .select({ id: caseLawRereadRuns.id })
+          .from(caseLawRereadRuns)
+          .where(eq(caseLawRereadRuns.sourceId, sourceId))
+          .orderBy(caseLawRereadRuns.id);
+      const before = await read();
+      expect(
+        await rejectionOf(
+          createList(
+            { ...ctx, raw },
+            {
+              decisionIds: [row.id],
+              stopAfter: 1,
+              apply: true,
+              signal: controller.signal,
+            },
+          ),
+        ),
+      ).toBe(controller.signal.reason);
+      expect(await read()).toEqual(before);
+    });
     // timeout: seed 100 decisions and commit 20 dual writes.
     test(
       "two runners finish exactly twenty replacements after an interruption",
       async () => {
-        const fixtures = [];
-        const readers = new Map<
-          string,
-          Awaited<
-            ReturnType<typeof storedFixture>
-          >["ctx"]["corpus"]["readBytes"]
-        >();
-        for (let index = 0; index < 100; index++) {
-          const fixture = await storedFixture();
-          fixtures.push(fixture);
-          const { row, ctx } = fixture;
-          for (const key of [
-            row.textS3Key,
-            row.astS3Key,
-            row.normalizedS3Key,
-          ]) {
-            readers.set(key, ctx.corpus.readBytes);
-          }
-        }
-        const { ctx } = fixtures.at(0) ?? panic("Missing fixture");
-        const corpus = {
-          ...ctx.corpus,
-          readBytes: {
-            readObject: async (options) =>
-              await (
-                readers.get(options.key) ?? panic("Unexpected address")
-              ).readObject(options),
-          },
-        } satisfies CaseLawCorpusDependencies;
-        const decisionIds = fixtures.map(({ row }) => row.id);
+        const { ctx, corpus, decisionIds, fixtures } = await storedBatch(100);
         const { runId } = await seal({ ...ctx, corpus }, decisionIds, 20);
         const stop = new AbortController();
         const worker = { ...ctx, corpus };
@@ -1019,7 +1077,12 @@ if (!databaseUrl || !runPostgresTests) {
       sourceRaw: null,
       analysis: null,
     };
-    for (const change of ["erased", "withdrawn", "metadata"] as const) {
+    for (const change of [
+      "erased",
+      "withdrawn",
+      "metadata",
+      "readerUrl",
+    ] as const) {
       test(`runner never overwrites a decision changed during object reads (${change})`, async () => {
         const { row, ctx } = await storedFixture();
         const { runId } = await seal(ctx, [row.id]);
@@ -1034,6 +1097,7 @@ if (!databaseUrl || !runPostgresTests) {
             erased,
             withdrawn: { textWithdrawnAt: sql`now()` },
             metadata: { metadata: { appeal: { deadline: 5 } } },
+            readerUrl: { documentUrl: "https://example.invalid/revised" },
           };
           await db
             .update(caseLawDecisions)

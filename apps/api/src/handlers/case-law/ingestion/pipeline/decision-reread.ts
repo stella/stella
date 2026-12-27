@@ -22,6 +22,13 @@ import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
 
+export const readerContextColumns = {
+  sourceUrl: decisions.sourceUrl,
+  documentUrl: decisions.documentUrl,
+  contentType: decisions.sourceRawContentType,
+  parserVersion: decisions.parserVersion,
+  parsedOriginal: decisions.parsedSourceRawS3Key,
+};
 export const replacementIdentity = {
   id: decisions.id,
   caseNumber: decisions.caseNumber,
@@ -247,8 +254,7 @@ export const admitReplacementTx = async (
       decisionState: sql<string>`${decisionStateSql(columns)}`,
       source: caseLawSources.adapterKey,
       sourceHash: decisions.sourceHash,
-      parsedSourceRawS3Key: decisions.parsedSourceRawS3Key,
-      parserVersion: decisions.parserVersion,
+      reader: readerContextColumns,
       observationOrder: decisions.sourceObservationOrder,
       identity: replacementIdentity,
     })
@@ -259,13 +265,19 @@ export const admitReplacementTx = async (
   if (!row) {
     return null;
   }
+  if (
+    item.readerContext !== undefined &&
+    JSON.stringify(row.reader) !== item.readerContext
+  ) {
+    return null;
+  }
   const { identity } = row;
   const { textS3Key, normalizedS3Key, astS3Key } = identity;
   const judge = identity.metadata?.["judge"] ?? null;
   const { blocks: _blocks, ...expected } = gate.preconditions.oldRow;
   if (
-    (row.parsedSourceRawS3Key !== null &&
-      row.parsedSourceRawS3Key !== identity.sourceRawS3Key) ||
+    (row.reader.parsedOriginal !== null &&
+      row.reader.parsedOriginal !== identity.sourceRawS3Key) ||
     row.source !== gate.preconditions.source ||
     row.sourceHash !== gate.preconditions.rawHash ||
     write.result.rawHash !== row.sourceHash ||
@@ -303,7 +315,7 @@ export const admitReplacementTx = async (
     normalizedS3Key,
     astS3Key,
     sourceRawS3Key: identity.sourceRawS3Key,
-    parsedSourceRawS3Key: row.parsedSourceRawS3Key,
+    parsedSourceRawS3Key: row.reader.parsedOriginal,
     contentHash: identity.contentHash,
     caseNumber: identity.caseNumber,
     caseNumberType: identity.caseNumberType,
@@ -318,7 +330,7 @@ export const admitReplacementTx = async (
       type,
       value,
     })),
-    parserVersion: row.parserVersion,
+    parserVersion: row.reader.parserVersion,
     observationOrder: row.observationOrder?.toString() ?? null,
     newObservationOrder: write.observationOrder.toString(),
   };
