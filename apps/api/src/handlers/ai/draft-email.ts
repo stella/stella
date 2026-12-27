@@ -36,7 +36,7 @@ const config = {
   effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "email.draft-reply" },
-  permissions: { chat: ["create"] },
+  permissions: { chat: ["create"], workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   // The Outlook add-in's reply composer; agents write mail through their own
@@ -47,13 +47,13 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Generates text from the request body; writes only its own usage rows, with no cross-row invariant.",
+      "Generates a draft and records usage and any skill read independently, with no cross-row invariant.",
   },
 } satisfies HandlerConfig;
 
 /**
  * A plain-text reply body for the email in the request, written to the
- * user's reply instruction. Persists nothing; the add-in inserts the draft.
+ * user's reply instruction and optional skill. The add-in inserts the draft.
  */
 export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
   createSafeRootHandler(

@@ -2850,7 +2850,7 @@
       "id": "POST /v1/ai/draft-email",
       "reason": {
         "type": "awaits-write-harness",
-        "note": "Model-backed surface over a bounded request; it reads only organization AI settings and persists nothing beyond usage rows, awaiting the write harness for statements and emitted response bytes."
+        "note": "Model-backed surface over a bounded request; it reads organization AI settings and checks access to the optional matter and skill. It records usage and any skill read, awaiting the write harness for statements and emitted response bytes."
       }
     },
     {

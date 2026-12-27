@@ -59,7 +59,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Reads the named matter's search results and generates text; writes only its own usage rows, with no cross-row invariant.",
+      "Generates an answer and records usage and any skill read independently, with no cross-row invariant.",
   },
 } satisfies HandlerConfig;
 
@@ -115,7 +115,7 @@ export const citedSources = (
  * A plain-text answer to a question about the email in the request. With a
  * matter named, the matter's best search results for the question, read
  * through the search summary's own retrieval and the caller's access, travel
- * with the email and the answer cites them. Persists nothing.
+ * with the email and the answer cites them.
  */
 export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
   createSafeRootHandler(
