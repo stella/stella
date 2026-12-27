@@ -506,6 +506,7 @@ describe("the composer's Stop", () => {
       page.runtime.stop();
       await server.cancelsReceived(1);
       expect(page.memberWaits).toBe(0);
+      expect(server.chats[0]?.aborted()).toBe(false);
       if (streamFailsFirst) {
         server.chats[0]?.fail();
         await sent;
@@ -516,6 +517,9 @@ describe("the composer's Stop", () => {
       server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
       await waitForStopReload(page);
       await sent;
+      if (!streamFailsFirst) {
+        expect(server.chats[0]?.aborted()).toBe(true);
+      }
       expect(page.runtime.getSnapshot().isLoading).toBe(false);
       expect(page.reloads).toBe(1);
       expect(page.memberWaits).toBe(1);
