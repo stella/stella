@@ -28,6 +28,7 @@ import type {
   EntityGlobalSearchHit,
   GlobalSearchHit,
 } from "@/api/lib/search/types";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import {
   buildEmailAskMessage,
@@ -197,7 +198,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId,
+              workspaceId: workspaceId ?? noMatter("unscoped_request"),
             },
             feature: "email.ask",
             modelTask: EMAIL_GENERATION_TASK,

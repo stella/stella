@@ -82,6 +82,7 @@ import {
 } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 // The browsing sub-agent. The main chat model hands it a task through the
 // `browse_web` tool; a child run on the organization's `browse` model role
@@ -476,7 +477,7 @@ const meterBrowseRun = (options: BrowseWebAgentOptions): BrowseRunMeter =>
       safeDb: options.safeDb,
       serviceTier: "standard",
       userId: options.userId,
-      workspaceId: options.workspaceId,
+      workspaceId: options.workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: options.feature,
     modelOverrideGroup: "browse",

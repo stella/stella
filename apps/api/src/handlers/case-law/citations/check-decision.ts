@@ -65,7 +65,7 @@ export type CheckCitationDecisionOptions = {
   };
   /** The decision's passages, in reading order or ranked against the claim. */
   sources: readonly AnswerSource[];
-  usageMetering?: DecisionUsageMetering | undefined;
+  usageMetering: DecisionUsageMetering;
   /** Injected by tests; the organization's resolved model otherwise. */
   client?: DecisionModel | null | undefined;
 };

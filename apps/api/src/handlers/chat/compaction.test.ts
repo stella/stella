@@ -51,6 +51,7 @@ import { LIMITS } from "@/api/lib/limits";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   SKILL_SUMMARY_SECRET,
@@ -907,6 +908,7 @@ Continue drafting the termination analysis.
     let transcriptSeenBySummarizer = "";
 
     const compacted = await compactModelMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
       abortSignal: new AbortController().signal,
       messages: [
         { role: "user", content: "old request ".repeat(80) },
@@ -1120,6 +1122,7 @@ Continue drafting the termination analysis.
     const organizationId = toSafeId<"organization">("org_compaction");
 
     const compacted = await compactChatMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
       abortSignal: new AbortController().signal,
       admission: testModelAdmission(organizationId),
       boundary: {

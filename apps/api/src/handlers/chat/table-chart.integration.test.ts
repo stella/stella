@@ -85,11 +85,13 @@ const noopAuditRecorder: AuditRecorder = async () => undefined;
 const seedThread = async ({
   userId = ids.userA1,
   organizationId = ids.orgA,
+  workspaceId = null,
   chatLocalRunTarget = null,
   usedAnonymization = false,
 }: {
   userId?: SafeId<"user">;
   organizationId?: SafeId<"organization">;
+  workspaceId?: SafeId<"workspace"> | null;
   chatLocalRunTarget?: ChatLocalRunTarget | null;
   usedAnonymization?: boolean;
 } = {}) => {
@@ -100,7 +102,7 @@ const seedThread = async ({
     organizationId,
     userId,
     title: "Table chart thread",
-    workspaceId: null,
+    workspaceId,
     contextMatterIds: [],
     dataWorkspaceIds: [],
     chatLocalRunTarget,
@@ -146,34 +148,49 @@ const runTableChart = async ({
   );
 
 describe("table chart planning", () => {
-  test("forwards the caller's AI configuration, usage context, send mode and table", async () => {
-    const threadId = await seedThread();
-    const calls: Parameters<TableChartDecisionCaller>[0][] = [];
-    const result = await runTableChart({
-      threadId,
-      decide: async (options) => {
-        calls.push(options);
-        return await Promise.resolve(Result.ok({ decisions: {}, model: null }));
-      },
-    });
+  test.each(["linked", "unscoped"] as const)(
+    "forwards the caller's AI configuration, usage context, send mode and table for a %s chat",
+    async (scope) => {
+      const workspaceId = scope === "linked" ? ids.wsA1 : null;
+      const threadId = await seedThread({ workspaceId });
+      const calls: Parameters<TableChartDecisionCaller>[0][] = [];
+      const result = await runTableChart({
+        threadId,
+        decide: async (options) => {
+          calls.push(options);
+          return await Promise.resolve(
+            Result.ok({ decisions: {}, model: null }),
+          );
+        },
+      });
 
-    expect(result).toEqual({ status: "unavailable" });
-    expect(calls).toHaveLength(1);
-    const options = calls.at(0);
-    expect(options?.orgAIConfig).toEqual(orgAIConfig);
-    expect(options?.usageMetering).toMatchObject({
-      organizationId: ids.orgA,
-      userId: ids.userA1,
-      workspaceId: null,
-      actionType: "chat",
-      serviceTier: "standard",
-    });
-    expect(options?.id).toBe("chat.table-chart");
-    expect(options?.state).toEqual(table);
-    expect(options?.generation.completion).toMatchObject({
-      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
-    });
-  });
+      expect(result).toEqual({ status: "unavailable" });
+      expect(calls).toHaveLength(1);
+      const options = calls.at(0);
+      expect(options?.orgAIConfig).toEqual(orgAIConfig);
+      const expectedMatter =
+        workspaceId ??
+        ({
+          type: "no_matter",
+          reason: "unscoped_chat",
+        } as const);
+      expect(options?.generation.analytics?.usageMetering?.workspaceId).toEqual(
+        expectedMatter,
+      );
+      expect(options?.usageMetering).toMatchObject({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: expectedMatter,
+        actionType: "chat",
+        serviceTier: "standard",
+      });
+      expect(options?.id).toBe("chat.table-chart");
+      expect(options?.state).toEqual(table);
+      expect(options?.generation.completion).toMatchObject({
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
+      });
+    },
+  );
 
   test("a computer chat with the computer away never calls a cloud model even when one is usable", async () => {
     const threadId = await seedThread({ chatLocalRunTarget: COMPUTER_TARGET });

@@ -6,6 +6,7 @@ import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import { decisionUsageUnitsFromTokens } from "@/api/lib/usage/unit-model";
+import { usageSettlement } from "@/api/lib/usage/usage-attribution";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
 import {
   NO_TOKENS_REPORTED,
@@ -47,12 +48,14 @@ export const recordDecisionUsage = async ({
     actionType: metering.actionType,
     isByok,
   });
-  const lane = metering.lane ?? "pool";
+  const settlement = usageSettlement(unitsConsumed, metering.lane);
+  const { lane } = settlement;
   const result = await metering.safeDb(async (tx) => {
     const recorded = await recordUsageEvent({
       tx,
       organizationId: metering.organizationId,
-      workspaceId: metering.workspaceId,
+      workspaceId:
+        typeof metering.workspaceId === "string" ? metering.workspaceId : null,
       userId: metering.userId,
       actionType: metering.actionType,
       modelTask: "decision",
@@ -66,7 +69,7 @@ export const recordDecisionUsage = async ({
           output: reportedTokenCount(usage.outputTokens),
         },
       },
-      unitsConsumed: lane === "pool" ? unitsConsumed : 0,
+      unitsConsumed: settlement.unitsConsumed,
       serviceTier: "standard",
       isByok,
       lane,
