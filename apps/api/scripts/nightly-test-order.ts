@@ -101,42 +101,20 @@ const resultOf = (file: string, runs: readonly OrderRun[]): FileResult => {
   };
 };
 
-/** The files without a result, or with a test that was skipped. */
-const filesNotRunInFull = (
+/**
+ * Why a run says nothing about some of its files; undefined if it does. Every
+ * file reports a test: one whose service is missing reports a skipped one.
+ */
+const incompleteReason = (
   files: readonly string[],
-  { cases }: OrderRun,
-): string[] => {
-  const reported = new Set(cases.map(({ file }) => file));
-  const skipped = new Set(
-    cases.flatMap(({ file, skipped: isSkipped }) => (isSkipped ? [file] : [])),
-  );
-  return files.filter((file) => !reported.has(file) || skipped.has(file));
-};
-
-type IncompleteReasonOptions = {
-  readonly files: readonly string[];
-  readonly serviceFiles: ReadonlySet<string>;
-  readonly run: OrderRun;
-};
-
-/** Why a run says nothing about some of its files; undefined if it does. */
-const incompleteReason = ({
-  files,
-  serviceFiles,
-  run,
-}: IncompleteReasonOptions): string | undefined => {
-  if (run.exitCode === 0) {
-    return undefined;
-  }
+  run: OrderRun,
+): string | undefined => {
   const reported = new Set(run.cases.map(({ file }) => file));
-  // Without its service such a file may register no test, and no result.
-  const missing = files.filter(
-    (file) => !reported.has(file) && !serviceFiles.has(file),
-  );
+  const missing = files.filter((file) => !reported.has(file));
   if (missing.length > 0) {
     return `exit ${run.exitCode}, no result for ${missing.join(", ")}`;
   }
-  return failedFiles(run).length === 0
+  return run.exitCode !== 0 && failedFiles(run).length === 0
     ? `exit ${run.exitCode} without a failed test`
     : undefined;
 };
@@ -162,15 +140,18 @@ export const checkTestOrder = async ({
 }: CheckTestOrderOptions) => {
   const shuffled = await runTests({ files, seed });
   const runs = [shuffled];
-  const incomplete = [incompleteReason({ files, serviceFiles, run: shuffled })];
+  const incomplete = [incompleteReason(files, shuffled)];
   const suspects = failedFiles(shuffled);
   if (suspects.length > 0) {
     const usual = await runTests({ files: suspects, seed: undefined });
     runs.push(usual);
-    incomplete.push(
-      incompleteReason({ files: suspects, serviceFiles, run: usual }),
-    );
+    incomplete.push(incompleteReason(suspects, usual));
   }
+  const skipped = new Set(
+    shuffled.cases.flatMap(({ file, skipped: isSkipped }) =>
+      isSkipped ? [file] : [],
+    ),
+  );
   const results = suspects.map((file) => resultOf(file, runs));
   const failures = results.flatMap(({ file, runs: total, failedTests }) =>
     Object.entries(failedTests).map(([name, count]) => ({
@@ -183,8 +164,8 @@ export const checkTestOrder = async ({
     changing: failures.filter(({ always }) => !always).map(({ test }) => test),
     failing: failures.filter(({ always }) => always).map(({ test }) => test),
     incomplete: incomplete.filter((reason) => reason !== undefined),
-    uncoveredFiles: filesNotRunInFull(files, shuffled).filter((file) =>
-      serviceFiles.has(file),
+    uncoveredFiles: files.filter(
+      (file) => skipped.has(file) && serviceFiles.has(file),
     ),
   };
 };

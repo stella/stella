@@ -146,20 +146,32 @@ describe("the two orders", () => {
     });
   });
 
-  test("a file that lacks its service is named as uncovered, with a skipped test or no result", async () => {
-    const cases = [testCase(A, "one", "skipped")];
-    const night = await check(
-      [A, B, "src/c.test.ts"],
-      [{ exitCode: 0, cases }],
-      [A, B],
-    );
-    expect(night.checked.uncoveredFiles).toEqual([A, B]);
-    const red = await check(
-      [A, B],
-      [{ exitCode: 1, cases: [testCase(A, "one", "failed")] }],
-      [B],
-    );
-    expect(red.checked).toMatchObject({ incomplete: [], uncoveredFiles: [B] });
+  test("a file is uncovered when a service it needs is missing, not when it skips a test on its own", async () => {
+    const cases = [
+      testCase(A, "one", "skipped"),
+      testCase(B, "two", "skipped"),
+    ];
+    const { checked } = await check([A, B], [{ exitCode: 0, cases }], [A]);
+    expect(checked).toMatchObject({ incomplete: [], uncoveredFiles: [A] });
+  });
+
+  test("a missing result is incomplete at every exit code, also for a file that needs a service", async () => {
+    const passed = testCase(A, "one", "passed");
+    for (const exitCode of [0, 1]) {
+      const noReport = await check([A, B], [{ exitCode, cases: [] }]);
+      expect(noReport.checked.incomplete).toEqual([
+        `exit ${exitCode}, no result for ${A}, ${B}`,
+      ]);
+      const oneMissing = await check(
+        [A, B],
+        [{ exitCode, cases: [passed] }],
+        [B],
+      );
+      expect(oneMissing.checked).toMatchObject({
+        incomplete: [`exit ${exitCode}, no result for ${B}`],
+        uncoveredFiles: [],
+      });
+    }
   });
 
   test("a run that stops without a result for a file, or without a failed test, is incomplete", async () => {
