@@ -273,7 +273,7 @@ const fieldRecord = ({
     let counted = 0;
     let page = 0;
     while (cursor < spans.length) {
-      const span = spans[cursor];
+      const span = spans.at(cursor);
       if (
         !span ||
         (span.kind !== "chrome" &&
