@@ -62,46 +62,89 @@ struct Reopened {
   next_path: PathBuf,
 }
 
-async fn reopen(local: &[u8], editor_state: EditorState) -> Reopened {
+/// The app with one earlier copy of the document on the computer.
+struct Earlier {
+  manager: SessionManager,
+  sandbox: PathBuf,
+  path: PathBuf,
+  stored: PersistedDesktopSession,
+}
+
+async fn earlier(local: &[u8], editor_state: EditorState) -> Earlier {
   crate::i18n::init_en();
   let sandbox =
     std::env::temp_dir().join(format!("desktop-reopen-{}", uuid::Uuid::new_v4()));
-  let account = account();
   let mut manager = test_manager();
-  manager.account_owner = Some(AccountOwner::for_account(&account));
+  manager.account_owner = Some(AccountOwner::for_account(&account()));
   manager.store_path = sandbox.join("sessions.json");
   manager.edit_root = sandbox.join("editing");
   manager.open_file_probe = Arc::new(FixedOpenFileProbe(editor_state));
-
-  let earlier_path = PathBuf::from(
+  let path = PathBuf::from(
     manager
-      .write_managed_copy(EARLIER_ID, "Contract.docx", local)
+      .write_managed_copy("Contract.docx", local)
       .await
       .unwrap(),
   );
-  let key = session_key("matter", "entity", "property");
   let mut stored = persisted_session_for_test(EARLIER_ID);
   stored.account_owner = manager.account_owner.clone();
   stored.download_sha = Some(hash_bytes(DOWNLOAD));
   stored.editor_state = editor_state;
   stored.file_name = "Contract.docx".into();
-  stored.file_path = earlier_path.to_string_lossy().into_owned();
-  stored.key.clone_from(&key);
+  stored.file_path = path.to_string_lossy().into_owned();
+  stored.key = session_key("matter", "entity", "property");
+  stored.last_checkpoint_at = None;
   stored.last_local_sha = hash_bytes(local);
+  Earlier {
+    manager,
+    sandbox,
+    path,
+    stored,
+  }
+}
+
+fn go_on_with(manager: &mut SessionManager, stored: PersistedDesktopSession) {
+  manager
+    .session_ids_by_key
+    .insert(stored.key.clone(), stored.id.clone());
   manager.sessions.insert(
-    EARLIER_ID.into(),
+    stored.id.clone(),
     desktop_session_for_test(stored, "earlier-token"),
   );
-  manager.session_ids_by_key.insert(key, EARLIER_ID.into());
+}
 
-  let opened = manager
+async fn open(
+  manager: &mut SessionManager,
+  request: OpenFileRequest,
+) -> Result<OpenFileResponse, String> {
+  manager
     .open_file(OpenDocument {
-      account: &account,
-      request: reopened_request(),
+      account: &account(),
+      request,
       prefetched_buffer: CURRENT.to_vec(),
     })
     .await
-    .unwrap();
+}
+
+/// What the person was told about copies that are kept.
+fn kept_notices(manager: &SessionManager) -> Vec<String> {
+  let notices = manager.notices.lock().unwrap();
+  notices
+    .iter()
+    .filter(|(_, body)| body.contains("Settings › Set-aside edits"))
+    .map(|(title, _)| title.clone())
+    .collect()
+}
+
+async fn reopen(local: &[u8], editor_state: EditorState) -> Reopened {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path: earlier_path,
+    stored,
+  } = earlier(local, editor_state).await;
+  go_on_with(&mut manager, stored);
+
+  let opened = open(&mut manager, reopened_request()).await.unwrap();
   assert_eq!(opened.session_id, NEXT_ID);
   assert_eq!(manager.sessions.keys().collect::<Vec<_>>(), [NEXT_ID]);
   Reopened {
@@ -170,8 +213,156 @@ async fn changes_that_never_arrived_stay_beside_the_current_version() {
     assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
     assert_eq!(listed(&manager), ["Contract.docx"], "{editor_state:?}");
     assert_eq!(std::fs::read(&next_path).unwrap(), CURRENT);
+    assert_eq!(kept_notices(&manager), [kept_title]);
     std::fs::remove_dir_all(sandbox).unwrap();
   }
+}
+
+/// The store may stop taking writes at any point of an opening.
+#[tokio::test]
+async fn a_document_opens_only_when_a_restart_would_know_its_copy() {
+  let mut refusals = 0;
+  let mut openings = 0;
+  for allowed in 0..12 {
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    go_on_with(&mut manager, stored);
+    manager.costs.refused_from.set(allowed).unwrap();
+    match open(&mut manager, reopened_request()).await {
+      Err(_) => refusals += 1,
+      Ok(opened) => {
+        openings += 1;
+        let known = session_store::load_session_store(&manager.store_path)
+          .await
+          .sessions;
+        assert!(
+          known
+            .iter()
+            .any(|s| s.id == NEXT_ID && s.file_path == opened.file_path),
+          "{allowed} writes"
+        );
+      }
+    }
+    if sandbox.exists() {
+      std::fs::remove_dir_all(sandbox).unwrap();
+    }
+  }
+  assert!(refusals > 1 && openings > 1, "{refusals} {openings}");
+}
+
+/// An editor that saves by renaming hides the document for a moment.
+#[tokio::test]
+async fn a_copy_that_returns_after_its_editors_save_is_not_replaced() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    stored,
+  } = earlier(DOWNLOAD, EditorState::Attached).await;
+  go_on_with(&mut manager, stored);
+  let hidden = path.with_extension("saving");
+  crate::local_store::rename_private(&path, &hidden).unwrap();
+  crate::local_store::write_private_atomic(&hidden, LOCAL_EDIT).unwrap();
+
+  let mut request = reopened_request();
+  request.remote_session.session_id = EARLIER_ID.into();
+  let opened = open(&mut manager, request).await.unwrap();
+  assert!(!path.exists());
+  crate::local_store::rename_private(&hidden, &path).unwrap();
+
+  assert_eq!(std::fs::read(&opened.file_path).unwrap(), CURRENT);
+  assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT);
+  assert_eq!(listed(&manager), ["Contract.docx"]);
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_opening_leaves_an_unconfirmed_copy_as_it_was() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    stored,
+  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+  manager
+    .unconfirmed_sessions
+    .insert(EARLIER_ID.into(), stored);
+  let mut request = reopened_request();
+  // No file system takes a name this long.
+  request.remote_session.file_name = format!("{}.docx", "a".repeat(400));
+  assert!(open(&mut manager, request).await.is_err());
+  assert!(
+    manager.sessions.is_empty(),
+    "no edit goes on without a token"
+  );
+  assert!(manager.unconfirmed_sessions.contains_key(EARLIER_ID));
+  assert_eq!(std::fs::read(path).unwrap(), LOCAL_EDIT);
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn an_ended_edit_tells_once_where_its_copy_is() {
+  for editor_state in [EditorState::Closed, EditorState::Attached] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(LOCAL_EDIT, editor_state).await;
+    go_on_with(&mut manager, stored);
+    manager
+      .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
+      .await;
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+    for _ in 0..2 {
+      manager
+        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+      manager.retired_sessions[0].copy,
+      CopyRetirement::Quarantined { .. }
+    ));
+    assert_eq!(
+      kept_notices(&manager),
+      ["Editing ended in stella"],
+      "{editor_state:?}"
+    );
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+/// The document is as it was downloaded, but a save of other text never got an
+/// answer. That text is kept, so the person hears of it.
+#[tokio::test]
+async fn an_unanswered_save_that_was_undone_is_kept_and_announced() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    stored,
+  } = earlier(DOWNLOAD, EditorState::Closed).await;
+  UnansweredUpload::beside(&path, "earlier-token")
+    .keep(LOCAL_EDIT.to_vec())
+    .await
+    .unwrap();
+  go_on_with(&mut manager, stored);
+  manager
+    .close_remote_session(EARLIER_ID, RemoteEnd::Closed)
+    .await;
+  let CopyRetirement::Quarantined { path: kept, .. } =
+    &manager.retired_sessions[0].copy
+  else {
+    panic!("the sent text is kept");
+  };
+  assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
+  assert_eq!(kept_notices(&manager), ["Edits set aside"]);
+  std::fs::remove_dir_all(sandbox).unwrap();
 }
 
 #[tokio::test]
@@ -199,29 +390,12 @@ async fn an_unchanged_earlier_copy_leaves_nothing_behind() {
 /// The keychain could not be read when the app started, so the earlier copy
 /// waits without a session while its document is opened again.
 async fn reopen_unconfirmed(session_id: &str, checkpointed_since: bool) -> Reopened {
-  crate::i18n::init_en();
-  let sandbox =
-    std::env::temp_dir().join(format!("desktop-reopen-{}", uuid::Uuid::new_v4()));
-  let account = account();
-  let mut manager = test_manager();
-  manager.account_owner = Some(AccountOwner::for_account(&account));
-  manager.store_path = sandbox.join("sessions.json");
-  manager.edit_root = sandbox.join("editing");
-  manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
-  let earlier_path = PathBuf::from(
-    manager
-      .write_managed_copy(EARLIER_ID, "Contract.docx", LOCAL_EDIT)
-      .await
-      .unwrap(),
-  );
-  let mut stored = persisted_session_for_test(EARLIER_ID);
-  stored.account_owner = manager.account_owner.clone();
-  stored.download_sha = Some(hash_bytes(DOWNLOAD));
-  stored.editor_state = EditorState::Closed;
-  stored.file_name = "Contract.docx".into();
-  stored.file_path = earlier_path.to_string_lossy().into_owned();
-  stored.key = session_key("matter", "entity", "property");
-  stored.last_checkpoint_at = None;
+  let Earlier {
+    mut manager,
+    sandbox,
+    path: earlier_path,
+    stored,
+  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
   manager
     .unconfirmed_sessions
     .insert(EARLIER_ID.into(), stored);
@@ -230,14 +404,7 @@ async fn reopen_unconfirmed(session_id: &str, checkpointed_since: bool) -> Reope
   request.remote_session.session_id = session_id.into();
   request.remote_session.last_checkpoint_at =
     checkpointed_since.then(|| "2026-01-02T00:00:00Z".into());
-  let opened = manager
-    .open_file(OpenDocument {
-      account: &account,
-      request,
-      prefetched_buffer: CURRENT.to_vec(),
-    })
-    .await
-    .unwrap();
+  let opened = open(&mut manager, request).await.unwrap();
   assert_eq!(opened.session_id, session_id);
   assert_eq!(manager.sessions.keys().collect::<Vec<_>>(), [session_id]);
   assert!(manager.unconfirmed_sessions.is_empty());

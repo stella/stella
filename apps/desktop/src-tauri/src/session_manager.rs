@@ -25,7 +25,8 @@ use crate::diagnostics::{
   DiagnosticUpdate, DiagnosticsInput, render_diagnostics,
 };
 use crate::document_sessions::{
-  self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, RetiredSession,
+  self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, KeptNotice,
+  RetiredSession,
 };
 use crate::http_client::DesktopHttpClient;
 use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_refusal};
@@ -182,6 +183,8 @@ impl SessionFileSystem for LocalSessionFileSystem {
 struct SessionCosts {
   writes: std::sync::atomic::AtomicUsize,
   emits: std::sync::atomic::AtomicUsize,
+  /// The store refuses this write and every later one, as on a full disk.
+  refused_from: std::sync::OnceLock<usize>,
 }
 
 struct SyncCheckpointInput {
@@ -579,30 +582,6 @@ async fn align_managed_copy_file_name(
   Ok(aligned_path.to_string_lossy().to_string())
 }
 
-/// Reduces a string to a single safe path segment so callers can't widen the
-/// scope of a `Path::join` by accident. Operates on the raw string (no
-/// `Path::new`) so the result is identical on Linux, macOS and Windows even
-/// when the input contains either separator. Replaces every ASCII control
-/// character so a sneaky `\u{1}` or DEL can't slip through.
-fn sanitize_path_segment(value: &str) -> String {
-  let replaced = value
-    .replace(
-      |c: char| {
-        c.is_ascii_control()
-          || ['/', '"', '\\', '<', '>', '|', '*', '?', ':'].contains(&c)
-      },
-      "_",
-    )
-    .replace("..", "__");
-
-  let trimmed = replaced.trim_matches(|c: char| c == '.' || c == ' ');
-  if trimmed.is_empty() {
-    "session".to_string()
-  } else {
-    trimmed.to_string()
-  }
-}
-
 fn hash_bytes(data: &[u8]) -> String {
   hex::encode(Sha256::digest(data))
 }
@@ -618,15 +597,22 @@ fn newer_version_note(remote: &OpenFileRemoteSession) -> Option<String> {
   ))
 }
 
+/// Whether the copy is still the version it was opened with.
+fn is_unedited(session: &DesktopSession, observed_local_sha: Option<&str>) -> bool {
+  session.last_checkpoint_sha.is_none()
+    && observed_local_sha.is_some()
+    && observed_local_sha == session.download_sha.as_deref()
+}
+
 /// An unedited copy is not kept, so its notice names only the file.
 fn closed_session_body(
   session: &DesktopSession,
   observed_local_sha: Option<&str>,
 ) -> String {
+  if is_unedited(session, observed_local_sha) {
+    return session.file_name.clone();
+  }
   let key = match (session.last_checkpoint_sha.as_deref(), observed_local_sha) {
-    (None, Some(local)) if Some(local) == session.download_sha.as_deref() => {
-      return session.file_name.clone();
-    }
     (Some(checkpoint), Some(local)) if local == checkpoint => {
       "notification.sessionClosedSaved"
     }
@@ -1000,16 +986,14 @@ impl SessionManager {
     pass: RetirementPass,
   ) -> Result<(), String> {
     self
-      .retry_retired_sessions_with_observations(pass, None, None)
+      .retry_retired_sessions_with_observations(pass, None)
       .await
   }
 
-  /// `told` names the session whose notice has already said where its copy is.
   async fn retry_retired_sessions_with_observations(
     &mut self,
     pass: RetirementPass,
     pre_observed: Option<&HashMap<String, EditorState>>,
-    told: Option<&str>,
   ) -> Result<(), String> {
     if self.store_access != SessionStoreAccess::Ready {
       return Err(crate::i18n::t("settings.errorReadState").into());
@@ -1098,15 +1082,19 @@ impl SessionManager {
       })
       .await
       .map_err(|error| format!("document retirement task failed: {error}"))?;
-      let (record, result) = result;
+      let (mut record, result) = result;
       if let Err(error) = result {
         tracing::warn!(error = %error, "document retirement remains pending");
       }
-      set_aside |= matches!(
+      if matches!(
         self.retired_sessions[index].copy,
         CopyRetirement::Pending { .. }
       ) && matches!(record.copy, CopyRetirement::Quarantined { .. })
-        && told != Some(record.session_id.as_str());
+        && record.notice == KeptNotice::Due
+      {
+        record.notice = KeptNotice::Given;
+        set_aside = true;
+      }
       recovery_changed |= self.retired_sessions[index].copy != record.copy
         || self.retired_sessions[index].token != record.token;
       self.retired_sessions[index] = record;
@@ -1400,23 +1388,24 @@ impl SessionManager {
   }
 
   /// While the keychain cannot be read, an earlier copy waits without a
-  /// session, and opening its document would write over it. stella has just
-  /// sent the token of this edit, so its copy becomes a session again, to go on
-  /// with or to set aside like any other.
+  /// session. Opening its document makes it one again: `reopened` is the edit
+  /// stella has just sent the token of, to go on with. Without it, these are
+  /// the document's other edits, which are only set aside.
   fn settle_unconfirmed(
     &mut self,
     key: &str,
-    remote: &OpenFileRemoteSession,
-    owner: AccountOwner,
+    reopened: Option<&OpenFileRemoteSession>,
+    owner: &AccountOwner,
   ) -> Result<(), String> {
-    let mut earlier: Vec<String> = self
+    let earlier: Vec<String> = self
       .unconfirmed_sessions
       .values()
-      .filter(|session| session.key == key || session.id == remote.session_id)
+      .filter(|session| match reopened {
+        Some(remote) => session.id == remote.session_id,
+        None => session.key == key,
+      })
       .map(|session| session.id.clone())
       .collect();
-    // The edit being opened comes first: its copy may hold unsent changes.
-    earlier.sort_by_key(|id| id != &remote.session_id);
     for id in earlier {
       let persisted = self.unconfirmed_sessions[&id].clone();
       if self.sessions.contains_key(&id) {
@@ -1430,12 +1419,8 @@ impl SessionManager {
         self.retired_sessions.push(record);
         self.unconfirmed_sessions.remove(&id);
       } else {
-        // Another edit's token is still unknown, and it only gets set aside.
-        let token = if id == remote.session_id {
-          remote.session_token.clone()
-        } else {
-          String::new()
-        };
+        let token =
+          reopened.map_or_else(String::new, |remote| remote.session_token.clone());
         let session = DesktopSession::restored(persisted, owner.clone(), token);
         self.sessions.insert(id.clone(), session);
         self.session_ids_by_key.insert(key.to_string(), id.clone());
@@ -1467,7 +1452,8 @@ impl SessionManager {
       .await?;
 
     let remote = &request.remote_session;
-    self.settle_unconfirmed(&key, remote, AccountOwner::for_account(account))?;
+    let owner = AccountOwner::for_account(account);
+    self.settle_unconfirmed(&key, Some(remote), &owner)?;
     let file_type = remote.file_type;
     let managed_file_name = sanitize_file_name(&remote.file_name, file_type);
 
@@ -1491,6 +1477,7 @@ impl SessionManager {
 
     if can_reuse {
       let eid = existing_id.unwrap();
+      self.settle_unconfirmed(&key, None, &owner)?;
       let file_path = {
         let existing = self.sessions.get(&eid).unwrap();
         align_managed_copy_file_name(&existing.file_path, &managed_file_name).await?
@@ -1515,8 +1502,9 @@ impl SessionManager {
         )
       };
 
-      self.persist_sessions().await;
+      let recorded = self.persist_sessions_result().await;
       self.emit_state_change();
+      recorded?;
 
       open_path_native(&file_path)?;
 
@@ -1536,43 +1524,30 @@ impl SessionManager {
       });
     }
 
-    // Determine folder name for managed copy
-    let folder_name = if let Some(ref eid) = existing_id {
-      if let Some(existing) = self.sessions.get(eid) {
-        if existing.id == remote.session_id && Path::new(&existing.file_path).exists() {
-          format!("{}-{}", remote.session_id, uuid::Uuid::new_v4())
-        } else {
-          remote.session_id.clone()
-        }
-      } else {
-        remote.session_id.clone()
-      }
-    } else {
-      remote.session_id.clone()
-    };
-
     // Use prefetched buffer (downloaded outside the lock) or download now
     let buffer = prefetched_buffer;
     let local_sha = hash_bytes(&buffer);
 
     // Write to local disk
-    let file_path = self
-      .write_managed_copy(&folder_name, &managed_file_name, &buffer)
-      .await?;
+    let file_path = self.write_managed_copy(&managed_file_name, &buffer).await?;
 
-    // Clean up existing session if any
-    if let Some(eid) = existing_id {
+    // Clean up existing session if any. Nothing may fail between the two steps:
+    // an edit whose token is unknown must not stay among the open ones.
+    self.settle_unconfirmed(&key, None, &owner)?;
+    if let Some(eid) = self.session_ids_by_key.get(&key).cloned() {
       let edited_file = self.unsaved_file_name(&eid).await;
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
       // A copy set aside at once has its own notice. One that waits for its
       // editor to close would otherwise give way to the new copy unannounced.
-      let waits_for_editor = self.retired_sessions.iter().any(|record| {
+      let waiting = self.retired_sessions.iter_mut().find(|record| {
         record.session_id == eid
+          && record.notice == KeptNotice::Due
           && matches!(record.copy, CopyRetirement::Pending { .. })
       });
-      if let Some(file_name) = edited_file.filter(|_| waits_for_editor) {
+      if let (Some(file_name), Some(record)) = (edited_file, waiting) {
+        record.notice = KeptNotice::Given;
         self.show_notification(
           NotifType::SyncIssues,
           crate::i18n::t("notification.earlierEditsKeptTitle"),
@@ -1642,11 +1617,12 @@ impl SessionManager {
     self.unconfirmed_sessions.remove(&session_id);
     self.sessions.insert(session_id.clone(), session);
     self.session_ids_by_key.insert(key, session_id.clone());
-    self.persist_sessions().await;
+    // No editor opens a copy that a restart would not know about.
+    let recorded = self.persist_sessions_result().await;
     self.emit_state_change();
 
     // Open in default app
-    if let Err(e) = open_path_native(&file_path) {
+    if let Err(e) = recorded.and_then(|()| open_path_native(&file_path)) {
       if let Err(error) = self
         .cleanup_session_internal(&session_id, CheckpointLanding::Unconfirmed)
         .await
@@ -2802,6 +2778,7 @@ impl SessionManager {
   }
 
   async fn close_remote_session(&mut self, session_id: &str, end: RemoteEnd) {
+    let mut notice = KeptNotice::Due;
     if let Some(file_path) = self.sessions.get(session_id).map(|s| s.file_path.clone())
     {
       let observed_local_sha = tokio::fs::read(&file_path)
@@ -2809,12 +2786,18 @@ impl SessionManager {
         .ok()
         .map(|bytes| hash_bytes(&bytes));
       if let Some(session) = self.sessions.get(session_id) {
-        let body = closed_session_body(session, observed_local_sha.as_deref());
+        let local_sha = observed_local_sha.as_deref();
+        // An unedited copy can still leave one behind: a save whose answer
+        // never came. That one is announced when it is set aside.
+        if !is_unedited(session, local_sha) {
+          notice = KeptNotice::Given;
+        }
+        let body = closed_session_body(session, local_sha);
         self.show_notification(NotifType::SyncIssues, end.title(), Some(&body));
       }
     }
     if let Err(error) = self
-      .retire_session(session_id, CheckpointLanding::Unconfirmed, Some(session_id))
+      .retire_session(session_id, CheckpointLanding::Unconfirmed, notice)
       .await
     {
       tracing::warn!(error = %error, "document cleanup remains pending");
@@ -2826,20 +2809,23 @@ impl SessionManager {
     session_id: &str,
     landing: CheckpointLanding,
   ) -> Result<(), String> {
-    self.retire_session(session_id, landing, None).await
+    self
+      .retire_session(session_id, landing, KeptNotice::Due)
+      .await
   }
 
   async fn retire_session(
     &mut self,
     session_id: &str,
     landing: CheckpointLanding,
-    told: Option<&str>,
+    notice: KeptNotice,
   ) -> Result<(), String> {
     let Some(session) = self.sessions.get(session_id) else {
       return Ok(());
     };
-    let record =
+    let mut record =
       RetiredSession::plan(session.to_persisted(), landing, &self.quarantine_root())?;
+    record.notice = notice;
     self.retired_sessions.push(record);
     let mut session = self
       .sessions
@@ -2852,9 +2838,7 @@ impl SessionManager {
     drop(session);
     self.unconfirmed_sessions.remove(session_id);
     self.persist_sessions_result().await?;
-    self
-      .retry_retired_sessions_with_observations(RetirementPass::Pending, None, told)
-      .await?;
+    self.retry_retired_sessions(RetirementPass::Pending).await?;
     self.emit_state_change();
     Ok(())
   }
@@ -2947,19 +2931,10 @@ impl SessionManager {
     session.sse_listener = Some(handle);
   }
 
-  fn holds_pending_recovery(&self, folder: &Path) -> bool {
-    self.retired_sessions.iter().any(|record| {
-      matches!(
-        &record.copy,
-        document_sessions::CopyRetirement::Pending { source, .. }
-          if source.starts_with(folder)
-      )
-    })
-  }
-
+  /// Every copy gets a folder of its own. An earlier copy may hold unsent work
+  /// that nothing here knows of, or be out of sight while its editor saves it.
   async fn write_managed_copy(
     &self,
-    folder_name: &str,
     file_name: &str,
     buffer: &[u8],
   ) -> Result<String, String> {
@@ -2968,15 +2943,7 @@ impl SessionManager {
       .as_ref()
       .ok_or("Connect your account to edit documents")?;
     let edit_root = self.edit_root.join(owner.as_str());
-    let mut session_folder = edit_root.join(sanitize_path_segment(folder_name));
-    // A retired editor may still hold unsynced work in this folder until its
-    // copy is quarantined; a new copy never replaces it.
-    if self.holds_pending_recovery(&session_folder) {
-      session_folder = edit_root.join(sanitize_path_segment(&format!(
-        "{folder_name}-{}",
-        uuid::Uuid::new_v4()
-      )));
-    }
+    let session_folder = edit_root.join(uuid::Uuid::new_v4().to_string());
     let file_path = session_folder.join(file_name);
     let buffer = buffer.to_vec();
     tokio::task::spawn_blocking(move || {
@@ -2997,10 +2964,20 @@ impl SessionManager {
       return Err(crate::i18n::t("settings.errorReadState").into());
     }
     #[cfg(test)]
-    self
-      .costs
-      .writes
-      .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    {
+      let earlier = self
+        .costs
+        .writes
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+      if self
+        .costs
+        .refused_from
+        .get()
+        .is_some_and(|from| earlier >= *from)
+      {
+        return Err("the store is full".into());
+      }
+    }
     let mut persisted: Vec<PersistedDesktopSession> = self
       .unconfirmed_sessions
       .values()
@@ -3526,7 +3503,6 @@ async fn run_retry_clock(
         .retry_retired_sessions_with_observations(
           RetirementPass::ObserveEditors,
           Some(&observations),
-          None,
         )
         .await
       {
@@ -3716,7 +3692,7 @@ mod tests {
       std::env::temp_dir().join(format!("stella-edit-{}", uuid::Uuid::new_v4()));
     let path = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"document")
+        .write_managed_copy("document.docx", b"document")
         .await
         .unwrap(),
     );
@@ -3735,32 +3711,21 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn a_new_copy_never_replaces_a_retired_editors_unsynced_work() {
+  async fn a_new_copy_never_replaces_an_earlier_one() {
     let mut manager = test_manager();
     manager.edit_root =
       std::env::temp_dir().join(format!("stella-edit-{}", uuid::Uuid::new_v4()));
-    // Account A's editor was retired by a switch to B and back; its working
-    // copy is still waiting to be quarantined.
+    // No record says that this copy exists.
     let preserved = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"unsynced edits")
+        .write_managed_copy("document.docx", b"unsynced edits")
         .await
         .unwrap(),
     );
-    let mut stored = persisted_session_for_test("session");
-    stored.file_path = preserved.to_string_lossy().into_owned();
-    let mut record = RetiredSession::plan(
-      stored,
-      CheckpointLanding::Unconfirmed,
-      &manager.quarantine_root(),
-    )
-    .unwrap();
-    record.token = document_sessions::TokenRetirement::Deleted;
-    manager.retired_sessions.push(record);
 
     let reopened = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"server version")
+        .write_managed_copy("document.docx", b"server version")
         .await
         .unwrap(),
     );
@@ -6222,54 +6187,6 @@ mod tests {
     }
 
     archive.finish().unwrap().into_inner()
-  }
-
-  #[test]
-  fn sanitize_path_segment_replaces_separators_consistently() {
-    // Pure-string semantics — identical on Linux, macOS and Windows.
-    assert_eq!(sanitize_path_segment("a/b"), "a_b");
-    assert_eq!(sanitize_path_segment("a\\b"), "a_b");
-    assert_eq!(sanitize_path_segment("a..b"), "a__b");
-    assert_eq!(sanitize_path_segment("session-1234"), "session-1234");
-  }
-
-  #[test]
-  fn sanitize_path_segment_neutralises_traversal_and_absolute_paths() {
-    let traversal = sanitize_path_segment("../foo");
-    assert!(!traversal.contains(".."));
-    assert!(!traversal.contains('/'));
-
-    let absolute = sanitize_path_segment("/etc/passwd");
-    assert!(!absolute.starts_with('/'));
-    assert!(!absolute.contains('/'));
-
-    let dotdot = sanitize_path_segment("..");
-    assert!(!dotdot.contains('.'));
-  }
-
-  #[test]
-  fn sanitize_path_segment_strips_trailing_dots_and_spaces() {
-    // Windows treats trailing dots and spaces as if absent.
-    assert_eq!(sanitize_path_segment("foo."), "foo");
-    assert_eq!(sanitize_path_segment("foo "), "foo");
-    assert_eq!(sanitize_path_segment("foo. . "), "foo");
-  }
-
-  #[test]
-  fn sanitize_path_segment_replaces_all_ascii_control_chars() {
-    // Windows forbids every ASCII control character (0x00–0x1F, 0x7F)
-    // in filenames, not just the obvious newline/tab/null.
-    assert_eq!(sanitize_path_segment("a\u{1}b"), "a_b");
-    assert_eq!(sanitize_path_segment("a\u{7f}b"), "a_b");
-    assert_eq!(sanitize_path_segment("\tfoo\nbar\r"), "_foo_bar_");
-    assert_eq!(sanitize_path_segment("a\u{0}b"), "a_b");
-  }
-
-  #[test]
-  fn sanitize_path_segment_falls_back_when_input_strips_to_empty() {
-    assert_eq!(sanitize_path_segment(""), "session");
-    assert_eq!(sanitize_path_segment("."), "session");
-    assert_eq!(sanitize_path_segment("   "), "session");
   }
 
   #[test]
