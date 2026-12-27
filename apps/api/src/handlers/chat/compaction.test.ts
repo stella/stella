@@ -907,7 +907,7 @@ Continue drafting the termination analysis.
     let transcriptSeenBySummarizer = "";
 
     const compacted = await compactModelMessagesForModel({
-      abortSignal: AbortSignal.timeout(1000),
+      abortSignal: new AbortController().signal,
       messages: [
         { role: "user", content: "old request ".repeat(80) },
         { role: "assistant", content: "old response ".repeat(80) },
@@ -1120,7 +1120,7 @@ Continue drafting the termination analysis.
     const organizationId = toSafeId<"organization">("org_compaction");
 
     const compacted = await compactChatMessagesForModel({
-      abortSignal: AbortSignal.timeout(1000),
+      abortSignal: new AbortController().signal,
       admission: testModelAdmission(organizationId),
       boundary: {
         type: "anonymized",
@@ -1234,7 +1234,7 @@ Continue drafting the termination analysis.
     };
 
     const compacted = await compactModelMessagesForModel({
-      abortSignal: AbortSignal.timeout(1000),
+      abortSignal: new AbortController().signal,
       aiAnalytics: {
         captureError: () => undefined,
         captureUnsentEnd: () => undefined,

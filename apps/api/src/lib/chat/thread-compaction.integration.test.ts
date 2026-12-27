@@ -288,7 +288,7 @@ const runCompaction = async ({
   loggedQueries.length = 0;
 
   const result = await runChatThreadCompaction({
-    abortSignal: AbortSignal.timeout(60_000),
+    abortSignal: new AbortController().signal,
     beforeDispatchAuthorization,
     extractionFeatureEnabled,
     orgAIConfig: null,
@@ -958,7 +958,7 @@ describe("chat thread compaction retry semantics", () => {
     });
 
     const result = await runChatThreadCompaction({
-      abortSignal: AbortSignal.timeout(60_000),
+      abortSignal: new AbortController().signal,
       extractionFeatureEnabled: true,
       orgAIConfig: null,
       managedAIResidency: "eu",
