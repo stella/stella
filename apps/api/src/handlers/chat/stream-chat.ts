@@ -152,6 +152,7 @@ import {
 import {
   CUT_SHORT_OUTCOME,
   findHandedOutInteraction,
+  isFailedCall,
   isStoppedOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
@@ -3543,7 +3544,9 @@ const restoreInterruptedToolCallInputs = (
         return part;
       }
       const argumentsText = rawArgumentsByToolCallId.get(part.id);
-      if (argumentsText === undefined) {
+      // The output limit fails a call cut off inside its arguments while the
+      // run goes on; that call was closed before the stop.
+      if (argumentsText === undefined || isFailedCall(part)) {
         return part;
       }
       const metadata = "metadata" in part ? part.metadata : undefined;
