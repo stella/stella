@@ -707,6 +707,7 @@
       "sourceListItem": "Šis elementas priklauso sąrašui, todėl jo negalima kopijuoti ar perkelti. Sukurkite jį tame sąraše, kuriame jo reikia.",
       "sourceReferenced": "Šis elementas susietas su laiko įrašais arba išlaidomis, todėl jo negalima perkelti.",
       "sourceUnavailable": "Šio elemento dabar negalima perkelti. Galite jį nukopijuoti.",
+      "sourceUnsavedCopy": "Čia esantis dokumentas turi neišsaugotą kopiją. Kad elementą būtų galima perkelti, dėl kopijos turi nuspręsti jos autorius.",
       "sourceVersionLimit": "Šis elementas turi per daug versijų arba laukų reikšmių, todėl jo negalima perkelti.",
       "targetFolder": "Paskirties aplankas (neprivaloma)",
       "targetMatter": "Paskirties byla",

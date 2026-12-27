@@ -446,6 +446,14 @@ const EXCEPTIONS = new Map([
     "Failed publication object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
+    "handlers/entities/unsaved-copies/keep.ts",
+    "Failed copy storage delegates to deleteOrganizationFileWithSignal after the object writer releases its intent.",
+  ],
+  [
+    "lib/entities/unsaved-document-copies.ts",
+    "Both callers of endUnsavedCopy lock the organization's hold fence and requireNoHold on the document in that transaction before ending the exact copy.",
+  ],
+  [
     "handlers/entities/upload.ts",
     "Failed upload object cleanup delegates to the guarded organization-file deletion owner.",
   ],
@@ -1411,6 +1419,7 @@ describe("legal hold deletion path census", () => {
       pdfSigningSessionHeld: "pdfSigningSessions",
       pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
+      unsavedCopyHeld: "unsavedDocumentCopies",
       userFileHeld: "userFiles",
     });
   });

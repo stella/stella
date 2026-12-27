@@ -16,6 +16,8 @@ import { detached } from "@/lib/detached";
 import {
   claimDocxEditorSlot,
   DOCX_EDITOR_RELEASE_GRACE_MS,
+  DOCX_EDITOR_SLOT,
+  docxEditorHostKey,
   EMPTY_DOCX_EDITOR_REGISTRY,
   finishDocxEditorRelease,
   nextDocxEditorSweepAt,
@@ -25,6 +27,7 @@ import {
 } from "./docx-editor-host.logic";
 import type {
   DocxEditorClaim,
+  DocxEditorDocument,
   DocxEditorHostEntry,
   DocxEditorHostRegistry,
   DocxEditorSlotName,
@@ -146,6 +149,40 @@ const finishRelease = async (hostKey: string, entry: DocxEditorHostEntry) => {
       scope: { type: "handler", handlerId: "docx-editor-host.finish-release" },
     });
   }
+};
+
+/**
+ * Goes on once the document is safe. The editor of a tab outlives the tab for
+ * a moment, so without this a document that could not be stored would vanish
+ * from view first and be found unsaved afterwards.
+ */
+export const requestDocxEditorLeave = ({
+  document,
+  proceed,
+}: {
+  document: Omit<DocxEditorDocument, "propertyId">;
+  proceed: () => void;
+}) => {
+  const entry =
+    useDocxEditorHostStore.getState().registry[docxEditorHostKey(document)];
+  const actions = entry?.hostActionsRef.current;
+  if (
+    // Still shown on the page behind the panel: closing the panel ends nothing.
+    entry?.claims.some(({ slot }) => slot === DOCX_EDITOR_SLOT.main) === true ||
+    !actions?.holdsUnsavedWork()
+  ) {
+    proceed();
+    return;
+  }
+  detached(
+    actions.leave().then((left) => {
+      if (left) {
+        proceed();
+      }
+      return undefined;
+    }),
+    "docx-editor-host.request-leave",
+  );
 };
 
 export const retryDocxEditorRelease = async (hostKey: string) => {

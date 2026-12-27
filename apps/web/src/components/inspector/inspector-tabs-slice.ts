@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { pushEach } from "@stll/collections";
 
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
+import { requestDocxEditorLeave } from "@/components/docx/docx-editor-host-store";
 import {
   CASE_DECISION_PLACEMENT,
   CASE_DECISION_VIEW,
@@ -401,6 +402,10 @@ const openTabs = (
   });
 };
 
+// Only an explicit field replacement continues a pending close. Opening
+// another file of the same entity must never inherit it.
+const fileReplacements = new WeakMap<FileTab, FileTab>();
+
 /**
  * Whether the tab a leave asked about is still the one to close. A renamed
  * file is a new object under the same id; a view answers for its payload.
@@ -418,6 +423,25 @@ const isSameTab = (
 type RequestInspectorLeavesOptions = {
   tabs: readonly InspectorTab[];
   proceed: () => void;
+};
+
+/** Goes on once nothing the tab shows would be lost with it. */
+const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
+  requestMarkdownDraftLeave({
+    tabId: tab.id,
+    proceed:
+      tab.type === "pdf"
+        ? () =>
+            requestDocxEditorLeave({
+              document: {
+                workspaceId: tab.workspaceId,
+                entityId: tab.entityId,
+                fileFieldId: tab.id,
+              },
+              proceed,
+            })
+        : proceed,
+  });
 };
 
 const requestInspectorLeaves = ({
@@ -441,7 +465,7 @@ const requestInspectorLeaves = ({
     });
     return;
   }
-  requestMarkdownDraftLeave({ tabId: tab.id, proceed: next });
+  requestTabLeave(tab, next);
 };
 
 export const createInspectorTabsSlice = (
@@ -1214,6 +1238,14 @@ export const createInspectorTabsSlice = (
         ? getInspectorView(existing.viewType)
         : undefined;
     const proceed = () => {
+      if (existing?.type === "pdf") {
+        const replacement = fileReplacements.get(existing);
+        if (replacement && get().tabs.includes(replacement)) {
+          // A new editor may already have work of its own.
+          get().closeTab(replacement.id, options);
+          return;
+        }
+      }
       if (
         !isSameTab(
           existing,
@@ -1288,7 +1320,11 @@ export const createInspectorTabsSlice = (
       });
       return;
     }
-    requestMarkdownDraftLeave({ tabId: id, proceed });
+    if (existing === undefined) {
+      proceed();
+      return;
+    }
+    requestTabLeave(existing, proceed);
   },
 
   closeOthers: (id) => {
@@ -1477,6 +1513,9 @@ export const createInspectorTabsSlice = (
           next.pdfFileId !== undefined ? next.pdfFileId : tab.pdfFileId,
         propertyId: next.propertyId ?? tab.propertyId,
       });
+      if (idChanged && updated.propertyId === tab.propertyId) {
+        fileReplacements.set(tab, updated);
+      }
       const tabs: InspectorTab[] = [];
       for (const candidate of state.tabs) {
         if (candidate === tab) {

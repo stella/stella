@@ -163,6 +163,11 @@ test(
     });
     await expect(syncButton).toBeVisible(ready);
     await syncButton.click(ready);
+    // The loading indicator changes the button's accessible name before
+    // the sync finishes. Wait for the confirmation before leaving the page.
+    await expect(
+      page.getByText("Synced to latest version", { exact: true }),
+    ).toBeVisible(ready);
     await expect(
       syncButton,
       "syncing leaves the page nothing to sync",

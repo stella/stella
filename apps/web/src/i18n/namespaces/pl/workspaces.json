@@ -707,6 +707,7 @@
       "sourceListItem": "Ten element należy do listy i nie można go skopiować ani przenieść. Utwórz go na liście, na której jest potrzebny.",
       "sourceReferenced": "Ten element jest powiązany z wpisami czasu lub wydatkami i nie można go przenieść.",
       "sourceUnavailable": "Tego elementu nie można teraz przenieść. Możesz go zamiast tego skopiować.",
+      "sourceUnsavedCopy": "Jeden z dokumentów ma tu niezapisaną kopię. Zanim będzie można przenieść ten element, jej autor musi zdecydować, co z nią zrobić.",
       "sourceVersionLimit": "Ten element ma zbyt wiele wersji lub wartości pól i nie można go przenieść.",
       "targetFolder": "Folder docelowy (opcjonalnie)",
       "targetMatter": "Sprawa docelowa",

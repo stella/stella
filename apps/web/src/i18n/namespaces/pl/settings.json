@@ -487,7 +487,7 @@
       "confirmDelete": "Potwierdź usunięcie konta",
       "dangerZone": "Strefa zagrożenia",
       "deleteAccount": "Usuń konto",
-      "deleteAccountConfirmDescription": "Czy na pewno chcesz usunąć swoje konto? Utracisz dostęp na stałe.",
+      "deleteAccountConfirmDescription": "Utracisz dostęp na stałe. Niezapisane zmiany w dokumentach też zostaną usunięte, chyba że obejmuje je obowiązek zachowania danych. Najpierw pobierz to, co chcesz zachować.",
       "deleteAccountConfirmationLabel": "Wpisz tę frazę, aby kontynuować",
       "deleteAccountConfirmationPhrase": "Usunięcie jest nieodwracalne.",
       "deleteAccountOtpDescription": "Wysłaliśmy 6-cyfrowy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić usunięcie.",

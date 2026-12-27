@@ -108,6 +108,10 @@ const refusals = [
     code: "entity_transfer_unavailable",
     reason: copyToMatter.sourceUnavailable,
   },
+  {
+    code: "entity_transfer_source_unsaved_copy",
+    reason: copyToMatter.sourceUnsavedCopy,
+  },
   unsaved({ ...inAgreement, kind: "own-draft" }, copyToMatter.unsavedOwnDraft),
   unsaved(
     { ...inAgreement, kind: "own-desktop-edit" },
@@ -236,7 +240,8 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
                 unsavedText,
                 retryable:
                   code !== "entity_transfer_source_limit" &&
-                  code !== "entity_transfer_source_referenced",
+                  code !== "entity_transfer_source_referenced" &&
+                  code !== "entity_transfer_source_unsaved_copy",
               },
               { status: 409 },
             ),

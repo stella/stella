@@ -330,9 +330,6 @@ function ProfilePageBody() {
   if (dialogStep === "otp") {
     dialogDescription = t("settings.account.deleteAccountOtpDescription");
   }
-  if (dialogStep === "tasks") {
-    dialogDescription = "";
-  }
 
   const resolveDeleteAccountDisabledReason = () => {
     if (sendOtpMutation.isPending) {

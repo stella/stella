@@ -962,6 +962,9 @@ export const ENUM_COLUMN_ROLES = {
     bundle_id: ATTRIBUTE,
     environment: ATTRIBUTE,
   },
+  unsaved_document_copies: {
+    format: ATTRIBUTE,
+  },
   usage_allocations: {
     reason: ATTRIBUTE,
     source_type: ATTRIBUTE,

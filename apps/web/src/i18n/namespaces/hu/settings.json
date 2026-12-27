@@ -487,7 +487,7 @@
       "confirmDelete": "Fiók törlésének megerősítése",
       "dangerZone": "Veszélyes zóna",
       "deleteAccount": "Fiók törlése",
-      "deleteAccountConfirmDescription": "Biztosan törölni szeretné a fiókját? A hozzáférést végleg elveszíti.",
+      "deleteAccountConfirmDescription": "Végleg elveszíti a hozzáférést. A dokumentumok nem mentett módosításai is törlődnek, kivéve, ha jogi megőrzés vonatkozik rájuk. Előbb töltse le, amit meg szeretne tartani.",
       "deleteAccountConfirmationLabel": "A folytatáshoz írja be ezt a kifejezést",
       "deleteAccountConfirmationPhrase": "A törlés visszafordíthatatlan.",
       "deleteAccountOtpDescription": "Küldtünk egy 6 jegyű ellenőrző kódot az e-mail címére. A törlés megerősítéséhez adja meg alább.",
