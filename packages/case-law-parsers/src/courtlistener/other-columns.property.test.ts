@@ -1309,3 +1309,38 @@ test(
   },
   propertyTestTimeout(60_000),
 );
+
+test("empty markup between styled runs separates the printed words", () => {
+  for (const tag of ["italic", "emphasis", "spacing"]) {
+    const value = compose({
+      html: `<p><em>First</em><${tag} /><em>motion</em></p>`,
+    });
+    expect(value.text).toBe("First motion");
+  }
+});
+test("empty markup at a headnote bullet keeps the bullet and prose", () => {
+  for (const tag of ["gss", "grr", "outline"]) {
+    const value = composeCourtListenerText(
+      [{ row: opinionRow({ html: html(FACTS, ORDER) }), type: "020lead" }],
+      { headnotes: `<p>■<${tag}>Notice given.</p>` },
+    );
+    if (value.status !== "parsed") {
+      panic("Expected headnotes");
+    }
+    expect(value.blocks[0]?.plainText).toBe("■ Notice given.");
+  }
+});
+
+test("signs and quoted markup remain distinct from empty separators", () => {
+  for (const tag of ["X", "g^", "S=", "gss title='Held'", "g=s"]) {
+    const text = `■<${tag}>Notice given.`;
+    expect(
+      compose({ html: html(FACTS, ORDER) }, { headnotes: `<p>${text}</p>` })
+        .text,
+    ).toContain(text);
+  }
+  expect(
+    compose({ html: "<p><em>First</em>&lt;spacing /&gt;<em>motion</em></p>" })
+      .text,
+  ).toBe("First<spacing />motion");
+});

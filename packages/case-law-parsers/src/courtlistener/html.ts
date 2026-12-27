@@ -30,6 +30,7 @@ import {
   isText,
   type ParentNode,
 } from "@stll/html/nodes";
+import { escapeMarks } from "@stll/html/stray-marks";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -54,7 +55,6 @@ import {
   type TextBudget,
   type TextUnit,
 } from "./outcome";
-import { escapeStrayMarks } from "./stray-marks";
 import { WalkRanges } from "./walk-ranges";
 
 export const COURTLISTENER_HTML_FORMATS = [
@@ -769,6 +769,52 @@ const captureRanges = ({
   }
   return ranges;
 };
+// Only unpaired, attribute-free marks at structural boundaries separate
+// runs. Keep signs, quoted syntax and marks embedded in prose literal.
+const separatorLength = (source: string, at: number, front: boolean) => {
+  const before = source.slice(Math.max(0, at - 64), at);
+  const after = source.slice(at, at + 64);
+  const run = /<\/([a-z]+)>$/u.exec(before)?.[1];
+  const empty = /^<[a-z]{3,} *\/>/u.exec(after)?.[0];
+  if (run && empty && after.startsWith(`<${run}>`, empty.length)) {
+    return empty.length;
+  }
+  if (front && /<p>[■●•]$/u.test(before)) {
+    return /^<[a-z]{3,}>(?=\p{Lu})/u.exec(after)?.[0].length ?? 0;
+  }
+  return 0;
+};
+const opinionMarkup = (published: string, front: boolean) => {
+  const offsets = new Set<number>();
+  let rawStart = 0;
+  let raw = "";
+  // A void element keeps the adjacent words in separate source spans.
+  const escaped = escapeMarks(published, (at, offset) => {
+    const length = separatorLength(published, at, front);
+    if (!length) {
+      return undefined;
+    }
+    const marker = `${"<wbr".padEnd(length - 1)}>`;
+    raw += published.slice(rawStart, at) + marker;
+    rawStart = at + length;
+    offsets.add(offset);
+    return marker;
+  });
+  return { escaped, offsets, raw: `${raw}${published.slice(rawStart)}` };
+};
+const restoreSeparators = (
+  $: cheerio.CheerioAPI,
+  offsets: ReadonlySet<number>,
+) => {
+  if (offsets.size) {
+    $("wbr").each((_, element) => {
+      const offset = element.sourceCodeLocation?.startOffset;
+      if (offset !== undefined && offsets.has(offset)) {
+        $(element).replaceWith(" ");
+      }
+    });
+  }
+};
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -778,7 +824,10 @@ const parseHtml =
     if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
-    const escaped = escapeStrayMarks(published);
+    const { escaped, offsets, raw } = opinionMarkup(
+      published,
+      context === "headmatter",
+    );
     if (escaped.status === "unsettled") {
       return {
         status: "unusable",
@@ -796,6 +845,7 @@ const parseHtml =
     if (outer.status === "over-limit") {
       return outer;
     }
+    restoreSeparators(outer.$, offsets);
     const wrapped =
       context === "opinion" && text.includes("Return to Decision List")
         ? wrappedOpinion(outer.$)
@@ -863,7 +913,7 @@ const parseHtml =
     const ranges = captureRanges({
       budget,
       wrapped,
-      published,
+      published: raw,
       text,
       excludedElements,
     });
