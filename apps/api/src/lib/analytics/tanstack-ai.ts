@@ -83,6 +83,10 @@ import {
   providerUsageFromTokens,
 } from "@/api/lib/usage/unit-model";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import {
+  adapterTokenCounts,
+  type UsageModelCall,
+} from "@/api/lib/usage/usage-model-call";
 
 import { getServerAnalytics } from "./client";
 import {
@@ -482,22 +486,27 @@ const withRunErrorDetail = (error: unknown, detail: unknown): unknown => {
 };
 
 const recordTanStackConsumption = async ({
+  answeredModelId,
   cacheReadTokens,
   cacheWriteTokens,
   completionTokens,
   config,
   usageCallIndex,
   modelInfo,
+  reportedTokens,
   runId,
   serviceTier,
   uncachedInputTokens,
 }: {
+  answeredModelId: string | undefined;
   cacheReadTokens: number;
   cacheWriteTokens: number;
   completionTokens: number;
   config: TanStackAIAnalyticsProps;
   usageCallIndex: number;
   modelInfo: ResolvedTanStackTextModelInfo;
+  /** What the provider reported; the other counts are normalized to price. */
+  reportedTokens: UsageModelCall["tokens"];
   runId: string;
   serviceTier: UsageServiceTier;
   uncachedInputTokens: number;
@@ -536,6 +545,12 @@ const recordTanStackConsumption = async ({
       isByok: modelInfo.keySource === "byok",
       lane,
       modelTask: modelLookupLabel(analyticsModelLookup(config)),
+      modelCall: {
+        provider: modelInfo.provider,
+        requestedModelId: modelInfo.modelId,
+        answeredModelId,
+        tokens: reportedTokens,
+      },
       organizationId: metering.organizationId,
       rawUsageMicroUnits,
       serviceTier: effectiveServiceTier,
@@ -1266,7 +1281,9 @@ const createFamilyMember = (
   const recordUnsentFailure = (error: unknown, startedAt: number) => {
     captureRequestFailed(
       describeFailure({ error, run: undefined, startedAt }),
-      { failure_origin: "outside_run" },
+      {
+        failure_origin: "outside_run",
+      },
     );
   };
 
@@ -1447,11 +1464,17 @@ const createFamilyMember = (
   // the process down with it. Metering and observability are isolated so
   // an analytics fault cannot drop a billable usage event. A bug loses
   // that one event and reports it; it never loses the server.
-  const meterUsage = (
-    ctx: ChatMiddlewareContext,
-    usage: TokenUsage,
-    source: UsageSource,
-  ): void => {
+  const meterUsage = ({
+    answeredModelId,
+    ctx,
+    source,
+    usage,
+  }: {
+    answeredModelId: string | undefined;
+    ctx: ChatMiddlewareContext;
+    source: UsageSource;
+    usage: TokenUsage;
+  }): void => {
     const resolvedModelInfo = resolveAnalyticsModelInfo();
     if (!resolvedModelInfo) {
       return;
@@ -1524,12 +1547,20 @@ const createFamilyMember = (
                 usage.promptTokensDetails?.cacheWriteTokens ?? 0,
             });
           return {
+            answeredModelId,
             cacheReadTokens,
             cacheWriteTokens,
             completionTokens: usage.completionTokens,
             config,
             usageCallIndex,
             modelInfo: resolvedModelInfo,
+            reportedTokens: adapterTokenCounts({
+              input: usage.promptTokens,
+              output: usage.completionTokens,
+              cacheRead: usage.promptTokensDetails?.cachedTokens,
+              cacheWrite: usage.promptTokensDetails?.cacheWriteTokens,
+              reasoning: usage.completionTokensDetails?.reasoningTokens,
+            }),
             runId: ctx.runId,
             serviceTier: usageServiceTierFromModelOptions({
               fallback: metering.serviceTier,
@@ -1841,7 +1872,12 @@ const createFamilyMember = (
           send.outcome = { type: "finished", usage };
         },
         onUsage: (ctx, usage) => {
-          meterUsage(ctx, usage, usageSourceOf(ctx, sendRun(ctx)));
+          meterUsage({
+            answeredModelId: attempt.answeredModelId(),
+            ctx,
+            source: usageSourceOf(ctx, sendRun(ctx)),
+            usage,
+          });
         },
       };
     },

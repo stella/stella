@@ -538,7 +538,9 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
       keySource: model.keySource,
       provider: model.provider,
       region: model.region,
-      inputTokens: asked.value.usage.inputTokens,
+      requestedModelId: model.model,
+      answeredModelId: asked.value.model,
+      usage: asked.value.usage,
     });
   }
 

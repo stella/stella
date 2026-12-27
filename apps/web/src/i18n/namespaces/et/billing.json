@@ -22,11 +22,12 @@
       "approveSelected": "Kinnita {count, plural, one {# valitud kanne} other {# valitud kannet}}",
       "billedTotal": "Arveldatud {duration}",
       "changedFrom": "{field}, enne: <bdi>{value}</bdi>",
+      "changedTo": "enne <bdi>{before}</bdi>, nüüd <bdi>{now}</bdi>",
       "choiceLeft": "Valitud kandeid ei ole enam selles loendis.",
       "empty": "Selles toimikus ei oota midagi kinnitamist",
       "emptyWeek": "Sel nädalal ei oota midagi kinnitamist. Esitatud aeg ilmub siia.",
+      "entryChanged": "Kanne on muutunud",
       "everyone": "Kõik",
-      "goOnWithChange": "Jätka uue versiooniga",
       "loggedDuration": "Kirja pandud {duration}",
       "myTime": "Minu aeg",
       "pending": "{count, plural, one {# kanne kinnitamiseks} other {# kannet kinnitamiseks}}",
@@ -40,6 +41,7 @@
         "unpriced": "Sellel kandel pole määra. Seadistage selle toimiku määr ja kinnitage seejärel kanne.",
         "wrongStatus": "See kanne pole enam mustand. Värskendage loendit."
       },
+      "return": "Tagasta",
       "returnComment": "Tagastamise põhjus",
       "returnCommentRequired": "Sisestage ajakirje tagastamise põhjus.",
       "returnRefusals": {

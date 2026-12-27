@@ -10,7 +10,10 @@ import {
   test,
 } from "bun:test";
 
-import type { TimeEntry } from "@stll/api-contract/time-entry-types";
+import type {
+  TimeEntry,
+  TimeEntrySuggestion,
+} from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
@@ -95,24 +98,25 @@ type MountOptions = Partial<Parameters<typeof serveTimeEntries>[0]> & {
   role?: "owner" | "member";
 };
 
-const mountTimesheet = (
+const mountWithClient = (
   entries: TimeEntry[],
   { canLog = true, date = today, role = "owner", ...serve }: MountOptions = {},
 ) => {
   const writes = serveTimeEntries({ entries, ...serve });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role },
+  );
   render(
-    <TimeEntryFormsHost
-      client={seedTimeEntryForms(
-        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
-        { role },
-      )}
-      messages={messages}
-    >
+    <TimeEntryFormsHost client={client} messages={messages}>
       <Timesheet canLog={canLog} date={date} />
     </TimeEntryFormsHost>,
   );
-  return writes;
+  return { client, writes };
 };
+
+const mountTimesheet = (...args: Parameters<typeof mountWithClient>) =>
+  mountWithClient(...args).writes;
 
 const press = async (element: HTMLElement) => {
   await act(async () => {
@@ -457,6 +461,21 @@ test("an entry handed in meanwhile is not deleted, and the question about it clo
   ).toBeTruthy();
 });
 
+const suggestionOf = (
+  date: string,
+  fingerprint: string,
+): TimeEntrySuggestion => ({
+  fingerprint,
+  startedAt: `${date}T09:00:00.000Z`,
+  endedAt: `${date}T09:30:00.000Z`,
+  durationMinutes: 30,
+  engagedMinutes: 30,
+  alreadyCovered: false,
+  billableByDefault: true,
+  signalCount: 1,
+  evidence: [],
+});
+
 test("a suggestion opened before midnight is logged on the day it showed", async () => {
   setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
   try {
@@ -464,21 +483,7 @@ test("a suggestion opened before midnight is logged on the day it showed", async
     const writes = mountTimesheet([draftTimeEntry({ dateWorked: opened })], {
       date: opened,
       suggestionsOf: (date) =>
-        date === opened
-          ? [
-              {
-                fingerprint: "suggestion",
-                startedAt: "2026-10-24T09:00:00.000Z",
-                endedAt: "2026-10-24T09:30:00.000Z",
-                durationMinutes: 30,
-                engagedMinutes: 30,
-                alreadyCovered: false,
-                billableByDefault: true,
-                signalCount: 1,
-                evidence: [],
-              },
-            ]
-          : [],
+        date === opened ? [suggestionOf(opened, "suggestion")] : [],
     });
     const form = await openDialog(new RegExp(`^${messages.common.edit}`, "u"));
     setSystemTime(new Date("2026-10-25T12:00:00.000Z"));
@@ -561,13 +566,54 @@ test.each(CLOSED_DAYS)(
       role,
       settings: () => Response.json(settings),
     });
-    expect(await screen.findByText(says)).toBeTruthy();
+    // It holds for the whole month: said once, under its total.
+    expect(await screen.findByText(`Logged by you · ${says}`)).toBeTruthy();
     const row =
       screen.getByText("Review lease schedule").closest("li") ??
       panic("No row for the entry");
     expect(within(row).queryAllByRole("button")).toEqual([]);
+    expect(within(row).queryByText(says)).toBeNull();
   },
 );
+
+test("a month that is open in part says which of its entries are too old", async () => {
+  setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
+  try {
+    mountTimesheet(
+      [
+        draftTimeEntry({ id: "a", dateWorked: "2026-10-01", narrative: "Old" }),
+        draftTimeEntry({ id: "b", dateWorked: "2026-10-30", narrative: "New" }),
+        // Fixed by its status, which says so by itself.
+        draftTimeEntry({
+          id: "c",
+          dateWorked: "2026-10-01",
+          narrative: "Billed",
+          status: "billed",
+        }),
+      ],
+      {
+        date: "2026-10-31",
+        role: "member",
+        settings: () =>
+          Response.json({
+            ...citationCheckSettings("hidden"),
+            timeEditWindowDays: 14,
+            timeLockedThroughMonth: null,
+          }),
+      },
+    );
+    expect(await screen.findByText(messages.billing.month.tooOld)).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent)
+        .filter((text) => text.includes(messages.billing.month.tooOld)),
+    ).toEqual(["OldToo old to change30 min"]);
+    expect(screen.getByText(messages.billing.month.loggedByYou)).toBeTruthy();
+  } finally {
+    setSystemTime();
+  }
+});
 
 test("an entry on an open day keeps its actions while an earlier month is closed", async () => {
   const settings = {
@@ -648,52 +694,161 @@ describe("the month", () => {
     ).toHaveLength(1);
   });
 
-  test("of a matter without any time still reaches what an earlier day suggests", async () => {
-    setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
-    try {
-      mountTimesheet([], {
-        date: "2026-10-24",
-        suggestionsOf: (date) =>
-          date === "2026-10-23"
-            ? [
-                {
-                  fingerprint: "yesterday",
-                  startedAt: "2026-10-23T09:00:00.000Z",
-                  endedAt: "2026-10-23T09:30:00.000Z",
-                  durationMinutes: 30,
-                  engagedMinutes: 30,
-                  alreadyCovered: false,
-                  billableByDefault: true,
-                  signalCount: 1,
-                  evidence: [],
-                },
-              ]
-            : [],
-      });
+  test("of a matter without any time has no part for suggestions that are not there", async () => {
+    mountTimesheet([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(messages.billing.suggestions.noneThisDay),
+    ).toBeNull();
+  });
+
+  /** A matter without any time, with two suggestions on one earlier day. */
+  const mountSuggestedBefore = (days: number) => {
+    const date = Temporal.PlainDate.from(today).subtract({ days }).toString();
+    const writes = mountTimesheet([], {
+      suggestionsOf: (asked) =>
+        asked === date
+          ? [suggestionOf(date, "first"), suggestionOf(date, "second")]
+          : [],
+    });
+    const answer = globalThis.fetch;
+    const rangesRead: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) => {
+        const { url } = new Request(...args);
+        if (url.includes("/me/suggestions")) {
+          rangesRead.push(url);
+        }
+        return await answer(...args);
+      },
+      { preconnect: () => undefined },
+    );
+    return { date, rangesRead, writes };
+  };
+  const findAccepts = async () =>
+    await screen.findAllByRole("button", {
+      name: new RegExp(`^${messages.common.accept}`, "u"),
+    });
+
+  test.each([
+    { days: 1, reads: 1 },
+    { days: 7, reads: 1 },
+    { days: 8, reads: 2 },
+    { days: 14, reads: 2 },
+  ])(
+    "of a matter without any time opens on what was suggested $days days ago",
+    async ({ days, reads }) => {
+      const { rangesRead } = mountSuggestedBefore(days);
+      expect(await findAccepts()).toHaveLength(2);
       expect(
-        await screen.findByText(messages.billing.month.timeDescription),
-      ).toBeTruthy();
-      await press(
-        screen.getByRole("button", {
-          name: new RegExp(messages.common.today, "u"),
-        }),
-      );
-      // The floating calendar is not laid out here, so it has no visible roles.
-      const day = await waitFor(
-        () =>
-          document.querySelector<HTMLElement>(
-            'button[data-date="2026-10-23"]',
-          ) ?? panic("The calendar shows no such day"),
-      );
-      await press(day);
+        screen.queryByText(messages.billing.month.timeDescription),
+      ).toBeNull();
+      expect(rangesRead).toHaveLength(reads);
+    },
+  );
+
+  test("of a matter without any time looks no further back than two weeks", async () => {
+    const { rangesRead } = mountSuggestedBefore(15);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(rangesRead).toHaveLength(2);
+    expect(
+      screen.queryByText(messages.billing.suggestions.noneThisDay),
+    ).toBeNull();
+  });
+
+  test("keeps the earlier day open once one of its suggestions is accepted", async () => {
+    const { date, writes } = mountSuggestedBefore(3);
+    const [first] = await findAccepts();
+    await press(first ?? panic("The day has no suggestion to accept"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes.at(0)).toMatchObject({ method: "DECIDE", body: { date } });
+    // The entry is there, so only the kept day can still show the other one.
+    await waitFor(() =>
       expect(
-        await screen.findByRole("button", {
-          name: new RegExp(`^${messages.common.edit}`, "u"),
-        }),
-      ).toBeTruthy();
-    } finally {
-      setSystemTime();
-    }
+        screen.getAllByRole("button", {
+          name: new RegExp(`^${messages.common.accept}`, "u"),
+        }).length,
+      ).toBe(1),
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+  });
+
+  test("of a matter without any time stays a month in another month than today's", async () => {
+    mountTimesheet([], {
+      date: Temporal.PlainDate.from(today).subtract({ months: 1 }).toString(),
+    });
+    expect(await screen.findByText(messages.billing.month.noTime)).toBeTruthy();
+    expect(
+      screen.queryByText(messages.billing.month.timeDescription),
+    ).toBeNull();
+  });
+
+  test("says that earlier suggestions could not be read again", async () => {
+    const { client } = mountWithClient([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) =>
+        new Request(...args).url.includes("/me/suggestions")
+          ? new Response(null, { status: 503 })
+          : await answer(...args),
+      { preconnect: () => undefined },
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByRole("button", { name: messages.common.retry }),
+    ).toBeTruthy();
+  });
+
+  test("names the earlier day it opened on, not today", async () => {
+    const { date } = mountSuggestedBefore(3);
+    await findAccepts();
+    const dayOfMonth = Temporal.PlainDate.from(date).day;
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`(^|\\D)${dayOfMonth}(\\D|$)`, "u"),
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+  });
+
+  test("says that earlier suggestions could not be read", async () => {
+    mountTimesheet([]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) =>
+        new Request(...args).url.includes("/me/suggestions")
+          ? new Response(null, { status: 503 })
+          : await answer(...args),
+      { preconnect: () => undefined },
+    );
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: messages.common.retry }),
+    ).toBeTruthy();
   });
 
   test("without any time asks no one to log it who may not", async () => {

@@ -148,11 +148,14 @@ const Swap = <Choice extends string>({
 
 /** The one question a scene lets the reader answer. */
 const Choice = <Value extends string>({
+  isOneRow = false,
   label,
   onChange,
   options,
   value,
 }: {
+  /** Labels short enough to stand side by side on a phone too. */
+  isOneRow?: boolean;
   label: string;
   onChange: (value: Value) => void;
   options: readonly { label: ReactNode; value: Value }[];
@@ -160,7 +163,10 @@ const Choice = <Value extends string>({
 }) => (
   <ToggleGroup<Value>
     aria-label={label}
-    className="h-auto max-w-full max-sm:grid max-sm:grid-cols-2"
+    className={cn(
+      "h-auto max-w-full",
+      !isOneRow && "max-sm:grid max-sm:grid-cols-2",
+    )}
     onValueChange={([next]) => {
       if (next !== undefined) {
         onChange(next);
@@ -640,12 +646,13 @@ export const TimePreview = () => {
           </span>
         </div>
       </SetupSurface>
-      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-80">
+      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-64">
         <div className="flex flex-col gap-3 p-4">
           <PictureText className="text-sm font-medium">
             {t("invoices.call")}
           </PictureText>
           <Choice
+            isOneRow
             label={words("duration")}
             onChange={setLength}
             options={CALL_LENGTHS.map((value) => ({
