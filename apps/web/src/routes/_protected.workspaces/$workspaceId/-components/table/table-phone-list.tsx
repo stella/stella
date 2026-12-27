@@ -27,6 +27,7 @@ import {
   useTableFindHighlight,
 } from "@/components/workspaces/table/find-highlight";
 import { splitByMatch } from "@/components/workspaces/table/find-highlight.logic";
+import { tableFileStem } from "@/components/workspaces/table/table-file-name";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import type { WorkspaceProperty } from "@/lib/types";
 import { usePortraitRevealed } from "@/lib/workspaces/portrait-reveal-store";
@@ -181,7 +182,7 @@ type PhoneRowProps = {
   workspaceId: string;
 };
 
-const PhoneRow = ({
+export const PhoneRow = ({
   entity,
   properties,
   taskDetails,
@@ -281,7 +282,7 @@ const PhoneRow = ({
             />
           ) : (
             Array.from(
-              (file ? name.replace(/\.[a-z0-9]{2,5}$/iu, "") : name).matchAll(
+              (file ? tableFileStem(name) : name).matchAll(
                 /[^_-]+[_-]*|[_-]+/gu,
               ),
               ({ 0: part, index }) => (
@@ -301,7 +302,7 @@ const PhoneRow = ({
                 content={field.content}
                 key={property.id}
                 property={property}
-                variant="kanban"
+                variant={field.content.type === "record" ? "table" : "kanban"}
               />
             );
             // A date or a figure says nothing without the name of its column.

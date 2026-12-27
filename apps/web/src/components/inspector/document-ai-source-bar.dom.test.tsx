@@ -26,6 +26,8 @@ const { loadPDF } = await import("@/lib/pdf/pdf-loader");
 const { getPageId } = await import("@/lib/pdf/utils");
 const { answerMarksKeys, answerMarksOptions } =
   await import("@/lib/workspaces/queries/answer-marks");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { useWorkspaceStore } = await import("@/lib/workspaces/store");
 
 const WORKSPACE_ID = "0199a3c4-5b6d-7e8f-9a0b-000000002001";
@@ -44,6 +46,7 @@ const MARKS = {
 afterEach(async () => {
   await act(async () => cleanup());
   useWorkspaceStore.getState().clearJustifications();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   mock.restore();
 });
 afterAll(async () => {
@@ -178,6 +181,28 @@ const createClient = () =>
 const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
   const pdf = await openPdf();
   const store = createRef<Store>();
+  const file = {
+    id: FILE_FIELD_ID,
+    entityId: ENTITY_ID,
+    label: "Contract.pdf",
+    fileName: "Contract.pdf",
+    mimeType: "application/pdf",
+    pdfFileId: null,
+    justificationFieldId: ANSWER_FIELD_ID,
+    propertyId: "property-file",
+    workspaceId: WORKSPACE_ID,
+  };
+  const open = () => {
+    useInspectorTabsStore.getState().openFile(file);
+    const tab = useInspectorTabsStore
+      .getState()
+      .tabs.find((candidate) => candidate.id === FILE_FIELD_ID);
+    if (tab?.type !== "pdf") {
+      throw new Error("Expected an open file");
+    }
+    return tab;
+  };
+  let activeTab = open();
   const tree = (isActiveTab: boolean) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -190,18 +215,7 @@ const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
           >
             <ExposeStore ref={store} />
             <DocumentAiSourceBar
-              activeTab={{
-                type: "pdf",
-                id: FILE_FIELD_ID,
-                entityId: ENTITY_ID,
-                label: "Contract.pdf",
-                fileName: "Contract.pdf",
-                mimeType: "application/pdf",
-                pdfFileId: null,
-                justificationFieldId: ANSWER_FIELD_ID,
-                propertyId: "property-file",
-                workspaceId: WORKSPACE_ID,
-              }}
+              activeTab={activeTab}
               fieldId={ANSWER_FIELD_ID}
               isActiveTab={isActiveTab}
               workspaceId={WORKSPACE_ID}
@@ -216,6 +230,11 @@ const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
     store.current?.getState().setDocument(pdf);
   });
   return {
+    reopen: async () =>
+      await act(async () => {
+        activeTab = open();
+        view.rerender(tree(true));
+      }),
     close: async () => await act(async () => view.unmount()),
     /** The viewer has finished its jump and shows this page alone. */
     readPage: async (page: number) =>
@@ -408,5 +427,24 @@ test("a citation pointed at before its document opens shares the request", async
   await server.finishMarks();
   expect(await pointed).toEqual({ type: "stored" });
   await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
+  expect(server.marksRequested()).toBe(1);
+});
+
+test("every press on the same answer returns to the mark after scrolling away", async () => {
+  const server = startServer();
+  const reader = await openAnswer(createClient());
+  await waitFor(() => expect(server.marksRequested()).toBe(1));
+  await server.finishMarks();
+  await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
+  for (const page of [CITED_PAGE + 1, CITED_PAGE - 1]) {
+    await reader.readPage(page);
+    expect(reader.scrollTo()).toBeNull();
+    useWorkspaceStore.getState().setActiveJustification(null);
+    await reader.reopen();
+    expect(useWorkspaceStore.getState().activeJustification?.id).toBe(
+      JUSTIFICATION_ID,
+    );
+    expect(reader.scrollTo()).toEqual(MARK_TARGET);
+  }
   expect(server.marksRequested()).toBe(1);
 });

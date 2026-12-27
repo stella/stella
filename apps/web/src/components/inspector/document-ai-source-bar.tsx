@@ -210,8 +210,12 @@ export const DocumentAiSourceBar = ({
         });
   const jumpPageId = useOptionalPDFStore((s) => s.scrollTo?.pageId);
   const readingPageId = useOptionalPDFStore((s) => s.readingPageId);
+  const requestKey = JSON.stringify([
+    justificationId,
+    activeTab.justificationRequestSeq,
+  ]);
   const openedRef = useRef<{
-    id: string;
+    requestKey: string;
     pageId: string;
     /** Where the jump ended: a page near the end may stop below another. */
     settledPageId: string | null;
@@ -223,7 +227,7 @@ export const DocumentAiSourceBar = ({
       return;
     }
     const opened =
-      openedRef.current?.id === justificationId ? openedRef.current : null;
+      openedRef.current?.requestKey === requestKey ? openedRef.current : null;
     if (opened?.atMark) {
       return;
     }
@@ -243,7 +247,7 @@ export const DocumentAiSourceBar = ({
       }
     } else {
       openedRef.current = {
-        id: justificationId,
+        requestKey,
         pageId: firstPageId,
         settledPageId: null,
         hasReaderLeft: false,
@@ -263,21 +267,18 @@ export const DocumentAiSourceBar = ({
     jumpPageId,
     justificationId,
     readingPageId,
+    requestKey,
     setScrollTo,
   ]);
 
-  // Folio (DOCX) parallel: once the justification activates on this
-  // tab, queue a scroll to the first citation's block so the user
-  // doesn't have to click a chip to land on it. Mirrors the PDF
-  // first-bbox auto-scroll above. Tracks "already scrolled for this
-  // justification id" so swapping back to the same cell doesn't
-  // re-fire the request mid-typing.
+  // Jump once per explicit request. Returning to the tab while editing
+  // must not replay a jump.
   const scrolledForDocxJustificationRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
     if (!isActiveTab || !justificationId) {
       return;
     }
-    if (scrolledForDocxJustificationRef.current === justificationId) {
+    if (scrolledForDocxJustificationRef.current === requestKey) {
       return;
     }
     // The inferred type predicate narrows the result to a verified docx
@@ -290,7 +291,7 @@ export const DocumentAiSourceBar = ({
     if (!firstDocxCitation) {
       return;
     }
-    scrolledForDocxJustificationRef.current = justificationId;
+    scrolledForDocxJustificationRef.current = requestKey;
     requestBlockScroll({
       tabId: activeTab.id,
       blockId: firstDocxCitation.blockId,
@@ -302,6 +303,7 @@ export const DocumentAiSourceBar = ({
     isActiveTab,
     justificationId,
     requestBlockScroll,
+    requestKey,
   ]);
 
   // Sync activeJustification before paint so PageCitation can
@@ -322,6 +324,7 @@ export const DocumentAiSourceBar = ({
     justificationId,
     hasBoundingBoxCitations,
     isActiveTab,
+    requestKey,
     setActiveJustification,
   ]);
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -44,6 +45,22 @@ const property = {
     dependencies: [],
   },
 } as const satisfies WorkspaceProperty;
+const file = {
+  entityId,
+  id: toSafeId<"field">("synthetic-file-field"),
+  propertyId: fileProperty,
+  content: {
+    type: "file",
+    version: 1,
+    id: "synthetic-file-id",
+    fileName: "supplier-agreement.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 1,
+    sha256Hex: "",
+    encrypted: false,
+    pdfFileId: null,
+  },
+} as const;
 const entity = {
   entityId,
   kind: "document",
@@ -84,22 +101,7 @@ const entity = {
   sortOrder: null,
   activeEditBy: null,
   fields: {
-    [fileProperty]: {
-      entityId,
-      id: toSafeId<"field">("synthetic-file-field"),
-      propertyId: fileProperty,
-      content: {
-        type: "file",
-        version: 1,
-        id: "synthetic-file-id",
-        fileName: "supplier-agreement.pdf",
-        mimeType: "application/pdf",
-        sizeBytes: 1,
-        sha256Hex: "",
-        encrypted: false,
-        pdfFileId: null,
-      },
-    },
+    [fileProperty]: file,
     [property.id]: {
       entityId,
       id: toSafeId<"field">("synthetic-answer-field"),
@@ -130,22 +132,29 @@ const capabilities = resolveActionCapabilities({
   settings: undefined,
 });
 
+const { PhoneRow } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/table/table-phone-list");
+
+const renderCell = (child: ReactNode, open = false) =>
+  renderToStaticMarkup(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <QueryClientProvider client={new QueryClient()}>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={user}>
+            <ActionCapabilitiesProvider value={capabilities}>
+              <TableCellOpen value={open}>{child}</TableCellOpen>
+            </ActionCapabilitiesProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+
 const buttonNames = (open: boolean) =>
   [
-    ...renderToStaticMarkup(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <QueryClientProvider client={new QueryClient()}>
-          <FormattingProvider locale="en" timeZone="UTC">
-            <AuthenticatedUserProvider user={user}>
-              <ActionCapabilitiesProvider value={capabilities}>
-                <TableCellOpen value={open}>
-                  <PropertyCell entity={entity} property={property} />
-                </TableCellOpen>
-              </ActionCapabilitiesProvider>
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
-        </QueryClientProvider>
-      </IntlProvider>,
+    ...renderCell(
+      <PropertyCell entity={entity} property={property} />,
+      open,
     ).matchAll(/<button[^>]*aria-label="([^"]*)"/gu),
   ].map((match) => match[1]);
 
@@ -155,4 +164,69 @@ test("an answer carries its own actions only while its cell is open", () => {
   for (const action of actions) {
     expect(buttonNames(false)).not.toContain(action);
   }
+});
+
+const phoneRow = (row: WorkspaceEntity, column: WorkspaceProperty) =>
+  renderCell(
+    <PhoneRow
+      entity={{ ...row, children: [] }}
+      properties={[column]}
+      taskDetails={() => null}
+      workspaceId={property.workspaceId}
+    />,
+  );
+
+test("a filename consisting only of an extension stays visible in the table and list", () => {
+  const column = {
+    ...property,
+    id: fileProperty,
+    content: { version: 1, type: "file" },
+  } as const;
+  const row = {
+    ...entity,
+    name: null,
+    fields: {
+      [fileProperty]: {
+        ...file,
+        content: { ...file.content, fileName: ".pdf" },
+      },
+    },
+  };
+  const table = renderCell(<PropertyCell entity={row} property={column} />);
+  expect(table).toContain("data-file-name");
+  expect(table).not.toContain('class="sr-only">.pdf');
+  expect(phoneRow(row, column)).toContain(">.pdf<wbr");
+});
+
+test("a resolved record shows its summary in the phone list", () => {
+  const column = {
+    ...property,
+    content: { version: 1, type: "record", shape: { type: "tool-output" } },
+  } as const;
+  const row: WorkspaceEntity = {
+    ...entity,
+    fields: {
+      [property.id]: {
+        entityId,
+        id: toSafeId<"field">("synthetic-record"),
+        propertyId: property.id,
+        content: {
+          version: 1,
+          type: "record",
+          schemaVersion: 1,
+          state: {
+            status: "resolved",
+            input: { name: "Granite" },
+            provenance: {
+              url: "https://example.test/entry",
+              retrievedAt: property.createdAt,
+              sha256: "0".repeat(64),
+            },
+            result: { kind: "one", record: { name: "Granite Properties" } },
+          },
+        },
+      },
+    },
+  };
+  expect(phoneRow(row, column)).toContain("Granite Properties");
 });

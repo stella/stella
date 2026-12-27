@@ -40,6 +40,7 @@ import {
   HighlightedText,
   useTableFindHighlight,
 } from "@/components/workspaces/table/find-highlight";
+import { tableFileStem } from "@/components/workspaces/table/table-file-name";
 import {
   isCurrentStorageOwner,
   storageOwner,
@@ -1055,8 +1056,8 @@ const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
       </BidiText>
     );
   }
-  const extension = /\.[a-z0-9]{2,5}$/iu.exec(fileName)?.at(0) ?? "";
-  const name = fileName.slice(0, fileName.length - extension.length);
+  const name = tableFileStem(fileName);
+  const extension = fileName.slice(name.length);
   const cut =
     Array.from(fileNameGraphemes.segment(name)).at(-FILE_NAME_END_LENGTH)
       ?.index ?? 0;
