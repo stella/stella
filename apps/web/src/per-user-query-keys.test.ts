@@ -618,6 +618,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "caller-marker",
     reason: OWN_EDIT_SESSION,
   },
+  "entities/get.ts": {
+    kind: "caller-marker",
+    reason:
+      "The shared document marks whether its reader has a kept copy. The copies themselves use the reader's key.",
+  },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
   "entities/recovery-drafts/list.ts": {
     kind: "keyed",
