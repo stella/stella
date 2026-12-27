@@ -1622,6 +1622,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "inbox", "passed-on-update"],
+    "description": "Pass an item of the caller's Inbox on to a colleague who can open it. The colleague is told, and the item stays under what is with others until it is finished.",
+    "name": "capability:inbox.passed-on.update",
+    "title": "inbox.passed-on.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "inbox", "seen-update"],
     "description": "Mark a new hearing, or a task nobody can change any more, as seen by the caller, or take that back. Refused for anything that has to be finished or dismissed.",
     "name": "capability:inbox.seen.update",

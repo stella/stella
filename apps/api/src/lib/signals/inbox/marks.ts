@@ -75,12 +75,16 @@ type WriteMarkOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
-type MarkMetadata = { change: string; laterUntil?: string | null };
+type MarkMetadata = {
+  change: string;
+  laterUntil?: string | null;
+  toUserId?: string;
+};
 
 type ItemMatter = (typeof inboxItemMarks.$inferSelect)["workspaceId"];
 
 /** Names the matter: who cannot open it must not read the event either. */
-const markEvent = (
+export const markEvent = (
   item: InboxItemRef,
   workspaceId: ItemMatter,
   metadata: MarkMetadata,

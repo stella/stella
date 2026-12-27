@@ -655,6 +655,7 @@ export type StructuralApiRefusalCode =
   | "seat_limit_reached"
   | "seller_profile_not_found"
   | "service_unavailable"
+  | "signal_already_decided"
   | "skill_install_failed"
   | "skill_name_conflict"
   | "skill_proposal_comments_required"

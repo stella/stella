@@ -7,8 +7,6 @@ import { SIGNAL_STATUS } from "@stll/api-contract/signals";
 import { member } from "@/api/db/auth-schema";
 import { inboxItemMarks, SIGNAL_EVENT_TYPE } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { transitionSignal } from "@/api/handlers/signals/transition";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -22,11 +20,13 @@ import {
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
 import {
   inboxItemNotFound,
+  markEvent,
   readersMark,
   waitingItem,
 } from "@/api/lib/signals/inbox/marks";
 import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
+import { transitionSignal } from "@/api/lib/signals/transition";
 import {
   lockAssignablePeople,
   removeTaskAssignment,
@@ -64,7 +64,7 @@ const notPermitted = () =>
 
 /** The item is with the colleague; what the reader had put off is over. */
 const markPassedOn = async (
-  { tx, reader, item, toUserId }: PassOnOptions,
+  { tx, reader, item, toUserId, recordAuditEvent }: PassOnOptions,
   workspaceId: SafeId<"workspace"> | null,
 ) => {
   const isTask = item.type === INBOX_ITEM_TYPE.TASK;
@@ -74,7 +74,6 @@ const markPassedOn = async (
     passedOnAt: reader.now,
     passedOnTo: toUserId,
   };
-  // audit: skip - passInboxItemOn records the hand-over in this transaction.
   await tx
     .insert(inboxItemMarks)
     .values({
@@ -93,6 +92,10 @@ const markPassedOn = async (
       ],
       set: { ...passedOn, updatedAt: reader.now },
     });
+  await recordAuditEvent(
+    tx,
+    markEvent(item, workspaceId, { change: "inbox-passed-on", toUserId }),
+  );
 };
 
 /**
@@ -187,13 +190,6 @@ const passTaskOn = async (
     ],
   });
   await markPassedOn(options, workspaceId);
-  await recordAuditEvent(tx, {
-    action: AUDIT_ACTION.UPDATE,
-    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-    resourceId: item.taskId,
-    workspaceId,
-    metadata: { kind: "task", change: "inbox-passed-on", toUserId },
-  });
   return Result.ok({
     toUserId,
     owed: await oweTaskAssigned(tx, {
@@ -276,12 +272,7 @@ const passSignalOn = async (
           recordAuditEvent,
           workspaceId: existing.workspaceId,
           previousStatus: existing.status,
-          metadata: {
-            kind: existing.kind,
-            scoutKey: existing.scoutKey,
-            change: "inbox-passed-on",
-            toUserId,
-          },
+          metadata: { kind: existing.kind, scoutKey: existing.scoutKey },
         },
       });
       if (moved.isErr()) {
