@@ -157,3 +157,93 @@ test("a document the editor cannot write stays open with its text", async ({
     });
   }
 });
+
+test("a document the editor cannot write outlives a reload and a second tab", async ({
+  page,
+  context,
+  request,
+  browserErrors,
+}, testInfo) => {
+  browserErrors.tolerate({ pattern: /action-failure/u });
+  await page.addInitScript(() => {
+    const Native = globalThis.CompressionStream;
+    globalThis.CompressionStream = class extends Native {
+      constructor(format: CompressionFormat) {
+        if (Reflect.get(globalThis, "refuseWriting") === true) {
+          throw new Error("The part cannot be written");
+        }
+        super(format);
+      }
+    };
+  });
+  const workspace = await createTestWorkspace(request, "save-refused-reload");
+  try {
+    const name = "Refused.docx";
+    await apiUploadDocx(request, workspace.id, workspace.filePropertyId, {
+      name,
+      mimeType: DOCX_MIME_TYPE,
+      buffer: await readFile(
+        path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
+      ),
+    });
+    const show = async (tab: typeof page) => {
+      await tab.goto(`/workspaces/${workspace.id}/${workspace.viewId}`);
+      await openSavedView(tab, "Table", ready);
+      await tab
+        .getByRole("grid")
+        .getByRole("button", { exact: true, name })
+        .click(ready);
+      const line = tab.locator(".layout-run-text", {
+        hasText: "Stella E2E test document.",
+      });
+      await expect(line).toBeVisible(ready);
+      return line;
+    };
+    const picture = async (tab: typeof page, title: string) =>
+      await testInfo.attach(title, {
+        body: await tab.screenshot(),
+        contentType: "image/png",
+      });
+    const line = await show(page);
+    await line.click(ready);
+    await expect(
+      page.locator('[aria-label="Document content"][contenteditable="true"]'),
+    ).toBeVisible(ready);
+    await page.evaluate(() => {
+      Reflect.set(globalThis, "refuseWriting", true);
+    });
+    await line.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(typed);
+    const kept = page.locator(".layout-run-text", { hasText: typed });
+    await expect(kept).toBeVisible(ready);
+    await expect(
+      page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
+    ).toBeVisible(ready);
+    await test.step("second tab", async () => {
+      const second = await context.newPage();
+      await show(second);
+      await picture(second, "second-tab");
+      await expect
+        .soft(second.locator(".layout-run-text", { hasText: typed }))
+        .toBeVisible();
+      await second.close();
+      await expect.soft(kept, "the first tab keeps it").toBeVisible();
+    });
+    await test.step("reload", async () => {
+      const asking = page.waitForEvent("dialog", ready);
+      const reloading = page.reload();
+      const dialog = await asking;
+      expect(dialog.type(), "the browser asks first").toBe("beforeunload");
+      await dialog.accept();
+      await reloading;
+      await show(page);
+      await picture(page, "after-reload");
+      await expect.soft(kept, "the text after the reload").toBeVisible();
+    });
+  } finally {
+    await deleteTestWorkspace(request, workspace.id, {
+      leave: { page, testInfo },
+    });
+  }
+});

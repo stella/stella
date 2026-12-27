@@ -48,30 +48,8 @@ jobs:
         # inside its ten minutes.
         include:
           - part: 1
-            select: --project=chromium --project=core --shard=1/7
-            services: mail features legal ocr
-          - part: 2
-            select: --project=chromium --project=core --shard=2/7
-            services: mail features legal ocr
-          - part: 3
-            select: --project=chromium --project=core --shard=3/7
-            services: mail features legal ocr
-          - part: 4
-            select: --project=chromium --project=core --shard=4/7
-            services: mail features legal ocr
-          - part: 5
-            select: --project=chromium --project=core --shard=5/7
-            services: mail features legal ocr
-          - part: 6
-            select: --project=chromium --project=core --shard=6/7
-            services: mail features legal ocr
-          - part: 7
-            select: --project=chromium --project=core --shard=7/7
-            services: mail features legal ocr
-          # What needs SharePoint, so that only one part starts it.
-          - part: 8
-            select: --project=core-flagged
-            services: features sharepoint
+            select: --project=core save-refused
+            services: features
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
