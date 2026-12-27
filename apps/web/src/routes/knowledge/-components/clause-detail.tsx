@@ -424,6 +424,7 @@ export const DetailContent = ({
     });
   };
   const bodySave = useClauseBodySave({
+    clauseId,
     initialHead: detail,
     version,
     persist: async (write) =>

@@ -69,6 +69,7 @@ const mountSave = ({
   const hook = renderHook(
     ({ initialBody, stamp = updatedAt }) =>
       useClauseBodySave({
+        clauseId: "test-clause",
         initialHead: { body: initialBody, updatedAt: stamp },
         version,
         readHead: readHead ? async () => revision(await readHead()) : undefined,
