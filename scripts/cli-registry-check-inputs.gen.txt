@@ -17,7 +17,10 @@ apps/api/src/lib/conditions/contract.ts
 apps/api/src/lib/conditions/parse-stored.ts
 apps/api/src/lib/corpus-index/core.ts
 apps/api/src/lib/data-export/version-scope.ts
+apps/api/src/lib/db/member-admission/administrator-removal.ts
 apps/api/src/lib/db/member-admission/admit-member.ts
+apps/api/src/lib/db/member-admission/join-request-transitions.ts
+apps/api/src/lib/db/member-admission/join-request.ts
 apps/api/src/lib/db/member-admission/member-limits.ts
 apps/api/src/lib/db/operator-activity/calendar.ts
 apps/api/src/lib/db/operator-activity/read.ts
