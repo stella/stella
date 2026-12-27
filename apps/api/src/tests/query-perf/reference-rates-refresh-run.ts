@@ -1,12 +1,11 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { referenceRateChanges, referenceRateSeries } from "@/api/db/schema";
 import {
-  parseCnbRepoHistory,
-  parseEcbSeriesCsv,
-} from "@/api/lib/reference-rates/parse";
-import { readPublishedFixture } from "@/api/lib/reference-rates/published-history.test-helpers";
+  publishedHistories,
+  readPublishedFixture,
+} from "@/api/lib/reference-rates/published-history.test-helpers";
 import { REFERENCE_RATE_SERIES } from "@/api/lib/reference-rates/series";
 import type { ReferenceRateTransport } from "@/api/lib/reference-rates/store";
 import {
@@ -22,22 +21,8 @@ import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 const HISTORY_SERIES = "query-perf-history";
 const FETCHED_AT = new Date("2026-12-08T10:14:30.000Z");
 
-const publishedChanges = async () => {
-  const cnb = parseCnbRepoHistory(
-    await readPublishedFixture("cz-cnb-repo"),
-    REFERENCE_RATE_SERIES["cz-cnb-repo"],
-  );
-  const ecb = parseEcbSeriesCsv(
-    await readPublishedFixture("ecb-mro"),
-    REFERENCE_RATE_SERIES["ecb-mro"],
-  );
-  return Result.isOk(cnb) && Result.isOk(ecb)
-    ? { "cz-cnb-repo": cnb.value, "ecb-mro": ecb.value }
-    : panic("The published fixtures parse");
-};
-
 /**
- * One routine refresh: both series stored up to their previous change, the
+ * One routine refresh: every series stored up to their previous change, the
  * publishers now listing one more. Another series' history grows beside them,
  * so a statement that scans the shared tables shows up as growth.
  */
@@ -45,12 +30,14 @@ export const measureReferenceRateRefreshHistory = async (
   openClient: GatedTestClientScope["openClient"],
 ) => {
   const { db } = openClient({ connection: QUERY_PERF_CONNECTION_SETTINGS });
-  const published = await publishedChanges();
+  const published = await publishedHistories();
   const documents: Readonly<Record<string, string>> = {
     [REFERENCE_RATE_SERIES["cz-cnb-repo"].sourceUrl]:
       await readPublishedFixture("cz-cnb-repo"),
     [REFERENCE_RATE_SERIES["ecb-mro"].sourceUrl]:
       await readPublishedFixture("ecb-mro"),
+    [REFERENCE_RATE_SERIES["de-bundesbank-base"].sourceUrl]:
+      await readPublishedFixture("de-bundesbank-base"),
   };
   const transport: ReferenceRateTransport = async (url) =>
     await Promise.resolve(
@@ -75,7 +62,7 @@ export const measureReferenceRateRefreshHistory = async (
     );
     // db-await-in-loop: the stored histories land before the run is captured.
     await db.insert(referenceRateChanges).values(
-      Object.entries(published).flatMap(([seriesId, changes]) =>
+      Object.entries(published).flatMap(([seriesId, { changes }]) =>
         changes.slice(0, -1).map(({ effectiveFrom, ratePercent }) => ({
           seriesId,
           effectiveFrom,
