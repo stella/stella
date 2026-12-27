@@ -43,7 +43,7 @@
     "fileNeedsNewerOutlook": "Elle ne transmet pas les pièces jointes. Vous pouvez importer l’e-mail dans le dossier depuis stella. Les résumés et les brouillons fonctionnent ici.",
     "fileNeedsNewerOutlookTitle": "Cette version d’Outlook est trop ancienne",
     "filed": "Classé",
-    "filedWithAttachments": "Classé avec ses pièces jointes",
+    "filedWithAttachments": "Classé avec pièces jointes",
     "filedWithout": "{email}, <missing>sans {count, plural, one {# image} many {# images} other {# images}}</missing>",
     "filedWithoutDetail": "Absent de l’e-mail classé : {names}. Cet Outlook ne transmet pas l’e-mail d’origine, stella l’a donc recomposé à partir du texte et des pièces jointes.",
     "filedWithoutTitle": "Les images du texte manquent",

@@ -43,7 +43,7 @@
     "fileNeedsNewerOutlook": "Nie przekazuje załączników. Wiadomość możesz przesłać do sprawy w aplikacji stella. Podsumowania i wersje robocze działają tutaj.",
     "fileNeedsNewerOutlookTitle": "Ta wersja Outlooka jest za stara",
     "filed": "Zapisano",
-    "filedWithAttachments": "Zapisano razem z załącznikami",
+    "filedWithAttachments": "Zapisano z załącznikami",
     "filedWithout": "{email}, <missing>bez {count, plural, one {# obrazu} few {# obrazów} many {# obrazów} other {# obrazu}}</missing>",
     "filedWithoutDetail": "Brakuje w zapisanej wiadomości: {names}. Ten Outlook nie przekazuje oryginału, więc stella złożyła wiadomość z tekstu i załączników.",
     "filedWithoutTitle": "Brakuje obrazów z treści",

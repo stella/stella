@@ -66,6 +66,12 @@ for (const locale of UI_LOCALES) {
     const pane = page.locator("body");
     await expect.poll(async () => await findSetupFaults(pane)).toEqual([]);
     await expect.poll(async () => await findCoveredWords(pane)).toEqual([]);
+    // Some systems draw letters a little wider: a line that only just fits
+    // here would wrap there, and its taller piece would cover the next.
+    await page.addStyleTag({
+      content: "[data-setup-scene] { letter-spacing: 0.02em }",
+    });
+    expect(await findCoveredWords(pane)).toEqual([]);
   });
 
   test(`an email and its matter fit the narrowest pane in ${locale}`, async ({
