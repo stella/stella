@@ -35,12 +35,19 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
-import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import {
   DIGEST_VERSION,
   type FailedTest,
   testFileCandidates,
 } from "./ci-failure-digest";
+import {
+  DIGEST_EVIDENCE,
+  type EvidenceArtifact,
+  FLAKE_REPORT_EVIDENCE,
+  flakeReportFileSchema,
+  HISTORY_WINDOW_DAYS,
+  QUARANTINE_EVIDENCE,
+} from "./flaky-test-evidence";
 import {
   annotationData,
   annotationProperty,
@@ -58,23 +65,15 @@ import {
   testId,
 } from "./flaky-test-quarantine";
 
-export const HISTORY_WINDOW_DAYS = 7;
 // Distinct commits on which a test failed and then passed before a quarantine
 // is proposed: one retry is noise, a pattern across commits is a flake.
 export const PROPOSAL_THRESHOLD = 3;
 export const PROPOSED_QUARANTINE_DAYS = 14;
 export const HISTORY_ARTIFACT = "flaky-test-history";
 export const HISTORY_FILE = "flaky-test-history.json";
-const FAILURE_DIGEST_ARTIFACT = "ci-failures";
-const FLAKE_REPORT_ARTIFACT = "flake-gate-report";
 const CI_WORKFLOW = "ci.yml";
 const FULL_DEPTH_WORKFLOWS = ["main-heavy.yml", "main-pr-depth.yml"] as const;
 const SHOWN_OBSERVATIONS = 10;
-
-// One report artifact per ci-tests matrix job.
-export const quarantineArtifactName = (
-  shard: (typeof FULL_TEST_JOB_SHARDS)[number],
-): string => `flaky-test-quarantine-${shard}`;
 
 const sourceFields = {
   at: v.string(),
@@ -865,19 +864,6 @@ const digestFileSchema = v.object({
   ),
 });
 
-const flakeReportFileSchema = v.object({
-  results: v.array(
-    v.object({
-      file: v.string(),
-      runs: v.number(),
-      // Reports from before this field judged every run. Once they have left
-      // the history window it can be required.
-      judgedRuns: v.optional(v.number()),
-      failedTests: v.record(v.string(), v.number()),
-    }),
-  ),
-});
-
 const successfulJobFamilySteps = (
   raw: string,
 ): { readonly job: string; readonly step: string }[] => {
@@ -1116,9 +1102,9 @@ export const collectEvidence = async ({
   const listedRunIds = new Set(workflowRuns.map(({ id }) => id));
 
   type Located = ArtifactSource & { readonly dir: string };
-  const download = async (
-    name: string,
-  ): Promise<Result<Located[], GhCommandError>> => {
+  const download = async ({
+    artifact: name,
+  }: EvidenceArtifact): Promise<Result<Located[], GhCommandError>> => {
     const listed = await gh([
       "api",
       "--paginate",
@@ -1211,14 +1197,14 @@ export const collectEvidence = async ({
     return parsed.output;
   };
 
-  const digests = await download(FAILURE_DIGEST_ARTIFACT);
+  const digests = await download(DIGEST_EVIDENCE);
   if (digests.isErr()) {
     return digests;
   }
   const parsedDigests = digests.value.flatMap(({ dir, ...source }) => {
     const records = readOr(
       digestFileSchema,
-      path.join(dir, "ci-failures.json"),
+      path.join(dir, DIGEST_EVIDENCE.file),
     )?.failures;
     return records === undefined
       ? []
@@ -1241,13 +1227,13 @@ export const collectEvidence = async ({
   if (receipts.isErr()) {
     return receipts;
   }
-  const flakeReports = await download(FLAKE_REPORT_ARTIFACT);
+  const flakeReports = await download(FLAKE_REPORT_EVIDENCE);
   if (flakeReports.isErr()) {
     return flakeReports;
   }
   const quarantineReports: Located[] = [];
-  for (const shard of FULL_TEST_JOB_SHARDS) {
-    const reports = await download(quarantineArtifactName(shard));
+  for (const evidence of QUARANTINE_EVIDENCE) {
+    const reports = await download(evidence);
     if (reports.isErr()) {
       return reports;
     }
@@ -1266,7 +1252,7 @@ export const collectEvidence = async ({
       flakeReports: flakeReports.value.flatMap(({ dir, ...source }) => {
         const report = readOr(
           flakeReportFileSchema,
-          path.join(dir, "flake-gate-report.json"),
+          path.join(dir, FLAKE_REPORT_EVIDENCE.file),
         );
         return report === undefined
           ? []

@@ -11,6 +11,10 @@ import { assertProperty } from "@stll/property-testing";
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
 import {
+  HISTORY_WINDOW_DAYS,
+  quarantineArtifactName,
+} from "./flaky-test-evidence";
+import {
   buildHistory,
   collectEvidence,
   type Evidence,
@@ -20,7 +24,6 @@ import {
   GhCommandError,
   HISTORY_ARTIFACT,
   HISTORY_FILE,
-  HISTORY_WINDOW_DAYS,
   jobFamily,
   jobSummary,
   type Observation,
@@ -28,7 +31,6 @@ import {
   proposalBody,
   PROPOSED_QUARANTINE_DAYS,
   proposeQuarantine,
-  quarantineArtifactName,
   quarantineCandidates,
   resolveOwners,
   resolveTestFile,
@@ -678,7 +680,7 @@ describe("evidence collection", () => {
     expect(downloads).toEqual(["1"]);
   });
 
-  test("a gate report is read by its judged runs, and an older one by all its runs", async () => {
+  test("a gate report is read by its judged runs, and without them by all its runs", async () => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
     const result = { file: "scripts/a.test.ts", runs: 5 };
