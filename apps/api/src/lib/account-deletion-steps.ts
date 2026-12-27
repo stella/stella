@@ -108,6 +108,7 @@ import {
   templateLookupFormatUserDefaults,
   timerActivityDevices,
   timeTimers,
+  unsavedDocumentCopies,
   userFiles,
   userProfessionalUseAcceptances,
   WORK_OBLIGATION_EVENT_TYPE,
@@ -165,6 +166,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey } from "@/api/lib/file-key";
 import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot-retirement";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
@@ -200,6 +202,7 @@ import {
   pdfSigningSessionHeld,
   pendingUploadHeld,
   skillBlindTestHeld,
+  unsavedCopyHeld,
   userFileHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -1344,19 +1347,51 @@ export type DeleteDesktopEditSessionsParams = {
   s3KeysToDelete: string[];
 };
 
+const deletePrivateDocumentCopies = async ({
+  tx,
+  currentUserId,
+  s3KeysToDelete,
+}: DeleteDesktopEditSessionsParams): Promise<void> => {
+  await queueDeletedObjects(
+    holdGovernedRows(
+      // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
+      tx
+        .delete(unsavedDocumentCopies)
+        .where(
+          and(
+            eq(unsavedDocumentCopies.createdBy, currentUserId),
+            not(unsavedCopyHeld),
+          ),
+        )
+        .returning({
+          organizationId: matterOrganizationId(
+            unsavedDocumentCopies.workspaceId,
+          ),
+          workspaceId: unsavedDocumentCopies.workspaceId,
+          fileId: unsavedDocumentCopies.fileId,
+          format: unsavedDocumentCopies.format,
+        }),
+      { tx, chatOf: null },
+    ),
+    { s3KeysToDelete, keysOf: (row) => [unsavedCopyObjectKey(row)] },
+  );
+};
+
 const DELETE_DESKTOP_EDIT_SESSIONS_TABLES = [
+  unsavedDocumentCopies,
   desktopEditSessions,
   desktopEditHandoffs,
 ] as const satisfies readonly PgTable[];
 
 /**
- * 6. Desktop edit sessions and handoffs (cascade on createdBy → user.id).
+ * 6. Private drafts, kept copies and handoffs (cascade on createdBy → user.id).
  */
 export const deleteDesktopEditSessionsAndHandoffs = async ({
   tx,
   currentUserId,
   s3KeysToDelete,
 }: DeleteDesktopEditSessionsParams): Promise<void> => {
+  await deletePrivateDocumentCopies({ tx, currentUserId, s3KeysToDelete });
   const ownHandoffs = eq(desktopEditHandoffs.createdBy, currentUserId);
   await holdGovernedRows(
     tx

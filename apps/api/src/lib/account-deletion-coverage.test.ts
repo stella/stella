@@ -199,12 +199,6 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Template last-editor attribution, kept like its created_by: account deletion soft-deletes the user row, and the library shows a departed editor as no one.",
   },
   {
-    table: "unsaved_document_copies",
-    column: "created_by",
-    onDelete: "set null",
-    note: "The copy belongs to the document and follows its retention and legal holds. The anonymized author reference grants no access after account deletion and cannot be reassigned to another member. A hard deletion clears it.",
-  },
-  {
     table: "usage_events",
     column: "user_id",
     onDelete: "restrict",
@@ -523,6 +517,17 @@ describe("account deletion FK coverage", () => {
         ),
       ).toBe(false);
     }
+  });
+
+  test("kept copies follow private drafts through account cleanup", () => {
+    expect(ACCOUNT_DELETION_MANUAL_TABLES).toContain(
+      schema.unsavedDocumentCopies,
+    );
+    expect(findUserForeignKeys()).toContainEqual({
+      tableName: "unsaved_document_copies",
+      columnName: "created_by",
+      onDelete: "cascade",
+    });
   });
 
   test("every direct FK to the soft-retained user table is handled or tracked", () => {

@@ -357,6 +357,9 @@ const desktopEditHandoffRetained = holdIsOnOwnMatter(
 const desktopEditSessionRetained = holdIsOnOwnMatter(
   desktopEditSessions.workspaceId,
 );
+const unsavedCopyRetained = holdIsOnOwnMatter(
+  unsavedDocumentCopies.workspaceId,
+);
 const folioCollabRoomRetained = holdIsOnOwnMatter(folioCollabRooms.workspaceId);
 const pendingUploadRetained = holdIsOnOwnMatter(pendingUploads.workspaceId);
 
@@ -429,6 +432,7 @@ export const desktopEditHandoffHeld = retainedByActiveHold(
 export const desktopEditSessionHeld = retainedByActiveHold(
   desktopEditSessionRetained,
 );
+export const unsavedCopyHeld = retainedByActiveHold(unsavedCopyRetained);
 export const fileChatThreadHeld = retainedByActiveHold(fileChatThreadRetained);
 export const folioCollabRoomHeld = retainedByActiveHold(
   folioCollabRoomRetained,
@@ -574,6 +578,7 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${fileChatThreads} WHERE ${fileChatThreads.userId} = ${userId} AND ${fileChatThreadRetained}
   UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRoomRetained}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} WHERE ${desktopEditSessions.createdBy} = ${userId} AND ${desktopEditSessionRetained}
+  UNION ALL SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.createdBy} = ${userId} AND ${unsavedCopyRetained}
   UNION ALL SELECT 1 FROM ${desktopEditHandoffs} WHERE ${desktopEditHandoffs.createdBy} = ${userId} AND ${desktopEditHandoffRetained}
   UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
   UNION ALL SELECT 1 FROM ${skillBlindTests} WHERE ${skillBlindTests.userId} = ${userId} AND ${skillBlindTestRetained}
@@ -977,6 +982,7 @@ const holdsAccountContent = ({
     UNION SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}
+    UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${unsavedDocumentCopies} c ON c.workspace_id = w.id WHERE c.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditHandoffs} h ON h.workspace_id = w.id WHERE h.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${pdfSigningSessions} p ON p.workspace_id = w.id WHERE p.created_by = ${userId}`;
   const membershipOrganizations =

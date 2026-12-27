@@ -9,7 +9,7 @@ CREATE TABLE "unsaved_document_copies" (
   "entity_id" uuid NOT NULL,
   "session_id" uuid NOT NULL,
   "property_id" uuid NOT NULL,
-  "created_by" text,
+  "created_by" text NOT NULL,
   "file_name" varchar(256) NOT NULL,
   "revision" integer NOT NULL,
   "format" text NOT NULL,
@@ -26,7 +26,7 @@ CREATE INDEX "unsaved_document_copies_entity_idx" ON "unsaved_document_copies" (
 CREATE INDEX "unsaved_document_copies_created_by_idx" ON "unsaved_document_copies" ("created_by");--> statement-breakpoint
 CREATE UNIQUE INDEX "unsaved_document_copies_file_uidx" ON "unsaved_document_copies" ("workspace_id","file_id");--> statement-breakpoint
 ALTER TABLE "unsaved_document_copies" ADD CONSTRAINT "unsaved_document_copies_workspace_id_workspaces_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "workspaces"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "unsaved_document_copies" ADD CONSTRAINT "unsaved_document_copies_created_by_user_id_fkey" FOREIGN KEY ("created_by") REFERENCES "user"("id") ON DELETE SET NULL;--> statement-breakpoint
+ALTER TABLE "unsaved_document_copies" ADD CONSTRAINT "unsaved_document_copies_created_by_user_id_fkey" FOREIGN KEY ("created_by") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "unsaved_document_copies" ADD CONSTRAINT "unsaved_document_copies_entity_workspace_fk" FOREIGN KEY ("entity_id","workspace_id") REFERENCES "entities"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "unsaved_document_copies" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "unsaved_document_copies" FORCE ROW LEVEL SECURITY;--> statement-breakpoint

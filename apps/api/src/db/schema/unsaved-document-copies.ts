@@ -57,12 +57,12 @@ export const unsavedDocumentCopies = p.pgTable(
     /** Original file column, retained even if the column goes away. */
     propertyId: safeUuid<"property">("property_id").notNull(),
     /**
-     * The person who typed the text, and the only one who reads it. Null once
-     * their account is gone: like the document, the text stays in the matter.
+     * The person who typed the text, and the only one who reads it.
      */
     createdBy: p
       .text("created_by")
-      .references(() => user.id, { onDelete: "set null" }),
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     /** The document's file name when the text was kept. */
     fileName: p.varchar("file_name", { length: 256 }).notNull(),
     /** Counts the states of one run; a lower one never replaces a higher. */

@@ -17,7 +17,6 @@ import {
   organizationFileUsage,
   unsavedDocumentCopies,
   workspaceMembers,
-  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
@@ -26,13 +25,17 @@ import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { deleteDesktopEditSessionsAndHandoffs } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
+import { retainedMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -755,16 +758,95 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     );
   });
 
-  test("the text stays with the document when its author's account goes", async () => {
-    const { colleagueId, keep, keyOf, rows, seen, stored } = fixture;
+  const deleteAccount = async () => {
+    const { colleagueId, leaveMatter } = fixture;
+    // A departed member can still own a draft in a former matter. The copy
+    // itself must bring that organization under the account's hold fences.
+    await leaveMatter(colleagueId);
+    await rootDb.delete(member).where(eq(member.userId, colleagueId));
+    return await rootDb.transaction(async (tx) => {
+      const account = { tx, organizationIds: [], userId: colleagueId };
+      await openAccountDeletion(account);
+      const s3KeysToDelete: string[] = [];
+      await deleteDesktopEditSessionsAndHandoffs({
+        tx,
+        currentUserId: colleagueId,
+        s3KeysToDelete,
+      });
+      const retained = await retainedMatterIdsForAccount(account);
+      await anonymizeDeletedAccountRow(tx, colleagueId);
+      return { s3KeysToDelete, retained };
+    });
+  };
+
+  test("soft account deletion queues only the departing author's copies", async () => {
+    const { author, colleagueId, keep, rows, keyOf, download } = fixture;
+    const mine = copyId();
+    expect(await keep(author, mine, 1, first)).toBe(200);
+    expect(await keep(colleagueId, copyId(), 1, second)).toBe(200);
+    const theirs = (await rows()).filter(
+      (row) => row.createdBy === colleagueId,
+    );
+    expect(theirs).toHaveLength(1);
+    expect(await deleteAccount()).toEqual({
+      s3KeysToDelete: theirs.map(keyOf),
+      retained: { type: "read", workspaceIds: [] },
+    });
+    expect((await rows()).map((row) => row.id)).toEqual([mine]);
+    expect(await download(author, mine)).toEqual(first);
+  });
+
+  test("hard account deletion cascades like a private draft", async () => {
+    const { colleagueId, keep, rows } = fixture;
     expect(await keep(colleagueId, copyId(), 1, second)).toBe(200);
     await rootDb.delete(member).where(eq(member.userId, colleagueId));
     await rootDb.delete(user).where(eq(user.id, colleagueId));
-    const left = await rows();
-    expect(left.map(({ createdBy }) => createdBy)).toEqual([null]);
-    expect(left.map(keyOf).every(stored)).toBe(true);
-    expect(await seen(fixture.author)).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
+
+  test.each(["matter", "entity"] as const)(
+    "a %s hold keeps the departing author's copy closed",
+    async (scopeType) => {
+      const {
+        author,
+        colleagueId,
+        entityId,
+        f,
+        keep,
+        keyOf,
+        rows,
+        stored,
+        download,
+      } = fixture;
+      const id = copyId();
+      expect(await keep(colleagueId, id, 1, second)).toBe(200);
+      const before = await rows();
+      expect(before).toHaveLength(1);
+      const holdId = createSafeId<"legalHold">();
+      await rootDb.insert(legalHolds).values({
+        id: holdId,
+        organizationId: f.organizationId,
+        scopeType,
+        ...(scopeType === "entity"
+          ? { entityId }
+          : { workspaceId: f.workspaceId }),
+        placedBy: author,
+        reason: "Preserve matter evidence",
+      });
+      try {
+        expect(await deleteAccount()).toEqual({
+          s3KeysToDelete: [],
+          retained: { type: "read", workspaceIds: [f.workspaceId] },
+        });
+        expect(await rows()).toEqual(before);
+        expect(before.map(keyOf).every(stored)).toBe(true);
+        expect(await download(author, id)).toBe(404);
+        expect(await download(colleagueId, id)).toBe(404);
+      } finally {
+        await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+      }
+    },
+  );
 
   test("every use costs the same however many copies there are", async () => {
     const {
@@ -837,12 +919,33 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await keep(author, id, 2, second)).toBe(200);
   });
 
-  test("a matter that goes takes the rows with it", async () => {
-    const { author, f, keep, rows } = fixture;
-    expect(await keep(author, copyId(), 1, first)).toBe(200);
-    await rootDb
-      .delete(workspaces)
-      .where(inArray(workspaces.id, [f.workspaceId]));
-    expect(await rows()).toEqual([]);
-  });
+  test.each([false, true])(
+    "matter deletion queues the kept file with a desktop session present: %s",
+    async (withSession) => {
+      const { author, edit, f, keep, rows, keyOf } = fixture;
+      if (withSession) {
+        await edit(author);
+      }
+      expect(await keep(author, copyId(), 1, first)).toBe(200);
+      const keys = (await rows()).map(keyOf);
+      expect(keys).toHaveLength(1);
+      const { requestIds } = await withAggregateTransaction(
+        rootDb,
+        async (tx) =>
+          await completeWorkspaceDeletion({
+            tx,
+            organizationId: f.organizationId,
+            workspaceId: f.workspaceId,
+          }),
+      );
+      expect(await rows()).toEqual([]);
+      const requests = await rootDb
+        .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+        .from(entityDeletionCleanupRequests)
+        .where(inArray(entityDeletionCleanupRequests.id, requestIds));
+      expect(requests.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+        expect.arrayContaining(keys),
+      );
+    },
+  );
 });

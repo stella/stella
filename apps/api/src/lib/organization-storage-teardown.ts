@@ -521,50 +521,6 @@ const recordOcrDerivatives = async (
       ),
   });
 
-const recordDesktopEditCheckpointPage = async (
-  scope: OrganizationTeardownScope,
-  workspaceId: SafeId<"workspace">,
-  record: TeardownPageSink,
-  cursor: PageCursor<"desktopEditSession"> = null,
-): Promise<void> => {
-  const page = await scope.tx
-    .select({
-      checkpointFileId: desktopEditSessions.checkpointFileId,
-      fileType: desktopEditSessions.fileType,
-      id: desktopEditSessions.id,
-    })
-    .from(desktopEditSessions)
-    .where(
-      and(
-        eq(desktopEditSessions.workspaceId, workspaceId),
-        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
-      ),
-    )
-    .orderBy(asc(desktopEditSessions.id))
-    .limit(TEARDOWN_PAGE_SIZE);
-  if (page.length === 0) {
-    return;
-  }
-
-  await record(
-    workspaceId,
-    page.map(({ checkpointFileId, fileType }) =>
-      createFileKey({
-        fileId: checkpointFileId,
-        mimeType: desktopEditMimeTypeForFileType(fileType),
-        organizationId: scope.organizationId,
-        workspaceId,
-      }),
-    ),
-  );
-
-  const lastRow = page.length < TEARDOWN_PAGE_SIZE ? undefined : page.at(-1);
-  if (!lastRow) {
-    return;
-  }
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record, lastRow.id);
-};
-
 const recordUnsavedCopyPage = async (
   scope: OrganizationTeardownScope,
   workspaceId: SafeId<"workspace">,
@@ -606,6 +562,70 @@ const recordUnsavedCopyPage = async (
     return;
   }
   await recordUnsavedCopyPage(scope, workspaceId, record, lastRow.id);
+};
+
+/**
+ * Probe for kept copies with the first checkpoint page, after sealing the
+ * matter against publication. Start from the matter so the probe still runs
+ * when every edit session has gone. Only a positive answer needs another read.
+ */
+const recordDraftPage = async (
+  scope: OrganizationTeardownScope,
+  workspaceId: SafeId<"workspace">,
+  record: TeardownPageSink,
+  cursor: PageCursor<"desktopEditSession"> = null,
+): Promise<void> => {
+  const page = await scope.tx
+    .select({
+      checkpoint: {
+        workspaceId: desktopEditSessions.workspaceId,
+        checkpointFileId: desktopEditSessions.checkpointFileId,
+        fileType: desktopEditSessions.fileType,
+        id: desktopEditSessions.id,
+      },
+      hasCopies:
+        cursor === null
+          ? sql<boolean>`EXISTS (SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.workspaceId} = ${workspaceId})`
+          : sql<boolean>`false`,
+    })
+    .from(workspaces)
+    .leftJoin(
+      desktopEditSessions,
+      eq(desktopEditSessions.workspaceId, workspaces.id),
+    )
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
+      ),
+    )
+    .orderBy(asc(desktopEditSessions.id))
+    .limit(TEARDOWN_PAGE_SIZE);
+  if (page.at(0)?.hasCopies) {
+    await recordUnsavedCopyPage(scope, workspaceId, record);
+  }
+  const checkpoints = page.flatMap(({ checkpoint }) =>
+    checkpoint ? [checkpoint] : [],
+  );
+  if (checkpoints.length === 0) {
+    return;
+  }
+  await record(
+    workspaceId,
+    checkpoints.map(({ checkpointFileId, fileType }) =>
+      createFileKey({
+        fileId: checkpointFileId,
+        mimeType: desktopEditMimeTypeForFileType(fileType),
+        organizationId: scope.organizationId,
+        workspaceId,
+      }),
+    ),
+  );
+  const last =
+    checkpoints.length < TEARDOWN_PAGE_SIZE ? undefined : checkpoints.at(-1);
+  if (last) {
+    await recordDraftPage(scope, workspaceId, record, last.id);
+  }
 };
 
 const recordFolioCollabRoomFilePage = async (
@@ -988,8 +1008,7 @@ const recordMatterStorage = async (
   }
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
-  await recordUnsavedCopyPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);
@@ -1144,8 +1163,7 @@ const recordWorkspaceStorageTeardown = async ({
   await cancelRecoverableUploads(tx, [workspaceId]);
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
-  await recordUnsavedCopyPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);

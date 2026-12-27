@@ -754,7 +754,7 @@ const RETAINED_MEMBER_COLUMNS = {
   "library_usage_events.user_id":
     "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
   "unsaved_document_copies.created_by":
-    "User-owned matter content or preferences; current organization/matter membership gates access.",
+    "Losing membership closes private copies. Account deletion removes them with private drafts unless a legal hold retains them.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":

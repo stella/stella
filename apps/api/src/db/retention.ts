@@ -215,7 +215,7 @@ export const TABLE_RETENTION = {
   },
   unsaved_document_copies: {
     boundedBy:
-      "Text its author has yet to decide about: at most MAX_UNSAVED_COPIES_PER_DOCUMENT per person and document, ended by their choice or by a draft that holds it, and deleted with the document or its matter. It never expires by itself.",
+      "Text its author has yet to decide about: at most MAX_UNSAVED_COPIES_PER_DOCUMENT per person and document, ended by their choice or by a draft that holds it, and deleted with the document, matter or account unless held. It never expires by itself.",
   },
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
