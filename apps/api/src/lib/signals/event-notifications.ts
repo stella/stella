@@ -64,16 +64,13 @@ export const oweSignalEvent = async (
   startOwedWork(signalEventWork, { sourceId: signalEventId });
 };
 
-const laterEvent = alias(signalEvents, "later_event");
+const lastPassedOn = alias(signalEvents, "last_passed_on");
 
 /** Whom an event is news for: the colleague it names, or whoever asked. */
 const recipient = sql`CASE ${signalEvents.type}
   WHEN ${SIGNAL_EVENT_TYPE.ASSIGNED} THEN ${signals.assigneeUserId}
   ELSE ${signals.createdByUserId}
 END`;
-
-// oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- two columns compared in Postgres at full precision, no Date involved
-const isLater = sql`(${laterEvent.createdAt}, ${laterEvent.id}) > (${signalEvents.createdAt}, ${signalEvents.id})`;
 
 const stillWith = and(
   eq(signalEvents.type, SIGNAL_EVENT_TYPE.ASSIGNED),
@@ -82,11 +79,12 @@ const stillWith = and(
   ne(signals.kind, SIGNAL_KIND.LAW_CHANGE),
   sql`${signalEvents.payload} ->> 'assigneeUserId' = ${signals.assigneeUserId}`,
   // Passed on and back again, only the last time is news.
-  sql`NOT EXISTS (
-    SELECT 1 FROM ${signalEvents} ${sql.identifier("later_event")}
-    WHERE ${laterEvent.signalId} = ${signalEvents.signalId}
-      AND ${laterEvent.type} = ${SIGNAL_EVENT_TYPE.ASSIGNED}
-      AND ${isLater}
+  sql`${signalEvents.id} = (
+    SELECT ${lastPassedOn.id} FROM ${signalEvents} ${sql.identifier("last_passed_on")}
+    WHERE ${lastPassedOn.signalId} = ${signals.id}
+      AND ${lastPassedOn.type} = ${SIGNAL_EVENT_TYPE.ASSIGNED}
+    ORDER BY ${lastPassedOn.createdAt} DESC, ${lastPassedOn.id} DESC
+    LIMIT 1
   )`,
 );
 
