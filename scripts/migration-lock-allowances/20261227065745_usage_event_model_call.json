@@ -1,0 +1,3 @@
+{
+  "add-column": "usage_events gains eight nullable columns without a default in one statement, a catalogue-only change that rewrites and scans no row, bounded by 1s lock and 5s statement timeouts."
+}

@@ -20,6 +20,7 @@ const sources = [
   ["sh", "ShellCheck and shfmt (#12852)", "CI tools"],
   ["ps1", "Windows smoke tests (#12824)", "Windows runner"],
   ["c", "Document worker build", "API container"],
+  ["cpp", "Phone bundle start check", "Hermes via React Native"],
   ["nsh", "NSIS packaging", "Desktop toolchain"],
   ["typ", "Invoice rendering tests", "Typst via Bun"],
   ["jq", "Workflow checks", "CI runner"],

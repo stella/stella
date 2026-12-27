@@ -14,4 +14,4 @@ test("the provider suite exercises the app-frame scope classifier", () => {
   ).toBe(APP_FRAME_SCOPE.knowledge);
 });
 
-await declareRouteShellProviderFixture({ mode: "public-knowledge" });
+await declareRouteShellProviderFixture();

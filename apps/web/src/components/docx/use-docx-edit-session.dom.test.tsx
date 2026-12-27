@@ -897,13 +897,18 @@ test("a finish whose reply is lost is asked for once more", async () => {
 
 /** An open document whose editor never tells of a change: every test ends before that. */
 const openLateEditor = async () => {
-  const { editor, type } = createTypingEditor();
+  const { editor, setOnPage, type } = createTypingEditor();
   const server = mount(FINALIZED, undefined, editor);
   const session = await server.opened();
   return {
     server,
     session,
     type,
+    /** Takes the page away, and the editor with it. */
+    leavePage: () => {
+      server.page.unmount();
+      setOnPage(false);
+    },
     /** The text of each checkpoint, in the order they were sent. */
     sentTexts: async () =>
       await Promise.all(
@@ -1204,6 +1209,52 @@ test("leaving a document edited elsewhere asks about a copy with all that was ty
   expect(server.autosaveStatuses.at(-1)).toBe("failed");
   expect(hasUnsavedWork()).toBe(true);
 });
+
+test.each([
+  { moment: "before the server answers", isAsking: false },
+  { moment: "while it asks", isAsking: true },
+])(
+  "a page that goes $moment ends its leave without discarding a document edited elsewhere",
+  async ({ isAsking }) => {
+    const { leavePage, sentTexts, server, session, type } =
+      await openLateEditor();
+    type(EARLIER);
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    let finished = Promise.resolve(true);
+    act(() => {
+      finished = session().handleFinalize();
+    });
+    await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+    type(LATE);
+    if (!isAsking) {
+      leavePage();
+    }
+    await act(async () => {
+      answer.resolve(
+        Response.json(
+          {
+            code: "desktop_edit_session_taken_over",
+            message: "Session moved.",
+          },
+          { status: 409 },
+        ),
+      );
+    });
+    if (isAsking) {
+      await waitFor(() => expect(session().conflict).not.toBeNull());
+      expect(await session().conflict?.file.text()).toBe(`${EARLIER}${LATE}`);
+      leavePage();
+    }
+
+    // A question left open would never let this end.
+    expect(await finished).toBe(false);
+    await settled(server);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.releases).toEqual([]);
+    expect(server.onClose).not.toHaveBeenCalled();
+  },
+);
 
 const SUGGESTION_ID = "019a0000-0000-7000-8000-000000000021";
 const OTHER_SUGGESTION_ID = "019a0000-0000-7000-8000-000000000022";

@@ -1,8 +1,12 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import {
+  API_TEST_DURATIONS_FILE_ENV,
+  readDurationWeights,
+} from "../apps/api/scripts/test-timings";
 import {
   allApiTests,
   type ApiTestImpact,
@@ -64,6 +68,48 @@ export const parseApiTestImpact = (output: string): ApiTestImpact => {
   } catch {
     return allApiTests();
   }
+};
+
+type SelectCiApiTestsOptions = {
+  changed: readonly string[];
+  durationPath: string | undefined;
+  root: string;
+  runtimeSourcesReady: boolean;
+};
+
+const hasTestDurations = (file: string) =>
+  Result.try(
+    () =>
+      Object.keys(readDurationWeights(JSON.parse(readFileSync(file, "utf-8"))))
+        .length > 0,
+  ).unwrapOr(false);
+
+/**
+ * A selection needs the generated sources to follow imports and the recorded
+ * durations to size its shards. Without either, every test runs.
+ */
+export const selectCiApiTests = ({
+  changed,
+  durationPath,
+  root,
+  runtimeSourcesReady,
+}: SelectCiApiTestsOptions): ApiTestImpact => {
+  if (
+    !runtimeSourcesReady ||
+    durationPath === undefined ||
+    !hasTestDurations(durationPath)
+  ) {
+    console.log(
+      "::warning::Generated API sources or test durations are missing; running every API test.",
+    );
+    return allApiTests();
+  }
+  return selectApiTestImpact({
+    changed,
+    durationPath,
+    graphFailurePolicy: "all",
+    root,
+  });
 };
 
 type TestJobShard = (typeof FULL_TEST_JOB_SHARDS)[number];
@@ -179,7 +225,13 @@ if (import.meta.main) {
       event,
       scopeUnknown,
       testJobs,
-      select: () => selectApiTestImpact({ changed, root }),
+      select: () =>
+        selectCiApiTests({
+          changed,
+          durationPath: process.env[API_TEST_DURATIONS_FILE_ENV],
+          root,
+          runtimeSourcesReady: process.env["RUNTIME_SOURCES_READY"] === "true",
+        }),
     });
   } catch (error) {
     console.error("API test planning failed; using the full suite", error);

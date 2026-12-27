@@ -45,6 +45,9 @@ export const deleteWorkspaceHandler = async function* (
     if (LegalHoldActiveError.is(outcome.error)) {
       return Result.err(legalHoldRefusal(outcome.error));
     }
+    if (HandlerError.is(outcome.error)) {
+      return Result.err(outcome.error);
+    }
     if (outcome.error instanceof WorkspaceBillingHistoryError) {
       return Result.err(
         new HandlerError({ status: 409, message: outcome.error.message }),

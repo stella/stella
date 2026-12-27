@@ -180,6 +180,12 @@ class InvoiceStatusServer {
   /** Whether opening the page first reads the invoice, as the route does. */
   routeReads = false;
   status: InvoiceStatus;
+  updatedAt = invoice.updatedAt;
+  buyerName: string = invoice.buyerName;
+  /** Holds back the answer to every read until it settles. */
+  held: Promise<undefined> | undefined;
+  /** The version each transition was decided on. */
+  readonly versions: unknown[] = [];
 
   constructor(status: InvoiceStatus) {
     this.status = status;
@@ -190,7 +196,13 @@ class InvoiceStatusServer {
       if (!this.readable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
-      return Response.json({ ...invoice, status: this.status });
+      await this.held;
+      return Response.json({
+        ...invoice,
+        status: this.status,
+        buyerName: this.buyerName,
+        updatedAt: this.updatedAt,
+      });
     }
     const body: unknown = await request.json();
     const action =
@@ -198,6 +210,11 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    const version =
+      typeof body === "object" && body !== null && "expectedUpdatedAt" in body
+        ? body.expectedUpdatedAt
+        : undefined;
+    this.versions.push(version);
     const lost = this.lostReply;
     this.lostReply = null;
     if (lost === "before_commit") {
@@ -211,6 +228,12 @@ class InvoiceStatusServer {
           code: "invoice_transition_unavailable",
           message: `Cannot ${action} invoice from its current status`,
         },
+        { status: 409 },
+      );
+    }
+    if (version !== undefined && version !== this.updatedAt) {
+      return Response.json(
+        { code: "version_conflict", message: "Invoice changed" },
         { status: 409 },
       );
     }
@@ -849,7 +872,7 @@ test("a transition nobody can confirm blocks further ones until the invoice is r
   }
 });
 
-const [FINALIZE, , REVERT, VOID] = STATUS_ACTIONS;
+const [FINALIZE, MARK_SENT, REVERT, VOID] = STATUS_ACTIONS;
 
 test("voiding with a reply and a status nobody can read closes the question and says so once", async () => {
   const page = await mountStatusActions(VOID.from);
@@ -1050,6 +1073,125 @@ test("an action someone else already took shows the new status without a failure
   }
 });
 
+const EDITED_AT = "2026-01-16T09:00:00.000Z";
+
+test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
+  const page = await mountStatusActions("draft");
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+
+    expect(page.server.status).toBe("draft");
+    expect(page.toast).toHaveBeenCalledTimes(1);
+    expect(page.toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      title: messages.billing.invoices.changedMeanwhile,
+    });
+
+    await page.press(messages.billing.invoices.finalize);
+
+    expect(
+      await page.findButton(messages.billing.invoices.markSent),
+    ).toBeDefined();
+    expect(page.server.versions).toEqual([invoice.updatedAt, EDITED_AT]);
+  } finally {
+    page.close();
+  }
+});
+
+test("voiding an invoice someone edited meanwhile says so in the question", async () => {
+  const page = await mountStatusActions("finalized");
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await pressAction(page, VOID);
+
+    const question = await page.view.findByRole("alertdialog");
+    expect(
+      await within(question).findByText(
+        messages.billing.invoices.changedMeanwhile,
+      ),
+    ).toBeDefined();
+    // Pressing again answers the same question, about the invoice not seen.
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+    expect(page.server.versions).toEqual([
+      invoice.updatedAt,
+      invoice.updatedAt,
+    ]);
+    expect(page.server.status).toBe("finalized");
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
+test("a question answers for the invoice it was asked about, not one read behind it", async () => {
+  const page = await mountStatusActions("finalized");
+  try {
+    await page.choose(messages.billing.invoices.voidInvoice);
+    const question = await page.view.findByRole("alertdialog");
+    page.server.updatedAt = EDITED_AT;
+    page.server.buyerName = "Edited buyer";
+    await act(async () => {
+      await page.client.invalidateQueries();
+    });
+    // The page behind the question shows the newer invoice.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Edited buyer"),
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+
+    expect(page.server.versions).toEqual([invoice.updatedAt]);
+    expect(page.server.status).toBe("finalized");
+  } finally {
+    page.close();
+  }
+});
+
+test("finalize waits while the page reads an invoice it knows is old", async () => {
+  const page = await mountStatusActions("draft");
+  const reading = Promise.withResolvers<undefined>();
+  page.server.held = reading.promise;
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await act(async () => {
+      void page.client.invalidateQueries();
+    });
+    await page.press(messages.billing.invoices.finalize);
+    expect(page.server.actions).toEqual([]);
+
+    await act(async () => {
+      reading.resolve(undefined);
+      await reading.promise;
+    });
+    await waitFor(async () => {
+      const finalize = await page.findButton(
+        messages.billing.invoices.finalize,
+      );
+      expect(isDisabledControl(finalize)).toBe(false);
+    });
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+    expect(page.server.versions).toEqual([EDITED_AT]);
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
 test("an action the current status no longer allows says so and shows that status", async () => {
   const page = await mountStatusActions("finalized");
   page.server.status = "sent";
@@ -1149,7 +1291,7 @@ const FULL_PAGES = [
   },
   {
     from: "finalized",
-    change: REVERT,
+    change: MARK_SENT,
     shown: {
       lines: [BILLED_LINE],
       payments: [DEPOSIT],
@@ -1180,9 +1322,10 @@ const STATUS_FREE_BUTTONS = new Set<string>([
   messages.billing.invoices.sending.revoke,
 ]);
 
+/** An open question hides the page behind it, whose controls count too. */
 const enabledControls = (page: HTMLElement): string[] => [
   ...within(page)
-    .getAllByRole("button")
+    .getAllByRole("button", { hidden: true })
     .filter(
       (control) =>
         control.getAttribute("aria-disabled") !== "true" &&
@@ -1193,7 +1336,7 @@ const enabledControls = (page: HTMLElement): string[] => [
       (control) => control.getAttribute("aria-label") ?? control.textContent,
     ),
   ...within(page)
-    .queryAllByRole("textbox")
+    .queryAllByRole("textbox", { hidden: true })
     .filter((control) => !isDisabledControl(control))
     .map((control) => control.getAttribute("aria-label") ?? ""),
 ];
@@ -1341,6 +1484,34 @@ test("the other status actions wait while one is running", async () => {
     page.close();
   }
 });
+
+test.each([
+  { name: "stands", voidedAt: null, offered: false },
+  {
+    name: "was voided",
+    voidedAt: "2026-01-17T10:00:00.000Z",
+    offered: true,
+  },
+])(
+  "void and revert are offered $offered where a payment $name",
+  async ({ voidedAt, offered }) => {
+    const page = await mountStatusActions("finalized", {
+      shown: { payments: [{ ...DEPOSIT, voidedAt }] },
+    });
+    try {
+      await page.press(messages.common.actions);
+      const menu = within(await page.view.findByRole("menu"));
+      for (const name of [
+        messages.billing.invoices.voidInvoice,
+        messages.billing.revertToDraft,
+      ]) {
+        expect(menu.queryByRole("menuitem", { name }) !== null).toBe(offered);
+      }
+    } finally {
+      page.close();
+    }
+  },
+);
 
 const FOLLOW_UP_ID = toSafeId<"invoice">(
   "019a0000-0000-7000-8000-000000000008",
@@ -1686,6 +1857,54 @@ test("a question asked before a failed read removes nothing", async () => {
       await question.findByText(messages.billing.invoices.statusUnconfirmed),
     ).toBeDefined();
     expect(requests.filter((path) => path.includes("/lines/"))).toEqual([]);
+  } finally {
+    page.close();
+  }
+});
+
+test("an unsaved line edit stays when a colleague's line arrives", async () => {
+  const shown = {
+    finalizedAt: null,
+    sentAt: null,
+    lines: [BILLED_LINE],
+  };
+  const page = await mountStatusActions("draft", { shown });
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  const lineField = (name: string) => page.view.getByRole("textbox", { name });
+  try {
+    await page.view.findByRole("textbox", {
+      name: messages.billing.invoiceComposer.rate,
+    });
+    fireEvent.change(lineField(messages.common.description), {
+      target: { value: "Lease review, my words" },
+    });
+    await act(async () => {
+      page.client.setQueryData(queryKey, {
+        ...invoice,
+        ...shown,
+        status: "draft",
+        lines: [
+          {
+            ...BILLED_LINE,
+            description: "Lease review, a colleague's words",
+            quantity: "2",
+          },
+        ],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        lineField(messages.billing.invoices.lineOverrides.quantity),
+      ).toHaveProperty("value", "2"),
+    );
+    expect(lineField(messages.common.description)).toHaveProperty(
+      "value",
+      "Lease review, my words",
+    );
   } finally {
     page.close();
   }

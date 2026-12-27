@@ -52,6 +52,51 @@ export const leadingAmount = (invoice: InvoiceAmounts): LeadingAmount => {
   return { type: "total", amount: invoice.totalAmount };
 };
 
+/** Whether the document was issued and still counts. */
+export const ISSUED = {
+  draft: false,
+  finalized: true,
+  sent: true,
+  paid: true,
+  void: false,
+} as const satisfies Record<InvoiceStatus, boolean>;
+
+type LinkedInvoices =
+  | { type: "complete"; rows: readonly { status: InvoiceStatus }[] }
+  /** Too many to list, so nothing is known of their status. */
+  | { type: "overflow" };
+
+type IssuedInvoice = {
+  status: InvoiceStatus;
+  payments: readonly { voidedAt: string | null }[];
+  creditNotes: LinkedInvoices;
+  deductedBy: LinkedInvoices;
+  lines: readonly { creditedLineId: string | null }[];
+};
+
+const someStand = (linked: LinkedInvoices) =>
+  linked.type === "complete" &&
+  linked.rows.some(({ status }) => status !== "void");
+
+/**
+ * Whether an issued invoice can be voided or reverted to draft: no other
+ * record holds it where it is. The server decides this again; see
+ * linkedRecordsRefusal in apps/api/src/handlers/invoices/transition.ts.
+ */
+export const canTakeInvoiceBack = ({
+  status,
+  payments,
+  creditNotes,
+  deductedBy,
+  lines,
+}: IssuedInvoice): boolean =>
+  ISSUED[status] &&
+  payments.every(({ voidedAt }) => voidedAt !== null) &&
+  !someStand(creditNotes) &&
+  !someStand(deductedBy) &&
+  // A full credit made the work it credits billable again.
+  lines.every(({ creditedLineId }) => creditedLineId === null);
+
 export type InvoiceStep =
   "finalize" | "send" | "mark_sent" | "record_payment" | "record_refund";
 

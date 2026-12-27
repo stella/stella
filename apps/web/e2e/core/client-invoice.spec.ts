@@ -8,6 +8,7 @@ import {
   createBilledClient,
   createBilledMatter,
   createSeller,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
@@ -111,9 +112,10 @@ test(
     await composer
       .getByRole("button", { name: "Continue to details" })
       .click(ready);
-    await composer
-      .getByRole("button", { name: "Continue to issue" })
-      .click(ready);
+    await pressNext(
+      composer.getByRole("button", { name: "Continue to issue" }),
+      ready,
+    );
     await expect(
       composer.getByRole("heading", { name: /^\D*10,890\.00\D*$/u }),
     ).toBeVisible(ready);
@@ -125,13 +127,13 @@ test(
       name: "Issue invoice",
       exact: true,
     });
-    await issue.click(ready);
+    await pressNext(issue, ready);
     await expect.poll(() => replyLost, ready).toBe(true);
     await expect(
       page.getByText(/^Network error\./u),
       "the person hears that the reply is missing",
     ).toBeVisible(ready);
-    await issue.click(ready);
+    await pressNext(issue, ready);
     await expect.poll(() => sentKeys.length, ready).toBe(2);
     expect(sentKeys.at(0)).toBeTruthy();
     expect(

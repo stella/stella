@@ -114,7 +114,6 @@ export const TimeSuggestionsLane = ({
               onSelectDate(value);
             }
           }}
-          showIcon={false}
           triggerLabel={date === day.today ? tCommon("today") : listDate(date)}
           value={date}
           variant="toolbar"

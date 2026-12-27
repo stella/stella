@@ -197,18 +197,26 @@ export const lockCopyPublicationIntentsInTransaction = async ({
   intentIds,
   organizationId,
   pendingWorkspaceIds = [],
+  sourceWorkspaceIds = [],
   tx,
   workspaceIds,
   workspaceMode,
 }: CopyPublicationScope & {
   pendingWorkspaceIds?: readonly SafeId<"workspace">[] | undefined;
   /**
-   * The strongest lock the publishing transaction takes on its destination
-   * matters, taken here first: a publication that later admits entities
-   * against the matter's cap passes "update", so two publications never both
+   * The matters the publishing transaction also removes rows from, as a move
+   * does. They are locked in one ordered batch with the destinations: a
+   * destination locked alone could rank after its source.
+   */
+  sourceWorkspaceIds?: readonly SafeId<"workspace">[] | undefined;
+  /**
+   * The strongest lock the publishing transaction takes on these matters,
+   * taken here first: a publication that later admits entities against the
+   * matter's cap passes "update", and a move passes "no key update" as
+   * `lockWorkspacesForEntityTransfer` does, so two publications never both
    * hold the share lock and then wait to upgrade it.
    */
-  workspaceMode: "share" | "update";
+  workspaceMode: "share" | "no key update" | "update";
 }): Promise<Result<void, OrganizationFileUsageError>> => {
   const uniqueIntentIds = [...new Set(intentIds)];
   if (uniqueIntentIds.length === 0) {
@@ -229,7 +237,7 @@ export const lockCopyPublicationIntentsInTransaction = async ({
       mode: workspaceMode,
       organizationIds: [],
       tx,
-      workspaceIds: destinations,
+      workspaceIds: [...destinations, ...sourceWorkspaceIds],
     });
     if (
       !(await destinationsActive({
