@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   afterAll,
@@ -7,11 +9,14 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import nodePath from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import { walkEagerGraph } from "@/eager-route-graph.logic";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import { lawSuggestionsApi, MEMBER } from "./law-suggestions-api.test-fixtures";
@@ -60,6 +65,8 @@ afterAll(async () => {
 
 const OPENED = new Date("2026-06-01T10:00:00Z");
 const LATER = new Date("2026-06-01T10:00:01Z");
+/** On the page while a part of the notice still loads. */
+const WAITING = "waiting";
 
 const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
   setSystemTime(OPENED);
@@ -76,7 +83,9 @@ const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <AuthenticatedUserProvider user={MEMBER}>
             <ToastProvider closeLabel={messages.common.close}>
-              <LawSuggestionRunNotice />
+              <Suspense fallback={WAITING}>
+                <LawSuggestionRunNotice />
+              </Suspense>
             </ToastProvider>
           </AuthenticatedUserProvider>
         </IntlProvider>
@@ -146,6 +155,25 @@ test.each([
   const { server, settled } = mount({ state });
   await settled();
   expect(server.answerReads).toBe(0);
+});
+
+// React holds the inspector's first requests back for 300 ms after a part that
+// loads on its own appeared, so the shell brings the notice with it.
+test("the shell of a member whose computer writes nothing waits for no part of the notice", async () => {
+  const root = nodePath.resolve(import.meta.dir, "../..");
+  const { visited } = walkEagerGraph({
+    root,
+    entry: "routes/-protected-app.tsx",
+    forbidden: [],
+  });
+  expect([...visited].map((file) => repoRelativePath(root, file))).toContain(
+    "features/law-suggestions/law-suggestion-run-notice.tsx",
+  );
+
+  const { settled } = mount({ state: AGREED });
+  expect(screen.queryByText(WAITING)).toBeNull();
+  await settled();
+  expect(screen.queryByText(WAITING)).toBeNull();
 });
 
 test("the notice comes with a suggestion and goes when it ends", async () => {

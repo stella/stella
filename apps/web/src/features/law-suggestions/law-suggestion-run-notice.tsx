@@ -3,9 +3,9 @@ import { useTranslations } from "use-intl";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useLawSuggestionRunSaid } from "@/components/require-ai-key";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { useLawSuggestionRunSaid } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
