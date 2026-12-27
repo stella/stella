@@ -325,6 +325,7 @@
       "Upload quarantined test outcomes",
       "Upload route effect proofs",
       "Upload test diagnostics",
+      "Upload the repeats for the flaky-test history",
       "Verify planned API test durations"
     ],
     "steps": [
