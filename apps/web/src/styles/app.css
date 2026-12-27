@@ -57,6 +57,33 @@
   );
 }
 
+/* Keep the sign-in columns on one line unless the permissions need the
+ * entire height. On phones the room follows the on-screen keyboard. */
+.auth-gradient > main {
+  --auth-anchor: clamp(0rem, calc(var(--room, 100dvh) * 0.45 - 15rem), 12rem);
+  --auth-step-anchor: var(--auth-anchor);
+  --auth-message: max(0px, calc(45dvh - 11.7rem - var(--auth-anchor)));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 10);
+  padding-block: calc(var(--spacing) * 10);
+
+  @variant lg {
+    --auth-anchor: clamp(7rem, calc(50dvh - 16rem), 9rem);
+    display: grid;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: calc(var(--spacing) * 16);
+
+    &:has([data-slot="consent-step"]) {
+      --auth-step-anchor: 0px;
+      padding-block: calc(var(--spacing) * 2);
+    }
+  }
+}
+
 /* The canvas continues the frame. What a phone shows past the frame's last
  * pixel (under the browser toolbar, in the bottom safe area) is the colour
  * the gradient ends on, so the page has no edge. The document does not
