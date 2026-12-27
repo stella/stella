@@ -1078,6 +1078,16 @@
         "fromTemplate": "Parti da un modello",
         "fromYourLibrary": "Dalla tua biblioteca",
         "haveFiles": "Ho già i file",
+        "interview": {
+          "check": "3. Verifica",
+          "choose": "Scegli una risposta o scrivi la tua.",
+          "colleagues": "4. Colleghi",
+          "own": "La mia risposta",
+          "ownHint": "Descrivi un altro ruolo o approccio.",
+          "sources": "2. Fonti",
+          "task": "1. Attività",
+          "write": "Prima scrivi la tua risposta."
+        },
         "keptAsTheyAre": "Restano come sono",
         "lawAsOf": "Normativa al {date}",
         "letStellaBuild": "Preferisco che la crei stella",

@@ -1078,6 +1078,16 @@
         "fromTemplate": "Alusta mallist",
         "fromYourLibrary": "Teie raamatukogust",
         "haveFiles": "Mul on failid juba olemas",
+        "interview": {
+          "check": "3. Kontroll",
+          "choose": "Vali vastus või kirjuta oma vastus.",
+          "colleagues": "4. Kolleegid",
+          "own": "Oma vastus",
+          "ownHint": "Kirjelda teist rolli või lähenemist.",
+          "sources": "2. Allikad",
+          "task": "1. Ülesanne",
+          "write": "Kirjuta kõigepealt vastus."
+        },
         "keptAsTheyAre": "Jäävad muutmata",
         "lawAsOf": "Õigus seisuga {date}",
         "letStellaBuild": "Las stella loob selle ise",

@@ -1078,6 +1078,16 @@
         "fromTemplate": "Začať zo vzoru",
         "fromYourLibrary": "Z vašej knižnice",
         "haveFiles": "Súbory už mám",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Vyberte odpoveď alebo napíšte vlastnú.",
+          "colleagues": "4. Kolegovia",
+          "own": "Vlastná odpoveď",
+          "ownHint": "Opíšte inú rolu alebo postup.",
+          "sources": "2. Zdroje",
+          "task": "1. Úloha",
+          "write": "Najprv napíšte odpoveď."
+        },
         "keptAsTheyAre": "Bez zmien",
         "lawAsOf": "Právny stav k {date}",
         "letStellaBuild": "Nech ju vytvorí stella",
