@@ -15,6 +15,8 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { liveOwnDesktopEditSessionTargetPredicates } from "@/api/lib/desktop-edit-session-predicates";
+import { canSessionCreatorStillEdit } from "@/api/lib/desktop-edit-sessions";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { broadcastSessionEvent } from "@/api/lib/sse";
@@ -42,7 +44,7 @@ export default createSafeHandler(
     recordAuditEvent,
   }) {
     // Find the session ID before closing (for SSE notification)
-    const releasedSessionId = yield* Result.await(
+    const result = yield* Result.await(
       safeDb(async (tx) => {
         const session = await lockDesktopEditSession(
           tx,
@@ -59,6 +61,10 @@ export default createSafeHandler(
             }),
           ]),
         );
+        // Access may have ended while this request waited for the lock.
+        if (session && !(await canSessionCreatorStillEdit(tx, session.id))) {
+          return { status: "forbidden" as const };
+        }
         if (session) {
           const closedAt = new Date();
           const closed = await transition({
@@ -98,9 +104,19 @@ export default createSafeHandler(
           }
         }
 
-        return session?.id ?? null;
+        return { status: "settled" as const, sessionId: session?.id ?? null };
       }),
     );
+    if (result.status === "forbidden") {
+      return Result.err(
+        new HandlerError({
+          status: 403,
+          code: "forbidden",
+          message: "Desktop edit permission was revoked.",
+        }),
+      );
+    }
+    const releasedSessionId = result.sessionId;
 
     // Notify the desktop app via SSE before closing the connection
     if (releasedSessionId) {
