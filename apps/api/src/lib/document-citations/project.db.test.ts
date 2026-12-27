@@ -305,7 +305,7 @@ test("a document keeps the citations of one version only, even when two are read
     .from(fields)
     .where(eq(fields.id, ids.fileFieldA1));
   if (stored?.content.type !== "file") {
-    return panic("The document has no file");
+    panic("The document has no file");
   }
   await db.insert(entityVersions).values({
     id: versionId,
@@ -313,73 +313,76 @@ test("a document keeps the citations of one version only, even when two are read
     entityId: ids.entityA1,
     versionNumber: 2,
   });
-  await db.insert(fields).values({
-    id: fieldId,
-    workspaceId: ids.wsA1,
-    propertyId: ids.filePropertyA1,
-    entityVersionId: versionId,
-    content: {
-      ...stored.content,
-      id: sourceFileId,
-      sha256Hex: sourceSha256Hex,
-    },
-  });
-  await db
-    .update(entities)
-    .set({ currentVersionId: versionId })
-    .where(eq(entities.id, ids.entityA1));
-  const text = `${docket}, ${docket}, ${docket}`;
-  const { ciphertext, iv } = await encryptContent(ids.orgA, text);
-  expect(
-    await persistNativeExtractionProjection(
-      {
-        charCount: text.length,
-        ciphertext,
-        iv,
-        entityId: ids.entityA1,
-        entityVersionId: versionId,
-        fieldId,
-        organizationId: ids.orgA,
-        sourceFileId,
-        sourceSha256Hex,
-        workspaceId: ids.wsA1,
+  try {
+    await db.insert(fields).values({
+      id: fieldId,
+      workspaceId: ids.wsA1,
+      propertyId: ids.filePropertyA1,
+      entityVersionId: versionId,
+      content: {
+        ...stored.content,
+        id: sourceFileId,
+        sha256Hex: sourceSha256Hex,
       },
-      projectionDatabase(),
-    ),
-  ).toBe("persisted");
-  // The writer takes the time of its transaction; only that is set by hand.
-  await db
-    .update(extractedContent)
-    .set({ extractedAt: sql`${first}::timestamptz` })
-    .where(eq(extractedContent.entityId, ids.entityA1));
-  await index();
+    });
+    await db
+      .update(entities)
+      .set({ currentVersionId: versionId })
+      .where(eq(entities.id, ids.entityA1));
+    const text = `${docket}, ${docket}, ${docket}`;
+    const { ciphertext, iv } = await encryptContent(ids.orgA, text);
+    expect(
+      await persistNativeExtractionProjection(
+        {
+          charCount: text.length,
+          ciphertext,
+          iv,
+          entityId: ids.entityA1,
+          entityVersionId: versionId,
+          fieldId,
+          organizationId: ids.orgA,
+          sourceFileId,
+          sourceSha256Hex,
+          workspaceId: ids.wsA1,
+        },
+        projectionDatabase(),
+      ),
+    ).toBe("persisted");
+    // The writer takes the time of its transaction; only that is set by hand.
+    await db
+      .update(extractedContent)
+      .set({ extractedAt: sql`${first}::timestamptz` })
+      .where(eq(extractedContent.entityId, ids.entityA1));
+    await index();
 
-  expect(
-    (await readMentions()).map(({ entityVersionId, ordinal }) => ({
-      entityVersionId,
-      ordinal,
-    })),
-  ).toEqual([
-    { entityVersionId: versionId, ordinal: 0 },
-    { entityVersionId: versionId, ordinal: 1 },
-    { entityVersionId: versionId, ordinal: 2 },
-  ]);
-
-  await db
-    .update(entities)
-    .set({ currentVersionId: ids.entityVersionA1 })
-    .where(eq(entities.id, ids.entityA1));
-  await db
-    .update(extractedContent)
-    .set({
-      sourceEntityVersionId: ids.entityVersionA1,
-      sourceFieldId: ids.fileFieldA1,
-      sourceFileId: ids.fileObjectA1,
-      sourceSha256Hex: "a".repeat(64),
-      ...UNREAD_CITATIONS,
-    })
-    .where(eq(extractedContent.entityId, ids.entityA1));
-  await db.delete(entityVersions).where(eq(entityVersions.id, versionId));
+    expect(
+      (await readMentions()).map(({ entityVersionId, ordinal }) => ({
+        entityVersionId,
+        ordinal,
+      })),
+    ).toEqual([
+      { entityVersionId: versionId, ordinal: 0 },
+      { entityVersionId: versionId, ordinal: 1 },
+      { entityVersionId: versionId, ordinal: 2 },
+    ]);
+  } finally {
+    // The other tests share this document and expect its first version.
+    await db
+      .update(entities)
+      .set({ currentVersionId: ids.entityVersionA1 })
+      .where(eq(entities.id, ids.entityA1));
+    await db
+      .update(extractedContent)
+      .set({
+        sourceEntityVersionId: ids.entityVersionA1,
+        sourceFieldId: ids.fileFieldA1,
+        sourceFileId: ids.fileObjectA1,
+        sourceSha256Hex: "a".repeat(64),
+        ...UNREAD_CITATIONS,
+      })
+      .where(eq(extractedContent.entityId, ids.entityA1));
+    await db.delete(entityVersions).where(eq(entityVersions.id, versionId));
+  }
 });
 
 test("failed corpus lookup marks citations not_checked, short-circuits further lookups, sets failed status, and preserves search indexing", async () => {
