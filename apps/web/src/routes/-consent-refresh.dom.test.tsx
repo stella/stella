@@ -23,6 +23,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getOauthHashFragment } = await import("@/lib/oauth-provider");
 const { organizationListOptions } = await import("@/lib/organization/queries");
+const { STALE_TIME } = await import("@/lib/consts");
 const { Route } = await import("./consent");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -48,7 +49,10 @@ const openConsent = async (
   { organizations = "known" }: { organizations?: "known" | "asked" } = {},
 ) => {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    // As long as the app itself takes an answer for current.
+    defaultOptions: {
+      queries: { retry: false, staleTime: STALE_TIME.FIVE.MINUTES },
+    },
   });
   clients.push(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
