@@ -2396,11 +2396,11 @@ const observation = (value: unknown) => {
   ) {
     return undefined;
   }
-  const { pr, files, commits } = change;
+  const { prs, files, commits } = change;
   if (
-    typeof pr !== "number" ||
-    !Number.isSafeInteger(pr) ||
-    pr <= 0 ||
+    !Array.isArray(prs) ||
+    prs.length === 0 ||
+    !prs.every((pr): pr is number => Number.isSafeInteger(pr) && pr > 0) ||
     !strings(files) ||
     !strings(commits)
   ) {
@@ -2443,7 +2443,7 @@ const observation = (value: unknown) => {
       );
     }
   }
-  return { pr, files, commits, run, tests };
+  return { prs, files, commits, run, tests };
 };
 
 // Oldest first. A shared commit catches stacks even after a later revert.
@@ -2458,7 +2458,7 @@ export const recurringTests = (current: unknown, prior: readonly unknown[]) => {
     const earlier = observation(raw);
     if (
       !earlier ||
-      earlier.pr === latest.pr ||
+      earlier.prs.some((pr) => latest.prs.includes(pr)) ||
       earlier.run === latest.run ||
       earlier.commits.some((sha) => latest.commits.includes(sha)) ||
       earlier.files.some((file) => latest.files.includes(file))
@@ -2471,7 +2471,7 @@ export const recurringTests = (current: unknown, prior: readonly unknown[]) => {
       }
       latest.tests.delete(id);
       notices.push(
-        `${label.replaceAll(/[\r\n]/gu, " ")} failed on #${earlier.pr} and #${latest.pr} in the last 6 hours. Probably unrelated to this change. First observed run: ${earlier.run}.`,
+        `${label.replaceAll(/[\r\n]/gu, " ")} failed on #${earlier.prs.join(", #")} and #${latest.prs.join(", #")} in the last 6 hours. Probably unrelated to this change. First observed run: ${earlier.run}.`,
       );
     }
   }

@@ -2545,20 +2545,27 @@ test("only independent changes report a repeated unchanged test, once and from t
     version: 1,
     run_id: "101",
     failures: [{ tests }],
-    change: { pr: 1, files: ["left.ts"], commits: ["a"] },
+    change: { prs: [1], files: ["left.ts"], commits: ["a"] },
   };
-  const change = { pr: 2, files: ["right.ts"], commits: ["b"] };
+  const change = { prs: [2], files: ["right.ts"], commits: ["b"] };
   const current = { ...first, run_id: "103", change };
   const middle = {
     ...first,
     run_id: "102",
-    change: { ...first.change, pr: 3 },
+    change: { ...first.change, prs: [3] },
   };
   expect(recurringTests(current, [first, middle])).toEqual([
     "@stll/api src/math.test.ts — math > adds failed on #1 and #2 in the last 6 hours. Probably unrelated to this change. First observed run: 101.",
   ]);
+  expect(
+    recurringTests({ ...current, change: { ...change, prs: [2, 4] } }, [
+      first,
+    ]).at(0),
+  ).toContain("#1 and #2, #4");
   for (const other of [
-    { ...current, change: { ...change, pr: 1 } },
+    { ...current, change: { ...change, prs: [1] } },
+    { ...current, change: { ...change, prs: [2, 1] } },
+    { ...current, change: { ...change, prs: [] } },
     { ...current, change: { ...change, commits: ["a", "b"] } },
     { ...current, change: { ...change, files: ["left.ts", "right.ts"] } },
     { ...current, change: { ...change, files: ["apps/api/src/math.test.ts"] } },
