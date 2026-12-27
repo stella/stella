@@ -28,7 +28,7 @@ final class KeyboardDictationSession {
   /// A session started for one dictation stays this long before it starts.
   private static let oneShotGraceMs: Int64 = 30000
   /// A command older than this is not acted on.
-  private static let staleCommandMs: Int64 = 30000
+  static let staleCommandMs: Int64 = 30000
   /// An interrupted recording shorter than this held no words.
   static let shortestKeptMs: Int64 = 300
   /// A running audio engine does not guarantee that its input tap fires.
@@ -42,19 +42,19 @@ final class KeyboardDictationSession {
   var format: AVAudioFormat?
   private var timer: DispatchSourceTimer?
   var observers: [NSObjectProtocol] = []
-  private var observedGroup: String?
+  var observedGroup: String?
 
   var active = false
-  private var sessionId = UUID()
+  var sessionId = UUID()
   var preferredMicrophone = "built-in"
   var warmMs: Int64 = 0
-  private var warmUntil: Int64 = 0
+  var warmUntil: Int64 = 0
   var rules: KeyboardChunkRules?
   private var claimedHandoff: KeyboardHandoff?
   var captureJobId: String?
   var failedStartJobId: String?
   var transcribing: [String] = []
-  private var handledCommands: Set<String> = []
+  var handledCommands: Set<String> = []
   var pending: [KeyboardCapturePiece] = []
 
   /// Guarded by `writerLock`.
@@ -237,12 +237,6 @@ final class KeyboardDictationSession {
     }
   }
 
-  /// A cancel can arrive while the app is still asking for permission,
-  /// before the warm-session command handler starts.
-  private func withdrawn(_ jobId: String, commands: [KeyboardCommand]? = nil) -> Bool {
-    (commands ?? store?.commands ?? []).contains { $0.jobId == jobId && $0.kind != .start }
-  }
-
   func startCapture(jobId: String, language: String, modelId: String? = nil) -> Bool {
     queue.sync {
       // Permission prompts can complete out of order. Only the latest claim
@@ -403,44 +397,6 @@ final class KeyboardDictationSession {
     if active { publish(notify: false) }
   }
 
-  private func handleCommands() {
-    guard active, let store else {
-      return
-    }
-    let now = KeyboardDictationBridge.now()
-    if audioState.phase == .ready, now >= warmUntil {
-      endSession()
-      return
-    }
-    let commands = store.commands.sorted { $0.sentAt < $1.sentAt }
-    for command in commands where !handledCommands.contains(command.id) {
-      handledCommands.insert(command.id)
-      guard active, command.sentAt <= now, now - command.sentAt < Self.staleCommandMs else {
-        continue
-      }
-      switch command.kind {
-      case .start:
-        // A delayed App Group write can surface after a new session starts.
-        guard command.sessionId == sessionId else { continue }
-        // A quick release can reach defaults in the same batch as the press.
-        if withdrawn(command.jobId, commands: commands) {
-          _ = saveResult(jobId: command.jobId, outcome: .cancelled, text: nil)
-          publish(notify: true)
-          continue
-        }
-        _ = beginCapture(
-          jobId: command.jobId, language: command.language, modelId: command.modelId
-        )
-      case .stop:
-        _ = finishCapture(jobId: command.jobId)
-      case .cancel:
-        _ = dropCapture(jobId: command.jobId)
-      }
-    }
-    // The keyboard keeps only its latest commands; so does this.
-    handledCommands.formIntersection(commands.map(\.id))
-  }
-
   func publish(notify: Bool) {
     guard let store else {
       return
@@ -478,41 +434,6 @@ final class KeyboardDictationSession {
     timer.setEventHandler { [weak self] in self?.tick() }
     timer.resume()
     self.timer = timer
-  }
-
-  // MARK: - Darwin notifications
-
-  private func observeCommands(group: String) {
-    stopObservingCommands()
-    CFNotificationCenterAddObserver(
-      CFNotificationCenterGetDarwinNotifyCenter(),
-      Unmanaged.passUnretained(self).toOpaque(),
-      { _, observer, _, _, _ in
-        guard let observer else {
-          return
-        }
-        let session = Unmanaged<KeyboardDictationSession>.fromOpaque(observer).takeUnretainedValue()
-        session.queue.async {
-          session.handleCommands()
-        }
-      },
-      KeyboardDictationBridge.commandNotification(group: group) as CFString,
-      nil, .deliverImmediately
-    )
-    observedGroup = group
-  }
-
-  private func stopObservingCommands() {
-    guard let group = observedGroup else {
-      return
-    }
-    CFNotificationCenterRemoveObserver(
-      CFNotificationCenterGetDarwinNotifyCenter(),
-      Unmanaged.passUnretained(self).toOpaque(),
-      CFNotificationName(KeyboardDictationBridge.commandNotification(group: group) as CFString),
-      nil
-    )
-    observedGroup = nil
   }
 }
 
