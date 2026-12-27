@@ -1,3 +1,4 @@
+import { CASE_LAW_REREAD_PRIOR_KEYS_CONSTRAINTS } from "../case-law-reread-prior-keys-constraint-validation";
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
@@ -5,10 +6,5 @@ export default {
   introducedBy: "20261226223220_case_law_reread_prior_keys",
   lifecycle: "pending",
   type: "constraints",
-  values: [
-    {
-      tableName: "case_law_reread_items",
-      constraintName: "case_law_reread_items_prior_keys_match_state",
-    },
-  ],
+  values: [...CASE_LAW_REREAD_PRIOR_KEYS_CONSTRAINTS],
 } satisfies OnlineMigrationEntry;
