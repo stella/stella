@@ -8,11 +8,12 @@ import {
   courtListenerClusterReference,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { DocumentAst, Inline } from "@stll/legal-ast/document-ast";
 import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -1489,7 +1490,10 @@ test("edition passages stay searchable under one decision with a primary opening
     furtherEditions: [
       {
         sourceRowId: "22",
-        blocks: [alternate, { ...primary, id: "b4", anchorId: "b4" }],
+        blocks: [
+          { ...alternate, plainText: "stale" },
+          { ...primary, id: "b4", anchorId: "b4" },
+        ],
       },
     ],
   } satisfies DocumentAst;
@@ -1518,14 +1522,54 @@ test("edition passages stay searchable under one decision with a primary opening
   expect(documents.at(1)?.headnote).toBeUndefined();
   expect(documents.at(0)?.decision_terms).toBe(documents.at(0)?.text_stem);
 
-  const project = (document: DocumentAst) =>
+  const project = (document: DocumentAst, text: string = primary.plainText) =>
     buildCaseLawProjectionDocuments({
       manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
       input: US_DECISION,
-      payload: { text: primary.plainText, ast: document },
+      payload: { text, ast: document },
       revision: REVISION,
       projectionEpoch: 41n,
     });
+  const fallback = "See 28 U.S.C. § 1331.";
+  for (const block of [
+    { ...primary, role: "case-number" },
+    { ...headnote, inlines: [] },
+    { type: "image", id: "img", anchorId: "img", src: "figure", plainText: "" },
+  ] satisfies DocumentAst["blocks"]) {
+    const copy = project({ ...SUMMARY_AST, blocks: [block] }, fallback);
+    expect(copy.at(0)?.provision_keys).toEqual(["28 U.S.C. 1331|s1331"]);
+    expect(copy.at(0)?.headnote).toBeUndefined();
+    expect(copy.at(-1)?.text).toBe(fallback);
+  }
+  const note = { type: "footnote", label: "5", noteId: "5" } as const;
+  const call = {
+    type: "link",
+    href: "#b2",
+    children: [{ type: "text", text: "5" }],
+  } satisfies Inline;
+  const rows = [[{ plainText: "stale", inlines: [call] }]];
+  const stale = {
+    ...ast,
+    blocks: [
+      {
+        ...headnote,
+        plainText: "av čl. III",
+        inlines: [
+          { type: "text", text: "a v čl. III" },
+          { type: "line-break" },
+          { type: "text", text: "R O Z S U D E K" },
+        ],
+      },
+      { type: "table", id: "t", anchorId: "t", plainText: "old", rows },
+      { ...primary, plainText: "old", note },
+    ],
+  } satisfies DocumentAst;
+  const original = structuredClone(stale);
+  const [opening, printing] = project(stale);
+  expect(stale).toEqual(original);
+  expect(opening?.text).toBe("a v čl. III\nROZSUDEK\n\n[5]\n\nOdůvodnění");
+  expect(opening?.headnote).toBe("a v čl. III\nROZSUDEK");
+  expect(printing?.text).toBe(documents.at(1)?.text);
   const rebuilt = project(ast);
   expect(rebuilt.at(0)).toEqual(project(SUMMARY_AST).at(0));
   expect(rebuilt.at(1)).toMatchObject({
@@ -1867,7 +1911,7 @@ test("the comparison twin writes v11's documents, marked with their generation",
   });
   expect(v12.decisionTerms).toEqual(v11.decisionTerms);
   expect(v12.documents).toEqual(
-    v11.documents.map((document) => ({
+    v11.documents.map(({ text_sha256: _digest, ...document }) => ({
       ...document,
       [PROJECTION_GENERATION_FIELD]: "case_law_v12",
     })),
@@ -1924,7 +1968,7 @@ const US_DECISION = {
 } as const satisfies CaseLawProjectionInput;
 
 test("a generation writes a passage kind, a copy epoch and an identifier exactly where its mapping holds them", () => {
-  const ownOfV13 = ["passage_kind", "epoch"];
+  const ownOfV13 = ["passage_kind", "epoch", "text_sha256"];
   const leftOutOfV13 = ["case_number", "ecli"];
   const written = [...ownOfV13, ...leftOutOfV13];
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
@@ -2001,6 +2045,7 @@ test("case_law_v13 writes what v11 writes for the decision, beside its own field
         [PROJECTION_GENERATION_FIELD]: "case_law_v13",
         passage_kind: document.is_opening ? "opening" : "body",
         epoch: 3,
+        text_sha256: sha256Hex(document.text),
       }),
     ),
   );
