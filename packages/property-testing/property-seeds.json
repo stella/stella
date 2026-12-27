@@ -16,6 +16,14 @@
       "date": "2026-12-21"
     }
   ],
+  "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts::publisher holds silence every request and leave reachable listed items within a bounded drain": [
+    {
+      "seed": 3,
+      "path": "2:3:5:6:6",
+      "note": "Publisher hold following a slow detail in the same turn",
+      "date": "2026-12-27"
+    }
+  ],
   "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every action the page offers": [
     {
       "seed": 20260901,
