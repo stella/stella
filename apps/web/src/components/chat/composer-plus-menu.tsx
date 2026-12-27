@@ -561,7 +561,7 @@ const ComposerSkillItemBody = ({
       <CommandIcon aria-hidden="true" className="mt-0.5 self-start" />
     ) : (
       <SkillMark
-        className={cn("mt-0.5 self-start", blocked && "opacity-64")}
+        className="mt-0.5 self-start"
         icon={slashItemIcon(item)}
         size={20}
       />

@@ -282,6 +282,7 @@ packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts
 packages/transactional/i18n/translate.ts
+packages/ui/src/skill-icon.ts
 packages/user-agent/src/device-kind.ts
 packages/user-agent/src/index.ts
 packages/user-agent/src/parse-user-agent.ts
