@@ -21,7 +21,6 @@ import {
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import type { ReviewVerdict } from "@/components/ai-suggestions/document-review-queries";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -42,7 +41,6 @@ import {
 } from "@/components/workspaces/property-utils";
 import { offersCellReview } from "@/components/workspaces/row-actions.logic";
 import type { TranslationKey } from "@/i18n/types";
-import type { CitedPlace } from "@/lib/citations";
 import { answerSourceIn } from "@/lib/citations";
 import { detached } from "@/lib/detached";
 import type {
@@ -63,6 +61,7 @@ import {
   resolveAiCellTargets,
   type SourceFileTarget,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/table-column.logic";
+import { AnswerSource } from "@/routes/_protected.workspaces/$workspaceId/-components/table/answer-source";
 import {
   TableCellEngagement,
   TableCellOpen,
@@ -258,14 +257,11 @@ const PropertyCellContent = ({
       // Figures line up whether or not their row names a page.
       const numeric =
         property.content.type === "int" || property.content.type === "money";
-      const emptyPage = numeric ? (
-        <span aria-hidden="true" className="w-9 shrink-0" />
-      ) : null;
       if (!justification) {
         return (
           <>
             {withOverride(cell)}
-            {emptyPage}
+            <AnswerSource engaged={engaged} numeric={numeric} source={null} />
           </>
         );
       }
@@ -296,15 +292,11 @@ const PropertyCellContent = ({
           >
             {cell}
           </AICellSourceCard>
-          {source === null ? (
-            emptyPage
-          ) : (
-            <AnswerSourceButton
-              numeric={numeric}
-              onOpen={openSource}
-              source={source}
-            />
-          )}
+          <AnswerSource
+            engaged={engaged}
+            numeric={numeric}
+            source={source && { onOpen: openSource, place: source }}
+          />
         </>
       );
     }
@@ -373,50 +365,6 @@ export const PropertyCell = ({
     <TruncatedText className="min-w-0 flex-1 px-2">
       <AiCell state={state} preview={preview} failure={failure} />
     </TruncatedText>
-  );
-};
-
-type AnswerSourceButtonProps = {
-  numeric: boolean;
-  onOpen: () => void;
-  source: CitedPlace;
-};
-
-/**
- * Where an answer was read, opening the document there. A Word file has no
- * fixed pages: its answer names the source without one, and opens at the
- * quoted passage.
- */
-const AnswerSourceButton = ({
-  numeric,
-  onOpen,
-  source,
-}: AnswerSourceButtonProps) => {
-  const t = useTranslations();
-  return (
-    <Button
-      aria-label={
-        source.kind === "page"
-          ? t("common.page", { page: String(source.pageNumber) })
-          : t("common.viewSource")
-      }
-      className={cn(
-        "shrink-0 self-center",
-        // Text takes the room its own padding leaves before the page.
-        numeric ? "min-w-9" : "-ms-1.5",
-      )}
-      data-cited-page=""
-      onClick={onOpen}
-      variant="plain"
-    >
-      <span className="text-muted-foreground hover:text-foreground text-2xs block w-full text-end tabular-nums hover:underline">
-        {source.kind === "page" ? (
-          <>p.&nbsp;{source.pageNumber}</>
-        ) : (
-          t("common.source")
-        )}
-      </span>
-    </Button>
   );
 };
 

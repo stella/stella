@@ -674,6 +674,7 @@ type PendingTextMessageKey =
   | "workspaces.overview.askAboutMatter"
   | "workspaces.overview.totalItems"
   | "workspaces.parties.client"
+  | "workspaces.playbooks.run"
   | "workspaces.properties.newColumn"
   | "workspaces.table.portraitDescription"
   | "workspaces.table.portraitReveal"
@@ -686,6 +687,7 @@ type PendingTextMessageKey =
   | "workspaces.views.calendar.week"
   | "workspaces.views.calendar.year"
   | "workspaces.views.exportCsv"
+  | "workspaces.views.filter"
   | "workspaces.views.groupBy"
   | "workspaces.views.layouts.grid"
   | "workspaces.views.layouts.kanban"
@@ -695,7 +697,8 @@ type PendingTextMessageKey =
   | "workspaces.views.timeline.month"
   | "workspaces.views.timeline.quarter"
   | "workspaces.views.timeline.startDate"
-  | "workspaces.views.timeline.week";
+  | "workspaces.views.timeline.week"
+  | "workspaces.views.view";
 
 // Messages whose label is their text before one placeholder: a column called
 // "Last active" from "Last active {time}". The placeholder is left empty and

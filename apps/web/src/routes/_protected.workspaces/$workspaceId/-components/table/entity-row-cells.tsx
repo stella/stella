@@ -662,13 +662,15 @@ const DataRowCells = ({
           cell.column.columnDef.meta?.muted && "text-muted-foreground",
           (contentMode === "fit-content" || isExpandedCell) &&
             "[&_[data-file-name]]:block [&_[data-file-name]>*]:inline",
-          // An open cell gives its whole width to the editor, and has its own
-          // button to the source.
-          isExpandedCell && "[&_[data-cited-page]]:hidden",
+          // An open cell gives its whole width to the editor; the page stands
+          // in the margin below, beside the cell's own buttons.
+          isExpandedCell &&
+            "[&_[data-cited-page]]:start-auto [&_[data-cited-page]]:end-16 [&_[data-cited-page]]:top-auto [&_[data-cited-page]]:bottom-2",
           // Wrapped text keeps the whole width of its cell; the page it was read
           // from stands in the margin below, so no row grows for it.
           contentMode === "fit-content" &&
-            "[&_[data-cited-page]]:absolute [&_[data-cited-page]]:end-2 [&_[data-cited-page]]:bottom-0",
+            !isExpandedCell &&
+            "[&_[data-cited-page]]:absolute [&_[data-cited-page]]:start-auto [&_[data-cited-page]]:end-2 [&_[data-cited-page]]:top-auto [&_[data-cited-page]]:bottom-0",
           contentMode === "fit-content" &&
             "whitespace-normal! [&_.line-clamp-2]:line-clamp-none [&_.truncate]:min-w-0 [&_.truncate]:overflow-visible [&_.truncate]:wrap-break-word [&_.truncate]:whitespace-normal",
           hasExpandedCell &&

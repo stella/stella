@@ -26,6 +26,7 @@ import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/wo
 import { detached } from "@/lib/detached";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
+import { usePageNumbersShown } from "@/lib/workspaces/page-numbers-store";
 import {
   DEFAULT_ENTITY_WINDOW_SIZE,
   visibleEntityFieldIds,
@@ -36,6 +37,7 @@ import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspace
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
+import { CitedPagesShown } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
 import { useTableColumns } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-columns";
 import { TablePhoneList } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-phone-list";
 import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
@@ -74,23 +76,24 @@ const getWorkspaceTableKey = ({
 export const TableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const { openIfAIUnavailable } = useAIKeyGate("workflow.start");
   const tableKey = getWorkspaceTableKey({ workspaceId, viewId: view.id });
+  const pageNumbers = usePageNumbersShown({ workspaceId, viewId: view.id });
 
   useMountEffect(() => {
     openIfAIUnavailable();
   });
 
-  if (isGroupedTableView(view)) {
-    return (
-      <GroupedTableLayout
-        key={tableKey}
-        view={view}
-        workspaceId={workspaceId}
-      />
-    );
-  }
-
   return (
-    <FlatTableLayout key={tableKey} view={view} workspaceId={workspaceId} />
+    <CitedPagesShown value={pageNumbers}>
+      {isGroupedTableView(view) ? (
+        <GroupedTableLayout
+          key={tableKey}
+          view={view}
+          workspaceId={workspaceId}
+        />
+      ) : (
+        <FlatTableLayout key={tableKey} view={view} workspaceId={workspaceId} />
+      )}
+    </CitedPagesShown>
   );
 };
 

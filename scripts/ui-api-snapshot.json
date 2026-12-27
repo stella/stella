@@ -2214,6 +2214,7 @@
       "ViewFilterChipFace",
       "ViewToolbarChip",
       "ViewToolbarChipFace",
+      "ViewToolbarChips",
       "ViewToolbarChrome"
     ],
     "./week": ["getFirstWeekday", "getLocaleWeekInfo", "getWeekendDays"],

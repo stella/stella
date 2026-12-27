@@ -1579,9 +1579,11 @@
         "locked": "Bloccata",
         "unlock": "Sblocca cella"
       },
+      "pageNumbers": "Numeri di pagina",
       "portraitDescription": "Ruota il dispositivo per vedere la tabella completa, oppure mostrala comunque qui.",
       "portraitReveal": "Mostra comunque",
       "portraitTitle": "Ruota in orizzontale",
+      "rowHeight": "Altezza riga",
       "tightContent": "Compatto",
       "wrapContent": "Testo a capo"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "Esporta XLSX",
       "filter": "Filtra",
       "filterByPlaceholder": "Filtra per…",
+      "filterLimit": "Una vista può avere al massimo {limit, number} filtri. Rimuovine uno per aggiungerne un altro.",
       "filtersWithCount": "{count, plural, one {# filtro} many {# filtri} other {# filtri}}",
       "findAllColumns": "Tutte le colonne",
       "findColumnMetadataNotSearchable": "Ordina questa colonna invece di cercarvi dentro",
@@ -1701,6 +1704,7 @@
         "week": "Settimana"
       },
       "useTemplate": "Usa preimpostazione…",
+      "view": "Vista",
       "viewSettings": "Impostazioni della vista",
       "viewSettingsFiltersActive": "Impostazioni della vista, filtri attivi",
       "viewSettingsFiltersAndSortActive": "Impostazioni della vista, filtri e ordinamento attivi",

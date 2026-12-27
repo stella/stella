@@ -1579,9 +1579,11 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear celda"
       },
+      "pageNumbers": "Números de página",
       "portraitDescription": "Gira el dispositivo para ver la tabla completa o muéstrala aquí de todos modos.",
       "portraitReveal": "Mostrar de todos modos",
       "portraitTitle": "Gira a horizontal",
+      "rowHeight": "Altura de fila",
       "tightContent": "Compacto",
       "wrapContent": "Ajustar texto"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",
       "filterByPlaceholder": "Filtrar por…",
+      "filterLimit": "Una vista puede tener como máximo {limit, number} filtros. Quite uno para añadir otro.",
       "filtersWithCount": "{count, plural, one {# filtro} other {# filtros} many {# filtros}}",
       "findAllColumns": "Todas las columnas",
       "findColumnMetadataNotSearchable": "Ordene esta columna en lugar de buscar en ella",
@@ -1701,6 +1704,7 @@
         "week": "Semana"
       },
       "useTemplate": "Usar preajuste…",
+      "view": "Vista",
       "viewSettings": "Configuración de vista",
       "viewSettingsFiltersActive": "Configuración de vista, filtros activos",
       "viewSettingsFiltersAndSortActive": "Configuración de vista, filtros y ordenación activos",

@@ -1579,9 +1579,11 @@
         "locked": "Zamčeno",
         "unlock": "Odemknout buňku"
       },
+      "pageNumbers": "Čísla stran",
       "portraitDescription": "Pro celou tabulku otočte zařízení na šířku, nebo si ji zobrazte i takto.",
       "portraitReveal": "Přesto zobrazit",
       "portraitTitle": "Otočte zařízení na šířku",
+      "rowHeight": "Výška řádku",
       "tightContent": "Těsně",
       "wrapContent": "Obtékat text"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "Uložit XLSX",
       "filter": "Filtrovat",
       "filterByPlaceholder": "Filtrovat podle…",
+      "filterLimit": "Limit filtrů v zobrazení: {limit, number}. Chcete-li přidat další, jeden odeberte.",
       "filtersWithCount": "{count, plural, one {# filtr} few {# filtry} other {# filtrů} many {# filtru}}",
       "findAllColumns": "Všechny sloupce",
       "findColumnMetadataNotSearchable": "Tento sloupec místo hledání seřaďte",
@@ -1701,6 +1704,7 @@
         "week": "Týden"
       },
       "useTemplate": "Použít předvolbu…",
+      "view": "Zobrazení",
       "viewSettings": "Nastavení zobrazení",
       "viewSettingsFiltersActive": "Nastavení zobrazení, filtry jsou aktivní",
       "viewSettingsFiltersAndSortActive": "Nastavení zobrazení, filtry a řazení jsou aktivní",

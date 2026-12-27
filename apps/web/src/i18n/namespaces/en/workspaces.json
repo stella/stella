@@ -1579,9 +1579,11 @@
         "locked": "Locked",
         "unlock": "Unlock cell"
       },
+      "pageNumbers": "Page numbers",
       "portraitDescription": "Turn your device sideways for the full table, or show it here anyway.",
       "portraitReveal": "Show anyway",
       "portraitTitle": "Rotate to landscape",
+      "rowHeight": "Row height",
       "tightContent": "Tight",
       "wrapContent": "Wrap content"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "Export XLSX",
       "filter": "Filter",
       "filterByPlaceholder": "Filter by…",
+      "filterLimit": "A view can have at most {limit, number} filters. Remove one to add another.",
       "filtersWithCount": "{count, plural, one {# filter} other {# filters}}",
       "findAllColumns": "All columns",
       "findColumnMetadataNotSearchable": "Sort this column instead of finding in it",
@@ -1701,6 +1704,7 @@
         "week": "Week"
       },
       "useTemplate": "Use preset…",
+      "view": "View",
       "viewSettings": "View settings",
       "viewSettingsFiltersActive": "View settings, filters active",
       "viewSettingsFiltersAndSortActive": "View settings, filters and sorting active",

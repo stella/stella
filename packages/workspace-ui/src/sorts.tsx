@@ -44,6 +44,8 @@ export type SortChipsProps = {
    * would reject. Omitted means no cap.
    */
   maxSorts?: number | undefined;
+  /** Where a sort is added: a button after the chips, or the host's own menu. */
+  addSort?: "button" | "elsewhere" | undefined;
 };
 
 /**
@@ -59,6 +61,7 @@ export const SortChips = ({
   onUpdate,
   labels,
   maxSorts,
+  addSort,
 }: SortChipsProps) => (
   <>
     {sorts.map((sort) => {
@@ -96,13 +99,15 @@ export const SortChips = ({
         />
       );
     })}
-    <AddSortButton
-      disabled={maxSorts !== undefined && sorts.length >= maxSorts}
-      labels={labels}
-      onAdd={(sort) => onUpdate([...sorts, sort])}
-      properties={properties}
-      sortedPropertyIds={new Set(sorts.map((sort) => sort.propertyId))}
-    />
+    {addSort !== "elsewhere" && (
+      <AddSortButton
+        disabled={maxSorts !== undefined && sorts.length >= maxSorts}
+        labels={labels}
+        onAdd={(sort) => onUpdate([...sorts, sort])}
+        properties={properties}
+        sortedPropertyIds={new Set(sorts.map((sort) => sort.propertyId))}
+      />
+    )}
   </>
 );
 

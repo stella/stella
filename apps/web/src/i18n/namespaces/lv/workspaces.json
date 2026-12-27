@@ -1579,9 +1579,11 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
+      "pageNumbers": "Lappušu numuri",
       "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
       "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
+      "rowHeight": "Rindas augstums",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "Eksportēt XLSX",
       "filter": "Filtrēt",
       "filterByPlaceholder": "Filtrēt pēc…",
+      "filterLimit": "Filtru ierobežojums skatā: {limit, number}. Lai pievienotu citu, noņemiet vienu.",
       "filtersWithCount": "{count, plural, zero {nav filtru} one {# filtrs} other {# filtri}}",
       "findAllColumns": "Visas kolonnas",
       "findColumnMetadataNotSearchable": "Šo kolonnu kārtojiet, nevis meklējiet tajā",
@@ -1701,6 +1704,7 @@
         "week": "Nedēļa"
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
+      "view": "Skats",
       "viewSettings": "Skata iestatījumi",
       "viewSettingsFiltersActive": "Skata iestatījumi, filtri ir aktīvi",
       "viewSettingsFiltersAndSortActive": "Skata iestatījumi, filtri un kārtošana ir aktīvi",

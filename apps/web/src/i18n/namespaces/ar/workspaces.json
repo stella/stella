@@ -1579,9 +1579,11 @@
         "locked": "مقفلة",
         "unlock": "إلغاء قفل الخلية"
       },
+      "pageNumbers": "أرقام الصفحات",
       "portraitDescription": "أدر جهازك أفقيًا لعرض الجدول كاملًا، أو اعرضه هنا على أي حال.",
       "portraitReveal": "اعرض على أي حال",
       "portraitTitle": "أدر الجهاز إلى الوضع الأفقي",
+      "rowHeight": "ارتفاع الصف",
       "tightContent": "مضغوط",
       "wrapContent": "التفاف المحتوى"
     },
@@ -1619,6 +1621,7 @@
       "exportXlsx": "تصدير XLSX",
       "filter": "تصفية",
       "filterByPlaceholder": "التصفية حسب…",
+      "filterLimit": "الحد الأقصى لعدد عوامل التصفية في العرض: {limit, number}. أزل واحدًا لإضافة آخر.",
       "filtersWithCount": "{count, plural, zero {لا عوامل تصفية} one {عامل تصفية واحد} two {عاملا تصفية} few {# عوامل تصفية} many {# عامل تصفية} other {# عامل تصفية}}",
       "findAllColumns": "كل الأعمدة",
       "findColumnMetadataNotSearchable": "رتّب هذا العمود بدل البحث فيه",
@@ -1701,6 +1704,7 @@
         "week": "الأسبوع"
       },
       "useTemplate": "استخدام الإعداد المسبق…",
+      "view": "العرض",
       "viewSettings": "إعدادات العرض",
       "viewSettingsFiltersActive": "إعدادات العرض، عوامل التصفية نشطة",
       "viewSettingsFiltersAndSortActive": "إعدادات العرض، عوامل التصفية والفرز نشطة",

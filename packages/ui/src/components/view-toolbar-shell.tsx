@@ -26,16 +26,21 @@ import {
  */
 
 /**
- * The one row that holds a view switcher and its toolbar. It never wraps: at
- * any width the tabs and the controls share a single line, the tabs taking the
- * free space and scrolling, the toolbar keeping its place at the end.
+ * The one row that holds a view switcher and its toolbar. At any width the tabs
+ * and the controls share a single line, the tabs taking the free space and
+ * scrolling, the toolbar keeping its place at the end. Only the active filters
+ * (`ViewToolbarChips`) take a line of their own, in a narrow row. What the row
+ * shows follows its own width, not the window's: a panel beside it narrows it.
  */
 export const ViewChromeBar = ({
   className,
   ...props
 }: ComponentProps<"div">) => (
   <div
-    className={cn("flex min-w-0 flex-nowrap items-center border-b", className)}
+    className={cn(
+      "@container/view-chrome flex min-w-0 flex-nowrap items-center border-b has-[[data-slot=view-toolbar-chips]]:flex-wrap",
+      className,
+    )}
     {...props}
   />
 );
@@ -66,6 +71,29 @@ export const ViewToolbarChrome = ({
     />
   );
 };
+
+/**
+ * What narrows, orders and groups the rows now, in words, before the
+ * controls. The strip scrolls inside itself, so no control moves out of reach
+ * for it; in a narrow row it is a thin line below, there only while something
+ * is active.
+ */
+export const ViewToolbarChips = ({
+  children,
+  ...props
+}: Omit<ComponentProps<"div">, "className" | "ref">) => (
+  <div
+    {...props}
+    className={cn(
+      "flex max-w-3/10 min-w-0 shrink [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto ps-1 [-ms-overflow-style:none] @max-[60rem]/view-chrome:order-last @max-[60rem]/view-chrome:max-w-none @max-[60rem]/view-chrome:basis-full @max-[60rem]/view-chrome:border-t @max-[60rem]/view-chrome:px-3 @max-[60rem]/view-chrome:py-1 [&::-webkit-scrollbar]:hidden",
+      SCROLL_EDGE_FADE_CLASS,
+    )}
+    ref={fadeScrollEdges}
+    data-slot="view-toolbar-chips"
+  >
+    {children}
+  </div>
+);
 
 /** The face of `ViewFilterButton` (./view-toolbar.tsx), for a loading view. */
 export const ViewFilterButtonFace = () => (

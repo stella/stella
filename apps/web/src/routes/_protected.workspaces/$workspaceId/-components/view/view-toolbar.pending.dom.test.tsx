@@ -45,7 +45,10 @@ const { useInspectorTabsStore } =
 const { ViewChromeActions } = await import("../../-$viewId.route.pending");
 const { OverviewChatAction } = await import("./overview-chat-action");
 const { ViewToolbar } = await import("./view-toolbar");
-const { ViewToolbarFace } = await import("./view-toolbar.pending");
+const { usePageNumbersStore } =
+  await import("@/lib/workspaces/page-numbers-store");
+const { ViewToolbarChipsFace, ViewToolbarFace } =
+  await import("./view-toolbar.pending");
 
 // A page still reads its session while a test ends: the server answers for as
 // long as anything is mounted.
@@ -62,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   testing.cleanup();
   mock.restore();
+  usePageNumbersStore.setState({ shown: {} });
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
 });
 afterAll(async () => {
@@ -250,27 +254,21 @@ const CASES: readonly { gatedTail: number; view: WorkspaceView }[] = [
 for (const { gatedTail, view } of CASES) {
   test(`a ${view.layout.type} view's face lays out the loaded toolbar's controls, none of them usable`, async () => {
     const face = await renderInApp(
-      <ViewToolbarChrome aria-hidden="true" data-slot="toolbar-face">
-        <ViewToolbarFace view={view} />
-      </ViewToolbarChrome>,
+      <>
+        <ViewToolbarChipsFace view={view} />
+        <ViewToolbarChrome aria-hidden="true" data-slot="toolbar-face">
+          <ViewToolbarFace view={view} />
+        </ViewToolbarChrome>
+      </>,
     );
+    // One filter and one sort: a chip each, with nothing to add one there.
+    const faceChips = toolbarOf(face, "view-toolbar-chips");
+    expect(faceChips.querySelectorAll(FOCUSABLE).length).toBe(0);
+    const faceChipBoxes = boxesOf(faceChips.children);
+    expect(faceChipBoxes).toHaveLength(2);
     const faceRow = toolbarOf(face, "toolbar-face");
     expect(faceRow.querySelectorAll(FOCUSABLE).length).toBe(0);
     const faceBoxes = boxesOf(faceRow.children);
-    // The controls inside a row's boxes: a select's trigger, a toggle's items.
-    const faceSelects = boxesOf(
-      faceRow.querySelectorAll(
-        '[data-slot="button-face"]:has([data-slot="view-toolbar-chip-select-icon"])',
-      ),
-    );
-    const faceToggleItems = boxesOf(
-      faceRow.querySelectorAll('[data-slot="segmented-icon-toggle-face"] > *'),
-    );
-    // The table's group-by select, a phone's list or table, and the two content
-    // modes; a board has none.
-    expect([faceSelects.length, faceToggleItems.length]).toEqual(
-      view.layout.type === "table" ? [1, 4] : [0, 0],
-    );
     testing.cleanup();
     useInspectorTabsStore.setState(
       useInspectorTabsStore.getInitialState(),
@@ -304,12 +302,15 @@ for (const { gatedTail, view } of CASES) {
 
       expect(liveBoxes.length).toBe(faceBoxes.length + gatedTail);
       expect(liveBoxes.slice(0, faceBoxes.length)).toEqual(faceBoxes);
+      expect(boxesOf(toolbarOf(live, "view-toolbar-chips").children)).toEqual(
+        faceChipBoxes,
+      );
+      // Choices live in the View menu, never beside it.
       expect(
-        boxesOf(liveRow.querySelectorAll('[data-slot="select-trigger"]')),
-      ).toEqual(faceSelects);
-      expect(
-        boxesOf(liveRow.querySelectorAll('[data-slot="toggle-group-item"]')),
-      ).toEqual(faceToggleItems);
+        liveRow.querySelectorAll(
+          '[data-slot="select-trigger"], [data-slot="toggle-group-item"]',
+        ),
+      ).toHaveLength(0);
       if (view.layout.type === "table") {
         await sessionRead.promise;
       }
@@ -519,6 +520,150 @@ for (const { title, layout, select, option, sent } of PART_CHANGES) {
   });
 }
 
+/** A choice in the table's View menu or on its chips, and what it saves. */
+const TABLE_CHANGES: readonly {
+  title: string;
+  grouped?: true;
+  /** The names pressed one after another: buttons first, then menu rows. */
+  presses: readonly {
+    role: "button" | "menuitem" | "menuitemradio";
+    name: string | RegExp;
+  }[];
+  sent: Record<string, unknown>;
+}[] = [
+  {
+    title: "a table's group",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.workspaces.views.group },
+      { role: "menuitemradio", name: "Court" },
+    ],
+    sent: { type: "table", groupByPropertyId: COURT_ID },
+  },
+  {
+    title: "a table's group removed on its chip",
+    grouped: true,
+    presses: [{ role: "button", name: messages.common.remove }],
+    sent: { type: "table", groupByPropertyId: null },
+  },
+  {
+    title: "a table's sort",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.common.sort },
+      { role: "menuitem", name: "Filed on" },
+    ],
+    sent: { type: "table", sorts: [{ propertyId: FILED_ID, desc: false }] },
+  },
+  {
+    title: "a table's hidden columns",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.common.columns },
+      { role: "menuitem", name: /^Court/u },
+    ],
+    sent: { type: "table", hiddenProperties: [COURT_ID] },
+  },
+];
+
+const plainTable = (groupByPropertyId?: string): WorkspaceView => ({
+  ...tableView,
+  layout: {
+    ...sharedParts(),
+    type: "table",
+    columnOrder: [],
+    columnPinning: [],
+    ...(groupByPropertyId !== undefined && { groupByPropertyId }),
+  },
+});
+
+for (const { title, grouped, presses, sent } of TABLE_CHANGES) {
+  test(`changing ${title} saves no other part of the layout`, async () => {
+    const bodies: unknown[] = [];
+    const networkFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) => {
+        if (requestUrl(args[0]).endsWith("/view/view-table")) {
+          bodies.push(await new Request(...args).json());
+          return Response.json({});
+        }
+        return Response.json(null);
+      },
+      { preconnect: networkFetch.preconnect },
+    );
+    const client = clientWithCourtAndFiled();
+    const { act, fireEvent, screen, waitFor } = testing;
+    try {
+      await renderInApp(
+        <ViewToolbar
+          paneRef={{ current: null }}
+          view={plainTable(grouped && COURT_ID)}
+          workspaceId={WORKSPACE_ID}
+        />,
+        true,
+        client,
+      );
+      for (const { role, name } of presses) {
+        const target = await screen.findByRole(role, { name });
+        await act(async () => {
+          fireEvent.click(target);
+        });
+      }
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies).toEqual([{ layout: sent }]);
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    } finally {
+      testing.cleanup();
+      globalThis.fetch = networkFetch;
+      client.clear();
+    }
+  });
+}
+
+test("a table with nothing active shows no chips, and one button adds a column", async () => {
+  const container = await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={plainTable()}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  expect(
+    container.querySelector('[data-slot="view-toolbar-chips"]'),
+  ).toBeNull();
+  expect(
+    await testing.screen.findAllByRole("button", {
+      name: messages.workspaces.properties.newColumn,
+    }),
+  ).toHaveLength(1);
+});
+
+test("page numbers are off until the reader asks for them, for that view alone", async () => {
+  await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={plainTable()}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: messages.workspaces.views.view,
+    }),
+  );
+  const choice = await testing.screen.findByRole("menuitemcheckbox", {
+    name: messages.workspaces.table.pageNumbers,
+  });
+  expect(choice.getAttribute("aria-checked")).toBe("false");
+  testing.fireEvent.click(choice);
+  await testing.waitFor(() =>
+    expect(choice.getAttribute("aria-checked")).toBe("true"),
+  );
+  expect(usePageNumbersStore.getState().shown).toEqual({
+    [WORKSPACE_ID]: { [tableView.id]: true },
+  });
+});
+
 const overview = {
   version: 1,
   id: "view-overview",
@@ -605,9 +750,14 @@ for (const [status, title] of [
         />,
       );
       const trigger = await testing.screen.findByRole("button", {
-        name: messages.workspaces.views.exportTable,
+        name: messages.common.actions,
       });
       testing.fireEvent.click(trigger);
+      testing.fireEvent.click(
+        await testing.screen.findByRole("menuitem", {
+          name: messages.workspaces.views.exportTable,
+        }),
+      );
       testing.fireEvent.click(
         await testing.screen.findByRole("menuitem", {
           name: messages.workspaces.views.exportCsv,
