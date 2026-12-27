@@ -727,6 +727,20 @@ const withoutGraphKeys = ({
   ...columns
 }: PgUpdateSetSource<typeof caseLawDecisions>) => columns;
 
+const pendingMirrorFence = (
+  pendingMirrorPayload: DecisionWritePlan["pendingMirrorPayload"],
+) =>
+  pendingMirrorPayload === null
+    ? undefined
+    : and(
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+        ),
+        sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
+        sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
+      );
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -929,16 +943,7 @@ export const describeRowUpdateTx = async (
       storedPayloadUnchanged,
       withdrawalEnd,
     }),
-    pendingMirrorPayload === null
-      ? undefined
-      : and(
-          eq(
-            caseLawDecisions.corpusMirrorStatus,
-            CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
-          ),
-          sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
-          sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
-        ),
+    pendingMirrorFence(pendingMirrorPayload),
   );
 
   return {

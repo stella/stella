@@ -277,10 +277,10 @@ describe("case-law preview without a search projection row", () => {
   // Canonical corpus storage writes no projection row, yet the corpus search
   // engine still returns the decision as a hit.
   const { scopedDb } = createScopedDbMock(rootDbTestDouble);
-  const readSearchPreview = (
+  const readSearchPreview = async (
     ...[input, scope, dependencies]: Parameters<typeof readPreview>
   ) =>
-    readPreview(input, scope, {
+    await readPreview(input, scope, {
       ...dependencies,
       readDecision: async (statement) =>
         await scope(async (tx) => await tx.execute(statement, "objects")),
