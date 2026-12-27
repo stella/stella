@@ -143,7 +143,7 @@
     "deletionOnly": "Saglabāto darbību nevar atvērt, jo atslēga, kas to atbloķē, šajā datorā vairs neatrodas. Lai sāktu no jauna, varat dzēst saglabāto darbību un nepabeigtos melnrakstus.",
     "detailsManaged": "Jūsu organizācija šajā datorā ir izslēgusi logu virsrakstu un dokumentu ierakstīšanu. Lietotņu nosaukumi joprojām tiek ierakstīti.",
     "detailsUnavailable": "Detaļas šajā ierīcē nav pieejamas. Lietotņu nosaukumi joprojām tiek ierakstīti.",
-    "detectCalls": "Reģistrēt zvanus",
+    "detectCalls": "Uzskaitīt sarunām veltīto laiku",
     "detectCallsDescription": "Laiks, kad atbalstīta zvanu lietotne vai pārlūks izmanto mikrofonu, tiek skaitīts kā zvans. Skaņa netiek ierakstīta.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Skaņa transkribēšanai tiek nosūtīta stella un diktēšanas iestatījumos izvēlētā modeļa nodrošinātājam. stella to neglabā.",
       "cloudDescriptionModel": "Skaņa transkribēšanai tiek nosūtīta stella un modeļa {model} nodrošinātājam. stella to neglabā.",
+      "cloudDescriptionProvider": "Izmantojot stella AI, stella nosūta audio transkripcijas pakalpojumam, kas izmanto uzņēmuma {provider} modeli {model}. stella audio neglabā.",
       "loadingModel": "Notiek stella AI transkripcijas modeļa pārbaude…",
       "localDescription": "Ieraksts paliek šajā datorā.",
       "localMissing": "Lai transkribētu šajā datorā, lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana.",

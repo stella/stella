@@ -26,6 +26,8 @@ const MATTER = {
 };
 
 type Variant = {
+  localReady?: boolean;
+  model?: { id: string; displayName: string; provider: string | null };
   /** Snapshot reads fail until the spec lets them answer. */
   snapshotFails?: boolean;
   /** The stella AI model cannot be read. */
@@ -116,6 +118,12 @@ const open = async (
       {
         matter,
         variant: {
+          localReady = true,
+          model = {
+            id: "elevenlabs-direct/scribe-v3",
+            displayName: "Scribe v3",
+            provider: "ElevenLabs",
+          },
           snapshotFails,
           modelFails,
           firstStartRefused,
@@ -197,7 +205,7 @@ const open = async (
           }
           return {
             available: true,
-            localReady: true,
+            localReady,
             cloudAccess: "available",
             destination: "cloud",
             file: null,
@@ -209,9 +217,7 @@ const open = async (
             throw new Error("The model list is not readable");
           }
           return {
-            id: "elevenlabs-direct/scribe-v3",
-            displayName: "Scribe v3",
-            provider: "ElevenLabs",
+            ...model,
             retainsData: false,
             ticket: (modelReads += 1),
           };
@@ -499,7 +505,9 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByText(t.drop.title)).toBeVisible();
     await expect(
       page.getByText(
-        t.destination.cloudDescriptionModel.replace("{model}", "Scribe v3"),
+        t.destination.cloudDescriptionProvider
+          .replace("{model}", "Scribe v3")
+          .replace("{provider}", "ElevenLabs"),
       ),
     ).toBeVisible();
     await chooseMatter(page);
@@ -640,7 +648,9 @@ test("a stella AI file a start refused waits until the model is shown again", as
   // The model is read again, and shown, before the file can start.
   await expect(
     page.getByText(
-      t.destination.cloudDescriptionModel.replace("{model}", "Scribe v3"),
+      t.destination.cloudDescriptionProvider
+        .replace("{model}", "Scribe v3")
+        .replace("{provider}", "ElevenLabs"),
     ),
   ).toBeVisible();
   await expect(start).toBeEnabled();
@@ -1781,4 +1791,47 @@ test("switching cleanup style in the Cleaned up pane re-runs cleanup with the se
   });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a routed model names its maker when local transcription needs a download", async ({
+  page,
+}) => {
+  await open(page, "light", {
+    model: {
+      id: "openai/whisper-large-v3-turbo",
+      displayName: "Whisper Large V3 Turbo",
+      provider: "OpenAI",
+    },
+    localReady: false,
+  });
+  const t = en.transcribe.destination;
+  const note = page.getByText(
+    "With stella AI, stella sends your audio to a transcription service that uses Whisper Large V3 Turbo by OpenAI. stella does not store your audio.",
+    { exact: true },
+  );
+  await expect(note).toBeVisible();
+  await expect(page.getByText(t.localMissing, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: t.thisComputer }).click();
+  await expect(note).toBeVisible();
+  await expect(page.getByText(t.localMissing, { exact: true })).toBeVisible();
+});
+
+test("a model without a company name still identifies the model", async ({
+  page,
+}) => {
+  await open(page, "light", {
+    model: {
+      id: "elevenlabs-direct/scribe-v3",
+      displayName: "Scribe v3",
+      provider: null,
+    },
+  });
+  await expect(
+    page.getByText(
+      en.transcribe.destination.cloudDescriptionModel.replace(
+        "{model}",
+        "Scribe v3",
+      ),
+    ),
+  ).toBeVisible();
 });
