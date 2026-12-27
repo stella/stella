@@ -38,7 +38,7 @@ import {
   scaleViolations,
   summarize,
 } from "./measurement";
-import { QUERY_PERF_OWNER_DEADLINES } from "./owner-deadlines";
+import type { QUERY_PERF_OWNER_DEADLINES } from "./owner-deadlines";
 import { SERVER_STATEMENT_TIMEOUT_MS } from "./plan-analyzer";
 import { READ_BUDGET_PROFILES } from "./registry";
 import { withQueryPerfRollback } from "./rollback";
@@ -80,6 +80,15 @@ const HISTORIES = [10_000, 20_000] as const;
 
 const PAGE_BUDGET_ID = "statement.timeEntries.approvalQueuePage";
 const COUNT_BUDGET_ID = "statement.timeEntries.approvalQueueCount";
+
+type ApprovalReadDeadline = (typeof QUERY_PERF_OWNER_DEADLINES)[
+  typeof COUNT_BUDGET_ID | typeof PAGE_BUDGET_ID];
+
+/** Neither read's owner names a deadline, so the server's applies to both. */
+const APPROVAL_READ_DEADLINE_MS =
+  SERVER_STATEMENT_TIMEOUT_MS satisfies ApprovalReadDeadline extends undefined
+    ? number
+    : never;
 
 const ownerId = mintAuthProviderId<"user">();
 const people = Array.from({ length: PEOPLE }, () =>
@@ -383,10 +392,7 @@ describe.skipIf(!enabled)("the owner's approval queue", () => {
                 [metrics],
                 [document],
                 budgetId,
-                // Without a deadline of its own, a request's statement runs
-                // under the server's.
-                QUERY_PERF_OWNER_DEADLINES[budgetId] ??
-                  SERVER_STATEMENT_TIMEOUT_MS,
+                APPROVAL_READ_DEADLINE_MS,
                 statement.text,
                 "approval_queue",
               );
