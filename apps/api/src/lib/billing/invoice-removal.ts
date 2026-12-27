@@ -266,24 +266,29 @@ const readCreditNoteState = async (
     eq(invoices.organizationId, invoice.organizationId),
     eq(invoices.originalInvoiceId, invoice.id),
   );
-  // Two are enough to tell a single note from several.
-  const issued = await tx
-    .select({
-      id: invoices.id,
-      status: invoices.status,
-      sentAt: invoices.sentAt,
-    })
-    .from(invoices)
-    .where(
-      and(
-        naming,
-        ne(invoices.status, INVOICE_STATUS.VOID),
-        isNotNull(invoices.finalizedAt),
+  const issued = await readBounded(
+    tx
+      .select({
+        id: invoices.id,
+        status: invoices.status,
+        sentAt: invoices.sentAt,
+      })
+      .from(invoices)
+      .where(
+        and(
+          naming,
+          ne(invoices.status, INVOICE_STATUS.VOID),
+          isNotNull(invoices.finalizedAt),
+        ),
       ),
-    )
-    .limit(2);
-  if (issued.length > 0) {
-    return { type: "issued" as const, notes: issued };
+    1,
+  );
+  if (issued.type === "overflow") {
+    return { type: "issued" as const, onlyNote: null };
+  }
+  const [onlyNote] = issued.rows;
+  if (onlyNote !== undefined) {
+    return { type: "issued" as const, onlyNote };
   }
   const [other] = await tx
     .select({ status: invoices.status })
@@ -304,7 +309,8 @@ const readCreditNoteState = async (
 const issuedCreditStep = async (
   tx: Transaction,
   invoice: RemovalSubject,
-  notes: readonly Pick<RemovalSubject, "id" | "status" | "sentAt">[],
+  /** The issued credit note when there is just one, null when several. */
+  onlyNote: Pick<RemovalSubject, "id" | "status" | "sentAt"> | null,
 ): Promise<string> => {
   const replacement = await readReplacement(
     tx,
@@ -317,11 +323,9 @@ const issuedCreditStep = async (
   ) {
     return NEXT_STEPS.issued_credit_note;
   }
-  const [note, another] = notes;
-  return note === undefined ||
-    another !== undefined ||
+  return onlyNote === null ||
     (await invoiceReachedClient(tx, {
-      ...note,
+      ...onlyNote,
       organizationId: invoice.organizationId,
     }))
     ? CREDIT_NOTE_STEPS.notes_keep_work
@@ -507,7 +511,7 @@ export const readInvoiceRemoval = async (
     case "issued":
       return blocked(
         "issued_credit_note",
-        await issuedCreditStep(tx, invoice, credit.notes),
+        await issuedCreditStep(tx, invoice, credit.onlyNote),
       );
     default:
       credit satisfies never;

@@ -471,19 +471,25 @@ const readUnchangedCorrectionNote = async (
   originalInvoiceId: SafeId<"invoice">,
   billing: readonly BillingLine[],
 ): Promise<ConvertibleCredit | null> => {
-  const drafts = await tx
-    .select()
-    .from(invoices)
-    .where(
-      and(
-        eq(invoices.originalInvoiceId, originalInvoiceId),
-        eq(invoices.status, INVOICE_STATUS.DRAFT),
-        isNull(invoices.finalizedAt),
+  // Of two drafts, neither is known to be the one the correction wrote.
+  const drafts = await readBounded(
+    tx
+      .select()
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.originalInvoiceId, originalInvoiceId),
+          eq(invoices.status, INVOICE_STATUS.DRAFT),
+          isNull(invoices.finalizedAt),
+        ),
       ),
-    )
-    .limit(2);
-  const [draft, another] = drafts;
-  if (draft === undefined || another !== undefined) {
+    1,
+  );
+  if (drafts.type === "overflow") {
+    return null;
+  }
+  const [draft] = drafts.rows;
+  if (draft === undefined) {
     return null;
   }
   const [corrected] = await tx
