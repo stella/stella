@@ -1,5 +1,17 @@
 import Foundation
 
+struct KeyboardLetterRows {
+  let top: String
+  let middle: String
+  let bottom: String
+
+  init(_ top: String, _ middle: String, _ bottom: String) {
+    self.top = top
+    self.middle = middle
+    self.bottom = bottom
+  }
+}
+
 extension KeyboardLayoutChoice {
   var languageCode: String {
     switch self {
@@ -15,22 +27,22 @@ extension KeyboardLayoutChoice {
     return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code
   }
 
-  var letterRows: (top: String, middle: String, bottom: String) {
+  var letterRows: KeyboardLetterRows {
     switch self {
-    case .qwertz, .sk, .hu: ("qwertzuiop", "asdfghjkl", "yxcvbnm")
-    case .qwerty, .it, .pt, .pl, .nl, .ro: ("qwertyuiop", "asdfghjkl", "zxcvbnm")
-    case .de: ("qwertzuiopü", "asdfghjklöä", "yxcvbnm")
-    case .fr: ("azertyuiop", "qsdfghjklm", "wxcvbn")
-    case .es: ("qwertyuiop", "asdfghjklñ", "zxcvbnm")
-    case .tr: ("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç")
-    case .sv, .fi: ("qwertyuiopå", "asdfghjklöä", "zxcvbnm")
-    case .da: ("qwertyuiopå", "asdfghjklæø", "zxcvbnm")
-    case .no: ("qwertyuiopå", "asdfghjkløæ", "zxcvbnm")
-    case .el: ("ςερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ")
-    case .ru: ("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
-    case .uk: ("йцукенгшщзхї", "фівапролджє", "ячсмитьбю")
-    case .ar: ("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظذد")
-    case .he: ("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
+    case .qwertz, .sk, .hu: .init("qwertzuiop", "asdfghjkl", "yxcvbnm")
+    case .qwerty, .it, .pt, .pl, .nl, .ro: .init("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    case .de: .init("qwertzuiopü", "asdfghjklöä", "yxcvbnm")
+    case .fr: .init("azertyuiop", "qsdfghjklm", "wxcvbn")
+    case .es: .init("qwertyuiop", "asdfghjklñ", "zxcvbnm")
+    case .tr: .init("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç")
+    case .sv, .fi: .init("qwertyuiopå", "asdfghjklöä", "zxcvbnm")
+    case .da: .init("qwertyuiopå", "asdfghjklæø", "zxcvbnm")
+    case .no: .init("qwertyuiopå", "asdfghjkløæ", "zxcvbnm")
+    case .el: .init("ςερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ")
+    case .ru: .init("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
+    case .uk: .init("йцукенгшщзхї", "фівапролджє", "ячсмитьбю")
+    case .ar: .init("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظذد")
+    case .he: .init("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
     }
   }
 

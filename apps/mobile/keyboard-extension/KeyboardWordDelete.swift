@@ -14,14 +14,12 @@ extension KeyboardKeys {
     deleteStartTimer = Timer.scheduledTimer(
       withTimeInterval: Self.deleteRepeatDelay,
       repeats: false
-    ) {
-      [weak self, weak state] _ in
+    ) { [weak self, weak state] _ in
       guard let self, let state, !state.deleteSwipeActive else { return }
       self.deleteTimer = Timer.scheduledTimer(
         withTimeInterval: Self.deleteRepeatInterval,
         repeats: true
-      ) {
-        [weak self] _ in
+      ) { [weak self] _ in
         guard let self else { return }
         self.haptics?.keyTap()
         self.deleteBackward()

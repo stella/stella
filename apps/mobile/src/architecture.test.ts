@@ -447,7 +447,7 @@ describe("the app's builds", () => {
       Array.from(segmenter.segment(text), ({ segment }) => segment);
     const rows = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
-      /case ([.\w, ]+):\s*(?:return )?\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+      /case ([.\w, ]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
       if (!layouts || !top || !middle || !bottom) {
         continue;

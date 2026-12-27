@@ -25,20 +25,23 @@ extension KeyboardKeys {
       label.isUserInteractionEnabled = false
       addSubview(label)
 
-      if numberPad, case let .symbol(digit) = kind,
-         let letters = KeyboardFieldKind.letters(for: digit)
-      {
-        let detail = UILabel()
-        detail.text = letters
-        detail.font = .systemFont(ofSize: 10, weight: .semibold)
-        detail.textAlignment = .center
-        digitLetters = detail
-        addSubview(detail)
-      }
+      if numberPad { addDigitLetters() }
 
       iconView.contentMode = .center
       iconView.isUserInteractionEnabled = false
       addSubview(iconView)
+    }
+
+    private func addDigitLetters() {
+      guard case let .symbol(digit) = kind,
+            let letters = KeyboardFieldKind.letters(for: digit)
+      else { return }
+      let detail = UILabel()
+      detail.text = letters
+      detail.font = .systemFont(ofSize: 10, weight: .semibold)
+      detail.textAlignment = .center
+      digitLetters = detail
+      addSubview(detail)
     }
 
     @available(*, unavailable)

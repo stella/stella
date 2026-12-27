@@ -28,7 +28,7 @@ final class KeyboardKeys: UIView {
   static let minimumHighlight: TimeInterval = 0.085
   static let holdDelay: TimeInterval = 0.35
   static let doubleTapWindow: TimeInterval = 0.32
-  private static let trackpadStepPt: CGFloat = 10
+  static let trackpadStepPt: CGFloat = 10
   static let deleteWordStepPt: CGFloat = 34
   static let deleteRepeatDelay: TimeInterval = 0.45
   static let deleteRepeatInterval: TimeInterval = 0.08
@@ -172,118 +172,16 @@ final class KeyboardKeys: UIView {
     guard bounds.width > 0, bounds.height > 0, keyRows.count == 4 else {
       return
     }
-    let scale = max(traitCollection.displayScale, 1)
-    let compact = bounds.width > 500
-    let inset = KeyboardMetrics.horizontalInset
-    let colGap = KeyboardMetrics.columnGap
-    let rowGap = plane == .numberPad ? colGap :
-      (compact ? KeyboardMetrics.landscapeRowGap : KeyboardMetrics.rowGap)
-    let totalW = bounds.width - 2 * inset
-    let keyH = floor(((bounds.height - 3 * rowGap) / 4) * scale) / scale
-
-    func snap(_ v: CGFloat) -> CGFloat {
-      (v * scale).rounded() / scale
-    }
-
-    var nextGlobeFrame: CGRect = .zero
-
-    for (rowIndex, row) in keyRows.enumerated() {
-      let y = snap(CGFloat(rowIndex) * (keyH + rowGap))
-      let frames: [CGRect]
-      if plane == .numberPad {
-        // Splitting the decimal pad's first slot leaves zero and delete aligned.
-        let width = min(totalW, 424)
-        var columns = uniformFrames(
-          count: 3, xStart: (bounds.width - width) / 2, y: y, width: width,
-          height: keyH, gap: colGap, snap: snap
-        )
-        if row.count == 4 {
-          let first = columns[0]
-          columns.replaceSubrange(0 ... 0, with: uniformFrames(
-            count: 2, xStart: first.minX, y: y, width: first.width,
-            height: keyH, gap: colGap, snap: snap
-          ))
-        }
-        frames = columns
-      } else if rowIndex == 3 {
-        frames = layoutBottomRow(
-          row: row,
-          xStart: inset,
-          y: y,
-          totalWidth: totalW,
-          height: keyH,
-          gap: colGap,
-          snap: snap
-        )
-      } else if rowIndex == 1, plane == .letters, row.count == 9, keyRows[0].count == 10 {
-        // Staggered 9-key middle row on ten-column layouts.
-        let unitW = (totalW - 9 * colGap) / 10
-        let rowW = 9 * unitW + 8 * colGap
-        let startX = inset + (totalW - rowW) / 2
-        frames = uniformFrames(
-          count: row.count,
-          xStart: startX,
-          y: y,
-          width: rowW,
-          height: keyH,
-          gap: colGap,
-          snap: snap
-        )
-      } else if rowIndex == 2,
-                (plane == .letters && row.count < 10 && row.first?.kind == .shift) || plane ==
-                .symbols || plane == .moreSymbols
-      {
-        // Wider Shift/Symbol and Delete on staggered rows.
-        frames = layoutFlankedRow(
-          row: row,
-          xStart: inset,
-          y: y,
-          totalWidth: totalW,
-          height: keyH,
-          gap: colGap,
-          snap: snap
-        )
-      } else {
-        frames = uniformFrames(
-          count: row.count,
-          xStart: inset,
-          y: y,
-          width: totalW,
-          height: keyH,
-          gap: colGap,
-          snap: snap
-        )
-      }
-
-      for (colIndex, cap) in row.enumerated() {
-        let frame = frames[colIndex]
-        cap.frame = frame
-        // Extend hit target halfway into adjacent gaps so no gap drops input.
-        let leftPad = colIndex == 0 ? frame.minX : colGap / 2
-        let rightPad = colIndex == row.count - 1 ? bounds.width - frame.maxX : colGap / 2
-        let topPad = rowGap / 2
-        let bottomPad = rowGap / 2
-        cap.hitFrame = CGRect(
-          x: frame.minX - leftPad,
-          y: frame.minY - topPad,
-          width: frame.width + leftPad + rightPad,
-          height: frame.height + topPad + bottomPad
-        )
-        if cap.kind == .globe {
-          nextGlobeFrame = frame
-        }
-      }
-    }
-
+    let globeFrame = placeKeys()
     nextKeyboardButton.isHidden = !showGlobeKey || emojiPanel != nil
     if showGlobeKey {
-      nextKeyboardButton.frame = nextGlobeFrame
+      nextKeyboardButton.frame = globeFrame
     }
   }
 
   // MARK: - Plane-Level Multi-Touch Coordinator
 
-  private func key(at point: CGPoint) -> KeyCapView? {
+  func key(at point: CGPoint) -> KeyCapView? {
     if let direct = allKeys.first(where: { $0.hitFrame.contains(point) }) {
       return direct.kind == .blank || direct.kind == .globe ? nil : direct
     }
@@ -323,13 +221,7 @@ final class KeyboardKeys: UIView {
 
       // Spacebar trackpad cursor drag.
       if state.trackpadActive {
-        let delta = point.x - state.trackpadAnchorX
-        let steps = Int(delta / Self.trackpadStepPt)
-        if steps != 0 {
-          state.trackpadAnchorX += CGFloat(steps) * Self.trackpadStepPt
-          haptics?.selectionTick()
-          adjustCursor(steps)
-        }
+        dragCursor(state, to: point)
         continue
       }
 
@@ -339,22 +231,7 @@ final class KeyboardKeys: UIView {
         continue
       }
 
-      // Slide-between-keys for character / accent keys before committing on release.
-      if isSlidable(state.key.kind), KeyboardTouch.leavesKey(
-           at: point,
-           hitFrame: state.key.hitFrame
-         ),
-         let hovered = key(at: point), hovered !== state.key, isSlidable(hovered.kind)
-      {
-        state.accentTimer?.invalidate()
-        state.accentTimer = nil
-        state.enteredAt = CACurrentMediaTime()
-        hovered.highlightUntil = 0
-        state.key = hovered
-        showKeyPopup(for: hovered)
-        scheduleAccentIfNeeded(for: hovered, state: state, touchId: id)
-        refreshKeyAppearance()
-      }
+      slideToKey(state, at: point, touchId: id)
       state.lastPoint = point
     }
   }

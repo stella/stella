@@ -18,9 +18,10 @@ extension KeyboardKeys {
   func commitAccent(_ mark: String) {
     lastSpaceTap = nil
     // Read the host at the tap. The cursor may have moved since the last key.
-    if !hasSelection(),
-       let accented = CzechTyping.accenting(mark, after: textBeforeCursor(), slovak: layout == .sk)
-    {
+    let accented = hasSelection() ? nil : CzechTyping.accenting(
+      mark, after: textBeforeCursor(), slovak: layout == .sk
+    )
+    if let accented {
       deleteBackward()
       insert(accented)
     } else {
@@ -44,8 +45,9 @@ extension KeyboardKeys {
     default:
       return
     }
-    state.accentTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDelay, repeats: false) {
-      [weak self, weak cap] _ in
+    state.accentTimer = Timer.scheduledTimer(
+      withTimeInterval: Self.holdDelay, repeats: false
+    ) { [weak self, weak cap] _ in
       guard let self, let cap else { return }
       self.keyPopup?.removeFromSuperview()
       self.keyPopup = nil
