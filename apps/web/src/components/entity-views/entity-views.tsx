@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -88,6 +89,7 @@ import {
 } from "./table";
 import type { EntityViewScope } from "./types";
 
+type EditableView = WorkspaceView & { updatedAt?: string };
 type EntityViewsProps = { organizationId: string; scope: EntityViewScope };
 
 export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
@@ -103,7 +105,14 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const canCreateView = usePermissions({ view: ["create"] });
   const canUpdateView = usePermissions({ view: ["update"] });
   const canDeleteView = usePermissions({ view: ["delete"] });
-  const savedIds = useRef(new Map<string, string>());
+  // Scoped saves of a continuous draft can advance through our own
+  // acknowledgements. A background refetch must never rebase that draft.
+  const savedIds = useRef(
+    new Map<
+      string,
+      { id: string; base: string | undefined; updatedAt: string }
+    >(),
+  );
   const latestSave = useRef(0);
   useExternalSyncEffect(() => {
     if (saved.error) {
@@ -124,17 +133,15 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const getNamePlaceholder = useViewNamePlaceholder();
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_ENTITY_VIEW_ID);
   const [proposalView, setProposalView] = useState<InboxView>("open");
-  const [draft, setDraft] = useState<WorkspaceView | null>(null);
+  const [draft, setDraft] = useState<EditableView | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(
     null,
   );
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<EditableView | null>(null);
   const beginRename = (viewId: string) => {
     const view = views.find(({ id }) => id === viewId);
     if (view !== undefined) {
-      setEditing({ id: view.id, name: view.name });
+      setEditing(view);
     }
   };
   const activeView =
@@ -174,8 +181,19 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   };
   const save = useMutation({
     scope: { id: `entity-views:${organizationId}` },
-    mutationFn: async (view: WorkspaceView) => {
-      const id = savedIds.current.get(view.id) ?? view.id;
+    mutationFn: async ({
+      view,
+      field,
+    }: {
+      view: EditableView;
+      field: "name" | "layout";
+    }) => {
+      const previous = savedIds.current.get(view.id);
+      const id = previous?.id ?? view.id;
+      const expectedUpdatedAt =
+        previous && previous.base === view.updatedAt
+          ? previous.updatedAt
+          : view.updatedAt;
       const result = isUnsavedViewId(id)
         ? unwrapApiResponse(
             await idempotentSubmit.run({
@@ -190,13 +208,23 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
         : unwrapApiResponse(
             await api["entity-views"]({
               viewId: toSafeId<"workspaceView">(id),
-            }).patch({ name: view.name, layout: view.layout }),
+            }).patch({
+              expectedUpdatedAt:
+                expectedUpdatedAt ?? panic("Saved view has no version"),
+              ...(field === "name"
+                ? { name: view.name }
+                : { layout: view.layout }),
+            }),
           );
-      savedIds.current.set(view.id, result.id);
+      savedIds.current.set(view.id, {
+        id: result.id,
+        base: view.updatedAt,
+        updatedAt: result.updatedAt,
+      });
       return result;
     },
     meta: { showsAhead: [] },
-    onMutate: (view) => {
+    onMutate: ({ view }) => {
       const sequence = ++latestSave.current;
       setDraft(view);
       return { sequence };
@@ -209,11 +237,14 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
         return;
       }
       setSelectedId((current) =>
-        current === submitted.id ? view.id : current,
+        current === submitted.view.id ? view.id : current,
       );
       setDraft(null);
     },
-    onError: (error, _view, context) => {
+    onError: async (error, _view, context) => {
+      await queryClient.invalidateQueries(
+        entityViewsOptions(organizationId, userId),
+      );
       if (context?.sequence === latestSave.current) {
         setDraft(null);
       }
@@ -230,7 +261,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       ),
     onSuccess: async (_result, removedId) => {
       for (const [temporaryId, serverId] of savedIds.current) {
-        if (serverId === removedId) {
+        if (serverId.id === removedId) {
           savedIds.current.delete(temporaryId);
         }
       }
@@ -242,13 +273,20 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     onError: captureError,
   });
   const reorder = useMutation({
-    mutationFn: async (viewIds: string[]) =>
+    mutationFn: async ({
+      viewIds,
+      expectedOrder,
+    }: {
+      viewIds: string[];
+      expectedOrder: string;
+    }) =>
       unwrapApiResponse(
         await api["entity-views"].reorder.post({
+          expectedOrder,
           viewIds: viewIds.map((id) => toSafeId<"workspaceView">(id)),
         }),
       ),
-    onSuccess: async () => {
+    onSettled: async () => {
       await queryClient.invalidateQueries(
         entityViewsOptions(organizationId, userId),
       );
@@ -272,21 +310,22 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     ? canCreateView
     : canUpdateView;
   const persist = (
-    view: WorkspaceView,
-    onSaved?: (view: WorkspaceView) => void,
+    view: EditableView,
+    field: "name" | "layout",
+    onSaved?: (view: EditableView) => void,
   ) => {
     if (isUnsavedViewId(view.id) ? !canCreateView : !canUpdateView) {
       return;
     }
     setSelectedId(view.id);
     save.mutate(
-      view,
+      { view, field },
       onSaved === undefined ? undefined : { onSuccess: onSaved },
     );
   };
   const onLayoutChange = (layout: ViewLayout) => {
     if (canEditView) {
-      persist({ ...activeView, layout });
+      persist({ ...activeView, layout }, "layout");
     }
   };
   const groups = ENTITY_VIEW_EXTRA_GROUPS.map(({ id, labelKey }) => ({
@@ -375,7 +414,13 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                   canUpdateView &&
                   views.every((view) => !view.id.startsWith("default:"))
                     ? {
-                        onReorder: (ids) => reorder.mutate(ids),
+                        onReorder: (ids) =>
+                          reorder.mutate({
+                            viewIds: ids,
+                            expectedOrder: savedViews
+                              .map((view) => view.id)
+                              .join(","),
+                          }),
                         isBlocked: reorder.isPending,
                       }
                     : null
@@ -405,13 +450,13 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                             })}
                             value={editing.name}
                             onChange={(name) =>
-                              setEditing({ id: view.id, name })
+                              setEditing({ ...editing, name })
                             }
                             onCancel={() => setEditing(null)}
                             onCommit={() => {
                               const name = editing.name.trim();
                               if (name !== view.name) {
-                                persist({ ...view, name });
+                                persist({ ...editing, name }, "name");
                               }
                               setEditing(null);
                             }}
@@ -472,14 +517,11 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                             onClick={() =>
                               persist(
                                 { ...view, id: `draft:${createUuid()}` },
+                                "layout",
                                 (savedView) => {
                                   if (canUpdateView) {
                                     setEditing(
-                                      (current) =>
-                                        current ?? {
-                                          id: savedView.id,
-                                          name: savedView.name,
-                                        },
+                                      (current) => current ?? savedView,
                                     );
                                   }
                                 },

@@ -141,7 +141,16 @@ const update = async (
     asTestRaw<Parameters<typeof updatePlaybookDefinition.handler>[0]>({
       ...contextFor(actor),
       params: { playbookId },
-      body: { name: "Sources", positions },
+      body: {
+        name: "Sources",
+        positions,
+        expectedUpdatedAt: (
+          await testDb.query.playbookDefinitions.findFirst({
+            where: { id: { eq: playbookId } },
+            columns: { updatedAt: true },
+          })
+        )?.updatedAt.toISOString(),
+      },
     }),
   );
 

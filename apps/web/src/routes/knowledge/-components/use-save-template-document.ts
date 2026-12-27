@@ -15,6 +15,7 @@ const LINK_GONE_CODE =
 
 type DocumentSave = {
   file: File;
+  expectedUpdatedAt: string;
   slotRenames: readonly PendingSlotRename[];
 };
 
@@ -30,13 +31,17 @@ export const useSaveTemplateDocument = (templateId: string) => {
     mutation: "saveTemplateDocument",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ file, slotRenames }: DocumentSave) => {
+    mutationFn: async ({
+      file,
+      slotRenames,
+      expectedUpdatedAt,
+    }: DocumentSave) => {
       const template = api.templates({
         templateId: toSafeId<"template">(templateId),
       });
-      unwrapApiResponse(
+      const { updatedAt } = unwrapApiResponse(
         await invokeCapability("templates.document.update", async (request) =>
-          template.document.post({ file }, request),
+          template.document.post({ file, expectedUpdatedAt }, request),
         ),
       );
 
@@ -75,13 +80,17 @@ export const useSaveTemplateDocument = (templateId: string) => {
             renamed.error.cause.code === LINK_GONE_CODE
           )
         ) {
-          return { resolved, refusal: { cause: renamed.error.cause } };
+          return {
+            updatedAt,
+            resolved,
+            refusal: { cause: renamed.error.cause },
+          };
         }
         // Success, or an obsolete step: either way this leading step is
         // resolved and drops out of the log.
         resolved.push(step);
       }
-      return { resolved, refusal: null };
+      return { updatedAt, resolved, refusal: null };
     },
   });
 };

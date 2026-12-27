@@ -381,6 +381,7 @@ const listedTemplateContext = () =>
         tags: null,
         whenToUse: null,
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ]),
   });
@@ -753,6 +754,7 @@ describe("MCP template tools", () => {
         tags: ["nda"],
         whenToUse: "Use for NDAs",
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ];
     const result = await handleMcpToolCall({
@@ -761,7 +763,10 @@ describe("MCP template tools", () => {
       toolName: "list_templates",
     });
     expect(parseToolPayload(result)).toEqual({
-      templates: rows,
+      templates: rows.map((row) => ({
+        ...row,
+        updatedAt: row.updatedAt.toISOString(),
+      })),
       nextCursor: null,
     });
   });
@@ -776,6 +781,7 @@ describe("MCP template tools", () => {
         tags: null,
         whenToUse: null,
         whenNotToUse: null,
+        updatedAt: new Date(0),
       }),
     );
     const first = await handleMcpToolCall({
@@ -788,7 +794,10 @@ describe("MCP template tools", () => {
       throw new TypeError("Expected a continuation cursor");
     }
     expect(payload["templates"]).toEqual(
-      rows.slice(0, 1).map(({ cursorCreatedAt, ...item }) => item),
+      rows.slice(0, 1).map(({ cursorCreatedAt, updatedAt, ...item }) => ({
+        ...item,
+        updatedAt: updatedAt.toISOString(),
+      })),
     );
     const second = await handleMcpToolCall({
       args: { limit: 1, cursor: payload["nextCursor"] },
@@ -797,7 +806,12 @@ describe("MCP template tools", () => {
     });
     expect(second.isError).toBeFalsy();
     expect(parseToolPayload(second)).toEqual({
-      templates: rows.slice(1).map(({ cursorCreatedAt, ...item }) => item),
+      templates: rows
+        .slice(1)
+        .map(({ cursorCreatedAt, updatedAt, ...item }) => ({
+          ...item,
+          updatedAt: updatedAt.toISOString(),
+        })),
       nextCursor: null,
     });
   });
@@ -811,6 +825,7 @@ describe("MCP template tools", () => {
         tags: ["Smith acquisition"],
         whenToUse: "Use for Smith acquisition",
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ];
     anonymizeTextFieldsMock.mockResolvedValue(
@@ -831,6 +846,7 @@ describe("MCP template tools", () => {
       templates: [
         {
           ...rows[0],
+          updatedAt: new Date(0).toISOString(),
           name: "[MATTER_1] NDA",
           tags: ["[MATTER_1]"],
           whenToUse: "Use for [MATTER_1]",
@@ -4012,6 +4028,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeAttachedTemplateDocxBase64(),
       },
       context: createContext(),
@@ -4133,6 +4150,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeValidDocxBase64(),
       },
       context: createContext(),
@@ -4146,7 +4164,10 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         templateId: TEMPLATE_ID,
-        mode: { type: "new-version" },
+        mode: {
+          type: "new-version",
+          expectedUpdatedAt: new Date(0).toISOString(),
+        },
         editorId: toSafeId<"user">("user_1"),
       }),
     );
@@ -4166,7 +4187,11 @@ describe("MCP template tools", () => {
     );
 
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID, name: "Renamed" },
+      args: {
+        template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
+        name: "Renamed",
+      },
       context: createContext(),
       toolName: "create_template",
     });
@@ -4205,6 +4230,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: UNKNOWN_TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         name: "NDA",
         docx_base64: await makeValidDocxBase64(),
       },
@@ -4228,6 +4254,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: UNKNOWN_TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         name: "Renamed",
       },
       context: createContext(),
@@ -4268,9 +4295,27 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).not.toHaveBeenCalled();
   });
 
+  test("create_template requires the opened version before renaming", async () => {
+    const result = await handleMcpToolCall({
+      args: { template_id: TEMPLATE_ID, name: "Renamed" },
+      context: createContext(),
+      toolName: "create_template",
+    });
+    expect(parseToolPayload(result)).toMatchObject({
+      error: {
+        code: "validation_error",
+        issues: [{ path: "expected_updated_at" }],
+      },
+    });
+    expect(renameStoredTemplateMock).not.toHaveBeenCalled();
+  });
+
   test("create_template with a template_id and nothing to change is refused", async () => {
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID },
+      args: {
+        template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
+      },
       context: createContext(),
       toolName: "create_template",
     });
@@ -4295,6 +4340,7 @@ describe("MCP template tools", () => {
     const publishing = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeValidDocxBase64(),
       },
       context: createContext({ memberRole: "intern" }),

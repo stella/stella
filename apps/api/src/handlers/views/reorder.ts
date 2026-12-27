@@ -25,14 +25,15 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { broadcastWorkspaceResourceChanges } from "@/api/lib/resource-realtime";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import {
+  checkOrder,
+  expectedOrderSchema,
+} from "@/api/lib/write-contract/order";
 
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/views/reorder.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedOrder"] },
   featureAccess: AVT_LAYOUT_FEATURE_ACCESS,
   description:
     "Set the tab order of a matter's views. viewIds must name every view of " +
@@ -46,6 +47,7 @@ const config = {
     consumesServices: false,
   },
   body: v.object({
+    expectedOrder: expectedOrderSchema,
     viewIds: v.pipe(
       v.array(resourceIdSchema("workspaceView")),
       v.minLength(1),
@@ -59,7 +61,7 @@ const reorderViews = createSafeHandler(
   async function* ({
     safeDb,
     workspaceId,
-    body: { viewIds },
+    body: { viewIds, expectedOrder },
     recordAuditEvent,
     featureAccessSnapshot,
     session,
@@ -109,6 +111,11 @@ const reorderViews = createSafeHandler(
               message: "View IDs must include all views in the workspace",
             }),
           );
+        }
+
+        const conflict = checkOrder(existing, expectedOrder);
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         const cases = viewIds.map(

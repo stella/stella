@@ -177,6 +177,7 @@ apps/api/src/lib/workspaces/list-query.ts
 apps/api/src/lib/workspaces/matter-name.ts
 apps/api/src/lib/workspaces/status-transition.ts
 apps/api/src/lib/workspaces/visible-workspace-sql.ts
+apps/api/src/lib/write-contract/order.ts
 apps/api/src/tests/env-write-guard.ts
 apps/api/src/tests/setup-env.ts
 apps/api/src/tests/test-database-environment.ts

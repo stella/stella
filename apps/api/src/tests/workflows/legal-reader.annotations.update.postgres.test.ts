@@ -1,3 +1,7 @@
+import { panic } from "better-result";
+import { eq } from "drizzle-orm";
+
+import { legalReaderAnnotations } from "@/api/db/schema";
 import changeAnnotation from "@/api/handlers/legal-reader/annotations/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -22,6 +26,16 @@ testPostgresWriteWorkflow(
         last,
         separate,
       }) => {
+        const { scopedDb } = context(new Request("https://example.test/"));
+        const opened = await scopedDb(
+          async (tx) =>
+            await tx
+              .select({ updatedAt: legalReaderAnnotations.updatedAt })
+              .from(legalReaderAnnotations)
+              .where(eq(legalReaderAnnotations.id, last.id)),
+        );
+        const expectedUpdatedAt =
+          opened.at(0)?.updatedAt.toISOString() ?? panic("Missing comment");
         const input = (annotationId: SafeId<"legalReaderAnnotation">) =>
           createTestHandlerContext<
             Parameters<typeof changeAnnotation.handler>[0]
@@ -34,7 +48,11 @@ testPostgresWriteWorkflow(
             ),
             route: "/v1/reader/annotations/:annotationId",
             params: { annotationId },
-            body: { change: "visibility", visibility: "shared" },
+            body: {
+              change: "visibility",
+              visibility: "shared",
+              expectedUpdatedAt,
+            },
           });
         await verify({
           read,

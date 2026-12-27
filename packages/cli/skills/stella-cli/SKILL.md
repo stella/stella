@@ -192,7 +192,8 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--target-type` — decision (case law) or statute (legislation). (enum: decision, statute)
   - `--target-id` — The document: for a decision, its decisionId (read_case_law_decision, search_case_law); for a statute, the documentId of the consolidated version (read_statute). A statute's marks belong to that one version. (string)
 - `stella annotation update`
-  - `--annotation-id` — The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks. (string)
+  - `--annotation-id` — annotationId from list_reader_annotations or chat. (string)
+  - optional: --expected-updated-at
   - via `--input` only: change
   - change: type="body": body:string; type="color": color:"yellow" | "green" | "sky" | "violet" | "red"; type="style": style:string; type="visibility": visibility:"private" | "shared". Example: `--input '{"change":{"type":"body","body":"x"}}'`
 - `stella audit-log list`
@@ -235,7 +236,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella clause list`
   - optional: --ids, --detail (summary|full), --version-id, --category-id, --query, --include-categories
 - `stella clause save`
-  - optional: --clause-id, --title, --category-id, --language, --description, --usage-notes, --snapshot-version
+  - optional: --clause-id, --title, --expected-updated-at, --category-id, --language, --description, --usage-notes, --snapshot-version
   - via `--input` only: body, expected_body, metadata
 - `stella contact check-counterparty`
   - `--check` — cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized. (enum: cz-insolvency, cz-vat-reliability, pl-vat-status, sk-vat-status, sk-tax-reliability, sk-tax-arrears, sanctions)
@@ -286,7 +287,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document field set`
   - `--document-id` — Document ID whose cell to set (string)
   - `--property-id` — Property ID, as returned by list_properties (string)
-  - via `--input` only: content
+  - via `--input` only: expected_field_id, content
   - content: type="text": value:string; type="single-select": value:string|null; type="multi-select": value:string[]; type="date": value:string|null; type="int": value:integer|null, currency?:string|null. Example: `--input '{"content":{"type":"text","value":"xxxxx"}}'`
 - `stella document list`
   - `--matter-id` — Matter ID to list documents in. (string)
@@ -397,12 +398,12 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task list`
   - optional: --matter-id, --ids, --detail (summary|full), --assignee (me|any|unassigned), --date-from, --date-to, --status
 - `stella task save`
-  - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --occurred-on.date, --occurred-on.precision (day|month|year), --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
+  - optional: --expected-updated-at, --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --occurred-on.date, --occurred-on.precision (day|month|year), --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
   - `--template-id` — Template id from create_template or list_templates (string)
   - via `--input` only: fields
 - `stella template create`
-  - optional: --template-id, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>
+  - optional: --template-id, --expected-updated-at, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>
 - `stella template fill`
   - `--template-id` — Template id, as returned by list_templates (string)
   - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --include-text, --output-mode (text|docx)

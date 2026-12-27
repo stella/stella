@@ -44,6 +44,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
@@ -69,8 +70,10 @@ import {
   workObligationIntentForTaskStatus,
 } from "@/api/lib/work-obligations/transitions";
 import type { WorkObligationTransitionAction } from "@/api/lib/work-obligations/transitions";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 export const updateTaskBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   taskId: resourceIdSchema("entity"),
   name: v.optional(taskNameSchema),
   agendaKind: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
@@ -82,7 +85,10 @@ export const updateTaskBodySchema = v.object({
   sortOrder: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
   workflowReason: v.optional(workflowReasonInputSchema),
 });
-type UpdateTaskBody = v.InferOutput<typeof updateTaskBodySchema>;
+type UpdateTaskBody = Omit<
+  v.InferOutput<typeof updateTaskBodySchema>,
+  "expectedUpdatedAt"
+> & { expectedUpdatedAt?: string };
 
 const toDateOrNull = (value: string | null | undefined): Date | null =>
   value ? new Date(value) : null;
@@ -402,17 +408,17 @@ const applyListItemTypeTransition = async ({
         resourceId: entityId,
         metadata: { cause: "list_item_type_change" },
       });
-      return;
+      break;
     }
     case "adds_obligation": {
       // Runs after the entity update: the bridge derives the obligation from
       // the stored row, which only becomes eligible once the new discriminator
       // is written.
       await ensureLegacyWorkObligation({ tx, entityId, workspaceId });
-      return;
+      break;
     }
     case "none":
-      return;
+      break;
     default: {
       transition satisfies never;
       return panic(`Unhandled transition: ${String(transition)}`);
@@ -556,6 +562,22 @@ export const updateTaskHandler = async function* ({
   return yield* applyTaskUpdate({ ...props, features });
 };
 
+const checkTaskVersion = (
+  task: typeof entities.$inferSelect | undefined,
+  expectedUpdatedAt: string | undefined,
+) => {
+  if (!task || task.readOnly || expectedUpdatedAt === undefined) {
+    return null;
+  }
+  return enforceWritePrecondition({
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
+    expectedUpdatedAt,
+    storedUpdatedAt: task.updatedAt ?? task.createdAt,
+    resource: "Task",
+  });
+};
+
 const applyTaskUpdate = async function* ({
   safeDb,
   workspaceId,
@@ -589,6 +611,11 @@ const applyTaskUpdate = async function* ({
     return Result.err(agendaFields.error);
   }
 
+  const workflowRelevant =
+    body.status !== undefined ||
+    body.dueDate !== undefined ||
+    agendaKind === "task" ||
+    agendaKind === "deadline";
   const txResult = yield* Result.await(
     resultTx(safeDb, async (tx) => {
       const admission = await rejectUnavailableTaskListInput(tx, body);
@@ -596,11 +623,6 @@ const applyTaskUpdate = async function* ({
         return Result.err(admission);
       }
 
-      const workflowRelevant =
-        body.status !== undefined ||
-        body.dueDate !== undefined ||
-        agendaKind === "task" ||
-        agendaKind === "deadline";
       const changesListItemType = listItemType !== null;
       if (changesListItemType) {
         // The workspace row before the obligation, then the entity: the order
@@ -826,6 +848,10 @@ const applyTaskUpdate = async function* ({
           .limit(1)
           .for("update")
       ).at(0);
+      const conflict = checkTaskVersion(before, body.expectedUpdatedAt);
+      if (conflict) {
+        return Result.err(conflict);
+      }
       const rows = await tx
         .update(entities)
         .set({ ...values, updatedAt: now })

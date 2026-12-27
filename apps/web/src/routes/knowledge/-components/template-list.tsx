@@ -106,7 +106,7 @@ export const TemplateList = ({
   const t = useTranslations();
   const canCreateTemplate = usePermissions({ template: ["create"] });
   const templateActions = memberKnowledgeActions.useTemplateActions();
-  const assignCategory = useAssignTemplateCategory();
+  const assignCategory = useAssignTemplateCategory(source.templates);
   const [discovering, setDiscovering] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const categoryLabels = useTemplateCategoryLabels();
@@ -508,7 +508,7 @@ const MemberTemplateRow = ({
 
 /** Assigns (or clears, when `categoryId` is null) a template's category.
  *  Mirrors the tag/guidance saves: same POST endpoint, single-field body. */
-const useAssignTemplateCategory = () => {
+const useAssignTemplateCategory = (templates: readonly KnowledgeTemplate[]) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
 
@@ -517,6 +517,9 @@ const useAssignTemplateCategory = () => {
       async () =>
         await updateTemplate({
           templateId,
+          version: {
+            current: templates.find((row) => row.id === templateId)?.updatedAt,
+          },
           patch: {
             categoryId:
               categoryId === null

@@ -84,6 +84,7 @@ const DETAIL = {
       body: HISTORY,
       sortOrder: 0,
       createdAt: VERSION.createdAt,
+      updatedAt: VERSION.createdAt,
     },
   ],
   versions: [VERSION],

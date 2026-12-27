@@ -127,6 +127,7 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { occurredOnSchema } from "@/api/lib/lists/fact-details";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   brandPersistedContactId,
@@ -1656,6 +1657,8 @@ const readTaskDetail = async ({
       where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
       columns: {
         id: true,
+        updatedAt: true,
+        createdAt: true,
         name: true,
         status: true,
         priority: true,
@@ -1898,6 +1901,7 @@ const readFullTask = async ({
     ok: true,
     value: {
       taskId: taskRow.id,
+      updatedAt: (taskRow.updatedAt ?? taskRow.createdAt).toISOString(),
       name: taskRow.name,
       status: taskRow.status,
       priority: taskRow.priority,
@@ -1919,14 +1923,18 @@ const readFullTask = async ({
 const saveTaskArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "When changing task fields copy detail.updatedAt from a full list_tasks read.",
+          ),
+        ),
+      ),
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to create the task in; required when creating.",
-        ),
-      ),
+      matter_id: v.optional(uuidInputSchema("Matter ID required on creation.")),
       name: v.optional(
         v.pipe(
           taskNameSchema,
@@ -2451,6 +2459,12 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (hasTaskUpdate && !v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
+    return errorResult(
+      "Read the task with list_tasks first and pass detail.updatedAt as expected_updated_at.",
+    );
+  }
   const saveTaskAndAssignee = async function* (safeDb: SafeDb) {
     if (hasTaskUpdate) {
       const updated = yield* updateTaskHandler({
@@ -2460,6 +2474,7 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         recordAuditEvent,
         body: {
           taskId,
+          ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
@@ -3092,18 +3107,13 @@ const MATTER_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a task and its assignees and links. " +
-      "Omit task_id to create (matter_id and name required). Pass task_id to " +
-      "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign a colleague by ID or email (assignee), or " +
-      "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
-      "with unlink_link_id. Returns the task ID.",
+      "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     featureInput: {
       featureId: LEGAL_LISTS_FEATURE_ID,
       usesFeature: nativeTaskInputUsesLegalLists,
       projectInputSchema: projectNativeTaskListInput,
       unavailableDescription:
-        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be able to open the matter. Returns the task ID.",
+        "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Assignees need matter access. Link by entity ID or unlink by link ID.",
     },
     inputSchema: saveTaskArgsSchema,
     jsonSchemaProjectionWaiver: {

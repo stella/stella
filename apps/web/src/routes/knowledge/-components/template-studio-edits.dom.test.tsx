@@ -260,6 +260,7 @@ test.each(["text", "field", "slot", "selection", "reopen"])(
       await import("./template-studio-store");
     const open = (path: string) =>
       createTemplateStudio({
+        updatedAt: "2026-03-16T00:00:00.000Z",
         templateId: "engagement",
         fields: [defaultStudioField(path)],
       });

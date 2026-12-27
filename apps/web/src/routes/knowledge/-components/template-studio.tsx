@@ -300,14 +300,20 @@ const openTemplateOf = (search: object) =>
 export const TemplateStudioPage = ({
   templateId,
   manifest,
+  updatedAt,
   ...surface
 }: TemplateStudioSurfaceProps & {
   templateId: string;
   manifest: unknown;
+  updatedAt: string;
 }) => {
   // Seeded once: editing the manifest in the tab must not start it over.
   const [studio] = useState(() =>
-    createTemplateStudio({ templateId, fields: parseFields(manifest) }),
+    createTemplateStudio({
+      templateId,
+      updatedAt,
+      fields: parseFields(manifest),
+    }),
   );
   return (
     <TemplateStudioContext value={studio}>
@@ -1140,7 +1146,12 @@ const TemplateStudioSurface = ({
       // rewritten with the session's configuration, so the server derives the
       // field list from the document it stores.
       const stored = await Result.tryPromise(
-        async () => await saveDocument({ file, slotRenames: pendingAtSave }),
+        async () =>
+          await saveDocument({
+            file,
+            expectedUpdatedAt: studio.getState().version.current,
+            slotRenames: pendingAtSave,
+          }),
       );
       if (stored.isErr()) {
         notifyUserError(stored.error.cause, t("templates.saveFailed"), {
@@ -1167,6 +1178,7 @@ const TemplateStudioSurface = ({
       }
 
       const { resolved, refusal } = stored.value;
+      studio.getState().version.current = stored.value.updatedAt;
       studio.getState().dropPendingSlotRenames(resolved);
       if (refusal !== null) {
         notifyUserError(refusal.cause, t("errors.actionFailed"), {
