@@ -1,5 +1,12 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -12,6 +19,8 @@ import {
   formatFastPreflightPlan,
   parseNameStatusZ,
   planFastPreflightSteps,
+  planShellFormat,
+  readCiShfmtVersion,
   runFastPreflightSteps,
   uncheckedFamilies,
 } from "./verify-fast";
@@ -360,6 +369,106 @@ test("a run names each gap of its short checks once, pass or fail", async () => 
     });
     expect(lines.filter((line) => line === gap)).toHaveLength(1);
   }
+});
+
+const REPO_ROOT = path.join(import.meta.dir, "..");
+
+const shellFormat = (changedFiles: string[], local: string | null) =>
+  planShellFormat({
+    changedFiles,
+    missingFiles: new Set(["scripts/gone.sh"]),
+    readCiVersion: () => "3.15.0",
+    readLocalVersion: () => local,
+  });
+
+test("changed shell files are formatted as in CI, with the release CI installs", () => {
+  const { steps, gaps } = shellFormat(
+    [
+      "scripts/a.sh",
+      "scripts/gone.sh",
+      "apps/api/docker/collab",
+      "scripts/a.ts",
+      "docs/shell.md",
+    ],
+    "3.15.0",
+  );
+  expect(steps.map(({ command }) => command)).toEqual([
+    [
+      "shfmt",
+      "-i",
+      "2",
+      "-ci",
+      "-d",
+      "./scripts/a.sh",
+      "./apps/api/docker/collab",
+    ],
+  ]);
+  expect(gaps).toEqual([]);
+  expect(formatFastPreflightPlan(steps, []).at(-1)).toBe(
+    "verify --fast: not seen here, only in CI: ShellCheck of the shell files",
+  );
+});
+
+test("a run without CI's shfmt release names the gap and gives no verdict", async () => {
+  for (const [local, found] of [
+    [null, "none is installed"],
+    ["3.14.1", "found 3.14.1"],
+  ] as const) {
+    const { steps, gaps } = shellFormat(["scripts/a.sh"], local);
+    const line = `verify --fast: not seen here, only in CI: lint and format of 1 shell file(s): this needs shfmt 3.15.0, ${found}`;
+    expect(steps).toEqual([]);
+    expect(formatFastPreflightPlan(steps, [], gaps)).toEqual([line]);
+    const lines: string[] = [];
+    const collect = (text: string) => {
+      lines.push(text);
+    };
+    expect(
+      await runFastPreflightSteps({
+        steps,
+        unchecked: [],
+        gaps,
+        run: async () => await Promise.reject(new Error("nothing to run")),
+        concurrency: 1,
+        io: {
+          log: collect,
+          error: collect,
+          writeStdout: collect,
+          writeStderr: collect,
+        },
+      }),
+    ).toBe(0);
+    expect(lines).toEqual([line]);
+  }
+});
+
+test("without a changed shell file nobody asks for shfmt", () => {
+  const unexpected = () => {
+    throw new Error("asked");
+  };
+  expect(
+    planShellFormat({
+      changedFiles: ["scripts/a.ts", "scripts/gone.sh"],
+      missingFiles: new Set(["scripts/gone.sh"]),
+      readCiVersion: unexpected,
+      readLocalVersion: unexpected,
+    }),
+  ).toEqual({ steps: [], gaps: [] });
+});
+
+test("the shell format step runs what CI runs", () => {
+  const script = readFileSync(
+    path.join(REPO_ROOT, "scripts/ci/check-sources.sh"),
+    "utf-8",
+  );
+  const [step] = shellFormat(["scripts/a.sh"], "3.15.0").steps;
+  if (step === undefined) {
+    panic("a changed shell file plans no format step");
+  }
+  expect(script).toContain(
+    `${step.command.slice(0, -1).join(" ")} "\${shell_files[@]}"`,
+  );
+  expect(script).toContain("*.sh | apps/api/docker/collab) shell_files+=");
+  expect(readCiShfmtVersion(REPO_ROOT)).toMatch(/^\d+\.\d+\.\d+$/u);
 });
 
 test("planFastPreflightSteps plans design-lint-baseline check", () => {

@@ -687,6 +687,8 @@
     "scripts/verify-fast.test.ts": [
       "packages/scripts/src/code-quality-partition.ts",
       "packages/scripts/src/generated-files.ts",
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/source-tools.sh",
       "scripts/design-lint-baseline.json",
       "scripts/generated-files.ts",
       "scripts/product-frontend-files.ts",
