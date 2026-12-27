@@ -4,7 +4,7 @@ import { INVOICE_LAYOUTS } from "@stll/api-contract";
 
 import { invoiceFixture } from "@/api/lib/billing/invoice-pdf/typst/fixtures";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
-import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
+import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/renderer-host";
 
 const PDF_HEADER = "%PDF-";
 const CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
