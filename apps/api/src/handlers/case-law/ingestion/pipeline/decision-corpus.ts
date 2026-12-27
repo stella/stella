@@ -32,6 +32,8 @@ import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
+import { ownsPendingReread } from "../reread-proof";
+
 /**
  * Stage a new decision's payloads before its row, where the batch offers a
  * stage and the row would otherwise be written pending: a fresh observation
@@ -168,7 +170,14 @@ export const enqueueCorpusMirror = async ({
         ? (existing?.sourceHash ?? null)
         : result.rawHash;
     {
+      const origin = write.inputProvenance;
       const ownerPredicate = and(
+        origin.type === "stored" && origin.replacement
+          ? ownsPendingReread({
+              decisionId,
+              runId: origin.replacement.item.runId,
+            })
+          : undefined,
         eq(caseLawDecisions.id, decisionId),
         sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${persistedSourceHash}`,
         eq(caseLawDecisions.sourceObservationOrder, observationOrder),
