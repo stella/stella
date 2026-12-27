@@ -34,9 +34,13 @@ let file: "loading" | "ready" = "ready";
 let endFollowing = (): void => undefined;
 
 const DocumentPage = () => {
-  const { entity, field } = router.useSearch({
+  const { entity, field, pane } = router.useSearch({
     strict: false,
-    select: (search) => ({ entity: search.entity, field: search.field }),
+    select: (search) => ({
+      entity: search.entity,
+      field: search.field,
+      pane: search.pane,
+    }),
   });
   if (file === "loading" || entity === undefined || field === undefined) {
     return null;
@@ -44,6 +48,7 @@ const DocumentPage = () => {
   return (
     <InspectorFileOpenLifecycle
       entityId={entity}
+      facet={pane === "review" ? "preview" : undefined}
       fieldId={field}
       fileLabel={`${entity}.docx`}
       key={field}
@@ -66,9 +71,10 @@ const createWindowRouter = (address: string) => {
         component: DocumentPage,
         getParentRoute: () => root,
         path: `${MATTER}/view/document`,
-        validateSearch: ({ entity, field }: Record<string, unknown>) => ({
+        validateSearch: ({ entity, field, pane }: Record<string, unknown>) => ({
           entity: typeof entity === "string" ? entity : undefined,
           field: typeof field === "string" ? field : undefined,
+          pane: pane === "review" ? pane : undefined,
         }),
       }),
     ]),
@@ -159,6 +165,45 @@ test("on a phone a new file of the open document keeps the panel as it is", asyn
   showPanel(true);
   await open(at("letter", "letter-v2"));
   expect(isPanelOpen()).toBe(true);
+});
+
+const facetOf = (id: string) => {
+  const tab = useInspectorTabsStore.getState().tabs.find((t) => t.id === id);
+  return tab?.type === "pdf" ? tab.facet : undefined;
+};
+
+test("on a phone going back to an address that names a facet shows it", async () => {
+  onPhone();
+  const { appRouter, open } = await loadWindow("navigate", CONTRACT);
+  await open(`${LETTER}&pane=review`);
+  expect(isPanelOpen()).toBe(true);
+  showPanel(false);
+  await open(LETTER);
+  expect(isPanelOpen()).toBe(false);
+  act(() =>
+    useInspectorTabsStore.getState().setFileFacet("letter-v1", "metadata"),
+  );
+  choose("contract-v1");
+  showPanel(false);
+
+  act(() => appRouter.history.back());
+  await waitFor(() => expect(isPanelOpen()).toBe(true));
+  expect(activeTab()).toBe("letter-v1");
+  expect(facetOf("letter-v1")).toBe("preview");
+});
+
+test("beside the page going back to a facet leaves the panel put away", async () => {
+  const { appRouter, open } = await loadWindow("navigate", CONTRACT);
+  await open(`${LETTER}&pane=review`);
+  await open(LETTER);
+  showPanel(false);
+
+  await act(async () => {
+    appRouter.history.back();
+    await appRouter.load();
+  });
+  expect(appRouter.state.location.href).toContain("pane=review");
+  expect(isPanelOpen()).toBe(false);
 });
 
 test("beside the page an opened document shows its panel", async () => {
