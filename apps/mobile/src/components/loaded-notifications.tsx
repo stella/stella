@@ -367,7 +367,7 @@ const useNotificationMessage = (
   // isolated, so its direction does not move the words around it.
   const parameter = (key: string) => isolatedText(String(metadata[key] ?? ""));
   const bdi = (chunks: ReactNode) => (
-    <Text className="text-foreground font-medium" variant={variant}>
+    <Text className="font-medium" variant={variant}>
       {chunks}
     </Text>
   );
