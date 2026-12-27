@@ -232,6 +232,7 @@ describe("sso-provisioning", () => {
             organizationId: orgId,
             requirement: "optional",
             ...next,
+            recordAuditEvent: auditRecorderDouble(),
           })
         ).unwrap();
       const signIn = async (email: string, name: string, now: Date) =>
@@ -248,6 +249,7 @@ describe("sso-provisioning", () => {
         pendingId,
         reviewedBy: adminId,
         now: new Date(clock.now()),
+        recordAuditEvent: auditRecorderDouble(),
       });
       const membership = and(
         eq(member.organizationId, orgId),
@@ -339,6 +341,7 @@ describe("sso-provisioning", () => {
             requirement: "optional",
             provisioningMode: mode,
             seatLimit: null,
+            recordAuditEvent: auditRecorderDouble(),
           })
         ).unwrap();
         return await provisionSsoMemberOnSignIn(testDb, {
@@ -370,6 +373,7 @@ describe("sso-provisioning", () => {
       requirement: "optional",
       provisioningMode: "admin_approval",
       seatLimit: null,
+      recordAuditEvent: auditRecorderDouble(),
     });
     const requestedAt = new Date("2026-01-01T00:00:00.000Z");
     const signIn = async (now: Date) =>
@@ -391,6 +395,7 @@ describe("sso-provisioning", () => {
         pendingId: first.pendingId,
         reviewedBy: adminId,
         now: new Date(clock.now()),
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
 
