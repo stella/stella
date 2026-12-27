@@ -179,6 +179,7 @@ import {
   tryHoldTaskRecipients,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
+import type { DeletedAccountLocks } from "@/api/lib/member-assignment-offboarding";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
 import {
   brandPersistedOrganizationId,
@@ -1086,6 +1087,27 @@ type HoldGovernedRowsOptions<
   chatOf: IsOfChat<TTable> extends true
     ? (row: TRow) => SafeId<"chatThread">
     : null;
+  /** The matter the row was in, by the same rule; null for a row in none. */
+  matterOf: IsOfChat<TTable> extends true
+    ? null
+    : (row: TRow) => SafeId<"workspace"> | null;
+  swept: DeletedAccountLocks | undefined;
+};
+
+/**
+ * Refuses for a retry a write of the sweep in a matter it does not hold: the
+ * row was moved there after the sweep read which matters to lock.
+ */
+const requireSweptMatters = (
+  swept: DeletedAccountLocks | undefined,
+  matterIds: readonly (SafeId<"workspace"> | null)[],
+): void => {
+  if (
+    swept !== undefined &&
+    !matterIds.every((id) => id === null || swept.matterIds.has(id))
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
 };
 
 /** A table whose rows the sweep after a release finds again. */
@@ -1097,7 +1119,8 @@ type AccountContentPgTable = PgTable & {
  * Runs a delete a legal hold governs, and refuses it for a retry unless the
  * erasure held what makes its `...Held` condition final: the hold fence of
  * each deleted row's organization, and the row of the chat a hold would
- * retain it through. Every such delete goes through this (the census in
+ * retain it through. The sweep must also hold the matter each row was in.
+ * Every such delete goes through this (the census in
  * `deletion-paths.census.test.ts`).
  */
 const holdGovernedRows = async <
@@ -1105,12 +1128,15 @@ const holdGovernedRows = async <
   TRow extends { organizationId: SafeId<"organization"> },
 >(
   deleted: DeletedRows<TTable, TRow>,
-  { tx, chatOf }: HoldGovernedRowsOptions<TTable, TRow>,
+  { tx, chatOf, matterOf, swept }: HoldGovernedRowsOptions<TTable, TRow>,
 ): Promise<TRow[]> => {
   const rows = await deleted;
   requireFencedRows(tx, rows);
   if (chatOf !== null && !holdsChatThreadRows(tx, rows.map(chatOf))) {
     abortTransaction(memberCleanupBusy());
+  }
+  if (matterOf !== null) {
+    requireSweptMatters(swept, rows.map(matterOf));
   }
   return rows;
 };
@@ -1125,10 +1151,11 @@ type AccountStepOptions = {
   tx: Transaction;
   currentUserId: string;
   /**
-   * Only this organization's rows: the sweep that finishes an earlier
-   * deletion holds one organization's fence. Left out, every organization's.
+   * What the sweep that finishes an earlier deletion holds: only this
+   * organization's rows go, and only out of these matters. Left out, every
+   * organization's do.
    */
-  organizationId?: SafeId<"organization"> | undefined;
+  swept?: DeletedAccountLocks | undefined;
   /** Whom the audit events of a step name, when that is not the person. */
   actor?: ErasureActor | undefined;
 };
@@ -1141,23 +1168,23 @@ export type ErasureActor = {
 
 const inOrganization = (
   column: AnyPgColumn,
-  organizationId: SafeId<"organization"> | undefined,
-) => (organizationId === undefined ? undefined : eq(column, organizationId));
+  swept: DeletedAccountLocks | undefined,
+) => (swept === undefined ? undefined : eq(column, swept.organizationId));
 
 /** `inOrganization` for a row that names its matter only. */
 const matterInOrganization = (
   tx: Transaction,
   workspaceId: AnyPgColumn,
-  organizationId: SafeId<"organization"> | undefined,
+  swept: DeletedAccountLocks | undefined,
 ) =>
-  organizationId === undefined
+  swept === undefined
     ? undefined
     : inArray(
         workspaceId,
         tx
           .select({ id: workspaces.id })
           .from(workspaces)
-          .where(eq(workspaces.organizationId, organizationId)),
+          .where(eq(workspaces.organizationId, swept.organizationId)),
       );
 
 type AccountObjectStepOptions = AccountStepOptions & {
@@ -1176,7 +1203,7 @@ const RELEASE_FOLIO_COLLAB_SEED_CLAIMS_TABLES = [
 export const releaseFolioCollabSeedClaims = async ({
   tx,
   currentUserId,
-  organizationId: onlyOrganizationId,
+  swept,
   actor,
 }: AccountStepOptions): Promise<number> => {
   const claimed = accountRoomClaim(brandPersistedUserId(currentUserId));
@@ -1197,9 +1224,9 @@ export const releaseFolioCollabSeedClaims = async ({
           allOf([
             claimed,
             not(folioCollabRoomHeld),
-            ...(onlyOrganizationId === undefined
+            ...(swept === undefined
               ? []
-              : [eq(workspaces.organizationId, onlyOrganizationId)]),
+              : [eq(workspaces.organizationId, swept.organizationId)]),
             ...(candidateIds === undefined
               ? []
               : [inArray(folioCollabRooms.id, candidateIds)]),
@@ -1211,6 +1238,11 @@ export const releaseFolioCollabSeedClaims = async ({
       workspaceId: brandPersistedWorkspaceId(claim.workspaceId),
     }));
   const candidates = await readClaims();
+  // Ahead of the matters' locks below, which wait.
+  requireSweptMatters(
+    swept,
+    candidates.map((claim) => claim.workspaceId),
+  );
   await withAggregateParentBatch({
     tx,
     organizationIds: [],
@@ -1408,7 +1440,7 @@ const queueDeletedObjects = async <TRow extends Record<string, unknown>>(
 const deletePrivateDocumentCopies = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
   s3KeysToDelete,
 }: AccountObjectStepOptions): Promise<number> => {
   const copies = await queueDeletedObjects(
@@ -1419,11 +1451,7 @@ const deletePrivateDocumentCopies = async ({
         .where(
           and(
             eq(unsavedDocumentCopies.createdBy, currentUserId),
-            matterInOrganization(
-              tx,
-              unsavedDocumentCopies.workspaceId,
-              organizationId,
-            ),
+            matterInOrganization(tx, unsavedDocumentCopies.workspaceId, swept),
             not(unsavedCopyHeld),
           ),
         )
@@ -1435,7 +1463,7 @@ const deletePrivateDocumentCopies = async ({
           fileId: unsavedDocumentCopies.fileId,
           format: unsavedDocumentCopies.format,
         }),
-      { tx, chatOf: null },
+      { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
     ),
     { s3KeysToDelete, keysOf: (row) => [unsavedCopyObjectKey(row)] },
   );
@@ -1454,18 +1482,18 @@ const DELETE_DESKTOP_EDIT_SESSIONS_TABLES = [
 export const deleteDesktopEditSessionsAndHandoffs = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
   s3KeysToDelete,
 }: AccountObjectStepOptions): Promise<number> => {
   const copies = await deletePrivateDocumentCopies({
     tx,
     currentUserId,
-    organizationId,
+    swept,
     s3KeysToDelete,
   });
   const ownHandoffs = allOf([
     eq(desktopEditHandoffs.createdBy, currentUserId),
-    matterInOrganization(tx, desktopEditHandoffs.workspaceId, organizationId),
+    matterInOrganization(tx, desktopEditHandoffs.workspaceId, swept),
   ]);
   const handoffs = await holdGovernedRows(
     tx
@@ -1473,8 +1501,9 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
       .where(and(ownHandoffs, not(desktopEditHandoffHeld)))
       .returning({
         organizationId: matterOrganizationId(desktopEditHandoffs.workspaceId),
+        workspaceId: desktopEditHandoffs.workspaceId,
       }),
-    { tx, chatOf: null },
+    { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
   );
   await expireDesktopEditHandoffs(tx, ownHandoffs);
   const sessions = await queueDeletedObjects(
@@ -1484,11 +1513,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
         .where(
           and(
             eq(desktopEditSessions.createdBy, currentUserId),
-            matterInOrganization(
-              tx,
-              desktopEditSessions.workspaceId,
-              organizationId,
-            ),
+            matterInOrganization(tx, desktopEditSessions.workspaceId, swept),
             not(desktopEditSessionHeld),
           ),
         )
@@ -1504,7 +1529,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           organizationId: matterOrganizationId(desktopEditSessions.workspaceId),
           workspaceId: desktopEditSessions.workspaceId,
         }),
-      { tx, chatOf: null },
+      { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
     ),
     {
       s3KeysToDelete,
@@ -1542,7 +1567,7 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
 }: AccountStepOptions): Promise<number> => {
   const sessions = await holdGovernedRows(
     tx
@@ -1550,18 +1575,15 @@ export const deletePdfSigningSessions = async ({
       .where(
         and(
           eq(pdfSigningSessions.createdBy, currentUserId),
-          matterInOrganization(
-            tx,
-            pdfSigningSessions.workspaceId,
-            organizationId,
-          ),
+          matterInOrganization(tx, pdfSigningSessions.workspaceId, swept),
           not(pdfSigningSessionHeld),
         ),
       )
       .returning({
         organizationId: matterOrganizationId(pdfSigningSessions.workspaceId),
+        workspaceId: pdfSigningSessions.workspaceId,
       }),
-    { tx, chatOf: null },
+    { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
   );
   return sessions.length;
 };
@@ -1576,7 +1598,7 @@ const DELETE_PENDING_UPLOADS_TABLES = [
 export const deletePendingUploads = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
   s3KeysToDelete,
 }: AccountObjectStepOptions): Promise<number> => {
   // A live writer's later finalize finds no row and routes through its own
@@ -1588,7 +1610,7 @@ export const deletePendingUploads = async ({
         .where(
           and(
             eq(pendingUploads.userId, currentUserId),
-            inOrganization(pendingUploads.organizationId, organizationId),
+            inOrganization(pendingUploads.organizationId, swept),
             not(pendingUploadHeld),
           ),
         )
@@ -1601,7 +1623,7 @@ export const deletePendingUploads = async ({
           status: pendingUploads.status,
           workspaceId: pendingUploads.workspaceId,
         }),
-      { tx, chatOf: null },
+      { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
     ),
     {
       s3KeysToDelete,
@@ -1674,19 +1696,14 @@ const DELETE_USER_FILES_TABLES = [
 const accountUserFileIds = ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
 }: AccountStepOptions) => {
   const filesOf = (ownership: SQL) =>
     tx
       .select({ id: userFiles.id })
       .from(userFiles)
       .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
-      .where(
-        and(
-          ownership,
-          inOrganization(chatThreads.organizationId, organizationId),
-        ),
-      );
+      .where(and(ownership, inOrganization(chatThreads.organizationId, swept)));
   return filesOf(eq(chatThreads.userId, currentUserId)).union(
     filesOf(eq(userFiles.userId, currentUserId)),
   );
@@ -1748,7 +1765,7 @@ export const deleteAccountExports = async ({
 export const deleteUserFiles = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
   s3KeysToDelete,
 }: AccountObjectStepOptions): Promise<number> => {
   // audit: skip - the account deletion request records this erasure
@@ -1760,7 +1777,7 @@ export const deleteUserFiles = async ({
           and(
             inArray(
               userFiles.id,
-              accountUserFileIds({ tx, currentUserId, organizationId }),
+              accountUserFileIds({ tx, currentUserId, swept }),
             ),
             not(userFileHeld),
           ),
@@ -1775,7 +1792,7 @@ export const deleteUserFiles = async ({
             ),
           userId: userFiles.userId,
         }),
-      { tx, chatOf: (file) => file.threadId },
+      { tx, swept, chatOf: (file) => file.threadId, matterOf: null },
     ),
     {
       s3KeysToDelete,
@@ -1815,7 +1832,7 @@ const DELETE_CHAT_THREADS_TABLES = [
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
   currentUserId,
-  organizationId: onlyOrganizationId,
+  swept,
   actor,
 }: AccountStepOptions): Promise<number> => {
   const links = await holdGovernedRows(
@@ -1824,7 +1841,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       .where(
         and(
           eq(fileChatThreads.userId, currentUserId),
-          inOrganization(fileChatThreads.organizationId, onlyOrganizationId),
+          inOrganization(fileChatThreads.organizationId, swept),
           not(fileChatThreadHeld),
         ),
       )
@@ -1832,7 +1849,7 @@ export const deleteChatThreadsAndFileLinks = async ({
         organizationId: fileChatThreads.organizationId,
         chatThreadId: fileChatThreads.chatThreadId,
       }),
-    { tx, chatOf: (link) => link.chatThreadId },
+    { tx, swept, chatOf: (link) => link.chatThreadId, matterOf: null },
   );
   const deletedActions = await holdGovernedRows(
     tx
@@ -1840,7 +1857,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       .where(
         and(
           eq(outboundActions.userId, currentUserId),
-          inOrganization(outboundActions.organizationId, onlyOrganizationId),
+          inOrganization(outboundActions.organizationId, swept),
           not(outboundActionHeld),
         ),
       )
@@ -1848,7 +1865,7 @@ export const deleteChatThreadsAndFileLinks = async ({
         organizationId: outboundActions.organizationId,
         chatThreadId: outboundActions.chatThreadId,
       }),
-    { tx, chatOf: (action) => action.chatThreadId },
+    { tx, swept, chatOf: (action) => action.chatThreadId, matterOf: null },
   );
   const userId = brandPersistedUserId(currentUserId);
   await recordAuditGroups({
@@ -1885,7 +1902,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       .where(
         and(
           eq(chatSubagentRuns.userId, currentUserId),
-          inOrganization(chatSubagentRuns.organizationId, onlyOrganizationId),
+          inOrganization(chatSubagentRuns.organizationId, swept),
           not(chatSubagentRunHeld),
         ),
       )
@@ -1893,7 +1910,7 @@ export const deleteChatThreadsAndFileLinks = async ({
         organizationId: chatSubagentRuns.organizationId,
         threadId: chatSubagentRuns.threadId,
       }),
-    { tx, chatOf: (run) => run.threadId },
+    { tx, swept, chatOf: (run) => run.threadId, matterOf: null },
   );
   // Also keeps a thread whose own content is not held: a held subagent run in
   // it, of any member, would go with it through the cascade.
@@ -1903,7 +1920,7 @@ export const deleteChatThreadsAndFileLinks = async ({
       .where(
         and(
           eq(chatThreads.userId, currentUserId),
-          inOrganization(chatThreads.organizationId, onlyOrganizationId),
+          inOrganization(chatThreads.organizationId, swept),
           not(chatThreadHeld),
         ),
       )
@@ -1911,7 +1928,7 @@ export const deleteChatThreadsAndFileLinks = async ({
         id: chatThreads.id,
         organizationId: chatThreads.organizationId,
       }),
-    { tx, chatOf: (thread) => thread.id },
+    { tx, swept, chatOf: (thread) => thread.id, matterOf: null },
   );
   return links.length + deletedActions.length + runs.length + threads.length;
 };
@@ -1960,13 +1977,13 @@ const DELETE_PERSONAL_AI_MEMORIES_TABLES = [
 export const deletePersonalAiMemories = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
 }: AccountStepOptions): Promise<{
   deleted: number;
   authorsCleared: number;
 }> => {
   const userId = brandPersistedUserId(currentUserId);
-  const inScope = inOrganization(aiMemories.organizationId, organizationId);
+  const inScope = inOrganization(aiMemories.organizationId, swept);
 
   const memories = await holdGovernedRows(
     tx
@@ -1984,14 +2001,21 @@ export const deletePersonalAiMemories = async ({
           not(aiMemoryHeld),
         ),
       )
-      .returning({ organizationId: aiMemories.organizationId }),
-    { tx, chatOf: null },
+      .returning({
+        organizationId: aiMemories.organizationId,
+        workspaceId: aiMemories.workspaceId,
+      }),
+    { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
   );
   const cleared = await tx
     .update(aiMemories)
     .set({ createdBy: null })
     .where(and(eq(aiMemories.createdBy, userId), inScope, not(aiMemoryHeld)))
-    .returning({ id: aiMemories.id });
+    .returning({ workspaceId: aiMemories.workspaceId });
+  requireSweptMatters(
+    swept,
+    cleared.map((memory) => memory.workspaceId),
+  );
   return { deleted: memories.length, authorsCleared: cleared.length };
 };
 
@@ -2192,7 +2216,7 @@ const DELETE_SKILL_BLIND_TESTS_TABLES = [
 export const deleteSkillBlindTests = async ({
   tx,
   currentUserId,
-  organizationId,
+  swept,
 }: AccountStepOptions): Promise<number> => {
   // audit: skip - the account deletion request records this erasure
   const tests = await holdGovernedRows(
@@ -2201,12 +2225,15 @@ export const deleteSkillBlindTests = async ({
       .where(
         and(
           eq(skillBlindTests.userId, currentUserId),
-          inOrganization(skillBlindTests.organizationId, organizationId),
+          inOrganization(skillBlindTests.organizationId, swept),
           not(skillBlindTestHeld),
         ),
       )
-      .returning({ organizationId: skillBlindTests.organizationId }),
-    { tx, chatOf: null },
+      .returning({
+        organizationId: skillBlindTests.organizationId,
+        workspaceId: skillBlindTests.workspaceId,
+      }),
+    { tx, swept, chatOf: null, matterOf: (row) => row.workspaceId },
   );
   return tests.length;
 };

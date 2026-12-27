@@ -1354,16 +1354,23 @@ const tryLockMatters = async (
   }
 };
 
+/** What the sweep of a deleted account holds: the fence and these matters. */
+export type DeletedAccountLocks = {
+  organizationId: SafeId<"organization">;
+  matterIds: ReadonlySet<SafeId<"workspace">>;
+};
+
 /**
  * The locks under which a deleted account's kept content in one organization
  * is deleted: the chat egress fence, the chats, then the matters, in the
  * order of the erasure and without waiting. The erasure left no membership,
- * assignment or timer, so only the matters its content is in are locked.
+ * assignment or timer, so only the matters its content is in are locked. A
+ * row that is moved to another one afterwards refuses its delete.
  */
 export const tryLockDeletedAccountContent = async (
   tx: Transaction,
   account: AccountContentScope,
-) => {
+): Promise<DeletedAccountLocks> => {
   const egress = await withAggregateLock({
     aggregate: "chatOwnerStoredContentEgress",
     id: account,
@@ -1377,7 +1384,12 @@ export const tryLockDeletedAccountContent = async (
     tx,
     accountContentChatIds(account.userId, account.organizationId),
   );
-  await tryLockMatters(tx, await readAccountContentMatterIds(tx, account));
+  const matterIds = await readAccountContentMatterIds(tx, account);
+  await tryLockMatters(tx, matterIds);
+  return {
+    organizationId: account.organizationId,
+    matterIds: new Set(matterIds),
+  };
 };
 
 /**

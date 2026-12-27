@@ -114,12 +114,12 @@ const finishOneAccount = async (
       await setChecked(tx, account);
       return { finished: false };
     }
-    await tryLockDeletedAccountContent(tx, account);
+    const swept = await tryLockDeletedAccountContent(tx, account);
     const s3KeysToDelete: string[] = [];
     const step = {
       tx,
       currentUserId: userId,
-      organizationId,
+      swept,
       actor: SWEEP_ACTOR,
     };
     const releasedDocumentClaims = await releaseFolioCollabSeedClaims(step);

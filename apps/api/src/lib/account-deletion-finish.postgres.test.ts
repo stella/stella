@@ -117,6 +117,9 @@ const MATTER_KINDS = Object.entries<AccountContentRow>(
   ACCOUNT_CONTENT_ROWS,
 ).filter(([, { fencedBy }]) => fencedBy === "matter");
 
+/** The kinds whose row can move alone: nothing else ties it to its matter. */
+const MOVABLE_KINDS = ["skill_blind_tests", "pending_uploads"] as const;
+
 type MatterSuggestionPlace = Pick<Fixture, "organizationId" | "userId"> & {
   workspaceId: SafeId<"workspace">;
 };
@@ -157,7 +160,7 @@ const writeInOwnMatter = async (
     id: workspaceId,
     organizationId,
     name: "Lease of its own",
-    reference: "FINISH-2",
+    reference: `FINISH-${workspaceId}`,
   });
   await db
     .insert(entities)
@@ -299,6 +302,8 @@ const WAIT_LIMIT_MS = 4000;
 const onFixture = async (
   check: (clients: {
     fixture: Fixture;
+    /** One more connection, and whether it waits for the sweep's. */
+    latecomer: { db: GatedTestDb; waitsForSweep: () => Promise<boolean> };
     observer: GatedTestDb;
     other: GatedTestDb;
     sweep: GatedTestDb;
@@ -316,15 +321,25 @@ const onFixture = async (
       const sweepClient = openClient();
       const otherClient = openClient();
       const observerClient = openClient();
+      const lateClient = openClient();
       const sweep = sweepClient.db;
       const pair = {
         waitingPid: await backendPid(sweepClient),
         holdingPid: await backendPid(otherClient),
       };
+      const latePid = await backendPid(lateClient);
       const fixture = await seed(sweep);
       try {
         await check({
           fixture,
+          latecomer: {
+            db: lateClient.db,
+            waitsForSweep: async () =>
+              await isBlockedBy(observerClient.sql, {
+                waitingPid: latePid,
+                holdingPid: pair.waitingPid,
+              }),
+          },
           observer: observerClient.db,
           other: otherClient.db,
           sweep,
@@ -599,6 +614,107 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
       },
     );
+
+    describe("a row moved to another matter once the run has its locks", () => {
+      type MovedRowOptions = {
+        clients: Parameters<Parameters<typeof onFixture>[0]>[0];
+        kind: (typeof MOVABLE_KINDS)[number];
+        /** With the row in its new matter and the run about to delete. */
+        meanwhile: (workspaceId: SafeId<"workspace">) => Promise<void>;
+      };
+
+      /** Stops the run at the room it releases first, its locks taken. */
+      const runWhileRowMoves = async ({
+        clients: { fixture, observer, sweep, whileHeld },
+        kind,
+        meanwhile,
+      }: MovedRowOptions) => {
+        const room = await writeInOwnMatter(
+          sweep,
+          fixture,
+          ACCOUNT_CONTENT_ROWS.folio_collab_rooms,
+        );
+        const row = ACCOUNT_CONTENT_ROWS[kind];
+        const { kept } = await writeInOwnMatter(sweep, fixture, row);
+        const workspaceId = createSafeId<"workspace">();
+        await sweep.insert(workspaces).values({
+          id: workspaceId,
+          organizationId: fixture.organizationId,
+          name: "The matter it moves to",
+          reference: "FINISH-3",
+        });
+        await whileHeld({
+          hold: async (raw) => {
+            await raw
+              .select({ id: folioCollabRooms.id })
+              .from(folioCollabRooms)
+              .where(eq(folioCollabRooms.workspaceId, room.workspaceId))
+              .for("update");
+          },
+          work: async () => await run(sweep),
+          beforeRelease: async () => {
+            await observer
+              .update(row.table)
+              .set({ workspaceId })
+              .where(eq(row.table.userId, fixture.userId));
+            await meanwhile(workspaceId);
+          },
+        });
+        return { kept, workspaceId };
+      };
+
+      test.each(MOVABLE_KINDS)(
+        "%s: stays, and a hold placed there keeps it",
+        async (kind) => {
+          await onFixture(async (clients) => {
+            const { fixture, latecomer, sweep } = clients;
+            let placing: Promise<void> | undefined;
+            const { kept, workspaceId } = await runWhileRowMoves({
+              clients,
+              kind,
+              meanwhile: async (id) => {
+                placing = latecomer.db.transaction(async (raw) => {
+                  await placeHold(testTransaction(raw), fixture, id);
+                });
+                await waitForExternalState({
+                  description: "the hold waits for the run",
+                  timeoutMs: WAIT_LIMIT_MS,
+                  read: latecomer.waitsForSweep,
+                });
+              },
+            });
+            await placing;
+            expect(await kept()).toBe(true);
+            expect(await sweep.$count(legalHolds, holdOn(workspaceId))).toBe(1);
+            expect((await left(sweep, fixture)).entries).toEqual([
+              { failureReason: expect.stringContaining("member_removal_busy") },
+            ]);
+            await listFirst(sweep, fixture);
+            await run(sweep);
+            expect(await kept()).toBe(true);
+            expect((await left(sweep, fixture)).entries).toEqual([
+              { failureReason: null },
+            ]);
+          });
+        },
+      );
+
+      test.each(MOVABLE_KINDS)("%s: goes with the next run", async (kind) => {
+        await onFixture(async (clients) => {
+          const { fixture, sweep } = clients;
+          const { kept } = await runWhileRowMoves({
+            clients,
+            kind,
+            meanwhile: async () => undefined,
+          });
+          expect(await kept()).toBe(true);
+          await listFirst(sweep, fixture);
+          await run(sweep);
+          expect(await kept()).toBe(false);
+          expect((await left(sweep, fixture)).entries).toEqual([]);
+        });
+      });
+    });
 
     test("a document someone else claims while the run waits stays theirs", async () => {
       await onFixture(async ({ fixture, sweep, whileHeld }) => {
